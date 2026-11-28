@@ -227,14 +227,15 @@ fn overlap(w: usize, h: usize, [sx, sy]: [i64; 2]) -> Option<[(i64, i64); 2]> {
 /// (`px`, `py`) along x or along y, the plane wrapping round each way.
 fn next_highest(surface: &[f32], w: usize, px: usize, py: usize) -> f32 {
     let h = surface.len() / w;
-    let near = |d: usize, n: usize| d.min(n - d) <= PEAK_REACH;
+    // Within reach of the peak along an axis of `n`, the short way round.
+    let near = |a: usize, b: usize, n: usize| {
+        let d = a.abs_diff(b);
+        d.min(n - d) <= PEAK_REACH
+    };
     surface
         .iter()
         .enumerate()
-        .filter(|(i, _)| {
-            let (x, y) = (i % w, i / w);
-            !(near((x + w - px) % w, w) && near((y + h - py) % h, h))
-        })
+        .filter(|(i, _)| !(near(i % w, px, w) && near(i / w, py, h)))
         .map(|(_, v)| *v)
         .fold(f32::MIN, f32::max)
 }

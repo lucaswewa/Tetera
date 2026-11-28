@@ -141,12 +141,13 @@ fn the_green_image_is_each_tiles_two_greens_mean_and_its_centre_whole_multiples(
     )
     .unwrap();
     assert_eq!(Plane::green(&grbg).unwrap().values[0], 5.5);
-    let plane = Plane::new(14, 13, (0..14 * 13).map(|v| v as f32).collect()).unwrap();
+    let plane = Plane::new(14, 14, (0..14 * 14).map(|v| v as f32).collect()).unwrap();
     let centre = plane.central(4).unwrap();
     assert_eq!((centre.width, centre.height), (12, 12));
-    assert_eq!(centre.values[0], 1.0, "from (1, 0)");
-    assert_eq!(centre.values[12], 15.0, "from (1, 1)");
-    let refused = plane.central(14).unwrap_err();
+    assert_eq!(centre.values[0], 15.0, "from (1, 1)");
+    assert_eq!(centre.values[12], 29.0, "from (1, 2)");
+    let short = Plane::new(14, 13, vec![0.0; 14 * 13]).unwrap();
+    let refused = short.central(14).unwrap_err();
     assert!(refused.message().contains("central region"), "{refused}");
 }
 
