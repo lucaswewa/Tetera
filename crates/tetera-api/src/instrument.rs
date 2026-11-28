@@ -18,7 +18,7 @@ use tetera_hal::objective::{ManualObjectiveMount, ObjectiveCatalogue, ObjectiveM
 use tetera_sim::camera::{Backend, Scene, VirtualCamera, VirtualCameraConfig};
 use tetera_sim::light::{CHANNEL, DEFAULT_KELVIN};
 use tetera_sim::optics::{MICHROME_20, Sensor, blackbody};
-use tetera_sim::target::{
+use tetera_sim::targets::{
     CHART, CHART_COLUMNS, CHART_ROWS, MICROMETER_HALF, MICROMETER_LINE, MICROMETER_LINE_T,
     MICROMETER_PITCH, PATCH, PATCH_PITCH,
 };

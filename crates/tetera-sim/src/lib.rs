@@ -29,7 +29,7 @@
 //! - [`light`]: [`VirtualIllumination`], the simulated light.
 //!
 //! From P1.18a:
-//! - [`target`]: calibration targets, a stage micrometer and a colour chart, on the CPU; on
+//! - [`targets`]: calibration targets, a stage micrometer and a colour chart, on the CPU; on
 //!   the GPU with `cuda`. The sensor's fixed pattern and crosstalk are [`sensor`]'s.
 
 pub mod camera;
@@ -44,7 +44,7 @@ pub mod optics;
 pub mod render;
 pub mod sensor;
 pub mod stage;
-pub mod target;
+pub mod targets;
 pub mod tiles;
 
 pub use camera::{Backend, Scene, SdkProcessing, VirtualCamera, VirtualCameraConfig};
@@ -58,5 +58,5 @@ pub use sensor::{Exposure, FixedPattern, SensorModel};
 pub use stage::{
     GrblState, Report, VirtualAxis, VirtualStage, VirtualStageConfig, VirtualStageFault,
 };
-pub use target::Target;
+pub use targets::Target;
 pub use tiles::{CacheStats, TileCache, TileDepth, TileKey};

@@ -6,7 +6,7 @@ use crate::noise::Seed;
 use crate::optics::{Field, FieldOfView, Grid, Light, Motion, blackbody, depth_groups, gaussian};
 use crate::render::{Depth, Region, Rendered};
 use crate::sensor::{Exposure, SensorModel};
-use crate::target::{CHART, Target, sigma};
+use crate::targets::{CHART, Target, sigma};
 use crate::tiles::{CacheStats, TILE, TileCache, TileDepth, TileKey};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use tetera_compute::budget::{Budget, Grant};
@@ -343,7 +343,7 @@ impl HeTiles {
     }
 
     /// The field of a flat calibration target `focus` µm from focus, lit: the twin of
-    /// `target::target_field`, the stage taken as still.
+    /// `targets::target_field`, the stage taken as still.
     fn target_with<R>(
         &self,
         fov: &FieldOfView,
@@ -890,7 +890,7 @@ mod tests {
     #[test]
     fn a_targets_gpu_field_is_the_cpu_fields_twin() {
         use crate::optics::{FieldOfView, Light, Optics, Sensor};
-        use crate::target::{Target, sigma, target_field};
+        use crate::targets::{Target, sigma, target_field};
         let gpu = tetera_compute::cuda_or_skip!();
         let tiles = tiles_on(gpu, sample(false), 16);
         let light = Light::default();

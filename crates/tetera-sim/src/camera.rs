@@ -10,7 +10,7 @@ use crate::light::{CHANNEL, VirtualIllumination};
 use crate::optics::{FieldOfView, MICHROME_20, Motion, Optics, Sensor, bare_field, field_moving};
 use crate::sensor::{Exposure, SensorModel, bayer, expose};
 use crate::stage::VirtualStage;
-use crate::target::{Target, sigma, target_field};
+use crate::targets::{Target, sigma, target_field};
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -1356,7 +1356,7 @@ mod tests {
 
     #[test]
     fn a_target_takes_the_samples_place_seen_at_the_objectives_true_magnification() {
-        use crate::target::Target;
+        use crate::targets::Target;
         // 5×, truly 5.25×: its pixel 2.4 / 5.25 µm, and the micrometer's 10 µm 21.9 of them.
         let camera = VirtualCamera::new(
             scene(Rate::Faster(10.0), Some("5x")),

@@ -25,7 +25,7 @@ use tetera_sim::Target;
 use tetera_sim::light::CHANNEL;
 use tetera_sim::noise::Seed;
 use tetera_sim::sensor::{FixedPattern, SensorModel, bayer, fixed_at};
-use tetera_sim::target::{CHART, CHART_COLUMNS, CHART_ROWS};
+use tetera_sim::targets::{CHART, CHART_COLUMNS, CHART_ROWS};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let smoke = std::env::args().any(|a| a == "--smoke");

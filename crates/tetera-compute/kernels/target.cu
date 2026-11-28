@@ -1,4 +1,4 @@
-// Calibration targets on the GPU (P1.18a, ADR-0023): the twin of tetera-sim's `target`. Each
+// Calibration targets on the GPU (P1.18a, ADR-0023): the twin of tetera-sim's `targets`. Each
 // thread lights one sensor pixel of a flat target: where the pixel looks on the slide, the
 // target's transmittance there, blurred by a Gaussian, and the light's intensity, unevenness,
 // vignetting and colour, into the field's red, green and blue.
