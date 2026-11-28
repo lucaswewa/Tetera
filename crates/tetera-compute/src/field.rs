@@ -802,4 +802,34 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn a_target_beyond_the_field_leaves_its_light_and_its_blur_is_checked() {
+        let gpu = crate::cuda_or_skip!();
+        let mut planes = gpu.field_planes(4, 2).unwrap();
+        let light = FieldLight {
+            intensity: 1_000.0,
+            unevenness: 0.0,
+            vignetting: 0.0,
+            warmth: [1.0; 3],
+        };
+        let view = |sigma: f32| TargetView {
+            kind: 0,
+            centre: (0.0, 0.0),
+            pixel: 1.0,
+            rotation: (1.0, 0.0),
+            target: (5_000.0, 5_000.0),
+            sigma,
+            chart: [[0.5; 3]; 24],
+        };
+        gpu.field_target(&mut planes, &view(0.5), &light).unwrap();
+        let rgb = gpu.download(&planes.rgb).unwrap();
+        assert!(rgb.iter().all(|v| (v - 1_000.0).abs() < 1e-3), "{rgb:?}");
+        for sigma in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+            assert!(
+                gpu.field_target(&mut planes, &view(sigma), &light).is_err(),
+                "{sigma}"
+            );
+        }
+    }
 }
