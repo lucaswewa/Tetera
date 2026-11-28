@@ -21,6 +21,10 @@ Tetera's imaging algorithms, L1 (plan §6.6). Each has a CPU twin here, and, wit
 
 - **`focus`** (P1.16a): focus measures, each higher when sharper, on a raw frame's green channel: each 2 × 2 cell's two greens averaged, then binned to at most 512 across. Brenner's gradient, the variance of the Laplacian, normalised variance (the default) and Tenengrad, as P1.16a's behaviour spec chose them. On the CPU only: the binned image is small.
 
+- **`register`** (P1.18b): the shift between two images of one scene, to a fraction of a pixel, by phase correlation (Kuglin and Hines, 1975). Each image less its mean under a Hann window; the cross-power spectrum's phases alone, weighted by a raised cosine falling to 0 at a quarter of a cycle a pixel, where the noise's outweigh the scene's; the peak, wrapped to a negative shift past the middle, refined by a parabola along each axis; and its height against the next highest, about 1 for an unrelated scene. `register` adds a second pass over the overlap at the whole pixels found, so content one image shows and the other doesn't can't pull the fraction: within 0.03 pixels on a textured scene with 1 % noise. `Plane::green` gives a mosaic's green image, each 2 × 2 tile's mean of its greens.
+- **`fit`** (P1.18b): least squares by a small solver, Gaussian elimination with partial pivoting; the camera-to-stage **similarity** from stage moves and the image shifts they made, `s = −R(−θ) · Δ / p`, with the fit's residual and the difference in scale between the axes; the **CCM**, a 3 × 3 matrix; and Finlayson, Mackiewicz and Hurlbert's (2015) **root-polynomial** fit of degree 2, whose error doesn't change with the light's brightness.
+- **`colorimetry`** (P1.18b): linear sRGB to CIE XYZ by IEC 61966-2-1's matrix, to CIELAB against sRGB's white, and the colour difference **ΔE00**, CIEDE2000 as Sharma, Wu and Dalal (2005) implement it, checked on their 34 pairs.
+
 Each operation runs on whichever backend a `Compute` chose. `_cpu` runs its twin, and `_device` leaves data on the GPU.
 
 ## How to try it

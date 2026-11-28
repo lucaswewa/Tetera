@@ -15,7 +15,8 @@
 use crate::image::{Mosaic, MosaicLayout};
 use rayon::prelude::*;
 use std::time::Duration;
-use tetera_compute::isp::GAIN_ONE;
+/// A flat field's gain of 1, in its fixed point.
+pub use tetera_compute::isp::GAIN_ONE;
 use tetera_compute::{Compute, CpuBackend};
 use tetera_core::frame::format::{Binning, Channel};
 use tetera_core::{Error, FrameMeta, Result};

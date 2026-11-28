@@ -119,4 +119,13 @@ exclude_re = [
     "replace < with <= in fixed_at",
     # The error function at exactly 0: either sign of a value within 10⁻⁷ of 0.
     "replace < with <= in erf$",
+    # CIELAB's two branches meet at (6/29)³: either side's formula gives the same there.
+    "replace > with >= in lab$",
+    # A hue difference or mean hue 360° off inside the turn's remainder: the same.
+    "replace \\+ with - in hue_difference",
+    "replace - with \\+ in mean_hue",
+    # A registration's peak exactly twice the next, a patch's square exactly the field: each
+    # has probability nil, and either side of it is as good.
+    "replace < with <= in pixel_size$",
+    "replace < with <= in colour$",
 ]

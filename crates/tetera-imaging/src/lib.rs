@@ -41,18 +41,21 @@
 //! `_cpu` runs its twin, and `_device` leaves data on the GPU.
 
 pub mod bayer;
+pub mod colorimetry;
 pub mod colour;
 pub mod correct;
 pub mod deconvolve;
 pub mod demosaic;
 pub mod denoise;
 pub mod display;
+pub mod fit;
 pub mod focus;
 pub mod image;
 pub mod isp;
 pub mod jpeg;
 pub mod pattern;
 pub mod psf;
+pub mod register;
 pub mod resize;
 
 pub use bayer::BinMode;

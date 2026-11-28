@@ -419,3 +419,11 @@ The owner runs this at Checkpoint C, with A's and C's; the agent ran and recorde
 - [ ] `cargo run --release -p tetera-api --example calibration-targets -- --smoke` — expect `smoke: ok`.
 - [ ] `cargo test -p tetera-sim -p tetera-compute -p tetera-api` — expect 111, 44 and 48 tests to pass; with `--features tetera-sim/cuda,tetera-compute/cuda` and `TETERA_CUDA=1`, `tetera-sim`'s 124 and `tetera-compute`'s 94.
 - **Result:** see the [notes](notes/P1.18a-calibration-targets-and-the-simulators-truths.md#manual-test).
+
+## P1.18b: The calibration routines
+
+- **Prerequisites:** the phase's branch; the CUDA toolkit 13.3 in WSL, and the GPU.
+- [ ] `cargo run --release -p tetera-api --features cuda --example calibrate` — expect, at 10× on the GPU: every truly hot pixel found in both darks; the blank field within 1 % of even after the flat, over 10 % uneven before; the pixel within 0.5 % of the true 0.24291 µm and the angle within 0.1° of 0.6°; and the CCM's mean ΔE00 2 or less, under half white balance's alone. About 30 s.
+- [ ] `cargo run --release -p tetera-api --example calibrate -- --smoke` — expect `smoke: ok`.
+- [ ] `cargo test -p tetera-imaging -p tetera-workflows` — expect 122 and 51 tests to pass.
+- **Result:** see the [notes](notes/P1.18b-the-calibration-routines.md#manual-test).

@@ -465,7 +465,7 @@ impl Convolver {
 }
 
 /// Complex FFTs over each axis of a volume in turn, unnormalised as cuFFT's are.
-struct Transform {
+pub(crate) struct Transform {
     size: [usize; 3],
     forward: [Arc<dyn Fft<f32>>; 3],
     inverse: [Arc<dyn Fft<f32>>; 3],
@@ -474,7 +474,7 @@ struct Transform {
 }
 
 impl Transform {
-    fn new(size: [usize; 3]) -> Self {
+    pub(crate) fn new(size: [usize; 3]) -> Self {
         let mut planner = FftPlanner::new();
         Self {
             size,
@@ -485,7 +485,7 @@ impl Transform {
     }
 
     /// `data` transformed over every axis, forward or back.
-    fn run(&mut self, data: &mut [Complex32], inverse: bool) {
+    pub(crate) fn run(&mut self, data: &mut [Complex32], inverse: bool) {
         let [nx, ny, nz] = self.size;
         let plans = if inverse {
             &self.inverse
