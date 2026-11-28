@@ -411,3 +411,11 @@ The owner runs this at Checkpoint C, with A's and C's; the agent ran and recorde
 - [ ] `cargo run --release -p tetera-api --example scan -- --smoke` — expect `smoke: ok`.
 - [ ] `cargo test -p tetera-store -p tetera-workflows -p tetera-api` — expect 11, 38 and 44 tests to pass.
 - **Result:** see the [notes](notes/P1.17b-z-stacks-and-the-scan-thing.md#manual-test).
+
+## P1.18a: Calibration targets and the simulator's truths
+
+- **Prerequisites:** the phase's branch; the CUDA toolkit 13.3 in WSL, and the GPU.
+- [ ] `cargo run --release -p tetera-api --features cuda --example calibration-targets` — expect, at 10× on the GPU at 5472 × 3648: the micrometer's lines giving a pixel within 0.1 % of the true 0.24291 µm and an angle within 0.02° of 0.6°; the chart's greys within 0.02 of their references, white-balanced, and its colours' spread well under the references', greyed by the crosstalk; 16 dark frames, each pixel's mean within 0.2 counts rms of its truth, and every truly hot pixel found.
+- [ ] `cargo run --release -p tetera-api --example calibration-targets -- --smoke` — expect `smoke: ok`.
+- [ ] `cargo test -p tetera-sim -p tetera-compute -p tetera-api` — expect 111, 44 and 48 tests to pass; with `--features tetera-sim/cuda,tetera-compute/cuda` and `TETERA_CUDA=1`, `tetera-sim`'s 124 and `tetera-compute`'s 94.
+- **Result:** see the [notes](notes/P1.18a-calibration-targets-and-the-simulators-truths.md#manual-test).

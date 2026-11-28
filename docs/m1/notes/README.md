@@ -44,7 +44,7 @@ One file per phase, from the [template](template.md): what was built, how to try
 | P1.16b | Autofocus on the instrument | Done | [P1.16b](P1.16b-autofocus-on-the-instrument.md) |
 | P1.17a | Scan planning and the stop-and-go engine | Done | [P1.17a](P1.17a-scan-planning-and-the-stop-and-go-engine.md) |
 | P1.17b | z-stacks and the `scan` Thing | Done | [P1.17b](P1.17b-z-stacks-and-the-scan-thing.md) |
-| P1.18a | Calibration targets and the simulator's truths | In progress | [P1.18a](P1.18a-calibration-targets-and-the-simulators-truths.md) |
+| P1.18a | Calibration targets and the simulator's truths | Done | [P1.18a](P1.18a-calibration-targets-and-the-simulators-truths.md) |
 | P1.18b | The calibration routines | Not started | — |
 | P1.18c | Calibration sets, the ISP and the `calibration` Thing | Not started | — |
 | P1.19 | Batch processing | Not started | — |
