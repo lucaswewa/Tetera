@@ -36,6 +36,18 @@ Tetera's simulated world, L2 (plan §8, [ADR-0014](../../docs/adr/0014-the-simul
 
   `field` and `field_moving` make it on the CPU from a rendered region; `HeTiles::field_with` and `field_moving_with` on the GPU, from the tile cache, within 1e-4 of the light. A full 5472 × 3648 field, still, takes 5 ms at 5×, 10 ms at 20× and 25 ms at 50× on the RTX 3070 Ti Laptop GPU, and 27 to 33 ms at 50× moving.
 - **`sensor`:** the field as a raw frame (P1.12b). `SensorModel` is the MIChrome 20's sensor: an RGGB mosaic, each colour's quantum efficiency, Poisson shot noise and dark current, Gaussian read noise, a full well of 15,000 e⁻, a black level of 100 and 3.76 e⁻ a count at a gain of 1. `Exposure` sets the time, the gain, 12 or 8 bits, and the binning, which sums its pixels' light and charge. The noise comes from hashes of the seed, the pixel and the frame's number, so `expose` repeats a frame bit for bit. On the GPU, `HeTiles::frame` makes the field and exposes it there (`expose_on`), the same counts as the CPU's but for a handful of 20 million. A full raw frame brought back takes 25 ms at 20×, 31 ms moving.
+- **Calibration's truths** (P1.18a, [ADR-0023](../../docs/adr/0023-the-calibration-model.md)), what calibration finds; each is ideal by default, so earlier images keep their bits:
+  - **the sensor's fixed pattern,** `FixedPattern`: each pixel's offset and response, Gaussian, and hot pixels, from the seed and the same in every frame; a binned pixel sums its pixels' offsets and dark currents and averages their responses;
+  - **its colour crosstalk,** `SensorModel::crosstalk`: each colour of the mosaic sees its row of a matrix applied to the light's red, green and blue;
+  - **each objective's true magnification** against its nominal one, `VirtualCameraConfig::true_magnification`, and the camera's mounting angle.
+
+  On the GPU, `sensor.cu` takes them in the CPU's order of operations: the same counts.
+- **`targets`:** calibration targets, flat on the slide, each a transmittance in red, green and blue, blurred by the optics' blur of a point and the pixel's own width, lit as the sample is:
+  - **a stage micrometer:** chrome lines 1 µm wide, 10 µm apart along x and y, over 2 × 2 mm;
+  - **a 24-patch colour chart:** 6 × 4 patches of 150 µm, 180 µm apart, each a known transmittance, taken as linear sRGB, its reference;
+  - the blank field is the slide unloaded.
+
+  `target_field` makes the field on the CPU; on the GPU, `HeTiles::set_target` puts one on the stage and `tetera-compute`'s `target.cu` lights it, within 4 × 10⁻⁷ of the light. `VirtualCamera::set_target` puts one in the sample's place.
 - **`VirtualStage::position_at`:** where the stage's plan puts it at any time, ahead of now or behind: where the camera looks during a frame.
 - **`VirtualIllumination`** implements `Illumination`: a transmitted channel, dimmable, from 2,700 to 6,500 K, which becomes the field's `Light`.
 

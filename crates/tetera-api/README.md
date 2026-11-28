@@ -17,7 +17,7 @@ Tetera's HTTP interface, L5 (plan §6.2, [ADR-0017](../../docs/adr/0017-control-
   | Thing | Properties | Actions |
   |---|---|---|
   | `system` | `version`; `platform` (the kernel, the distribution, WSL's version); `compute` (the GPU or the CPU, and the camera's sensor); `memory`; `disks` (the data and scratch roots') | — |
-  | `simulation` | `sample` (its seed and section, or `null`) | `load` (`seed`, `thickness`, `folds`), `unload`, `inject` (`stage_stall`, `stage_alarm`, `stage_limit`) |
+  | `simulation` | `sample` (its seed and section, or `null`), `target` (a calibration target, or `null`), `truths` (what calibration finds) | `load` (`seed`, `thickness`, `folds`), `load_target` (`micrometer` or `colour_chart`, at `x` and `y` or under the objective), `unload`, `inject` (`stage_stall`, `stage_alarm`, `stage_limit`) |
   | `camera` | `capabilities`; `config`, and each of its settings: `mode`, `exposure` (ms), `gain`, `bit_depth`, `binning`, `roi`; `pixel_format`; `white_balance`, for the preview; `streaming`, `frames` (delivered and dropped), `last_frame` (its metadata) | `start_streaming`, `stop_streaming`: the stream goes into the frame bus |
   | `stage` | `capabilities`; `position` (µm), `state`, `moving`, kept current as it moves, so they can be watched; `speed`, the speed of moves that name none, a setting | `move_to`, `move_by` (each ends when the stage is still, and stops it if cancelled), `jog`, `stop_jog`, `halt`, `home` |
   | `objective` | `catalogue`; `fitted`, by name, written to say which is fitted; `objective`, in full | `remove`, to say none is |
@@ -54,6 +54,8 @@ curl http://127.0.0.1:8310/simulation/sample    # {"seed":7,"thickness":4.0,"fol
 curl -X POST -H 'Content-Type: application/json' -d '{"seed": 8}' http://127.0.0.1:8310/simulation/load
 curl -X POST http://127.0.0.1:8310/simulation/unload
 curl -X POST -H 'Content-Type: application/json' -d '{"imperfection": "stage_alarm"}' http://127.0.0.1:8310/simulation/inject
+curl -X POST -H 'Content-Type: application/json' -d '{"kind": "micrometer"}' http://127.0.0.1:8310/simulation/load_target
+curl http://127.0.0.1:8310/simulation/truths      # the true pixel at each objective, the camera's angle, the sensor's
 ```
 
 An action's `POST` answers `201 Created` at once, with its invocation's URL in `Location`; `curl` that URL to follow it to `completed`.
@@ -173,6 +175,14 @@ cargo run --release -p tetera-api --features cuda --example scan
 ```
 
 It plans a 5 × 5 snake of full-resolution tiles at 10× on the virtual instrument, prints the plan and its estimated time, scans it stop and go, and prints the time taken against the estimate and each tile's recorded position against the plan and the simulator's truth. Then a 21-plane z-scan, read back as one 3D array; and a 3 × 3 snake through the `scan` Thing on a loopback port, paused at its fourth tile for a second and resumed. `-- --smoke` does the same, smaller, with a tiny sensor on the CPU.
+
+## Calibration targets
+
+```bash
+cargo run --release -p tetera-api --features cuda --example calibration-targets
+```
+
+It puts each calibration target under the 10× objective on the virtual instrument, against the simulator's truths (`[simulator.truths]` in `configs/tetera.toml`): a stage micrometer's lines, their period and angle measured along two rows of a full frame, and the pixel and the rotation they give; the colour chart's patches as the camera sees them, white-balanced on its brightest grey, greyed by the sensor's crosstalk; and 16 dark frames, each pixel's mean against its fixed pattern, and the hot pixels found. The calibration routines that use them come in P1.18b. `-- --smoke` takes a tiny sensor on the CPU.
 
 ## The live view
 
