@@ -10,6 +10,7 @@
 //!   (P1.16a); [`focus::synthetic`], a probe of known curves for tests and examples.
 
 pub mod autofocus;
+pub mod calibrate;
 pub mod capture;
 pub mod focus;
 pub mod scan;
