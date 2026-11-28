@@ -184,6 +184,12 @@ cargo run --release -p tetera-api --features cuda --example calibration-targets
 
 It puts each calibration target under the 10× objective on the virtual instrument, against the simulator's truths (`[simulator.truths]` in `configs/tetera.toml`): a stage micrometer's lines, their period and angle measured along two rows of a full frame, and the pixel and the rotation they give; the colour chart's patches as the camera sees them, white-balanced on its brightest grey, greyed by the sensor's crosstalk; and 16 dark frames, each pixel's mean against its fixed pattern, and the hot pixels found. The calibration routines that use them come in P1.18b. `-- --smoke` takes a tiny sensor on the CPU.
 
+```bash
+cargo run --release -p tetera-api --features cuda --example calibrate
+```
+
+It runs every calibration routine (P1.18b) at 10× on the virtual instrument, against the simulator's truths: the master darks, and the hot pixels they find; the master flat on the blank field, and the field's evenness with it and without; the pixel and the camera's rotation on the H&E section, focused by Brenner's gradient; and white balance and the CCM on the colour chart, with ΔE00 over its patches. `-- --smoke` takes a small sensor on the CPU.
+
 ## The live view
 
 With the server running, open `http://localhost:8310/live-view` in a browser on Windows and press *Start*. The page shows the camera live, with its rate and its time from each frame's exposure to the page's paint, and a histogram of the frame. Hold an arrow to jog the stage. The MJPEG stream plays on its own at `http://localhost:8310/api/v1/preview/mjpeg?width=960&height=640`.
