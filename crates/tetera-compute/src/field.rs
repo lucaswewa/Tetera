@@ -94,13 +94,32 @@ pub struct FieldLight {
     pub warmth: [f32; 3],
 }
 
+/// Where a flat calibration target is, and how the sensor looks at it, as the kernel takes it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TargetView {
+    /// Its kind: 0 the micrometer, 1 the colour chart.
+    pub kind: i32,
+    /// Where the sensor's middle looks, µm.
+    pub centre: (f64, f64),
+    /// A sensor pixel at the sample, µm.
+    pub pixel: f64,
+    /// The cosine and sine of the sensor's rows' angle to the stage's x axis.
+    pub rotation: (f64, f64),
+    /// The target's centre on the slide, µm.
+    pub target: (f64, f64),
+    /// The blur, a Gaussian's σ, µm.
+    pub sigma: f32,
+    /// The chart's patches, red, green and blue, 24 of them.
+    pub chart: [[f32; 3]; 24],
+}
+
 #[cfg(feature = "cuda")]
 pub use device::FieldPlanes;
 
 #[cfg(feature = "cuda")]
 mod device {
-    use super::{FieldLight, SensorView, TileGrid};
-    use crate::kernels::FIELD;
+    use super::{FieldLight, SensorView, TargetView, TileGrid};
+    use crate::kernels::{FIELD, TARGET};
     use crate::{CudaBackend, DeviceBuffer};
     use cudarc::driver::{DevicePtr, LaunchConfig, PushKernelArg};
     use tetera_core::{Error, Result};
@@ -380,6 +399,58 @@ mod device {
             // made them.
             unsafe { launch.launch(per_pixel(planes.width, planes.height)) }
                 .map_err(|e| launch_failed("field_light", e))?;
+            Ok(())
+        }
+
+        /// A flat calibration target, `view` says which and where, lit into `planes`' `rgb`:
+        /// the twin of `tetera-sim`'s `target_field`.
+        pub fn field_target(
+            &self,
+            planes: &mut FieldPlanes,
+            view: &TargetView,
+            light: &FieldLight,
+        ) -> Result<()> {
+            planes.check()?;
+            if !(view.sigma.is_finite() && view.sigma > 0.0) {
+                return Err(Error::invalid_argument(format!(
+                    "a target blurred by {} µm: a blur above 0",
+                    view.sigma
+                )));
+            }
+            let chart: Vec<f32> = view.chart.iter().flatten().copied().collect();
+            let chart = self.upload(&chart)?;
+            let function = self.module(&TARGET)?.function("target_light")?;
+            let (w, h) = (planes.width as i32, planes.height as i32);
+            let mut launch = self.stream().launch_builder(&function);
+            launch
+                .arg(planes.rgb.slice_mut())
+                .arg(&w)
+                .arg(&h)
+                .arg(&view.centre.0)
+                .arg(&view.centre.1)
+                .arg(&view.pixel)
+                .arg(&view.rotation.0)
+                .arg(&view.rotation.1)
+                .arg(&view.kind)
+                .arg(&view.target.0)
+                .arg(&view.target.1)
+                .arg(&view.sigma)
+                .arg(chart.slice())
+                .arg(&light.intensity)
+                .arg(&light.unevenness)
+                .arg(&light.vignetting)
+                .arg(&light.warmth[0])
+                .arg(&light.warmth[1])
+                .arg(&light.warmth[2]);
+            // SAFETY: `target_light` takes (float* rgb, int width, int height, double cx,
+            // double cy, double pixel, double cosa, double sina, int kind, double tx, double ty,
+            // float sigma, const float* chart, float intensity, float unevenness,
+            // float vignetting, float wr, float wg, float wb), matched here in order and type.
+            // Thread (col, row) writes three values at 3 · (row · width + col), inside `rgb` of
+            // 3 · width · height as `field_planes` made it, and reads at most 3 · 23 + 2 of
+            // `chart`, 72 values.
+            unsafe { launch.launch(per_pixel(planes.width, planes.height)) }
+                .map_err(|e| launch_failed("target_light", e))?;
             Ok(())
         }
     }
@@ -729,6 +800,36 @@ mod tests {
                     rgb[3 * k + c]
                 );
             }
+        }
+    }
+
+    #[test]
+    fn a_target_beyond_the_field_leaves_its_light_and_its_blur_is_checked() {
+        let gpu = crate::cuda_or_skip!();
+        let mut planes = gpu.field_planes(4, 2).unwrap();
+        let light = FieldLight {
+            intensity: 1_000.0,
+            unevenness: 0.0,
+            vignetting: 0.0,
+            warmth: [1.0; 3],
+        };
+        let view = |sigma: f32| TargetView {
+            kind: 0,
+            centre: (0.0, 0.0),
+            pixel: 1.0,
+            rotation: (1.0, 0.0),
+            target: (5_000.0, 5_000.0),
+            sigma,
+            chart: [[0.5; 3]; 24],
+        };
+        gpu.field_target(&mut planes, &view(0.5), &light).unwrap();
+        let rgb = gpu.download(&planes.rgb).unwrap();
+        assert!(rgb.iter().all(|v| (v - 1_000.0).abs() < 1e-3), "{rgb:?}");
+        for sigma in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+            assert!(
+                gpu.field_target(&mut planes, &view(sigma), &light).is_err(),
+                "{sigma}"
+            );
         }
     }
 }

@@ -112,4 +112,11 @@ exclude_re = [
     # A move's most limited axis: one that doesn't move has a share of 0, its speed and
     # acceleration along the line infinite, so taking it in leaves the least as it was.
     "replace > with >= in move_time",
+    # The sensor's fixed pattern: with none, the short cut gives what the sum would, 0, 1
+    # and 0, only sooner; and a pixel is hot at a uniform draw equal to the share, which has
+    # probability 2⁻²⁴.
+    "replace FixedPattern::is_none -> bool with false",
+    "replace < with <= in fixed_at",
+    # The error function at exactly 0: either sign of a value within 10⁻⁷ of 0.
+    "replace < with <= in erf$",
 ]

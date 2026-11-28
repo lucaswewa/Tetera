@@ -29,6 +29,11 @@ pub struct SensorParams {
     pub bits: u8,
     /// Pixels binned each way.
     pub binning: u32,
+    /// The fixed pattern: each pixel's offset, electrons, and response, each a Gaussian's σ;
+    /// the share of pixels that are hot; and a hot pixel's dark current, electrons a second.
+    pub fixed: [f32; 4],
+    /// Each colour of the mosaic's row: the light's red, green and blue it sees.
+    pub crosstalk: [[f32; 3]; 3],
 }
 
 /// The pitch, in counts, of a `width` × `height` raw frame made from `rgb_len` values into
@@ -105,7 +110,14 @@ mod device {
                 .arg(&params.ms)
                 .arg(&params.gain)
                 .arg(&bits)
-                .arg(&binning);
+                .arg(&binning)
+                .arg(&params.fixed[0])
+                .arg(&params.fixed[1])
+                .arg(&params.fixed[2])
+                .arg(&params.fixed[3]);
+            for m in params.crosstalk.iter().flatten() {
+                launch.arg(m);
+            }
             let config = LaunchConfig {
                 grid_dim: (width.div_ceil(16), height.div_ceil(16), 1),
                 block_dim: (16, 16, 1),
@@ -115,7 +127,10 @@ mod device {
             // int height, unsigned int seed, unsigned int frame_lo, unsigned int frame_hi,
             // float qe_r, float qe_g, float qe_b, float full_well, float read_noise,
             // float dark_current, float black_level, float electrons_per_count, float ms,
-            // float gain, int bits, int binning), matched here in order and type. Thread
+            // float gain, int bits, int binning, float fixed_offset, float fixed_response,
+            // float hot_fraction, float hot_dark_current, float m00, float m01, float m02,
+            // float m10, float m11, float m12, float m20, float m21, float m22), matched here
+            // in order and type. Thread
             // (col, row) reads three values at 3 · (row · width + col), inside `rgb` of
             // 3 · width · height, and writes one at row · pitch + col, inside `raw` of
             // pitch · height with width <= pitch, both checked above.
@@ -173,6 +188,8 @@ mod tests {
             ms: 10.0,
             gain: 1.0,
             bits: 12,
+            fixed: [0.0; 4],
+            crosstalk: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
             binning: 1,
         }
     }

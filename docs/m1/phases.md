@@ -22,7 +22,7 @@ Each phase has:
 
 - A first estimate is in five parts, in hand-written lines: code, tests, examples, docs-as-code (READMEs, schemas, configuration), and glue. Doc comments and blank lines count. Markdown docs don't.
 - Before a phase's code, its second estimate goes into the plan's change log, in a commit of its own (plan §7).
-- **The target is 1,500 lines a phase. An estimate over 2,000 goes to the owner,** who decides whether to split it. Two specs were over 2,000 (P1.14 and P1.15), and the owner split both on 2026-11-26: P1.14a and P1.14b, P1.15a and P1.15b. P1.14b's second estimate was over 2,000 again, and the agent split it on 2026-11-28 under the owner's standing approval: P1.14b and P1.14c. So was P1.15b's, split the same day into P1.15b, P1.15c and P1.15d, and P1.16's, into P1.16a and P1.16b; and P1.17's, into P1.17a and P1.17b.
+- **The target is 1,500 lines a phase. An estimate over 2,000 goes to the owner,** who decides whether to split it. Two specs were over 2,000 (P1.14 and P1.15), and the owner split both on 2026-11-26: P1.14a and P1.14b, P1.15a and P1.15b. P1.14b's second estimate was over 2,000 again, and the agent split it on 2026-11-28 under the owner's standing approval: P1.14b and P1.14c. So was P1.15b's, split the same day into P1.15b, P1.15c and P1.15d, and P1.16's, into P1.16a and P1.16b; and P1.17's, into P1.17a and P1.17b; and P1.18's, into P1.18a, P1.18b and P1.18c.
 - Specs between 1,500 and 2,000 list a split that is ready if the second estimate grows.
 
 **What every phase does, so the specs don't repeat it** (plan §7):
@@ -30,7 +30,7 @@ Each phase has:
 - tests, examples with a README and a `--smoke` mode, implementation notes, a manual-test entry, new ADRs, the phase's status in the plan;
 - **examples** live in the crate's `examples/` folder and run as `cargo run -p <crate> --example <name>`. With `--smoke`, an example finishes in under 10 seconds and exits 0;
 - the tests follow plan §5.4: they wait for conditions, get their own data roots and ports, and are skipped without their switch (`TETERA_CUDA=1` and so on);
-- **G1** before the PR. **G1c** when the change reaches CUDA code. **G2** at a checkpoint (P1.12c, P1.14c, P1.18). **G3** at P1.21;
+- **G1** before the PR. **G1c** when the change reaches CUDA code. **G2** at a checkpoint (P1.12c, P1.14c, P1.18c). **G3** at P1.21;
 - the notes name the ideas taken from OScope's documents (clean room, D1).
 
 ## Summary
@@ -77,12 +77,14 @@ Each phase has:
 | [P1.16b](#p116b-autofocus-on-the-instrument) | Autofocus on the instrument | P1.16a | 880 | — | G1 |
 | [P1.17a](#p117a-scan-planning-and-the-stop-and-go-engine) | Scan planning and the stop-and-go engine | P1.16b | 1,370 | — | G1 |
 | [P1.17b](#p117b-z-stacks-and-the-scan-thing) | z-stacks and the `scan` Thing | P1.17a | 860 | — | G1 |
-| [P1.18](#p118-calibration) | Calibration (**Checkpoint C**) | P1.17 | 1,900 | Yes | G1, G1c, G2 |
+| [P1.18a](#p118a-calibration-targets-and-the-simulators-truths) | Calibration targets and the simulator's truths | P1.17b | 1,320 | Yes | G1, G1c |
+| [P1.18b](#p118b-the-calibration-routines) | The calibration routines | P1.18a | 1,480 | — | G1 |
+| [P1.18c](#p118c-calibration-sets-the-isp-and-the-calibration-thing) | Calibration sets, the ISP and the `calibration` Thing (**Checkpoint C**) | P1.18b | 1,420 | — | G1, G1c, G2 |
 | [P1.19](#p119-batch-processing) | Batch processing | P1.15b, P1.08e | 1,400 | — | G1, G1c |
 | [P1.20](#p120-status-logs-power-and-settings) | Status, logs, power and settings | P1.15a | 1,780 | — | G1 |
 | [P1.21](#p121-milestone-1-close) | Milestone 1 close | all | 950 | — | G3 |
 
-**In all:** 43 phases since P1.04 to P1.13 were split on 2026-11-27, and P1.14b, P1.15b, P1.16 and P1.17 on 2026-11-28, about **34,800 lines** by first estimates, P1.S0 aside. The median phase is about 1,550.
+**In all:** 45 phases since P1.04 to P1.13 were split on 2026-11-27, and P1.14b, P1.15b, P1.16, P1.17 and P1.18 on 2026-11-28, about **34,800 lines** by first estimates, P1.S0 aside. The median phase is about 1,550.
 
 - **Over 2,000:** none, since the owner split P1.14 and P1.15 on 2026-11-26.
 - **Over the 1,500 target:** 15 phases. They're kept whole, because OScope's second estimates for later phases came in under their specs (M2's median was 0.79) as reuse grew. Twelve of them have a ready split; the other three (P1.04, P1.09, P1.17) are within 3 % of the target.
@@ -92,7 +94,7 @@ Each phase has:
 
 - **A** (P1.12c): the virtual instrument renders H&E live, on the GPU, while the stage moves.
 - **B** (P1.14c): live H&E in a browser page while jogging, from the server.
-- **C** (P1.18): calibrate an objective, autofocus, and scan.
+- **C** (P1.18c): calibrate an objective, autofocus, and scan.
 
 ---
 
@@ -1536,46 +1538,118 @@ Each phase has:
 
 ---
 
-## P1.18: Calibration
+## P1.18a: Calibration targets and the simulator's truths
 
 | | |
 |---|---|
-| Crates | `tetera-workflows`, `tetera-sim`, `tetera-store`, `tetera-imaging`, `tetera-api` |
+| Crates | `tetera-sim`, `tetera-compute`, `tetera-api` |
 | Depends on | P1.17b |
 | ADRs | 0023 the calibration model |
+| Gates | G1, G1c |
+| Spec-first | Yes: the behaviour spec covers P1.18a to P1.18c |
+| Second estimate | code 560 (the targets, a stage micrometer and a 24-patch colour chart, rendered on the CPU 120 and on the GPU, a kernel of their own, 160; the sensor's fixed pattern, its dark offsets and hot pixels, and its colour crosstalk, on both backends 80; each objective's true magnification and the camera's rotation from the simulator's configuration 40; the `simulation` Thing loading a target 80; the truths, as the instrument reports them 80) · tests 560 · examples 120 · docs-as-code 60 · glue 20 = **1,320** (1,716 at ×1.3). P1.18's first estimate, 1,900, was its whole; the agent split it on 2026-11-28 |
+
+**Goal.** Targets to calibrate on, and a virtual instrument with the imperfections calibration finds, each with its truth.
+
+**Scope.**
+
+- **The behaviour spec** for P1.18a to P1.18c, and ADR-0023, the calibration model.
+- **Calibration targets in the simulator:**
+  - **a blank field:** the slide unloaded, as now;
+  - **a stage micrometer:** a 10 µm grid of lines;
+  - **a 24-patch colour chart,** each patch's transmittance known.
+
+  Each is flat, in focus at the section's z and blurred by the optics away from it, and rendered on both backends.
+- **The simulator's truths,** set in its configuration, with defaults an instrument fresh from assembly might have:
+  - the sensor's fixed pattern: each pixel's dark offset, and hot pixels;
+  - the sensor's colour crosstalk;
+  - each objective's true magnification against its nominal one;
+  - the camera's rotation on its mount.
+- **The `simulation` Thing** loads a target, and reports the truths.
+
+**Out of scope.** The routines (P1.18b); calibration sets, the ISP's use of them, and the `calibration` Thing (P1.18c).
+
+**Try it.** `calibration-targets`: each target at 10× on the GPU, against its truth: the micrometer's lines 10 µm apart at the true pixel size and rotated by the mount's angle; the chart's patches; a dark frame's fixed pattern.
+
+**Done when.**
+
+- The spec came first.
+- Each target renders on both backends, the GPU's within the twin harness's tolerance of the CPU's.
+- Dark frames show the fixed pattern: each pixel's mean over frames is its offset, and hot pixels stand out.
+- The micrometer's lines are 10 µm apart at the true pixel size, at the mount's angle.
+
+**Tests.** The targets' transmittance; the twins; the truths through the configuration; the fixed pattern the same from the same seed. **Broken on purpose:** the crosstalk's matrix transposed, and the rotation's sign.
+
+**Open questions.** Q26 (calibration targets in the simulator), answered in the plan: a blank field, a stage micrometer and a colour chart.
+
+---
+
+## P1.18b: The calibration routines
+
+| | |
+|---|---|
+| Crates | `tetera-workflows`, `tetera-imaging` |
+| Depends on | P1.18a |
+| ADRs | — (ADR-0023, from P1.18a) |
+| Gates | G1 |
+| Second estimate | code 640 (the master dark 60; the master flat, defocused, 80; phase correlation, to a fraction of a pixel, 150; the camera-to-stage affine from moves 120; white balance and the CCM by least squares, and the root-polynomial fit 130; colour science, sRGB to CIELAB and ΔE00, 100) · tests 640 · examples 150 · docs-as-code 40 · glue 10 = **1,480** (1,924 at ×1.3), from P1.18's split on 2026-11-28 |
+
+**Goal.** Each routine finds what the simulator set, from frames alone.
+
+**Scope.**
+
+- **Routines,** each run on the instrument as P1.18c's jobs will run them, each with its result and how it was measured:
+  - **master dark:** N frames with the light off;
+  - **master flat:** N frames on the blank field, slightly defocused (shading correction as in Peng and others, 2017);
+  - **pixel size and the camera's rotation:** frames before and after known stage moves, registered by phase correlation (Kuglin and Hines, 1975), give the camera-to-stage affine;
+  - **white balance and the CCM:** least squares from the chart's patches to their reference values; a root-polynomial fit (Finlayson, Mackiewicz and Hurlbert, 2015) as the spec's alternative; the error as ΔE00 (Sharma, Wu and Dalal, 2005).
+
+**Out of scope.** Calibration sets, the ISP's use of them, and the `calibration` Thing (P1.18c). Calibration on real optics (P5.04); measured PSFs (M5).
+
+**Try it.** `calibrate`: every routine at 10×, with the recovered values against the simulator's truth.
+
+**Done when.**
+
+- Pixel size is recovered within 0.5 %, and rotation within 0.1°.
+- After flat correction, the blank field is uniform within 1 %.
+- The CCM's mean colour error over the chart is ΔE00 of 2 or less.
+
+**Tests.** Phase correlation on known shifts with noise; the affine fit; the CCM's fit on synthetic patches; ΔE00 on Sharma, Wu and Dalal's test pairs. **Broken on purpose:** the sign of the rotation.
+
+**Open questions.** None.
+
+---
+
+## P1.18c: Calibration sets, the ISP and the `calibration` Thing
+
+| | |
+|---|---|
+| Crates | `tetera-workflows`, `tetera-store`, `tetera-acquire`, `tetera-api` |
+| Depends on | P1.18b |
+| ADRs | — (ADR-0023, from P1.18a) |
 | Gates | G1, G1c, **G2 (Checkpoint C)** |
-| Spec-first | Yes |
-| First estimate | code 1,300 · tests 500 · examples 100 = **1,900** |
-| Ready split | P1.18a: targets, dark, flat, pixel size and rotation (~1,000) · P1.18b: colour, calibration sets, the `calibration` Thing, Checkpoint C (~900) |
+| Second estimate | code 620 (calibration sets, per objective, with versions, in SQLite and files 180; the live preview's dark, flat and colour from the fitted objective's current set, and datasets' pixel size from it 160; the `calibration` Thing: sets, routines as jobs, and the steps a wizard follows 280) · tests 620 · examples 100 · docs-as-code 60 · glue 20 = **1,420** (1,846 at ×1.3), from P1.18's split on 2026-11-28 |
 
 **Goal.** Calibrate each objective from routines the user can run, and apply the results without being asked.
 
 **Scope.**
 
-- **Calibration targets in the simulator:** a blank field; a stage micrometer (a 10 µm grid); a 24-patch colour chart with known values.
-- **Routines,** each a job:
-  - **master dark:** N frames with the light off;
-  - **master flat:** N frames on the blank field, slightly defocused (shading correction as in Peng and others, 2017);
-  - **pixel size and the camera's rotation:** frames before and after known stage moves, registered by phase correlation (Kuglin and Hines, 1975), give the camera-to-stage affine;
-  - **white balance and the CCM:** least squares from the chart's patches to their reference values; a root-polynomial fit (Finlayson, Mackiewicz and Hurlbert, 2015) as the spec's alternative.
-- **Calibration sets,** per objective, with versions, in SQLite and files. The ISP uses the fitted objective's current set.
-- **The `calibration` Thing:** sets, routines, and the steps a wizard follows (for M4).
+- **Calibration sets,** per objective, with versions, in SQLite and files. The ISP uses the fitted objective's current set; datasets take their pixel size from it.
+- **The `calibration` Thing:** sets, the routines as jobs, and the steps a wizard follows (for M4).
+- **Checkpoint C.**
 
-**Out of scope.** Calibration on real optics (P5.04); measured PSFs (M5).
+**Out of scope.** As P1.18b.
 
-**Try it.** `calibrate`: every routine at 10×, with the recovered values against the simulator's truth. **Checkpoint C's demo script:** calibrate 10×, autofocus, and run a 5 × 5 scan.
+**Try it.** `calibrate`: every routine at 10× through the `calibration` Thing, the set it makes, and the preview before and after. **Checkpoint C's demo script:** calibrate 10×, autofocus, and run a 5 × 5 scan.
 
 **Done when.**
 
-- The spec came first.
-- Pixel size is recovered within 0.5 %, and rotation within 0.1°.
-- After flat correction, the blank field is uniform within 1 %.
-- The CCM's mean colour error over the chart is ΔE00 of 2 or less (Sharma, Wu and Dalal, 2005, for ΔE00).
 - Changing the objective changes the calibration the preview uses.
+- Checkpoint C passes: the owner runs its demo script, with A's and B's, and the systemd steps.
 
-**Tests.** Phase correlation on known shifts with noise; the affine fit; the CCM's fit on synthetic patches; sets and versions. **Broken on purpose:** the sign of the rotation, and the choice of set by objective.
+**Tests.** Sets and versions; the ISP's set by objective; the Thing over HTTP. **Broken on purpose:** the choice of set by objective.
 
-**Open questions.** Q26 (calibration targets in the simulator).
+**Open questions.** None.
 
 ---
 

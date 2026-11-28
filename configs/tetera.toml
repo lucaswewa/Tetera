@@ -38,6 +38,19 @@ noise_seed = 1
 # Leave it out for no slide.
 sample = { seed = 7, thickness = 4.0, folds = false }
 
+[simulator.truths]
+# What calibration finds (P1.18a): the camera's rotation on its mount, degrees; each
+# objective's true magnification over its nominal one; the sensor's fixed pattern, each
+# pixel's offset (electrons) and response (a fraction), the share of hot pixels and their dark
+# current (electrons a second); and its colour crosstalk, red's, green's and blue's rows.
+mounting_angle_deg = 0.6
+magnification = { "5x" = 1.008, "10x" = 0.988, "20x" = 1.006, "50x" = 0.993 }
+offset_e = 3.0
+response = 0.01
+hot_fraction = 0.0002
+hot_dark_current = 40000.0
+crosstalk = [[0.82, 0.15, 0.03], [0.08, 0.84, 0.08], [0.03, 0.17, 0.80]]
+
 [objectives]
 # The catalogue of objectives, and the one fitted at the start.
 catalogue = "objectives.toml"

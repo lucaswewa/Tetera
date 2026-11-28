@@ -5,6 +5,11 @@
 //!
 //! The noise comes from integer hashes of the seed, the pixel and the frame's number, so a
 //! frame repeats exactly from its seed on the same backend.
+//!
+//! **Its fixed pattern and crosstalk** (P1.18a, ADR-0023), for calibration to find: each
+//! pixel's offset and response, hot pixels, from the seed and the same in every frame; and
+//! each colour of the mosaic seeing a row of a matrix of the light's red, green and blue. The
+//! defaults are ideal: none, and the identity.
 
 use crate::noise::{Seed, hash, unit};
 use rayon::prelude::*;
@@ -26,6 +31,41 @@ pub struct SensorModel {
     pub black_level: u16,
     /// Electrons a count at a gain of 1, in 12 bits.
     pub electrons_per_count: f32,
+    /// What differs from pixel to pixel, the same in every frame.
+    pub fixed: FixedPattern,
+    /// Each colour of the mosaic's row, red, green and blue: the light's red, green and blue
+    /// it sees.
+    pub crosstalk: [[f32; 3]; 3],
+}
+
+/// No crosstalk: each colour sees its own light.
+pub const IDENTITY: [[f32; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+
+/// A sensor's fixed pattern: what differs from pixel to pixel, the same in every frame.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct FixedPattern {
+    /// Each pixel's offset, a Gaussian's σ, electrons.
+    pub offset: f32,
+    /// Each pixel's response, a Gaussian's σ about 1.
+    pub response: f32,
+    /// The share of its pixels that are hot.
+    pub hot_fraction: f32,
+    /// A hot pixel's dark current, electrons a second, besides the sensor's own.
+    pub hot_dark_current: f32,
+}
+
+impl FixedPattern {
+    /// None: every pixel alike.
+    pub const NONE: FixedPattern = FixedPattern {
+        offset: 0.0,
+        response: 0.0,
+        hot_fraction: 0.0,
+        hot_dark_current: 0.0,
+    };
+
+    fn is_none(&self) -> bool {
+        self.offset == 0.0 && self.response == 0.0 && self.hot_fraction == 0.0
+    }
 }
 
 impl Default for SensorModel {
@@ -38,6 +78,8 @@ impl Default for SensorModel {
             dark_current: 0.5,
             black_level: 100,
             electrons_per_count: 3.76,
+            fixed: FixedPattern::NONE,
+            crosstalk: IDENTITY,
         }
     }
 }
@@ -82,6 +124,9 @@ pub fn bayer(col: u32, row: u32) -> usize {
 
 const SHOT: u32 = 40;
 const READ: u32 = 41;
+const OFFSET: u32 = 50;
+const RESPONSE: u32 = 51;
+const HOT: u32 = 52;
 
 /// A uniform draw in (0, 1] for pixel (`col`, `row`) of frame `frame`, the `k`th for `salt`.
 fn draw(seed: Seed, salt: u32, col: u32, row: u32, frame: u64, k: u32) -> f32 {
@@ -129,6 +174,40 @@ fn poisson(seed: Seed, col: u32, row: u32, frame: u64, mean: f32) -> f32 {
     k
 }
 
+/// Pixel (`col`, `row`)'s fixed pattern, binned `binning` × `binning`: its pixels' offsets
+/// summed, electrons; their responses' mean; and their hot pixels' dark current summed,
+/// electrons a second.
+pub fn fixed_at(
+    pattern: &FixedPattern,
+    seed: Seed,
+    col: u32,
+    row: u32,
+    binning: u32,
+) -> (f32, f32, f32) {
+    if pattern.is_none() {
+        return (0.0, 1.0, 0.0);
+    }
+    let (mut offset, mut response, mut hot) = (0.0f32, 0.0f32, 0.0f32);
+    for j in 0..binning {
+        for i in 0..binning {
+            let (c, r) = (col * binning + i, row * binning + j);
+            offset += pattern.offset * normal(seed, OFFSET, c, r, 0);
+            response += 1.0 + pattern.response * normal(seed, RESPONSE, c, r, 0);
+            if unit(hash(seed, HOT, c as i32, r as i32, 0)) < pattern.hot_fraction {
+                hot += pattern.hot_dark_current;
+            }
+        }
+    }
+    (offset, response / (binning * binning) as f32, hot)
+}
+
+/// The light pixel (`col`, `row`) of the mosaic sees of `rgb`, through its colour's row of
+/// `crosstalk`.
+pub fn seen(crosstalk: &[[f32; 3]; 3], rgb: [f32; 3], col: u32, row: u32) -> f32 {
+    let m = crosstalk[bayer(col, row)];
+    m[0] * rgb[0] + m[1] * rgb[1] + m[2] * rgb[2]
+}
+
 /// One pixel's count: `irradiance` in its colour, photoelectrons a ms at quantum efficiency 1,
 /// from `model`, exposed as `exposure`.
 pub fn pixel(
@@ -144,9 +223,11 @@ pub fn pixel(
     let area = b * b;
     let ms = exposure.time.as_secs_f32() * 1e3;
     let colour = bayer(col, row);
-    let mean =
-        irradiance * model.quantum_efficiency[colour] * ms + model.dark_current * area * ms * 1e-3;
+    let (offset, response, hot) = fixed_at(&model.fixed, seed, col, row, exposure.binning);
+    let mean = irradiance * model.quantum_efficiency[colour] * response * ms
+        + (model.dark_current * area + hot) * ms * 1e-3;
     let electrons = poisson(seed, col, row, frame, mean)
+        + offset
         + model.read_noise * b * normal(seed, READ, col, row, frame);
     // Read noise may take a dark pixel below its black level; only the well has a limit.
     let well = electrons.min(model.full_well * area);
@@ -191,7 +272,7 @@ pub fn expose(
                 frame,
                 col,
                 row,
-                rgb[k][bayer(col, row)] * area,
+                seen(&model.crosstalk, rgb[k], col, row) * area,
             )
         })
         .collect())
@@ -418,5 +499,206 @@ mod tests {
                 "a frame number's high bits, {high:#x}"
             );
         }
+    }
+
+    /// The fixed pattern a fresh instrument has (P1.18a): σ 3 electrons of offset, 1 % of
+    /// response, and hot pixels, here 1 in 200 so a small frame has some.
+    fn fresh() -> FixedPattern {
+        FixedPattern {
+            offset: 3.0,
+            response: 0.01,
+            hot_fraction: 0.005,
+            hot_dark_current: 40_000.0,
+        }
+    }
+
+    #[test]
+    fn the_fixed_pattern_is_the_seeds_and_the_same_in_every_frame() {
+        let seed = Seed::new(11);
+        assert_eq!(
+            fixed_at(&FixedPattern::NONE, seed, 3, 4, 1),
+            (0.0, 1.0, 0.0)
+        );
+        let a = fixed_at(&fresh(), seed, 3, 4, 1);
+        assert_eq!(a, fixed_at(&fresh(), seed, 3, 4, 1));
+        assert_ne!(
+            a,
+            fixed_at(&fresh(), Seed::new(12), 3, 4, 1),
+            "another seed"
+        );
+        assert_ne!(a, fixed_at(&fresh(), seed, 4, 4, 1), "another pixel");
+        // Each pixel's response about 1, σ 1 %; its offset about 0, σ 3 electrons.
+        let n = 128u32;
+        let all: Vec<(f32, f32, f32)> = (0..n * n)
+            .map(|k| fixed_at(&fresh(), seed, k % n, k / n, 1))
+            .collect();
+        let spread = |f: &dyn Fn(&(f32, f32, f32)) -> f32| {
+            let m = all.iter().map(|x| f64::from(f(x))).sum::<f64>() / all.len() as f64;
+            let v = all
+                .iter()
+                .map(|x| (f64::from(f(x)) - m).powi(2))
+                .sum::<f64>()
+                / all.len() as f64;
+            (m, v.sqrt())
+        };
+        let (m, s) = spread(&|x| x.1);
+        assert!(
+            (m - 1.0).abs() < 1e-3 && (s - 0.01).abs() < 1e-3,
+            "{m}, {s}"
+        );
+        let (m, s) = spread(&|x| x.0);
+        assert!(m.abs() < 0.1 && (s - 3.0).abs() < 0.1, "{m}, {s}");
+        let hot = all.iter().filter(|x| x.2 > 0.0).count() as f64 / all.len() as f64;
+        assert!((hot - 0.005).abs() < 0.0015, "{hot}");
+        // Binned 2 × 2: its four pixels' offsets and hot pixels summed, their responses' mean.
+        let quad: Vec<_> = [(6, 8), (7, 8), (6, 9), (7, 9)]
+            .iter()
+            .map(|&(c, r)| fixed_at(&fresh(), seed, c, r, 1))
+            .collect();
+        let (o, r, h) = fixed_at(&fresh(), seed, 3, 4, 2);
+        assert!((o - quad.iter().map(|q| q.0).sum::<f32>()).abs() < 1e-4);
+        assert!((r - quad.iter().map(|q| q.1).sum::<f32>() / 4.0).abs() < 1e-6);
+        assert_eq!(h, quad.iter().map(|q| q.2).sum::<f32>());
+    }
+
+    #[test]
+    fn a_pixels_fixed_pattern_is_its_own_draws_of_the_seed() {
+        // Each part from its own salt, at frame 0: what the GPU's twin draws too.
+        let seed = Seed::new(17);
+        let p = fresh();
+        for (c, r) in [(0u32, 0u32), (5, 9), (31, 2), (100, 77)] {
+            let (offset, response, hot) = fixed_at(&p, seed, c, r, 1);
+            assert_eq!(offset, p.offset * normal(seed, OFFSET, c, r, 0));
+            assert_eq!(response, 1.0 + p.response * normal(seed, RESPONSE, c, r, 0));
+            let is_hot = unit(hash(seed, HOT, c as i32, r as i32, 0)) < p.hot_fraction;
+            assert_eq!(hot, if is_hot { p.hot_dark_current } else { 0.0 });
+        }
+    }
+
+    #[test]
+    fn each_part_of_the_fixed_pattern_shows_on_its_own() {
+        let seed = Seed::new(13);
+        let parts = [
+            FixedPattern {
+                offset: 3.0,
+                ..FixedPattern::NONE
+            },
+            FixedPattern {
+                response: 0.1,
+                ..FixedPattern::NONE
+            },
+            FixedPattern {
+                hot_fraction: 0.05,
+                hot_dark_current: 40_000.0,
+                ..FixedPattern::NONE
+            },
+        ];
+        for part in parts {
+            let differ = (0..32 * 32u32)
+                .filter(|k| fixed_at(&part, seed, k % 32, k / 32, 1) != (0.0, 1.0, 0.0))
+                .count();
+            assert!(differ > 20, "{part:?}: {differ} pixels differ");
+        }
+        // A pixel's response scales its light: its green pixels brighter where it is higher.
+        let model = SensorModel {
+            read_noise: 0.0,
+            dark_current: 0.0,
+            fixed: parts[1],
+            ..SensorModel::default()
+        };
+        let field = vec![[400.0f32; 3]; 64 * 64];
+        let raw = expose(&field, 64, 64, &model, &exposure(10, 1.0, 12), 13, 0).unwrap();
+        let (x, y): (Vec<f64>, Vec<f64>) = (0..64 * 64u32)
+            .filter(|k| bayer(k % 64, k / 64) == 1)
+            .map(|k| {
+                let response = fixed_at(&model.fixed, seed, k % 64, k / 64, 1).1;
+                (f64::from(response), f64::from(raw[k as usize]))
+            })
+            .unzip();
+        let n = x.len() as f64;
+        let (mx, my) = (x.iter().sum::<f64>() / n, y.iter().sum::<f64>() / n);
+        let cov: f64 = x.iter().zip(&y).map(|(a, b)| (a - mx) * (b - my)).sum();
+        let vx: f64 = x.iter().map(|a| (a - mx).powi(2)).sum();
+        let vy: f64 = y.iter().map(|b| (b - my).powi(2)).sum();
+        let r = cov / (vx * vy).sqrt();
+        assert!(r > 0.9, "the counts' correlation with the response: {r}");
+    }
+
+    #[test]
+    fn dark_frames_show_the_fixed_pattern() {
+        let m = SensorModel {
+            fixed: fresh(),
+            ..SensorModel::default()
+        };
+        let (w, h) = (64u32, 48u32);
+        let e = exposure(10, 1.0, 12);
+        let dark = vec![[0.0f32; 3]; (w * h) as usize];
+        let frames: Vec<Vec<u16>> = (0..64)
+            .map(|f| expose(&dark, w, h, &m, &e, 5, f).unwrap())
+            .collect();
+        let seed = Seed::new(5);
+        let mut means = Vec::new();
+        for k in 0..(w * h) as usize {
+            let (col, row) = (k as u32 % w, k as u32 / w);
+            let values: Vec<f64> = frames.iter().map(|f| f64::from(f[k])).collect();
+            let mean = values.iter().sum::<f64>() / 64.0;
+            let sd = (values.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / 63.0).sqrt();
+            let (offset, _, hot) = fixed_at(&m.fixed, seed, col, row, 1);
+            let electrons = f64::from(offset) + f64::from(m.dark_current + hot) * 10e-3;
+            let want = f64::from(m.black_level) + electrons / f64::from(m.electrons_per_count);
+            // Four standard errors, and a little for the rounding of a quiet pixel.
+            assert!(
+                (mean - want).abs() <= 4.0 * sd / 8.0 + 0.05,
+                "({col}, {row}): {mean} against {want}, σ {sd}"
+            );
+            means.push((mean, hot > 0.0));
+        }
+        // The hot pixels are the brightest.
+        let hot = means.iter().filter(|(_, h)| *h).count();
+        assert!(hot > 0);
+        means.sort_by(|a, b| b.0.total_cmp(&a.0));
+        assert!(means[..hot].iter().all(|(_, h)| *h), "the hot ones first");
+    }
+
+    #[test]
+    fn each_colour_sees_its_row_of_the_crosstalk() {
+        let m = [[0.82, 0.15, 0.03], [0.08, 0.84, 0.08], [0.03, 0.17, 0.80]];
+        let red = [100.0f32, 0.0, 0.0];
+        assert!((seen(&m, red, 0, 0) - 82.0).abs() < 1e-4, "a red pixel");
+        assert!((seen(&m, red, 1, 0) - 8.0).abs() < 1e-4, "a green pixel");
+        assert!((seen(&m, red, 1, 1) - 3.0).abs() < 1e-4, "a blue pixel");
+        let white = [50.0f32; 3];
+        for (c, r) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            assert!(
+                (seen(&m, white, c, r) - 50.0).abs() < 1e-4,
+                "white stays white"
+            );
+        }
+        // The identity changes nothing, to the bit.
+        let rgb = [123.456f32, 7.89, 0.001];
+        for (c, r) in [(0, 0), (1, 0), (1, 1)] {
+            assert_eq!(seen(&IDENTITY, rgb, c, r), rgb[bayer(c, r)]);
+        }
+        // Through a frame: a red field's green pixels see 8 % of it, its red ones 82 %.
+        let model = SensorModel {
+            read_noise: 0.0,
+            dark_current: 0.0,
+            crosstalk: m,
+            ..SensorModel::default()
+        };
+        let e = exposure(10, 1.0, 12);
+        let black = f64::from(model.black_level);
+        let field = vec![[100.0f32, 0.0, 0.0]; 64 * 64];
+        let raw = expose(&field, 64, 64, &model, &e, 7, 3).unwrap();
+        let mean = |colour: usize| {
+            let v: Vec<f64> = (0..64 * 64u32)
+                .filter(|k| bayer(k % 64, k / 64) == colour)
+                .map(|k| f64::from(raw[k as usize]) - black)
+                .collect();
+            v.iter().sum::<f64>() / v.len() as f64
+        };
+        let qe = model.quantum_efficiency;
+        let (r, g) = (mean(0) / f64::from(qe[0]), mean(1) / f64::from(qe[1]));
+        assert!((g / r - 0.08 / 0.82).abs() < 0.005, "{r} {g}");
     }
 }

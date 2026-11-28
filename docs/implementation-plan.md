@@ -278,7 +278,7 @@ Tetera/
 | `datasets` | The Gallery: datasets, thumbnails, metadata, delete, export | P1.15d |
 | `autofocus` | Autofocus as a job | P1.16b |
 | `scan` | Planners, plan preview, start, live progress | P1.17b |
-| `calibration` | Per-objective calibration sets, routines, the wizard's steps | P1.18 |
+| `calibration` | Per-objective calibration sets, routines, the wizard's steps | P1.18c |
 | `pipeline` | The node catalogue, recipes, runs on datasets | P1.08a–e, P1.19 |
 | `status` | Each subsystem's health, rolled up into one status | P1.20 |
 | `logs` | Records, filters, live tail | P1.20 |
@@ -523,7 +523,7 @@ GPU-first, with a bit-exact CPU reference on each backend, and the two backends 
 
 **Approval.** The owner reviews and approves every PR before it is merged *(proposed, Q40)*. Nothing is pushed to `main`, and no tag is created, without the owner's word.
 
-**Spec-first phases** open their notes with a behaviour spec and its literature before any code: P1.07a, P1.07b, P1.11, P1.16a, P1.18, P3.02, P3.06, P3.08 and P3.09.
+**Spec-first phases** open their notes with a behaviour spec and its literature before any code: P1.07a, P1.07b, P1.11, P1.16a, P1.18a, P3.02, P3.06, P3.08 and P3.09.
 
 **Checkpoints.** Each stage that ends in a checkpoint has a demo script in its last phase's notes, and runs the checkpoint gate (G2).
 
@@ -632,7 +632,9 @@ The tables give each phase's scope. The detailed specs (goal, scope, example, do
 | P1.16b | Autofocus on the instrument | Frames after the stage stops; a job; the `autofocus` Thing | `ex-autofocus` at 5× and 50× | — |
 | P1.17a | Scan planning and the stop-and-go engine | Planners (XY snake, z-scan), the plan's time, the stop-and-go engine, positions in the metadata, a dataset of tiles | `ex-scan`: a 5 × 5 snake | 0022 |
 | P1.17b | z-stacks and the `scan` Thing | z-stacks as 3D arrays; the `scan` Thing, pause and resume | `ex-scan`: a 21-plane z-scan | — |
-| P1.18 | Calibration *(spec-first)* | Calibration targets in the simulator; master dark and flat; pixel size and rotation from moves; CCM from a colour chart; per-objective sets, applied by the ISP. **Checkpoint C:** calibrate, autofocus, scan | `ex-calibrate` | 0023 |
+| P1.18a | Calibration targets and the simulator's truths *(spec-first)* | A stage micrometer and a colour chart in the simulator; the sensor's fixed pattern and crosstalk, each objective's true magnification, the camera's rotation | `ex-calibration-targets` | 0023 |
+| P1.18b | The calibration routines | Master dark and flat; pixel size and rotation from moves; white balance and the CCM from a colour chart | `ex-calibrate` | — |
+| P1.18c | Calibration sets, the ISP and the `calibration` Thing | Per-objective sets, applied by the ISP; the `calibration` Thing. **Checkpoint C:** calibrate, autofocus, scan | `ex-calibrate` through the Thing | — |
 
 #### Stage 1F: Running an instrument (ends with Milestone 1)
 
@@ -739,7 +741,7 @@ Numbered across the project. Each is written in the phase named.
 | 0020 | The job service | P1.15a |
 | 0021 | Datasets on disk | P1.15b |
 | 0022 | Scan planning and the scan engine | P1.17a |
-| 0023 | The calibration model | P1.18 |
+| 0023 | The calibration model | P1.18a |
 | 0024 | Power actions under WSL2 | P1.20 |
 | 0025 | Extension packages | P2.01 |
 | 0026 | The Rust extension ABI | P2.02 |
@@ -1194,3 +1196,5 @@ Each question has this draft's assumption in **bold**. Answer any of them, and t
 | 2026-11-28 | **P1.17's second estimate,** before its code, counting tests at the code's size: code 960 (the planners 160; the plan's time 100; the stage's acceleration 20; the engine, pause, resume and cancel, and a dataset of tiles 320; a dataset's z axis 120; the z-scan 60; the `scan` Thing 180) · tests 960 · examples 220 · docs-as-code 70 · glue 20 = 2,230, 2,899 at ×1.3, against 1,530 first. Over 2,000: **split by the agent** under the owner's standing approval. P1.17a, scan planning and the stop-and-go engine, with ADR-0022: **1,370**, 1,781 at ×1.3. P1.17b, z-stacks and the `scan` Thing: **860**, 1,118 at ×1.3. P1.18 now depends on P1.17b. 80 phases, M1 43 |
 | 2026-11-28 | **P1.17a measured 1,731 lines against its estimate of 1,370 (×1.26):** code 753, tests 832. Scans planned and run stop and go: an XY snake and z-scans, each with its estimated time; each tile the first full-resolution frame exposed a settle after the stage stopped, its position from the stage. A 5 × 5 snake at 10× within 1.5 % of its estimate, its positions at the simulator's truth; a cancel keeps the tiles taken. A camera mode now states its rate in 16-bit words ([notes](m1/notes/P1.17a-scan-planning-and-the-stop-and-go-engine.md#size)) |
 | 2026-11-28 | **P1.17b measured 948 lines against its estimate of 860 (×1.10):** code 368, tests 358. A z-scan's dataset is a z-stack, one 3D array of c, z, y and x, its planes' step in its scale, read back whole; the `scan` Thing previews a plan, runs a scan as a job, pauses and resumes it, and says how far it has got. A 21-plane z-scan at 10× read back as 21 × 3648 × 5472 ([notes](m1/notes/P1.17b-z-stacks-and-the-scan-thing.md#size)) |
+| 2026-11-28 | **P1.18's second estimate,** before its code, counting tests at the code's size: code 1,820 (the targets, a stage micrometer and a colour chart, on both backends 280; the simulator's truths, the sensor's fixed pattern and crosstalk, each objective's true magnification and the camera's rotation 120; the `simulation` Thing's targets and truths 160; the master dark and flat 140; phase correlation and the camera-to-stage affine 270; white balance, the CCM and ΔE00 230; calibration sets 180; the ISP's use of them 160; the `calibration` Thing 280) · tests 1,820 · examples 370 · docs-as-code 160 · glue 50 = 4,220, 5,486 at ×1.3, against 1,900 first. The first estimate had no truths in the simulator for the routines to find: its fixed pattern, crosstalk, magnification error and rotation. Over 2,000: **split by the agent** under the owner's standing approval, in three, as the ready split's two halves were each over 2,000 at ×1.3. P1.18a, calibration targets and the simulator's truths, spec-first, with ADR-0023: **1,320**, 1,716 at ×1.3. P1.18b, the calibration routines: **1,480**, 1,924 at ×1.3. P1.18c, calibration sets, the ISP and the `calibration` Thing, with Checkpoint C: **1,420**, 1,846 at ×1.3. 82 phases, M1 45 |
+| 2026-11-28 | **P1.18a measured 2,190 lines against its estimate of 1,320 (×1.66):** code 957, tests 884. The simulator has calibration's truths: the sensor's fixed pattern and crosstalk, each objective's true magnification and the camera's rotation, ideal by default in `tetera-sim` and a fresh instrument's in `[simulator.truths]`; a stage micrometer and a 24-patch colour chart render on both backends, the GPU's within 4 × 10⁻⁷; the `simulation` Thing loads them and says the truths. The micrometer gives the pixel at 10× within 0.033 % and the angle within 0.003° ([notes](m1/notes/P1.18a-calibration-targets-and-the-simulators-truths.md#size)) |

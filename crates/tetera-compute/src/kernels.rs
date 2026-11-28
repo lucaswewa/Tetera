@@ -103,6 +103,13 @@ pub const SENSOR: KernelSource = KernelSource {
     fatbin: generated::SENSOR_FATBIN,
 };
 
+/// `kernels/target.cu`: calibration targets, lit (P1.18a).
+pub const TARGET: KernelSource = KernelSource {
+    name: "target",
+    source: generated::TARGET_SOURCE,
+    fatbin: generated::TARGET_FATBIN,
+};
+
 /// `kernels/demosaic.cu`: bilinear and Malvar-He-Cutler demosaicking.
 pub const DEMOSAIC: KernelSource = KernelSource {
     name: "demosaic",

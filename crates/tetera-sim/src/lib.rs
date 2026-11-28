@@ -27,6 +27,10 @@
 //! - [`optics`]: the field the sensor sees, its field of view, depth groups, blur,
 //!   vignetting and light, on the CPU; on the GPU from the tiles, with `cuda`;
 //! - [`light`]: [`VirtualIllumination`], the simulated light.
+//!
+//! From P1.18a:
+//! - [`targets`]: calibration targets, a stage micrometer and a colour chart, on the CPU; on
+//!   the GPU with `cuda`. The sensor's fixed pattern and crosstalk are [`sensor`]'s.
 
 pub mod camera;
 pub mod clock;
@@ -40,6 +44,7 @@ pub mod optics;
 pub mod render;
 pub mod sensor;
 pub mod stage;
+pub mod targets;
 pub mod tiles;
 
 pub use camera::{Backend, Scene, SdkProcessing, VirtualCamera, VirtualCameraConfig};
@@ -49,8 +54,9 @@ pub use light::VirtualIllumination;
 pub use motion::{AxisLimits, Profile};
 pub use optics::{Field, FieldOfView, Light, Motion, Optics};
 pub use render::{Depth, Region, Rendered, render};
-pub use sensor::{Exposure, SensorModel};
+pub use sensor::{Exposure, FixedPattern, SensorModel};
 pub use stage::{
     GrblState, Report, VirtualAxis, VirtualStage, VirtualStageConfig, VirtualStageFault,
 };
+pub use targets::Target;
 pub use tiles::{CacheStats, TileCache, TileDepth, TileKey};

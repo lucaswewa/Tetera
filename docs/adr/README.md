@@ -28,3 +28,4 @@ The [plan's §10](../implementation-plan.md#10-planned-adrs) lists the ADRs stil
 | [0020](0020-the-job-service.md) | The job service | Accepted | P1.15a |
 | [0021](0021-datasets-on-disk.md) | Datasets on disk | Accepted | P1.15b |
 | [0022](0022-scan-planning-and-the-scan-engine.md) | Scan planning and the scan engine | Accepted | P1.17a |
+| [0023](0023-the-calibration-model.md) | The calibration model | Accepted | P1.18a |

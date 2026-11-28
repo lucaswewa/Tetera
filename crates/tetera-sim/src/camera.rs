@@ -10,6 +10,7 @@ use crate::light::{CHANNEL, VirtualIllumination};
 use crate::optics::{FieldOfView, MICHROME_20, Motion, Optics, Sensor, bare_field, field_moving};
 use crate::sensor::{Exposure, SensorModel, bayer, expose};
 use crate::stage::VirtualStage;
+use crate::targets::{Target, sigma, target_field};
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -134,6 +135,9 @@ pub struct VirtualCameraConfig {
     pub model: SensorModel,
     /// Its rows against the stage's x axis, radians.
     pub mounting_angle: f64,
+    /// Each objective's true magnification against its nominal one, by name: 1.012 for 1.2 %
+    /// more. One not named is as nominal (P1.18a).
+    pub true_magnification: Vec<(String, f64)>,
     /// The noise's seed.
     pub seed: u64,
     /// The stage's z, µm, at which the objective focuses on the section's lower face.
@@ -154,6 +158,7 @@ impl Default for VirtualCameraConfig {
             sensor: MICHROME_20,
             model: SensorModel::default(),
             mounting_angle: 0.0,
+            true_magnification: Vec::new(),
             seed: 1,
             section_z: 1_000.0,
             max_blur: 48.0,
@@ -164,6 +169,14 @@ impl Default for VirtualCameraConfig {
 }
 
 impl VirtualCameraConfig {
+    /// Objective `name`'s true magnification over its nominal one: 1 if not named.
+    pub fn magnification_scale(&self, name: &str) -> f64 {
+        self.true_magnification
+            .iter()
+            .find(|(n, _)| n == name)
+            .map_or(1.0, |(_, m)| *m)
+    }
+
     /// Whether it makes a camera.
     pub fn check(&self) -> Result<()> {
         let s = self.sensor;
@@ -171,6 +184,10 @@ impl VirtualCameraConfig {
             || s.height < 6
             || !(s.pixel.is_finite() && s.pixel > 0.0)
             || !self.mounting_angle.is_finite()
+            || !self
+                .true_magnification
+                .iter()
+                .all(|(_, m)| m.is_finite() && *m > 0.0)
             || !self.section_z.is_finite()
             || !(self.max_blur.is_finite() && self.max_blur >= 1.0)
             || self.pool == 0
@@ -275,6 +292,8 @@ struct Shared {
     renderer: Renderer,
     /// The sample on the stage now, if any.
     sample: RwLock<Option<HeSample>>,
+    /// The calibration target on the stage now, if any, in the sample's place.
+    target: RwLock<Option<Target>>,
     /// The camera's own threads, so its frames don't queue behind other work on rayon's
     /// global pool.
     workers: rayon::ThreadPool,
@@ -369,6 +388,7 @@ impl VirtualCamera {
                 made: config,
                 clock: scene.stage.clock().clone(),
                 sample: RwLock::new(Some(scene.sample)),
+                target: RwLock::new(None),
                 scene,
                 renderer,
                 workers,
@@ -393,12 +413,50 @@ impl VirtualCamera {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The calibration target on the stage, if there is one.
+    pub fn target(&self) -> Option<Target> {
+        *self
+            .shared
+            .target
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Puts `target` on the stage in place of the sample, or takes it away: frames show bare
+    /// glass. Takes effect from the next frame (P1.18a).
+    pub fn set_target(&self, target: Option<Target>) -> Result<()> {
+        #[cfg(feature = "cuda")]
+        if let Renderer::Gpu(tiles, _) = &self.shared.renderer {
+            tiles.set_target(target)?;
+        }
+        if target.is_some() {
+            *self
+                .shared
+                .sample
+                .write()
+                .unwrap_or_else(PoisonError::into_inner) = None;
+        }
+        *self
+            .shared
+            .target
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = target;
+        Ok(())
+    }
+
     /// Puts `sample` on the stage, or takes the slide away: frames show bare glass. Takes
     /// effect from the next frame.
     pub fn set_sample(&self, sample: Option<HeSample>) -> Result<()> {
         #[cfg(feature = "cuda")]
         if let Renderer::Gpu(tiles, _) = &self.shared.renderer {
             tiles.set_sample(sample)?;
+        }
+        if sample.is_some() {
+            *self
+                .shared
+                .target
+                .write()
+                .unwrap_or_else(PoisonError::into_inner) = None;
         }
         *self
             .shared
@@ -493,7 +551,10 @@ impl Shared {
         // With no objective fitted, nothing reaches the sensor but its own noise.
         let fitted = self.scene.objectives.fitted();
         let (magnification, na) = match &fitted {
-            Some(o) => (o.magnification, o.numerical_aperture),
+            Some(o) => (
+                o.magnification * self.made.magnification_scale(&o.name),
+                o.numerical_aperture,
+            ),
             None => (10.0, 0.28),
         };
         let optics = Optics {
@@ -505,6 +566,7 @@ impl Shared {
             light.intensity = 0.0;
         }
         let sample = *self.sample.read().unwrap_or_else(PoisonError::into_inner);
+        let target = *self.target.read().unwrap_or_else(PoisonError::into_inner);
         let thickness = sample.map_or(0.0, |s| f64::from(s.section().thickness));
         let reach = optics.defocus_for_blur(self.made.max_blur);
         let focus = (middle.z.um() - self.made.section_z).clamp(-reach, thickness + reach);
@@ -533,9 +595,12 @@ impl Shared {
         let stride = frame.layout().stride;
         match &self.renderer {
             Renderer::Cpu => {
-                let field = match &sample {
-                    Some(sample) => field_moving(sample, &fov, &motion, &light, focus)?,
-                    None => bare_field(&fov, &light),
+                let field = match (&target, &sample) {
+                    (Some(target), _) => {
+                        target_field(target, &fov, &light, sigma(&fov.optics, focus))
+                    }
+                    (None, Some(sample)) => field_moving(sample, &fov, &motion, &light, focus)?,
+                    (None, None) => bare_field(&fov, &light),
                 };
                 let raw = expose(
                     &field.rgb,
@@ -1287,6 +1352,89 @@ mod tests {
         assert!((mean(&samples(&frame)) - 100.0).abs() < 2.0);
         assert_eq!(frame.meta().objective, None);
         assert_eq!(frame.meta().black_level, 100);
+    }
+
+    #[test]
+    fn a_target_takes_the_samples_place_seen_at_the_objectives_true_magnification() {
+        use crate::targets::Target;
+        // 5×, truly 5.25×: its pixel 2.4 / 5.25 µm, and the micrometer's 10 µm 21.9 of them.
+        let camera = VirtualCamera::new(
+            scene(Rate::Faster(10.0), Some("5x")),
+            VirtualCameraConfig {
+                sensor: SMALL,
+                true_magnification: vec![("5x".into(), 1.05)],
+                ..VirtualCameraConfig::default()
+            },
+            Backend::Cpu,
+        )
+        .unwrap();
+        camera
+            .set_target(Some(Target::Micrometer {
+                centre: (1_000.0, 1_005.0),
+            }))
+            .unwrap();
+        assert_eq!(camera.sample(), None, "the sample taken away");
+        assert_eq!(
+            camera.target(),
+            Some(Target::Micrometer {
+                centre: (1_000.0, 1_005.0)
+            })
+        );
+        let frame = camera.snap(Duration::from_secs(5)).unwrap();
+        let raw = samples(&frame);
+        // Row 0's green pixels, every other column: the dark runs' centres.
+        let greens: Vec<(f64, f64)> = (0..SMALL.width / 2)
+            .map(|k| {
+                let col = 2 * k + 1;
+                (f64::from(col), f64::from(raw[col as usize]))
+            })
+            .collect();
+        let (lo, hi) = greens.iter().fold((f64::MAX, f64::MIN), |(l, h), (_, v)| {
+            (l.min(*v), h.max(*v))
+        });
+        let cut = (lo + hi) / 2.0;
+        let mut centres = Vec::new();
+        let mut run: Vec<(f64, f64)> = Vec::new();
+        for &(col, v) in &greens {
+            if v < cut {
+                run.push((col, hi - v));
+            } else if !run.is_empty() {
+                if run[0].0 > 1.0 {
+                    let w: f64 = run.iter().map(|(_, d)| d).sum();
+                    centres.push(run.iter().map(|(c, d)| c * d).sum::<f64>() / w);
+                }
+                run.clear();
+            }
+        }
+        assert!(centres.len() >= 3, "{centres:?}");
+        let period = (centres[centres.len() - 1] - centres[0]) / (centres.len() - 1) as f64;
+        let truly = 10.0 / (2.4 / (5.0 * 1.05));
+        assert!(
+            (period / truly - 1.0).abs() < 0.01,
+            "{period} pixels, not {truly}"
+        );
+        assert!(
+            (period / (10.0 / 0.48) - 1.0).abs() > 0.03,
+            "not the nominal pixel's"
+        );
+        // The sample back takes the target away.
+        let sample = HeSample::new(7, SectionConfig::default()).unwrap();
+        camera.set_sample(Some(sample)).unwrap();
+        assert_eq!((camera.target(), camera.sample()), (None, Some(sample)));
+        camera.set_target(None).unwrap();
+        assert_eq!(camera.sample(), Some(sample), "no target leaves the sample");
+        assert!(
+            VirtualCamera::new(
+                scene(Rate::Faster(10.0), Some("5x")),
+                VirtualCameraConfig {
+                    true_magnification: vec![("5x".into(), 0.0)],
+                    ..VirtualCameraConfig::default()
+                },
+                Backend::Cpu,
+            )
+            .is_err(),
+            "a magnification of 0"
+        );
     }
 
     #[test]

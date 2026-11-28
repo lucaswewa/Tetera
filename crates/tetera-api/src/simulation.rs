@@ -1,8 +1,9 @@
 //! The `simulation` Thing: what only a simulated instrument has. The sample on the stage,
-//! loaded from a seed or taken away, and the devices' imperfections, shown on demand.
+//! loaded from a seed or taken away; a calibration target in its place; the imperfections
+//! calibration finds, its truths; and the devices' faults, shown on demand.
 
 use crate::error;
-use crate::instrument::{Instrument, Sample};
+use crate::instrument::{Instrument, LoadedTarget, Sample, TargetKind, TruthsReport};
 use anyhow::Context;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -28,6 +29,9 @@ pub struct Simulation {
     /// The sample on the stage: its seed and section, or `null` with no slide.
     #[property(readonly, default = None)]
     sample: Prop<Option<Sample>>,
+    /// The calibration target on the stage in the sample's place, or `null` (P1.18a).
+    #[property(readonly, default = None)]
+    target: Prop<Option<LoadedTarget>>,
     instrument: OnceLock<Arc<Instrument>>,
 }
 
@@ -49,8 +53,21 @@ impl Simulation {
             .service::<Instrument>()
             .context("the server has no instrument")?;
         self.sample.set(instrument.sample())?;
+        self.target.set(instrument.target())?;
         let _ = self.instrument.set(instrument);
         Ok(())
+    }
+
+    /// What the simulator truly does, for calibration to be checked against: the camera's
+    /// rotation, each objective's true magnification and pixel, the sensor's fixed pattern
+    /// and crosstalk, and the targets' layouts and values (P1.18a).
+    #[property]
+    async fn truths(&self) -> Result<TruthsReport, PropertyError> {
+        let instrument = self
+            .instrument
+            .get()
+            .ok_or_else(|| PropertyError::failed(anyhow::anyhow!("not started")))?;
+        Ok(instrument.truths())
     }
 
     /// Puts an H&E sample on the stage, grown from `seed`: a section `thickness` µm thick,
@@ -73,7 +90,37 @@ impl Simulation {
             .map_err(anyhow::Error::from)?
             .map_err(error::action)?;
         self.sample.set(Some(sample))?;
+        self.target.set(None)?;
         Ok(sample)
+    }
+
+    /// Puts a calibration target on the stage in the sample's place (P1.18a): a stage
+    /// micrometer, or the colour chart, centred at (`x`, `y`) on the slide, µm, or under the
+    /// objective when not given. The camera sees it from its next frame.
+    #[action(global_lock = false)]
+    async fn load_target(
+        &self,
+        kind: TargetKind,
+        #[param(default)] x: Option<f64>,
+        #[param(default)] y: Option<f64>,
+    ) -> Result<LoadedTarget, ActionError> {
+        let centre = match (x, y) {
+            (Some(x), Some(y)) => Some([x, y]),
+            (None, None) => None,
+            _ => {
+                return Err(error::action(tetera_core::Error::invalid_argument(
+                    "a target's centre: both x and y, or neither",
+                )));
+            }
+        };
+        let instrument = self.instrument()?.clone();
+        let loaded = tokio::task::spawn_blocking(move || instrument.load_target(kind, centre))
+            .await
+            .map_err(anyhow::Error::from)?
+            .map_err(error::action)?;
+        self.sample.set(None)?;
+        self.target.set(Some(loaded))?;
+        Ok(loaded)
     }
 
     /// Takes the slide off the stage: the camera sees the light alone.
@@ -81,6 +128,7 @@ impl Simulation {
     async fn unload(&self) -> Result<(), ActionError> {
         self.instrument()?.unload().map_err(error::action)?;
         self.sample.set(None)?;
+        self.target.set(None)?;
         Ok(())
     }
 
