@@ -248,6 +248,7 @@ async fn simulation_puts_a_calibration_target_on_the_stage_and_says_its_truths()
     assert!((ten["magnification"].as_f64().unwrap() - 9.88).abs() < 1e-9);
     assert!((ten["pixel_um"].as_f64().unwrap() - 2.4 / 9.88).abs() < 1e-9);
     assert_eq!(truths["micrometer"]["pitch_um"], 10.0);
+    assert_eq!(truths["micrometer"]["side_um"], 2_000.0);
     assert_eq!(truths["chart"]["patches"].as_array().unwrap().len(), 24);
     assert_eq!(truths["chart"]["patches"][18], json!([0.9, 0.9, 0.9]));
     // A micrometer under the objective, in the sample's place.

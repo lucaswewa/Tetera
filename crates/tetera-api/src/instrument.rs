@@ -137,12 +137,9 @@ impl Truths {
 
     /// Whether the simulator can take them.
     pub fn check(&self) -> Result<()> {
-        let fine = self.mounting_angle_deg.is_finite()
-            && self.mounting_angle_deg.abs() <= 45.0
-            && self
-                .magnification
-                .values()
-                .all(|m| m.is_finite() && *m > 0.5 && *m < 2.0)
+        // A comparison fails for NaN, and these bounds for infinity.
+        let fine = self.mounting_angle_deg.abs() <= 45.0
+            && self.magnification.values().all(|m| *m > 0.5 && *m < 2.0)
             && [self.offset_e, self.response, self.hot_dark_current]
                 .iter()
                 .all(|v| v.is_finite() && *v >= 0.0)
@@ -951,5 +948,114 @@ pub(crate) mod tests {
             let s = size.sensor(gpu);
             assert_eq!((s.width, s.height), expected, "{size:?} {gpu}");
         }
+    }
+
+    #[test]
+    fn truths_the_simulator_cannot_take_are_refused() {
+        assert!(Truths::default().check().is_ok() && Truths::ideal().check().is_ok());
+        let edge = Truths {
+            mounting_angle_deg: -45.0,
+            magnification: [("5x".to_string(), 0.51), ("10x".to_string(), 1.99)]
+                .into_iter()
+                .collect(),
+            hot_fraction: 1.0,
+            ..Truths::ideal()
+        };
+        assert!(edge.check().is_ok(), "at their limits");
+        let with = |change: &dyn Fn(&mut Truths)| {
+            let mut t = Truths::default();
+            change(&mut t);
+            t
+        };
+        let magnified = |m: f64| {
+            with(&move |t: &mut Truths| {
+                t.magnification.insert("10x".into(), m);
+            })
+        };
+        for (what, truths) in [
+            ("an angle past 45°", with(&|t| t.mounting_angle_deg = 46.0)),
+            (
+                "an angle of no number",
+                with(&|t| t.mounting_angle_deg = f64::NAN),
+            ),
+            ("twice the magnification", magnified(2.0)),
+            ("half of it", magnified(0.5)),
+            ("a magnification of no number", magnified(f64::NAN)),
+            ("a negative offset", with(&|t| t.offset_e = -1.0)),
+            (
+                "an infinite response",
+                with(&|t| t.response = f64::INFINITY),
+            ),
+            (
+                "a negative hot dark current",
+                with(&|t| t.hot_dark_current = -1.0),
+            ),
+            ("more than every pixel hot", with(&|t| t.hot_fraction = 1.1)),
+            ("fewer than none hot", with(&|t| t.hot_fraction = -0.1)),
+            ("a negative crosstalk", with(&|t| t.crosstalk[0][1] = -0.01)),
+            (
+                "an infinite crosstalk",
+                with(&|t| t.crosstalk[2][2] = f64::INFINITY),
+            ),
+        ] {
+            assert!(truths.check().is_err(), "{what}");
+        }
+        // The instrument refuses them too.
+        assert!(
+            Instrument::new(
+                &SimulatorConfig {
+                    gpu: false,
+                    sensor: SensorSize::Tiny,
+                    truths: with(&|t| t.offset_e = -1.0),
+                    ..SimulatorConfig::default()
+                },
+                &ObjectivesConfig::default(),
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn the_truths_make_the_sensors_fixed_pattern_and_crosstalk() {
+        let s = Truths::default().sensor();
+        assert_eq!(
+            s.fixed,
+            FixedPattern {
+                offset: 3.0,
+                response: 0.01,
+                hot_fraction: 2e-4,
+                hot_dark_current: 40_000.0,
+            }
+        );
+        assert_eq!(s.crosstalk[0], [0.82, 0.15, 0.03]);
+        assert_eq!(s.crosstalk[2], [0.03, 0.17, 0.80]);
+        assert_eq!(
+            s.quantum_efficiency,
+            SensorModel::default().quantum_efficiency
+        );
+        assert_eq!(
+            Truths::ideal().sensor(),
+            SensorModel::default(),
+            "an ideal one, as before P1.18a"
+        );
+    }
+
+    #[test]
+    fn a_target_goes_where_it_is_asked_and_nowhere_else() {
+        let i = instrument();
+        assert_eq!(i.target(), None);
+        let at = i
+            .load_target(TargetKind::ColourChart, Some([1_500.0, 2_500.0]))
+            .unwrap();
+        assert_eq!(at.centre, [1_500.0, 2_500.0]);
+        assert_eq!(i.target(), Some(at));
+        for c in [[f64::NAN, 0.0], [0.0, f64::INFINITY]] {
+            assert!(
+                i.load_target(TargetKind::Micrometer, Some(c)).is_err(),
+                "{c:?}"
+            );
+        }
+        assert_eq!(i.target(), Some(at), "the chart still there");
+        assert_eq!(i.camera.target(), Some(at.target()));
     }
 }

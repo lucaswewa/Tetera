@@ -1374,6 +1374,12 @@ mod tests {
             }))
             .unwrap();
         assert_eq!(camera.sample(), None, "the sample taken away");
+        assert_eq!(
+            camera.target(),
+            Some(Target::Micrometer {
+                centre: (1_000.0, 1_005.0)
+            })
+        );
         let frame = camera.snap(Duration::from_secs(5)).unwrap();
         let raw = samples(&frame);
         // Row 0's green pixels, every other column: the dark runs' centres.

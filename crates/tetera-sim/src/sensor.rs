@@ -562,6 +562,69 @@ mod tests {
     }
 
     #[test]
+    fn a_pixels_fixed_pattern_is_its_own_draws_of_the_seed() {
+        // Each part from its own salt, at frame 0: what the GPU's twin draws too.
+        let seed = Seed::new(17);
+        let p = fresh();
+        for (c, r) in [(0u32, 0u32), (5, 9), (31, 2), (100, 77)] {
+            let (offset, response, hot) = fixed_at(&p, seed, c, r, 1);
+            assert_eq!(offset, p.offset * normal(seed, OFFSET, c, r, 0));
+            assert_eq!(response, 1.0 + p.response * normal(seed, RESPONSE, c, r, 0));
+            let is_hot = unit(hash(seed, HOT, c as i32, r as i32, 0)) < p.hot_fraction;
+            assert_eq!(hot, if is_hot { p.hot_dark_current } else { 0.0 });
+        }
+    }
+
+    #[test]
+    fn each_part_of_the_fixed_pattern_shows_on_its_own() {
+        let seed = Seed::new(13);
+        let parts = [
+            FixedPattern {
+                offset: 3.0,
+                ..FixedPattern::NONE
+            },
+            FixedPattern {
+                response: 0.1,
+                ..FixedPattern::NONE
+            },
+            FixedPattern {
+                hot_fraction: 0.05,
+                hot_dark_current: 40_000.0,
+                ..FixedPattern::NONE
+            },
+        ];
+        for part in parts {
+            let differ = (0..32 * 32u32)
+                .filter(|k| fixed_at(&part, seed, k % 32, k / 32, 1) != (0.0, 1.0, 0.0))
+                .count();
+            assert!(differ > 20, "{part:?}: {differ} pixels differ");
+        }
+        // A pixel's response scales its light: its green pixels brighter where it is higher.
+        let model = SensorModel {
+            read_noise: 0.0,
+            dark_current: 0.0,
+            fixed: parts[1],
+            ..SensorModel::default()
+        };
+        let field = vec![[400.0f32; 3]; 64 * 64];
+        let raw = expose(&field, 64, 64, &model, &exposure(10, 1.0, 12), 13, 0).unwrap();
+        let (x, y): (Vec<f64>, Vec<f64>) = (0..64 * 64u32)
+            .filter(|k| bayer(k % 64, k / 64) == 1)
+            .map(|k| {
+                let response = fixed_at(&model.fixed, seed, k % 64, k / 64, 1).1;
+                (f64::from(response), f64::from(raw[k as usize]))
+            })
+            .unzip();
+        let n = x.len() as f64;
+        let (mx, my) = (x.iter().sum::<f64>() / n, y.iter().sum::<f64>() / n);
+        let cov: f64 = x.iter().zip(&y).map(|(a, b)| (a - mx) * (b - my)).sum();
+        let vx: f64 = x.iter().map(|a| (a - mx).powi(2)).sum();
+        let vy: f64 = y.iter().map(|b| (b - my).powi(2)).sum();
+        let r = cov / (vx * vy).sqrt();
+        assert!(r > 0.9, "the counts' correlation with the response: {r}");
+    }
+
+    #[test]
     fn dark_frames_show_the_fixed_pattern() {
         let m = SensorModel {
             fixed: fresh(),

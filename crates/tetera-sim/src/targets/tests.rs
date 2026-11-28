@@ -224,3 +224,34 @@ fn the_micrometers_lines_fall_where_the_true_pixel_and_the_angle_put_them() {
         }
     }
 }
+
+#[test]
+fn the_micrometers_grid_ends_at_its_last_lines_and_the_chart_at_its_patches() {
+    let sharp = 0.01;
+    let t = |kind, rx: f32, ry: f32| transmittance(kind, rx, ry, sharp);
+    // The last lines, 1 mm from the centre each way, dark across.
+    for (rx, ry) in [
+        (1_000.0, 5.0),
+        (-1_000.0, 5.0),
+        (5.0, 1_000.0),
+        (5.0, -1_000.0),
+    ] {
+        assert!((t(0, rx, ry)[0] - 0.05).abs() < 1e-6, "({rx}, {ry})");
+    }
+    // Their outer edges half seen; beyond, clear glass, along either axis.
+    assert!((t(0, 1_000.5, 5.0)[0] - 0.525).abs() < 1e-3);
+    assert!((t(0, 5.0, 1_000.5)[0] - 0.525).abs() < 1e-3);
+    for (rx, ry) in [
+        (1_200.0, 0.0),
+        (0.0, 1_200.0),
+        (0.0, -1_200.0),
+        (1_000.6, 5.0),
+        (5.0, 1_000.6),
+    ] {
+        assert_eq!(t(0, rx, ry), [1.0; 3], "({rx}, {ry})");
+    }
+    // The chart: clear glass beyond its outer patches, level with a row of them or a column.
+    for (rx, ry) in [(600.0, 90.0), (-600.0, 90.0), (90.0, 420.0), (90.0, -420.0)] {
+        assert_eq!(t(1, rx, ry), [1.0; 3], "({rx}, {ry})");
+    }
+}
