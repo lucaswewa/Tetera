@@ -80,6 +80,7 @@ impl Parts {
             live: self.camera.upgrade().map(|c| c.live_sink()),
             objective: instrument.objectives.fitted(),
             sensor_pixel_um: instrument.sensor_pixel_um(),
+            pixel_size_um: instrument.calibrated_pixel_um(),
             instrument: instrument.describe(),
         }
     }

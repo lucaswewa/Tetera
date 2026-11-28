@@ -396,6 +396,7 @@ impl Bench {
             live: None,
             objective: self.mount.fitted(),
             sensor_pixel_um: 2.4,
+            pixel_size_um: None,
             instrument: serde_json::json!({"simulated": true}),
         }
     }
@@ -438,6 +439,18 @@ fn a_snake_is_taken_stop_and_go_its_positions_recorded_and_settled() {
     let plan = preview(&b.rig(), &request(three_by_two())).unwrap();
     assert_eq!(plan.grid, [3, 2]);
     assert!((plan.field[0] - 23.04).abs() < 1e-9 && (plan.field[1] - 15.36).abs() < 1e-9);
+    // A calibrated pixel is the field's (P1.18c).
+    let calibrated = ScanRig {
+        pixel_size_um: Some(0.125),
+        ..b.rig()
+    };
+    let field = preview(&calibrated, &request(three_by_two()))
+        .unwrap()
+        .field;
+    assert!(
+        (field[0] - 24.0).abs() < 1e-9 && (field[1] - 16.0).abs() < 1e-9,
+        "{field:?}"
+    );
     assert_eq!(
         b.here(),
         at(2_000.0, 2_000.0, FOCUS),

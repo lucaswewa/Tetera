@@ -599,9 +599,14 @@ impl Instrument {
         let Some(objective) = self.objectives.fitted() else {
             return self.pixel_um;
         };
-        self.calibrated()
-            .and_then(|s| s.geometry)
-            .map_or(self.pixel_um / objective.magnification, |g| g.pixel_um)
+        self.calibrated_pixel_um()
+            .unwrap_or(self.pixel_um / objective.magnification)
+    }
+
+    /// A sensor pixel's size at the sample, µm, unbinned, as the fitted objective's current
+    /// calibration has it, if it has the geometry.
+    pub fn calibrated_pixel_um(&self) -> Option<f64> {
+        self.calibrated()?.geometry.map(|g| g.pixel_um)
     }
 
     /// Attaches its calibration sets: the server's, once (P1.18c).

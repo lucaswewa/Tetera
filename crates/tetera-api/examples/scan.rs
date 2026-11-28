@@ -58,6 +58,7 @@ async fn main() -> anyhow::Result<()> {
         live: None,
         objective: instrument.objectives.fitted(),
         sensor_pixel_um: instrument.sensor_pixel_um(),
+        pixel_size_um: None,
         instrument: instrument.describe(),
     };
     // The field at 10×, and the rectangle n × n tiles at 10 % overlap cover around a centre.

@@ -147,8 +147,13 @@ async fn main() -> anyhow::Result<()> {
         yes(&current["colour"])
     );
 
-    // Autofocus, then a 5 × 5 scan.
+    // Autofocus, then a 5 × 5 scan, centred where its 6 mm fit the stage's travel.
     invoke(addr, "/simulation/load", json!({"seed": 7})).await?;
+    if !smoke {
+        let here = get(addr, "/stage/position").await?;
+        let z = here["z"].as_f64().unwrap_or(1_000.0);
+        invoke(addr, "/stage/move_to", json!({"x": 8_000.0, "y": 6_000.0, "z": z})).await?;
+    }
     let focus = job(addr, "/autofocus/autofocus", json!({"measure": "brenner"})).await?;
     let here = get(addr, "/stage/position").await?;
     let (cx, cy) = (
