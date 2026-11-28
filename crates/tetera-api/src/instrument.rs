@@ -5,6 +5,7 @@
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use tetera_acquire::FrameBus;
@@ -17,9 +18,13 @@ use tetera_hal::objective::{ManualObjectiveMount, ObjectiveCatalogue, ObjectiveM
 use tetera_sim::camera::{Backend, Scene, VirtualCamera, VirtualCameraConfig};
 use tetera_sim::light::{CHANNEL, DEFAULT_KELVIN};
 use tetera_sim::optics::{MICHROME_20, Sensor, blackbody};
+use tetera_sim::target::{
+    CHART, CHART_COLUMNS, CHART_ROWS, MICROMETER_HALF, MICROMETER_LINE, MICROMETER_LINE_T,
+    MICROMETER_PITCH, PATCH, PATCH_PITCH,
+};
 use tetera_sim::{
-    HeSample, Rate, SectionConfig, SensorModel, SimClock, VirtualIllumination, VirtualStage,
-    VirtualStageConfig,
+    FixedPattern, HeSample, Rate, SectionConfig, SensorModel, SimClock, Target,
+    VirtualIllumination, VirtualStage, VirtualStageConfig,
 };
 
 /// The camera's mode to begin with, the live view's (D5): binned 2 × 2.
@@ -67,6 +72,195 @@ impl Sample {
                 ..SectionConfig::default()
             },
         )
+    }
+}
+
+/// The simulator's truths (P1.18a, ADR-0023): the imperfections calibration finds, each to be
+/// checked against, `[simulator.truths]`. The defaults are an instrument fresh from assembly.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Truths {
+    /// The camera's rotation on its mount, degrees: its rows counterclockwise from the
+    /// stage's x axis.
+    pub mounting_angle_deg: f64,
+    /// Each objective's true magnification over its nominal one, by name; 1 for one not
+    /// named.
+    pub magnification: BTreeMap<String, f64>,
+    /// Each pixel's offset, a Gaussian's σ, electrons.
+    pub offset_e: f64,
+    /// Each pixel's response, a Gaussian's σ about 1.
+    pub response: f64,
+    /// The share of pixels that are hot.
+    pub hot_fraction: f64,
+    /// A hot pixel's dark current, electrons a second, besides the sensor's own.
+    pub hot_dark_current: f64,
+    /// The sensor's colour crosstalk: red's, green's and blue's rows, the light's red, green
+    /// and blue each colour of the mosaic sees.
+    pub crosstalk: [[f64; 3]; 3],
+}
+
+impl Default for Truths {
+    fn default() -> Self {
+        Self {
+            mounting_angle_deg: 0.6,
+            magnification: [
+                ("5x", 1.008),
+                ("10x", 0.988),
+                ("20x", 1.006),
+                ("50x", 0.993),
+            ]
+            .into_iter()
+            .map(|(n, m)| (n.to_string(), m))
+            .collect(),
+            offset_e: 3.0,
+            response: 0.01,
+            hot_fraction: 2e-4,
+            hot_dark_current: 40_000.0,
+            crosstalk: [[0.82, 0.15, 0.03], [0.08, 0.84, 0.08], [0.03, 0.17, 0.80]],
+        }
+    }
+}
+
+impl Truths {
+    /// None: an ideal instrument, as the simulator was before P1.18a.
+    pub fn ideal() -> Self {
+        Self {
+            mounting_angle_deg: 0.0,
+            magnification: BTreeMap::new(),
+            offset_e: 0.0,
+            response: 0.0,
+            hot_fraction: 0.0,
+            hot_dark_current: 0.0,
+            crosstalk: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        }
+    }
+
+    /// Whether the simulator can take them.
+    pub fn check(&self) -> Result<()> {
+        let fine = self.mounting_angle_deg.is_finite()
+            && self.mounting_angle_deg.abs() <= 45.0
+            && self
+                .magnification
+                .values()
+                .all(|m| m.is_finite() && *m > 0.5 && *m < 2.0)
+            && [self.offset_e, self.response, self.hot_dark_current]
+                .iter()
+                .all(|v| v.is_finite() && *v >= 0.0)
+            && (0.0..=1.0).contains(&self.hot_fraction)
+            && self
+                .crosstalk
+                .iter()
+                .flatten()
+                .all(|v| v.is_finite() && *v >= 0.0);
+        if !fine {
+            return Err(Error::invalid_argument(format!(
+                "the simulator's truths {self:?}: an angle within 45°, magnifications within a half and twice their own, a fixed pattern of 0 or more, a share of hot pixels from 0 to 1, and a crosstalk of 0 or more"
+            )));
+        }
+        Ok(())
+    }
+
+    fn sensor(&self) -> SensorModel {
+        SensorModel {
+            fixed: FixedPattern {
+                offset: self.offset_e as f32,
+                response: self.response as f32,
+                hot_fraction: self.hot_fraction as f32,
+                hot_dark_current: self.hot_dark_current as f32,
+            },
+            crosstalk: self.crosstalk.map(|row| row.map(|v| v as f32)),
+            ..SensorModel::default()
+        }
+    }
+}
+
+/// An objective as the simulator truly has it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TrueObjective {
+    /// Its name in the catalogue.
+    pub name: String,
+    /// Its nominal magnification.
+    pub nominal: f64,
+    /// Its true magnification.
+    pub magnification: f64,
+    /// A sensor pixel at the sample through it, µm, unbinned.
+    pub pixel_um: f64,
+}
+
+/// A stage micrometer's layout.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MicrometerLayout {
+    /// Its lines, µm apart, along x and along y.
+    pub pitch_um: f64,
+    /// A line's width, µm.
+    pub line_um: f64,
+    /// A line's transmittance.
+    pub line_transmittance: f64,
+    /// The side of the square its grid covers, µm.
+    pub side_um: f64,
+}
+
+/// The colour chart's layout and values.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ChartLayout {
+    /// Its patches across and down.
+    pub columns: usize,
+    /// Its rows.
+    pub rows: usize,
+    /// A patch's side, µm.
+    pub patch_um: f64,
+    /// From one patch's centre to the next's, µm.
+    pub pitch_um: f64,
+    /// Each patch's transmittance in red, green and blue, linear, row by row from the least
+    /// y, each from the least x: its reference values, as linear sRGB.
+    pub patches: Vec<[f64; 3]>,
+}
+
+/// `v` as the decimal it was written as: 0.9, not the 0.8999999761… a single-precision 0.9 is
+/// in double.
+fn decimal(v: f32) -> f64 {
+    v.to_string().parse().unwrap_or(f64::from(v))
+}
+
+/// What the simulator truly does, for calibration to be checked against.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TruthsReport {
+    /// The truths as configured.
+    pub truths: Truths,
+    /// Each objective in the catalogue, at its true magnification.
+    pub objectives: Vec<TrueObjective>,
+    /// The stage micrometer.
+    pub micrometer: MicrometerLayout,
+    /// The colour chart.
+    pub chart: ChartLayout,
+}
+
+/// A calibration target the simulator puts on the stage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TargetKind {
+    /// A stage micrometer: a grid of lines 10 µm apart.
+    Micrometer,
+    /// The 24-patch colour chart.
+    ColourChart,
+}
+
+/// The calibration target on the stage.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LoadedTarget {
+    /// Which.
+    pub kind: TargetKind,
+    /// Its centre on the slide, µm.
+    pub centre: [f64; 2],
+}
+
+impl LoadedTarget {
+    fn target(&self) -> Target {
+        let centre = (self.centre[0], self.centre[1]);
+        match self.kind {
+            TargetKind::Micrometer => Target::Micrometer { centre },
+            TargetKind::ColourChart => Target::ColourChart { centre },
+        }
     }
 }
 
@@ -126,6 +320,8 @@ pub struct SimulatorConfig {
     pub vram_mib: u64,
     /// The camera noise's seed.
     pub noise_seed: u64,
+    /// The imperfections calibration finds (P1.18a).
+    pub truths: Truths,
 }
 
 impl Default for SimulatorConfig {
@@ -144,6 +340,7 @@ impl Default for SimulatorConfig {
             start: [2_000.0, 2_000.0, 1_002.0],
             vram_mib: 3_072,
             noise_seed: 1,
+            truths: Truths::default(),
         }
     }
 }
@@ -207,6 +404,8 @@ pub struct Instrument {
     /// the CPU.
     pub budgets: Option<tetera_compute::budget::VramBudgets>,
     sample: Mutex<Option<Sample>>,
+    target: Mutex<Option<LoadedTarget>>,
+    truths: Truths,
     compute: Compute,
     /// The sensor's pixel pitch, µm.
     pixel_um: f64,
@@ -224,6 +423,7 @@ impl std::fmt::Debug for Instrument {
 impl Instrument {
     /// The instrument `simulator` and `objectives` describe, its light on.
     pub fn new(simulator: &SimulatorConfig, objectives: &ObjectivesConfig) -> Result<Self> {
+        simulator.truths.check()?;
         let rate = if simulator.stepped {
             Rate::Stepped
         } else if simulator.clock_rate == 1.0 {
@@ -271,6 +471,14 @@ impl Instrument {
             scene,
             VirtualCameraConfig {
                 sensor,
+                model: simulator.truths.sensor(),
+                mounting_angle: simulator.truths.mounting_angle_deg.to_radians(),
+                true_magnification: simulator
+                    .truths
+                    .magnification
+                    .iter()
+                    .map(|(n, m)| (n.clone(), *m))
+                    .collect(),
                 seed: simulator.noise_seed,
                 section_z: simulator.section_z,
                 ..VirtualCameraConfig::default()
@@ -301,6 +509,8 @@ impl Instrument {
             previews,
             budgets,
             sample: Mutex::new(simulator.sample),
+            target: Mutex::new(None),
+            truths: simulator.truths.clone(),
             pixel_um: sensor.pixel,
             compute: Compute {
                 sensor: [sensor.width, sensor.height],
@@ -310,8 +520,8 @@ impl Instrument {
     }
 
     /// The white balance for the light as it is now: red's, green's and blue's gains that make
-    /// white glass white under its colour temperature, through the sensor's quantum
-    /// efficiency.
+    /// white glass white under its colour temperature, through the sensor's crosstalk and
+    /// quantum efficiency.
     pub fn white_balance(&self) -> [f64; 3] {
         let kelvin = self
             .light
@@ -321,8 +531,55 @@ impl Instrument {
             .unwrap_or(DEFAULT_KELVIN);
         let warmth = blackbody(kelvin as f32);
         let qe = SensorModel::default().quantum_efficiency;
-        let seen = |c: usize| f64::from(warmth[c] * qe[c]);
+        let m = self.truths.crosstalk;
+        let seen = |c: usize| {
+            let light: f64 = (0..3).map(|k| m[c][k] * f64::from(warmth[k])).sum();
+            light * f64::from(qe[c])
+        };
         std::array::from_fn(|c| seen(1) / seen(c))
+    }
+
+    /// What the simulator truly does (P1.18a): its truths, each objective at its true
+    /// magnification, and the targets' layouts and values.
+    pub fn truths(&self) -> TruthsReport {
+        let objectives = self
+            .objectives
+            .catalogue()
+            .objectives
+            .iter()
+            .map(|o| {
+                let magnification = o.magnification
+                    * self
+                        .truths
+                        .magnification
+                        .get(&o.name)
+                        .copied()
+                        .unwrap_or(1.0);
+                TrueObjective {
+                    name: o.name.clone(),
+                    nominal: o.magnification,
+                    magnification,
+                    pixel_um: self.pixel_um / magnification,
+                }
+            })
+            .collect();
+        TruthsReport {
+            truths: self.truths.clone(),
+            objectives,
+            micrometer: MicrometerLayout {
+                pitch_um: MICROMETER_PITCH,
+                line_um: decimal(MICROMETER_LINE),
+                line_transmittance: decimal(MICROMETER_LINE_T),
+                side_um: 2.0 * MICROMETER_HALF,
+            },
+            chart: ChartLayout {
+                columns: CHART_COLUMNS,
+                rows: CHART_ROWS,
+                patch_um: decimal(PATCH),
+                pitch_um: PATCH_PITCH,
+                patches: CHART.iter().map(|p| p.map(decimal)).collect(),
+            },
+        }
     }
 
     /// Where the camera renders.
@@ -351,6 +608,7 @@ impl Instrument {
             "stage": self.stage.reading().ok(),
             "light": self.light.state(CHANNEL).ok(),
             "sample": self.sample(),
+            "target": self.target(),
             "compute": self.compute,
         })
     }
@@ -363,15 +621,45 @@ impl Instrument {
     /// Puts `sample` on the stage in place of what was there.
     pub fn load(&self, sample: Sample) -> Result<()> {
         self.camera.set_sample(Some(sample.he()?))?;
+        *self.target.lock().unwrap_or_else(PoisonError::into_inner) = None;
         *self.sample.lock().unwrap_or_else(PoisonError::into_inner) = Some(sample);
         Ok(())
     }
 
     /// Takes the slide off the stage: the camera sees the light alone.
     pub fn unload(&self) -> Result<()> {
+        self.camera.set_target(None)?;
         self.camera.set_sample(None)?;
+        *self.target.lock().unwrap_or_else(PoisonError::into_inner) = None;
         *self.sample.lock().unwrap_or_else(PoisonError::into_inner) = None;
         Ok(())
+    }
+
+    /// The calibration target on the stage, if any.
+    pub fn target(&self) -> Option<LoadedTarget> {
+        *self.target.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Puts a calibration target of `kind` on the stage in place of what was there, centred
+    /// at `centre` on the slide, µm, or under the objective (P1.18a).
+    pub fn load_target(&self, kind: TargetKind, centre: Option<[f64; 2]>) -> Result<LoadedTarget> {
+        let centre = match centre {
+            Some(c) if c.iter().all(|v| v.is_finite()) => c,
+            Some(c) => {
+                return Err(Error::invalid_argument(format!(
+                    "a target centred at {c:?}: a place on the slide"
+                )));
+            }
+            None => {
+                let here = self.stage.reading()?.position;
+                [here.x.um(), here.y.um()]
+            }
+        };
+        let loaded = LoadedTarget { kind, centre };
+        self.camera.set_target(Some(loaded.target()))?;
+        *self.sample.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        *self.target.lock().unwrap_or_else(PoisonError::into_inner) = Some(loaded);
+        Ok(loaded)
     }
 }
 
@@ -558,7 +846,36 @@ pub(crate) mod tests {
         let i = instrument();
         let warm = i.white_balance();
         assert_eq!(warm[1], 1.0, "green is the reference");
-        assert!(warm[0] < 1.0 && warm[2] > 1.5, "a warm light: {warm:?}");
+        assert!(warm[2] > 1.5, "a warm light: {warm:?}");
+        // White glass comes out white: each colour's light, through its row of the crosstalk
+        // and its quantum efficiency, times its gain, the same.
+        let light = blackbody(DEFAULT_KELVIN as f32);
+        let m = i.truths().truths.crosstalk;
+        let qe = SensorModel::default().quantum_efficiency;
+        let seen: Vec<f64> = (0..3)
+            .map(|c| {
+                let l: f64 = (0..3).map(|k| m[c][k] * f64::from(light[k])).sum();
+                l * f64::from(qe[c]) * warm[c]
+            })
+            .collect();
+        assert!(
+            seen.iter().all(|v| (v / seen[1] - 1.0).abs() < 1e-9),
+            "{seen:?}"
+        );
+        // Through an ideal sensor, red needs less than green under a warm light: the
+        // crosstalk lends red some of green's.
+        let ideal = Instrument::new(
+            &SimulatorConfig {
+                gpu: false,
+                sensor: SensorSize::Tiny,
+                truths: Truths::ideal(),
+                ..SimulatorConfig::default()
+            },
+            &ObjectivesConfig::default(),
+        )
+        .unwrap()
+        .white_balance();
+        assert!(ideal[0] < 1.0 && ideal[0] < warm[0], "{ideal:?} {warm:?}");
         i.light
             .set(
                 CHANNEL,

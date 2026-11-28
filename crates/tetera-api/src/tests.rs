@@ -148,7 +148,10 @@ async fn the_openapi_document_and_the_docs_cover_every_thing() {
         "/system/disks",
         "/simulation/",
         "/simulation/sample",
+        "/simulation/target",
+        "/simulation/truths",
         "/simulation/load",
+        "/simulation/load_target",
         "/simulation/unload",
         "/simulation/inject",
     ];
@@ -226,6 +229,87 @@ async fn the_openapi_document_and_the_docs_cover_every_thing() {
         );
     }
     assert_eq!(client.get("/docs").await.status, 200);
+    client.stop().await;
+}
+
+#[tokio::test]
+async fn simulation_puts_a_calibration_target_on_the_stage_and_says_its_truths() {
+    let scratch = Scratch::new();
+    let (client, instrument) = client(&scratch).await;
+    let truths = client.get("/simulation/truths").await.json();
+    assert_eq!(truths["truths"]["mounting_angle_deg"], 0.6, "{truths}");
+    let ten = truths["objectives"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["name"] == "10x")
+        .expect("10x")
+        .clone();
+    assert!((ten["magnification"].as_f64().unwrap() - 9.88).abs() < 1e-9);
+    assert!((ten["pixel_um"].as_f64().unwrap() - 2.4 / 9.88).abs() < 1e-9);
+    assert_eq!(truths["micrometer"]["pitch_um"], 10.0);
+    assert_eq!(truths["chart"]["patches"].as_array().unwrap().len(), 24);
+    assert_eq!(truths["chart"]["patches"][18], json!([0.9, 0.9, 0.9]));
+    // A micrometer under the objective, in the sample's place.
+    let loaded = invoke(
+        &client,
+        "/simulation/load_target",
+        json!({"kind": "micrometer"}),
+    )
+    .await;
+    assert_eq!(loaded["status"], "completed", "{loaded}");
+    assert_eq!(
+        loaded["output"],
+        json!({"kind": "micrometer", "centre": [2_000.0, 2_000.0]})
+    );
+    assert_eq!(client.get("/simulation/sample").await.json(), Value::Null);
+    assert_eq!(
+        client.get("/simulation/target").await.json(),
+        loaded["output"]
+    );
+    assert_eq!(instrument.camera.sample(), None);
+    assert_eq!(
+        instrument.camera.target(),
+        Some(tetera_sim::Target::Micrometer {
+            centre: (2_000.0, 2_000.0)
+        })
+    );
+    // The chart where it is asked for; half a place refused.
+    let chart = invoke(
+        &client,
+        "/simulation/load_target",
+        json!({"kind": "colour_chart", "x": 2_500.0, "y": 2_600.0}),
+    )
+    .await;
+    assert_eq!(chart["output"]["centre"], json!([2_500.0, 2_600.0]));
+    let half = invoke(
+        &client,
+        "/simulation/load_target",
+        json!({"kind": "micrometer", "x": 1.0}),
+    )
+    .await;
+    assert_eq!(half["status"], "error", "{half}");
+    assert_eq!(
+        client.get("/simulation/target").await.json()["kind"],
+        "colour_chart"
+    );
+    // A sample loaded takes it away; unloaded, the slide is bare.
+    invoke(&client, "/simulation/load", json!({"seed": 7})).await;
+    assert_eq!(client.get("/simulation/target").await.json(), Value::Null);
+    assert_eq!(instrument.camera.target(), None);
+    invoke(
+        &client,
+        "/simulation/load_target",
+        json!({"kind": "micrometer"}),
+    )
+    .await;
+    invoke(&client, "/simulation/unload", json!({})).await;
+    assert_eq!(client.get("/simulation/target").await.json(), Value::Null);
+    assert_eq!(
+        (instrument.camera.target(), instrument.camera.sample()),
+        (None, None)
+    );
+    assert_eq!(instrument.describe()["target"], Value::Null);
     client.stop().await;
 }
 
