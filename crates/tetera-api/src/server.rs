@@ -4,6 +4,7 @@
 //! dataset store.
 
 use crate::autofocus::AutofocusThing;
+use crate::calibration::{Calibration, CalibrationThing};
 use crate::camera::CameraThing;
 use crate::capture::CaptureThing;
 use crate::datasets::DatasetsThing;
@@ -75,7 +76,7 @@ impl std::fmt::Debug for Service {
 pub const CAMERA: &str = "camera";
 
 /// The names the Things are served under.
-pub const THINGS: [&str; 12] = [
+pub const THINGS: [&str; 13] = [
     "system",
     "simulation",
     CAMERA,
@@ -88,6 +89,7 @@ pub const THINGS: [&str; 12] = [
     "datasets",
     "autofocus",
     "scan",
+    "calibration",
 ];
 
 /// The server for `instrument`, its settings under `roots`, its jobs as `JobsOptions`' defaults.
@@ -117,6 +119,8 @@ pub fn build_with(
         budget,
     )?);
     let store = Arc::new(Store::open(&roots.data)?);
+    let calibration = Arc::new(Calibration::open(&roots.data)?);
+    instrument.attach_calibration(calibration.clone());
     let preview = Arc::new(PreviewThing::default());
     let media = crate::media::routes(instrument.clone(), preview.clone(), store.clone());
     let server = ThingServer::builder()
@@ -127,6 +131,7 @@ pub fn build_with(
         .service(Arc::new(roots))
         .service(service.clone())
         .service(store.clone())
+        .service(calibration)
         .thing(THINGS[0], System::default())
         .thing(THINGS[1], Simulation::default())
         .thing(THINGS[2], CameraThing::default())
@@ -139,6 +144,7 @@ pub fn build_with(
         .thing(THINGS[9], DatasetsThing::default())
         .thing(THINGS[10], AutofocusThing::default())
         .thing(THINGS[11], ScanThing::default())
+        .thing(THINGS[12], CalibrationThing::default())
         .merge(media)
         .build()
         .map_err(|e| Error::internal(format!("the server won't build: {e}")))?;

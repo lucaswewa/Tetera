@@ -1,0 +1,475 @@
+//! Calibration on the instrument (P1.18c, ADR-0023): the calibration sets, the fitted
+//! objective's current one read for the live preview and the datasets; and the
+//! `calibration` Thing, the routines as hardware jobs, each making the objective's next
+//! version, choosing one, and the steps a wizard follows.
+
+use crate::camera::CameraThing;
+use crate::error;
+use crate::instrument::Instrument;
+use anyhow::Context;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
+use teta_wot::prelude::*;
+use tetera_acquire::preview::LiveCalibration;
+use tetera_core::{Error, Result};
+use tetera_hal::objective::ObjectiveMount;
+use tetera_imaging::FlatField;
+use tetera_jobs::{Job, JobKind, JobService};
+use tetera_sim::light::CHANNEL;
+use tetera_store::calibration::{CalibrationSet, Calibrations, Masters, Measurement};
+use tetera_workflows::calibrate::{
+    CalibrationRig, Chart, ColourRequest, DarkRequest, FlatRequest, PixelSizeRequest,
+};
+
+/// A current set, and the same read for the live preview.
+#[derive(Debug, Clone)]
+struct Current {
+    set: CalibrationSet,
+    live: Arc<LiveCalibration>,
+}
+
+/// The instrument's calibration: its sets, and each objective's current one, read once.
+#[derive(Debug)]
+pub struct Calibration {
+    sets: Calibrations,
+    current: Mutex<BTreeMap<String, Option<Current>>>,
+}
+
+impl Calibration {
+    /// The sets in the data root `root`, in its `tetera.db`.
+    pub fn open(root: &Path) -> Result<Self> {
+        Ok(Self {
+            sets: Calibrations::open(root, &root.join(crate::server::DATABASE))?,
+            current: Mutex::new(BTreeMap::new()),
+        })
+    }
+
+    /// Every objective's sets, oldest first.
+    pub fn sets(&self) -> Result<Vec<CalibrationSet>> {
+        self.sets.sets(None)
+    }
+
+    /// `set`'s masters.
+    pub fn masters(&self, set: &CalibrationSet) -> Result<Masters> {
+        self.sets.masters(set)
+    }
+
+    /// `objective`'s current set and its masters, read once and kept until it changes.
+    fn read(&self, objective: &str) -> Result<Option<Current>> {
+        let mut current = self.current.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(kept) = current.get(objective) {
+            return Ok(kept.clone());
+        }
+        let read = match self.sets.current(objective)? {
+            Some(set) => {
+                let masters = self.sets.masters(&set)?;
+                let live = LiveCalibration {
+                    name: format!("{} v{}", set.objective, set.version),
+                    darks: masters.darks,
+                    flat: masters.flat,
+                    colour: set.colour.as_ref().map(|c| (c.white_balance, c.ccm)),
+                };
+                Some(Current {
+                    set,
+                    live: Arc::new(live),
+                })
+            }
+            None => None,
+        };
+        current.insert(objective.to_string(), read.clone());
+        Ok(read)
+    }
+
+    /// `objective`'s current set, if it has one.
+    pub fn current(&self, objective: &str) -> Result<Option<CalibrationSet>> {
+        Ok(self.read(objective)?.map(|c| c.set))
+    }
+
+    /// `objective`'s current set, read for the live preview: none if it has none, or if it
+    /// can't be read, which is logged.
+    pub fn live(&self, objective: &str) -> Option<Arc<LiveCalibration>> {
+        self.read(objective)
+            .inspect_err(|e| tracing::warn!("{objective}'s calibration can't be read: {e}"))
+            .ok()
+            .flatten()
+            .map(|c| c.live)
+    }
+
+    /// `objective`'s next version, from `measurement`: current from now.
+    pub fn record(&self, objective: &str, measurement: Measurement) -> Result<CalibrationSet> {
+        let set = self.sets.record(objective, measurement);
+        self.forget(objective);
+        set
+    }
+
+    /// Chooses `objective`'s current version, or the newest with `None`.
+    pub fn choose(&self, objective: &str, version: Option<u32>) -> Result<Option<CalibrationSet>> {
+        let set = self.sets.choose(objective, version);
+        self.forget(objective);
+        set
+    }
+
+    fn forget(&self, objective: &str) {
+        self.current
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(objective);
+    }
+}
+
+/// A step a calibration wizard follows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Step {
+    /// The part it measures: `dark`, `flat`, `pixel_size` or `colour`.
+    pub part: String,
+    /// The action that measures it.
+    pub action: String,
+    /// What to load and do first.
+    pub first: String,
+    /// Whether the fitted objective's current set has it.
+    pub done: bool,
+}
+
+/// What a routine's job gives: the version it made, and what the routine found.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Calibrated {
+    /// The objective.
+    pub objective: String,
+    /// The version it made.
+    pub version: u32,
+    /// What the routine found.
+    pub result: serde_json::Value,
+}
+
+/// Calibration: each objective's sets, the routines that make them, and the wizard's steps.
+#[derive(Thing)]
+pub struct CalibrationThing {
+    parts: OnceLock<Parts>,
+}
+
+/// What calibration works with, found when the Thing starts.
+#[derive(Clone)]
+struct Parts {
+    instrument: Arc<Instrument>,
+    jobs: Arc<JobService>,
+    camera: Weak<CameraThing>,
+    calibration: Arc<Calibration>,
+}
+
+impl CalibrationThing {
+    fn parts(&self) -> Result<Parts, ActionError> {
+        self.parts
+            .get()
+            .cloned()
+            .ok_or_else(|| ActionError::handled("calibration hasn't started"))
+    }
+
+    fn started(&self) -> Result<&Parts, PropertyError> {
+        self.parts
+            .get()
+            .ok_or_else(|| PropertyError::failed(anyhow::anyhow!("not started")))
+    }
+
+    /// `run` as a hardware job named `name`, on the fitted objective, refused at once
+    /// without one: its result the measurement it makes the next version of, and what the
+    /// routine found.
+    fn submit(
+        &self,
+        name: &str,
+        run: impl FnOnce(
+            &CalibrationRig<'_>,
+            &Parts,
+            &str,
+            &mut dyn FnMut(f64, &str) -> Result<()>,
+        ) -> Result<(Measurement, serde_json::Value)>
+        + Send
+        + 'static,
+    ) -> Result<Job, ActionError> {
+        let parts = self.parts()?;
+        let Some(objective) = parts.instrument.objectives.fitted() else {
+            return Err(error::action(Error::invalid_argument(format!(
+                "calibration's {name} needs an objective fitted"
+            ))));
+        };
+        let jobs = parts.jobs.clone();
+        let id = jobs
+            .submit(
+                JobKind::Hardware,
+                &format!("calibration {name}"),
+                0,
+                move |ctx| {
+                    let instrument = &parts.instrument;
+                    let rig = CalibrationRig {
+                        camera: instrument.camera.as_ref(),
+                        stage: instrument.stage.as_ref(),
+                        light: instrument.light.as_ref(),
+                        channel: CHANNEL,
+                        bus: &instrument.bus,
+                        live: parts.camera.upgrade().map(|c| c.live_sink()),
+                        objective: Some(objective.clone()),
+                        sensor_pixel_um: instrument.sensor_pixel_um(),
+                    };
+                    let (measurement, result) =
+                        run(&rig, &parts, &objective.name, &mut |done, message| {
+                            ctx.progress(done, message);
+                            ctx.check()
+                        })?;
+                    let set = parts.calibration.record(&objective.name, measurement)?;
+                    ctx.log(format!("{} version {}", set.objective, set.version));
+                    serde_json::to_value(Calibrated {
+                        objective: set.objective,
+                        version: set.version,
+                        result,
+                    })
+                    .map_err(|e| Error::internal(format!("calibration's result: {e}")))
+                },
+            )
+            .map_err(error::action)?;
+        jobs.get(&id).map_err(error::action)
+    }
+}
+
+fn json(value: &impl Serialize) -> Result<serde_json::Value> {
+    serde_json::to_value(value).map_err(|e| Error::internal(format!("a routine's result: {e}")))
+}
+
+/// `objective`'s current set's masters: refused without its darks, which the flat and the
+/// colour need.
+fn darks_of(parts: &Parts, objective: &str) -> Result<Masters> {
+    let set = parts.calibration.current(objective)?.ok_or_else(|| {
+        Error::invalid_argument(format!("{objective} has no calibration: take a dark first"))
+    })?;
+    let masters = parts.calibration.masters(&set)?;
+    if masters.darks.darks().is_empty() {
+        return Err(Error::invalid_argument(format!(
+            "{objective}'s calibration has no dark: take one first"
+        )));
+    }
+    Ok(masters)
+}
+
+#[thing_impl]
+impl CalibrationThing {
+    /// Finds the instrument, the job service, the camera and the calibration sets.
+    #[on_start]
+    async fn start(&self, ctx: ThingCtx) -> anyhow::Result<()> {
+        let server = ctx.server();
+        let camera = server
+            .thing_ref::<CameraThing>(crate::server::CAMERA)
+            .context("the camera Thing isn't on the server")?;
+        let parts = Parts {
+            instrument: server
+                .service::<Instrument>()
+                .context("the server has no instrument")?,
+            jobs: server
+                .service::<JobService>()
+                .context("the server has no job service")?,
+            camera: Arc::downgrade(ThingRef::thing(&camera)),
+            calibration: server
+                .service::<Calibration>()
+                .context("the server has no calibration sets")?,
+        };
+        let _ = self.parts.set(parts);
+        Ok(())
+    }
+
+    /// Every objective's calibration versions, oldest first.
+    #[property]
+    async fn sets(&self) -> Result<Vec<CalibrationSet>, PropertyError> {
+        self.started()?
+            .calibration
+            .sets()
+            .map_err(PropertyError::failed)
+    }
+
+    /// The fitted objective's current set: `null` without an objective, or before its first.
+    #[property]
+    async fn current(&self) -> Result<Option<CalibrationSet>, PropertyError> {
+        let parts = self.started()?;
+        match parts.instrument.objectives.fitted() {
+            Some(o) => parts
+                .calibration
+                .current(&o.name)
+                .map_err(PropertyError::failed),
+            None => Ok(None),
+        }
+    }
+
+    /// The steps a calibration wizard follows, in order (for M4): each with what to load and
+    /// do first, the action it runs, and whether the fitted objective's current set has its
+    /// part.
+    #[property]
+    async fn steps(&self) -> Result<Vec<Step>, PropertyError> {
+        let parts = self.started()?;
+        let current = match parts.instrument.objectives.fitted() {
+            Some(o) => parts
+                .calibration
+                .current(&o.name)
+                .map_err(PropertyError::failed)?,
+            None => None,
+        };
+        let has = |f: fn(&CalibrationSet) -> bool| current.as_ref().is_some_and(f);
+        let step = |part: &str, first: &str, done: bool| Step {
+            part: part.into(),
+            action: format!("calibration/{part}"),
+            first: first.into(),
+            done,
+        };
+        Ok(vec![
+            step(
+                "dark",
+                "Nothing to load: the light is turned off and back. Set the live view's exposure first: a dark is for one exposure.",
+                has(|s| !s.darks.is_empty()),
+            ),
+            step(
+                "flat",
+                "The blank field: no slide, or clear glass. The dark first, at this exposure.",
+                has(|s| s.flat.is_some()),
+            ),
+            step(
+                "pixel_size",
+                "A sample with texture, in focus: the section loaded, and autofocus run.",
+                has(|s| s.geometry.is_some()),
+            ),
+            step(
+                "colour",
+                "The colour chart, centred under the objective. The dark and the flat first.",
+                has(|s| s.colour.is_some()),
+            ),
+        ])
+    }
+
+    /// Master darks, as a hardware job: `frames` frames with the light off, 16 when not
+    /// given, in the live view's configuration and at full resolution. Its result, the next
+    /// version and what the dark found. Refused at once without an objective fitted.
+    #[action(global_lock = false)]
+    async fn dark(&self, #[param(default)] frames: Option<u32>) -> Result<Job, ActionError> {
+        if frames == Some(0) {
+            return Err(error::action(Error::invalid_argument(
+                "a dark of no frames",
+            )));
+        }
+        self.submit("dark", move |rig, _, _, step| {
+            let request = DarkRequest {
+                frames,
+                configurations: None,
+            };
+            let result = tetera_workflows::calibrate::master_dark(rig, &request, step)?;
+            let reports = json(&result.reports)?;
+            let darks = result
+                .darks
+                .into_iter()
+                .zip(&result.reports)
+                .map(|(d, r)| Ok((d, json(r)?)))
+                .collect::<Result<Vec<_>>>()?;
+            Ok((Measurement::Darks(darks), reports))
+        })
+    }
+
+    /// A master flat on the blank field, as a hardware job: `frames` frames, 16 when not
+    /// given, `defocus` depths of field above focus, 3 when not given, less the current
+    /// set's dark. Refused at once without an objective fitted; the job fails without a
+    /// dark for the live view.
+    #[action(global_lock = false)]
+    async fn flat(
+        &self,
+        #[param(default)] frames: Option<u32>,
+        #[param(default)] defocus: Option<f64>,
+    ) -> Result<Job, ActionError> {
+        self.submit("flat", move |rig, parts, objective, step| {
+            let masters = darks_of(parts, objective)?;
+            let request = FlatRequest { frames, defocus };
+            let result =
+                tetera_workflows::calibrate::master_flat(rig, &request, &masters.darks, step)?;
+            let report = json(&result.report)?;
+            Ok((Measurement::Flat(result.master, report.clone()), report))
+        })
+    }
+
+    /// The pixel's size and the camera's rotation on a sample with texture, in focus, as a
+    /// hardware job: moves of `distance_um`, a quarter of the field when not given. Refused
+    /// at once without an objective fitted.
+    #[action(global_lock = false)]
+    async fn pixel_size(
+        &self,
+        #[param(default)] distance_um: Option<f64>,
+    ) -> Result<Job, ActionError> {
+        self.submit("pixel_size", move |rig, _, _, step| {
+            let result = tetera_workflows::calibrate::pixel_size(
+                rig,
+                &PixelSizeRequest { distance_um },
+                step,
+            )?;
+            let report = json(&result)?;
+            Ok((
+                Measurement::Geometry {
+                    pixel_um: result.pixel_um,
+                    angle_deg: result.angle_deg,
+                    camera_to_stage: result.camera_to_stage,
+                    report: report.clone(),
+                },
+                report,
+            ))
+        })
+    }
+
+    /// White balance and the colour matrix on the colour chart, centred under the
+    /// objective, as a hardware job: each patch's middle `measured_um` µm, 100 when not
+    /// given, less the current set's dark and divided by its flat. The chart is the
+    /// simulator's. Refused at once without an objective fitted; the job fails without a
+    /// dark.
+    #[action(global_lock = false)]
+    async fn colour(&self, #[param(default)] measured_um: Option<f64>) -> Result<Job, ActionError> {
+        self.submit("colour", move |rig, parts, objective, step| {
+            let masters = darks_of(parts, objective)?;
+            let flat = masters.flat.as_ref().map(FlatField::new).transpose()?;
+            let layout = parts.instrument.truths().chart;
+            let request = ColourRequest {
+                chart: Chart {
+                    columns: layout.columns,
+                    rows: layout.rows,
+                    pitch_um: layout.pitch_um,
+                    references: layout.patches,
+                },
+                measured_um,
+            };
+            let result = tetera_workflows::calibrate::colour(
+                rig,
+                &request,
+                &masters.darks,
+                flat.as_ref(),
+                step,
+            )?;
+            let report = json(&result)?;
+            Ok((
+                Measurement::Colour {
+                    white_balance: result.white_balance,
+                    ccm: result.ccm,
+                    error: result.ccm_error.mean,
+                    report: report.clone(),
+                },
+                report,
+            ))
+        })
+    }
+
+    /// Chooses `objective`'s current version, `version`, or its newest again when not
+    /// given: the set the preview and datasets take from their next frame.
+    #[action(global_lock = false)]
+    async fn choose(
+        &self,
+        objective: String,
+        #[param(default)] version: Option<u32>,
+    ) -> Result<Option<CalibrationSet>, ActionError> {
+        self.parts()?
+            .calibration
+            .choose(&objective, version)
+            .map_err(error::action)
+    }
+}
+
+#[cfg(test)]
+mod tests;

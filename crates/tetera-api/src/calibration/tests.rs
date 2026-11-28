@@ -1,0 +1,198 @@
+//! The `calibration` Thing over HTTP, on a small instrument on the CPU: each routine a job
+//! making the objective's next version, the steps saying what is done, the version chosen,
+//! the objective changed; datasets and the preview taking the current set; and refusals.
+
+use crate::instrument::{Instrument, ObjectivesConfig, SensorSize, SimulatorConfig};
+use crate::tests::{Scratch, ended, invoke, serve};
+use serde_json::{Value, json};
+
+/// Runs `action` with `body` as a job, and waits for it: the job, ended.
+async fn job(client: &teta_wot::testing::TestClient, action: &str, body: Value) -> Value {
+    let started = invoke(client, &format!("/calibration/{action}"), body).await;
+    assert_eq!(started["status"], "completed", "{action}: {started}");
+    ended(client, started["output"]["id"].as_str().unwrap()).await
+}
+
+fn done(steps: &Value) -> Vec<bool> {
+    steps
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["done"].as_bool().unwrap())
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_routine_makes_the_next_version_which_the_preview_and_datasets_take() {
+    let _cpu = crate::tests::CPU.write().await;
+    let scratch = Scratch::new();
+    let instrument = Instrument::new(
+        &SimulatorConfig {
+            gpu: false,
+            sensor: SensorSize::Small,
+            ..SimulatorConfig::default()
+        },
+        &ObjectivesConfig::default(),
+    )
+    .unwrap();
+    let (client, instrument) = serve(&scratch, instrument).await;
+    let steps = client.get("/calibration/steps").await.json();
+    assert_eq!(done(&steps), [false; 4], "{steps}");
+    assert_eq!(steps[0]["action"], "calibration/dark");
+    assert_eq!(client.get("/calibration/current").await.json(), Value::Null);
+    let nominal = instrument.pixel_size_um();
+    // The exposure first: the blank field about half full scale.
+    assert_eq!(
+        client
+            .put_json("/camera/exposure", &json!(5.0))
+            .await
+            .status,
+        201
+    );
+    let dark = job(&client, "dark", json!({"frames": 2})).await;
+    assert_eq!(dark["state"], "succeeded", "{dark}");
+    assert_eq!(dark["result"]["version"], 1);
+    assert_eq!(dark["result"]["objective"], "20x");
+    assert_eq!(
+        dark["result"]["result"].as_array().unwrap().len(),
+        2,
+        "two configurations"
+    );
+    assert_eq!(
+        done(&client.get("/calibration/steps").await.json()),
+        [true, false, false, false]
+    );
+    // The preview's calibration: the dark, for 20×.
+    let source = instrument.calibration_source();
+    let live = source().expect("20×'s calibration");
+    assert_eq!(
+        (live.name.as_str(), live.darks.darks().len()),
+        ("20x v1", 2)
+    );
+    // The flat, on the blank field.
+    invoke(&client, "/simulation/unload", json!({})).await;
+    let flat = job(&client, "flat", json!({"frames": 2})).await;
+    assert_eq!(
+        (flat["state"].clone(), flat["result"]["version"].clone()),
+        (json!("succeeded"), json!(2)),
+        "{flat}"
+    );
+    assert!(
+        flat["result"]["result"]["uniformity"]["corrected"][1]
+            .as_f64()
+            .unwrap()
+            < 0.01
+    );
+    // The pixel, on the section in focus.
+    invoke(&client, "/simulation/load", json!({"seed": 7})).await;
+    let pixel = job(&client, "pixel_size", json!({})).await;
+    assert_eq!(pixel["state"], "succeeded", "{pixel}");
+    let truth = client.get("/simulation/truths").await.json();
+    let twenty = truth["objectives"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["name"] == "20x")
+        .unwrap()["pixel_um"]
+        .as_f64()
+        .unwrap();
+    let found = pixel["result"]["result"]["pixel_um"].as_f64().unwrap();
+    assert!(
+        (found / twenty - 1.0).abs() < 0.005,
+        "{found} against {twenty}"
+    );
+    // The colour, on the chart.
+    invoke(
+        &client,
+        "/simulation/load_target",
+        json!({"kind": "colour_chart"}),
+    )
+    .await;
+    let colour = job(&client, "colour", json!({"measured_um": 50.0})).await;
+    assert_eq!(colour["state"], "succeeded", "{colour}");
+    assert!(
+        colour["result"]["result"]["ccm_error"]["mean"]
+            .as_f64()
+            .unwrap()
+            <= 2.0
+    );
+    assert_eq!(colour["result"]["version"], 4);
+    // Four versions, the newest current, every part in it, every step done.
+    let sets = client.get("/calibration/sets").await.json();
+    assert_eq!(sets.as_array().unwrap().len(), 4);
+    let current = client.get("/calibration/current").await.json();
+    assert_eq!(current["version"], 4);
+    assert!(
+        current["flat"].is_object()
+            && current["geometry"].is_object()
+            && current["colour"].is_object()
+    );
+    assert_eq!(current["darks"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        done(&client.get("/calibration/steps").await.json()),
+        [true; 4]
+    );
+    // Datasets take its pixel and name its version; the preview its colour.
+    assert!((instrument.pixel_size_um() - found).abs() < 1e-12 && (found - nominal).abs() > 1e-4);
+    assert_eq!(
+        instrument.describe()["calibration"],
+        json!({"objective": "20x", "version": 4})
+    );
+    let live = source().unwrap();
+    assert_eq!(live.name, "20x v4");
+    assert!(live.colour.is_some() && live.flat.is_some());
+    // Version 2 chosen: no geometry, so the nominal pixel.
+    let chosen = invoke(
+        &client,
+        "/calibration/choose",
+        json!({"objective": "20x", "version": 2}),
+    )
+    .await;
+    assert_eq!(chosen["output"]["version"], 2, "{chosen}");
+    assert_eq!(source().unwrap().name, "20x v2");
+    assert!((instrument.pixel_size_um() - nominal).abs() < 1e-12);
+    assert_eq!(
+        done(&client.get("/calibration/steps").await.json()),
+        [true, true, false, false]
+    );
+    // Another objective: its own, none yet; back, 20×'s again.
+    assert_eq!(
+        client
+            .put_json("/objective/fitted", &json!("10x"))
+            .await
+            .status,
+        201
+    );
+    assert_eq!(client.get("/calibration/current").await.json(), Value::Null);
+    assert!(source().is_none(), "10× has no calibration");
+    let refused = job(&client, "flat", json!({})).await;
+    assert_eq!(refused["state"], "failed", "no dark for 10×: {refused}");
+    assert_eq!(
+        client
+            .put_json("/objective/fitted", &json!("20x"))
+            .await
+            .status,
+        201
+    );
+    assert_eq!(source().unwrap().name, "20x v2");
+    // The newest again.
+    invoke(&client, "/calibration/choose", json!({"objective": "20x"})).await;
+    assert_eq!(source().unwrap().name, "20x v4");
+    // Without an objective, refused at once.
+    invoke(&client, "/objective/remove", json!({})).await;
+    for action in ["dark", "flat", "pixel_size", "colour"] {
+        let r = invoke(&client, &format!("/calibration/{action}"), json!({})).await;
+        assert_eq!(r["status"], "error", "{action}: {r}");
+    }
+    assert_eq!(client.get("/calibration/current").await.json(), Value::Null);
+    let r = invoke(
+        &client,
+        "/calibration/choose",
+        json!({"objective": "20x", "version": 9}),
+    )
+    .await;
+    assert_eq!(r["status"], "error", "{r}");
+    let r = invoke(&client, "/calibration/dark", json!({"frames": 0})).await;
+    assert_eq!(r["status"], "error", "{r}");
+    client.stop().await;
+}

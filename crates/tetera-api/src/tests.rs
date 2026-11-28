@@ -155,7 +155,7 @@ async fn the_openapi_document_and_the_docs_cover_every_thing() {
         "/simulation/unload",
         "/simulation/inject",
     ];
-    let devices: [(&str, &[&str]); 9] = [
+    let devices: [(&str, &[&str]); 10] = [
         (
             "camera",
             &[
@@ -205,6 +205,19 @@ async fn the_openapi_document_and_the_docs_cover_every_thing() {
             &["projects", "create_project", "list", "get", "delete"],
         ),
         ("autofocus", &["last", "autofocus"]),
+        (
+            "calibration",
+            &[
+                "sets",
+                "current",
+                "steps",
+                "dark",
+                "flat",
+                "pixel_size",
+                "colour",
+                "choose",
+            ],
+        ),
     ];
     let named: Vec<String> = devices
         .iter()

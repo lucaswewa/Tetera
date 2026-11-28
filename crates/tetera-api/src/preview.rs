@@ -117,6 +117,7 @@ impl PreviewThing {
             wanted(&subscriber.params()),
             move |p| into.put(p),
         )?;
+        session.set_calibration(Some(instrument.calibration_source()));
         let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
         let clock = instrument.camera.clock().clone();
         let mut window = AckWindow::default();

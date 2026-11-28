@@ -143,7 +143,10 @@ async fn mjpeg(
         params,
         move |p| into.put(p),
     ) {
-        Ok(session) => Running(Some(session)),
+        Ok(session) => {
+            session.set_calibration(Some(media.instrument.calibration_source()));
+            Running(Some(session))
+        }
         Err(e) => return (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
     };
     let parts = futures_util::stream::unfold(

@@ -3,6 +3,12 @@
 //! kernel on the GPU), then encoded as a JPEG. Its parameters change mid-stream; a slow
 //! link's hook lowers its quality or size on top of them (P1.14b); each stage is timed. No
 //! transport yet: each preview goes to a callback.
+//!
+//! **Its calibration** (P1.18c, ADR-0023): from a source it asks each frame, the fitted
+//! objective's current set. The master dark its `DarkLibrary` selects for the frame, if one
+//! matches, is taken away; then the flat, if its layout matches and a dark was; and the
+//! set's white balance and colour matrix take the place of the session's white balance.
+//! The masters are cropped and binned as the frame is, so the chain still fuses.
 
 use crate::bus::{FrameBus, Latest};
 use schemars::JsonSchema;
@@ -15,8 +21,9 @@ use std::time::{Duration, Instant};
 use tetera_compute::Compute;
 use tetera_core::frame::meta::FrameMeta;
 use tetera_core::{Error, Frame, Rect, Result};
+use tetera_imaging::bayer::{BinMode, bin};
 use tetera_imaging::jpeg::JpegEncoder;
-use tetera_imaging::{Image, Mosaic, MosaicLayout};
+use tetera_imaging::{DarkLibrary, Image, Mosaic, MosaicLayout};
 use tetera_pipeline::node::Context;
 use tetera_pipeline::port::Value;
 use tetera_pipeline::{Plan, Recipe, Registry};
@@ -78,6 +85,39 @@ impl PreviewParams {
         }
         Ok(())
     }
+}
+
+/// A calibration for the live preview (P1.18c): a set, read.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LiveCalibration {
+    /// Which set: its objective and version, such as `10x v4`. A new name, a new set.
+    pub name: String,
+    /// Its master darks.
+    pub darks: DarkLibrary,
+    /// Its master flat, less its dark.
+    pub flat: Option<Mosaic>,
+    /// Its white balance and colour matrix, in place of the session's white balance.
+    pub colour: Option<([f64; 3], [[f64; 3]; 3])>,
+}
+
+/// Where a session finds its calibration, asked each frame: none, none applied.
+pub type CalibrationSource = Arc<dyn Fn() -> Option<Arc<LiveCalibration>> + Send + Sync>;
+
+/// No colour matrix.
+pub const IDENTITY: [[f64; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+
+/// What the live recipe corrects: the dark and the flat, each given as an input when taken,
+/// and the colour.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Corrections {
+    /// A master dark taken away, from the recipe's input `dark`.
+    pub dark: bool,
+    /// A master flat applied, from its input `flat`.
+    pub flat: bool,
+    /// Red's, green's and blue's gains.
+    pub white_balance: [f64; 3],
+    /// The colour matrix to linear sRGB.
+    pub matrix: [[f64; 3]; 3],
 }
 
 /// A slow link's hook, on top of the parameters: a cap on the quality, and a scale on the
@@ -148,6 +188,7 @@ pub struct SessionStats {
 
 struct Shared {
     params: Mutex<(PreviewParams, Link)>,
+    calibration: Mutex<Option<CalibrationSource>>,
     stats: Mutex<(SessionStats, VecDeque<(Instant, StageTimes)>)>,
     error: Mutex<Option<String>>,
     stop: AtomicBool,
@@ -195,6 +236,28 @@ pub fn binning(region: (u32, u32), preview: (u32, u32)) -> u32 {
 /// The live recipe for a mosaic of `raw`, black at `black`, to a `size` preview balanced by
 /// `white_balance`: `[bin →] demosaic → resize → colour`, the chain the pipeline fuses.
 pub fn recipe(raw: &MosaicLayout, black: u16, size: (u32, u32), white_balance: [f64; 3]) -> Recipe {
+    calibrated_recipe(
+        raw,
+        black,
+        size,
+        &Corrections {
+            dark: false,
+            flat: false,
+            white_balance,
+            matrix: IDENTITY,
+        },
+    )
+}
+
+/// The live recipe with `corrections`: `[bin →] [dark →] [flat →] demosaic → resize →
+/// colour`, the chain the pipeline fuses; its masters binned as the frame is. With the dark
+/// taken away, black is 0.
+pub fn calibrated_recipe(
+    raw: &MosaicLayout,
+    black: u16,
+    size: (u32, u32),
+    corrections: &Corrections,
+) -> Recipe {
     let full = ((1u32 << raw.significant_bits) - 1) as u16;
     let factor = binning((raw.width, raw.height), size);
     let mut nodes = Vec::new();
@@ -207,6 +270,23 @@ pub fn recipe(raw: &MosaicLayout, black: u16, size: (u32, u32), white_balance: [
         }));
         source = "binned.raw".into();
     }
+    let mut inputs = serde_json::json!({"raw": {"kind": "raw"}});
+    if corrections.dark {
+        nodes.push(serde_json::json!({
+            "id": "less_dark", "node": "tetera.dark",
+            "inputs": {"raw": source, "dark": "dark"},
+        }));
+        inputs["dark"] = serde_json::json!({"kind": "raw"});
+        source = "less_dark.raw".into();
+    }
+    if corrections.flat {
+        nodes.push(serde_json::json!({
+            "id": "even", "node": "tetera.flat",
+            "inputs": {"raw": source, "flat": "flat"},
+        }));
+        inputs["flat"] = serde_json::json!({"kind": "raw"});
+        source = "even.raw".into();
+    }
     nodes.push(serde_json::json!({
         "id": "rgb", "node": "tetera.demosaic",
         "params": {"method": "malvar_he_cutler"},
@@ -217,30 +297,45 @@ pub fn recipe(raw: &MosaicLayout, black: u16, size: (u32, u32), white_balance: [
         "params": {"width": size.0, "height": size.1},
         "inputs": {"image": "rgb.image"},
     }));
-    let level = serde_json::json!({"black": black.min(full - 1), "white": full});
+    let black = black.min(full - 1);
+    let level = if corrections.dark {
+        serde_json::json!({"black": 0, "white": full - black})
+    } else {
+        serde_json::json!({"black": black, "white": full})
+    };
     nodes.push(serde_json::json!({
         "id": "colour", "node": "tetera.colour",
-        "params": {"white_balance": white_balance, "levels": [level, level, level], "curve": "srgb"},
+        "params": {
+            "white_balance": corrections.white_balance,
+            "matrix": corrections.matrix,
+            "levels": [level, level, level],
+            "curve": "srgb",
+        },
         "inputs": {"image": "small.image"},
     }));
     let json = serde_json::json!({
         "name": "live preview",
-        "summary": "A raw frame to a preview: binned, demosaicked, resized and coloured.",
-        "inputs": {"raw": {"kind": "raw"}},
+        "summary": "A raw frame to a preview: binned, less its dark, flattened, demosaicked, resized and coloured.",
+        "inputs": inputs,
         "nodes": nodes,
         "outputs": {"image": "colour.image"},
     });
     Recipe::from_json(&json.to_string()).expect("the live recipe is well formed")
 }
 
-/// What the plan is made for: when any of it changes, it is made again.
+/// What the plan is made for: when any of it changes, it is made again, its masters with it.
 #[derive(Debug, Clone, PartialEq)]
 struct Made {
     raw: MosaicLayout,
     black: u16,
     size: (u32, u32),
-    white_balance: [f64; 3],
+    corrections: Corrections,
+    /// The calibration's name, and its dark's place in its library, if one was taken.
+    calibration: Option<(String, Option<usize>)>,
 }
+
+/// A plan, what it was made for, and its masters' inputs.
+type Planned = (Made, Plan, Vec<(String, Value)>);
 
 impl Session {
     /// A session on `bus`'s frames, making previews as `params` says on `compute`, each handed
@@ -255,6 +350,7 @@ impl Session {
         let latest = bus.latest();
         let shared = Arc::new(Shared {
             params: Mutex::new((params, Link::default())),
+            calibration: Mutex::new(None),
             stats: Mutex::new((SessionStats::default(), VecDeque::new())),
             error: Mutex::new(None),
             stop: AtomicBool::new(false),
@@ -280,6 +376,11 @@ impl Session {
         params.check()?;
         lock(&self.shared.params).0 = params;
         Ok(())
+    }
+
+    /// Sets where it finds its calibration, from the next frame: none, none applied.
+    pub fn set_calibration(&self, source: Option<CalibrationSource>) {
+        *lock(&self.shared.calibration) = source;
     }
 
     /// Sets the slow link's hook, from the next frame.
@@ -359,7 +460,7 @@ fn window(
 /// The session's thread: the newest frame, at most at the maximum rate, to a preview.
 fn run(shared: &Shared, latest: &Latest, compute: &Compute, mut deliver: impl FnMut(Preview)) {
     let registry = Registry::stock();
-    let mut plan: Option<(Made, Plan)> = None;
+    let mut plan: Option<Planned> = None;
     let mut encoder: Option<JpegEncoder> = None;
     let mut last: Option<Instant> = None;
     while !shared.stop.load(Ordering::Acquire) {
@@ -377,11 +478,15 @@ fn run(shared: &Shared, latest: &Latest, compute: &Compute, mut deliver: impl Fn
             continue;
         };
         let (params, link) = lock(&shared.params).clone();
+        let calibration = lock(&shared.calibration)
+            .clone()
+            .and_then(|source| source());
         last = Some(Instant::now());
         match preview(
             &frame,
             &params,
             &link,
+            calibration.as_deref(),
             compute,
             &registry,
             &mut plan,
@@ -408,22 +513,37 @@ fn run(shared: &Shared, latest: &Latest, compute: &Compute, mut deliver: impl Fn
 }
 
 /// One frame to a preview.
+#[allow(clippy::too_many_arguments)]
 fn preview(
     frame: &Frame,
     params: &PreviewParams,
     link: &Link,
+    calibration: Option<&LiveCalibration>,
     compute: &Compute,
     registry: &Registry,
-    plan: &mut Option<(Made, Plan)>,
+    plan: &mut Option<Planned>,
     encoder: &mut Option<JpegEncoder>,
 ) -> Result<Preview> {
     let start = Instant::now();
     let mut mosaic = Mosaic::from_frame(frame)?;
+    let whole = *mosaic.layout();
     if let Some(roi) = params.roi {
         mosaic = mosaic.crop(roi)?;
     }
     let convert = start.elapsed();
     let raw = *mosaic.layout();
+    // The set's dark for the frame, as its library selects; its flat after a dark alone.
+    let dark = calibration.and_then(|c| {
+        let chosen = c.darks.select(frame.meta(), &whole).ok()?;
+        c.darks.darks().iter().position(|d| std::ptr::eq(d, chosen))
+    });
+    let flat = dark.is_some()
+        && calibration
+            .and_then(|c| c.flat.as_ref())
+            .is_some_and(|f| f.layout() == &whole);
+    let (white_balance, matrix) = calibration
+        .and_then(|c| c.colour)
+        .unwrap_or((params.white_balance, IDENTITY));
     let made = Made {
         raw,
         black: frame.meta().black_level,
@@ -432,18 +552,42 @@ fn preview(
             (params.width, params.height),
             link.scale,
         ),
-        white_balance: params.white_balance,
+        corrections: Corrections {
+            dark: dark.is_some(),
+            flat,
+            white_balance,
+            matrix,
+        },
+        calibration: calibration.map(|c| (c.name.clone(), dark)),
     };
-    if plan.as_ref().is_none_or(|(m, _)| *m != made) {
-        let recipe = recipe(&made.raw, made.black, made.size, made.white_balance);
-        *plan = Some((made.clone(), Plan::new(&recipe, registry)?));
+    if plan.as_ref().is_none_or(|(m, _, _)| *m != made) {
+        let recipe = calibrated_recipe(&made.raw, made.black, made.size, &made.corrections);
+        let factor = binning((raw.width, raw.height), made.size);
+        // A master cropped and binned as the frame is.
+        let shaped = |master: &Mosaic| -> Result<Value> {
+            let mut m = match params.roi {
+                Some(roi) => master.crop(roi)?,
+                None => master.clone(),
+            };
+            if factor > 1 {
+                m = bin(compute, &m, factor, BinMode::Mean)?;
+            }
+            Ok(Value::Raw(m))
+        };
+        let mut masters = Vec::new();
+        if let (Some(c), Some(i)) = (calibration, dark) {
+            masters.push(("dark".to_string(), shaped(&c.darks.darks()[i].mosaic)?));
+            if let Some(f) = c.flat.as_ref().filter(|_| flat) {
+                masters.push(("flat".to_string(), shaped(f)?));
+            }
+        }
+        *plan = Some((made.clone(), Plan::new(&recipe, registry)?, masters));
     }
-    let (_, live) = plan.as_mut().expect("the plan made above");
+    let (_, live, masters) = plan.as_mut().expect("the plan made above");
     let isp_start = Instant::now();
-    let mut outputs = live.run(
-        &Context { compute },
-        BTreeMap::from([("raw".to_string(), Value::Raw(mosaic))]),
-    )?;
+    let mut inputs = BTreeMap::from([("raw".to_string(), Value::Raw(mosaic))]);
+    inputs.extend(masters.iter().cloned());
+    let mut outputs = live.run(&Context { compute }, inputs)?;
     let image: Image<u8> = match outputs.remove("image") {
         Some(Value::U8(image)) => image,
         other => {
@@ -872,5 +1016,233 @@ mod tests {
         assert_eq!(recent.len(), 2, "those more than a second old let go");
         assert!((rate - 1.0 / 0.6).abs() < 1e-9, "{rate}");
         assert_eq!(mean, times(28.0));
+    }
+
+    /// A 256 × 192 RGGB master of 12 bits, every site `value`.
+    fn master(value: u16) -> Mosaic {
+        let layout = MosaicLayout {
+            width: 256,
+            height: 192,
+            pattern: BayerPattern::Rggb,
+            significant_bits: 12,
+        };
+        Mosaic::new(layout, vec![value; 256 * 192]).unwrap()
+    }
+
+    /// The pool's frames' master dark, at their exposure, gain and mode: every site `value`.
+    fn dark(pool: &FramePool, value: u16) -> tetera_imaging::MasterDark {
+        let f = frame(pool, 0, 0);
+        tetera_imaging::MasterDark {
+            exposure: f.meta().exposure,
+            gain: f.meta().gain,
+            mode: f.meta().mode,
+            binning: f.meta().binning,
+            mosaic: master(value),
+        }
+    }
+
+    /// A preview's mean, red's, green's and blue's.
+    fn means(p: &Preview) -> [f64; 3] {
+        let decoded = tetera_imaging::jpeg::decode_rgb(&p.jpeg).unwrap();
+        let data = decoded.data();
+        let n = (data.len() / 3) as f64;
+        [0, 1, 2].map(|c| {
+            data.iter()
+                .skip(c)
+                .step_by(3)
+                .map(|&v| f64::from(v))
+                .sum::<f64>()
+                / n
+        })
+    }
+
+    #[test]
+    fn a_calibrated_recipe_takes_the_dark_and_the_flat_after_binning_and_fuses_the_same() {
+        let raw = MosaicLayout {
+            width: 2_736,
+            height: 1_824,
+            pattern: BayerPattern::Rggb,
+            significant_bits: 12,
+        };
+        let corrections = Corrections {
+            dark: true,
+            flat: true,
+            white_balance: [1.5, 1.0, 2.0],
+            matrix: [[1.2, -0.1, -0.1], [-0.1, 1.2, -0.1], [-0.1, -0.1, 1.2]],
+        };
+        let json = calibrated_recipe(&raw, 100, (640, 427), &corrections)
+            .to_json()
+            .replace([' ', '\n'], "");
+        let at = |node: &str| json.find(node).unwrap_or_else(|| panic!("{node}: {json}"));
+        assert!(at("tetera.bin") < at("tetera.dark") && at("tetera.dark") < at("tetera.flat"));
+        assert!(at("tetera.flat") < at("tetera.demosaic"), "{json}");
+        assert!(
+            json.contains("\"black\":0") && json.contains("\"white\":3995"),
+            "{json}"
+        );
+        assert!(json.contains("[1.2,-0.1,-0.1]"), "the matrix: {json}");
+        // Neither: the recipe as before, its black the frame's.
+        let plain = calibrated_recipe(
+            &raw,
+            100,
+            (640, 427),
+            &Corrections {
+                dark: false,
+                flat: false,
+                ..corrections
+            },
+        )
+        .to_json();
+        assert!(!plain.contains("tetera.dark") && !plain.contains("tetera.flat"));
+        assert!(plain.replace([' ', '\n'], "").contains("\"black\":100"));
+        assert_eq!(
+            recipe(&raw, 100, (640, 427), [1.0; 3]).to_json(),
+            calibrated_recipe(
+                &raw,
+                100,
+                (640, 427),
+                &Corrections {
+                    dark: false,
+                    flat: false,
+                    white_balance: [1.0; 3],
+                    matrix: IDENTITY,
+                }
+            )
+            .to_json()
+        );
+    }
+
+    #[test]
+    fn a_session_takes_its_calibration_from_its_source_each_frame() {
+        let bus = FrameBus::new();
+        let pool = pool();
+        let (s, rx) = session(
+            &bus,
+            PreviewParams {
+                width: 128,
+                height: 128,
+                ..PreviewParams::default()
+            },
+        );
+        // No source: a grey of (2000 − 100) of 3995.
+        bus.publish(frame(&pool, 1, 2_000));
+        let plain = means(&next_or(&rx, &s));
+        // A dark of 1,000: (2000 − 1000) of (4095 − 100), darker.
+        let current: Arc<Mutex<Option<Arc<LiveCalibration>>>> = Arc::new(Mutex::new(None));
+        let source = current.clone();
+        s.set_calibration(Some(Arc::new(move || lock(&source).clone())));
+        let dark_only = Arc::new(LiveCalibration {
+            name: "10x v1".into(),
+            darks: DarkLibrary::new(vec![dark(&pool, 1_000)]),
+            flat: None,
+            colour: None,
+        });
+        *lock(&current) = Some(dark_only.clone());
+        bus.publish(frame(&pool, 2, 2_000));
+        let darker = means(&next_or(&rx, &s));
+        let level = |v: f64| 255.0 * (1.055 * v.powf(1.0 / 2.4) - 0.055);
+        for c in 0..3 {
+            assert!(
+                (plain[c] - level(1_900.0 / 3_995.0)).abs() < 3.0,
+                "{plain:?}"
+            );
+            assert!(
+                (darker[c] - level(1_000.0 / 3_995.0)).abs() < 3.0,
+                "{darker:?}"
+            );
+        }
+        // Its colour: red doubled by its white balance, in place of the session's.
+        *lock(&current) = Some(Arc::new(LiveCalibration {
+            name: "10x v2".into(),
+            colour: Some(([2.0, 1.0, 1.0], IDENTITY)),
+            ..(*dark_only).clone()
+        }));
+        bus.publish(frame(&pool, 3, 2_000));
+        let red = means(&next_or(&rx, &s));
+        assert!(red[0] > red[1] * 1.2, "{red:?}");
+        // A dark for another exposure: left out, and the flat with it.
+        let other = tetera_imaging::MasterDark {
+            exposure: Duration::from_millis(500),
+            ..dark(&pool, 1_000)
+        };
+        *lock(&current) = Some(Arc::new(LiveCalibration {
+            name: "10x v3".into(),
+            darks: DarkLibrary::new(vec![other]),
+            flat: Some(master(1_000)),
+            colour: None,
+        }));
+        bus.publish(frame(&pool, 4, 2_000));
+        let unmatched = means(&next_or(&rx, &s));
+        for c in 0..3 {
+            assert!(
+                (unmatched[c] - plain[c]).abs() < 2.0,
+                "{unmatched:?} {plain:?}"
+            );
+        }
+        // None from the source: as with none.
+        *lock(&current) = None;
+        bus.publish(frame(&pool, 5, 2_000));
+        let none = means(&next_or(&rx, &s));
+        assert!((none[0] - plain[0]).abs() < 2.0);
+        s.stop();
+    }
+
+    #[test]
+    fn a_flat_evens_a_frame_cropped_and_binned_as_the_frame_is() {
+        let bus = FrameBus::new();
+        let pool = pool();
+        // The left half of the frame twice as bright as the right, and the flat the same: the
+        // preview even. Cropped to a region straddling the halves, binned by 2.
+        let uneven = |seq: u64| {
+            let mut f = pool.take(Duration::from_secs(5)).unwrap();
+            let stride = f.layout().stride;
+            for row in f.data_mut().chunks_mut(stride) {
+                for (x, pair) in row[..256 * 2].as_chunks_mut::<2>().0.iter_mut().enumerate() {
+                    *pair = if x < 128 { 2_100u16 } else { 1_100 }.to_le_bytes();
+                }
+            }
+            let meta = f.meta_mut();
+            meta.seq = seq;
+            meta.exposure_start = Timestamp(seq);
+            meta.black_level = 100;
+            f.freeze()
+        };
+        let (s, rx) = session(
+            &bus,
+            PreviewParams {
+                width: 32,
+                height: 32,
+                roi: Some(Rect::new(64, 32, 128, 96)),
+                ..PreviewParams::default()
+            },
+        );
+        let layout = *master(0).layout();
+        let flat = Mosaic::new(
+            layout,
+            (0..256 * 192)
+                .map(|k| if k % 256 < 128 { 2_000 } else { 1_000 })
+                .collect(),
+        )
+        .unwrap();
+        let calibration = Arc::new(LiveCalibration {
+            name: "10x v1".into(),
+            darks: DarkLibrary::new(vec![dark(&pool, 100)]),
+            flat: Some(flat),
+            colour: None,
+        });
+        s.set_calibration(Some(Arc::new(move || Some(calibration.clone()))));
+        bus.publish(uneven(1));
+        let p = next_or(&rx, &s);
+        let decoded = tetera_imaging::jpeg::decode_rgb(&p.jpeg).unwrap();
+        let (w, h) = (decoded.width() as usize, decoded.height() as usize);
+        let column = |x: usize| {
+            (0..h)
+                .map(|y| f64::from(decoded.data()[3 * (y * w + x) + 1]))
+                .sum::<f64>()
+                / h as f64
+        };
+        let (left, right) = (column(2), column(w - 3));
+        assert!((left - right).abs() < 4.0, "even: {left} against {right}");
+        s.stop();
     }
 }
