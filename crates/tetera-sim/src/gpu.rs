@@ -6,10 +6,11 @@ use crate::noise::Seed;
 use crate::optics::{Field, FieldOfView, Grid, Light, Motion, blackbody, depth_groups, gaussian};
 use crate::render::{Depth, Region, Rendered};
 use crate::sensor::{Exposure, SensorModel};
+use crate::target::{CHART, Target, sigma};
 use crate::tiles::{CacheStats, TILE, TileCache, TileDepth, TileKey};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use tetera_compute::budget::{Budget, Grant};
-use tetera_compute::field::{FieldLight, FieldPlanes, SensorView, TileGrid};
+use tetera_compute::field::{FieldLight, FieldPlanes, SensorView, TargetView, TileGrid};
 use tetera_compute::half;
 use tetera_compute::he::{HeParams, HeRegion};
 use tetera_compute::sensor::SensorParams;
@@ -92,6 +93,13 @@ pub fn sensor_params(
         gain: exposure.gain,
         bits: exposure.bits,
         binning: exposure.binning,
+        fixed: [
+            model.fixed.offset,
+            model.fixed.response,
+            model.fixed.hot_fraction,
+            model.fixed.hot_dark_current,
+        ],
+        crosstalk: model.crosstalk,
     }
 }
 
@@ -146,6 +154,7 @@ pub struct DeviceTile {
 pub struct HeTiles {
     gpu: Arc<CudaBackend>,
     sample: RwLock<Option<HeSample>>,
+    target: RwLock<Option<Target>>,
     budget: Budget,
     cache: Mutex<TileCache<Arc<DeviceTile>>>,
     planes: Mutex<Option<FieldPlanes>>,
@@ -168,6 +177,7 @@ impl HeTiles {
         Ok(Self {
             gpu,
             sample: RwLock::new(Some(sample)),
+            target: RwLock::new(None),
             budget,
             cache: Mutex::new(cache),
             planes: Mutex::new(None),
@@ -180,8 +190,25 @@ impl HeTiles {
         *self.sample.read().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The calibration target on the slide, if there is one.
+    pub fn target(&self) -> Option<Target> {
+        *self.target.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Puts `target` on the stage in place of the sample, or takes it away (P1.18a).
+    pub fn set_target(&self, target: Option<Target>) -> Result<()> {
+        if target.is_some() {
+            self.set_sample(None)?;
+        }
+        *self.target.write().unwrap_or_else(PoisonError::into_inner) = target;
+        Ok(())
+    }
+
     /// Puts `sample` on the stage, or takes the slide away: the tiles held are let go.
     pub fn set_sample(&self, sample: Option<HeSample>) -> Result<()> {
+        if sample.is_some() {
+            *self.target.write().unwrap_or_else(PoisonError::into_inner) = None;
+        }
         *self.sample.write().unwrap_or_else(PoisonError::into_inner) = sample;
         let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
         *cache = TileCache::new(self.budget.limit(), TILE_BYTES)?;
@@ -247,6 +274,9 @@ impl HeTiles {
         with: impl FnOnce(&FieldPlanes) -> Result<R>,
     ) -> Result<R> {
         let s = fov.optics.sensor;
+        if let Some(target) = self.target() {
+            return self.target_with(fov, light, focus, &target, with);
+        }
         let Some(sample) = self.sample() else {
             return self.bare_with(fov, light, with);
         };
@@ -309,6 +339,46 @@ impl HeTiles {
             warmth: blackbody(light.colour_temperature),
         };
         self.gpu.field_light(planes, &lit)?;
+        with(planes)
+    }
+
+    /// The field of a flat calibration target `focus` µm from focus, lit: the twin of
+    /// `target::target_field`, the stage taken as still.
+    fn target_with<R>(
+        &self,
+        fov: &FieldOfView,
+        light: &Light,
+        focus: f64,
+        target: &Target,
+        with: impl FnOnce(&FieldPlanes) -> Result<R>,
+    ) -> Result<R> {
+        let s = fov.optics.sensor;
+        let mut planes = self.planes.lock().unwrap_or_else(PoisonError::into_inner);
+        if planes
+            .as_ref()
+            .is_none_or(|p| (p.width, p.height) != (s.width, s.height))
+        {
+            *planes = None;
+            *planes = Some(self.gpu.field_planes(s.width, s.height)?);
+        }
+        let planes = planes.as_mut().expect("planes made");
+        let (sin, cos) = fov.optics.mounting_angle.sin_cos();
+        let view = TargetView {
+            kind: target.kind(),
+            centre: fov.centre,
+            pixel: fov.optics.pixel(),
+            rotation: (cos, sin),
+            target: target.centre(),
+            sigma: sigma(&fov.optics, focus),
+            chart: CHART,
+        };
+        let lit = FieldLight {
+            intensity: light.intensity,
+            unevenness: light.unevenness,
+            vignetting: fov.optics.vignetting,
+            warmth: blackbody(light.colour_temperature),
+        };
+        self.gpu.field_target(planes, &view, &lit)?;
         with(planes)
     }
 
@@ -818,6 +888,80 @@ mod tests {
     }
 
     #[test]
+    fn a_targets_gpu_field_is_the_cpu_fields_twin() {
+        use crate::optics::{FieldOfView, Light, Optics, Sensor};
+        use crate::target::{Target, sigma, target_field};
+        let gpu = tetera_compute::cuda_or_skip!();
+        let tiles = tiles_on(gpu, sample(false), 16);
+        let light = Light::default();
+        let centre = (2_000.0, 3_000.0);
+        for (target, m, na, angle, defocus, at) in [
+            (
+                Target::Micrometer { centre },
+                10.0,
+                0.28,
+                0.0105,
+                0.0,
+                (2_003.0, 3_004.0),
+            ),
+            (
+                Target::Micrometer { centre },
+                50.0,
+                0.55,
+                -0.2,
+                3.0,
+                (2_000.0, 3_000.0),
+            ),
+            (
+                Target::ColourChart { centre },
+                5.0,
+                0.14,
+                0.0105,
+                0.0,
+                centre,
+            ),
+            (
+                Target::ColourChart { centre },
+                10.0,
+                0.28,
+                0.0,
+                20.0,
+                (1_640.0, 2_820.0),
+            ),
+        ] {
+            tiles.set_target(Some(target)).unwrap();
+            assert_eq!(tiles.sample(), None, "the sample taken away");
+            let fov = FieldOfView {
+                centre: at,
+                optics: Optics {
+                    sensor: Sensor {
+                        width: 160,
+                        height: 120,
+                        pixel: 2.4,
+                    },
+                    ..Optics::new(m, na, angle).unwrap()
+                },
+            };
+            let cpu = target_field(&target, &fov, &light, sigma(&fov.optics, defocus));
+            let on_gpu = tiles.field(&fov, &light, defocus).unwrap();
+            let worst = cpu
+                .rgb
+                .iter()
+                .zip(&on_gpu.rgb)
+                .flat_map(|(a, b)| (0..3).map(move |c| (a[c] - b[c]).abs()))
+                .fold(0.0, f32::max);
+            eprintln!(
+                "{target:?} at {m}×, {defocus} µm out: within {:.2e} of the light",
+                worst / light.intensity
+            );
+            assert!(worst <= 1e-4 * light.intensity, "{target:?}: {worst}");
+        }
+        // A sample put back takes the target away.
+        tiles.set_sample(Some(sample(false))).unwrap();
+        assert_eq!(tiles.target(), None);
+    }
+
+    #[test]
     fn the_gpu_sensor_is_the_cpu_sensors_twin() {
         use crate::sensor::expose;
         let gpu = tetera_compute::cuda_or_skip!();
@@ -832,12 +976,24 @@ mod tests {
         let flat: Vec<f32> = field.iter().flatten().copied().collect();
         let rgb = gpu.upload(&flat).unwrap();
         let mut raw = gpu.zeros::<u16>((w * h) as usize).unwrap();
-        let model = SensorModel::default();
-        for e in [
-            exposure(10, 1.0, 12, 1),
-            exposure(1, 1.0, 12, 1),
-            exposure(4, 2.0, 12, 2),
-            exposure(10, 1.0, 8, 1),
+        // Ideal, and with a fresh instrument's fixed pattern and crosstalk (P1.18a).
+        let fresh = SensorModel {
+            fixed: crate::sensor::FixedPattern {
+                offset: 3.0,
+                response: 0.01,
+                hot_fraction: 0.005,
+                hot_dark_current: 40_000.0,
+            },
+            crosstalk: [[0.82, 0.15, 0.03], [0.08, 0.84, 0.08], [0.03, 0.17, 0.80]],
+            ..SensorModel::default()
+        };
+        for (model, e) in [
+            (SensorModel::default(), exposure(10, 1.0, 12, 1)),
+            (SensorModel::default(), exposure(1, 1.0, 12, 1)),
+            (SensorModel::default(), exposure(4, 2.0, 12, 2)),
+            (SensorModel::default(), exposure(10, 1.0, 8, 1)),
+            (fresh, exposure(10, 1.0, 12, 1)),
+            (fresh, exposure(4, 2.0, 12, 2)),
         ] {
             let cpu = expose(&field, w, h, &model, &e, 21, 9).unwrap();
             expose_on(&gpu, &rgb, w, h, &model, &e, 21, 9, &mut raw).unwrap();
@@ -873,7 +1029,7 @@ mod tests {
                 &rgb,
                 w,
                 h,
-                &model,
+                &fresh,
                 &exposure(1, 0.5, 12, 1),
                 1,
                 0,

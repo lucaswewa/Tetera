@@ -9,6 +9,9 @@
 
 #define SHOT 40u
 #define READ 41u
+#define OFFSET 50u
+#define RESPONSE 51u
+#define HOT 52u
 #define POISSON_EXACT 16.0f
 #define TAU 6.28318530717958647692f
 
@@ -56,13 +59,40 @@ __device__ float poisson(u32 seed, int col, int row, u32 frame_lo, u32 frame_hi,
     return k;
 }
 
+// Pixel (col, row)'s fixed pattern, binned: its pixels' offsets summed, their responses'
+// mean, and their hot pixels' dark current summed, as tetera-sim's `fixed_at`.
+__device__ void fixed_at(
+    u32 seed, int col, int row, int binning, float offset_sigma, float response_sigma,
+    float hot_fraction, float hot_dark_current, float* offset, float* response, float* hot)
+{
+    *offset = 0.0f;
+    *response = 1.0f;
+    *hot = 0.0f;
+    if (offset_sigma == 0.0f && response_sigma == 0.0f && hot_fraction == 0.0f) return;
+    float o = 0.0f, r = 0.0f, h = 0.0f;
+    for (int j = 0; j < binning; j++) {
+        for (int i = 0; i < binning; i++) {
+            int c = col * binning + i, w = row * binning + j;
+            o = __fadd_rn(o, __fmul_rn(offset_sigma, normal(seed, OFFSET, c, w, 0u, 0u)));
+            r = __fadd_rn(r, __fadd_rn(1.0f, __fmul_rn(response_sigma, normal(seed, RESPONSE, c, w, 0u, 0u))));
+            if (unit_f(hash3(seed, HOT, c, w, 0)) < hot_fraction) h = __fadd_rn(h, hot_dark_current);
+        }
+    }
+    *offset = o;
+    *response = __fdiv_rn(r, (float)(binning * binning));
+    *hot = h;
+}
+
 // The frame: `rgb` the field's irradiance, three to a pixel, photoelectrons a ms at quantum
 // efficiency 1 for one 2.4 um pixel; `raw` a count to a pixel, its rows `pitch` counts apart.
 extern "C" __global__ void sensor_expose(
     unsigned short* raw, int pitch, const float* rgb, int width, int height,
     unsigned int seed, unsigned int frame_lo, unsigned int frame_hi,
     float qe_r, float qe_g, float qe_b, float full_well, float read_noise, float dark_current,
-    float black_level, float electrons_per_count, float ms, float gain, int bits, int binning)
+    float black_level, float electrons_per_count, float ms, float gain, int bits, int binning,
+    float fixed_offset, float fixed_response, float hot_fraction, float hot_dark_current,
+    float m00, float m01, float m02, float m10, float m11, float m12,
+    float m20, float m21, float m22)
 {
     int col = blockIdx.x * blockDim.x + threadIdx.x;
     int row = blockIdx.y * blockDim.y + threadIdx.y;
@@ -71,13 +101,22 @@ extern "C" __global__ void sensor_expose(
     int colour = bayer(col, row);
     float b = (float)binning;
     float area = __fmul_rn(b, b);
-    float irradiance = __fmul_rn(rgb[3 * at + colour], area);
+    // The light this colour sees: its row of the crosstalk, as tetera-sim's `seen`.
+    float m0 = colour == 0 ? m00 : (colour == 1 ? m10 : m20);
+    float m1 = colour == 0 ? m01 : (colour == 1 ? m11 : m21);
+    float m2 = colour == 0 ? m02 : (colour == 1 ? m12 : m22);
+    float seen = __fadd_rn(__fadd_rn(__fmul_rn(m0, rgb[3 * at]), __fmul_rn(m1, rgb[3 * at + 1])),
+        __fmul_rn(m2, rgb[3 * at + 2]));
+    float irradiance = __fmul_rn(seen, area);
     float qe = colour == 0 ? qe_r : (colour == 1 ? qe_g : qe_b);
-    float light = __fmul_rn(__fmul_rn(irradiance, qe), ms);
-    float dark = __fmul_rn(__fmul_rn(__fmul_rn(dark_current, area), ms), 1e-3f);
+    float offset, response, hot;
+    fixed_at(seed, col, row, binning, fixed_offset, fixed_response, hot_fraction, hot_dark_current,
+        &offset, &response, &hot);
+    float light = __fmul_rn(__fmul_rn(__fmul_rn(irradiance, qe), response), ms);
+    float dark = __fmul_rn(__fmul_rn(__fadd_rn(__fmul_rn(dark_current, area), hot), ms), 1e-3f);
     float mean = __fadd_rn(light, dark);
     float electrons = __fadd_rn(
-        poisson(seed, col, row, frame_lo, frame_hi, mean),
+        __fadd_rn(poisson(seed, col, row, frame_lo, frame_hi, mean), offset),
         __fmul_rn(__fmul_rn(read_noise, b), normal(seed, READ, col, row, frame_lo, frame_hi)));
     float well = fminf(electrons, __fmul_rn(full_well, area));
     float counts = roundf(__fadd_rn(black_level, __fdiv_rn(__fmul_rn(well, gain), electrons_per_count)));
