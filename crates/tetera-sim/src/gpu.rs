@@ -3,12 +3,14 @@
 
 use crate::he::{HeSample, Stains};
 use crate::noise::Seed;
-use crate::optics::{Field, FieldOfView, Grid, Light, Motion, blackbody, depth_groups, gaussian};
+use crate::optics::{
+    Field, FieldOfView, Grid, Light, Motion, Sensor, blackbody, depth_groups, gaussian,
+};
 use crate::render::{Depth, Region, Rendered};
 use crate::sensor::{Exposure, SensorModel};
 use crate::targets::{CHART, Target, sigma};
 use crate::tiles::{CacheStats, TILE, TileCache, TileDepth, TileKey};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use tetera_compute::budget::{Budget, Grant};
 use tetera_compute::field::{FieldLight, FieldPlanes, SensorView, TargetView, TileGrid};
 use tetera_compute::half;
@@ -302,14 +304,7 @@ impl HeTiles {
             line_time: motion.line_time,
             samples: motion.samples(fov.optics.pixel()),
         };
-        let mut planes = self.planes.lock().unwrap_or_else(PoisonError::into_inner);
-        if planes
-            .as_ref()
-            .is_none_or(|p| (p.width, p.height) != (s.width, s.height))
-        {
-            *planes = None;
-            *planes = Some(self.gpu.field_planes(s.width, s.height)?);
-        }
+        let mut planes = self.planes_for(s)?;
         let planes = planes.as_mut().expect("planes made");
         for (k, group) in groups.iter().enumerate() {
             let depth = TileDepth::Layers {
@@ -342,6 +337,19 @@ impl HeTiles {
         with(planes)
     }
 
+    /// The field's planes, made again for a sensor of another size.
+    fn planes_for(&self, s: Sensor) -> Result<MutexGuard<'_, Option<FieldPlanes>>> {
+        let mut planes = self.planes.lock().unwrap_or_else(PoisonError::into_inner);
+        if planes
+            .as_ref()
+            .is_none_or(|p| (p.width, p.height) != (s.width, s.height))
+        {
+            *planes = None;
+            *planes = Some(self.gpu.field_planes(s.width, s.height)?);
+        }
+        Ok(planes)
+    }
+
     /// The field of a flat calibration target `focus` µm from focus, lit: the twin of
     /// `targets::target_field`, the stage taken as still.
     fn target_with<R>(
@@ -353,14 +361,7 @@ impl HeTiles {
         with: impl FnOnce(&FieldPlanes) -> Result<R>,
     ) -> Result<R> {
         let s = fov.optics.sensor;
-        let mut planes = self.planes.lock().unwrap_or_else(PoisonError::into_inner);
-        if planes
-            .as_ref()
-            .is_none_or(|p| (p.width, p.height) != (s.width, s.height))
-        {
-            *planes = None;
-            *planes = Some(self.gpu.field_planes(s.width, s.height)?);
-        }
+        let mut planes = self.planes_for(s)?;
         let planes = planes.as_mut().expect("planes made");
         let (sin, cos) = fov.optics.mounting_angle.sin_cos();
         let view = TargetView {
@@ -391,14 +392,7 @@ impl HeTiles {
         with: impl FnOnce(&FieldPlanes) -> Result<R>,
     ) -> Result<R> {
         let s = fov.optics.sensor;
-        let mut planes = self.planes.lock().unwrap_or_else(PoisonError::into_inner);
-        if planes
-            .as_ref()
-            .is_none_or(|p| (p.width, p.height) != (s.width, s.height))
-        {
-            *planes = None;
-            *planes = Some(self.gpu.field_planes(s.width, s.height)?);
-        }
+        let mut planes = self.planes_for(s)?;
         let planes = planes.as_mut().expect("planes made");
         self.gpu.field_clear(planes)?;
         let lit = FieldLight {
