@@ -103,11 +103,17 @@ fn planes_are_checked_and_registered_only_alike() {
     let a = Plane::new(16, 16, vec![1.0; 256]).unwrap();
     let b = Plane::new(16, 8, vec![1.0; 128]).unwrap();
     assert!(phase_correlate(&a, &b).is_err(), "two sizes");
-    let tiny = Plane::new(4, 4, vec![1.0; 16]).unwrap();
-    assert!(phase_correlate(&tiny, &tiny).is_err(), "too small");
+    // Too narrow, or too short: 8 each way at the least.
+    for (w, h) in [(7, 64), (64, 7), (4, 4)] {
+        let p = Plane::new(w, h, vec![1.0; w * h]).unwrap();
+        let refused = phase_correlate(&p, &p).unwrap_err();
+        assert!(refused.message().contains("too small"), "{w} × {h}");
+    }
+    let least = Plane::new(8, 8, vec![1.0; 64]).unwrap();
+    assert!(phase_correlate(&least, &least).is_ok());
     // A flat field has no phase to correlate: no shift, and no clear peak.
     let flat = phase_correlate(&a, &a).unwrap();
-    assert_eq!(flat.shift, [0.0, 0.0]);
+    assert_eq!((flat.shift, flat.peak), ([0.0, 0.0], 0.0));
 }
 
 #[test]
@@ -135,10 +141,78 @@ fn the_green_image_is_each_tiles_two_greens_mean_and_its_centre_whole_multiples(
     )
     .unwrap();
     assert_eq!(Plane::green(&grbg).unwrap().values[0], 5.5);
-    let plane = Plane::new(10, 7, (0..70).map(|v| v as f32).collect()).unwrap();
+    let plane = Plane::new(14, 13, (0..14 * 13).map(|v| v as f32).collect()).unwrap();
     let centre = plane.central(4).unwrap();
-    assert_eq!((centre.width, centre.height), (8, 4));
-    assert_eq!(centre.values[0], 11.0, "from (1, 1)");
-    assert_eq!(centre.values[8], 21.0);
-    assert!(plane.central(8).is_err());
+    assert_eq!((centre.width, centre.height), (12, 12));
+    assert_eq!(centre.values[0], 1.0, "from (1, 0)");
+    assert_eq!(centre.values[12], 15.0, "from (1, 1)");
+    let refused = plane.central(14).unwrap_err();
+    assert!(refused.message().contains("central region"), "{refused}");
+}
+
+#[test]
+fn the_next_highest_is_beyond_the_peaks_reach_either_way_round() {
+    // A 16 × 12 surface of 1s, its peak 10 at (1, 1); 9 within its reach across the left
+    // edge, at (14, 1), and 8 at (4, 4), within it both ways; 5 at (5, 1), beyond it along x.
+    let (w, h) = (16, 12);
+    let mut surface = vec![1.0f32; w * h];
+    surface[w + 1] = 10.0;
+    surface[w + 14] = 9.0;
+    surface[4 * w + 4] = 8.0;
+    surface[w + 5] = 5.0;
+    assert_eq!(next_highest(&surface, w, 1, 1), 5.0);
+    // 6 beyond it along y, at (1, 5): the higher.
+    surface[5 * w + 1] = 6.0;
+    assert_eq!(next_highest(&surface, w, 1, 1), 6.0);
+    // Within its reach down across the top edge, at (2, 10): not counted.
+    surface[10 * w + 2] = 7.0;
+    assert_eq!(next_highest(&surface, w, 1, 1), 6.0);
+    assert_eq!(h, surface.len() / w);
+    // Past the middle, the other way.
+    assert_eq!(
+        (wrapped(3, 8), wrapped(4, 8), wrapped(5, 8)),
+        (3.0, 4.0, -3.0)
+    );
+}
+
+#[test]
+fn the_window_falls_evenly_to_its_edges_and_the_spectrum_to_a_quarter_cycle() {
+    let w = hann(4, 1);
+    assert!(
+        (w[0] - w[3]).abs() < 1e-7 && (w[1] - w[2]).abs() < 1e-7,
+        "{w:?}"
+    );
+    assert!(
+        (w[0] - 0.146_446_6).abs() < 1e-6 && (w[1] - 0.853_553_4).abs() < 1e-6,
+        "{w:?}"
+    );
+    let s = spectral(16);
+    // Frequencies 0, 1/16, 2/16, 3/16, 4/16 and their negatives, in the transform's order.
+    assert_eq!(s[0], 1.0);
+    assert!((s[1] - s[15]).abs() < 1e-7 && (s[2] - s[14]).abs() < 1e-7);
+    assert!((s[2] - 0.5).abs() < 1e-6, "{s:?}");
+    assert_eq!((s[4], s[8], s[12]), (0.0, 0.0, 0.0));
+}
+
+#[test]
+fn a_plane_is_windowed_less_its_mean() {
+    let flat = Plane::new(4, 4, vec![5.0; 16]).unwrap();
+    assert!(windowed(&flat, &hann(4, 4)).iter().all(|c| c.norm() == 0.0));
+    let ramp = Plane::new(4, 1, vec![1.0, 2.0, 3.0, 4.0]).unwrap();
+    let w = hann(4, 1);
+    for (k, c) in windowed(&ramp, &w).iter().enumerate() {
+        let want = (k as f32 - 1.5) * w[k];
+        assert!((c.re - want).abs() < 1e-6 && c.im == 0.0, "{k}: {c}");
+    }
+}
+
+#[test]
+fn the_second_pass_is_over_the_overlap_where_there_is_room_for_it() {
+    // The first's columns and rows the second shows too, its content moved back or on.
+    assert_eq!(overlap(64, 48, [-5, 2]), Some([(5, 64), (0, 46)]));
+    assert_eq!(overlap(64, 48, [5, -2]), Some([(0, 59), (2, 48)]));
+    // An overlap under 8 across, or down: no second pass.
+    assert_eq!(overlap(12, 64, [-5, 2]), None);
+    assert_eq!(overlap(64, 12, [2, -5]), None);
+    assert_eq!(overlap(13, 64, [-5, 0]), Some([(5, 13), (0, 64)]));
 }

@@ -37,12 +37,12 @@ pub fn solve(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Result<Vec<f64>> {
             b[k + 1 + i] -= f * b[k];
         }
     }
-    let mut x = vec![0.0; n];
+    // Back, each unknown in its right-hand side's place.
     for k in (0..n).rev() {
-        let known: f64 = (k + 1..n).map(|j| a[k][j] * x[j]).sum();
-        x[k] = (b[k] - known) / a[k][k];
+        let known: f64 = (k + 1..n).map(|j| a[k][j] * b[j]).sum();
+        b[k] = (b[k] - known) / a[k][k];
     }
-    Ok(x)
+    Ok(b)
 }
 
 /// The least-squares fit of a linear map, `y ≈ M · x`, over pairs of `x` and `y`: each row of

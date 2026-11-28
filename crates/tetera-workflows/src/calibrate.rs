@@ -210,6 +210,18 @@ fn colour_means(
     [0, 1, 2].map(|c| sum[c] / f64::from(count[c].max(1)))
 }
 
+/// Each colour's mean over the square `half` sites either side of the middle of `values`,
+/// a mosaic of `layout`.
+fn central(values: &[f64], layout: &MosaicLayout, half: usize) -> [f64; 3] {
+    let (w, h) = (layout.width as usize, layout.height as usize);
+    colour_means(
+        values,
+        layout,
+        (w / 2 - half, w / 2 + half),
+        (h / 2 - half, h / 2 + half),
+    )
+}
+
 /// A frame less its dark, site by site, and divided by `flat` if given.
 fn corrected(mosaic: &Mosaic, dark: &MasterDark, flat: Option<&FlatField>) -> Result<Vec<f64>> {
     if dark.mosaic.layout() != mosaic.layout() {
@@ -401,6 +413,8 @@ pub struct FlatReport {
     pub level: f64,
     /// How far above focus they were taken, µm.
     pub defocus_um: f64,
+    /// The stage's z they were taken at, µm.
+    pub z_um: f64,
     /// A new frame of the blank field, in focus, with and without it.
     pub uniformity: Uniformity,
 }
@@ -410,6 +424,8 @@ pub struct FlatReport {
 pub struct FlatResult {
     /// The flat.
     pub flat: FlatField,
+    /// The frames' mean less its dark, the flat's master, for a calibration set to keep.
+    pub master: Mosaic,
     /// What it found.
     pub report: FlatReport,
     /// How long it took, s.
@@ -467,7 +483,8 @@ pub fn master_flat(
             .zip(dark.mosaic.sites())
             .map(|(v, d)| v - f64::from(*d))
             .collect();
-        let flat = FlatField::new(&rounded(&less, layout)?)?;
+        let master = rounded(&less, layout)?;
+        let flat = FlatField::new(&master)?;
         step(0.95, "the flat judged")?;
         let (fresh, _) = rig.settled()?;
         let uniformity = Uniformity {
@@ -477,11 +494,13 @@ pub fn master_flat(
         let level = mean.iter().sum::<f64>() / mean.len() as f64 / f64::from(layout.max());
         Ok(FlatResult {
             flat,
+            master,
             report: FlatReport {
                 config: config.clone(),
                 frames: n,
                 level,
                 defocus_um,
+                z_um: above.z.um(),
                 uniformity,
             },
             seconds: began.elapsed().as_secs_f64(),
@@ -804,18 +823,13 @@ pub fn colour(
                 let (_, frame_pixel) = rig.nominal(&objective, &layout);
                 let half = (measured / 2.0 / frame_pixel).round() as usize;
                 let (w, h) = (layout.width as usize, layout.height as usize);
-                if 2 * half > w.min(h) || half == 0 {
+                if half == 0 || w.min(h) < 2 * half {
                     return Err(Error::invalid_argument(format!(
                         "a patch measured over {measured} µm: within the field, {:.0} µm across",
                         f64::from(layout.width.min(layout.height)) * frame_pixel
                     )));
                 }
-                colours.push(colour_means(
-                    &values,
-                    &layout,
-                    (w / 2 - half, w / 2 + half),
-                    (h / 2 - half, h / 2 + half),
-                ));
+                colours.push(central(&values, &layout, half));
             }
             Ok(())
         })();

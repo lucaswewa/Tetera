@@ -127,3 +127,50 @@ fn delta_e00_is_sharma_wu_and_dalals_on_their_pairs() {
     assert!(delta_e00_srgb([0.5; 3], [0.5; 3]) == 0.0);
     assert!(delta_e00_srgb([0.5, 0.5, 0.5], [0.52, 0.5, 0.5]) > 0.5);
 }
+
+#[test]
+fn delta_e00_is_symmetric_across_every_pair_of_hues_and_continuous_where_b_is_0() {
+    // Two colours of every pair of hues 5° apart: ΔE00 the same either way round, the
+    // rotation term's included, which is largest where their mean hue is near 275°.
+    let polar = |l: f64, c: f64, h: f64| {
+        let h = h.to_radians();
+        [l, c * h.cos(), c * h.sin()]
+    };
+    for i in 0..72 {
+        for j in 0..72 {
+            let (h1, h2) = (f64::from(i) * 5.0 + 0.7, f64::from(j) * 5.0 + 2.9);
+            let (x, y) = (polar(50.0, 30.0, h1), polar(55.0, 12.0, h2));
+            let (there, back) = (delta_e00(x, y), delta_e00(y, x));
+            assert!(
+                (there - back).abs() < 1e-9,
+                "{h1}° and {h2}°: {there} and {back}"
+            );
+        }
+    }
+    // A hue of 180°, b = 0 with a below 0, as b just above 0 has it.
+    let other = [60.0, 5.0, -20.0];
+    let on = delta_e00([50.0, -10.0, 0.0], other);
+    let near = delta_e00([50.0, -10.0, 1e-9], other);
+    assert!((on - near).abs() < 1e-6, "{on} and {near}");
+}
+
+#[test]
+fn hues_differ_the_short_way_round_and_meet_halfway() {
+    for (h1, h2, d) in [
+        (10.0, 30.0, 20.0),
+        (30.0, 10.0, -20.0),
+        (350.0, 10.0, 20.0),
+        (10.0, 350.0, -20.0),
+        (0.0, 179.0, 179.0),
+    ] {
+        assert!((hue_difference(h1, h2) - d).abs() < 1e-12, "{h1} to {h2}");
+    }
+    assert!((hue_difference(90.0, 270.0).abs() - 180.0).abs() < 1e-12);
+    assert_eq!(mean_hue(40.0, false), 20.0);
+    assert!((mean_hue(360.0, true) - 0.0).abs() < 1e-12, "350° and 10°");
+    assert!((mean_hue(200.0, true) - 280.0).abs() < 1e-12, "195° and 5°");
+    assert!(
+        (mean_hue(500.0, true) - 70.0).abs() < 1e-12,
+        "350° and 150°"
+    );
+}

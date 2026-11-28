@@ -49,37 +49,15 @@ pub fn delta_e00(first: [f64; 3], second: [f64; 3]) -> f64 {
     let g = 0.5 * (1.0 - seventh((a1.hypot(b1) + a2.hypot(b2)) / 2.0));
     let (a1, a2) = ((1.0 + g) * a1, (1.0 + g) * a2);
     let (c1, c2) = (a1.hypot(b1), a2.hypot(b2));
-    let hue = |b: f64, a: f64| {
-        if a == 0.0 && b == 0.0 {
-            0.0
-        } else {
-            b.atan2(a).to_degrees().rem_euclid(360.0)
-        }
-    };
+    // Where either colour has no chroma, its hue is arbitrary: ΔH′ is 0 through √(C′₁C′₂),
+    // and the mean hue counts only through ΔH′, so Sharma's special cases change nothing.
+    let hue = |b: f64, a: f64| b.atan2(a).to_degrees().rem_euclid(360.0);
     let (h1, h2) = (hue(b1, a1), hue(b2, a2));
-    let neutral = c1 * c2 == 0.0;
-    let dh = if neutral {
-        0.0
-    } else if h2 - h1 > 180.0 {
-        h2 - h1 - 360.0
-    } else if h2 - h1 < -180.0 {
-        h2 - h1 + 360.0
-    } else {
-        h2 - h1
-    };
     let (dl, dc) = (l2 - l1, c2 - c1);
-    let dh = 2.0 * (c1 * c2).sqrt() * (dh.to_radians() / 2.0).sin();
+    let dh = 2.0 * (c1 * c2).sqrt() * (hue_difference(h1, h2).to_radians() / 2.0).sin();
     let l = (l1 + l2) / 2.0;
     let c = (c1 + c2) / 2.0;
-    let h = if neutral {
-        h1 + h2
-    } else if (h1 - h2).abs() <= 180.0 {
-        (h1 + h2) / 2.0
-    } else if h1 + h2 < 360.0 {
-        (h1 + h2 + 360.0) / 2.0
-    } else {
-        (h1 + h2 - 360.0) / 2.0
-    };
+    let h = mean_hue(h1 + h2, (h1 - h2).abs() > 180.0);
     let cos = |deg: f64| deg.to_radians().cos();
     let t = 1.0 - 0.17 * cos(h - 30.0) + 0.24 * cos(2.0 * h) + 0.32 * cos(3.0 * h + 6.0)
         - 0.20 * cos(4.0 * h - 63.0);
@@ -91,6 +69,23 @@ pub fn delta_e00(first: [f64; 3], second: [f64; 3]) -> f64 {
     let sh = 1.0 + 0.015 * c * t;
     let (dl, dc, dh) = (dl / sl, dc / sc, dh / sh);
     (dl * dl + dc * dc + dh * dh + rt * dc * dh).sqrt()
+}
+
+/// The difference from hue `h1` to `h2`, degrees, the short way round: −180 up to 180.
+/// Sharma's branches give +180 for hues exactly 180° apart, which squares the same, and
+/// counts otherwise only through the rotation term, nil there.
+fn hue_difference(h1: f64, h2: f64) -> f64 {
+    (h2 - h1 + 180.0).rem_euclid(360.0) - 180.0
+}
+
+/// The mean of two hues, degrees, `sum` their sum: their midpoint, or, `apart` by more than
+/// 180°, the midpoint the other way round the circle.
+fn mean_hue(sum: f64, apart: bool) -> f64 {
+    if apart {
+        (sum / 2.0 - 180.0).rem_euclid(360.0)
+    } else {
+        sum / 2.0
+    }
 }
 
 /// ΔE00 between two linear sRGB colours.

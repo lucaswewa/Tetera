@@ -126,9 +126,10 @@ pub fn phase_correlate(first: &Plane, second: &Plane) -> Result<Correlation> {
         )));
     }
     let (w, h) = (first.width, first.height);
-    if w < 2 * PEAK_REACH + 2 || h < 2 * PEAK_REACH + 2 {
+    if !registrable(w, h) {
         return Err(Error::invalid_argument(format!(
-            "a {w} × {h} plane: too small to register"
+            "a {w} × {h} plane: too small to register, {} each way at the least",
+            2 * PEAK_REACH + 2
         )));
     }
     let mut transform = Transform::new([w, h, 1]);
@@ -138,15 +139,10 @@ pub fn phase_correlate(first: &Plane, second: &Plane) -> Result<Correlation> {
     transform.run(&mut a, false);
     transform.run(&mut b, false);
     // The cross-power spectrum, each frequency's phase alone; one with no power stays none.
-    let largest = a
-        .iter()
-        .zip(&b)
-        .map(|(x, y)| (y * x.conj()).norm())
-        .fold(0.0f32, f32::max);
     a.par_iter_mut().zip(&b).for_each(|(x, y)| {
         let cross = y * x.conj();
         let norm = cross.norm();
-        *x = if norm > largest * 1e-9 {
+        *x = if norm > 0.0 {
             cross / norm
         } else {
             Complex32::default()
@@ -168,16 +164,7 @@ pub fn phase_correlate(first: &Plane, second: &Plane) -> Result<Correlation> {
         .ok_or_else(|| Error::internal("an empty correlation"))?;
     let (px, py) = (k % w, k / w);
     let at = |x: usize, y: usize| f64::from(surface[y * w + x]);
-    let near = |d: usize, n: usize| d.min(n - d) <= PEAK_REACH;
-    let next = surface
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| {
-            let (x, y) = (i % w, i / w);
-            !(near((x + w - px) % w, w) && near((y + h - py) % h, h))
-        })
-        .map(|(_, v)| *v)
-        .fold(f32::MIN, f32::max);
+    let next = next_highest(&surface, w, px, py);
     let fraction = |before: f64, middle: f64, after: f64| {
         let curve = before - 2.0 * middle + after;
         if curve < 0.0 {
@@ -188,15 +175,8 @@ pub fn phase_correlate(first: &Plane, second: &Plane) -> Result<Correlation> {
     };
     let dx = fraction(at((px + w - 1) % w, py), at(px, py), at((px + 1) % w, py));
     let dy = fraction(at(px, (py + h - 1) % h), at(px, py), at(px, (py + 1) % h));
-    let wrap = |p: usize, n: usize| {
-        if p > n / 2 {
-            p as f64 - n as f64
-        } else {
-            p as f64
-        }
-    };
     Ok(Correlation {
-        shift: [wrap(px, w) + dx, wrap(py, h) + dy],
+        shift: [wrapped(px, w) + dx, wrapped(py, h) + dy],
         peak: f64::from(peak),
         ratio: f64::from(peak) / f64::from(next.max(f32::MIN_POSITIVE)),
     })
@@ -208,13 +188,10 @@ pub fn phase_correlate(first: &Plane, second: &Plane) -> Result<Correlation> {
 pub fn register(first: &Plane, second: &Plane) -> Result<Correlation> {
     let whole = phase_correlate(first, second)?;
     let [sx, sy] = whole.shift.map(|v| v.round() as i64);
-    let (w, h) = (first.width as i64, first.height as i64);
-    let (x0, x1) = ((-sx).max(0), (w - sx).min(w));
-    let (y0, y1) = ((-sy).max(0), (h - sy).min(h));
-    let least = 2 * PEAK_REACH as i64 + 2;
-    if x1 - x0 < least || y1 - y0 < least {
+    let w = first.width as i64;
+    let Some([(x0, x1), (y0, y1)]) = overlap(first.width, first.height, [sx, sy]) else {
         return Ok(whole);
-    }
+    };
     let crop = |p: &Plane, dx: i64, dy: i64| {
         let values = (y0..y1)
             .flat_map(|y| (x0..x1).map(move |x| ((y + dy) * w + x + dx) as usize))
@@ -229,6 +206,48 @@ pub fn register(first: &Plane, second: &Plane) -> Result<Correlation> {
     })
 }
 
+/// Whether a plane of `w` × `h` can be registered: wider and taller than the peak's reach
+/// either side of it, with room for the next highest beyond.
+fn registrable(w: usize, h: usize) -> bool {
+    let least = 2 * PEAK_REACH + 2;
+    w >= least && h >= least
+}
+
+/// The overlap of two planes of `w` × `h`, the second's content moved `shift` whole pixels:
+/// the first's columns and rows the second shows too, if it can be registered.
+fn overlap(w: usize, h: usize, [sx, sy]: [i64; 2]) -> Option<[(i64, i64); 2]> {
+    let (w, h) = (w as i64, h as i64);
+    let (x0, x1) = ((-sx).max(0), (w - sx).min(w));
+    let (y0, y1) = ((-sy).max(0), (h - sy).min(h));
+    registrable((x1 - x0).max(0) as usize, (y1 - y0).max(0) as usize)
+        .then_some([(x0, x1), (y0, y1)])
+}
+
+/// The highest of `surface`, a plane of rows `w` wide, more than `PEAK_REACH` pixels from
+/// (`px`, `py`) along x or along y, the plane wrapping round each way.
+fn next_highest(surface: &[f32], w: usize, px: usize, py: usize) -> f32 {
+    let h = surface.len() / w;
+    let near = |d: usize, n: usize| d.min(n - d) <= PEAK_REACH;
+    surface
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| {
+            let (x, y) = (i % w, i / w);
+            !(near((x + w - px) % w, w) && near((y + h - py) % h, h))
+        })
+        .map(|(_, v)| *v)
+        .fold(f32::MIN, f32::max)
+}
+
+/// A peak at `p` of `n` as a shift: past the middle, the other way.
+fn wrapped(p: usize, n: usize) -> f64 {
+    if p > n / 2 {
+        p as f64 - n as f64
+    } else {
+        p as f64
+    }
+}
+
 /// How far the spectrum's weight reaches, cycles a pixel: a raised cosine from 1 at none to
 /// 0 here.
 pub const SPECTRAL_REACH: f64 = 0.25;
@@ -237,11 +256,7 @@ pub const SPECTRAL_REACH: f64 = 0.25;
 fn spectral(n: usize) -> Vec<f32> {
     (0..n)
         .map(|i| {
-            let f = if i > n / 2 {
-                i as f64 - n as f64
-            } else {
-                i as f64
-            } / n as f64;
+            let f = i.min(n - i) as f64 / n as f64;
             if f.abs() >= SPECTRAL_REACH {
                 0.0
             } else {

@@ -4,6 +4,7 @@
 //! refusals.
 
 use super::*;
+use crate::autofocus::depth_of_field;
 use crate::tests::{alone, shared};
 use std::path::Path;
 use tetera_core::frame::meta::LightState;
@@ -51,6 +52,17 @@ struct Bench {
 const SHORT: f64 = 0.988;
 
 fn bench(objective: &str, width: u32, height: u32, angle_deg: f64) -> Bench {
+    bench_with(objective, width, height, angle_deg, model())
+}
+
+/// The same, its sensor `model`.
+fn bench_with(
+    objective: &str,
+    width: u32,
+    height: u32,
+    angle_deg: f64,
+    model: SensorModel,
+) -> Bench {
     let clock = Arc::new(SimClock::new(Rate::Faster(10.0)).unwrap());
     let stage = Arc::new(
         VirtualStage::new(
@@ -94,7 +106,7 @@ fn bench(objective: &str, width: u32, height: u32, angle_deg: f64) -> Bench {
                 height,
                 pixel: 2.4,
             },
-            model: model(),
+            model,
             mounting_angle: angle_deg.to_radians(),
             true_magnification: names.iter().map(|n| (n.to_string(), SHORT)).collect(),
             seed: SEED,
@@ -146,6 +158,15 @@ impl Bench {
 
 fn quiet(_: f64, _: &str) -> Result<()> {
     Ok(())
+}
+
+/// A routine's progress: from 0 to 1, never back.
+fn within(steps: &[f64]) {
+    assert!(steps.len() > 1, "{steps:?}");
+    assert!(
+        steps.iter().all(|s| (0.0..=1.0).contains(s)) && steps.windows(2).all(|w| w[0] <= w[1]),
+        "{steps:?}"
+    );
 }
 
 #[test]
@@ -259,6 +280,7 @@ fn a_master_flat_evens_the_blank_field_to_within_one_percent() {
         .darks,
     );
     let before = b.stage.reading().unwrap().position;
+    let mut steps = Vec::new();
     let result = master_flat(
         &rig,
         &FlatRequest {
@@ -266,10 +288,22 @@ fn a_master_flat_evens_the_blank_field_to_within_one_percent() {
             defocus: None,
         },
         &darks,
-        &mut quiet,
+        &mut |done, _| {
+            steps.push(done);
+            Ok(())
+        },
     )
     .unwrap();
+    within(&steps);
     let r = &result.report;
+    let o = b.mount.fitted().unwrap();
+    let d = 3.0 * depth_of_field(o.magnification, o.numerical_aperture, 2.4);
+    assert!((r.defocus_um - d).abs() < 1e-9, "{r:?}");
+    assert!(
+        (r.z_um - (before.z.um() + d)).abs() < 1e-6,
+        "above focus: {r:?}"
+    );
+    assert_eq!(FlatField::new(&result.master).unwrap(), result.flat);
     assert!(r.level > FLAT_LEVEL.0 && r.level < FLAT_LEVEL.1, "{r:?}");
     assert!(r.uniformity.corrected.iter().all(|u| *u < 0.01), "{r:?}");
     assert!(r.uniformity.uncorrected.iter().any(|u| *u > 0.02), "{r:?}");
@@ -336,7 +370,13 @@ fn the_pixel_and_the_rotation_are_found_within_half_a_percent_and_a_tenth_of_a_d
     for angle in [0.6, -0.6] {
         let b = bench("10x", 512, 384, angle);
         let before = b.stage.reading().unwrap().position;
-        let result = pixel_size(&b.rig(), &PixelSizeRequest::default(), &mut quiet).unwrap();
+        let mut steps = Vec::new();
+        let result = pixel_size(&b.rig(), &PixelSizeRequest::default(), &mut |done, _| {
+            steps.push(done);
+            Ok(())
+        })
+        .unwrap();
+        within(&steps);
         let truth = 2.4 / (10.0 * SHORT);
         assert!((result.nominal_pixel_um - 0.24).abs() < 1e-12);
         assert!(
@@ -352,6 +392,17 @@ fn the_pixel_and_the_rotation_are_found_within_half_a_percent_and_a_tenth_of_a_d
             "{result:?}"
         );
         assert_eq!(result.moves.len(), 4);
+        let d = result.distance_um;
+        for (m, want) in result
+            .moves
+            .iter()
+            .zip([[d, 0.0], [-d, 0.0], [0.0, d], [0.0, -d]])
+        {
+            assert!(
+                (m.stage_um[0] - want[0]).abs() < 1e-6 && (m.stage_um[1] - want[1]).abs() < 1e-6,
+                "{m:?}"
+            );
+        }
         assert!(result.moves.iter().all(|m| m.ratio > 3.0), "{result:?}");
         // A quarter of the field's shorter side.
         assert!((result.distance_um - 384.0 * 0.24 / 4.0).abs() < 1e-9);
@@ -363,6 +414,11 @@ fn the_pixel_and_the_rotation_are_found_within_half_a_percent_and_a_tenth_of_a_d
             "back where it began"
         );
     }
+    // A blank field, its sensor without a fixed pattern: nothing to register.
+    let blank = bench_with("10x", 256, 192, 0.0, SensorModel::default());
+    blank.camera.set_sample(None).unwrap();
+    let refused = pixel_size(&blank.rig(), &PixelSizeRequest::default(), &mut quiet).unwrap_err();
+    assert!(refused.message().contains("texture"), "{refused}");
 }
 
 /// The chart's layout and references as the simulator draws it.
@@ -416,8 +472,31 @@ fn the_colour_matrix_brings_the_chart_within_two_delta_e00() {
         chart: chart(),
         measured_um: None,
     };
-    let result = colour(&rig, &request, &darks, Some(&flat), &mut quiet).unwrap();
+    let mut steps = Vec::new();
+    let result = colour(&rig, &request, &darks, Some(&flat), &mut |done, _| {
+        steps.push(done);
+        Ok(())
+    })
+    .unwrap();
+    within(&steps);
     assert!(result.ccm_error.mean <= 2.0, "{:?}", result.ccm_error);
+    assert!(
+        result
+            .patches
+            .iter()
+            .all(|p| p.colour.iter().all(|v| *v > 0.0)),
+        "each colour's light: {:?}",
+        result.patches
+    );
+    let white = &result.patches[18];
+    for k in 0..3 {
+        assert!(
+            (white.normalised[k] - white.reference[k]).abs() < 1e-9,
+            "{white:?}"
+        );
+    }
+    assert_eq!((result.patches[7].column, result.patches[7].row), (1, 1));
+    assert_eq!((result.patches[23].column, result.patches[23].row), (5, 3));
     assert!(
         result.white_balance_error.mean > 2.0 * result.ccm_error.mean,
         "the crosstalk greys it: {:?} against {:?}",
@@ -454,14 +533,20 @@ fn the_colour_matrix_brings_the_chart_within_two_delta_e00() {
         };
         assert!(colour(&rig, &request, &darks, Some(&flat), &mut quiet).is_err());
     }
-    let wide = ColourRequest {
-        chart: chart(),
-        measured_um: Some(500.0),
-    };
-    assert!(
-        colour(&rig, &wide, &darks, Some(&flat), &mut quiet).is_err(),
-        "beyond the field"
-    );
+    for (measured, why) in [
+        (500.0, "within the field"),
+        (184.0, "within the field"),
+        (0.0, "more than 0"),
+        (f64::INFINITY, "more than 0"),
+        (f64::NAN, "more than 0"),
+    ] {
+        let request = ColourRequest {
+            chart: chart(),
+            measured_um: Some(measured),
+        };
+        let refused = colour(&rig, &request, &darks, Some(&flat), &mut quiet).unwrap_err();
+        assert!(refused.message().contains(why), "{measured} µm: {refused}");
+    }
     assert_eq!(b.stage.reading().unwrap().position, centre);
 }
 
@@ -520,14 +605,217 @@ fn each_routine_needs_an_objective_and_a_cancelled_one_leaves_the_instrument_as_
     );
     assert!(cancelled.is_err());
     assert_eq!(b.stage.reading().unwrap().position, before);
-    assert!(
-        pixel_size(
+    for distance in [0.0, f64::INFINITY] {
+        let refused = pixel_size(
             &rig,
             &PixelSizeRequest {
-                distance_um: Some(0.0)
+                distance_um: Some(distance),
             },
-            &mut quiet
+            &mut quiet,
         )
-        .is_err()
+        .unwrap_err();
+        assert!(
+            refused.message().contains("more than 0"),
+            "{distance}: {refused}"
+        );
+    }
+}
+
+/// A 12-bit RGGB mosaic of `width` × `height`, each site `value(x, y)`.
+fn mosaic_of(width: u32, height: u32, value: impl Fn(u32, u32) -> u16) -> Mosaic {
+    let layout = MosaicLayout {
+        width,
+        height,
+        pattern: tetera_core::frame::format::BayerPattern::Rggb,
+        significant_bits: 12,
+    };
+    Mosaic::new(
+        layout,
+        (0..width * height)
+            .map(|k| value(k % width, k / width))
+            .collect(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_quantile_is_by_its_place_among_the_values_sorted() {
+    for (q, want) in [(0.0, 1.0), (0.25, 2.0), (0.5, 3.0), (0.75, 4.0), (1.0, 5.0)] {
+        assert_eq!(quantile(&mut [5.0, 1.0, 4.0, 2.0, 3.0], q), want, "{q}");
+    }
+}
+
+#[test]
+fn a_masters_report_is_its_level_spread_quartiles_and_hot_pixels() {
+    // 32 sites: nine 99s, thirteen 100s, eight 101s, then 114 and 200. Its quartiles 99 and
+    // 101, σ 2 / 1.349; 10 σ above the median is 114.8: 200 is hot, 114 not.
+    let mut values = vec![99u16; 9];
+    values.extend([100; 13]);
+    values.extend([101; 8]);
+    values.extend([114, 200]);
+    let m = mosaic_of(8, 4, |x, y| values[(y * 8 + x) as usize]);
+    let config = CameraConfig {
+        mode: 0,
+        bit_depth: 12,
+        binning: Default::default(),
+        roi: None,
+        exposure: Duration::from_millis(5),
+        gain: 1.0,
+        trigger: tetera_hal::camera::Trigger::FreeRun,
+    };
+    let r = dark_report(&config, 4, &m);
+    let n = 32.0;
+    let mean = values.iter().map(|v| f64::from(*v)).sum::<f64>() / n;
+    let spread = (values
+        .iter()
+        .map(|v| (f64::from(*v) - mean).powi(2))
+        .sum::<f64>()
+        / n)
+        .sqrt();
+    assert!(
+        (r.mean - mean).abs() < 1e-12 && (r.spread - spread).abs() < 1e-12,
+        "{r:?}"
     );
+    assert_eq!(r.median, 100.0);
+    assert!((r.sigma - 2.0 / 1.349).abs() < 1e-12, "{r:?}");
+    assert_eq!(r.hot, vec![[7, 3]]);
+    assert_eq!((r.frames, r.config.clone()), (4, config.clone()));
+    // Every site 100 but a 102 and a 103: σ 0, so a count's rounding, 1/√12: 103 is hot.
+    let flat = mosaic_of(8, 4, |x, y| match (x, y) {
+        (2, 1) => 102,
+        (5, 2) => 103,
+        _ => 100,
+    });
+    assert_eq!(dark_report(&config, 4, &flat).hot, vec![[5, 2]]);
+}
+
+#[test]
+fn a_frame_is_corrected_less_its_dark_and_by_its_flat_of_the_same_layout() {
+    let frame = mosaic_of(8, 8, |x, y| 1_000 + (x + 8 * y) as u16);
+    let dark = MasterDark {
+        exposure: Duration::from_millis(5),
+        gain: 1.0,
+        mode: 0,
+        binning: Default::default(),
+        mosaic: mosaic_of(8, 8, |_, _| 100),
+    };
+    let less = corrected(&frame, &dark, None).unwrap();
+    assert_eq!(less[9], 909.0);
+    // A flat brighter at its first site: that site's gain under 1.
+    let flat = FlatField::new(&mosaic_of(8, 8, |x, y| {
+        if (x, y) == (0, 0) { 2_000 } else { 1_000 }
+    }))
+    .unwrap();
+    let even = corrected(&frame, &dark, Some(&flat)).unwrap();
+    for (k, v) in even.iter().enumerate() {
+        let want = less[k] * f64::from(flat.gains()[k]) / f64::from(GAIN_ONE);
+        assert!((v - want).abs() < 1e-9, "{k}");
+    }
+    assert!(even[0] < less[0] * 0.6);
+    let other = FlatField::new(&mosaic_of(8, 6, |_, _| 1_000)).unwrap();
+    let refused = corrected(&frame, &dark, Some(&other)).unwrap_err();
+    assert!(refused.message().contains("flat"), "{refused}");
+    let small = MasterDark {
+        mosaic: mosaic_of(8, 6, |_, _| 100),
+        ..dark
+    };
+    assert!(
+        corrected(&frame, &small, None)
+            .unwrap_err()
+            .message()
+            .contains("dark")
+    );
+}
+
+#[test]
+fn a_patch_is_each_colours_mean_over_its_middle_square() {
+    // 8 × 8, the middle 4 × 4 square red 10, green 20, blue 30; 0 around it.
+    let m = mosaic_of(8, 8, |x, y| {
+        if (2..6).contains(&x) && (2..6).contains(&y) {
+            match (x % 2, y % 2) {
+                (0, 0) => 10,
+                (1, 1) => 30,
+                _ => 20,
+            }
+        } else {
+            0
+        }
+    });
+    let values: Vec<f64> = m.sites().iter().map(|v| f64::from(*v)).collect();
+    assert_eq!(central(&values, m.layout(), 2), [10.0, 20.0, 30.0]);
+    assert_eq!(central(&values, m.layout(), 1), [10.0, 20.0, 30.0]);
+    let whole = colour_means(&values, m.layout(), (0, 8), (0, 8));
+    assert_eq!(whole, [2.5, 5.0, 7.5]);
+}
+
+#[test]
+fn a_flats_frames_must_be_lit_from_a_tenth_to_nine_tenths_of_full_scale() {
+    // Half the sites one count above the other: a mean on the boundary itself.
+    let at = |low: u16| mosaic_of(8, 8, move |x, _| low + (x % 2) as u16);
+    assert!(level_check(&at(409)).is_ok(), "409.5 of 4095, a tenth");
+    assert!(level_check(&at(3_685)).is_ok(), "3685.5, nine tenths");
+    assert!(level_check(&mosaic_of(8, 8, |_, _| 409)).is_err());
+    assert!(level_check(&mosaic_of(8, 8, |_, _| 3_686)).is_err());
+}
+
+#[test]
+fn a_frames_unevenness_is_its_worst_cell_against_its_mean() {
+    // 64 × 64, every site 1,000 but cell (1, 1)'s, 1,100: the frame's mean 1,025.
+    let m = mosaic_of(
+        64,
+        64,
+        |x, y| if x >= 32 && y >= 32 { 1_100 } else { 1_000 },
+    );
+    let values: Vec<f64> = m.sites().iter().map(|v| f64::from(*v)).collect();
+    let worst = unevenness(&values, m.layout());
+    for w in worst {
+        assert!((w - (1_100.0 / 1_025.0 - 1.0)).abs() < 1e-12, "{worst:?}");
+    }
+}
+
+#[test]
+fn a_charts_white_is_its_brightest_grey_and_its_layout_is_checked() {
+    let row = |references: Vec<[f64; 3]>| Chart {
+        columns: references.len(),
+        rows: 1,
+        pitch_um: 100.0,
+        references,
+    };
+    let white = row(vec![[0.5; 3], [0.9, 0.9, 0.5], [0.8; 3], [0.3, 0.2, 0.1]]);
+    assert_eq!(
+        white.white().unwrap(),
+        2,
+        "a grey, not merely the brightest"
+    );
+    assert_eq!(row(vec![[0.9, 0.5, 0.9], [0.4; 3]]).white().unwrap(), 1);
+    let black = row(vec![[0.0; 3], [0.5, 0.2, 0.1]]).white().unwrap_err();
+    assert!(black.message().contains("grey"), "{black}");
+    for pitch in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        let bad = Chart {
+            pitch_um: pitch,
+            ..row(vec![[0.5; 3]])
+        };
+        assert!(
+            bad.white().unwrap_err().message().contains("apart"),
+            "{pitch}"
+        );
+    }
+    let short = Chart {
+        rows: 2,
+        ..row(vec![[0.5; 3]])
+    };
+    assert!(short.white().unwrap_err().message().contains("one a patch"));
+    assert!(
+        row(vec![])
+            .white()
+            .unwrap_err()
+            .message()
+            .contains("one a patch")
+    );
+}
+
+#[test]
+fn a_charts_error_is_its_patches_mean_and_largest() {
+    let e = ColourError::of(&[1.0, 2.0, 6.0]);
+    assert_eq!((e.mean, e.max), (3.0, 6.0));
 }
