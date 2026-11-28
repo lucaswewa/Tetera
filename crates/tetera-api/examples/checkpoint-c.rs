@@ -1,6 +1,6 @@
-//! Checkpoint C's demo (P1.18c): calibrate 10× through the `calibration` Thing, autofocus,
-//! and run a 5 × 5 scan, its dataset's pixel the calibrated one; over HTTP, as a client
-//! would.
+//! Checkpoint C's demo (P1.18c): calibrate 10× through the `calibration` Thing, the live
+//! preview before and after, then autofocus and a 5 × 5 scan, its dataset's pixel the
+//! calibrated one; over HTTP, as a client would.
 //!
 //! - **Against the installed service:** `cargo run --release -p tetera-api --example
 //!   checkpoint-c -- --url 127.0.0.1:8310`. It changes the instrument as a user would: the
@@ -76,6 +76,15 @@ async fn main() -> anyhow::Result<()> {
         .and_then(|o| o.iter().find(|o| o["name"] == "10x"))
         .cloned()
         .unwrap_or_default();
+    // The live preview before: the blank field's corner against its middle, and the chart's
+    // red patch's red against its green.
+    invoke(addr, "/camera/start_streaming", json!({})).await?;
+    let before = looks(addr).await?;
+    println!(
+        "\nThe live preview, 8-bit sRGB, before calibrating: the blank field's corner at {:.0} % of its middle; the chart's red patch's red {:.2} times its green.",
+        before.0 * 100.0,
+        before.1
+    );
     println!("\nCalibrating 10× through the `calibration` Thing:");
     let frames = if smoke { 2 } else { 16 };
     let dark = job(addr, "/calibration/dark", json!({ "frames": frames })).await?;
@@ -147,12 +156,24 @@ async fn main() -> anyhow::Result<()> {
         yes(&current["colour"])
     );
 
+    let after = looks(addr).await?;
+    println!(
+        "\nThe live preview after: the blank field's corner at {:.0} % of its middle; the red patch's red {:.2} times its green.",
+        after.0 * 100.0,
+        after.1
+    );
+
     // Autofocus, then a 5 × 5 scan, centred where its 6 mm fit the stage's travel.
     invoke(addr, "/simulation/load", json!({"seed": 7})).await?;
     if !smoke {
         let here = get(addr, "/stage/position").await?;
         let z = here["z"].as_f64().unwrap_or(1_000.0);
-        invoke(addr, "/stage/move_to", json!({"x": 8_000.0, "y": 6_000.0, "z": z})).await?;
+        invoke(
+            addr,
+            "/stage/move_to",
+            json!({"x": 8_000.0, "y": 6_000.0, "z": z}),
+        )
+        .await?;
     }
     let focus = job(addr, "/autofocus/autofocus", json!({"measure": "brenner"})).await?;
     let here = get(addr, "/stage/position").await?;
@@ -212,6 +233,103 @@ async fn main() -> anyhow::Result<()> {
         println!("\nsmoke: ok");
     }
     Ok(())
+}
+
+/// The live preview's look: the blank field's corner against its middle, by its green; and
+/// the colour chart's red patch's red against its green. The slide is left the chart.
+async fn looks(addr: SocketAddr) -> anyhow::Result<(f64, f64)> {
+    invoke(addr, "/simulation/unload", json!({})).await?;
+    let blank = preview(addr).await?;
+    let (w, h) = (blank.width() as f64, blank.height() as f64);
+    let corner = patch(&blank, w * 0.08, h * 0.08)[1] / patch(&blank, w / 2.0, h / 2.0)[1];
+    invoke(
+        addr,
+        "/simulation/load_target",
+        json!({"kind": "colour_chart"}),
+    )
+    .await?;
+    let chart = preview(addr).await?;
+    // The red patch, (0, 0), 2.5 and 1.5 pitches from the chart's middle, at the frame's.
+    let compute = get(addr, "/system/compute").await?;
+    let truths = get(addr, "/simulation/truths").await?;
+    let ten = truths["objectives"]
+        .as_array()
+        .and_then(|o| o.iter().find(|o| o["name"] == "10x"))
+        .cloned()
+        .unwrap_or_default();
+    let across =
+        compute["sensor"][0].as_f64().unwrap_or(1.0) * ten["pixel_um"].as_f64().unwrap_or(1.0);
+    let scale = f64::from(chart.width()) / across;
+    let pitch = truths["chart"]["pitch_um"].as_f64().unwrap_or(180.0);
+    let (cx, cy) = (
+        f64::from(chart.width()) / 2.0,
+        f64::from(chart.height()) / 2.0,
+    );
+    let red = patch(&chart, cx - 2.5 * pitch * scale, cy - 1.5 * pitch * scale);
+    Ok((corner, red[0] / red[1]))
+}
+
+/// The mean of `image` over the 9 × 9 pixels about (`x`, `y`): red, green and blue.
+fn patch(image: &tetera_imaging::Image<u8>, x: f64, y: f64) -> [f64; 3] {
+    let (w, h) = (image.width() as i64, image.height() as i64);
+    let mut sum = [0.0; 3];
+    let mut n = 0.0f64;
+    for j in (y as i64 - 4).max(0)..(y as i64 + 5).min(h) {
+        for i in (x as i64 - 4).max(0)..(x as i64 + 5).min(w) {
+            let at = 3 * (j * w + i) as usize;
+            for (c, s) in sum.iter_mut().enumerate() {
+                *s += f64::from(image.data()[at + c]);
+            }
+            n += 1.0;
+        }
+    }
+    sum.map(|s| s / n.max(1.0))
+}
+
+/// A preview from the MJPEG stream, 480 pixels across: its third, so the slide just changed
+/// is in it.
+async fn preview(addr: SocketAddr) -> anyhow::Result<tetera_imaging::Image<u8>> {
+    let request = format!(
+        "GET /api/v1/preview/mjpeg?width=480&height=320 HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n"
+    );
+    let jpeg = tokio::task::spawn_blocking(move || -> anyhow::Result<Vec<u8>> {
+        let mut s = std::net::TcpStream::connect(addr)?;
+        s.set_read_timeout(Some(Duration::from_secs(30)))?;
+        s.write_all(request.as_bytes())?;
+        let mut got = Vec::new();
+        let mut buffer = [0u8; 65_536];
+        let mut parts = 0;
+        let mut at = 0;
+        loop {
+            let read = s.read(&mut buffer)?;
+            anyhow::ensure!(read > 0, "the MJPEG stream ended");
+            got.extend_from_slice(&buffer[..read]);
+            while let Some(found) = find(&got[at..], b"Content-Length: ") {
+                let start = at + found + 16;
+                let Some(eol) = find(&got[start..], b"\r\n\r\n") else {
+                    break;
+                };
+                let len: usize = std::str::from_utf8(&got[start..start + eol])?
+                    .trim()
+                    .parse()?;
+                let body = start + eol + 4;
+                if got.len() < body + len {
+                    break;
+                }
+                parts += 1;
+                if parts == 3 {
+                    return Ok(got[body..body + len].to_vec());
+                }
+                at = body + len;
+            }
+        }
+    })
+    .await??;
+    Ok(tetera_imaging::jpeg::decode_rgb(&jpeg)?)
+}
+
+fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).position(|w| w == needle)
 }
 
 fn yes(v: &Value) -> &'static str {
