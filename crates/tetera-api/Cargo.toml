@@ -9,8 +9,8 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
-# The camera, the sample and the previews on the GPU, when there is one.
-cuda = ["tetera-acquire/cuda", "tetera-compute/cuda", "tetera-sim/cuda"]
+# The camera, the sample, the previews and batches on the GPU, when there is one.
+cuda = ["tetera-acquire/cuda", "tetera-compute/cuda", "tetera-sim/cuda", "tetera-workflows/cuda"]
 
 [dependencies]
 anyhow.workspace = true
@@ -33,6 +33,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 teta-wot = { workspace = true, features = ["testing"] }
+tetera-pipeline.workspace = true
 tokio-tungstenite.workspace = true
 
 [lints]

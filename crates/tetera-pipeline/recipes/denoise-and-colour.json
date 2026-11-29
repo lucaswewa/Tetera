@@ -1,0 +1,43 @@
+{
+  "name": "denoise and colour",
+  "summary": "A 12-bit raw frame, its dark taken away, demosaicked, its noise smoothed by the bilateral filter, then white-balanced, colour-corrected and shown in 8 bits through sRGB's curve. A batch gives it the dataset's dark, white balance and colour matrix from its calibration.",
+  "inputs": {
+    "raw": { "kind": "raw" },
+    "dark": { "kind": "raw" }
+  },
+  "nodes": [
+    {
+      "id": "less_dark",
+      "node": "tetera.dark",
+      "inputs": { "raw": "raw", "dark": "dark" }
+    },
+    {
+      "id": "rgb",
+      "node": "tetera.demosaic",
+      "params": { "method": "malvar_he_cutler" },
+      "inputs": { "raw": "less_dark.raw" }
+    },
+    {
+      "id": "smooth",
+      "node": "tetera.bilateral",
+      "params": { "sigma_spatial": 1.5, "sigma_range": 120 },
+      "inputs": { "image": "rgb.image" }
+    },
+    {
+      "id": "colour",
+      "node": "tetera.colour",
+      "params": {
+        "levels": [
+          { "black": 0, "white": 4095 },
+          { "black": 0, "white": 4095 },
+          { "black": 0, "white": 4095 }
+        ],
+        "curve": "srgb"
+      },
+      "inputs": { "image": "smooth.image" }
+    }
+  ],
+  "outputs": {
+    "image": "colour.image"
+  }
+}

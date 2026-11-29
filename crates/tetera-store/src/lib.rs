@@ -3,8 +3,10 @@
 //! `metadata.json` and a JPEG thumbnail, and their index in SQLite.
 //!
 //! - [`store`]: the store: projects, and datasets written through a [`DatasetWriter`], listed
-//!   once finished; one abandoned leaves nothing behind.
-//! - [`dataset`]: a dataset's folder: its OME-Zarr image, metadata and thumbnail, read back.
+//!   once finished; one abandoned leaves nothing behind. Results (P1.19a), derived from a
+//!   dataset, beside it.
+//! - [`dataset`]: a dataset's folder: its OME-Zarr image, metadata and thumbnail, read back;
+//!   raw, grey or colour frames.
 //! - [`index`]: the index of projects, datasets and their files.
 //! - [`framelog`]: the scratch frame log: raw frames appended to segment files as fast as the
 //!   camera makes them.
@@ -17,7 +19,7 @@ pub mod index;
 pub mod ingest;
 pub mod store;
 
-pub use dataset::{DatasetReader, DatasetSpec, Metadata, Samples, Stack};
+pub use dataset::{DatasetReader, DatasetSpec, Derivation, Metadata, Samples, Stack};
 pub use framelog::{FrameLog, FrameLogWriter, LogEntry, LogHeader};
 pub use index::{DatasetInfo, FileInfo, Index, Project};
 pub use ingest::{ingest, ingest_first};

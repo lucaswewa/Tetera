@@ -404,6 +404,38 @@ impl Plan {
         self.inputs.iter().map(|(n, t)| (n.as_str(), t))
     }
 
+    /// The recipe's outputs and their types, by name.
+    pub fn outputs(&self) -> impl Iterator<Item = (&str, &PortType)> {
+        self.outputs
+            .iter()
+            .map(|(name, step, port)| (name.as_str(), &self.steps[*step].outputs[*port]))
+    }
+
+    /// The bytes a pixel takes over every value a run is given or makes: its inputs' and each
+    /// step's outputs', a raw frame's 2, an image's channels times its sample's (an image whose
+    /// type is open taken as three channels of floats), and none for numbers, tables and
+    /// encoded images. A run holds at most that many a pixel at once, as each value is let go
+    /// after its last reader.
+    pub fn bytes_per_pixel(&self) -> u64 {
+        let bytes = |ty: &PortType| -> u64 {
+            match ty {
+                PortType::Raw => 2,
+                PortType::Image { channels, sample } => {
+                    let sample = match sample {
+                        Some(crate::port::SampleType::U8) => 1,
+                        Some(crate::port::SampleType::U16) => 2,
+                        Some(crate::port::SampleType::F32) | None => 4,
+                    };
+                    u64::from(channels.unwrap_or(3)) * sample
+                }
+                PortType::Encoded { .. } | PortType::Scalar | PortType::Table => 0,
+            }
+        };
+        let inputs: u64 = self.inputs.iter().map(|(_, ty)| bytes(ty)).sum();
+        let made: u64 = self.steps.iter().flat_map(|s| &s.outputs).map(bytes).sum();
+        inputs + made
+    }
+
     /// The ids of the nodes the fused kernel takes the place of on the GPU, in order; none
     /// when the recipe has no live chain the kernel can run.
     pub fn fused(&self) -> Vec<&str> {

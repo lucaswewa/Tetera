@@ -1,6 +1,8 @@
 //! A dataset on disk (ADR-0021): its folder, holding the frames as OME-Zarr v3 with OME-NGFF
 //! 0.5's metadata, its `metadata.json`, and a JPEG thumbnail; written frame by frame, and read
-//! back. Its frames are in time, or a z-stack's planes along z (P1.17b).
+//! back. Its frames are in time, or a z-stack's planes along z (P1.17b). They are raw Bayer,
+//! grey, or, for a recipe's results, colour: RGB as three channels on OME-NGFF's `c` axis,
+//! interleaved as images are when they are written and read (P1.19a).
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -36,7 +38,7 @@ pub struct DatasetSpec {
     pub name: String,
     /// What made it, such as `capture` or `scan`.
     pub kind: String,
-    /// Its frames' format: raw Bayer or grey, 8 or 16 bits.
+    /// Its frames' format: raw Bayer, grey or RGB, 8 or 16 bits.
     pub format: PixelFormat,
     /// Its frames' width.
     pub width: u32,
@@ -72,11 +74,27 @@ impl DatasetSpec {
         }
     }
 
+    /// The image's channel axis: 1 after time, or 0 before a z-stack's z.
+    pub(crate) fn channel_axis(&self) -> usize {
+        1 - self.frame_axis()
+    }
+
+    /// Its frames' channels: 3 for RGB, else 1.
+    pub fn channels(&self) -> usize {
+        self.format.samples_per_pixel()
+    }
+
     /// The image's shape, holding `frames`.
     pub(crate) fn shape(&self, frames: u64) -> Vec<u64> {
         let mut shape = vec![1, 1, u64::from(self.height), u64::from(self.width)];
         shape[self.frame_axis()] = frames;
+        shape[self.channel_axis()] = self.channels() as u64;
         shape
+    }
+
+    /// The samples a frame holds.
+    pub(crate) fn samples_per_frame(&self) -> usize {
+        self.width as usize * self.height as usize * self.channels()
     }
 
     /// Frame `i`'s chunk, a frame each.
@@ -98,9 +116,30 @@ pub struct Metadata {
     pub spec: DatasetSpec,
     /// Each frame's metadata: its number, times, settings and where the stage was.
     pub frames: Vec<FrameMeta>,
+    /// What it was derived from, for a result (P1.19a).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub derived: Option<Derivation>,
+    /// Each frame's scalars and tables, by the recipe's output, for a result whose recipe
+    /// gives some.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<serde_json::Value>,
 }
 
-/// A frame's samples, as stored.
+/// What a result was derived from (P1.19a): kept in its metadata, and in the index.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Derivation {
+    /// The dataset it came from.
+    pub source: String,
+    /// Its provenance's key, which a run with the same recipe and inputs finds it by.
+    pub key: String,
+    /// The recipe's output it holds.
+    pub output: String,
+    /// Its provenance, whole: the recipe as it ran, its inputs, and where it ran.
+    pub provenance: serde_json::Value,
+}
+
+/// A frame's samples, row by row; an RGB frame's interleaved, red, green and blue for each
+/// pixel.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Samples {
     /// One byte each.
@@ -109,17 +148,88 @@ pub enum Samples {
     U16(Vec<u16>),
 }
 
-/// Whether `format` is one a dataset holds: raw Bayer or grey.
+impl Samples {
+    /// How many it holds.
+    pub fn len(&self) -> usize {
+        match self {
+            Self::U8(s) => s.len(),
+            Self::U16(s) => s.len(),
+        }
+    }
+
+    /// Whether it holds none.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Its bytes a sample: 1 or 2.
+    pub fn bytes(&self) -> usize {
+        match self {
+            Self::U8(_) => 1,
+            Self::U16(_) => 2,
+        }
+    }
+
+    /// Interleaved samples of `channels` channels as planes, one channel after another, or
+    /// back with `planar` false.
+    fn reordered(self, channels: usize, planar: bool) -> Self {
+        fn go<T: Copy + Default>(s: Vec<T>, channels: usize, planar: bool) -> Vec<T> {
+            let pixels = s.len() / channels;
+            let mut out = vec![T::default(); s.len()];
+            for p in 0..pixels {
+                for c in 0..channels {
+                    let (interleaved, plane) = (p * channels + c, c * pixels + p);
+                    if planar {
+                        out[plane] = s[interleaved];
+                    } else {
+                        out[interleaved] = s[plane];
+                    }
+                }
+            }
+            out
+        }
+        if channels == 1 {
+            return self;
+        }
+        match self {
+            Self::U8(s) => Self::U8(go(s, channels, planar)),
+            Self::U16(s) => Self::U16(go(s, channels, planar)),
+        }
+    }
+}
+
+/// Whether `format` is one a dataset holds: raw Bayer, grey or RGB.
 pub(crate) fn check_format(format: PixelFormat) -> Result<()> {
     match format {
         PixelFormat::Bayer8 { .. }
         | PixelFormat::Bayer16 { .. }
         | PixelFormat::Mono8
-        | PixelFormat::Mono16 => Ok(()),
+        | PixelFormat::Mono16
+        | PixelFormat::Rgb8
+        | PixelFormat::Rgb16 => Ok(()),
         other => Err(Error::invalid_argument(format!(
-            "a dataset holds raw Bayer or grey frames, not {other:?}"
+            "a dataset holds raw Bayer, grey or RGB frames, not {other:?}"
         ))),
     }
+}
+
+/// Whether `samples` make one frame of `spec`.
+pub(crate) fn check_samples(samples: &Samples, spec: &DatasetSpec) -> Result<()> {
+    if samples.bytes() != spec.format.bytes_per_sample()
+        || samples.len() != spec.samples_per_frame()
+    {
+        return Err(Error::invalid_argument(format!(
+            "{} {}-byte samples in a dataset of {} × {} {:?}, which takes {} {}-byte samples a frame",
+            samples.len(),
+            samples.bytes(),
+            spec.width,
+            spec.height,
+            spec.format,
+            spec.samples_per_frame(),
+            spec.format.bytes_per_sample()
+        )));
+    }
+    Ok(())
 }
 
 /// OME-NGFF 0.5's metadata for the image, one scale: axes t, c, y and x, time's the interval;
@@ -195,7 +305,7 @@ pub(crate) fn samples(frame: &Frame, spec: &DatasetSpec) -> Result<Samples> {
             layout.width, layout.height, layout.format, spec.width, spec.height, spec.format
         )));
     }
-    let row = layout.width as usize * layout.format.bytes_per_sample();
+    let row = layout.width as usize * layout.format.bytes_per_pixel();
     let rows = frame
         .data()
         .chunks(layout.stride)
@@ -214,7 +324,7 @@ pub(crate) fn samples(frame: &Frame, spec: &DatasetSpec) -> Result<Samples> {
 /// A frame's samples from its rows, `packed`, as a frame log keeps them.
 pub(crate) fn samples_from_packed(packed: &[u8], spec: &DatasetSpec) -> Result<Samples> {
     let bytes = spec.format.bytes_per_sample();
-    let expected = spec.width as usize * spec.height as usize * bytes;
+    let expected = spec.samples_per_frame() * bytes;
     if packed.len() != expected {
         return Err(Error::invalid_argument(format!(
             "a frame of {} bytes in a dataset of {} × {} {:?}, {expected} bytes a frame",
@@ -238,7 +348,8 @@ pub(crate) fn samples_from_packed(packed: &[u8], spec: &DatasetSpec) -> Result<S
     })
 }
 
-/// Stores `samples` as frame `i` of `array`, an image of `spec`.
+/// Stores `samples` as frame `i` of `array`, an image of `spec`: an RGB frame's as three
+/// planes.
 pub(crate) fn store_frame(
     array: &Array<FilesystemStore>,
     spec: &DatasetSpec,
@@ -246,7 +357,7 @@ pub(crate) fn store_frame(
     samples: Samples,
 ) -> Result<()> {
     let at = spec.chunk(i);
-    match samples {
+    match samples.reordered(spec.channels(), true) {
         Samples::U8(s) => array.store_chunk(&at, s),
         Samples::U16(s) => array.store_chunk(&at, s),
     }
@@ -300,7 +411,7 @@ impl DatasetReader {
         self.array.shape()[self.metadata.spec.frame_axis()]
     }
 
-    /// Frame `t`'s samples, or a z-stack's plane `t`.
+    /// Frame `t`'s samples, or a z-stack's plane `t`: an RGB frame's interleaved.
     pub fn read(&self, t: u64) -> Result<Samples> {
         if t >= self.frames() {
             return Err(Error::invalid_argument(format!(
@@ -308,16 +419,18 @@ impl DatasetReader {
                 self.frames()
             )));
         }
-        let at = self.metadata.spec.chunk(t);
-        Ok(if self.metadata.spec.format.bytes_per_sample() == 1 {
+        let spec = &self.metadata.spec;
+        let at = spec.chunk(t);
+        let planes = if spec.format.bytes_per_sample() == 1 {
             Samples::U8(self.array.retrieve_chunk::<Vec<u8>>(&at).map_err(zarr)?)
         } else {
             Samples::U16(self.array.retrieve_chunk::<Vec<u16>>(&at).map_err(zarr)?)
-        })
+        };
+        Ok(planes.reordered(spec.channels(), false))
     }
 
     /// A z-stack's planes, read at once as one 3D array, z by y by x. Refused for frames in
-    /// time.
+    /// time, and for colour, whose planes are read one by one.
     pub fn read_stack(&self) -> Result<Stack> {
         let spec = &self.metadata.spec;
         let z_step_um = spec.z_step_um.ok_or_else(|| {
@@ -326,6 +439,12 @@ impl DatasetReader {
                 self.metadata.id
             ))
         })?;
+        if spec.channels() != 1 {
+            return Err(Error::invalid_argument(format!(
+                "dataset {} is a z-stack in colour: read its planes one by one",
+                self.metadata.id
+            )));
+        }
         let (n, h, w) = (self.frames(), u64::from(spec.height), u64::from(spec.width));
         let all = ArraySubset::new_with_ranges(&[0..1, 0..n, 0..h, 0..w]);
         let samples = if spec.format.bytes_per_sample() == 1 {
@@ -359,8 +478,11 @@ pub(crate) fn thumbnail(samples: &Samples, spec: &DatasetSpec) -> Result<Vec<u8>
 /// A thumbnail's pixels, red, green and blue, and its size: each 2 × 2 Bayer cell as one
 /// pixel, its red, the mean of its greens, and its blue (grey frames 2 × 2 binned), every
 /// `step`th cell so that it is at most [`THUMBNAIL_SIZE`] each way, brightened by a display
-/// gamma of 2.2.
+/// gamma of 2.2. Colour frames are [`thumbnail_colour`]'s.
 pub(crate) fn thumbnail_rgb(samples: &Samples, spec: &DatasetSpec) -> Result<(u32, u32, Vec<u8>)> {
+    if spec.channels() == 3 {
+        return Ok(thumbnail_colour(samples, spec));
+    }
     let (w, h) = (spec.width as usize, spec.height as usize);
     let full = match spec.format {
         PixelFormat::Bayer16 {
@@ -420,6 +542,37 @@ pub(crate) fn thumbnail_rgb(samples: &Samples, spec: &DatasetSpec) -> Result<(u3
         }
     }
     Ok((tw as u32, th as u32, rgb))
+}
+
+/// A colour frame's thumbnail: every `step`th pixel, so that it is at most [`THUMBNAIL_SIZE`]
+/// each way. 8-bit colour is taken as an image for display, as it is; 16-bit as linear, scaled
+/// to its brightest sample and brightened by a display gamma of 2.2.
+fn thumbnail_colour(samples: &Samples, spec: &DatasetSpec) -> (u32, u32, Vec<u8>) {
+    let (w, h) = (spec.width as usize, spec.height as usize);
+    let step = w
+        .div_ceil(THUMBNAIL_SIZE as usize)
+        .max(h.div_ceil(THUMBNAIL_SIZE as usize))
+        .max(1);
+    let (tw, th) = ((w / step).max(1), (h / step).max(1));
+    let mut rgb = Vec::with_capacity(tw * th * 3);
+    let picked = (0..th).flat_map(|ty| (0..tw).map(move |tx| ((ty * step) * w + tx * step) * 3));
+    match samples {
+        Samples::U8(s) => {
+            for at in picked {
+                rgb.extend_from_slice(&s[at..at + 3]);
+            }
+        }
+        Samples::U16(s) => {
+            let full = f32::from(s.iter().copied().max().unwrap_or(0).max(1));
+            for at in picked {
+                for &v in &s[at..at + 3] {
+                    let level = (f32::from(v) / full).powf(1.0 / 2.2);
+                    rgb.push((level * 255.0).round() as u8);
+                }
+            }
+        }
+    }
+    (tw as u32, th as u32, rgb)
 }
 
 /// The bytes the files under `dir` take.

@@ -47,6 +47,12 @@ impl Calibration {
         })
     }
 
+    /// The sets as the store keeps them, for work that reads a set's version and masters: a
+    /// batch's (P1.19a).
+    pub fn store(&self) -> &Calibrations {
+        &self.sets
+    }
+
     /// Every objective's sets, oldest first.
     pub fn sets(&self) -> Result<Vec<CalibrationSet>> {
         self.sets.sets(None)
