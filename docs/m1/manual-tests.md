@@ -477,3 +477,12 @@ The owner runs this, from the installed system service, with Checkpoints A's and
 - [ ] `cargo run --release -p tetera-api --example batch -- --smoke` — expect `smoke: ok`.
 - [ ] `cargo test -p tetera-store export` and `cargo test -p tetera-api datasets` — expect them to pass.
 - **Result:** see the [notes](notes/P1.19c-exports.md#manual-test).
+
+## P1.20a: Status
+
+- **Prerequisites:** the phase's branch; the CUDA toolkit 13.3 in WSL, and the GPU.
+- [ ] `cargo run --release -p tetera-api --features cuda --example system` — expect the health of the six subsystems, `camera`, `stage`, `gpu` (the GPU's name, its temperature and its memory in use), `disks`, `jobs` and `wsl`, and the roll-up; the camera streaming; its stream stalled, a fault about 2 to 3 s later, the roll-up a fault; cleared, giving frames again; the stage in alarm, a fault, then homed. `wsl` may say the wall clock has drifted: WSL's clock can be stepped by the host's, and the status says so.
+- [ ] With the server running (`cargo run --release -p tetera-server -- --port 8311`), `curl http://127.0.0.1:8311/status/status` — expect the same health as JSON; inject a fault with `curl -X POST -H 'Content-Type: application/json' -d '{"imperfection": "stage_alarm"}' http://127.0.0.1:8311/simulation/inject` — expect `stage` a fault within a second or two.
+- [ ] `cargo run --release -p tetera-api --example system -- --smoke` — expect `smoke: ok`.
+- [ ] `cargo test -p tetera-api status` and `cargo test -p tetera-sim stalled` — expect them to pass.
+- **Result:** see the [notes](notes/P1.20a-status.md#manual-test).
