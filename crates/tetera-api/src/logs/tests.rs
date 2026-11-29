@@ -1,9 +1,8 @@
 //! The `logs` Thing over HTTP: the ring searched; each new record as an event, the tail; the
 //! ring and the filter; and the log's files, listed and downloaded, only those it lists.
 
-use crate::JobsOptions;
 use crate::instrument::tests::instrument;
-use crate::server::{Roots, build_logged};
+use crate::server::{Options, Roots, build_from};
 use crate::tests::{Scratch, invoke};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -15,8 +14,15 @@ use tetera_log::{FileConfig, LogConfig, LogHandle, Toggle};
 
 async fn served(scratch: &Scratch, logs: LogHandle) -> TestClient {
     let roots = Roots::make(scratch.0.join("data"), scratch.0.join("scratch")).unwrap();
-    let service =
-        build_logged(Arc::new(instrument()), roots, &JobsOptions::default(), logs).unwrap();
+    let service = build_from(
+        Arc::new(instrument()),
+        roots,
+        Options {
+            logs,
+            ..Options::default()
+        },
+    )
+    .unwrap();
     TestClient::start(service.into_inner()).await.unwrap()
 }
 

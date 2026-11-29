@@ -1,0 +1,12 @@
+// Lets Tetera's service restart itself, and nothing else (ADR-0024): the `power` Thing's
+// `restart_service` runs `systemctl restart --no-block tetera.service` as the service's own
+// user, `tetera`, which systemd's DynamicUser makes. Installed as
+// /etc/polkit-1/rules.d/50-tetera-power.rules: see README.md beside this file.
+polkit.addRule(function (action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("unit") == "tetera.service" &&
+        action.lookup("verb") == "restart" &&
+        subject.user == "tetera") {
+        return polkit.Result.YES;
+    }
+});

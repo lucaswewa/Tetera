@@ -72,3 +72,16 @@ stderr = "auto"
 journald = "auto"
 # JSON lines in rotating files, in the data root: uncomment to keep them.
 # file = { dir = "logs", name = "tetera.log", max_bytes = 10485760, keep = 5 }
+
+[power]
+# The power actions (ADR-0024), each confirmed in two steps. `dry_run = true` makes every
+# request a dry run, which logs the commands it would run, and runs none.
+dry_run = false
+# The service's systemd unit, and whether it is the user's (`systemctl --user`).
+unit = "tetera.service"
+user_unit = false
+# Windows's System32 through WSL's interop; the Windows task that restarts WSL
+# (packaging/windows); and the seconds Windows waits before a reboot or a shutdown.
+windows = "/mnt/c/Windows/System32"
+wsl_task = "Tetera restart WSL"
+delay_s = 5

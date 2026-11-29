@@ -12,6 +12,7 @@ use crate::illumination::IlluminationThing;
 use crate::instrument::Instrument;
 use crate::jobs::{JobsOptions, JobsThing};
 use crate::objective::ObjectiveThing;
+use crate::power::{Power, PowerOptions, Refuse};
 use crate::preview::PreviewThing;
 use crate::scan::ScanThing;
 use crate::simulation::Simulation;
@@ -92,7 +93,7 @@ impl std::fmt::Debug for Service {
 pub const CAMERA: &str = "camera";
 
 /// The names the Things are served under.
-pub const THINGS: [&str; 17] = [
+pub const THINGS: [&str; 18] = [
     "system",
     "simulation",
     CAMERA,
@@ -110,6 +111,7 @@ pub const THINGS: [&str; 17] = [
     "status",
     "logs",
     "settings",
+    "power",
 ];
 
 /// The server for `instrument`, its settings under `roots`, its jobs as `JobsOptions`' defaults.
@@ -120,31 +122,53 @@ pub fn build(instrument: Arc<Instrument>, roots: Roots) -> Result<Service> {
 /// The jobs' history and the datasets' index, in the data root (ADR-0021).
 pub const DATABASE: &str = tetera_store::store::DATABASE;
 
-/// The server for `instrument`, its settings under `roots`, its job service as `jobs` says:
-/// its history in the data root's `tetera.db`, its compute jobs sharing the GPU's budgets;
-/// its datasets in the data root, those a crash left half-written removed. Its logs are a
-/// ring of its own, its filter `info`: [`build_logged`] takes the process's.
+/// The server for `instrument`, its settings under `roots`, its job service as `jobs` says,
+/// the rest as [`Options`]' defaults.
 pub fn build_with(
     instrument: Arc<Instrument>,
     roots: Roots,
     jobs: &JobsOptions,
 ) -> Result<Service> {
-    build_logged(
+    build_from(
         instrument,
         roots,
-        jobs,
-        tetera_log::LogHandle::detached(1_000, "info"),
+        Options {
+            jobs: *jobs,
+            ..Options::default()
+        },
     )
 }
 
-/// The server as [`build_with`] makes it, its logs `logs`: the process's, which the `logs`
-/// Thing serves and the `settings` Thing's log filter changes (P1.20b).
-pub fn build_logged(
-    instrument: Arc<Instrument>,
-    roots: Roots,
-    jobs: &JobsOptions,
-    logs: tetera_log::LogHandle,
-) -> Result<Service> {
+/// What a server is built with, besides its instrument and its roots.
+#[derive(Debug)]
+pub struct Options {
+    /// The job service's options.
+    pub jobs: JobsOptions,
+    /// The logs, which the `logs` Thing serves and the `settings` Thing's log filter changes
+    /// (P1.20b).
+    pub logs: tetera_log::LogHandle,
+    /// The power actions (P1.20c, ADR-0024).
+    pub power: Power,
+}
+
+impl Default for Options {
+    /// The jobs' defaults; a ring of its own for the logs, its filter `info`; and power
+    /// actions that refuse every command, as only the server binary acts.
+    fn default() -> Self {
+        Self {
+            jobs: JobsOptions::default(),
+            logs: tetera_log::LogHandle::detached(1_000, "info"),
+            power: Power::new(PowerOptions::default(), Arc::new(Refuse)),
+        }
+    }
+}
+
+/// The server for `instrument`, its settings under `roots`, built with `options`: its job
+/// service's history in the data root's `tetera.db`, its compute jobs sharing the GPU's
+/// budgets; its datasets in the data root, those a crash left half-written removed.
+pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -> Result<Service> {
+    let Options { jobs, logs, power } = options;
+    let jobs = &jobs;
     let budget = instrument.budgets.as_ref().and_then(|b| {
         b.reserve("compute jobs", jobs.vram_mib << 20)
             .inspect_err(|e| tracing::warn!("compute jobs get no VRAM budget: {e}"))
@@ -177,6 +201,7 @@ pub fn build_logged(
         .service(calibration)
         .service(recipes)
         .service(Arc::new(logs))
+        .service(Arc::new(power))
         .thing(THINGS[0], System::default())
         .thing(THINGS[1], Simulation::default())
         .thing(THINGS[2], CameraThing::default())
@@ -194,6 +219,7 @@ pub fn build_logged(
         .thing(THINGS[14], crate::status::StatusThing::default())
         .thing(THINGS[15], crate::logs::LogsThing::default())
         .thing(THINGS[16], crate::settings::SettingsThing::default())
+        .thing(THINGS[17], crate::power::PowerThing::default())
         .merge(media)
         .build()
         .map_err(|e| Error::internal(format!("the server won't build: {e}")))?;

@@ -36,6 +36,7 @@ pub mod logs;
 pub mod media;
 pub mod objective;
 pub mod pipeline;
+pub mod power;
 pub mod preview;
 pub mod scan;
 pub mod server;
@@ -47,7 +48,8 @@ pub mod system;
 
 pub use instrument::{Instrument, ObjectivesConfig, Sample, SensorSize, SimulatorConfig};
 pub use jobs::JobsOptions;
-pub use server::{Roots, Service, build, build_logged, build_with, shutdown_signal};
+pub use power::PowerOptions;
+pub use server::{Options, Roots, Service, build, build_from, build_with, shutdown_signal};
 
 #[cfg(test)]
 mod tests;

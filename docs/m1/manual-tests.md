@@ -501,3 +501,15 @@ The owner runs this, from the installed system service, with Checkpoints A's and
 - [ ] `cargo run --release -p tetera-api --example system -- --smoke` — expect `smoke: ok`.
 - [ ] `cargo test -p tetera-api -- logs settings`, `cargo test -p tetera-log` and `cargo test -p tetera-server` — expect them to pass.
 - **Result:** see the [notes](notes/P1.20b-logs-and-settings.md#manual-test).
+
+## P1.20c: Power
+
+- **Prerequisites:** the phase's branch; systemd in WSL. For the real actions, at M1's close: the service installed with this phase's unit, the polkit rule installed ([`packaging/linux`](../../packaging/linux/README.md)), and the Windows task registered ([`packaging/windows`](../../packaging/windows/README.md)).
+- [ ] `cargo run --release -p tetera-api --features cuda --example system` — expect, at its end, the four power actions and their commands; a dry-run reboot requested, confirmed, and the log's record of the command it would have run; the token refused a second time; a real reboot refused by the example's server. The PC doesn't reboot.
+- [ ] **The service restarting itself, on a user unit:** the user unit from [`packaging/linux`](../../packaging/linux/README.md#as-a-user-unit-without-sudo), its configuration on port 8312 with `[power] user_unit = true`; request `restart_service` and confirm it with `curl` — expect `systemctl --user show -p MainPID tetera` to give a new PID within a few seconds, the server back on 8312, and in `journalctl --user -u tetera` `power: running`, then the stop and the start, and no `power: failed`.
+- [ ] **Dry runs** of `restart_wsl`, `reboot` and `shutdown` on that server — expect each confirmed with `dry_run` true and no output, and its command in the journal at priority 6; the PC and WSL stay up.
+- [ ] **The expiry:** a request confirmed 31 s later — expect `not_found`, and nothing run.
+- [ ] **The real actions, by the owner, at M1's close,** on the installed service (`sudo systemctl status tetera`), through `curl` on port 8310: `restart_service` (a new PID, the polkit rule allowing it); `restart_wsl` (WSL's windows close, and the service is back a few seconds later); `reboot` (Windows reboots 5 s later; the service is back after logon, with the logon task); `shutdown` (Windows shuts down 5 s later).
+- [ ] `cargo run --release -p tetera-api --example system -- --smoke` — expect `smoke: ok`.
+- [ ] `cargo test -p tetera-api -- power` and `cargo test -p tetera-api --test power_logs` — expect them to pass.
+- **Result:** see the [notes](notes/P1.20c-power.md#manual-test).

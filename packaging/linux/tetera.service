@@ -19,6 +19,10 @@ StateDirectory=tetera
 WorkingDirectory=/var/lib/tetera
 Restart=on-failure
 RestartSec=2s
+# A stop's SIGTERM goes to the server alone, which stops gracefully; what is left of the unit
+# is killed after it. So the `systemctl restart --no-block` the power Thing runs (ADR-0024)
+# finishes, and says so, rather than being killed by the stop it asked for.
+KillMode=mixed
 # The server waits up to 5 s for unfinished work when it stops; then systemd kills it.
 TimeoutStopSec=15s
 

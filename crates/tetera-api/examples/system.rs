@@ -7,7 +7,10 @@
 //! - **the logs** (P1.20b): the tail, each new record as a server-sent event, while the
 //!   settings' log filter changes at once; a search; the log's files, one downloaded;
 //! - **the settings kept across a restart:** the server stopped and started again on the same
-//!   roots, the filter in force from the start.
+//!   roots, the filter in force from the start;
+//! - **power** (P1.20c): a dry-run reboot, requested, then confirmed with its token; the token
+//!   refused a second time; and a reboot that isn't a dry run refused by the example's server,
+//!   as only `tetera-server` acts.
 //!
 //! Run it with `cargo run --release -p tetera-api --features cuda --example system`;
 //! `-- --smoke` takes a tiny sensor on the CPU.
@@ -17,9 +20,8 @@ use std::io::{Read, Write};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tetera_api::JobsOptions;
 use tetera_api::instrument::{Instrument, ObjectivesConfig, SensorSize, SimulatorConfig};
-use tetera_api::server::{Roots, build_logged};
+use tetera_api::server::{Options, Roots, build_from};
 
 type Fallible<T> = Result<T, Box<dyn std::error::Error>>;
 
@@ -181,6 +183,57 @@ fn main() -> Fallible<()> {
         "\nStarted again at {addr}: the settings in {}, the filter {} in force from the start.",
         view["file"], view["log_filter"]
     );
+
+    // Power: a dry-run reboot, in two steps.
+    let actions = http(addr, "GET", "/power/actions", None)?;
+    println!(
+        "\nThe power actions, each confirmed within {} s:",
+        actions["confirm_within_s"]
+    );
+    for a in actions["actions"].as_array().into_iter().flatten() {
+        println!(
+            "  {:<16} {}",
+            a["action"].as_str().unwrap_or_default(),
+            a["commands"][0].as_str().unwrap_or_default()
+        );
+    }
+    let asked = invoke(
+        addr,
+        "/power/request",
+        json!({ "action": "reboot", "dry_run": true }),
+    )?;
+    println!(
+        "A dry-run reboot requested: token {}…, expiring at {}.",
+        &asked["token"].as_str().unwrap_or_default()[..8],
+        asked["expires"].as_str().unwrap_or_default()
+    );
+    let token = asked["token"].clone();
+    let done = invoke(addr, "/power/confirm", json!({ "token": token }))?;
+    let logged = invoke(
+        addr,
+        "/logs/search",
+        json!({ "text": "a dry run", "limit": 1 }),
+    )?;
+    println!(
+        "Confirmed: a dry run, {}, so nothing ran. The log: \"{}\", {}",
+        done["dry_run"],
+        logged[0]["record"]["message"].as_str().unwrap_or_default(),
+        logged[0]["record"]["fields"]["command"]
+    );
+    let again = invocation(addr, "/power/confirm", json!({ "token": token }))?;
+    println!(
+        "Its token again: {}",
+        again["error"]["detail"].as_str().unwrap_or_default()
+    );
+    let asked = invoke(addr, "/power/request", json!({ "action": "reboot" }))?;
+    let refused = invocation(addr, "/power/confirm", json!({ "token": asked["token"] }))?;
+    println!(
+        "A real reboot, confirmed here: {}",
+        refused["error"]["detail"].as_str().unwrap_or_default()
+    );
+    if done["dry_run"] != true || refused["status"] != "error" {
+        return Err("power acted".into());
+    }
     let _ = stop.send(());
     runtime.block_on(serving)??;
     drop(runtime);
@@ -205,11 +258,13 @@ fn start(
     root: &std::path::Path,
     logs: &tetera_log::LogHandle,
 ) -> Fallible<Started> {
-    let service = build_logged(
+    let service = build_from(
         instrument.clone(),
         Roots::make(root.join("data"), root.join("scratch"))?,
-        &JobsOptions::default(),
-        logs.clone(),
+        Options {
+            logs: logs.clone(),
+            ..Options::default()
+        },
     )?;
     let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))?;
     let addr = listener.local_addr()?;
@@ -308,6 +363,15 @@ fn until(addr: SocketAddr, what: &str, done: impl Fn(&Value) -> bool) -> Fallibl
 
 /// Invokes the action at `path` with `body`, and follows its invocation to its end: its output.
 fn invoke(addr: SocketAddr, path: &str, body: Value) -> Fallible<Value> {
+    let now = invocation(addr, path, body)?;
+    match now["status"].as_str() {
+        Some("completed") => Ok(now["output"].clone()),
+        _ => Err(format!("{path}: {now}").into()),
+    }
+}
+
+/// Invokes `path` with `body`: the invocation once it has ended, however it ended.
+fn invocation(addr: SocketAddr, path: &str, body: Value) -> Fallible<Value> {
     let started = http(addr, "POST", path, Some(&body))?;
     let href = started["href"]
         .as_str()
@@ -317,8 +381,7 @@ fn invoke(addr: SocketAddr, path: &str, body: Value) -> Fallible<Value> {
         let now = http(addr, "GET", &href, None)?;
         match now["status"].as_str() {
             Some("pending" | "running") => std::thread::sleep(Duration::from_millis(10)),
-            Some("completed") => return Ok(now["output"].clone()),
-            _ => return Err(format!("{path}: {now}").into()),
+            _ => return Ok(now),
         }
     }
 }
