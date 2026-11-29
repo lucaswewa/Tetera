@@ -65,11 +65,13 @@ impl LogsThing {
                 .context("the logs Thing isn't on the server")?,
         ));
         let ring = logs.ring().clone();
+        // From the newest record now, not when the thread first runs: a record pushed between
+        // is the tail's.
+        let mut last = ring.last_seq();
         let (stop, stopped) = std::sync::mpsc::channel::<()>();
         let thread = std::thread::Builder::new()
             .name("log tail".into())
             .spawn(move || {
-                let mut last = ring.last_seq();
                 while stopped.recv_timeout(TAIL_EVERY) == Err(RecvTimeoutError::Timeout) {
                     let Some(thing) = me.upgrade() else { break };
                     for entry in ring.since(last) {
