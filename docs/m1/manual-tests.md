@@ -427,3 +427,26 @@ The owner runs this at Checkpoint C, with A's and C's; the agent ran and recorde
 - [ ] `cargo run --release -p tetera-api --example calibrate -- --smoke` — expect `smoke: ok`.
 - [ ] `cargo test -p tetera-imaging -p tetera-workflows` — expect 122 and 51 tests to pass.
 - **Result:** see the [notes](notes/P1.18b-the-calibration-routines.md#manual-test).
+
+## P1.18c: Calibration sets, the ISP and the `calibration` Thing
+
+- **Prerequisites:** the phase's branch; the CUDA toolkit 13.3 in WSL, and the GPU.
+- [ ] `cargo run --release -p tetera-api --features cuda --example checkpoint-c` — expect, served on its own on the GPU: the live preview before; 10× calibrated through the `calibration` Thing to version 4, every part, the pixel within 0.5 % of the true 0.24291 µm and ΔE00 2 or less; the preview after, the blank field's corner at its middle's level and the red patch redder; then autofocus and a 5 × 5 scan, its dataset's pixel the calibrated one, naming version 4. About 40 s.
+- [ ] `cargo run --release -p tetera-api --example checkpoint-c -- --smoke` — expect `smoke: ok`.
+- [ ] `cargo test -p tetera-store -p tetera-acquire -p tetera-api` — expect 15, 26 and 49 tests to pass.
+- **Result:** see the [notes](notes/P1.18c-calibration-sets-the-isp-and-the-calibration-thing.md#manual-test).
+
+## Checkpoint C: calibrate, autofocus and scan, from the installed service
+
+The owner runs this, from the installed system service, with Checkpoints A's and B's; the agent ran its demo against the user unit at P1.18c, under the owner's standing approval.
+
+- **Prerequisites:** `main` after P1.18c; the CUDA toolkit 13.3 in WSL, and the GPU; systemd in WSL; port 8310 free; a browser on Windows.
+- [ ] `cargo xtask gate checkpoint` — expect G2 to pass on a fresh clone.
+- [ ] Install the system unit, as [`packaging/linux/README.md`](../../packaging/linux/README.md) says: build the server, install it, its configuration and the unit, then `sudo systemctl enable --now tetera` — expect `systemctl status tetera` active, and `curl http://127.0.0.1:8310/system/compute` the RTX 3070 Ti and the full sensor.
+- [ ] [Checkpoint A](#checkpoint-a-the-virtual-instrument-renders-he-live)'s demo; then [Checkpoint B](#checkpoint-b-live-he-in-a-browser-page-while-jogging)'s, its page from the service: open `http://localhost:8310/live-view` on Windows, without `cargo run`.
+- [ ] `cargo run --release -p tetera-api --example checkpoint-c -- --url 127.0.0.1:8310` — expect, through the service: the live preview before; 10× calibrated through the `calibration` Thing to a new version with every part, the pixel within 0.5 % of the true 0.24291 µm and the angle within 0.1° of 0.6°, ΔE00 2 or less; the preview after, the blank field's corner at its middle's level and the chart's red patch redder; autofocus, then a 5 × 5 scan, its dataset's pixel the calibrated one and its metadata naming the version. About 40 s.
+- [ ] On the live-view page, press *Start* — expect the chart's colours vivid and the glass even. Then `curl -X PUT -H 'Content-Type: application/json' -d '"20x"' http://127.0.0.1:8310/objective/fitted` — expect the preview to take 20×'s calibration, none yet: the colours greyer, the corners darker. Fit `"10x"` again — expect them back.
+- [ ] `curl http://127.0.0.1:8310/calibration/steps` — expect the four steps, each done for 10×.
+- [ ] `sudo systemctl restart tetera`, fit `"10x"`, then `curl http://127.0.0.1:8310/calibration/current` — expect the same version: the sets survive a restart, their masters in `/var/lib/tetera/calibration/10x/`.
+- [ ] `sudo systemctl kill -s KILL tetera` — expect it active again a few seconds later, with a new PID; `sudo systemctl stop tetera` — expect it to stop cleanly, and stay down.
+- **Result:** see [P1.18c's notes](notes/P1.18c-calibration-sets-the-isp-and-the-calibration-thing.md#checkpoint-c).

@@ -46,7 +46,7 @@ One file per phase, from the [template](template.md): what was built, how to try
 | P1.17b | z-stacks and the `scan` Thing | Done | [P1.17b](P1.17b-z-stacks-and-the-scan-thing.md) |
 | P1.18a | Calibration targets and the simulator's truths | Done | [P1.18a](P1.18a-calibration-targets-and-the-simulators-truths.md) |
 | P1.18b | The calibration routines | Done | [P1.18b](P1.18b-the-calibration-routines.md) |
-| P1.18c | Calibration sets, the ISP and the `calibration` Thing | Not started | — |
+| P1.18c | Calibration sets, the ISP and the `calibration` Thing | Done | [P1.18c](P1.18c-calibration-sets-the-isp-and-the-calibration-thing.md) |
 | P1.19 | Batch processing | Not started | — |
 | P1.20 | Status, logs, power and settings | Not started | — |
 | P1.21 | Milestone 1 close | Not started | — |
