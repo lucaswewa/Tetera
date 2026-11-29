@@ -198,6 +198,14 @@ cargo run --release -p tetera-api --example checkpoint-c -- --url 127.0.0.1:8310
 
 Checkpoint C's demo (P1.18c), over HTTP as a client would: 10× calibrated through the `calibration` Thing, the live preview before and after, autofocus, and a 5 × 5 scan whose dataset's pixel is the calibrated one. On its own it serves itself on the GPU; with `--url`, it drives a running Tetera, the installed service, and changes it as a user would. The fitted objective's current calibration set is taken without being asked: by the live preview, its dark, flat and colour; and by captures and scans, its pixel, their metadata naming its version. `-- --smoke` takes a small sensor on the CPU.
 
+## Batches
+
+```bash
+cargo run --release -p tetera-api --features cuda --example batch
+```
+
+A batch (P1.19a) on the virtual instrument at 10×: the master darks and the colour on the chart make 10×'s calibration set, then a 5 × 5 scan of H&E names it. [`recipes/denoise-and-colour.json`](../tetera-pipeline/recipes/denoise-and-colour.json) runs over the scan's dataset as a compute job, the set's dark, white balance and CCM given to it: whole frames, then tiles of 1,024, checked the same sample for sample, then again, reused. It prints the provenance and where the result is, and writes its first frame to `target/batch/first.jpg`. `-- --smoke` takes a small sensor on the CPU and a 2 × 2 scan.
+
 ## The live view
 
 With the server running, open `http://localhost:8310/live-view` in a browser on Windows and press *Start*. The page shows the camera live, with its rate and its time from each frame's exposure to the page's paint, and a histogram of the frame. Hold an arrow to jog the stage. The MJPEG stream plays on its own at `http://localhost:8310/api/v1/preview/mjpeg?width=960&height=640`.
