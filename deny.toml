@@ -5,7 +5,17 @@ all-features = true
 
 [advisories]
 # Each ignored advisory needs the owner's word, and its reason beside it.
-ignore = []
+ignore = [
+    # chrono is unmaintained: a notice, not a vulnerability, with no safe upgrade. It reaches
+    # Tetera only through teta-wot v0.2.0's teta-wot-core. The owner approved the ignore on
+    # 2026-11-28, and again on 2026-11-29 in P1.19a, until teta-wot drops chrono upstream
+    # (ADR-0004).
+    { id = "RUSTSEC-2026-0543", reason = "chrono, unmaintained, only through teta-wot v0.2.0; until teta-wot drops it" },
+    # paste is unmaintained: a notice, not a vulnerability. A compile-time macro crate, it
+    # reaches Tetera only through zarrs, whose newest, 0.23.14, takes it. The owner approved
+    # the ignore on 2026-11-29, in P1.19a, until zarrs drops it.
+    { id = "RUSTSEC-2024-0436", reason = "paste, unmaintained, only through zarrs 0.23.14 at compile time; until zarrs drops it" },
+]
 
 [licenses]
 # Licences that allow distributing Tetera under MIT. Anything else goes to the owner,
