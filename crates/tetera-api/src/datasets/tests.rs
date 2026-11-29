@@ -169,6 +169,21 @@ async fn what_cant_be_exported_or_downloaded_is_refused() {
         .await;
     assert_eq!(listed.status, 200);
     assert_eq!(listed.header("content-type"), Some("application/json"));
+    let thumbnail = client
+        .get(&format!("/api/v1/datasets/{id}/files/thumbnail.jpg"))
+        .await;
+    assert_eq!(thumbnail.header("content-type"), Some("image/jpeg"));
+    // A dataset being written: busy.
+    let spec = store.read(&id).unwrap().metadata().spec.clone();
+    let writing = store.create_dataset("p", spec).unwrap();
+    let busy = client
+        .get(&format!(
+            "/api/v1/datasets/{}/files/metadata.json",
+            writing.id()
+        ))
+        .await;
+    assert_eq!(busy.status, 409);
+    drop(writing);
 }
 
 #[tokio::test(flavor = "multi_thread")]

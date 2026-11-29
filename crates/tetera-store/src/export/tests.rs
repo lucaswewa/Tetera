@@ -44,6 +44,7 @@ fn a_tiff_reads_back_grey_and_rgb_at_8_and_16_bits_classic_or_big() {
             ),
             (64, 48, 3, pattern(64 * 48 * 3, 1, 2), None),
             (300, 2_000, 3, pattern(300 * 2_000 * 3, 2, 3), None),
+            (5, 3, 1, pattern(15, 1, 6), None),
         ];
         for (width, height, channels, samples, description) in &pages {
             w.page(&Page {
@@ -62,7 +63,7 @@ fn a_tiff_reads_back_grey_and_rgb_at_8_and_16_bits_classic_or_big() {
         assert_eq!(&head[..4], if big { b"II+\0" } else { b"II*\0" });
         let mut r = TiffReader::open(&path).unwrap();
         assert_eq!(r.big, big);
-        assert_eq!(r.pages.len(), 3);
+        assert_eq!(r.pages.len(), 4);
         for (i, (width, height, channels, samples, description)) in pages.iter().enumerate() {
             let p = r.pages[i].clone();
             assert_eq!(
@@ -275,6 +276,15 @@ fn an_ome_tiff_holds_every_frame_and_its_ome_xml_says_the_dataset() {
     let scratch = Scratch::new();
     let store = Store::open(&scratch.0).unwrap();
     let id = dataset(&store, PixelFormat::Rgb16, None);
+    let e = store
+        .export(&id, ExportFormat::Png, Some(3), &mut quiet())
+        .unwrap_err();
+    assert!(e.to_string().contains("frame 3 of a dataset of 3"), "{e}");
+    let folder = scratch
+        .0
+        .join(store.dataset(&id).unwrap().path)
+        .join(EXPORTS);
+    assert!(!folder.exists(), "refused before anything is made");
     let mut done = Vec::new();
     let file = store
         .export(&id, ExportFormat::OmeTiff, None, &mut |d, m| {
@@ -286,8 +296,9 @@ fn an_ome_tiff_holds_every_frame_and_its_ome_xml_says_the_dataset() {
         (file.path.as_str(), file.kind.as_str()),
         ("exports/image.ome.tif", KIND)
     );
-    assert_eq!(done.first().unwrap().1, "frame 1 of 3");
-    assert_eq!(done.last().unwrap().0, 1.0);
+    let fractions: Vec<f64> = done.iter().map(|d| d.0).collect();
+    assert_eq!(fractions, [0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0]);
+    assert_eq!(done[2].1, "frame 3 of 3");
     // Listed with the dataset's files, its bytes counted.
     let info = store.dataset(&id).unwrap();
     let path = scratch.0.join(&info.path).join(&file.path);
@@ -295,7 +306,7 @@ fn an_ome_tiff_holds_every_frame_and_its_ome_xml_says_the_dataset() {
     assert!(store.files(&id).unwrap().contains(&file));
     let total: u64 = store.files(&id).unwrap().iter().map(|f| f.bytes).sum();
     assert_eq!(info.bytes, total);
-    assert!(ome_tiff_bytes(&store.read(&id).unwrap().metadata().spec, 4_000) >= file.bytes);
+
     // Each frame a page, the OME-XML on the first.
     let mut r = TiffReader::open(&path).unwrap();
     assert!(!r.big, "a small file stays classic");
@@ -311,6 +322,19 @@ fn an_ome_tiff_holds_every_frame_and_its_ome_xml_says_the_dataset() {
     }
     let xml = r.pages[0].description.clone().unwrap();
     assert!(balanced(&xml), "{xml}");
+    // The estimate the switch to BigTIFF takes bounds the file, within its pages' slack.
+    let estimate = ome_tiff_bytes(&store.read(&id).unwrap().metadata().spec, xml.len());
+    assert!(estimate >= file.bytes, "{estimate} for {}", file.bytes);
+    assert!(
+        estimate - file.bytes <= 3 * tiff::page_overhead(1),
+        "{estimate} for {}",
+        file.bytes
+    );
+    // An OME-TIFF takes every frame, whatever frame is asked for.
+    let again = store
+        .export(&id, ExportFormat::OmeTiff, Some(7), &mut quiet())
+        .unwrap();
+    assert_eq!(again.path, file.path);
     for said in [
         r#"<OME xmlns="http://www.openmicroscopy.org/Schemas/OME/2016-06""#,
         r#"<Image ID="Image:0" Name="a scan &lt;of 3&gt; &amp; more">"#,
@@ -354,6 +378,7 @@ fn a_z_stack_raw_or_a_result_says_so_in_its_ome_xml() {
         r#"PhysicalSizeZ="0.75" PhysicalSizeZUnit="µm""#,
         r#"Interleaved="false""#,
         r#"TheC="0" TheZ="2" TheT="0""#,
+        r#"<Channel ID="Channel:0:0" Name="grey" SamplesPerPixel="1"/>"#,
     ] {
         assert!(stack.contains(said), "{said}\nnot in\n{stack}");
     }
@@ -374,6 +399,7 @@ fn a_z_stack_raw_or_a_result_says_so_in_its_ome_xml() {
             &raw_id,
             crate::DatasetSpec {
                 kind: "result".into(),
+                interval_s: 0.0,
                 ..store.read(&raw_id).unwrap().metadata().spec.clone()
             },
             Derivation {
@@ -390,6 +416,10 @@ fn a_z_stack_raw_or_a_result_says_so_in_its_ome_xml() {
     }
     let result = w.finish().unwrap().id;
     let said = xml(&result);
+    assert!(
+        !said.contains("TimeIncrement"),
+        "no step at an interval of 0"
+    );
     assert!(
         said.contains(&format!(
             "output `even` of a recipe run on dataset {raw_id}, its provenance&apos;s key abc123"
@@ -490,6 +520,7 @@ fn a_file_is_served_only_as_the_dataset_lists_it() {
     assert!(store.file_path(&id, "metadata.json").unwrap().is_file());
     for (asked, kind) in [
         ("image.ome.zarr", ErrorKind::NotFound),
+        ("image.ome.zarr/zarr.json", ErrorKind::NotFound),
         ("exports/nothing.png", ErrorKind::NotFound),
         ("../../tetera.db", ErrorKind::NotFound),
     ] {
@@ -506,4 +537,166 @@ fn a_file_is_served_only_as_the_dataset_lists_it() {
             .kind(),
         ErrorKind::NotFound
     );
+}
+
+#[test]
+fn strips_hold_about_a_mebibyte_and_a_pages_overhead_bounds_its_directory() {
+    assert_eq!(tiff::strips(2_000, 1_800), (4, 582));
+    assert_eq!(tiff::strips(48, 384), (1, 48));
+    assert_eq!(tiff::strips(5, 1 << 21), (5, 1));
+    // A BigTIFF page of 40 strips, each a row of 600,000 bytes: its directory, its values and
+    // its strips' offsets and sizes, 8 bytes each, within the overhead the estimate allows.
+    let scratch = Scratch::new();
+    let path = scratch.0.join("wide.tif");
+    let (width, height) = (600_000u32, 40u32);
+    assert_eq!(tiff::strips(height, width as usize), (40, 1));
+    let mut w = TiffWriter::create(&path, true).unwrap();
+    let samples = pattern((width * height) as usize, 1, 7);
+    w.page(&Page {
+        width,
+        height,
+        channels: 1,
+        samples: &samples,
+        description: None,
+        pixel_um: 1.0,
+    })
+    .unwrap();
+    let size = w.finish().unwrap();
+    let overhead = size - 16 - u64::from(width * height);
+    let allowed = tiff::page_overhead(40);
+    assert!(overhead <= allowed, "{overhead} of {allowed}");
+    assert!(allowed - overhead < 512, "{overhead} of {allowed}");
+    assert_eq!(TiffReader::open(&path).unwrap().read(0).unwrap(), samples);
+}
+
+#[test]
+fn a_tiff_with_odd_offsets_a_loop_or_signed_samples_is_refused() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("small.tif");
+    let mut w = TiffWriter::create(&path, false).unwrap();
+    w.page(&Page {
+        width: 5,
+        height: 3,
+        channels: 1,
+        samples: &pattern(15, 1, 8),
+        description: None,
+        pixel_um: 1.0,
+    })
+    .unwrap();
+    w.finish().unwrap();
+    let good = std::fs::read(&path).unwrap();
+    let first = u32::from_le_bytes(good[4..8].try_into().unwrap()) as usize;
+    assert_eq!(first % 2, 0, "aligned");
+    let refused = |bytes: &[u8], says: &str| {
+        std::fs::write(&path, bytes).unwrap();
+        let e = TiffReader::open(&path).err().unwrap();
+        assert!(e.to_string().contains(says), "{e}\nnot: {says}");
+    };
+    // The first directory at an odd offset.
+    let mut odd = good.clone();
+    odd[4..8].copy_from_slice(&(first as u32 + 1).to_le_bytes());
+    refused(&odd, "odd offset");
+    // Its next directory itself.
+    let n = u16::from_le_bytes([good[first], good[first + 1]]) as usize;
+    let next = first + 2 + 12 * n;
+    let mut looped = good.clone();
+    looped[next..next + 4].copy_from_slice(&(first as u32).to_le_bytes());
+    refused(&looped, "loop");
+    // Its samples signed: SampleFormat 2.
+    let field = [0x53, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00];
+    let at = good.windows(10).position(|w| w == field).unwrap();
+    let mut signed = good.clone();
+    signed[at + 8] = 2;
+    refused(&signed, "sample format 2");
+}
+
+#[test]
+fn a_png_of_no_pixels_interlaced_or_not_zlib_is_refused() {
+    assert!(encode(0, 5, 1, &Samples::U8(Vec::new())).is_err());
+    assert!(encode(5, 0, 1, &Samples::U8(Vec::new())).is_err());
+    let png = encode(4, 4, 1, &pattern(16, 1, 9)).unwrap();
+    // A chunk's data changed, its CRC made good again.
+    let with = |kind: &[u8; 4], change: &dyn Fn(&mut Vec<u8>)| -> Vec<u8> {
+        let at = png.windows(4).position(|w| w == kind).unwrap();
+        let len = u32::from_be_bytes(png[at - 4..at].try_into().unwrap()) as usize;
+        let mut data = png[at + 4..at + 4 + len].to_vec();
+        change(&mut data);
+        let mut out = png[..at - 4].to_vec();
+        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        out.extend_from_slice(kind);
+        out.extend_from_slice(&data);
+        out.extend_from_slice(&crc32(&[kind, &data]).to_be_bytes());
+        out.extend_from_slice(&png[at + 8 + len..]);
+        out
+    };
+    let refused = |bytes: Vec<u8>, says: &str| {
+        let e = decode(&bytes).unwrap_err();
+        assert!(e.to_string().contains(says), "{e}\nnot: {says}");
+    };
+    refused(with(b"IHDR", &|d| d[12] = 1), "interlaced");
+    refused(with(b"IHDR", &|d| d[8] = 4), "8 or 16 bits");
+    // Not deflate, its check good; deflate, its check bad; and a single byte.
+    refused(with(b"IDAT", &|d| (d[0], d[1]) = (0x79, 0x18)), "not zlib");
+    refused(with(b"IDAT", &|d| d[1] = 0x02), "not zlib");
+    refused(with(b"IDAT", &|d| d.truncate(1)), "not zlib");
+    refused(with(b"IDAT", &|d| d.truncate(4)), "cut short");
+}
+
+#[test]
+fn a_tiff_of_odd_values_other_bits_or_strips_without_sizes_is_refused() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("rgb.tif");
+    let mut w = TiffWriter::create(&path, false).unwrap();
+    w.page(&Page {
+        width: 4,
+        height: 2,
+        channels: 3,
+        samples: &pattern(24, 1, 10),
+        description: None,
+        pixel_um: 1.0,
+    })
+    .unwrap();
+    w.finish().unwrap();
+    let good = std::fs::read(&path).unwrap();
+    assert!(TiffReader::open(&path).is_ok());
+    let refused = |bytes: &[u8], says: &str| {
+        std::fs::write(&path, bytes).unwrap();
+        let e = TiffReader::open(&path).err().unwrap();
+        assert!(e.to_string().contains(says), "{e}\nnot: {says}");
+    };
+    // An entry by its tag and type: where it is in the directory.
+    let entry = |tag: u16, kind: u16| {
+        let mut head = tag.to_le_bytes().to_vec();
+        head.extend(kind.to_le_bytes());
+        good.windows(4).position(|w| w == head).unwrap()
+    };
+    // Software's string at an odd offset.
+    let at = entry(305, 2) + 8;
+    let mut odd = good.clone();
+    let offset = u32::from_le_bytes(good[at..at + 4].try_into().unwrap());
+    odd[at..at + 4].copy_from_slice(&(offset + 1).to_le_bytes());
+    refused(&odd, "field 305's value at an odd offset");
+    // One of three samples' formats signed, RGB's out of line.
+    let formats = u32::from_le_bytes(
+        good[entry(339, 3) + 8..entry(339, 3) + 12]
+            .try_into()
+            .unwrap(),
+    ) as usize;
+    let mut signed = good.clone();
+    signed[formats + 4] = 2;
+    refused(&signed, "sample format 2");
+    // Twelve bits a sample.
+    let bits = u32::from_le_bytes(
+        good[entry(258, 3) + 8..entry(258, 3) + 12]
+            .try_into()
+            .unwrap(),
+    ) as usize;
+    let mut twelve = good.clone();
+    twelve[bits] = 12;
+    refused(&twelve, "12 bits");
+    // A strip without its size: StripByteCounts' count 0.
+    let mut sizeless = good.clone();
+    let at = entry(279, 4) + 4;
+    sizeless[at..at + 4].copy_from_slice(&0u32.to_le_bytes());
+    refused(&sizeless, "1 strips and 0 sizes");
 }

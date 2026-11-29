@@ -54,9 +54,8 @@ pub fn encode(width: u32, height: u32, channels: u8, samples: &Samples) -> Resul
         )));
     }
     let bytes = samples.bytes();
-    let row = width as usize * usize::from(channels) * bytes;
     // Each row, its filter type 0 first.
-    let mut raw = Vec::with_capacity((row + 1) * height as usize);
+    let mut raw = Vec::new();
     for y in 0..height as usize {
         raw.push(0);
         let at = y * width as usize * usize::from(channels);
@@ -156,19 +155,24 @@ pub fn decode(png: &[u8]) -> Result<Decoded> {
     if !matches!(depth, 8 | 16) || h[10..13] != [0, 0, 0] {
         return Err(bad("not 8 or 16 bits, or interlaced"));
     }
-    // zlib's stored blocks.
-    if z.len() < 6 || z[0] & 0x0F != 8 || (u16::from(z[0]) << 8 | u16::from(z[1])) % 31 != 0 {
+    // zlib's header: deflate, and its check (RFC 1950 §2.2); then its stored blocks.
+    let Some(&[cmf, flg]) = z.get(..2) else {
+        return Err(bad("not zlib"));
+    };
+    if cmf & 0x0F != 8 || u16::from_be_bytes([cmf, flg]) % 31 != 0 {
         return Err(bad("not zlib"));
     }
     let mut raw = Vec::new();
     let mut p = 2;
     loop {
-        let head = *z.get(p).ok_or_else(|| bad("its data cut short"))?;
+        let Some(&[head, l0, l1, n0, n1]) = z.get(p..p + 5) else {
+            return Err(bad("its data cut short"));
+        };
         if head & 0b110 != 0 {
             return Err(bad("compressed blocks, which this reader doesn't read"));
         }
-        let len = u16::from_le_bytes([z[p + 1], z[p + 2]]);
-        let nlen = u16::from_le_bytes([z[p + 3], z[p + 4]]);
+        let len = u16::from_le_bytes([l0, l1]);
+        let nlen = u16::from_le_bytes([n0, n1]);
         if len != !nlen {
             return Err(bad("a stored block's length fails its check"));
         }

@@ -352,9 +352,13 @@ impl TiffReader {
             big,
             pages: Vec::new(),
         };
+        let mut seen = std::collections::HashSet::new();
         while next != 0 {
-            if r.pages.len() > 1_000_000 {
-                return Err(bad("directories that never end"));
+            if !seen.insert(next) {
+                return Err(bad("directories that loop"));
+            }
+            if next % 2 == 1 {
+                return Err(bad("a directory at an odd offset"));
             }
             let (page, after) = r
                 .directory(next)
@@ -400,7 +404,7 @@ impl TiffReader {
             offsets: Vec::new(),
             sizes: Vec::new(),
         };
-        let mut compression = 1;
+        let (mut compression, mut sample_format) = (1, 1);
         for e in table[..n as usize * entry_size].chunks(entry_size) {
             let tag = u16::from_le_bytes([e[0], e[1]]);
             let kind = u16::from_le_bytes([e[2], e[3]]);
@@ -419,6 +423,12 @@ impl TiffReader {
             let bytes = if (count * size) as usize <= inline {
                 value[..(count * size) as usize].to_vec()
             } else {
+                // A value's offset is even (TIFF 6.0 §2).
+                if word(value) % 2 == 1 {
+                    return Err(Error::invalid_argument(format!(
+                        "field {tag}'s value at an odd offset"
+                    )));
+                }
                 self.read_at(word(value), (count * size) as usize)?
             };
             let numbers: Vec<u64> = bytes.chunks(size as usize).map(word).collect();
@@ -440,15 +450,19 @@ impl TiffReader {
                     page.per_cm = Some(n as f64 / d as f64);
                 }
                 305 => page.software = Some(text()),
+                339 => {
+                    sample_format = numbers.iter().copied().find(|&f| f != 1).unwrap_or(1);
+                }
                 _ => {}
             }
         }
         if compression != 1
+            || sample_format != 1
             || !matches!(page.bits, 8 | 16)
             || page.offsets.len() != page.sizes.len()
         {
             return Err(Error::invalid_argument(format!(
-                "a TIFF page this reader doesn't read: compression {compression}, {} bits, {} strips and {} sizes",
+                "a TIFF page this reader doesn't read: compression {compression}, sample format {sample_format}, {} bits, {} strips and {} sizes",
                 page.bits,
                 page.offsets.len(),
                 page.sizes.len()
