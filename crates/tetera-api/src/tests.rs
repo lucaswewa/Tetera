@@ -1110,6 +1110,7 @@ async fn the_jobs_are_followed_listed_and_cancelled_over_http() {
     )
     .unwrap();
     let jobs: Arc<JobService> = service.jobs().clone();
+    assert_eq!(jobs.config().compute_workers, 1, "the server's own options");
     assert!(
         scratch
             .0

@@ -86,6 +86,10 @@ fn each_step_is_logged_and_a_dry_run_logs_what_it_would_have_run() {
     assert_eq!(asked.len(), 6, "{all:?}");
     assert!(asked.iter().all(|r| r.level == LogLevel::Info));
     assert_eq!(asked[0].fields["dry_run"], "true");
+    assert_eq!(
+        asked[1].message,
+        "power: restart_wsl requested; confirm within 30 s"
+    );
     assert_eq!(asked[4].fields["dry_run"], "false");
     // A dry run's commands, at info, each as it would have run.
     let dry_runs = with("power: a dry run, so nothing was run");

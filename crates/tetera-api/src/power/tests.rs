@@ -107,11 +107,15 @@ fn each_action_runs_its_commands_under_wsl() {
         lines(&mine, PowerAction::Shutdown),
         ["/mnt/d/Win/System32/shutdown.exe /s /t 0 /c 'Tetera: the PC shuts down'"]
     );
-    // The names the API takes.
+    // The names the API takes, and what each does, for a person.
     for action in PowerAction::ALL {
         assert_eq!(json!(action), json!(action.name()));
-        assert!(!action.what().is_empty());
+        assert_eq!(action.to_string(), action.name());
     }
+    assert!(PowerAction::Shutdown.what().contains("switch it on again"));
+    assert!(PowerAction::RestartWsl.what().contains("Windows task"));
+    let whats: std::collections::BTreeSet<_> = PowerAction::ALL.map(PowerAction::what).into();
+    assert_eq!(whats.len(), 4, "each its own");
 }
 
 #[test]
@@ -214,7 +218,7 @@ fn a_dry_run_runs_nothing() {
     assert!(request.dry_run);
     assert!(forced.confirm(&request.token).unwrap().dry_run);
     assert!(recorder.ran().is_empty());
-    assert!(forced.actions().dry_run);
+    assert!(forced.actions().dry_run && forced.options().dry_run);
 }
 
 #[test]
