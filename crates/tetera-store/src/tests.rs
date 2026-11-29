@@ -13,10 +13,10 @@ use tetera_core::frame::pool::HostAllocator;
 use tetera_core::{ErrorKind, Frame, FrameLayout, FramePool, PixelFormat, Timestamp};
 
 /// A folder of the test's own, removed when it drops.
-struct Scratch(PathBuf);
+pub(crate) struct Scratch(pub(crate) PathBuf);
 
 impl Scratch {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         let dir =

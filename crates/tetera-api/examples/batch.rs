@@ -9,7 +9,10 @@
 //! - **whole frames, then tiles of 1,024,** each kept as a result beside the scan, the tiled
 //!   one checked against the whole, sample for sample;
 //! - **then again, reused:** the same recipe and inputs find the result there; and the scan's
-//!   results, as the Thing lists them.
+//!   results, as the Thing lists them;
+//! - **the result exported** through the `datasets` Thing (P1.19c), as an OME-TIFF of every
+//!   frame and its first as a TIFF and a PNG, each downloaded and read back: into
+//!   `target/batch/`, `result.ome.tif` for Fiji.
 //!
 //! It prints the provenance, and writes the first result frame as a JPEG to `target/batch/`.
 //!
@@ -316,6 +319,79 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         info.bytes as f64 / 1e6,
         root.join("data").join(&info.path).display()
     );
+
+    // The result exported through the `datasets` Thing, as compute jobs, and downloaded: an
+    // OME-TIFF of every frame, and the first as a TIFF and a PNG, each read back.
+    let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/batch");
+    std::fs::create_dir_all(&out)?;
+    let first_frame = store.read(&info.id)?.read(0)?;
+    for (format, local) in [
+        ("ome_tiff", "result.ome.tif"),
+        ("tiff", "first.tif"),
+        ("png", "first.png"),
+    ] {
+        let began = std::time::Instant::now();
+        let exported = follow(
+            addr,
+            "/datasets/export",
+            json!({ "id": info.id, "format": format }),
+        )?;
+        let file = &exported["file"];
+        let bytes = download(addr, exported["download"].as_str().unwrap_or_default())?;
+        if bytes.len() as u64 != file["bytes"].as_u64().unwrap_or(0) {
+            return Err(format!(
+                "{format}: downloaded {} bytes of {}",
+                bytes.len(),
+                file["bytes"]
+            )
+            .into());
+        }
+        let path = out.join(local);
+        std::fs::write(&path, &bytes)?;
+        let (pages, back, said) = if format == "png" {
+            (
+                1,
+                tetera_store::export::png::decode(&bytes)?.samples,
+                String::new(),
+            )
+        } else {
+            let mut r = tetera_store::export::tiff::TiffReader::open(&path)?;
+            let said = r.pages[0]
+                .description
+                .as_deref()
+                .map_or(String::new(), |xml| {
+                    let size = |k: &str| {
+                        xml.split(&format!(" {k}=\""))
+                            .nth(1)
+                            .and_then(|v| v.split('"').next())
+                            .unwrap_or("?")
+                            .to_string()
+                    };
+                    format!(
+                        "; its OME-XML {} × {} × {} channels × {} frames, {} µm a pixel{}",
+                        size("SizeX"),
+                        size("SizeY"),
+                        size("SizeC"),
+                        size("SizeT"),
+                        size("PhysicalSizeX"),
+                        if r.big { ", BigTIFF" } else { "" }
+                    )
+                });
+            (r.pages.len(), r.read(0)?, said)
+        };
+        if back != first_frame {
+            return Err(format!("{format}: its first frame read back otherwise").into());
+        }
+        println!(
+            "Exported as {format} in {:.1} s, {} in {}: {:.1} MB downloaded to {}, {pages} page{}, the first frame read back the same{said}.",
+            began.elapsed().as_secs_f64(),
+            file["path"].as_str().unwrap_or_default(),
+            info.name,
+            bytes.len() as f64 / 1e6,
+            path.display(),
+            if pages == 1 { "" } else { "s" }
+        );
+    }
     let _ = stop.send(());
     runtime.block_on(serving)??;
 
@@ -344,13 +420,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// Runs a batch through `pipeline/run` with `body`, and follows its job to its end through
 /// the `jobs` Thing: the batch's result.
 fn run(addr: SocketAddr, body: Value) -> Result<Value, Box<dyn std::error::Error>> {
-    let job = invoke(addr, "/pipeline/run", body)?;
+    follow(addr, "/pipeline/run", body)
+}
+
+/// Invokes the action at `path`, which answers with a job, and follows the job to its end
+/// through the `jobs` Thing: its result.
+fn follow(addr: SocketAddr, path: &str, body: Value) -> Result<Value, Box<dyn std::error::Error>> {
+    let job = invoke(addr, path, body)?;
     let id = job["id"].clone();
     loop {
         let now = invoke(addr, "/jobs/get", json!({ "id": id }))?;
         match now["state"].as_str() {
             Some("succeeded") => return Ok(now["result"].clone()),
-            Some("failed" | "cancelled") => return Err(format!("the batch: {now}").into()),
+            Some("failed" | "cancelled") => return Err(format!("{path}'s job: {now}").into()),
             _ => std::thread::sleep(Duration::from_millis(20)),
         }
     }
@@ -385,6 +467,21 @@ fn http(
     path: &str,
     body: Option<&Value>,
 ) -> Result<Value, Box<dyn std::error::Error>> {
+    Ok(serde_json::from_slice(&raw(addr, method, path, body)?)?)
+}
+
+/// The file at `path`, downloaded.
+fn download(addr: SocketAddr, path: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    raw(addr, "GET", path, None)
+}
+
+/// `method path`, with a JSON `body` if given, over a plain socket: the answer's body.
+fn raw(
+    addr: SocketAddr,
+    method: &str,
+    path: &str,
+    body: Option<&Value>,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let body = body.map(Value::to_string).unwrap_or_default();
     let mut s = std::net::TcpStream::connect(addr)?;
     write!(
@@ -402,5 +499,5 @@ fn http(
     if !head.starts_with("HTTP/1.1 2") {
         return Err(format!("{head}{}", String::from_utf8_lossy(&answer[end..])).into());
     }
-    Ok(serde_json::from_slice(&answer[end..])?)
+    Ok(answer[end..].to_vec())
 }

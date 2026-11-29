@@ -468,3 +468,12 @@ The owner runs this, from the installed system service, with Checkpoints A's and
 - [ ] `cargo run --release -p tetera-api --example batch -- --smoke` — expect `smoke: ok`.
 - [ ] `cargo test -p tetera-api pipeline` — expect the Thing's tests to pass.
 - **Result:** see the [notes](notes/P1.19b-the-pipeline-thing.md#manual-test).
+
+## P1.19c: Exports
+
+- **Prerequisites:** the phase's branch; the CUDA toolkit 13.3 in WSL, and the GPU; Fiji on Windows, for the owner's step.
+- [ ] `cargo run --release -p tetera-api --features cuda --example batch` — expect, after P1.19b's steps, the result exported through the `datasets` Thing: an OME-TIFF of its 25 frames, about 1.5 GB, its OME-XML 5472 × 3648 × 3 channels × 25 frames at the calibrated pixel; the first frame as a TIFF and a PNG, about 60 MB each; each downloaded through the files route, its size the export's, and its first frame read back the same, into `target/batch/`.
+- [ ] Open `target/batch/result.ome.tif` in Fiji on Windows (*File › Open*, through `\\wsl.localhost\Ubuntu-24.04\home\<you>\repos\Tetera\target\batch\`, Bio-Formats' importer) — expect a stack of 25 RGB frames of H&E, its scale in µm as the OME-XML says, and *Image › Show Info* listing the OME metadata: the objective, each plane's stage position. **The owner's, at M1's close.**
+- [ ] `cargo run --release -p tetera-api --example batch -- --smoke` — expect `smoke: ok`.
+- [ ] `cargo test -p tetera-store export` and `cargo test -p tetera-api datasets` — expect them to pass.
+- **Result:** see the [notes](notes/P1.19c-exports.md#manual-test).

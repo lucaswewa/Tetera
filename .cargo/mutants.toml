@@ -138,4 +138,7 @@ exclude_re = [
     # where `^` gives 1 as `|` does. The sigma functions' `^` on the lines about them aren't
     # so, and stay tested.
     "digest.rs:(167|174):\\d+: replace \\^ with \\| in compress",
+    # Adler-32's two sums, joined: `b << 16` and `a`, below 2¹⁶, share no bit, so `^` joins
+    # them as `|` does.
+    "replace \\| with \\^ in adler32",
 ]

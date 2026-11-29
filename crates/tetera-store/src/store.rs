@@ -171,6 +171,50 @@ impl Store {
         self.shared.remove(&info)
     }
 
+    /// Exports dataset `id`, or a result, as `format` into its folder's `exports/`, listed with
+    /// its files (P1.19c): the file. A TIFF or PNG is of `frame`, 0 when not given; an
+    /// OME-TIFF holds every frame. `step(done, message)` is called as it goes: an error from it
+    /// stops the export, which leaves nothing. Exporting again replaces the file.
+    pub fn export(
+        &self,
+        id: &str,
+        format: crate::export::ExportFormat,
+        frame: Option<u64>,
+        step: &mut dyn FnMut(f64, &str) -> Result<()>,
+    ) -> Result<FileInfo> {
+        let info = self.dataset(id)?;
+        let dir = self.shared.root.join(&info.path);
+        let reader = DatasetReader::open(&dir)?;
+        let file = crate::export::export(
+            &reader,
+            &dir.join(crate::export::EXPORTS),
+            format,
+            frame,
+            step,
+        )?;
+        self.shared.index().add_file(id, &file)?;
+        Ok(file)
+    }
+
+    /// The path on disk of dataset `id`'s file `path`, as its files list it: refused for a
+    /// path it doesn't list, and for a folder.
+    pub fn file_path(&self, id: &str, path: &str) -> Result<PathBuf> {
+        let info = self.dataset(id)?;
+        let listed = self.shared.index().files(id)?;
+        if !listed.iter().any(|f| f.path == path) {
+            return Err(Error::not_found(format!(
+                "dataset {id} has no file {path:?}"
+            )));
+        }
+        let full = self.shared.root.join(&info.path).join(path);
+        if !full.is_file() {
+            return Err(Error::not_found(format!(
+                "dataset {id}'s {path:?} is a folder, not a file"
+            )));
+        }
+        Ok(full)
+    }
+
     /// Dataset `source`'s results, the newest first: those complete.
     pub fn results(&self, source: &str) -> Result<Vec<DatasetInfo>> {
         self.dataset(source)?;

@@ -37,7 +37,7 @@ clap = { version = "4.6.0", features = ["derive"] }
 # Tetera's HTTP interface; `tetera-api` alone depends on it (ADR-0004).
 teta-wot = { git = "https://github.com/lucaswewa/teta-wot", tag = "v0.2.0" }
 # The server's runtime, as teta-wot's (P1.13a).
-tokio = { version = "1.47.0", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio = { version = "1.47.0", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 # CUDA, loaded at run time, so the workspace builds without the toolkit (ADR-0009).
 cudarc = { version = "0.19.10", default-features = false, features = ["std", "cuda-13030", "dynamic-loading", "driver", "nvrtc", "cufft"] }
 libloading = "0.9.0"
