@@ -26,6 +26,7 @@ Tetera's HTTP interface, L5 (plan §6.2, [ADR-0017](../../docs/adr/0017-control-
   | `capture` | `last`, the last capture's result: its dataset, the mode switch's times there and back, and the frames a burst lost | `capture` (`project`, `name`, `kind`, and `mode`, `bit_depth`, `exposure_ms` if not the defaults): queued as a hardware job, which it answers with |
   | `autofocus` | `last`, the last search's result: the focus or why there is none, the measure, and the curve | `autofocus` (`measure`, `options`, each optional): queued as a hardware job, which it answers with; a blank field fails it, the stage back where it was |
   | `datasets` | `projects` | `create_project` (`name`), `list` (`project`, the complete datasets, the newest first), `get` (`id`: the dataset, its files, its metadata and its thumbnail's path), `delete` (`id`) |
+  | `calibration` | `sets`, every objective's versions; `current`, the fitted objective's current set; `steps`, the steps a wizard follows, each with what to load first, its action, and whether the current set has its part | `dark` (`frames`), `flat` (`frames`, `defocus`), `pixel_size` (`distance_um`), `colour` (`measured_um`), each queued as a hardware job making the fitted objective's next version; `choose` (`objective`, `version`, the newest when not given) |
   | `preview` | `defaults`, what a client's preview starts from (the viewport, region, quality and rate), a setting; `sessions`, the previews open; `statistics`, the live statistics of the camera's latest frame, up to 10 a second | —; its `stream` is the live preview's WebSocket |
 
   teta-wot takes a `null` body as a missing one, as FastAPI does, so a property can't be written to `null`: an action does that, as `remove` does for the objective.
@@ -189,6 +190,13 @@ cargo run --release -p tetera-api --features cuda --example calibrate
 ```
 
 It runs every calibration routine (P1.18b) at 10× on the virtual instrument, against the simulator's truths: the master darks, and the hot pixels they find; the master flat on the blank field, and the field's evenness with it and without; the pixel and the camera's rotation on the H&E section, focused by Brenner's gradient; and white balance and the CCM on the colour chart, with ΔE00 over its patches. `-- --smoke` takes a small sensor on the CPU.
+
+```bash
+cargo run --release -p tetera-api --features cuda --example checkpoint-c
+cargo run --release -p tetera-api --example checkpoint-c -- --url 127.0.0.1:8310
+```
+
+Checkpoint C's demo (P1.18c), over HTTP as a client would: 10× calibrated through the `calibration` Thing, the live preview before and after, autofocus, and a 5 × 5 scan whose dataset's pixel is the calibrated one. On its own it serves itself on the GPU; with `--url`, it drives a running Tetera, the installed service, and changes it as a user would. The fitted objective's current calibration set is taken without being asked: by the live preview, its dark, flat and colour; and by captures and scans, its pixel, their metadata naming its version. `-- --smoke` takes a small sensor on the CPU.
 
 ## The live view
 

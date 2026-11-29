@@ -13,6 +13,7 @@ Tetera's acquisition services, L4 (plan §6.2, [ADR-0008](../../docs/adr/0008-th
   - It bins the frame down to its viewport, and a live recipe demosaics, resizes and colours it: `[bin →] demosaic → resize → colour`, which the pipeline fuses into one kernel on the GPU. Then it encodes a JPEG.
   - `PreviewParams`: the viewport, the region, the quality, the maximum rate and the white balance. They change mid-stream.
   - `Link`, the hook for a slow link (P1.14b), caps the quality and scales the viewport on top of them.
+  - **Its calibration** (P1.18c), from a `CalibrationSource` it asks each frame, the fitted objective's current set, a `LiveCalibration`: the master dark its library selects for the frame, if one matches, taken away; then the flat, if its layout matches and a dark was; and its white balance and colour matrix in place of the session's white balance. The masters are cropped and binned as the frame is, so the chain, `[bin →] [dark →] [flat →] demosaic → resize → colour`, still fuses. A new name, a new set: the plan is made again.
   - Each preview carries its frame's metadata and each stage's time: the frame to a mosaic, the live recipe, the JPEG. `SessionStats` keeps the rate and the mean times over the last second.
 - **`statistics`** works out a frame's live statistics from its raw mosaic:
   - a histogram for each colour;

@@ -10,6 +10,7 @@
 //!   camera makes them.
 //! - [`ingest`](mod@ingest): a frame log into a dataset, step by step, stopped when told.
 
+pub mod calibration;
 pub mod dataset;
 pub mod framelog;
 pub mod index;

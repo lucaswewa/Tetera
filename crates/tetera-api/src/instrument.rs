@@ -403,6 +403,8 @@ pub struct Instrument {
     sample: Mutex<Option<Sample>>,
     target: Mutex<Option<LoadedTarget>>,
     truths: Truths,
+    /// Its calibration sets, once the server attaches them (P1.18c).
+    calibration: std::sync::OnceLock<Arc<crate::calibration::Calibration>>,
     compute: Compute,
     /// The sensor's pixel pitch, µm.
     pixel_um: f64,
@@ -508,6 +510,7 @@ impl Instrument {
             sample: Mutex::new(simulator.sample),
             target: Mutex::new(None),
             truths: simulator.truths.clone(),
+            calibration: std::sync::OnceLock::new(),
             pixel_um: sensor.pixel,
             compute: Compute {
                 sensor: [sensor.width, sensor.height],
@@ -589,11 +592,48 @@ impl Instrument {
         self.pixel_um
     }
 
-    /// A sensor pixel's size at the sample, µm, unbinned, through the objective fitted: the
-    /// pitch itself with none.
+    /// A sensor pixel's size at the sample, µm, unbinned, through the objective fitted: its
+    /// current calibration's, if that has the geometry (P1.18c), else the nominal one; the
+    /// pitch itself with none fitted.
     pub fn pixel_size_um(&self) -> f64 {
-        let magnification = self.objectives.fitted().map_or(1.0, |o| o.magnification);
-        self.pixel_um / magnification
+        let Some(objective) = self.objectives.fitted() else {
+            return self.pixel_um;
+        };
+        self.calibrated_pixel_um()
+            .unwrap_or(self.pixel_um / objective.magnification)
+    }
+
+    /// A sensor pixel's size at the sample, µm, unbinned, as the fitted objective's current
+    /// calibration has it, if it has the geometry.
+    pub fn calibrated_pixel_um(&self) -> Option<f64> {
+        self.calibrated()?.geometry.map(|g| g.pixel_um)
+    }
+
+    /// Attaches its calibration sets: the server's, once (P1.18c).
+    pub fn attach_calibration(&self, calibration: Arc<crate::calibration::Calibration>) {
+        let _ = self.calibration.set(calibration);
+    }
+
+    /// The fitted objective's current calibration set, if it has one.
+    pub fn calibrated(&self) -> Option<tetera_store::calibration::CalibrationSet> {
+        let objective = self.objectives.fitted()?;
+        self.calibration
+            .get()?
+            .current(&objective.name)
+            .inspect_err(|e| tracing::warn!("{}'s calibration: {e}", objective.name))
+            .ok()
+            .flatten()
+    }
+
+    /// Where a preview finds its calibration: the fitted objective's current set, asked each
+    /// frame, so a new objective, version or choice takes from the next one.
+    pub fn calibration_source(self: &Arc<Self>) -> tetera_acquire::preview::CalibrationSource {
+        let me = Arc::downgrade(self);
+        Arc::new(move || {
+            let instrument = me.upgrade()?;
+            let objective = instrument.objectives.fitted()?;
+            instrument.calibration.get()?.live(&objective.name)
+        })
     }
 
     /// The instrument as it is, for a dataset's metadata: the objective fitted, the stage's
@@ -606,6 +646,10 @@ impl Instrument {
             "light": self.light.state(CHANNEL).ok(),
             "sample": self.sample(),
             "target": self.target(),
+            "calibration": self.calibrated().map(|s| serde_json::json!({
+                "objective": s.objective,
+                "version": s.version,
+            })),
             "compute": self.compute,
         })
     }

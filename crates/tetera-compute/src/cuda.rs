@@ -258,6 +258,18 @@ pub struct DeviceBuffer<T> {
     slice: CudaSlice<T>,
 }
 
+impl<T> Drop for DeviceBuffer<T> {
+    /// `cudarc` frees device memory on whichever thread drops it without making its context
+    /// current there, and keeps the error to fail the context's next call: a buffer may be let
+    /// go on any thread, a server's request unloading the sample among them (P1.18c). So the
+    /// context is made current first; a failure is the context's to report, as `cudarc`'s own
+    /// are.
+    fn drop(&mut self) {
+        let ctx = self.slice.stream().context();
+        ctx.record_err(ctx.bind_to_thread());
+    }
+}
+
 impl<T> DeviceBuffer<T> {
     /// How many elements it holds.
     pub fn len(&self) -> usize {
@@ -502,6 +514,17 @@ mod tests {
         assert!(buffer.bytes().iter().all(|&b| b == 0));
         buffer.bytes_mut()[12_345] = 7;
         assert_eq!(buffer.bytes()[12_345], 7);
+    }
+
+    #[test]
+    fn device_memory_let_go_on_a_thread_that_has_touched_no_cuda_leaves_no_error() {
+        let Some(gpu) = gpu() else { return };
+        let buffer = gpu.upload(&[1u16; 1_024]).unwrap();
+        std::thread::spawn(move || drop(buffer)).join().unwrap();
+        assert!(
+            gpu.upload(&[2u16; 16]).is_ok(),
+            "the free's error, kept for the context's next call"
+        );
     }
 
     #[test]

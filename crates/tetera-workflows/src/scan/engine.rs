@@ -158,8 +158,20 @@ pub struct ScanRig<'a> {
     pub objective: Option<Objective>,
     /// The sensor's pixel pitch, µm.
     pub sensor_pixel_um: f64,
+    /// A sensor pixel at the sample, unbinned, µm, if calibrated (P1.18c): the field's and
+    /// the dataset's; else the pitch over the objective's magnification.
+    pub pixel_size_um: Option<f64>,
     /// The instrument as it is, for the dataset's metadata.
     pub instrument: serde_json::Value,
+}
+
+impl ScanRig<'_> {
+    /// A sensor pixel at the sample through `objective`, unbinned, µm: the calibrated one, or
+    /// the nominal one.
+    fn pixel(&self, objective: Option<&Objective>) -> f64 {
+        self.pixel_size_um
+            .unwrap_or(self.sensor_pixel_um / objective.map_or(1.0, |o| o.magnification))
+    }
 }
 
 /// Pause and resume, from outside the scan.
@@ -210,7 +222,7 @@ impl ScanControl {
 /// The field of view at full resolution through `objective`, µm.
 fn field(rig: &ScanRig<'_>, objective: &Objective, config: &CameraConfig) -> Result<[f64; 2]> {
     let layout = rig.camera.capabilities().layout(config)?;
-    let pixel = rig.sensor_pixel_um / objective.magnification;
+    let pixel = rig.pixel(Some(objective));
     Ok([
         f64::from(layout.width) * pixel,
         f64::from(layout.height) * pixel,
@@ -345,7 +357,7 @@ fn run(
         width: layout.width,
         height: layout.height,
         frames: plan.positions.len() as u64,
-        pixel_size_um: rig.sensor_pixel_um / objective.as_ref().map_or(1.0, |o| o.magnification),
+        pixel_size_um: rig.pixel(objective.as_ref()),
         interval_s: 0.0,
         // A z-scan's planes, one 3D array along z, its step in the scale (P1.17b).
         z_step_um: match plan.pattern {
