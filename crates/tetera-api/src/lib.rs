@@ -40,6 +40,7 @@ pub mod scan;
 pub mod server;
 pub mod simulation;
 pub mod stage;
+pub mod status;
 pub mod system;
 
 pub use instrument::{Instrument, ObjectivesConfig, Sample, SensorSize, SimulatorConfig};

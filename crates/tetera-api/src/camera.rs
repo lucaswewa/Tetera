@@ -85,6 +85,12 @@ impl CameraThing {
         })
     }
 
+    /// The frames the stream has delivered and dropped since it started, and whether it
+    /// streams, for the status (P1.20a).
+    pub(crate) fn counted(&self) -> (bool, FrameCount) {
+        (self.streaming.get(), self.frames.get())
+    }
+
     /// The white balance's gains, red's, green's and blue's, for the preview.
     pub(crate) fn gains(&self) -> [f64; 3] {
         let w = self.white_balance.get();

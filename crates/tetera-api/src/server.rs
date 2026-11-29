@@ -76,7 +76,7 @@ impl std::fmt::Debug for Service {
 pub const CAMERA: &str = "camera";
 
 /// The names the Things are served under.
-pub const THINGS: [&str; 14] = [
+pub const THINGS: [&str; 15] = [
     "system",
     "simulation",
     CAMERA,
@@ -91,6 +91,7 @@ pub const THINGS: [&str; 14] = [
     "scan",
     "calibration",
     "pipeline",
+    "status",
 ];
 
 /// The server for `instrument`, its settings under `roots`, its jobs as `JobsOptions`' defaults.
@@ -149,6 +150,7 @@ pub fn build_with(
         .thing(THINGS[11], ScanThing::default())
         .thing(THINGS[12], CalibrationThing::default())
         .thing(THINGS[13], crate::pipeline::PipelineThing::default())
+        .thing(THINGS[14], crate::status::StatusThing::default())
         .merge(media)
         .build()
         .map_err(|e| Error::internal(format!("the server won't build: {e}")))?;
