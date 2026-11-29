@@ -123,7 +123,7 @@ async fn thumbnail(State(media): State<Media>, Path(id): Path<String>) -> Respon
 async fn file(State(media): State<Media>, Path((id, path)): Path<(String, String)>) -> Response {
     let store = media.store.clone();
     match tokio::task::spawn_blocking(move || store.file_path(&id, &path)).await {
-        Ok(Ok(found)) => stream(&found).await,
+        Ok(Ok(found)) => stream(&found, kind_of(&found)).await,
         Ok(Err(e)) => {
             let status = match e.kind() {
                 ErrorKind::NotFound => StatusCode::NOT_FOUND,
@@ -140,7 +140,8 @@ async fn file(State(media): State<Media>, Path((id, path)): Path<(String, String
 /// list.
 async fn log_file(State(media): State<Media>, Path(name): Path<String>) -> Response {
     match media.logs.file_path(&name) {
-        Some(found) => stream(&found).await,
+        // JSON lines, rotated or not, `tetera.log.1` as much as `tetera.log`: plain text.
+        Some(found) => stream(&found, "text/plain; charset=utf-8").await,
         None => (
             StatusCode::NOT_FOUND,
             format!("the log has no file {name:?}"),
@@ -149,22 +150,25 @@ async fn log_file(State(media): State<Media>, Path(name): Path<String>) -> Respo
     }
 }
 
-/// The file at `found`, streamed a mebibyte at a time, its type, length and name in its
-/// headers.
-async fn stream(found: &std::path::Path) -> Response {
+/// A dataset's file's type, by its extension.
+fn kind_of(path: &std::path::Path) -> &'static str {
+    match path.extension().and_then(|e| e.to_str()) {
+        Some("tif" | "tiff") => "image/tiff",
+        Some("png") => "image/png",
+        Some("jpg") => "image/jpeg",
+        Some("json") => "application/json",
+        _ => "application/octet-stream",
+    }
+}
+
+/// The file at `found`, streamed a mebibyte at a time, its type `kind`, and its length and
+/// name, in its headers.
+async fn stream(found: &std::path::Path, kind: &str) -> Response {
     let opened = match tokio::fs::File::open(found).await {
         Ok(f) => f,
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     };
     let length = opened.metadata().await.map(|m| m.len()).unwrap_or(0);
-    let kind = match found.extension().and_then(|e| e.to_str()) {
-        Some("tif" | "tiff") => "image/tiff",
-        Some("png") => "image/png",
-        Some("jpg") => "image/jpeg",
-        Some("json") => "application/json",
-        Some("log") => "text/plain; charset=utf-8",
-        _ => "application/octet-stream",
-    };
     let name = found
         .file_name()
         .map(|n| n.to_string_lossy().replace('"', ""))

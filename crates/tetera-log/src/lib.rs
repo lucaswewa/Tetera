@@ -369,6 +369,10 @@ mod tests {
         });
         assert_eq!(levels(&handle), [LogLevel::Info, LogLevel::Debug]);
         assert_eq!(handle.filter(), "debug");
+        assert!(
+            format!("{handle:?}").contains(r#"filter: "debug""#),
+            "{handle:?}"
+        );
         // A detached handle's filter changes too, and is checked the same.
         let detached = LogHandle::detached(8, "info");
         detached.set_filter("tetera_api=debug").unwrap();

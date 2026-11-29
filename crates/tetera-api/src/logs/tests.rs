@@ -147,6 +147,11 @@ async fn the_logs_files_are_listed_and_downloaded_only_as_listed() {
         older.header("content-disposition"),
         Some("attachment; filename=\"tetera.log.1\"")
     );
+    assert_eq!(
+        older.header("content-type"),
+        Some("text/plain; charset=utf-8"),
+        "rotated, still the log's lines"
+    );
     for name in ["secret.txt", "tetera.log.2", "..%2Fsecret.txt"] {
         let refused = client.get(&format!("/api/v1/logs/files/{name}")).await;
         assert_eq!(refused.status, 404, "{name}");

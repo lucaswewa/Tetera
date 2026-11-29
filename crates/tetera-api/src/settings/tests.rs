@@ -103,6 +103,15 @@ fn a_folder_keeps_its_settings_and_migrates_an_older_file_keeping_it() {
     assert_eq!(load(&folder).unwrap(), migrated);
     std::fs::write(folder.join(FILE), "version = 2\n").unwrap();
     assert!(load(&folder).is_err());
+    // One that won't be read is an error, not the defaults: only one not there is none.
+    let unreadable = scratch.0.join("unreadable");
+    std::fs::create_dir_all(unreadable.join(FILE)).unwrap();
+    let e = load(&unreadable).unwrap_err();
+    assert!(e.to_string().contains(FILE), "{e}");
+    // A server's roots keep their settings where they are told to.
+    let roots = Roots::make(scratch.0.join("data"), scratch.0.join("scratch")).unwrap();
+    assert_eq!(roots.settings(), scratch.0.join("data/settings"));
+    assert_eq!(roots.with_settings(folder.clone()).settings(), folder);
 }
 
 /// A server on `scratch`'s roots, its logs `logs`.

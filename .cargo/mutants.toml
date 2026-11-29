@@ -144,4 +144,7 @@ exclude_re = [
     # The status Thing's stop emptied: its thread ends when the Thing goes, as it can no longer
     # find it, the same as when told to stop.
     "replace StatusThing::stop_reading with \\(\\)",
+    # The logs Thing's stop emptied: its tail's thread ends when the Thing goes, as the status
+    # Thing's does.
+    "replace LogsThing::stop_tail with \\(\\)",
 ]
