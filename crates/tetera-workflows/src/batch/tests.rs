@@ -972,3 +972,27 @@ fn a_batch_on_the_gpu_in_tiles_gives_what_the_cpu_does_whole() {
         "the GPU's tiles against the CPU's whole frames"
     );
 }
+
+#[test]
+fn a_check_says_what_a_batch_would_do_and_runs_nothing() {
+    let b = Bench::new();
+    let src = b.raw(Some(b.calibrate()));
+    let asked = request(&src, denoise_and_colour(), Some([16, 16]));
+    let c = check(&b.rig(), &asked).unwrap();
+    assert_eq!(c.frames, FRAMES);
+    let plan = Plan::new(&c.provenance.recipe, &b.registry).unwrap();
+    assert_eq!(c.vram, vram(&plan, W, H, Some([16, 16])));
+    assert!(b.store.results(&src).unwrap().is_empty(), "nothing made");
+    // The batch's provenance is the check's.
+    let r = batch(&b.rig(), &asked, &mut quiet()).unwrap();
+    assert_eq!(r.provenance, c.provenance);
+    // And what the batch refuses, the check refuses.
+    let e = check(&b.rig(), &request(&src, denoise_and_colour(), Some([0, 4]))).unwrap_err();
+    assert!(e.to_string().contains("tiles of 0 × 4"), "{e}");
+    let e = check(
+        &b.rig(),
+        &request(&r.results[0].dataset.id, denoise_and_colour(), None),
+    )
+    .unwrap_err();
+    assert!(e.to_string().contains("is a result"), "{e}");
+}

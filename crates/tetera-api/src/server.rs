@@ -76,7 +76,7 @@ impl std::fmt::Debug for Service {
 pub const CAMERA: &str = "camera";
 
 /// The names the Things are served under.
-pub const THINGS: [&str; 13] = [
+pub const THINGS: [&str; 14] = [
     "system",
     "simulation",
     CAMERA,
@@ -90,6 +90,7 @@ pub const THINGS: [&str; 13] = [
     "autofocus",
     "scan",
     "calibration",
+    "pipeline",
 ];
 
 /// The server for `instrument`, its settings under `roots`, its jobs as `JobsOptions`' defaults.
@@ -121,6 +122,7 @@ pub fn build_with(
     let store = Arc::new(Store::open(&roots.data)?);
     let calibration = Arc::new(Calibration::open(&roots.data)?);
     instrument.attach_calibration(calibration.clone());
+    let recipes = Arc::new(tetera_store::Recipes::open(&roots.data.join(DATABASE))?);
     let preview = Arc::new(PreviewThing::default());
     let media = crate::media::routes(instrument.clone(), preview.clone(), store.clone());
     let server = ThingServer::builder()
@@ -132,6 +134,7 @@ pub fn build_with(
         .service(service.clone())
         .service(store.clone())
         .service(calibration)
+        .service(recipes)
         .thing(THINGS[0], System::default())
         .thing(THINGS[1], Simulation::default())
         .thing(THINGS[2], CameraThing::default())
@@ -145,6 +148,7 @@ pub fn build_with(
         .thing(THINGS[10], AutofocusThing::default())
         .thing(THINGS[11], ScanThing::default())
         .thing(THINGS[12], CalibrationThing::default())
+        .thing(THINGS[13], crate::pipeline::PipelineThing::default())
         .merge(media)
         .build()
         .map_err(|e| Error::internal(format!("the server won't build: {e}")))?;

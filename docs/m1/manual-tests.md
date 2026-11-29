@@ -459,3 +459,12 @@ The owner runs this, from the installed system service, with Checkpoints A's and
 - [ ] `cargo run --release -p tetera-api --example batch -- --smoke` — expect `smoke: ok`.
 - [ ] `cargo test -p tetera-core -p tetera-pipeline -p tetera-store -p tetera-workflows` — expect them to pass; and `TETERA_CUDA=1 cargo test -p tetera-workflows --features cuda batch` — expect the GPU's tiles to give what the CPU's whole frames do.
 - **Result:** see the [notes](notes/P1.19a-results-and-their-provenance.md#manual-test).
+
+## P1.19b: The `pipeline` Thing
+
+- **Prerequisites:** the phase's branch; the CUDA toolkit 13.3 in WSL, and the GPU.
+- [ ] `cargo run --release -p tetera-api --features cuda --example batch` — expect, after the calibration and the 5 × 5 scan, over HTTP through the `pipeline` Thing: a recipe saved beside Tetera's four; it run on the scan's dataset as a compute job, whole frames, its provenance printed; in tiles the same sample for sample; again, reused; and `pipeline/results` listing the result. About a minute and a half.
+- [ ] `cargo run --release -p tetera-server -- --port 8311 --data-root /tmp/tetera-p119b`, then `curl http://127.0.0.1:8311/pipeline/recipes` — expect Tetera's four recipes. Save one: `curl -X POST -H 'Content-Type: application/json' -d "{\"recipe\": $(cat crates/tetera-pipeline/recipes/denoise.json | sed 's/"denoise"/"mine"/')}" http://127.0.0.1:8311/pipeline/save_recipe` — expect `201`; stop the server and start it again — expect `mine` still listed. Remove `/tmp/tetera-p119b`.
+- [ ] `cargo run --release -p tetera-api --example batch -- --smoke` — expect `smoke: ok`.
+- [ ] `cargo test -p tetera-api pipeline` — expect the Thing's tests to pass.
+- **Result:** see the [notes](notes/P1.19b-the-pipeline-thing.md#manual-test).

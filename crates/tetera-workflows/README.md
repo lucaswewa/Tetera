@@ -34,7 +34,8 @@ The `capture` Thing (`tetera-api`) runs it as a hardware job, its step the job's
   - **how it runs:** in tiles of `tile` when every step reaches a bounded way, whole frames otherwise, on the GPU when the backends have one; frames in order;
   - **what it keeps:** each image or frame output a result, its frames the source's, its pixel scaled with its width; scalars and tables in the results' metadata. A cancel or an error leaves none;
   - **reuse:** the provenance's key finds a run's results; when every output is there they are given back, `reused`, with the provenance of the run that made them. A partial set is removed and made again;
-  - **refused before it runs:** an input it can't give, frames of another type than the dataset's, an output a result can't hold (JPEG, floats), a recipe with no image, and masters the dataset's calibration hasn't. `vram` says what to ask of the job service's budget.
+  - **refused before it runs:** an input it can't give, frames of another type than the dataset's, an output a result can't hold (JPEG, floats), a recipe with no image, and masters the dataset's calibration hasn't. `vram` says what to ask of the job service's budget;
+  - **`check`** (P1.19b) makes sure of all of it without running: the provenance the results will have, `vram`'s estimate and the frames, so a job is refused before it is queued.
 - **`FocusProbe`** is what the search drives: a z move that returns once the stage is still, and a measure of an image exposed since. P1.16b's is the instrument; **`focus::synthetic::Synthetic`** is a stage with backlash and steps over a known curve with noise, for tests and examples.
 
 ## How to try it

@@ -127,14 +127,44 @@ pub fn vram(plan: &Plan, width: u32, height: u32, tile: Option<[u32; 2]>) -> u64
     u64::from(w) * u64::from(h) * plan.bytes_per_pixel() * 3 / 2
 }
 
-/// Runs `request` with `rig`. `step(done, message)` is called as it goes, `done` from 0 to 1:
-/// an error from it cancels the batch, which leaves no result.
-pub fn batch(
-    rig: &BatchRig<'_>,
-    request: &BatchRequest,
-    step: &mut dyn FnMut(f64, &str) -> Result<()>,
-) -> Result<BatchResult> {
-    let began = Instant::now();
+/// What a batch makes sure of before it runs: its provenance, what it asks of the GPU's
+/// budget, bytes, and its frames.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Checked {
+    /// The provenance its results will have.
+    pub provenance: Provenance,
+    /// What it asks of the job service's budget, [`vram`]'s.
+    pub vram: u64,
+    /// The frames it runs on.
+    pub frames: u64,
+}
+
+/// `request` checked with `rig`, nothing run: refused as [`batch`] would refuse it, so a job
+/// is refused before it is queued, and what it would ask of the GPU's budget.
+pub fn check(rig: &BatchRig<'_>, request: &BatchRequest) -> Result<Checked> {
+    let p = prepare(rig, request)?;
+    Ok(Checked {
+        vram: vram(&p.plan, p.spec.width, p.spec.height, p.tiles),
+        frames: p.reader.frames(),
+        provenance: p.provenance,
+    })
+}
+
+/// A batch made ready: everything it refuses checked, its plan made and its provenance worked
+/// out.
+struct Prepared {
+    source: DatasetInfo,
+    reader: tetera_store::DatasetReader,
+    spec: DatasetSpec,
+    plan: Plan,
+    given: Given,
+    set: Option<CalibrationSet>,
+    kept: BTreeSet<String>,
+    tiles: Option<[u32; 2]>,
+    provenance: Provenance,
+}
+
+fn prepare(rig: &BatchRig<'_>, request: &BatchRequest) -> Result<Prepared> {
     let source = rig.store.dataset(&request.dataset)?;
     if source.source.is_some() {
         return Err(Error::invalid_argument(format!(
@@ -159,7 +189,7 @@ pub fn batch(
             node.params["matrix"] = serde_json::json!(colour.ccm);
         }
     }
-    let mut plan = Plan::new(&recipe, rig.registry)?;
+    let plan = Plan::new(&recipe, rig.registry)?;
     let kept = kept_outputs(&plan, &recipe.name)?;
     check_frames_input(&plan, &given.frames, &spec)?;
     if let Some([w, h]) = request.tile
@@ -168,9 +198,6 @@ pub fn batch(
         return Err(Error::invalid_argument(format!("tiles of {w} × {h}")));
     }
     let tiles = request.tile.filter(|_| plan.reach().is_ok());
-    let context = Context {
-        compute: rig.compute,
-    };
     let inputs = serde_json::json!({
         "dataset": source.id,
         "calibration": set.as_ref().map(|s| serde_json::json!({
@@ -179,8 +206,47 @@ pub fn batch(
         })),
         "given": given.describe(),
     });
-    let backend = if context.gpu() { "cuda" } else { "cpu" };
+    let gpu = Context {
+        compute: rig.compute,
+    }
+    .gpu();
+    let backend = if gpu { "cuda" } else { "cpu" };
     let provenance = Provenance::new(recipe, inputs, backend, tiles);
+    Ok(Prepared {
+        source,
+        reader,
+        spec,
+        plan,
+        given,
+        set,
+        kept,
+        tiles,
+        provenance,
+    })
+}
+
+/// Runs `request` with `rig`. `step(done, message)` is called as it goes, `done` from 0 to 1:
+/// an error from it cancels the batch, which leaves no result.
+pub fn batch(
+    rig: &BatchRig<'_>,
+    request: &BatchRequest,
+    step: &mut dyn FnMut(f64, &str) -> Result<()>,
+) -> Result<BatchResult> {
+    let began = Instant::now();
+    let Prepared {
+        source,
+        reader,
+        spec,
+        mut plan,
+        given,
+        set,
+        kept,
+        tiles,
+        provenance,
+    } = prepare(rig, request)?;
+    let context = Context {
+        compute: rig.compute,
+    };
     if let Some(reused) = reuse(rig.store, &source.id, &provenance.key, &kept)? {
         return Ok(BatchResult {
             frames: reader.frames(),
