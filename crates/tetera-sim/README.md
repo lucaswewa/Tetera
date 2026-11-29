@@ -56,6 +56,7 @@ Tetera's simulated world, L2 (plan §8, [ADR-0014](../../docs/adr/0014-the-simul
   - **Its frames are timed on the stage's clock:** rows a line time apart, the stage moving meanwhile, each frame made once its last row has read out; free-running or on a software trigger; frames it falls behind on are dropped, and said to be. On a stepped clock, a seed gives the same frames, bit for bit.
   - **It renders on the GPU** (`Backend::Gpu`), straight into pinned frames, or **on the CPU** (`Backend::Cpu`) on its own threads, with a small sensor for tests. Changing the objective changes the field and the blur; far from focus, the blur is held at 48 pixels.
   - **`SdkProcessing`** mimics the real SDK's raw, as an option: white balance, gamma, and 58,000 levels above an offset of 2,000, in 16 bits.
+  - **`stall`** (P1.20a) hangs its stream, as a camera whose link has hung: it streams and gives no frame, and none is counted lost; let go, it takes up again from then. `is_stalled` says when the stream has seen it.
 
   On the RTX 3070 Ti Laptop GPU, a full frame still takes 17 to 27 ms, and every mode reaches its rate; jogging at 20×, a frame is made within 40 ms at up to 250 µm/s.
 

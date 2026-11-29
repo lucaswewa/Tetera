@@ -17,7 +17,7 @@ Tetera's HTTP interface, L5 (plan §6.2, [ADR-0017](../../docs/adr/0017-control-
   | Thing | Properties | Actions |
   |---|---|---|
   | `system` | `version`; `platform` (the kernel, the distribution, WSL's version); `compute` (the GPU or the CPU, and the camera's sensor); `memory`; `disks` (the data and scratch roots') | — |
-  | `simulation` | `sample` (its seed and section, or `null`), `target` (a calibration target, or `null`), `truths` (what calibration finds) | `load` (`seed`, `thickness`, `folds`), `load_target` (`micrometer` or `colour_chart`, at `x` and `y` or under the objective), `unload`, `inject` (`stage_stall`, `stage_alarm`, `stage_limit`) |
+  | `simulation` | `sample` (its seed and section, or `null`), `target` (a calibration target, or `null`), `truths` (what calibration finds) | `load` (`seed`, `thickness`, `folds`), `load_target` (`micrometer` or `colour_chart`, at `x` and `y` or under the objective), `unload`, `inject` (`stage_stall`, `stage_alarm`, `stage_limit`, `camera_stall`), `clear` (the camera's stall; homing clears the stage's) |
   | `camera` | `capabilities`; `config`, and each of its settings: `mode`, `exposure` (ms), `gain`, `bit_depth`, `binning`, `roi`; `pixel_format`; `white_balance`, for the preview; `streaming`, `frames` (delivered and dropped), `last_frame` (its metadata) | `start_streaming`, `stop_streaming`: the stream goes into the frame bus |
   | `stage` | `capabilities`; `position` (µm), `state`, `moving`, kept current as it moves, so they can be watched; `speed`, the speed of moves that name none, a setting | `move_to`, `move_by` (each ends when the stage is still, and stops it if cancelled), `jog`, `stop_jog`, `halt`, `home` |
   | `objective` | `catalogue`; `fitted`, by name, written to say which is fitted; `objective`, in full | `remove`, to say none is |
@@ -28,6 +28,7 @@ Tetera's HTTP interface, L5 (plan §6.2, [ADR-0017](../../docs/adr/0017-control-
   | `datasets` | `projects` | `create_project` (`name`), `list` (`project`, the complete datasets, the newest first), `get` (`id`: the dataset, its files, its metadata and its thumbnail's path), `delete` (`id`); `export` (`id`, `format`: `ome_tiff`, `tiff` or `png`, and `frame` for the last two): queued as a compute job, which it answers with, its result the file and the path to download it |
   | `calibration` | `sets`, every objective's versions; `current`, the fitted objective's current set; `steps`, the steps a wizard follows, each with what to load first, its action, and whether the current set has its part | `dark` (`frames`), `flat` (`frames`, `defocus`), `pixel_size` (`distance_um`), `colour` (`measured_um`), each queued as a hardware job making the fitted objective's next version; `choose` (`objective`, `version`, the newest when not given) |
   | `pipeline` | `catalogue`, every node's descriptor; `recipes`, Tetera's own, read only, then those saved, each with its summary | `get_recipe` (`name`), `check` (`recipe`: its problems, none for one that runs), `save_recipe` (`recipe`, under its name, refused with its problems or under a stock name), `delete_recipe` (`name`); `run` (`dataset`, `recipe` by name, and `tile`, 1,024 × 1,024 when not given, or `whole`; `frames`; `colour`): checked, then queued as a compute job, which it answers with; `results` (`dataset`: each result, its output and its provenance) |
+  | `status` | `status`, each subsystem's health with its reasons, `camera`, `stage`, `gpu`, `disks`, `jobs` and `wsl`, and the roll-up, the worst: `ok`, `degraded` or `fault`, read each second; the `changed` event, each time a level changes | — |
   | `preview` | `defaults`, what a client's preview starts from (the viewport, region, quality and rate), a setting; `sessions`, the previews open; `statistics`, the live statistics of the camera's latest frame, up to 10 a second | —; its `stream` is the live preview's WebSocket |
 
   teta-wot takes a `null` body as a missing one, as FastAPI does, so a property can't be written to `null`: an action does that, as `remove` does for the objective.
@@ -208,6 +209,14 @@ cargo run --release -p tetera-api --features cuda --example batch
 ```
 
 Batches (P1.19a and P1.19b) on the virtual instrument at 10×: the master darks and the colour on the chart make 10×'s calibration set, then a 5 × 5 scan of H&E names it. Then, over HTTP on a loopback port, a recipe saved through the `pipeline` Thing from [`recipes/denoise-and-colour.json`](../tetera-pipeline/recipes/denoise-and-colour.json), its bilateral filter a little stronger, runs over the scan's dataset as compute jobs, given the set's dark, white balance and CCM: whole frames, then tiles of 1,024, checked the same sample for sample, then again, reused; and the scan's results as `pipeline/results` lists them. Last, the result is exported through the `datasets` Thing as an OME-TIFF and its first frame as a TIFF and a PNG, each downloaded and read back, into `target/batch/`: `result.ome.tif` opens in Fiji. It prints the provenance and where the result is, and writes its first frame to `target/batch/first.jpg`. `-- --smoke` takes a small sensor on the CPU and a 2 × 2 scan.
+
+## The system
+
+```bash
+cargo run --release -p tetera-api --features cuda --example system
+```
+
+The instrument's health (P1.20a), over HTTP on a loopback port: each subsystem's and the roll-up, as the `status` Thing reads them. The camera streams, then its stream stalls: the camera and the roll-up become a fault, said by a `changed` event, then give frames again once cleared. The stage goes into alarm until it is homed. The rules, at their thresholds: a camera streaming without a frame for 2 s is a fault, and one dropping more than a tenth of its frames degraded; a stage in alarm or unread, a fault; the GPU on the CPU though asked for, degraded, from 85 °C degraded and from 95 °C a fault, its memory nearly full degraded; a disk below 10 GiB or a twentieth free degraded, below 1 GiB or a hundredth a fault; a job failed in the last hour, or without progress for ten minutes, degraded; WSL's wall clock drifted past a second from Tetera's, or its memory below a tenth, degraded, below a thirtieth a fault. `-- --smoke` takes a tiny sensor on the CPU.
 
 ## The live view
 
