@@ -23,7 +23,7 @@ use anyhow::Context;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -417,6 +417,23 @@ impl Watch {
     }
 }
 
+/// Of `recent` jobs, those that failed within [`FAILED_LATELY`] of `now`.
+pub fn failed_lately(recent: Vec<Job>, now: UtcTime) -> Vec<Job> {
+    let since = now.unix_nanos() - FAILED_LATELY.as_nanos() as i64;
+    recent
+        .into_iter()
+        .filter(|j| {
+            j.state == JobState::Failed && j.finished.is_some_and(|f| f.unix_nanos() >= since)
+        })
+        .collect()
+}
+
+/// Whether read `n`, of a camera rendering on `backend`, asks `nvidia-smi`: every
+/// `GPU_EVERY`th, from the first, and only with CUDA.
+pub fn asks_gpu(n: u32, backend: &str) -> bool {
+    backend == "cuda" && n.is_multiple_of(GPU_EVERY)
+}
+
 /// What the status reads, found when the Thing starts.
 #[derive(Clone)]
 struct Parts {
@@ -438,16 +455,7 @@ fn read(parts: &Parts, watch: &mut Watch, clock: &SystemClock, gpu_now: Option<G
     let instrument = &parts.instrument;
     let active = parts.jobs.active();
     let stuck = watch.jobs(now, &active);
-    let lately = UtcTime::now().unix_nanos() - FAILED_LATELY.as_nanos() as i64;
-    let failed: Vec<Job> = parts
-        .jobs
-        .recent(50)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|j| {
-            j.state == JobState::Failed && j.finished.is_some_and(|f| f.unix_nanos() >= lately)
-        })
-        .collect();
+    let failed = failed_lately(parts.jobs.recent(50).unwrap_or_default(), UtcTime::now());
     let roots = &parts.roots;
     let found: Vec<Disk> = [("data", &roots.data), ("scratch", &roots.scratch)]
         .into_iter()
@@ -475,8 +483,8 @@ pub struct StatusThing {
     /// The status, each time its roll-up or a subsystem's level changes.
     #[event]
     changed: Event<Status>,
-    /// Its reading thread, and the flag that stops it.
-    reader: Mutex<Option<(Arc<AtomicBool>, JoinHandle<()>)>>,
+    /// Its reading thread, and what stops it.
+    reader: Mutex<Option<(Sender<()>, JoinHandle<()>)>>,
     me: OnceLock<Weak<StatusThing>>,
 }
 
@@ -506,18 +514,14 @@ impl StatusThing {
         };
         let me = Arc::downgrade(ThingRef::thing(&me));
         let _ = self.me.set(me.clone());
-        let stop = Arc::new(AtomicBool::new(false));
-        let flag = stop.clone();
+        let (stop, stopped) = std::sync::mpsc::channel::<()>();
         let thread = std::thread::Builder::new()
             .name("status".into())
             .spawn(move || {
                 let (clock, mut watch, mut gpu_now) = (SystemClock::new(), Watch::default(), None);
                 let mut said: Option<(Level, Vec<(String, Level)>)> = None;
                 for n in 0u32.. {
-                    if flag.load(Ordering::Acquire) {
-                        break;
-                    }
-                    if n % GPU_EVERY == 0 && parts.instrument.compute().backend == "cuda" {
+                    if asks_gpu(n, &parts.instrument.compute().backend) {
                         gpu_now = nvidia_smi();
                     }
                     let status = read(&parts, &mut watch, &clock, gpu_now);
@@ -530,10 +534,9 @@ impl StatusThing {
                         said = Some(levels);
                     }
                     drop(thing);
-                    // A second, or until told to stop.
-                    let until = Instant::now() + EVERY;
-                    while Instant::now() < until && !flag.load(Ordering::Acquire) {
-                        std::thread::sleep(Duration::from_millis(50));
+                    // A second, or until told to stop, or its sender gone.
+                    if stopped.recv_timeout(EVERY) != Err(RecvTimeoutError::Timeout) {
+                        break;
                     }
                 }
             })
@@ -551,7 +554,7 @@ impl StatusThing {
             .unwrap_or_else(PoisonError::into_inner)
             .take();
         if let Some((stop, thread)) = reader {
-            stop.store(true, Ordering::Release);
+            let _ = stop.send(());
             let _ = tokio::task::spawn_blocking(move || thread.join()).await;
         }
     }

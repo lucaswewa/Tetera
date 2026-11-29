@@ -141,4 +141,7 @@ exclude_re = [
     # Adler-32's two sums, joined: `b << 16` and `a`, below 2¹⁶, share no bit, so `^` joins
     # them as `|` does.
     "replace \\| with \\^ in adler32",
+    # The status Thing's stop emptied: its thread ends when the Thing goes, as it can no longer
+    # find it, the same as when told to stop.
+    "replace StatusThing::stop_reading with \\(\\)",
 ]

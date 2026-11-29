@@ -194,6 +194,9 @@ fn a_disk_is_degraded_low_and_a_fault_nearly_full() {
     assert_eq!(level(1.0, 50.0), Level::Degraded);
     assert_eq!(level(0.9, 50.0), Level::Fault);
     assert_eq!(level(15.0, 2_000.0), Level::Fault, "0.75 %");
+    // At the shares themselves: a hundredth is degraded, not a fault; a twentieth is fine.
+    assert_eq!(level(20.0, 2_000.0), Level::Degraded, "1 %");
+    assert_eq!(level(50.0, 1_000.0), Level::Ok, "5 %");
     let both = disks(&[disk("data", 500.0, 1_000.0), disk("scratch", 0.5, 100.0)]);
     assert_eq!(both.level, Level::Fault);
     assert!(both.reasons[0].starts_with("data, /data: 500.0 GiB free of 1000.0"));
@@ -247,6 +250,15 @@ fn wsl_is_degraded_short_of_memory_or_drifted_and_a_fault_out_of_memory() {
     assert_eq!(wsl(memory(99), 0).level, Level::Degraded);
     assert_eq!(wsl(memory(34), 0).level, Level::Degraded);
     assert_eq!(wsl(memory(33), 0).level, Level::Fault, "below a thirtieth");
+    let thirtieth = Some(Memory {
+        total: 3_000 << 20,
+        available: 100 << 20,
+    });
+    assert_eq!(
+        wsl(thirtieth, 0).level,
+        Level::Degraded,
+        "a thirtieth itself"
+    );
     assert_eq!(wsl(None, 0).level, Level::Degraded);
     assert_eq!(wsl(memory(500), 999_000_000).level, Level::Ok);
     let drifted = wsl(memory(500), -1_500_000_000);
@@ -410,4 +422,67 @@ async fn faults_injected_show_in_the_health_and_its_roll_up_and_clear_when_they_
     assert_eq!(homed["status"], "completed", "{homed}");
     until(&client, |s| of(s, "stage")["level"] == "ok").await;
     invoke(&client, "/camera/stop_streaming", json!({})).await;
+}
+
+#[test]
+fn failed_jobs_count_for_an_hour_and_nvidia_smi_is_asked_every_fifth_read_with_cuda() {
+    let now = UtcTime::now();
+    let ended = |name: &str, state: JobState, ago_s: i64| {
+        let mut j = job(name, state, 1.0);
+        j.finished = Some(UtcTime::from_unix_nanos(
+            now.unix_nanos() - ago_s * 1_000_000_000,
+        ));
+        j
+    };
+    let recent = vec![
+        ended("a", JobState::Failed, 60),
+        ended("b", JobState::Failed, 3_600),
+        ended("c", JobState::Failed, 3_601),
+        ended("d", JobState::Succeeded, 60),
+        ended("e", JobState::Cancelled, 60),
+        job("f", JobState::Failed, 0.0),
+    ];
+    let names: Vec<String> = failed_lately(recent, now)
+        .into_iter()
+        .map(|j| j.name)
+        .collect();
+    assert_eq!(names, ["a", "b"], "failed within the hour, and ended");
+    let asked: Vec<u32> = (0..12).filter(|&n| asks_gpu(n, "cuda")).collect();
+    assert_eq!(asked, [0, 5, 10]);
+    assert!((0..12).all(|n| !asks_gpu(n, "cpu")));
+}
+
+#[test]
+fn the_instrument_says_whether_the_configuration_asked_for_the_gpu() {
+    use crate::instrument::{ObjectivesConfig, SensorSize, SimulatorConfig};
+    for wanted in [false, true] {
+        let i = Instrument::new(
+            &SimulatorConfig {
+                gpu: wanted,
+                sensor: SensorSize::Tiny,
+                ..SimulatorConfig::default()
+            },
+            &ObjectivesConfig::default(),
+        )
+        .unwrap();
+        assert_eq!(i.gpu_wanted(), wanted);
+        // Asked for and missed, degraded; had, or not asked for, fine.
+        let level = gpu(i.compute(), i.gpu_wanted(), None).level;
+        let missed = wanted && i.compute().backend == "cpu";
+        assert_eq!(level == Level::Degraded, missed, "{:?}", i.compute());
+    }
+}
+
+#[test]
+fn nvidia_smi_answers_on_a_gpu() {
+    if std::env::var("TETERA_CUDA").as_deref() != Ok("1") {
+        eprintln!("skipped: set TETERA_CUDA=1 to run CUDA tests");
+        return;
+    }
+    let now = nvidia_smi().expect("TETERA_CUDA=1 promises a GPU nvidia-smi sees");
+    assert!((1.0..120.0).contains(&now.temperature_c), "{now:?}");
+    assert!(
+        now.total_mib > 1_000.0 && now.used_mib <= now.total_mib,
+        "{now:?}"
+    );
 }
