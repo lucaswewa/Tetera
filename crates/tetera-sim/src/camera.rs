@@ -300,6 +300,11 @@ struct Shared {
     clock: Arc<SimClock>,
     state: Mutex<State>,
     events: Events<CameraEvent>,
+    /// Whether its stream is to stall, as a camera whose link has hung (P1.20a): it streams,
+    /// and gives nothing.
+    stalled: AtomicBool,
+    /// Whether its stream has stalled: it has seen `stalled`, and gives nothing.
+    stalling: AtomicBool,
 }
 
 struct Stream {
@@ -394,9 +399,22 @@ impl VirtualCamera {
                 workers,
                 state: Mutex::new(state),
                 events: Events::default(),
+                stalled: AtomicBool::new(false),
+                stalling: AtomicBool::new(false),
             }),
             stream: Mutex::new(None),
         })
+    }
+
+    /// Stalls its stream, as a camera whose link has hung, or lets it go on (P1.20a): stalled,
+    /// it says it streams and gives no frame, and none is counted lost.
+    pub fn stall(&self, stalled: bool) {
+        self.shared.stalled.store(stalled, Ordering::Release);
+    }
+
+    /// Whether its stream has stalled: told to, it has stopped giving frames.
+    pub fn is_stalled(&self) -> bool {
+        self.shared.stalling.load(Ordering::Acquire)
     }
 
     /// Its clock: the stage's.
@@ -692,7 +710,20 @@ fn stream(
     let clock = &shared.clock;
     let mut next = first;
     let mut dropped = 0;
+    let mut was_stalled = false;
     while !stop.load(Ordering::Acquire) {
+        if shared.stalled.load(Ordering::Acquire) {
+            // Nothing comes, and nothing is lost.
+            was_stalled = true;
+            shared.stalling.store(true, Ordering::Release);
+            let _ = clock.wait_until(clock.now().saturating_add(POLL), POLL);
+            continue;
+        }
+        if std::mem::take(&mut was_stalled) {
+            // The stream takes up again from now.
+            shared.stalling.store(false, Ordering::Release);
+            next = clock.now();
+        }
         let start = if config.trigger == Trigger::Software {
             match wanted.recv_timeout(POLL) {
                 Ok(()) => clock.now(),
@@ -1615,6 +1646,42 @@ mod tests {
         camera.stop().unwrap();
         assert_eq!(next.meta().dropped_before, 2, "{:?}", next.meta());
         assert_eq!(next.meta().seq, 4);
+    }
+
+    #[test]
+    fn a_stalled_stream_gives_nothing_loses_nothing_and_goes_on_when_let_go() {
+        let camera = camera(scene(Rate::Stepped, Some("20x")), None);
+        let timing = camera.timing().unwrap();
+        let clock = camera.clock();
+        let t0 = clock.now();
+        let (sink, frames) = contract::channel_sink();
+        camera.stall(true);
+        assert!(!camera.is_stalled(), "not until its stream has seen it");
+        camera.start(sink).unwrap();
+        // Its stream stalled, then ten intervals on: it streams.
+        while !camera.is_stalled() {
+            std::thread::yield_now();
+        }
+        clock.step(timing.interval * 10).unwrap();
+        assert!(camera.is_streaming());
+        // Let go: its first frame is exposed after the stall, the first of its stream, and
+        // nothing was counted lost.
+        camera.stall(false);
+        let resumed = clock.now();
+        while camera.is_stalled() {
+            std::thread::yield_now();
+        }
+        clock.step(timing.span() + timing.interval).unwrap();
+        let first = frames.recv_timeout(Duration::from_secs(10)).unwrap();
+        camera.stop().unwrap();
+        let meta = first.meta();
+        assert!(
+            meta.exposure_start >= resumed,
+            "{:?} before {resumed:?}",
+            meta.exposure_start
+        );
+        assert!(meta.exposure_start.saturating_since(t0) >= timing.interval * 10);
+        assert_eq!((meta.seq, meta.dropped_before), (0, 0));
     }
 
     #[test]

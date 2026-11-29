@@ -406,6 +406,8 @@ pub struct Instrument {
     /// Its calibration sets, once the server attaches them (P1.18c).
     calibration: std::sync::OnceLock<Arc<crate::calibration::Calibration>>,
     compute: Compute,
+    /// Whether the configuration asked for the GPU (P1.20a).
+    gpu_wanted: bool,
     /// The sensor's pixel pitch, µm.
     pixel_um: f64,
 }
@@ -512,6 +514,7 @@ impl Instrument {
             truths: simulator.truths.clone(),
             calibration: std::sync::OnceLock::new(),
             pixel_um: sensor.pixel,
+            gpu_wanted: simulator.gpu,
             compute: Compute {
                 sensor: [sensor.width, sensor.height],
                 ..compute
@@ -580,6 +583,12 @@ impl Instrument {
                 patches: CHART.iter().map(|p| p.map(decimal)).collect(),
             },
         }
+    }
+
+    /// Whether the configuration asked for the GPU: on the CPU without being asked, it is
+    /// worse than it should be.
+    pub fn gpu_wanted(&self) -> bool {
+        self.gpu_wanted
     }
 
     /// Where the camera renders.

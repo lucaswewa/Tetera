@@ -21,6 +21,8 @@ pub enum Imperfection {
     StageAlarm,
     /// A hard limit stops the stage; homing clears it.
     StageLimit,
+    /// The camera's stream stalls: it streams, and gives no frame; `clear` ends it (P1.20a).
+    CameraStall,
 }
 
 /// The simulation: the sample on the stage, and imperfections on demand.
@@ -135,12 +137,25 @@ impl Simulation {
     /// Shows `imperfection` now, as the device would.
     #[action(global_lock = false)]
     async fn inject(&self, imperfection: Imperfection) -> Result<(), ActionError> {
+        let instrument = self.instrument()?;
         let fault = match imperfection {
             Imperfection::StageStall => VirtualStageFault::Stall,
             Imperfection::StageAlarm => VirtualStageFault::Alarm,
             Imperfection::StageLimit => VirtualStageFault::LimitHit,
+            Imperfection::CameraStall => {
+                instrument.camera.stall(true);
+                return Ok(());
+            }
         };
-        self.instrument()?.stage.inject(fault);
+        instrument.stage.inject(fault);
+        Ok(())
+    }
+
+    /// Clears the imperfections that last until cleared: the camera's stall. The stage's
+    /// alarm and limit clear when it is homed.
+    #[action(global_lock = false)]
+    async fn clear(&self) -> Result<(), ActionError> {
+        self.instrument()?.camera.stall(false);
         Ok(())
     }
 }
