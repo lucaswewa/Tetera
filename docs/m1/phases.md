@@ -83,10 +83,12 @@ Each phase has:
 | [P1.19a](#p119a-results-and-their-provenance) | Results and their provenance | P1.18c | 1,500 | — | G1, G1c |
 | [P1.19b](#p119b-the-pipeline-thing) | The `pipeline` Thing | P1.19a | 880 | — | G1 |
 | [P1.19c](#p119c-exports) | Exports | P1.19b | 1,470 | — | G1 |
-| [P1.20](#p120-status-logs-power-and-settings) | Status, logs, power and settings | P1.15a | 1,780 | — | G1 |
+| [P1.20a](#p120a-status) | Status | P1.19c | 1,430 | — | G1 |
+| [P1.20b](#p120b-logs-and-settings) | Logs and settings | P1.20a | 1,620 | — | G1 |
+| [P1.20c](#p120c-power) | Power | P1.20b | 900 | — | G1 |
 | [P1.21](#p121-milestone-1-close) | Milestone 1 close | all | 950 | — | G3 |
 
-**In all:** 47 phases since P1.04 to P1.13 were split on 2026-11-27, and P1.14b, P1.15b, P1.16, P1.17, P1.18 and P1.19 on 2026-11-28, about **34,800 lines** by first estimates, P1.S0 aside. The median phase is about 1,550.
+**In all:** 49 phases since P1.04 to P1.13 were split on 2026-11-27, P1.14b, P1.15b, P1.16, P1.17, P1.18 and P1.19 on 2026-11-28, and P1.20 on 2026-11-29, about **34,800 lines** by first estimates, P1.S0 aside. The median phase is about 1,550.
 
 - **Over 2,000:** none, since the owner split P1.14 and P1.15 on 2026-11-26.
 - **Over the 1,500 target:** 15 phases. They're kept whole, because OScope's second estimates for later phases came in under their specs (M2's median was 0.79) as reuse grew. Twelve of them have a ready split; the other three (P1.04, P1.09, P1.17) are within 3 % of the target.
@@ -1758,43 +1760,101 @@ Each phase has:
 
 ---
 
-## P1.20: Status, logs, power and settings
+## P1.20a: Status
+
+| | |
+|---|---|
+| Crates | `tetera-api`, `tetera-sim` |
+| Depends on | P1.19c (P1.15a) |
+| ADRs | — |
+| Gates | G1 |
+| Second estimate | code 640 (the health model and its roll-up 120; the camera's health, a stalled stream among it, with a stall the simulator can inject 140; the stage, the GPU's VRAM and temperature, the disks against thresholds, the jobs, and WSL's clock and memory 260; the `status` Thing, its subsystems polled and an event when the roll-up changes 120) · tests 640 · examples 120 · docs-as-code 20 · glue 10 = **1,430** (1,859 at ×1.3), from P1.20's split on 2026-11-29 |
+
+**Goal.** Know the instrument's health, each part's and all of it, and hear when it changes.
+
+**Scope.**
+
+- **Each subsystem's health, with its reasons:** the camera (streaming without frames, or failed), the stage (an alarm, a limit, not homed), the GPU (VRAM in use against its budgets, its temperature from `nvidia-smi`), the disks (free space against thresholds), the jobs (failed lately, or stuck), and WSL (the clock's drift, the memory left).
+- **A roll-up of OK, Degraded or Fault,** the worst of the subsystems', with an event when it changes.
+- **Faults the simulator can inject:** the stage's (P1.13b's) and a camera that stalls.
+
+**Out of scope.** The Status Indicator (M4); extensions' health (M2); logs, settings and power (P1.20b, P1.20c).
+
+**Try it.** `system`: the health, then a fault injected and its roll-up, then cleared.
+
+**Done when.**
+
+- Faults injected into the virtual devices show in the health and its roll-up, and clear when they do.
+
+**Tests.** The roll-up's rules; each subsystem's thresholds; the event on a change. **Broken on purpose:** the roll-up (a fault must make it Fault).
+
+**Open questions.** None.
+
+---
+
+## P1.20b: Logs and settings
 
 | | |
 |---|---|
 | Crates | `tetera-api`, `tetera-server`, `tetera-log` |
-| Depends on | P1.15a |
-| ADRs | 0024 power actions under WSL2 |
+| Depends on | P1.20a |
+| ADRs | — |
 | Gates | G1 |
-| First estimate | code 1,200 · tests 500 · examples 80 = **1,780** |
-| Ready split | P1.20a: status and logs (~900) · P1.20b: power and settings (~880) |
+| Second estimate | code 750 (log queries by level, target, time and text 100; the live tail 80; the log files, listed and downloaded 80; the `logs` Thing 100; settings in TOML, with a version for migrations 150; applying them: the log level at once, the display defaults, the data and scratch roots at the next start 140; the `settings` Thing 100) · tests 750 · examples 80 · docs-as-code 20 · glue 20 = **1,620** (2,106 at ×1.3), from P1.20's split on 2026-11-29 |
 
-**Goal.** Know the instrument's health, read its log, act on its power, and keep its settings.
+**Goal.** Read the instrument's log, and keep its settings.
 
 **Scope.**
 
-- **`status`:** each subsystem's health with its reasons: camera, stage, GPU (VRAM, temperature), disks (free space against thresholds), jobs, and WSL (clock drift, memory). A roll-up of OK, Degraded or Fault, with events when it changes.
 - **`logs`:** the ring, searched by level, target, time and text; a live tail; the log files, listed and downloaded.
+- **`settings`:** data and scratch locations, log levels, display defaults; kept in TOML, with a version for migrations; the log level applied at once, the roots at the next start.
+
+**Out of scope.** The Logging and Settings tabs (M4); power (P1.20c).
+
+**Try it.** `system`: a log tail, a search, and a setting changed, kept across a restart.
+
+**Done when.**
+
+- A search finds the records it should, and the tail follows new ones.
+- Settings survive a restart; an older settings file is migrated.
+
+**Tests.** Log queries; the tail; settings' migration; the log level applied. **Broken on purpose:** the migration (an older file must be read).
+
+**Open questions.** None.
+
+---
+
+## P1.20c: Power
+
+| | |
+|---|---|
+| Crates | `tetera-api`, `tetera-server` |
+| Depends on | P1.20b |
+| ADRs | 0024 power actions under WSL2 |
+| Gates | G1 |
+| Second estimate | code 340 (two-step confirmation and its expiry 80; the commands, a runner and the dry run 120; the four actions under WSL2 60; the `power` Thing 80) · tests 340 · examples 60 · docs-as-code 100 (ADR-0024, the install steps) · glue 60 (the polkit rule, the Windows task) = **900** (1,170 at ×1.3), from P1.20's split on 2026-11-29 |
+
+**Goal.** Act on the instrument's power, safely.
+
+**Scope.**
+
 - **`power`,** four actions (D20):
   - restart the service: `systemctl restart`, allowed by a polkit rule for the service's account;
   - restart WSL: through a Windows task, started by interop;
   - reboot or shut down Windows: `shutdown.exe`, through interop;
   - each confirmed in two steps (a request, then a confirmation with its token within 30 s), logged, with a dry run that executes nothing.
-- **`settings`:** data and scratch locations, log levels, display defaults; kept in TOML, with a version for migrations.
 
-**Out of scope.** The Status Indicator and the Power tab (M4); extensions' health (M2).
+**Out of scope.** The Power tab (M4).
 
-**Try it.** `system`: the health, a log tail, and a dry-run reboot.
+**Try it.** `system`: a dry-run reboot, its request and confirmation.
 
 **Done when.**
 
-- Faults injected into the virtual devices show in the health and its roll-up.
 - A dry run executes nothing, and logs what it would have run.
 - Restarting the service works under systemd in WSL.
-- Settings survive a restart.
 - The owner runs the real reboot and shutdown in the manual test.
 
-**Tests.** The roll-up's rules; log queries; the two-step confirmation; the dry run; settings' migration. **Broken on purpose:** the dry-run switch (a test must catch a command that would run), and the confirmation's expiry.
+**Tests.** The two-step confirmation; the dry run; the commands each action would run. **Broken on purpose:** the dry-run switch (a test must catch a command that would run), and the confirmation's expiry.
 
 **Open questions.** Q13 (answered: four actions).
 
