@@ -1,6 +1,7 @@
 //! Tetera's own routes (ADR-0017, ADR-0019), merged in front of the Things': the preview as
 //! MJPEG, a session of its own for each viewer; the `live-view` page; a dataset's thumbnail;
-//! and a dataset's files, its exports among them, to download (P1.19c).
+//! a dataset's files, its exports among them, to download (P1.19c); and the log's files
+//! (P1.20b).
 
 use crate::instrument::Instrument;
 use crate::preview::{PreviewThing, Slot};
@@ -40,6 +41,9 @@ pub fn file_path(id: &str, path: &str) -> String {
     FILES.replace("{id}", id).replace("{*path}", path)
 }
 
+/// The log's files' route, each by its name (P1.20b).
+pub const LOG_FILES: &str = "/api/v1/logs/files/{name}";
+
 /// A file's bytes a part of its download.
 const CHUNK: usize = 1 << 20;
 
@@ -55,6 +59,7 @@ struct Media {
     instrument: Arc<Instrument>,
     preview: Arc<PreviewThing>,
     store: Arc<Store>,
+    logs: tetera_log::LogHandle,
 }
 
 /// What an MJPEG viewer asks for in its query; the rest is the preview's defaults.
@@ -72,16 +77,19 @@ pub(crate) fn routes(
     instrument: Arc<Instrument>,
     preview: Arc<PreviewThing>,
     store: Arc<Store>,
+    logs: tetera_log::LogHandle,
 ) -> Router {
     Router::new()
         .route(MJPEG, get(mjpeg))
         .route(LIVE_VIEW, get(|| async { Html(PAGE) }))
         .route(THUMBNAIL, get(thumbnail))
         .route(FILES, get(file))
+        .route(LOG_FILES, get(log_file))
         .with_state(Media {
             instrument,
             preview,
             store,
+            logs,
         })
 }
 
@@ -114,20 +122,37 @@ async fn thumbnail(State(media): State<Media>, Path(id): Path<String>) -> Respon
 /// one it doesn't list or a folder, a 409 for a dataset being written.
 async fn file(State(media): State<Media>, Path((id, path)): Path<(String, String)>) -> Response {
     let store = media.store.clone();
-    let asked = path.clone();
-    let found = match tokio::task::spawn_blocking(move || store.file_path(&id, &asked)).await {
-        Ok(Ok(found)) => found,
+    match tokio::task::spawn_blocking(move || store.file_path(&id, &path)).await {
+        Ok(Ok(found)) => stream(&found).await,
         Ok(Err(e)) => {
             let status = match e.kind() {
                 ErrorKind::NotFound => StatusCode::NOT_FOUND,
                 ErrorKind::Busy => StatusCode::CONFLICT,
                 _ => StatusCode::INTERNAL_SERVER_ERROR,
             };
-            return (status, e.to_string()).into_response();
+            (status, e.to_string()).into_response()
         }
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-    };
-    let opened = match tokio::fs::File::open(&found).await {
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+/// The log's file `name`, as the `logs` Thing lists it, streamed: a 404 for one it doesn't
+/// list.
+async fn log_file(State(media): State<Media>, Path(name): Path<String>) -> Response {
+    match media.logs.file_path(&name) {
+        Some(found) => stream(&found).await,
+        None => (
+            StatusCode::NOT_FOUND,
+            format!("the log has no file {name:?}"),
+        )
+            .into_response(),
+    }
+}
+
+/// The file at `found`, streamed a mebibyte at a time, its type, length and name in its
+/// headers.
+async fn stream(found: &std::path::Path) -> Response {
+    let opened = match tokio::fs::File::open(found).await {
         Ok(f) => f,
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     };
@@ -137,6 +162,7 @@ async fn file(State(media): State<Media>, Path((id, path)): Path<(String, String
         Some("png") => "image/png",
         Some("jpg") => "image/jpeg",
         Some("json") => "application/json",
+        Some("log") => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     };
     let name = found

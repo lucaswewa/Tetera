@@ -10,6 +10,7 @@ Tetera's server, L6 (plan §6.2): the binary that serves the instrument over HTT
   - `[log]`: `tetera-log`'s filter, standard error, journald and files.
 
   Relative paths are from the file's folder, but the data root is from where the server runs, and log files go in the data root.
+- **The settings** a person changes, through `tetera-api`'s `settings` Thing, are kept in the data root's `settings/settings.toml`, and read at the start (P1.20b): the log filter replaces `[log]`'s, and the data and scratch roots `[data]`'s. When they move the data root, the settings stay in the configured one's folder, the file's or `--data-root`'s, so the next start finds them. An older settings file is migrated; one from a newer Tetera stops the start, saying so.
 - **Its command line** overrides the file: `--address`, `--port`, `--data-root`. `--check` prints the configuration it would use, and exits.
 - **It stops gracefully** on Ctrl-C or SIGTERM: unfinished invocations are cancelled, the Things are stopped, within 5 s.
 - **As a service,** it runs under systemd in WSL: [`packaging/linux`](../../packaging/linux/README.md). A browser on Windows reaches it at <http://localhost:8310>: [`packaging/windows`](../../packaging/windows/README.md) ([ADR-0018](../../docs/adr/0018-the-service-in-wsl2-systemd-start-up-networking-and-devices.md)).

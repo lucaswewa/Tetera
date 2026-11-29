@@ -186,6 +186,68 @@ impl LogRing {
     }
 }
 
+/// What a search of the log asks for (P1.20b): each part left out matches every record.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LogQuery {
+    /// The least severe level wanted: this one and those above it.
+    #[serde(default)]
+    pub level: Option<LogLevel>,
+    /// A target, as a module path: the records from it and from the modules inside it.
+    #[serde(default)]
+    pub target: Option<String>,
+    /// The earliest time wanted.
+    #[serde(default)]
+    pub since: Option<UtcTime>,
+    /// The latest time wanted.
+    #[serde(default)]
+    pub until: Option<UtcTime>,
+    /// Text the message, or a field's name or value, holds, whatever its case.
+    #[serde(default)]
+    pub text: Option<String>,
+    /// The most records wanted: the newest that match.
+    #[serde(default)]
+    pub limit: Option<usize>,
+}
+
+impl LogQuery {
+    /// Whether `record` is one it asks for.
+    pub fn matches(&self, record: &LogRecord) -> bool {
+        let target = |wanted: &String| {
+            record.target == *wanted
+                || record
+                    .target
+                    .strip_prefix(wanted.as_str())
+                    .is_some_and(|rest| rest.starts_with("::"))
+        };
+        let text = |wanted: &String| {
+            let wanted = wanted.to_lowercase();
+            record.message.to_lowercase().contains(&wanted)
+                || record.fields.iter().any(|(k, v)| {
+                    k.to_lowercase().contains(&wanted) || v.to_lowercase().contains(&wanted)
+                })
+        };
+        self.level.is_none_or(|l| record.level >= l)
+            && self.target.as_ref().is_none_or(target)
+            && self.since.is_none_or(|t| record.time >= t)
+            && self.until.is_none_or(|t| record.time <= t)
+            && self.text.as_ref().is_none_or(text)
+    }
+
+    /// The records of `ring` it asks for, oldest first: the newest `limit` of them, if it
+    /// sets one.
+    pub fn search(&self, ring: &LogRing) -> Vec<LogEntry> {
+        let mut found: Vec<LogEntry> = ring
+            .snapshot()
+            .into_iter()
+            .filter(|e| self.matches(&e.record))
+            .collect();
+        if let Some(limit) = self.limit {
+            found.drain(..found.len().saturating_sub(limit));
+        }
+        found
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -320,5 +382,120 @@ mod tests {
         });
         ring.push(record("after"));
         assert_eq!(messages(&ring.snapshot()), ["after"]);
+    }
+}
+
+#[cfg(test)]
+mod query_tests {
+    use super::*;
+
+    fn record(level: LogLevel, target: &str, message: &str, secs: i64) -> LogRecord {
+        LogRecord {
+            time: UtcTime::from_unix_nanos(secs * 1_000_000_000),
+            level,
+            target: target.into(),
+            message: message.into(),
+            fields: BTreeMap::from([("objective".to_string(), "10x".to_string())]),
+        }
+    }
+
+    fn ring() -> LogRing {
+        let ring = LogRing::new(10);
+        ring.push(record(
+            LogLevel::Debug,
+            "tetera_sim::camera",
+            "a frame rendered",
+            1,
+        ));
+        ring.push(record(
+            LogLevel::Info,
+            "tetera_api::scan",
+            "a scan began",
+            2,
+        ));
+        ring.push(record(
+            LogLevel::Warn,
+            "tetera_api",
+            "the stage was slow",
+            3,
+        ));
+        ring.push(record(LogLevel::Error, "tetera_apix", "Disk FULL", 4));
+        ring.push(record(
+            LogLevel::Critical,
+            "tetera_api::scan::engine",
+            "lost the camera",
+            5,
+        ));
+        ring
+    }
+
+    fn seqs(q: &LogQuery) -> Vec<u64> {
+        q.search(&ring()).into_iter().map(|e| e.seq).collect()
+    }
+
+    #[test]
+    fn a_search_matches_level_target_time_and_text_and_keeps_the_newest() {
+        assert_eq!(seqs(&LogQuery::default()), [1, 2, 3, 4, 5]);
+        let at_least = |l| LogQuery {
+            level: Some(l),
+            ..LogQuery::default()
+        };
+        assert_eq!(seqs(&at_least(LogLevel::Warn)), [3, 4, 5]);
+        assert_eq!(seqs(&at_least(LogLevel::Critical)), [5]);
+        // A target and the modules inside it, not a name it begins.
+        let target = LogQuery {
+            target: Some("tetera_api".into()),
+            ..LogQuery::default()
+        };
+        assert_eq!(seqs(&target), [2, 3, 5]);
+        let inner = LogQuery {
+            target: Some("tetera_api::scan".into()),
+            ..LogQuery::default()
+        };
+        assert_eq!(seqs(&inner), [2, 5]);
+        // Between two times, each included.
+        let between = LogQuery {
+            since: Some(UtcTime::from_unix_nanos(2_000_000_000)),
+            until: Some(UtcTime::from_unix_nanos(4_000_000_000)),
+            ..LogQuery::default()
+        };
+        assert_eq!(seqs(&between), [2, 3, 4]);
+        // Text, whatever its case, in the message or a field.
+        let text = |t: &str| LogQuery {
+            text: Some(t.into()),
+            ..LogQuery::default()
+        };
+        assert_eq!(seqs(&text("disk full")), [4]);
+        assert_eq!(seqs(&text("SCAN")), [2]);
+        assert_eq!(seqs(&text("10X")).len(), 5, "a field's value");
+        assert_eq!(seqs(&text("objective")).len(), 5, "a field's name");
+        assert!(seqs(&text("nothing")).is_empty());
+        // The newest of those that match.
+        let newest = LogQuery {
+            level: Some(LogLevel::Info),
+            limit: Some(2),
+            ..LogQuery::default()
+        };
+        assert_eq!(seqs(&newest), [4, 5]);
+        let all = LogQuery {
+            limit: Some(9),
+            ..LogQuery::default()
+        };
+        assert_eq!(seqs(&all), [1, 2, 3, 4, 5]);
+        let none = LogQuery {
+            limit: Some(0),
+            ..LogQuery::default()
+        };
+        assert!(seqs(&none).is_empty());
+        // Every part at once.
+        let all_parts = LogQuery {
+            level: Some(LogLevel::Info),
+            target: Some("tetera_api".into()),
+            since: Some(UtcTime::from_unix_nanos(3_000_000_000)),
+            until: None,
+            text: Some("lost".into()),
+            limit: Some(5),
+        };
+        assert_eq!(seqs(&all_parts), [5]);
     }
 }

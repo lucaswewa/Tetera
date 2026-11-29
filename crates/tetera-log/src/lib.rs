@@ -27,7 +27,7 @@ pub use config::{FileConfig, LogConfig, Toggle};
 pub use layer::{CRITICAL_FIELD, RecordLayer, RingSink, Sink};
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tetera_core::time::{Clock, drift_exceeds_limit};
 use tetera_core::{Error, LogRing, Result};
 use tracing::Subscriber;
@@ -75,13 +75,52 @@ impl Env {
     }
 }
 
-/// What a logging set-up turned on, and its ring.
-#[derive(Debug, Clone)]
+/// Changes a running subscriber's filter.
+type Reload = Arc<dyn Fn(EnvFilter) -> Result<()> + Send + Sync>;
+
+/// One of the log's files.
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+pub struct LogFile {
+    /// Its name: the current file's, or a rotated one's, `.1` the newest.
+    pub name: String,
+    /// The bytes it holds.
+    pub bytes: u64,
+    /// When it was last written.
+    pub modified: tetera_core::UtcTime,
+}
+
+/// What a logging set-up turned on, its ring, and its filter, which can change as it runs.
+#[derive(Clone)]
 pub struct LogHandle {
     ring: Arc<LogRing>,
     stderr: bool,
     journald: bool,
     file: Option<PathBuf>,
+    /// The rotated files kept beside the current one.
+    keep: usize,
+    /// The filter's directives now.
+    filter: Arc<Mutex<String>>,
+    /// Changes the subscriber's filter, if it has one to change.
+    reload: Option<Reload>,
+}
+
+impl std::fmt::Debug for LogHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LogHandle")
+            .field("stderr", &self.stderr)
+            .field("journald", &self.journald)
+            .field("file", &self.file)
+            .field("filter", &self.filter())
+            .finish_non_exhaustive()
+    }
+}
+
+/// Whether `directives` make a filter, as `RUST_LOG` takes them.
+pub fn check_filter(directives: &str) -> Result<EnvFilter> {
+    EnvFilter::try_new(directives)
+        .map_err(|e| Error::invalid_argument(format!("`{directives}` isn't a log filter: {e}")))
 }
 
 impl LogHandle {
@@ -104,6 +143,79 @@ impl LogHandle {
     pub fn file(&self) -> Option<&Path> {
         self.file.as_deref()
     }
+
+    /// A handle with a ring of `capacity` records and nothing else: for a server whose
+    /// process logs elsewhere, or not at all, as tests and examples are. Its filter changes,
+    /// and changes nothing.
+    pub fn detached(capacity: usize, filter: &str) -> Self {
+        Self {
+            ring: Arc::new(LogRing::new(capacity)),
+            stderr: false,
+            journald: false,
+            file: None,
+            keep: 0,
+            filter: Arc::new(Mutex::new(filter.to_string())),
+            reload: None,
+        }
+    }
+
+    /// The filter's directives now.
+    pub fn filter(&self) -> String {
+        self.filter
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Changes the filter to `directives` at once (P1.20b): refused, and nothing changed, if
+    /// they don't make one.
+    pub fn set_filter(&self, directives: &str) -> Result<()> {
+        let filter = check_filter(directives)?;
+        if let Some(reload) = &self.reload {
+            reload(filter)?;
+        }
+        *self
+            .filter
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = directives.to_string();
+        Ok(())
+    }
+
+    /// The log's files, the current one first, then the rotated ones, newest first: those
+    /// there.
+    pub fn files(&self) -> Vec<LogFile> {
+        let Some(current) = &self.file else {
+            return Vec::new();
+        };
+        std::iter::once(current.clone())
+            .chain((1..=self.keep).map(|n| {
+                let mut name = current.clone().into_os_string();
+                name.push(format!(".{n}"));
+                PathBuf::from(name)
+            }))
+            .filter_map(|path| {
+                let meta = std::fs::metadata(&path).ok()?;
+                let modified = meta.modified().ok()?;
+                let nanos = modified
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_nanos() as i64);
+                Some(LogFile {
+                    name: path.file_name()?.to_string_lossy().into_owned(),
+                    bytes: meta.len(),
+                    modified: tetera_core::UtcTime::from_unix_nanos(nanos),
+                })
+            })
+            .collect()
+    }
+
+    /// The path of the log's file `name`: only one [`files`](Self::files) lists.
+    pub fn file_path(&self, name: &str) -> Option<PathBuf> {
+        let dir = self.file.as_ref()?.parent()?;
+        self.files()
+            .iter()
+            .any(|f| f.name == name)
+            .then(|| dir.join(name))
+    }
 }
 
 /// Builds the subscriber `config` asks for, in `env`, without installing it.
@@ -112,8 +224,13 @@ pub fn build(
     env: &Env,
 ) -> Result<(impl Subscriber + Send + Sync + 'static, LogHandle)> {
     let directives = config::filter_directives(&config.filter, env.rust_log.as_deref());
-    let filter = EnvFilter::try_new(directives)
-        .map_err(|e| Error::invalid_argument(format!("`{directives}` isn't a log filter: {e}")))?;
+    let filter = check_filter(directives)?;
+    let (filter, reload) = tracing_subscriber::reload::Layer::new(filter);
+    let reload: Reload = Arc::new(move |f| {
+        reload
+            .reload(f)
+            .map_err(|e| Error::internal(format!("the log filter won't change: {e}")))
+    });
 
     let ring = Arc::new(LogRing::new(config.ring_capacity));
     let mut sinks: Vec<Box<dyn Sink>> = vec![Box::new(RingSink(ring.clone()))];
@@ -161,6 +278,9 @@ pub fn build(
         stderr: stderr_on,
         journald: journald_on,
         file: file_path,
+        keep: config.file.as_ref().map_or(0, |f| f.keep),
+        filter: Arc::new(Mutex::new(directives.to_string())),
+        reload: Some(reload),
     };
     Ok((subscriber, handle))
 }
@@ -226,6 +346,73 @@ mod tests {
         });
         assert_eq!(levels(&handle), [LogLevel::Warn, LogLevel::Critical]);
         assert_eq!(handle.ring().snapshot()[1].record.target, "tetera::disk");
+    }
+
+    #[test]
+    fn the_filter_changes_as_it_runs_and_a_bad_one_changes_nothing() {
+        let config = LogConfig {
+            filter: "warn".into(),
+            stderr: Toggle::Off,
+            ..LogConfig::default()
+        };
+        let (subscriber, handle) = build(&config, &env()).unwrap();
+        assert_eq!(handle.filter(), "warn");
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::info!("dropped");
+            handle.set_filter("info").unwrap();
+            tracing::info!("kept now");
+            let e = handle.set_filter("tetera=loud").unwrap_err();
+            assert!(e.to_string().contains("isn't a log filter"), "{e}");
+            tracing::debug!("still dropped");
+            handle.set_filter("debug").unwrap();
+            tracing::debug!("kept too");
+        });
+        assert_eq!(levels(&handle), [LogLevel::Info, LogLevel::Debug]);
+        assert_eq!(handle.filter(), "debug");
+        // A detached handle's filter changes too, and is checked the same.
+        let detached = LogHandle::detached(8, "info");
+        detached.set_filter("tetera_api=debug").unwrap();
+        assert_eq!(detached.filter(), "tetera_api=debug");
+        assert!(detached.set_filter("=nope=").is_err());
+        assert_eq!(detached.ring().capacity(), 8);
+        assert!(detached.files().is_empty() && detached.file_path("tetera.log").is_none());
+    }
+
+    #[test]
+    fn the_logs_files_are_listed_newest_first_and_only_they_are_found() {
+        let dir = std::env::temp_dir().join(format!("tetera-log-files-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let config = LogConfig {
+            stderr: Toggle::Off,
+            file: Some(FileConfig {
+                dir: dir.clone(),
+                max_bytes: 400,
+                keep: 2,
+                ..FileConfig::default()
+            }),
+            ..LogConfig::default()
+        };
+        let (subscriber, handle) = build(&config, &env()).unwrap();
+        tracing::subscriber::with_default(subscriber, || {
+            for n in 0..40 {
+                tracing::info!(n, "a line long enough that a few of them fill a file");
+            }
+        });
+        let files = handle.files();
+        let names: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["tetera.log", "tetera.log.1", "tetera.log.2"]);
+        for f in &files {
+            assert_eq!(f.bytes, std::fs::metadata(dir.join(&f.name)).unwrap().len());
+            assert!(f.modified.unix_nanos() > 0);
+        }
+        assert_eq!(
+            handle.file_path("tetera.log.1"),
+            Some(dir.join("tetera.log.1"))
+        );
+        for name in ["tetera.log.3", "../tetera.log", "other.log"] {
+            assert_eq!(handle.file_path(name), None, "{name}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

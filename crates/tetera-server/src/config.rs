@@ -74,6 +74,14 @@ pub struct Config {
     pub jobs: JobsOptions,
     /// Logging.
     pub log: LogConfig,
+    /// The settings folder, when a setting has moved the data root away from it (P1.20b):
+    /// set at start, never from the file.
+    #[serde(skip)]
+    pub settings_folder: Option<PathBuf>,
+    /// The settings' version, when they were migrated from an older one at start, to log once
+    /// logging has started.
+    #[serde(skip)]
+    pub settings_migrated_from: Option<u32>,
 }
 
 /// Where the server looks for its configuration when none is named.
@@ -106,6 +114,16 @@ impl Config {
             )));
         }
         Ok(config)
+    }
+
+    /// The data root moved to `root`, and the log's files with it when they were in it.
+    pub fn move_data_root(&mut self, root: PathBuf) {
+        if let Some(file) = self.log.file.as_mut()
+            && let Ok(inside) = file.dir.strip_prefix(&self.data.root)
+        {
+            file.dir = root.join(inside);
+        }
+        self.data.root = root;
     }
 
     /// The configuration in the file at `path`.
@@ -182,6 +200,30 @@ mod tests {
             },
             Config::default()
         );
+    }
+
+    #[test]
+    fn the_logs_files_move_with_the_data_root_only_when_they_were_in_it() {
+        let text = "[data]\nroot = \"/var/lib/tetera\"\n[log]\nfile = { dir = \"logs\" }\n";
+        let mut c = Config::from_toml(text, Path::new("/etc/tetera")).unwrap();
+        c.move_data_root(PathBuf::from("/srv/tetera"));
+        assert_eq!(c.data.root, PathBuf::from("/srv/tetera"));
+        assert_eq!(
+            c.log.file.map(|f| f.dir),
+            Some(PathBuf::from("/srv/tetera/logs"))
+        );
+        let text =
+            "[data]\nroot = \"/var/lib/tetera\"\n[log]\nfile = { dir = \"/var/log/tetera\" }\n";
+        let mut c = Config::from_toml(text, Path::new("/etc/tetera")).unwrap();
+        c.move_data_root(PathBuf::from("/srv/tetera"));
+        assert_eq!(
+            c.log.file.map(|f| f.dir),
+            Some(PathBuf::from("/var/log/tetera")),
+            "elsewhere, they stay"
+        );
+        let mut none = Config::default();
+        none.move_data_root(PathBuf::from("/srv/tetera"));
+        assert_eq!(none.log.file, None);
     }
 
     #[test]
