@@ -2061,12 +2061,14 @@ dependencies = [
  "tetera-hal",
  "tetera-imaging",
  "tetera-jobs",
+ "tetera-log",
  "tetera-pipeline",
  "tetera-sim",
  "tetera-store",
  "tetera-workflows",
  "tokio",
  "tokio-tungstenite",
+ "toml",
  "tracing",
 ]
 
@@ -2135,6 +2137,7 @@ dependencies = [
 name = "tetera-log"
 version = "0.1.0"
 dependencies = [
+ "schemars",
  "serde",
  "serde_json",
  "tetera-core",

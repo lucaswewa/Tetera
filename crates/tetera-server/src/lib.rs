@@ -53,7 +53,7 @@ impl Cli {
             config.server.port = port;
         }
         if let Some(root) = &self.data_root {
-            config.data.root = root.clone();
+            config.move_data_root(root.clone());
         }
         Ok(config)
     }
@@ -72,13 +72,28 @@ pub fn run(cli: &Cli) -> ExitCode {
         println!("{config:#?}");
         return ExitCode::SUCCESS;
     }
-    let _logs = match tetera_log::init(&config.log) {
+    // The settings (P1.20b), before logging starts: their log filter is the configuration's.
+    let config = match with_settings(config) {
+        Ok(config) => config,
+        Err(e) => {
+            eprintln!("tetera-server: settings: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let logs = match tetera_log::init(&config.log) {
         Ok(logs) => logs,
         Err(e) => {
             eprintln!("tetera-server: logging: {e}");
             return ExitCode::from(2);
         }
     };
+    if let Some(from) = config.settings_migrated_from {
+        tracing::info!(
+            from,
+            to = tetera_api::settings::VERSION,
+            "the settings were migrated"
+        );
+    }
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -94,7 +109,7 @@ pub fn run(cli: &Cli) -> ExitCode {
         let listener = TcpListener::bind(address)
             .await
             .map_err(|e| Error::invalid_argument(format!("{address} can't be listened on: {e}")))?;
-        serve(config, listener, tetera_api::shutdown_signal()).await
+        serve(config, listener, tetera_api::shutdown_signal(), logs).await
     });
     match served {
         Ok(()) => {
@@ -109,14 +124,45 @@ pub fn run(cli: &Cli) -> ExitCode {
     }
 }
 
+/// The settings folder the configuration names: its data root's, which the settings never
+/// move, so a setting that moves the data root is still found there.
+pub fn settings_folder(config: &Config) -> std::path::PathBuf {
+    config.data.root.join("settings")
+}
+
+/// `config` with the settings kept in its settings folder over it: the data and scratch
+/// roots, and the log filter. An older settings file is migrated there.
+pub fn with_settings(mut config: Config) -> Result<Config> {
+    let (settings, from) = tetera_api::settings::migrate(&settings_folder(&config))?;
+    config.settings_migrated_from = from;
+    if let Some(filter) = settings.log.filter {
+        config.log.filter = filter;
+    }
+    // A scratch root neither names stays the data root's, wherever that is.
+    if let Some(scratch) = settings.data.scratch {
+        config.data.scratch = Some(scratch);
+    }
+    if let Some(root) = settings.data.root {
+        config.settings_folder = Some(settings_folder(&config));
+        config.move_data_root(root);
+    }
+    Ok(config)
+}
+
 /// Serves the instrument `config` describes on `listener` until `shutdown` completes: the
-/// data roots made, the instrument assembled, its Things served, then stopped gracefully.
+/// data roots made, the instrument assembled, its Things served with `logs`, then stopped
+/// gracefully.
 pub async fn serve(
     config: Config,
     listener: TcpListener,
     shutdown: impl Future<Output = ()> + Send + 'static,
+    logs: tetera_log::LogHandle,
 ) -> Result<()> {
-    let roots = Roots::make(config.data.root.clone(), config.data.scratch())?;
+    let folder = config
+        .settings_folder
+        .clone()
+        .unwrap_or_else(|| settings_folder(&config));
+    let roots = Roots::make(config.data.root.clone(), config.data.scratch())?.with_settings(folder);
     let (simulator, objectives) = (config.simulator.clone(), config.objectives.clone());
     let instrument = tokio::task::spawn_blocking(move || Instrument::new(&simulator, &objectives))
         .await
@@ -132,7 +178,7 @@ pub async fn serve(
         data = %roots.data.display(),
         "serving"
     );
-    let service = tetera_api::build_with(Arc::new(instrument), roots, &config.jobs)?;
+    let service = tetera_api::build_logged(Arc::new(instrument), roots, &config.jobs, logs)?;
     service.serve(listener, shutdown).await
 }
 
@@ -170,9 +216,14 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-        let server = tokio::spawn(serve(config, listener, async move {
-            let _ = stopped.await;
-        }));
+        let server = tokio::spawn(serve(
+            config,
+            listener,
+            async move {
+                let _ = stopped.await;
+            },
+            tetera_log::LogHandle::detached(100, "info"),
+        ));
         let (status, body) = get(address, "/system/version").await;
         assert!(status.contains("200"), "{status}");
         assert!(body.contains(env!("CARGO_PKG_VERSION")), "{body}");
@@ -193,6 +244,72 @@ mod tests {
             "the port let go"
         );
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_settings_take_their_roots_and_filter_at_start_and_an_older_file_is_migrated() {
+        let root =
+            std::env::temp_dir().join(format!("tetera-server-settings-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mut config = Config::default();
+        config.data.root = root.join("configured");
+        config.log.file = Some(tetera_log::FileConfig {
+            dir: root.join("configured/logs"),
+            ..tetera_log::FileConfig::default()
+        });
+        // No settings: the configuration, unchanged.
+        let same = with_settings(config.clone()).unwrap();
+        assert_eq!(same.data, config.data);
+        assert_eq!(same.log.filter, config.log.filter);
+        assert_eq!(same.settings_folder, None);
+        // Version 0's file: migrated, its old self kept, and taken.
+        let folder = settings_folder(&config);
+        std::fs::create_dir_all(&folder).unwrap();
+        let moved_to = root.join("moved");
+        std::fs::write(
+            folder.join("settings.toml"),
+            format!(
+                "data_root = {:?}\nlog_filter = \"debug\"\n",
+                moved_to.display().to_string()
+            ),
+        )
+        .unwrap();
+        let moved = with_settings(config.clone()).unwrap();
+        assert_eq!(moved.settings_migrated_from, Some(0));
+        assert_eq!(moved.data.root, moved_to);
+        assert_eq!(moved.log.filter, "debug");
+        assert_eq!(
+            moved.settings_folder,
+            Some(folder.clone()),
+            "where they were found"
+        );
+        assert_eq!(
+            moved.data.scratch(),
+            moved_to.join("scratch"),
+            "the data root's"
+        );
+        assert_eq!(
+            moved.log.file.as_ref().map(|f| f.dir.clone()),
+            Some(moved_to.join("logs")),
+            "the log's files with it"
+        );
+        let now = std::fs::read_to_string(folder.join("settings.toml")).unwrap();
+        assert!(now.starts_with("version = 1"), "{now}");
+        assert!(folder.join("settings.toml.v0").is_file());
+        // Read again, the same, not migrated again; a newer version's refused.
+        let again = with_settings(config.clone()).unwrap();
+        assert_eq!(again.settings_migrated_from, None);
+        assert_eq!(
+            Config {
+                settings_migrated_from: Some(0),
+                ..again
+            },
+            moved
+        );
+        std::fs::write(folder.join("settings.toml"), "version = 9\n").unwrap();
+        let e = with_settings(config).unwrap_err();
+        assert!(e.to_string().contains("newer Tetera"), "{e}");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

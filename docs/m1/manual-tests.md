@@ -486,3 +486,18 @@ The owner runs this, from the installed system service, with Checkpoints A's and
 - [ ] `cargo run --release -p tetera-api --example system -- --smoke` — expect `smoke: ok`.
 - [ ] `cargo test -p tetera-api status` and `cargo test -p tetera-sim stalled` — expect them to pass.
 - **Result:** see the [notes](notes/P1.20a-status.md#manual-test).
+
+## P1.20b: Logs and settings
+
+- **Prerequisites:** the phase's branch; the CUDA toolkit 13.3 in WSL, and the GPU.
+- [ ] `cargo run --release -p tetera-api --features cuda --example system` — expect, after the health, the log filter set to `info,tetera_api=debug`; the tail's records as they came, the last the example's own at `debug`, which the new filter lets in; a search for `status`; the log's files, one downloaded; then the server started again, the filter kept in force from the start.
+- [ ] With the server running on a data root of its own, its log kept in files (`printf '[log]\nfile = { dir = "logs" }\n' > /tmp/tetera-p120b.toml`, then `cargo run --release -p tetera-server -- --port 8311 --config /tmp/tetera-p120b.toml --data-root /tmp/tetera-p120b`):
+  - `curl -N -H 'Accept: text/event-stream' http://127.0.0.1:8311/logs/record` in a second terminal — expect each new record as an event;
+  - `curl -X POST -H 'Content-Type: application/json' -d '{"filter": "debug"}' http://127.0.0.1:8311/settings/set_log_filter` — expect debug records in the tail at once, and `curl http://127.0.0.1:8311/logs/filter` to say `"debug"`;
+  - `curl -X POST -H 'Content-Type: application/json' -d '{"level": "info", "text": "settings"}' http://127.0.0.1:8311/logs/search`, then the invocation's `href` — expect the record of the settings' change;
+  - `curl http://127.0.0.1:8311/logs/files`, then `curl -OJ http://127.0.0.1:8311/api/v1/logs/files/tetera.log` — expect the file, JSON lines, in `/tmp/tetera-p120b/logs`;
+  - stop the server and start it again the same way: `curl http://127.0.0.1:8311/settings/settings` — expect the filter `debug` in force from the start.
+- [ ] An older settings file: stop the server, write `log_filter = "info,tetera_api=debug"` alone into `/tmp/tetera-p120b/settings/settings.toml`, start it again — expect that filter in force, the file rewritten with `version = 1`, the old one kept as `settings.toml.v0`, and `the settings were migrated`, from 0 to 1, in the log's file.
+- [ ] `cargo run --release -p tetera-api --example system -- --smoke` — expect `smoke: ok`.
+- [ ] `cargo test -p tetera-api -- logs settings`, `cargo test -p tetera-log` and `cargo test -p tetera-server` — expect them to pass.
+- **Result:** see the [notes](notes/P1.20b-logs-and-settings.md#manual-test).

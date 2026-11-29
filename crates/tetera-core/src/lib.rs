@@ -24,7 +24,7 @@ pub use error::{Error, ErrorKind, Result, ResultExt};
 pub use frame::{Frame, FrameLayout, FrameMeta, FrameMut, FramePool, PixelFormat, PixelView};
 pub use geometry::{Affine2, PointPx, PointUm, Rect, StagePos, VectorPx, VectorUm};
 pub use id::Id;
-pub use log::{LogEntry, LogLevel, LogRecord, LogRing};
+pub use log::{LogEntry, LogLevel, LogQuery, LogRecord, LogRing};
 pub use time::{Clock, ManualClock, SystemClock, Timestamp, UtcTime};
 pub use units::Um;
 

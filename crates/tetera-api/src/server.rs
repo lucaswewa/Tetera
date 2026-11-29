@@ -37,6 +37,8 @@ pub struct Roots {
     pub data: PathBuf,
     /// Raw frame logs and other scratch.
     pub scratch: PathBuf,
+    /// The settings folder: the data root's, unless the server keeps it elsewhere.
+    settings: PathBuf,
 }
 
 impl Roots {
@@ -47,12 +49,26 @@ impl Roots {
                 Error::invalid_argument(format!("{} can't be made: {e}", dir.display()))
             })?;
         }
-        Ok(Self { data, scratch })
+        let settings = data.join("settings");
+        Ok(Self {
+            data,
+            scratch,
+            settings,
+        })
     }
 
-    /// Where the Things' settings are kept.
+    /// The same roots, their settings kept in `folder` (P1.20b): where the configuration's
+    /// data root keeps them, when a setting has moved the data root.
+    pub fn with_settings(self, folder: PathBuf) -> Self {
+        Self {
+            settings: folder,
+            ..self
+        }
+    }
+
+    /// Where the settings are kept: Tetera's, and the Things'.
     pub fn settings(&self) -> PathBuf {
-        self.data.join("settings")
+        self.settings.clone()
     }
 }
 
@@ -76,7 +92,7 @@ impl std::fmt::Debug for Service {
 pub const CAMERA: &str = "camera";
 
 /// The names the Things are served under.
-pub const THINGS: [&str; 15] = [
+pub const THINGS: [&str; 17] = [
     "system",
     "simulation",
     CAMERA,
@@ -92,6 +108,8 @@ pub const THINGS: [&str; 15] = [
     "calibration",
     "pipeline",
     "status",
+    "logs",
+    "settings",
 ];
 
 /// The server for `instrument`, its settings under `roots`, its jobs as `JobsOptions`' defaults.
@@ -104,11 +122,28 @@ pub const DATABASE: &str = tetera_store::store::DATABASE;
 
 /// The server for `instrument`, its settings under `roots`, its job service as `jobs` says:
 /// its history in the data root's `tetera.db`, its compute jobs sharing the GPU's budgets;
-/// its datasets in the data root, those a crash left half-written removed.
+/// its datasets in the data root, those a crash left half-written removed. Its logs are a
+/// ring of its own, its filter `info`: [`build_logged`] takes the process's.
 pub fn build_with(
     instrument: Arc<Instrument>,
     roots: Roots,
     jobs: &JobsOptions,
+) -> Result<Service> {
+    build_logged(
+        instrument,
+        roots,
+        jobs,
+        tetera_log::LogHandle::detached(1_000, "info"),
+    )
+}
+
+/// The server as [`build_with`] makes it, its logs `logs`: the process's, which the `logs`
+/// Thing serves and the `settings` Thing's log filter changes (P1.20b).
+pub fn build_logged(
+    instrument: Arc<Instrument>,
+    roots: Roots,
+    jobs: &JobsOptions,
+    logs: tetera_log::LogHandle,
 ) -> Result<Service> {
     let budget = instrument.budgets.as_ref().and_then(|b| {
         b.reserve("compute jobs", jobs.vram_mib << 20)
@@ -125,7 +160,12 @@ pub fn build_with(
     instrument.attach_calibration(calibration.clone());
     let recipes = Arc::new(tetera_store::Recipes::open(&roots.data.join(DATABASE))?);
     let preview = Arc::new(PreviewThing::default());
-    let media = crate::media::routes(instrument.clone(), preview.clone(), store.clone());
+    let media = crate::media::routes(
+        instrument.clone(),
+        preview.clone(),
+        store.clone(),
+        logs.clone(),
+    );
     let server = ThingServer::builder()
         .api_info("Tetera", env!("CARGO_PKG_VERSION"))
         .settings_folder(roots.settings())
@@ -136,6 +176,7 @@ pub fn build_with(
         .service(store.clone())
         .service(calibration)
         .service(recipes)
+        .service(Arc::new(logs))
         .thing(THINGS[0], System::default())
         .thing(THINGS[1], Simulation::default())
         .thing(THINGS[2], CameraThing::default())
@@ -151,6 +192,8 @@ pub fn build_with(
         .thing(THINGS[12], CalibrationThing::default())
         .thing(THINGS[13], crate::pipeline::PipelineThing::default())
         .thing(THINGS[14], crate::status::StatusThing::default())
+        .thing(THINGS[15], crate::logs::LogsThing::default())
+        .thing(THINGS[16], crate::settings::SettingsThing::default())
         .merge(media)
         .build()
         .map_err(|e| Error::internal(format!("the server won't build: {e}")))?;

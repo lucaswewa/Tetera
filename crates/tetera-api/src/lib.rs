@@ -32,12 +32,14 @@ pub mod host;
 pub mod illumination;
 pub mod instrument;
 pub mod jobs;
+pub mod logs;
 pub mod media;
 pub mod objective;
 pub mod pipeline;
 pub mod preview;
 pub mod scan;
 pub mod server;
+pub mod settings;
 pub mod simulation;
 pub mod stage;
 pub mod status;
@@ -45,7 +47,7 @@ pub mod system;
 
 pub use instrument::{Instrument, ObjectivesConfig, Sample, SensorSize, SimulatorConfig};
 pub use jobs::JobsOptions;
-pub use server::{Roots, Service, build, build_with, shutdown_signal};
+pub use server::{Roots, Service, build, build_logged, build_with, shutdown_signal};
 
 #[cfg(test)]
 mod tests;

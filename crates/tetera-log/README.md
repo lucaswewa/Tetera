@@ -2,7 +2,7 @@
 
 Tetera's logging, on `tracing` ([ADR-0007](../../docs/adr/0007-logging.md)). Every event becomes one `LogRecord`, handed to:
 
-- **the ring:** the newest records, which the `logs` Thing will serve (P1.20);
+- **the ring:** the newest records, which `tetera-api`'s `logs` Thing searches and tails (P1.20b), through `LogQuery`;
 - **JSON lines in files rotated by size,** when configured. The disk they use is bounded at about `max_bytes × (keep + 1)`;
 - **journald,** over its native protocol, when systemd started the process (or `journald = "on"`). A critical record is priority 2 (CRIT);
 - **standard error,** as readable lines, unless journald already has them.
@@ -15,7 +15,7 @@ tracing::info!(objective = "10x", "ready");
 tetera_log::critical!("the scratch disk is full");
 ```
 
-`RUST_LOG` overrides the configured filter.
+`RUST_LOG` overrides the configured filter. The filter can be changed while it runs: `LogHandle::set_filter` takes a new one at once, and refuses one that isn't a filter, changing nothing (`check_filter` checks one alone). `LogHandle::files` lists the log's files, the current one first, then the rotated ones, newest first; `file_path` finds only those. `LogHandle::detached` is a ring of its own, installed nowhere, for tests and servers without logging.
 
 ## How to try it
 

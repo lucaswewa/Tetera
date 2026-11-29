@@ -25,11 +25,13 @@ tetera-core.workspace = true
 tetera-hal.workspace = true
 tetera-imaging.workspace = true
 tetera-jobs.workspace = true
+tetera-log.workspace = true
 tetera-pipeline.workspace = true
 tetera-sim.workspace = true
 tetera-store.workspace = true
 tetera-workflows.workspace = true
 tokio.workspace = true
+toml.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]

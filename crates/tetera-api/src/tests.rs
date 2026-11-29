@@ -67,7 +67,8 @@ pub(crate) async fn ended(client: &TestClient, id: &str) -> Value {
     panic!("job {id} never ended");
 }
 
-/// Invokes `path` with `body`, and waits for the invocation to end: its last state.
+/// Invokes `path` with `body`, and waits for the invocation to end, within a minute, as a
+/// loaded machine's stress runs need: its last state.
 pub(crate) async fn invoke(client: &TestClient, path: &str, body: Value) -> Value {
     let started = client.post_json(path, Some(&body)).await;
     assert_eq!(started.status, 201, "{path}: {}", started.json());
@@ -75,7 +76,7 @@ pub(crate) async fn invoke(client: &TestClient, path: &str, body: Value) -> Valu
         .as_str()
         .expect("an invocation's href")
         .replace("http://testserver", "");
-    for _ in 0..1_000 {
+    for _ in 0..6_000 {
         let now = client.get(&href).await.json();
         if !matches!(now["status"].as_str(), Some("pending" | "running")) {
             return now;
