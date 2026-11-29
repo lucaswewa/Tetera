@@ -241,6 +241,24 @@ impl Index {
         t.commit().map_err(sql)
     }
 
+    /// Adds `file` to dataset `id`'s files, or replaces the one at its path: an export's
+    /// (P1.19c). The dataset's bytes are its files' again.
+    pub fn add_file(&mut self, id: &str, file: &FileInfo) -> Result<()> {
+        let t = self.db.transaction().map_err(sql)?;
+        t.execute(
+            "INSERT OR REPLACE INTO files (dataset, path, kind, bytes) VALUES (?1, ?2, ?3, ?4)",
+            params![id, file.path, file.kind, file.bytes as i64],
+        )
+        .map_err(sql)?;
+        t.execute(
+            "UPDATE datasets SET bytes = (SELECT COALESCE(SUM(bytes), 0) FROM files WHERE dataset = ?1)
+             WHERE id = ?1",
+            [id],
+        )
+        .map_err(sql)?;
+        t.commit().map_err(sql)
+    }
+
     /// Removes dataset `id` and its files from the index.
     pub fn remove_dataset(&self, id: &str) -> Result<()> {
         self.db

@@ -1,0 +1,509 @@
+//! Exports: TIFF and BigTIFF written and read back, grey and RGB at 8 and 16 bits, in strips;
+//! the switch to BigTIFF; PNG and its checksums; an OME-TIFF of a dataset, its OME-XML against
+//! the dataset's metadata; a frame as TIFF and PNG; a stopped export leaving nothing; and the
+//! store's files, exports among them.
+
+use super::png::{adler32, crc32, decode, encode};
+use super::tiff::{CLASSIC_LIMIT, Page, TiffReader, TiffWriter, needs_bigtiff};
+use super::*;
+use crate::tests::Scratch;
+use crate::{Derivation, Samples, Store};
+use serde_json::json;
+use std::time::Duration;
+use tetera_core::frame::format::BayerPattern;
+use tetera_core::frame::meta::FrameMeta;
+use tetera_core::{ErrorKind, PixelFormat, StagePos, Timestamp, Um};
+
+fn pattern(n: usize, bytes: usize, seed: usize) -> Samples {
+    let v = (0..n).map(move |i| (i * 7 + seed * 13 + (i / 97) * 3) % 4_096);
+    if bytes == 1 {
+        Samples::U8(v.map(|x| x as u8).collect())
+    } else {
+        Samples::U16(v.map(|x| x as u16).collect())
+    }
+}
+
+fn quiet() -> impl FnMut(f64, &str) -> tetera_core::Result<()> {
+    |_, _| Ok(())
+}
+
+#[test]
+fn a_tiff_reads_back_grey_and_rgb_at_8_and_16_bits_classic_or_big() {
+    let scratch = Scratch::new();
+    for big in [false, true] {
+        let path = scratch.0.join(format!("pages-{big}.tif"));
+        let mut w = TiffWriter::create(&path, big).unwrap();
+        // A grey page, an RGB one, and a tall RGB one of many strips.
+        let pages = [
+            (
+                64u32,
+                48u32,
+                1u16,
+                pattern(64 * 48, 2, 1),
+                Some("the first"),
+            ),
+            (64, 48, 3, pattern(64 * 48 * 3, 1, 2), None),
+            (300, 2_000, 3, pattern(300 * 2_000 * 3, 2, 3), None),
+        ];
+        for (width, height, channels, samples, description) in &pages {
+            w.page(&Page {
+                width: *width,
+                height: *height,
+                channels: *channels,
+                samples,
+                description: *description,
+                pixel_um: 0.25,
+            })
+            .unwrap();
+        }
+        let size = w.finish().unwrap();
+        assert_eq!(size, std::fs::metadata(&path).unwrap().len());
+        let head = std::fs::read(&path).unwrap();
+        assert_eq!(&head[..4], if big { b"II+\0" } else { b"II*\0" });
+        let mut r = TiffReader::open(&path).unwrap();
+        assert_eq!(r.big, big);
+        assert_eq!(r.pages.len(), 3);
+        for (i, (width, height, channels, samples, description)) in pages.iter().enumerate() {
+            let p = r.pages[i].clone();
+            assert_eq!(
+                (p.width, p.height, p.channels),
+                (*width, *height, *channels),
+                "page {i}"
+            );
+            assert_eq!(p.bits, if samples.bytes() == 1 { 8 } else { 16 });
+            assert_eq!(p.photometric, if *channels == 3 { 2 } else { 1 });
+            assert_eq!(p.description.as_deref(), *description);
+            assert_eq!(
+                p.software.as_deref(),
+                Some(tetera_core::name_and_version().as_str())
+            );
+            // 0.25 µm a pixel: 40,000 a centimetre.
+            assert_eq!(p.per_cm, Some(40_000.0));
+            assert_eq!(&r.read(i).unwrap(), samples, "page {i}, big {big}");
+        }
+    }
+}
+
+#[test]
+fn a_file_past_4_gb_is_bigtiff() {
+    // Broken on purpose: a switch that never took BigTIFF failed this.
+    assert!(!needs_bigtiff(CLASSIC_LIMIT));
+    assert!(needs_bigtiff(CLASSIC_LIMIT + 1));
+    let spec = |format, frames| crate::DatasetSpec {
+        name: "a scan".into(),
+        kind: "result".into(),
+        format,
+        width: 5_472,
+        height: 3_648,
+        frames,
+        pixel_size_um: 0.24,
+        interval_s: 0.0,
+        z_step_um: None,
+        instrument: json!({}),
+    };
+    // A 5 × 5 scan's result: 25 frames of 16-bit RGB, 3 GB; 8-bit, 1.5 GB; 36 of 16-bit, 4.3.
+    let bytes = |format, frames| ome_tiff_bytes(&spec(format, frames), 4_000);
+    assert!(!needs_bigtiff(bytes(PixelFormat::Rgb16, 25)));
+    assert!(!needs_bigtiff(bytes(PixelFormat::Rgb8, 25)));
+    assert!(needs_bigtiff(bytes(PixelFormat::Rgb16, 36)));
+}
+
+#[test]
+fn a_page_that_doesnt_fit_and_a_tiff_this_reader_doesnt_read_are_refused() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("bad.tif");
+    let mut w = TiffWriter::create(&path, false).unwrap();
+    for (channels, n) in [(3, 64 * 48), (2, 64 * 48 * 2)] {
+        let e = w
+            .page(&Page {
+                width: 64,
+                height: 48,
+                channels,
+                samples: &pattern(n, 1, 0),
+                description: None,
+                pixel_um: 1.0,
+            })
+            .unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidArgument, "{channels}");
+    }
+    w.page(&Page {
+        width: 8,
+        height: 4,
+        channels: 1,
+        samples: &pattern(32, 1, 0),
+        description: None,
+        pixel_um: 1.0,
+    })
+    .unwrap();
+    w.finish().unwrap();
+    // Compressed: its Compression field, SHORT 1, made 5, LZW.
+    let mut bytes = std::fs::read(&path).unwrap();
+    let field = [0x03, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00];
+    let at = bytes.windows(10).position(|w| w == field).unwrap();
+    bytes[at + 8] = 5;
+    std::fs::write(&path, &bytes).unwrap();
+    let e = TiffReader::open(&path).err().unwrap();
+    assert!(e.to_string().contains("compression 5"), "{e}");
+    // Big-endian, and not a TIFF.
+    for head in [&b"MM\0*\0\0\0\x08"[..], b"II\x2a\x01\0\0\0\0", b"GIF89a.."] {
+        std::fs::write(&path, head).unwrap();
+        assert_eq!(
+            TiffReader::open(&path).err().unwrap().kind(),
+            ErrorKind::InvalidArgument
+        );
+    }
+}
+
+#[test]
+fn png_reads_back_grey_and_rgb_at_8_and_16_bits() {
+    // Known answers: every PNG's IEND CRC, and Wikipedia's Adler-32 of its name.
+    assert_eq!(crc32(&[b"IEND"]), 0xAE42_6082);
+    assert_eq!(adler32(b"Wikipedia"), 0x11E6_0398);
+    // A wide RGB row passes a stored block's 65,535 bytes.
+    for (width, height, channels, bytes) in [
+        (64, 48, 1, 1),
+        (64, 48, 3, 2),
+        (30_000, 2, 3, 1),
+        (5, 3, 1, 2),
+    ] {
+        let samples = pattern((width * height * channels) as usize, bytes, 4);
+        let png = encode(width, height, channels as u8, &samples).unwrap();
+        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+        let back = decode(&png).unwrap();
+        assert_eq!(
+            (back.width, back.height, back.channels),
+            (width, height, channels as u8)
+        );
+        assert_eq!(
+            back.samples, samples,
+            "{width} × {height} × {channels} at {bytes}"
+        );
+    }
+    assert!(encode(64, 48, 2, &pattern(64 * 48 * 2, 1, 0)).is_err());
+    assert!(encode(64, 48, 3, &pattern(10, 1, 0)).is_err());
+}
+
+#[test]
+fn a_damaged_png_is_refused() {
+    let png = encode(16, 8, 3, &pattern(16 * 8 * 3, 1, 5)).unwrap();
+    let idat = png.windows(4).position(|w| w == b"IDAT").unwrap();
+    let mut damaged = png.clone();
+    damaged[idat + 20] ^= 0xFF;
+    assert!(decode(&damaged).unwrap_err().to_string().contains("CRC"));
+    // A compressed block, its CRC made good: refused as such.
+    let mut compressed = png.clone();
+    compressed[idat + 6] = 0b011;
+    let len = u32::from_be_bytes(png[idat - 4..idat].try_into().unwrap()) as usize;
+    let crc = crc32(&[
+        &compressed[idat..idat + 4],
+        &compressed[idat + 4..idat + 4 + len],
+    ]);
+    compressed[idat + 4 + len..idat + 8 + len].copy_from_slice(&crc.to_be_bytes());
+    assert!(
+        decode(&compressed)
+            .unwrap_err()
+            .to_string()
+            .contains("compressed")
+    );
+    assert!(decode(&png[..30]).is_err());
+}
+
+/// A dataset of three frames in project `p`, as a 10× scan has them: its id.
+fn dataset(store: &Store, format: PixelFormat, z: Option<f64>) -> String {
+    let _ = store.create_project("p");
+    let spec = crate::DatasetSpec {
+        name: "a scan <of 3> & more".into(),
+        kind: "scan".into(),
+        format,
+        width: 64,
+        height: 48,
+        frames: 3,
+        pixel_size_um: 0.24,
+        interval_s: 0.5,
+        z_step_um: z,
+        instrument: json!({ "instrument": { "objective": {
+            "name": "10x", "model": "Plan 10", "magnification": 10.0, "numerical_aperture": 0.25,
+            "working_distance_mm": 10.0
+        } } }),
+    };
+    let mut w = store.create_dataset("p", spec).unwrap();
+    for t in 0..3u64 {
+        let n = 64 * 48 * format.samples_per_pixel();
+        let meta = FrameMeta {
+            seq: t,
+            exposure_start: Timestamp(1_000_000_000 + t * 500_000_000),
+            exposure: Duration::from_millis(5),
+            position: Some(StagePos::new(
+                Um(1_000.0 + t as f64 * 14.0),
+                Um(2_000.0),
+                Um(1_002.5),
+            )),
+            ..FrameMeta::default()
+        };
+        w.append_samples(pattern(n, format.bytes_per_sample(), t as usize), meta)
+            .unwrap();
+    }
+    w.finish().unwrap().id
+}
+
+/// Whether `xml` is well formed as far as its elements go: each opened is closed, in order.
+fn balanced(xml: &str) -> bool {
+    let mut open: Vec<String> = Vec::new();
+    for tag in xml.split('<').skip(1) {
+        let tag = tag.split('>').next().unwrap_or_default();
+        if tag.starts_with('?') || tag.ends_with('/') {
+            continue;
+        }
+        if let Some(name) = tag.strip_prefix('/') {
+            if open.pop().as_deref() != Some(name) {
+                return false;
+            }
+        } else {
+            open.push(
+                tag.split_whitespace()
+                    .next()
+                    .unwrap_or_default()
+                    .to_string(),
+            );
+        }
+    }
+    open.is_empty()
+}
+
+#[test]
+fn an_ome_tiff_holds_every_frame_and_its_ome_xml_says_the_dataset() {
+    let scratch = Scratch::new();
+    let store = Store::open(&scratch.0).unwrap();
+    let id = dataset(&store, PixelFormat::Rgb16, None);
+    let mut done = Vec::new();
+    let file = store
+        .export(&id, ExportFormat::OmeTiff, None, &mut |d, m| {
+            done.push((d, m.to_string()));
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        (file.path.as_str(), file.kind.as_str()),
+        ("exports/image.ome.tif", KIND)
+    );
+    assert_eq!(done.first().unwrap().1, "frame 1 of 3");
+    assert_eq!(done.last().unwrap().0, 1.0);
+    // Listed with the dataset's files, its bytes counted.
+    let info = store.dataset(&id).unwrap();
+    let path = scratch.0.join(&info.path).join(&file.path);
+    assert_eq!(file.bytes, std::fs::metadata(&path).unwrap().len());
+    assert!(store.files(&id).unwrap().contains(&file));
+    let total: u64 = store.files(&id).unwrap().iter().map(|f| f.bytes).sum();
+    assert_eq!(info.bytes, total);
+    assert!(ome_tiff_bytes(&store.read(&id).unwrap().metadata().spec, 4_000) >= file.bytes);
+    // Each frame a page, the OME-XML on the first.
+    let mut r = TiffReader::open(&path).unwrap();
+    assert!(!r.big, "a small file stays classic");
+    assert_eq!(r.pages.len(), 3);
+    let reader = store.read(&id).unwrap();
+    for t in 0..3 {
+        assert_eq!(
+            r.read(t).unwrap(),
+            reader.read(t as u64).unwrap(),
+            "frame {t}"
+        );
+        assert_eq!(r.pages[t].description.is_some(), t == 0);
+    }
+    let xml = r.pages[0].description.clone().unwrap();
+    assert!(balanced(&xml), "{xml}");
+    for said in [
+        r#"<OME xmlns="http://www.openmicroscopy.org/Schemas/OME/2016-06""#,
+        r#"<Image ID="Image:0" Name="a scan &lt;of 3&gt; &amp; more">"#,
+        r#"DimensionOrder="XYCZT" Type="uint16" SizeX="64" SizeY="48" SizeC="3" SizeZ="1" SizeT="3""#,
+        r#"PhysicalSizeX="0.24" PhysicalSizeXUnit="µm" PhysicalSizeY="0.24""#,
+        r#"TimeIncrement="0.5" TimeIncrementUnit="s""#,
+        r#"Interleaved="true""#,
+        r#"<Channel ID="Channel:0:0" Name="RGB" SamplesPerPixel="3"/>"#,
+        r#"<TiffData IFD="0" PlaneCount="3">"#,
+        r#"<UUID FileName="image.ome.tif">urn:uuid:"#,
+        r#"<Objective ID="Objective:0:0" Model="Plan 10" NominalMagnification="10" LensNA="0.25"/>"#,
+        r#"<ObjectiveSettings ID="Objective:0:0"/>"#,
+        r#"<Plane TheC="0" TheZ="0" TheT="2" DeltaT="1" DeltaTUnit="s" ExposureTime="0.005""#,
+        r#"PositionX="1028" PositionXUnit="µm" PositionY="2000" PositionYUnit="µm" PositionZ="1002.5""#,
+        &format!("Tetera dataset {id}, a scan"),
+    ] {
+        assert!(xml.contains(said), "{said}\nnot in\n{xml}");
+    }
+}
+
+#[test]
+fn a_z_stack_raw_or_a_result_says_so_in_its_ome_xml() {
+    let scratch = Scratch::new();
+    let store = Store::open(&scratch.0).unwrap();
+    let xml = |id: &str| {
+        let file = store
+            .export(id, ExportFormat::OmeTiff, None, &mut quiet())
+            .unwrap();
+        let path = scratch
+            .0
+            .join(store.dataset(id).unwrap().path)
+            .join(file.path);
+        TiffReader::open(&path).unwrap().pages[0]
+            .description
+            .clone()
+            .unwrap()
+    };
+    let stack = xml(&dataset(&store, PixelFormat::Mono8, Some(0.75)));
+    for said in [
+        r#"Type="uint8" SizeX="64" SizeY="48" SizeC="1" SizeZ="3" SizeT="1""#,
+        r#"PhysicalSizeZ="0.75" PhysicalSizeZUnit="µm""#,
+        r#"Interleaved="false""#,
+        r#"TheC="0" TheZ="2" TheT="0""#,
+    ] {
+        assert!(stack.contains(said), "{said}\nnot in\n{stack}");
+    }
+    assert!(!stack.contains("TimeIncrement"));
+    let raw_id = dataset(
+        &store,
+        PixelFormat::bayer16(BayerPattern::Grbg, 12).unwrap(),
+        None,
+    );
+    let raw = xml(&raw_id);
+    assert!(
+        raw.contains(r#"Name="raw Bayer Grbg" SamplesPerPixel="1""#),
+        "{raw}"
+    );
+    // A result says what it came from.
+    let mut w = store
+        .create_result(
+            &raw_id,
+            crate::DatasetSpec {
+                kind: "result".into(),
+                ..store.read(&raw_id).unwrap().metadata().spec.clone()
+            },
+            Derivation {
+                source: raw_id.clone(),
+                key: "abc123".into(),
+                output: "even".into(),
+                provenance: json!({}),
+            },
+        )
+        .unwrap();
+    for t in 0..3 {
+        w.append_samples(pattern(64 * 48, 2, t), FrameMeta::default())
+            .unwrap();
+    }
+    let result = w.finish().unwrap().id;
+    let said = xml(&result);
+    assert!(
+        said.contains(&format!(
+            "output `even` of a recipe run on dataset {raw_id}, its provenance&apos;s key abc123"
+        )),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_frame_exports_as_tiff_and_png_and_again_replaces_it() {
+    let scratch = Scratch::new();
+    let store = Store::open(&scratch.0).unwrap();
+    let id = dataset(&store, PixelFormat::Rgb8, None);
+    let dir = scratch.0.join(store.dataset(&id).unwrap().path);
+    let frame = store.read(&id).unwrap().read(1).unwrap();
+    let tif = store
+        .export(&id, ExportFormat::Tiff, Some(1), &mut quiet())
+        .unwrap();
+    assert_eq!(tif.path, "exports/frame-00001.tif");
+    let mut r = TiffReader::open(&dir.join(&tif.path)).unwrap();
+    assert_eq!(r.pages.len(), 1);
+    assert_eq!(r.read(0).unwrap(), frame);
+    let png = store
+        .export(&id, ExportFormat::Png, Some(1), &mut quiet())
+        .unwrap();
+    assert_eq!(png.path, "exports/frame-00001.png");
+    let back = decode(&std::fs::read(dir.join(&png.path)).unwrap()).unwrap();
+    assert_eq!((back.width, back.height, back.channels), (64, 48, 3));
+    assert_eq!(back.samples, frame);
+    // Frame 0 when none is said; again, the same file, listed once.
+    let first = store
+        .export(&id, ExportFormat::Png, None, &mut quiet())
+        .unwrap();
+    assert_eq!(first.path, "exports/frame-00000.png");
+    store
+        .export(&id, ExportFormat::Png, Some(1), &mut quiet())
+        .unwrap();
+    let exports: Vec<String> = store
+        .files(&id)
+        .unwrap()
+        .into_iter()
+        .filter(|f| f.kind == KIND)
+        .map(|f| f.path)
+        .collect();
+    assert_eq!(
+        exports,
+        [
+            "exports/frame-00000.png",
+            "exports/frame-00001.png",
+            "exports/frame-00001.tif"
+        ]
+    );
+    // A frame it hasn't: refused, nothing left.
+    let e = store
+        .export(&id, ExportFormat::Tiff, Some(3), &mut quiet())
+        .unwrap_err();
+    assert!(e.to_string().contains("frame 3 of a dataset of 3"), "{e}");
+    assert!(!dir.join("exports/frame-00003.tif").exists());
+}
+
+#[test]
+fn a_stopped_export_leaves_nothing() {
+    let scratch = Scratch::new();
+    let store = Store::open(&scratch.0).unwrap();
+    let id = dataset(&store, PixelFormat::Rgb16, None);
+    let before = store.files(&id).unwrap();
+    for at in [0.5, 1.0] {
+        let e = store
+            .export(&id, ExportFormat::OmeTiff, None, &mut |d, _| {
+                if d >= at {
+                    Err(tetera_core::Error::cancelled("stopped"))
+                } else {
+                    Ok(())
+                }
+            })
+            .unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::Cancelled);
+        let exports = scratch
+            .0
+            .join(store.dataset(&id).unwrap().path)
+            .join(EXPORTS);
+        let left: Vec<_> = std::fs::read_dir(&exports).unwrap().collect();
+        assert!(left.is_empty(), "at {at}: {left:?}");
+        assert_eq!(store.files(&id).unwrap(), before);
+    }
+}
+
+#[test]
+fn a_file_is_served_only_as_the_dataset_lists_it() {
+    let scratch = Scratch::new();
+    let store = Store::open(&scratch.0).unwrap();
+    let id = dataset(&store, PixelFormat::Rgb8, None);
+    let png = store
+        .export(&id, ExportFormat::Png, None, &mut quiet())
+        .unwrap();
+    let path = store.file_path(&id, &png.path).unwrap();
+    assert_eq!(std::fs::metadata(&path).unwrap().len(), png.bytes);
+    assert!(store.file_path(&id, "metadata.json").unwrap().is_file());
+    for (asked, kind) in [
+        ("image.ome.zarr", ErrorKind::NotFound),
+        ("exports/nothing.png", ErrorKind::NotFound),
+        ("../../tetera.db", ErrorKind::NotFound),
+    ] {
+        assert_eq!(
+            store.file_path(&id, asked).unwrap_err().kind(),
+            kind,
+            "{asked}"
+        );
+    }
+    assert_eq!(
+        store
+            .file_path("nothing", "metadata.json")
+            .unwrap_err()
+            .kind(),
+        ErrorKind::NotFound
+    );
+}

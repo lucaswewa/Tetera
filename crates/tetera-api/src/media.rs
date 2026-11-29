@@ -1,6 +1,6 @@
 //! Tetera's own routes (ADR-0017, ADR-0019), merged in front of the Things': the preview as
-//! MJPEG, a session of its own for each viewer; the `live-view` page; and a dataset's
-//! thumbnail.
+//! MJPEG, a session of its own for each viewer; the `live-view` page; a dataset's thumbnail;
+//! and a dataset's files, its exports among them, to download (P1.19c).
 
 use crate::instrument::Instrument;
 use crate::preview::{PreviewThing, Slot};
@@ -31,6 +31,17 @@ pub const THUMBNAIL: &str = "/api/v1/datasets/{id}/thumbnail.jpg";
 pub fn thumbnail_path(id: &str) -> String {
     THUMBNAIL.replace("{id}", id)
 }
+
+/// A dataset's files' route, each by its path in the dataset's folder.
+pub const FILES: &str = "/api/v1/datasets/{id}/files/{*path}";
+
+/// The path to download dataset `id`'s file `path`, as its files list it.
+pub fn file_path(id: &str, path: &str) -> String {
+    FILES.replace("{id}", id).replace("{*path}", path)
+}
+
+/// A file's bytes a part of its download.
+const CHUNK: usize = 1 << 20;
 
 /// The parts' boundary.
 pub const BOUNDARY: &str = "tetera-frame";
@@ -66,6 +77,7 @@ pub(crate) fn routes(
         .route(MJPEG, get(mjpeg))
         .route(LIVE_VIEW, get(|| async { Html(PAGE) }))
         .route(THUMBNAIL, get(thumbnail))
+        .route(FILES, get(file))
         .with_state(Media {
             instrument,
             preview,
@@ -96,6 +108,65 @@ async fn thumbnail(State(media): State<Media>, Path(id): Path<String>) -> Respon
         }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
+}
+
+/// Dataset `id`'s file `path`, as its files list it, streamed a mebibyte at a time: a 404 for
+/// one it doesn't list or a folder, a 409 for a dataset being written.
+async fn file(State(media): State<Media>, Path((id, path)): Path<(String, String)>) -> Response {
+    let store = media.store.clone();
+    let asked = path.clone();
+    let found = match tokio::task::spawn_blocking(move || store.file_path(&id, &asked)).await {
+        Ok(Ok(found)) => found,
+        Ok(Err(e)) => {
+            let status = match e.kind() {
+                ErrorKind::NotFound => StatusCode::NOT_FOUND,
+                ErrorKind::Busy => StatusCode::CONFLICT,
+                _ => StatusCode::INTERNAL_SERVER_ERROR,
+            };
+            return (status, e.to_string()).into_response();
+        }
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+    let opened = match tokio::fs::File::open(&found).await {
+        Ok(f) => f,
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+    let length = opened.metadata().await.map(|m| m.len()).unwrap_or(0);
+    let kind = match found.extension().and_then(|e| e.to_str()) {
+        Some("tif" | "tiff") => "image/tiff",
+        Some("png") => "image/png",
+        Some("jpg") => "image/jpeg",
+        Some("json") => "application/json",
+        _ => "application/octet-stream",
+    };
+    let name = found
+        .file_name()
+        .map(|n| n.to_string_lossy().replace('"', ""))
+        .unwrap_or_default();
+    let chunks = futures_util::stream::unfold(opened, |mut f| async move {
+        use tokio::io::AsyncReadExt;
+        let mut buf = vec![0; CHUNK];
+        match f.read(&mut buf).await {
+            Ok(0) => None,
+            Ok(n) => {
+                buf.truncate(n);
+                Some((Ok::<_, std::io::Error>(Bytes::from(buf)), f))
+            }
+            Err(e) => Some((Err(e), f)),
+        }
+    });
+    (
+        [
+            (header::CONTENT_TYPE, kind.to_string()),
+            (header::CONTENT_LENGTH, length.to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{name}\""),
+            ),
+        ],
+        Body::from_stream(chunks),
+    )
+        .into_response()
 }
 
 /// A session that stops off the async threads when its viewer goes.
