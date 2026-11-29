@@ -330,6 +330,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("tiff", "first.tif"),
         ("png", "first.png"),
     ] {
+        let began = std::time::Instant::now();
         let exported = follow(
             addr,
             "/datasets/export",
@@ -382,7 +383,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Err(format!("{format}: its first frame read back otherwise").into());
         }
         println!(
-            "Exported as {format}, {} in {}: {:.1} MB downloaded to {}, {pages} page{}, the first frame read back the same{said}.",
+            "Exported as {format} in {:.1} s, {} in {}: {:.1} MB downloaded to {}, {pages} page{}, the first frame read back the same{said}.",
+            began.elapsed().as_secs_f64(),
             file["path"].as_str().unwrap_or_default(),
             info.name,
             bytes.len() as f64 / 1e6,
