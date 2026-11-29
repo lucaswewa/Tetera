@@ -150,20 +150,15 @@ pub enum Samples {
 
 impl Samples {
     /// How many it holds.
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         match self {
             Self::U8(s) => s.len(),
             Self::U16(s) => s.len(),
         }
     }
 
-    /// Whether it holds none.
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
     /// Its bytes a sample: 1 or 2.
-    pub fn bytes(&self) -> usize {
+    pub(crate) fn bytes(&self) -> usize {
         match self {
             Self::U8(_) => 1,
             Self::U16(_) => 2,

@@ -133,4 +133,9 @@ exclude_re = [
     # A dark exactly 2 % from a set's: either way, one of the two is kept, as the library
     # would select it.
     "replace > with >= in Calibrations::record",
+    # SHA-256's choice and majority functions (FIPS 180-4, §4.1.2): Ch's two terms never set
+    # the same bit, and Maj's three set a bit once only where `|` and `^` agree, or thrice,
+    # where `^` gives 1 as `|` does. The sigma functions' `^` on the lines about them aren't
+    # so, and stay tested.
+    "digest.rs:(167|174):\\d+: replace \\^ with \\| in compress",
 ]

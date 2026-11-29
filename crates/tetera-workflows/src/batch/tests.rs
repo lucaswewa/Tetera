@@ -88,14 +88,47 @@ impl Bench {
             .version
     }
 
+    /// 10×'s calibration with a flat too, the vignetting's gains of a lens: its version.
+    fn calibrate_with_flat(&self) -> u32 {
+        self.calibrate();
+        let flat = Mosaic::new(
+            layout(W, H, BayerPattern::Rggb, 12),
+            (0..W * H)
+                .map(|i| {
+                    let (x, y) = (f64::from(i % W) - 32.0, f64::from(i / W) - 24.0);
+                    (2_000.0 - (x * x + y * y) * 0.4) as u16
+                })
+                .collect(),
+        )
+        .unwrap();
+        self.calibrations
+            .record("10x", Measurement::Flat(flat, json!({})))
+            .unwrap()
+            .version
+    }
+
     /// A raw dataset of `FRAMES` frames, a gradient with grain and an edge, naming 10×'s
     /// `version` of calibration if any: its id.
     fn raw(&self, version: Option<u32>) -> String {
         self.dataset(bayer(), version, None)
     }
 
+    /// A raw dataset naming `objective`'s `version` of calibration.
+    fn raw_of(&self, objective: &str, version: u32) -> String {
+        self.dataset_of(bayer(), Some((objective, version)), None)
+    }
+
     fn dataset(&self, format: PixelFormat, version: Option<u32>, z: Option<f64>) -> String {
-        let calibration = version.map(|v| json!({ "objective": "10x", "version": v }));
+        self.dataset_of(format, version.map(|v| ("10x", v)), z)
+    }
+
+    fn dataset_of(
+        &self,
+        format: PixelFormat,
+        named: Option<(&str, u32)>,
+        z: Option<f64>,
+    ) -> String {
+        let calibration = named.map(|(o, v)| json!({ "objective": o, "version": v }));
         let spec = DatasetSpec {
             name: "a scan".into(),
             kind: "scan".into(),
@@ -161,6 +194,45 @@ fn denoise_and_colour() -> Recipe {
                   "inputs": { "image": "smooth.image" } }
             ],
             "outputs": { "shown": "colour.image", "smooth": "smooth.image" }
+        })
+        .to_string(),
+    )
+    .unwrap()
+}
+
+/// Demosaicked and coloured: it takes no master.
+fn colour_only() -> Recipe {
+    Recipe::from_json(
+        &json!({
+            "name": "colour only",
+            "inputs": { "raw": { "kind": "raw" } },
+            "nodes": [
+                { "id": "rgb", "node": "tetera.demosaic", "inputs": { "raw": "raw" } },
+                { "id": "colour", "node": "tetera.colour",
+                  "params": { "levels": [
+                      { "black": 0, "white": 4095 }, { "black": 0, "white": 4095 },
+                      { "black": 0, "white": 4095 } ] },
+                  "inputs": { "image": "rgb.image" } }
+            ],
+            "outputs": { "shown": "colour.image" }
+        })
+        .to_string(),
+    )
+    .unwrap()
+}
+
+/// The dark taken away, the flat evened, demosaicked: flat-fielding needs the whole image.
+fn even() -> Recipe {
+    Recipe::from_json(
+        &json!({
+            "name": "even",
+            "inputs": { "raw": { "kind": "raw" }, "dark": { "kind": "raw" }, "flat": { "kind": "raw" } },
+            "nodes": [
+                { "id": "less_dark", "node": "tetera.dark", "inputs": { "raw": "raw", "dark": "dark" } },
+                { "id": "even", "node": "tetera.flat", "inputs": { "raw": "less_dark.raw", "flat": "flat" } },
+                { "id": "rgb", "node": "tetera.demosaic", "inputs": { "raw": "even.raw" } }
+            ],
+            "outputs": { "rgb": "rgb.image" }
         })
         .to_string(),
     )
@@ -427,6 +499,12 @@ fn the_same_recipe_and_inputs_reuse_the_results_and_a_changed_parameter_runs_aga
     .unwrap();
     assert!(again.reused);
     assert_eq!(ran, 0, "nothing ran");
+    assert_eq!(again.frames, FRAMES, "the dataset's frames");
+    assert!(
+        again.seconds > 0.0 && again.seconds < first.seconds,
+        "{}",
+        again.seconds
+    );
     assert_eq!(ids(&again), ids(&first));
     assert_eq!(
         again.provenance, first.provenance,
@@ -452,6 +530,97 @@ fn the_same_recipe_and_inputs_reuse_the_results_and_a_changed_parameter_runs_aga
     let fourth = batch(&b.rig(), &own, &mut quiet()).unwrap();
     assert!(!fourth.reused);
     let colour = fourth
+        .provenance
+        .recipe
+        .nodes
+        .iter()
+        .find(|n| n.id == "colour")
+        .unwrap();
+    assert!(
+        colour.params.get("white_balance").is_none(),
+        "{:?}",
+        colour.params
+    );
+}
+
+#[test]
+fn a_flat_from_the_calibration_evens_each_frame_in_whole_frames() {
+    let b = Bench::new();
+    let src = b.raw(Some(b.calibrate_with_flat()));
+    let r = batch(
+        &b.rig(),
+        &request(&src, even(), Some([16, 16])),
+        &mut quiet(),
+    )
+    .unwrap();
+    let p = &r.provenance;
+    assert_eq!(p.tiles, None, "flat-fielding needs the whole image");
+    assert_eq!(
+        p.inputs["given"],
+        json!({ "raw": "frames", "dark": "calibration.dark", "flat": "calibration.flat" })
+    );
+    // The same as the plan run by hand with the set's dark and flat.
+    let version = p.inputs["calibration"]["version"].as_u64().unwrap() as u32;
+    let masters = b
+        .calibrations
+        .masters(&b.calibrations.set("10x", version).unwrap())
+        .unwrap();
+    let mut plan = Plan::new(&p.recipe, &b.registry).unwrap();
+    let reader = b.store.read(&src).unwrap();
+    let spec = reader.metadata().spec.clone();
+    let context = Context {
+        compute: &b.compute,
+    };
+    let got = read_all(&b.store, &r);
+    for t in 0..FRAMES {
+        let meta = &reader.metadata().frames[t as usize];
+        let dark = masters
+            .darks
+            .select(meta, &layout(W, H, BayerPattern::Rggb, 12))
+            .unwrap();
+        let inputs = BTreeMap::from([
+            (
+                "raw".to_string(),
+                frame_value(reader.read(t).unwrap(), &spec).unwrap(),
+            ),
+            ("dark".to_string(), Value::Raw(dark.mosaic.clone())),
+            (
+                "flat".to_string(),
+                Value::Raw(masters.flat.clone().unwrap()),
+            ),
+        ]);
+        let out = plan.run(&context, inputs).unwrap().remove("rgb").unwrap();
+        let (_, samples) = samples_of(out, "rgb").unwrap();
+        assert_eq!(samples, got["rgb"][t as usize], "frame {t}");
+    }
+}
+
+#[test]
+fn a_recipe_that_takes_no_master_reads_none() {
+    let b = Bench::new();
+    let version = b.calibrate();
+    let src = b.raw(Some(version));
+    // The masters' files gone: a recipe that takes none still runs, with the set's colour.
+    std::fs::remove_dir_all(b._scratch.0.join("data").join("calibration")).unwrap();
+    let r = batch(&b.rig(), &request(&src, colour_only(), None), &mut quiet()).unwrap();
+    let colour = r
+        .provenance
+        .recipe
+        .nodes
+        .iter()
+        .find(|n| n.id == "colour")
+        .unwrap();
+    assert_eq!(colour.params["white_balance"], json!([1.8, 1.0, 1.4]));
+    assert_eq!(r.provenance.inputs["calibration"]["version"], version);
+    // And without the sets at all, the recipe's own colour.
+    let rig = BatchRig {
+        calibrations: None,
+        ..b.rig()
+    };
+    let other = b.raw(Some(version));
+    let r = batch(&rig, &request(&other, colour_only(), None), &mut quiet()).unwrap();
+    assert_eq!(r.provenance.inputs["calibration"], serde_json::Value::Null);
+    let colour = r
         .provenance
         .recipe
         .nodes
@@ -683,12 +852,65 @@ fn what_a_batch_cant_run_is_refused() {
         request(&src, denoise_and_colour(), None),
         "needs the calibration sets",
     );
-    // Tiles of nothing.
+    // Tiles of nothing, whether the recipe could take tiles or not.
     refused(
         &rig,
-        request(&uncalibrated, denoise_and_colour(), Some([0, 16])),
-        "calibration has none",
+        request(&src, denoise_and_colour(), Some([0, 16])),
+        "tiles of 0 × 16",
     );
+    refused(
+        &rig,
+        request(&src, measured(), Some([16, 0])),
+        "tiles of 16 × 0",
+    );
+    // A flat the calibration hasn't: none named; a set without one. Darks a set hasn't.
+    let mut flat_only = even();
+    flat_only.inputs.remove("dark");
+    flat_only.nodes.remove(0);
+    flat_only.nodes[0].inputs.insert("raw".into(), "raw".into());
+    refused(
+        &rig,
+        request(&uncalibrated, flat_only, None),
+        "takes `flat`",
+    );
+    refused(&rig, request(&src, even(), None), "takes `flat`");
+    b.calibrations
+        .record(
+            "5x",
+            Measurement::Colour {
+                white_balance: [1.0; 3],
+                ccm: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+                error: 0.0,
+                report: json!({}),
+            },
+        )
+        .unwrap();
+    let no_darks = b.raw_of("5x", 1);
+    refused(
+        &rig,
+        request(&no_darks, denoise_and_colour(), None),
+        "takes `dark`",
+    );
+    // An output of floats: Richardson–Lucy's.
+    let grey = b.dataset(PixelFormat::Mono16, None, None);
+    let floats = Recipe::from_json(
+        &json!({
+            "name": "deconvolved", "inputs": { "image": { "kind": "image", "channels": 1, "sample": "u16" } },
+            "nodes": [ { "id": "rl", "node": "tetera.richardson_lucy",
+                         "params": { "na": 0.25, "wavelength_um": 0.55, "pixel_um": 0.5, "iterations": 2 },
+                         "inputs": { "image": "image" } } ],
+            "outputs": { "rl": "rl.image" }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    refused(
+        &rig,
+        request(&grey, floats, None),
+        "grey or RGB images of 8 or 16 bits",
+    );
+    assert!(b.store.results(&grey).unwrap().is_empty());
+    assert!(b.store.results(&no_darks).unwrap().is_empty());
     // None of them left a result but the one made.
     assert_eq!(b.store.results(&src).unwrap().len(), 2);
     assert!(b.store.results(&uncalibrated).unwrap().is_empty());

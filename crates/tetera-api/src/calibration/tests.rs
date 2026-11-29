@@ -53,6 +53,12 @@ async fn each_routine_makes_the_next_version_which_the_preview_and_datasets_take
     assert_eq!(dark["state"], "succeeded", "{dark}");
     assert_eq!(dark["result"]["version"], 1);
     assert_eq!(dark["result"]["objective"], "20x");
+    // The instrument gives its sets, and the store of them a batch reads (P1.19a).
+    let sets = instrument.calibration().expect("attached by the server");
+    assert_eq!(
+        sets.store().current("20x").unwrap().map(|s| s.version),
+        Some(1)
+    );
     assert_eq!(
         dark["result"]["result"].as_array().unwrap().len(),
         2,

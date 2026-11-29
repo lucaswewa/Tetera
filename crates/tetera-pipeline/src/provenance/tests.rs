@@ -77,8 +77,16 @@ fn each_number_has_one_spelling() {
     assert_eq!(spelled("0.1"), "0.1");
     assert_eq!(spelled("18446744073709551615"), "18446744073709551615");
     assert_eq!(spelled("-9007199254740991"), "-9007199254740991");
-    // Past 2⁵³, a float stays a float.
+    // Integers past 2⁵³, which a float would round, as they are, below zero and past i64.
+    assert_eq!(spelled("-9007199254740993"), "-9007199254740993");
+    assert_eq!(spelled("18446744073709550000"), "18446744073709550000");
+    // A whole float past 2⁵³ as the integer it is, the same as the integer written so.
+    assert_eq!(spelled("9007199254740992.0"), spelled("9007199254740992"));
+    assert_eq!(spelled("1e19"), "10000000000000000000");
+    assert_eq!(spelled("-1e18"), "-1000000000000000000");
+    // Past u64's range, or i64's, a float stays a float.
     assert_eq!(spelled("1e300"), "1e+300");
+    assert_eq!(spelled("-1e19"), "-1e+19");
 }
 
 #[test]

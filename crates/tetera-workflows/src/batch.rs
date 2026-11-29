@@ -162,12 +162,12 @@ pub fn batch(
     let mut plan = Plan::new(&recipe, rig.registry)?;
     let kept = kept_outputs(&plan, &recipe.name)?;
     check_frames_input(&plan, &given.frames, &spec)?;
-    let tiles = request.tile.filter(|_| plan.reach().is_ok());
-    if let Some([w, h]) = tiles
+    if let Some([w, h]) = request.tile
         && (w == 0 || h == 0)
     {
         return Err(Error::invalid_argument(format!("tiles of {w} × {h}")));
     }
+    let tiles = request.tile.filter(|_| plan.reach().is_ok());
     let context = Context {
         compute: rig.compute,
     };

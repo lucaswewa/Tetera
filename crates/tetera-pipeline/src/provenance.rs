@@ -112,9 +112,9 @@ pub fn as_run(recipe: &Recipe, registry: &Registry) -> Result<Recipe> {
 }
 
 /// `value` as canonical JSON: objects' members sorted by their names' bytes, no white space,
-/// strings as `serde_json` escapes them, and each number spelled one way: a whole number below
-/// 2⁵³ as an integer, whether it was written `2` or `2.0`, zero without its sign, and any other
-/// as the shortest decimal that reads back as it.
+/// strings as `serde_json` escapes them, and each number spelled one way: a whole number as an
+/// integer, whether it was written `2` or `2.0`, zero without its sign, and any other as the
+/// shortest decimal that reads back as it.
 pub fn canonical(value: &Value) -> String {
     let mut out = String::new();
     write(value, &mut out);
@@ -152,7 +152,9 @@ fn write(value: &Value, out: &mut String) {
     }
 }
 
-/// A number's one spelling.
+/// A number's one spelling: an integer as it is, which a float would round past 2⁵³; a whole
+/// float as the integer it is, exactly, within `u64`'s or `i64`'s range; any other float as
+/// the shortest decimal that reads back as it.
 fn number(n: &serde_json::Number) -> String {
     if n.is_i64() || n.is_u64() {
         return n.to_string();
@@ -160,9 +162,14 @@ fn number(n: &serde_json::Number) -> String {
     let x = n
         .as_f64()
         .expect("a JSON number that is no integer is a float");
-    // 2⁵³: every whole number below it is exactly a float, and an integer.
-    if x.fract() == 0.0 && x.abs() < 9_007_199_254_740_992.0 {
-        return format!("{}", x as i64);
+    if x.fract() == 0.0 {
+        // 2⁶⁴ and −2⁶³: a whole float within them converts to the integer exactly.
+        if (0.0..18_446_744_073_709_551_616.0).contains(&x) {
+            return format!("{}", x as u64);
+        }
+        if (-9_223_372_036_854_775_808.0..0.0).contains(&x) {
+            return format!("{}", x as i64);
+        }
     }
     n.to_string()
 }
