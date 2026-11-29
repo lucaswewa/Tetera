@@ -368,6 +368,22 @@ mod tests {
     }
 
     #[test]
+    fn the_stock_denoise_and_colour_recipe_runs_in_tiles() {
+        // P1.19a's batch recipe: dark 0, Malvar-He-Cutler 2, the bilateral filter ⌈2 × 1.5⌉,
+        // colour 0.
+        let plan = plan(include_str!("../recipes/denoise-and-colour.json"));
+        assert_eq!(plan.reach().unwrap(), 5);
+        // The raw frame and the dark, 2 bytes each; less the dark, 2; RGB at 16 bits twice, 6
+        // each; and at 8, 3.
+        assert_eq!(plan.bytes_per_pixel(), 21);
+        let outputs: Vec<(&str, &PortType)> = plan.outputs().collect();
+        assert_eq!(
+            outputs,
+            [("image", &PortType::image(3, crate::port::SampleType::U8))]
+        );
+    }
+
+    #[test]
     fn images_in_tiles_with_reaches_added_along_a_path() {
         let c = compute();
         // Two filters one after the other, and one beside them: the longest path reaches 3 + 4.

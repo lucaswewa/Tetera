@@ -614,6 +614,11 @@ impl Instrument {
         let _ = self.calibration.set(calibration);
     }
 
+    /// Its calibration sets, once the server has attached them.
+    pub fn calibration(&self) -> Option<&Arc<crate::calibration::Calibration>> {
+        self.calibration.get()
+    }
+
     /// The fitted objective's current calibration set, if it has one.
     pub fn calibrated(&self) -> Option<tetera_store::calibration::CalibrationSet> {
         let objective = self.objectives.fitted()?;

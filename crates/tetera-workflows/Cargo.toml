@@ -1,6 +1,6 @@
 [package]
 name = "tetera-workflows"
-description = "Tetera's workflows: capture, and later autofocus, scans and calibration, run as jobs."
+description = "Tetera's workflows: capture, autofocus, scans, calibration and batches, run as jobs."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,14 +8,20 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Batches' nodes on the GPU, through tetera-pipeline's CUDA paths.
+cuda = ["tetera-compute/cuda", "tetera-pipeline/cuda"]
+
 [dependencies]
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tetera-acquire.workspace = true
+tetera-compute.workspace = true
 tetera-core.workspace = true
 tetera-hal.workspace = true
 tetera-imaging.workspace = true
+tetera-pipeline.workspace = true
 tetera-store.workspace = true
 uuid.workspace = true
 

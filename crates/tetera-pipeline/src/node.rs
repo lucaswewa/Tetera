@@ -177,6 +177,18 @@ pub struct Context<'a> {
     pub compute: &'a Compute,
 }
 
+impl Context<'_> {
+    /// Whether it runs on the GPU the steps that can: the backends have one, and the nodes
+    /// were built with their CUDA paths.
+    pub fn gpu(&self) -> bool {
+        #[cfg(feature = "cuda")]
+        let gpu = self.compute.cuda().is_some();
+        #[cfg(not(feature = "cuda"))]
+        let gpu = false;
+        gpu
+    }
+}
+
 /// A node in the registry: its descriptor, and a step made from its parameters.
 pub trait Node: Send + Sync {
     /// What it declares.

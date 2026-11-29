@@ -1,11 +1,13 @@
 //! The store (ADR-0021): projects of datasets under the data root, with their index in its
 //! `tetera.db`. A dataset is written through a [`DatasetWriter`], and listed once it is
-//! finished; one dropped unfinished, or left by a crash, leaves nothing behind.
+//! finished; one dropped unfinished, or left by a crash, leaves nothing behind. A result
+//! (P1.19a) is a dataset in its source's folder's `results/`, listed with its source and
+//! deleted with it.
 
 use crate::dataset::{
-    self, DatasetReader, DatasetSpec, IMAGE, METADATA, Metadata, Samples, THUMBNAIL,
+    self, DatasetReader, DatasetSpec, Derivation, IMAGE, METADATA, Metadata, Samples, THUMBNAIL,
 };
-use crate::index::{DatasetInfo, FileInfo, Index, Project};
+use crate::index::{DatasetInfo, FileInfo, Index, Project, ResultOf};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tetera_core::{Error, Frame, Result, UtcTime};
@@ -16,6 +18,8 @@ use zarrs::filesystem::FilesystemStore;
 pub const DATABASE: &str = "tetera.db";
 /// The projects' folder in the data root.
 pub const PROJECTS: &str = "projects";
+/// The results' folder in a dataset's.
+pub const RESULTS: &str = "results";
 
 struct Shared {
     root: PathBuf,
@@ -27,8 +31,14 @@ impl Shared {
         self.index.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Removes dataset `info`'s folder and its place in the index.
+    /// Removes dataset `info`'s folder and its place in the index, its results' with it.
     fn remove(&self, info: &DatasetInfo) -> Result<()> {
+        // Their folders are in its own, and go with it. The index's lock is let go before
+        // each is taken off.
+        let results = self.index().results(&info.id, true)?;
+        for result in results {
+            self.index().remove_dataset(&result.id)?;
+        }
         let dir = self.root.join(&info.path);
         if dir.exists() {
             std::fs::remove_dir_all(&dir)
@@ -155,14 +165,65 @@ impl Store {
         std::fs::read(&path).map_err(|e| Error::not_found(format!("{}: {e}", path.display())))
     }
 
-    /// Deletes dataset `id`: its folder, and its place in the index.
+    /// Deletes dataset `id`: its folder, and its place in the index; its results with it.
     pub fn delete(&self, id: &str) -> Result<()> {
         let info = self.dataset(id)?;
         self.shared.remove(&info)
     }
 
+    /// Dataset `source`'s results, the newest first: those complete.
+    pub fn results(&self, source: &str) -> Result<Vec<DatasetInfo>> {
+        self.dataset(source)?;
+        self.shared.index().results(source, false)
+    }
+
+    /// Dataset `source`'s complete results of provenance `key`, each with the recipe's output
+    /// it holds, by output.
+    pub fn find_results(&self, source: &str, key: &str) -> Result<Vec<(String, DatasetInfo)>> {
+        self.dataset(source)?;
+        self.shared.index().results_by_key(source, key)
+    }
+
     /// A new dataset in project `project`, as `spec` says, to be written frame by frame.
     pub fn create_dataset(&self, project: &str, spec: DatasetSpec) -> Result<DatasetWriter> {
+        let project = self.shared.index().project(project)?;
+        let dir = self.shared.root.join(PROJECTS).join(&project.name);
+        self.create(&project, &dir, spec, None)
+    }
+
+    /// A new result of dataset `source`, as `spec` says, derived as `derivation` says: in the
+    /// source's folder's `results/`, and in its project.
+    pub fn create_result(
+        &self,
+        source: &str,
+        spec: DatasetSpec,
+        derivation: Derivation,
+    ) -> Result<DatasetWriter> {
+        let info = self.dataset(source)?;
+        if info.source.is_some() {
+            return Err(Error::invalid_argument(format!(
+                "dataset {source} is a result: a result is derived from a dataset of the instrument's"
+            )));
+        }
+        if derivation.source != info.id {
+            return Err(Error::invalid_argument(format!(
+                "a result of dataset {source} derived from {}",
+                derivation.source
+            )));
+        }
+        let project = self.shared.index().project(&info.project)?;
+        let dir = self.shared.root.join(&info.path).join(RESULTS);
+        self.create(&project, &dir, spec, Some(derivation))
+    }
+
+    /// A new dataset in `project`, in a folder of its own in `parent`.
+    fn create(
+        &self,
+        project: &Project,
+        parent: &Path,
+        spec: DatasetSpec,
+        derived: Option<Derivation>,
+    ) -> Result<DatasetWriter> {
         dataset::check_format(spec.format)?;
         if spec.frames == 0
             || spec.width < 2
@@ -183,14 +244,8 @@ impl Store {
                 spec.z_step_um
             )));
         }
-        let project = self.shared.index().project(project)?;
         let id = uuid::Uuid::now_v7().to_string();
-        let dir = self
-            .shared
-            .root
-            .join(PROJECTS)
-            .join(&project.name)
-            .join(&id);
+        let dir = parent.join(&id);
         let info = DatasetInfo {
             id: id.clone(),
             project: project.name.clone(),
@@ -201,9 +256,17 @@ impl Store {
             bytes: 0,
             path: dataset::relative(&dir, &self.shared.root),
             complete: false,
+            source: derived.as_ref().map(|d| d.source.clone()),
         };
         // Into the index first, marked as being written, so a crash leaves a trace to clear.
-        self.shared.index().add_dataset(&project.id, &info)?;
+        let result = derived.as_ref().map(|d| ResultOf {
+            source: &d.source,
+            key: &d.key,
+            output: &d.output,
+        });
+        self.shared
+            .index()
+            .add_dataset(&project.id, &info, result)?;
         let mut writer = DatasetWriter {
             shared: self.shared.clone(),
             info,
@@ -212,6 +275,8 @@ impl Store {
             spec,
             frames: Vec::new(),
             first: None,
+            derived,
+            values: Vec::new(),
             done: false,
         };
         std::fs::create_dir_all(&dir)
@@ -230,6 +295,8 @@ pub struct DatasetWriter {
     spec: DatasetSpec,
     frames: Vec<tetera_core::frame::meta::FrameMeta>,
     first: Option<Samples>,
+    derived: Option<Derivation>,
+    values: Vec<serde_json::Value>,
     done: bool,
 }
 
@@ -284,6 +351,22 @@ impl DatasetWriter {
         self.push(samples, meta)
     }
 
+    /// Writes the next frame from its `samples`, an RGB frame's interleaved, and its metadata.
+    pub fn append_samples(
+        &mut self,
+        samples: Samples,
+        meta: tetera_core::frame::meta::FrameMeta,
+    ) -> Result<()> {
+        self.room()?;
+        dataset::check_samples(&samples, &self.spec)?;
+        self.push(samples, meta)
+    }
+
+    /// Sets each frame's scalars and tables, for a result's metadata.
+    pub fn set_values(&mut self, values: Vec<serde_json::Value>) {
+        self.values = values;
+    }
+
     fn room(&self) -> Result<()> {
         if self.written() >= self.spec.frames {
             return Err(Error::invalid_argument(format!(
@@ -329,6 +412,8 @@ impl DatasetWriter {
             created: self.info.created,
             spec: self.spec.clone(),
             frames: std::mem::take(&mut self.frames),
+            derived: self.derived.clone(),
+            values: std::mem::take(&mut self.values),
         };
         let json = serde_json::to_vec_pretty(&metadata)
             .map_err(|e| Error::internal(format!("a dataset's metadata: {e}")))?;

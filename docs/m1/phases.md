@@ -80,11 +80,13 @@ Each phase has:
 | [P1.18a](#p118a-calibration-targets-and-the-simulators-truths) | Calibration targets and the simulator's truths | P1.17b | 1,320 | Yes | G1, G1c |
 | [P1.18b](#p118b-the-calibration-routines) | The calibration routines | P1.18a | 1,480 | — | G1 |
 | [P1.18c](#p118c-calibration-sets-the-isp-and-the-calibration-thing) | Calibration sets, the ISP and the `calibration` Thing (**Checkpoint C**) | P1.18b | 1,420 | — | G1, G1c, G2 |
-| [P1.19](#p119-batch-processing) | Batch processing | P1.15b, P1.08e | 1,400 | — | G1, G1c |
+| [P1.19a](#p119a-results-and-their-provenance) | Results and their provenance | P1.18c | 1,500 | — | G1, G1c |
+| [P1.19b](#p119b-the-pipeline-thing) | The `pipeline` Thing | P1.19a | 880 | — | G1 |
+| [P1.19c](#p119c-exports) | Exports | P1.19b | 1,470 | — | G1 |
 | [P1.20](#p120-status-logs-power-and-settings) | Status, logs, power and settings | P1.15a | 1,780 | — | G1 |
 | [P1.21](#p121-milestone-1-close) | Milestone 1 close | all | 950 | — | G3 |
 
-**In all:** 45 phases since P1.04 to P1.13 were split on 2026-11-27, and P1.14b, P1.15b, P1.16, P1.17 and P1.18 on 2026-11-28, about **34,800 lines** by first estimates, P1.S0 aside. The median phase is about 1,550.
+**In all:** 47 phases since P1.04 to P1.13 were split on 2026-11-27, and P1.14b, P1.15b, P1.16, P1.17, P1.18 and P1.19 on 2026-11-28, about **34,800 lines** by first estimates, P1.S0 aside. The median phase is about 1,550.
 
 - **Over 2,000:** none, since the owner split P1.14 and P1.15 on 2026-11-26.
 - **Over the 1,500 target:** 15 phases. They're kept whole, because OScope's second estimates for later phases came in under their specs (M2's median was 0.79) as reuse grew. Twelve of them have a ready split; the other three (P1.04, P1.09, P1.17) are within 3 % of the target.
@@ -1653,36 +1655,106 @@ Each phase has:
 
 ---
 
-## P1.19: Batch processing
+## P1.19a: Results and their provenance
 
 | | |
 |---|---|
-| Crates | `tetera-workflows`, `tetera-pipeline`, `tetera-store`, `tetera-api` |
-| Depends on | P1.15b, P1.08e |
-| ADRs | — |
+| Crates | `tetera-store`, `tetera-pipeline`, `tetera-workflows` |
+| Depends on | P1.18c (P1.15b, P1.08e) |
+| ADRs | — (plan §6.11: results beside their dataset, with their provenance) |
 | Gates | G1, G1c |
-| First estimate | code 900 · tests 400 · examples 80 · docs-as-code 20 = **1,400** |
+| Second estimate | code 650 (colour images in datasets 150; results beside their dataset, their provenance and their reuse in the index 100; SHA-256, from FIPS 180-4, 90; the provenance: the recipe as run, each node's version, its canonical form and its hash 70; a batch over a dataset as a compute job's work: its frames and its calibration's masters bound to the recipe, run in tiles on the GPU, the outputs written, progress and cancel 240) · tests 650 · examples 120 · docs-as-code 60 · glue 20 = **1,500** (1,950 at ×1.3), from P1.19's split on 2026-11-28 |
 
-**Goal.** Run recipes over datasets, keep the results with their provenance, and export them.
+**Goal.** Run a recipe over a dataset, and keep what it gives beside the dataset, with where it came from.
 
 **Scope.**
 
-- **Recipes over datasets,** as compute jobs: tiled, on the GPU.
-- **Results** beside their dataset, with provenance: the recipe and its hash, each node's version, the input datasets, Tetera's version. The same inputs and recipe reuse an existing result.
-- **The `pipeline` Thing:** the node catalogue; recipes saved, read, changed and deleted; runs on a dataset.
-- **Exports:** OME-TIFF, with its OME-XML metadata; PNG and TIFF of images.
+- **Datasets of colour images:** RGB at 8 or 16 bits, as three channels, with their thumbnails and OME-NGFF's channels.
+- **A batch over a dataset,** as a compute job's work:
+  - each frame, or a z-stack's planes, bound to the recipe's inputs, with the masters and the colour of the calibration set the dataset names;
+  - run in tiles on the GPU when every step reaches a bounded way, whole otherwise;
+  - the images and frames it gives written as a result, its scalars and tables in the result's metadata;
+  - progress, and a cancel heard between frames; a cancelled or failed batch leaves no result.
+- **Results beside their dataset,** in its folder's `results/`, indexed as derived from it, and deleted with it.
+- **Provenance:** the recipe as run, each node's id and version, the input dataset and its calibration set's version, Tetera's version, the backend and the tiles. Its hash, SHA-256 over the canonical JSON of the recipe as run and its inputs. The same recipe and inputs reuse the result there.
 
-**Out of scope.** The Workspace's analyses and reports (M4); extension nodes (M2).
+**Out of scope.** The `pipeline` Thing (P1.19b); exports (P1.19c); a batch's frames in parallel within a job (the job service runs two compute jobs at once).
 
-**Try it.** `batch`: denoising and colour correction over a scan's dataset, then an export to TIFF.
+**Try it.** `batch`: denoising and the CCM over a 5 × 5 scan of the virtual instrument, in tiles and whole, then again, reused.
 
 **Done when.**
 
 - A tiled batch gives the same result as one untiled.
-- The provenance is complete.
-- An exported OME-TIFF reads back with its metadata; the manual test opens it in Fiji.
+- The provenance is complete: it names everything the result depends on.
+- The same recipe and inputs reuse the result, and a changed parameter runs again.
 
-**Tests.** Provenance hashing; reuse of results; tiled against untiled; exports read back. **Broken on purpose:** the provenance hash (a changed parameter must change it).
+**Tests.** SHA-256 against NIST's vectors; the canonical form; provenance hashing; reuse; tiled against untiled, on the CPU and the GPU; colour datasets read back; a cancel leaves nothing. **Broken on purpose:** the provenance hash (a changed parameter must change it).
+
+**Open questions.** None.
+
+---
+
+## P1.19b: The `pipeline` Thing
+
+| | |
+|---|---|
+| Crates | `tetera-store`, `tetera-api` |
+| Depends on | P1.19a |
+| ADRs | — |
+| Gates | G1 |
+| Second estimate | code 350 (recipes saved, read, changed and deleted, in `tetera.db`, beside the stock ones 100; the `pipeline` Thing: the node catalogue, the recipes, checking one, running one on a dataset as a compute job, a dataset's results 250) · tests 350 · examples 150 · docs-as-code 20 · glue 10 = **880** (1,144 at ×1.3), from P1.19's split on 2026-11-28 |
+
+**Goal.** Keep recipes, and run them on datasets, over HTTP.
+
+**Scope.**
+
+- **Recipes saved, read, changed and deleted,** in `tetera.db`, each checked against the registry when it is saved; the stock recipes listed beside them, read only.
+- **The `pipeline` Thing:** the node catalogue; the recipes; checking a recipe, each problem said; running one on a dataset as a compute job, or the result it reuses; a dataset's results, with their provenance.
+
+**Out of scope.** Exports (P1.19c); editing recipes as a graph (M4).
+
+**Try it.** `batch`, over HTTP: a recipe saved through the `pipeline` Thing, run on a scan's dataset as a job, then run again.
+
+**Done when.**
+
+- A recipe saved through the Thing runs on a scan's dataset as a job, and a second run reuses its result.
+- Saved recipes survive a restart.
+
+**Tests.** Recipes' changes and their checks; the Thing over HTTP; a run's job, its progress and its cancel. **Broken on purpose:** the check when a recipe is saved (a recipe with a problem must be refused).
+
+**Open questions.** None.
+
+---
+
+## P1.19c: Exports
+
+| | |
+|---|---|
+| Crates | `tetera-store`, `tetera-api` |
+| Depends on | P1.19b |
+| ADRs | — |
+| Gates | G1 |
+| Second estimate | code 650 (TIFF and BigTIFF, uncompressed, written and read, from TIFF 6.0 and BigTIFF's specification 330; OME-TIFF's OME-XML, from the OME schema 110; PNG of an image, at 8 and 16 bits 60; exports from the `datasets` Thing as compute jobs, listed with the dataset's files, and a route to download them 150) · tests 600 · examples 180 · docs-as-code 30 · glue 10 = **1,470** (1,911 at ×1.3), from P1.19's split on 2026-11-28 |
+
+**Goal.** Take datasets and results out of Tetera, into the files other tools read.
+
+**Scope.**
+
+- **OME-TIFF** of a dataset or a result: every frame or plane, its OME-XML naming the pixel's size, the channels, the planes' positions and the instrument; BigTIFF beyond 4 GB. Uncompressed, written without a dependency.
+- **PNG and TIFF** of a frame or an image.
+- **Exports from the `datasets` Thing,** as compute jobs, into the dataset's folder's `exports/`, listed with its files; a route to download them.
+
+**Out of scope.** Compressed TIFF; importing (M4's Gallery).
+
+**Try it.** `batch`, completed: denoising and the CCM over a scan's dataset, then its result exported to OME-TIFF, and one image to TIFF and PNG.
+
+**Done when.**
+
+- An exported OME-TIFF reads back with its metadata, in Tetera and in another reader; the manual test opens it in Fiji (the owner's, at M1's close).
+
+**Tests.** TIFF and BigTIFF read back; the OME-XML against the dataset's metadata; PNG read back; exports as jobs, a cancelled one leaving nothing. **Broken on purpose:** the switch to BigTIFF (a file beyond 4 GB must be BigTIFF).
+
+**Open questions.** None.
 
 ---
 

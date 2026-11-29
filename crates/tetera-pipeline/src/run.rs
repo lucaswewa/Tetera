@@ -239,10 +239,7 @@ impl Plan {
             )));
         }
 
-        #[cfg(feature = "cuda")]
-        let gpu = context.compute.cuda().is_some();
-        #[cfg(not(feature = "cuda"))]
-        let gpu = false;
+        let gpu = context.gpu();
         // What ran on one backend is no use to another: a change of backend works it again.
         if self.last_backend != Some(gpu) {
             self.constants.iter_mut().for_each(|c| *c = None);

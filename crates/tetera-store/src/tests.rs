@@ -93,12 +93,13 @@ fn frames_of(format: PixelFormat, width: u32, n: u64) -> (FramePool, Vec<Frame>)
 fn expected(f: &Frame) -> Samples {
     let l = f.layout();
     let rows = f.data().chunks(l.stride).take(l.height as usize);
+    let row = l.width as usize * l.format.samples_per_pixel();
     if l.format.bytes_per_sample() == 1 {
-        Samples::U8(rows.flat_map(|r| r[..l.width as usize].to_vec()).collect())
+        Samples::U8(rows.flat_map(|r| r[..row].to_vec()).collect())
     } else {
         Samples::U16(
             rows.flat_map(|r| {
-                r[..2 * l.width as usize]
+                r[..2 * row]
                     .chunks(2)
                     .map(|b| u16::from_le_bytes([b[0], b[1]]))
                     .collect::<Vec<_>>()
@@ -601,7 +602,8 @@ fn bad_projects_datasets_and_frames_are_refused() {
             interval_s: f64::INFINITY,
             ..good.clone()
         },
-        spec(PixelFormat::Rgb8, 1),
+        spec(PixelFormat::Rgba8, 1),
+        spec(PixelFormat::PlanarF32 { planes: 3 }, 1),
     ] {
         assert!(store.create_dataset(p, bad.clone()).is_err(), "{bad:?}");
     }
@@ -960,3 +962,5 @@ fn ingest_writes_a_log_into_a_dataset_and_a_stopped_one_leaves_none() {
     let mut w = store.create_dataset("p", spec(bayer16(), 1)).unwrap();
     assert!(w.append_packed(frames[0].meta().clone(), &[0; 10]).is_err());
 }
+
+mod results;

@@ -30,6 +30,10 @@
 //! - batch runs over a list of inputs, and tiled runs: each step declares how far it reaches,
 //!   and a recipe whose steps all reach a bounded way runs in tiles with a halo, giving what
 //!   the whole frame gives.
+//!
+//! From P1.19a:
+//! - [`provenance`]: what a result came from: the recipe as it ran, each node's version, its
+//!   inputs and where it ran, named by SHA-256 over their canonical JSON.
 
 mod fuse;
 pub mod glue;
@@ -37,6 +41,7 @@ pub mod live;
 pub mod node;
 pub mod plan;
 pub mod port;
+pub mod provenance;
 pub mod recipe;
 pub mod registry;
 pub mod restore;
@@ -48,6 +53,7 @@ pub use live::{Live, LiveStats};
 pub use node::{Backends, Context, Descriptor, Node, Step};
 pub use plan::{Plan, Problem};
 pub use port::{Encoding, PortSpec, PortType, SampleType, Table, Value};
+pub use provenance::Provenance;
 pub use recipe::{NodeUse, Recipe};
 pub use registry::Registry;
 pub use run::Copies;

@@ -1,6 +1,8 @@
 //! The index (ADR-0021), in SQLite: projects, their datasets, and each dataset's files. A
 //! dataset is listed once it is complete; while it is written, it is marked so, and a dataset
-//! still marked when the store opens was abandoned.
+//! still marked when the store opens was abandoned. A result (P1.19a) is a dataset derived
+//! from another, its source: listed with it, not in its project, and found by its
+//! provenance's key.
 
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
@@ -45,6 +47,9 @@ pub struct DatasetInfo {
     pub path: PathBuf,
     /// Whether it is complete: else it is being written.
     pub complete: bool,
+    /// For a result, the dataset it was derived from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 /// One of a dataset's files.
@@ -65,8 +70,10 @@ pub struct Index {
 }
 
 const DATASET: &str =
-    "SELECT d.id, p.name, d.name, d.kind, d.created, d.frames, d.bytes, d.path, d.state
-                       FROM datasets d JOIN projects p ON p.id = d.project";
+    "SELECT d.id, p.name, d.name, d.kind, d.created, d.frames, d.bytes, d.path, d.state, r.source,
+                              r.output
+                       FROM datasets d JOIN projects p ON p.id = d.project
+                       LEFT JOIN results r ON r.dataset = d.id";
 
 fn dataset(r: &rusqlite::Row<'_>) -> rusqlite::Result<DatasetInfo> {
     Ok(DatasetInfo {
@@ -79,7 +86,20 @@ fn dataset(r: &rusqlite::Row<'_>) -> rusqlite::Result<DatasetInfo> {
         bytes: r.get::<_, i64>(6)? as u64,
         path: PathBuf::from(r.get::<_, String>(7)?),
         complete: r.get::<_, String>(8)? == "complete",
+        source: r.get(9)?,
     })
+}
+
+/// What the index keeps of a result: its source, its provenance's key, and the recipe's
+/// output it holds.
+#[derive(Debug, Clone, Copy)]
+pub struct ResultOf<'a> {
+    /// The dataset it was derived from.
+    pub source: &'a str,
+    /// Its provenance's key.
+    pub key: &'a str,
+    /// The output it holds.
+    pub output: &'a str,
 }
 
 impl Index {
@@ -111,7 +131,14 @@ impl Index {
                  kind TEXT NOT NULL,
                  bytes INTEGER NOT NULL,
                  PRIMARY KEY (dataset, path)
-             );",
+             );
+             CREATE TABLE IF NOT EXISTS results (
+                 dataset TEXT PRIMARY KEY REFERENCES datasets (id) ON DELETE CASCADE,
+                 source TEXT NOT NULL REFERENCES datasets (id),
+                 key TEXT NOT NULL,
+                 output TEXT NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS results_by_key ON results (source, key);",
         )
         .map_err(sql)?;
         Ok(Self { db })
@@ -159,23 +186,36 @@ impl Index {
             .ok_or_else(|| Error::not_found(format!("no project named {name:?}")))
     }
 
-    /// Adds `dataset`, being written, to project `project_id`.
-    pub fn add_dataset(&self, project_id: &str, dataset: &DatasetInfo) -> Result<()> {
-        self.db
-            .execute(
-                "INSERT INTO datasets (id, project, name, kind, state, created, frames, bytes, path)
-                 VALUES (?1, ?2, ?3, ?4, 'writing', ?5, 0, 0, ?6)",
-                params![
-                    dataset.id,
-                    project_id,
-                    dataset.name,
-                    dataset.kind,
-                    dataset.created.unix_nanos(),
-                    dataset.path.to_string_lossy()
-                ],
+    /// Adds `dataset`, being written, to project `project_id`; a result, with what it is the
+    /// result of.
+    pub fn add_dataset(
+        &mut self,
+        project_id: &str,
+        dataset: &DatasetInfo,
+        result: Option<ResultOf<'_>>,
+    ) -> Result<()> {
+        let t = self.db.transaction().map_err(sql)?;
+        t.execute(
+            "INSERT INTO datasets (id, project, name, kind, state, created, frames, bytes, path)
+             VALUES (?1, ?2, ?3, ?4, 'writing', ?5, 0, 0, ?6)",
+            params![
+                dataset.id,
+                project_id,
+                dataset.name,
+                dataset.kind,
+                dataset.created.unix_nanos(),
+                dataset.path.to_string_lossy()
+            ],
+        )
+        .map_err(sql)?;
+        if let Some(r) = result {
+            t.execute(
+                "INSERT INTO results (dataset, source, key, output) VALUES (?1, ?2, ?3, ?4)",
+                params![dataset.id, r.source, r.key, r.output],
             )
             .map_err(sql)?;
-        Ok(())
+        }
+        t.commit().map_err(sql)
     }
 
     /// Marks dataset `id` complete, with its frames and files.
@@ -209,15 +249,47 @@ impl Index {
         Ok(())
     }
 
-    /// Project `project`'s complete datasets, the newest first.
+    /// Project `project`'s complete datasets, the newest first: results aside, which are
+    /// listed with their source.
     pub fn datasets(&self, project: &str) -> Result<Vec<DatasetInfo>> {
         let mut q = self
             .db
             .prepare(&format!(
-                "{DATASET} WHERE p.name = ?1 AND d.state = 'complete' ORDER BY d.created DESC, d.id DESC"
+                "{DATASET} WHERE p.name = ?1 AND d.state = 'complete' AND r.source IS NULL
+                 ORDER BY d.created DESC, d.id DESC"
             ))
             .map_err(sql)?;
         let rows = q.query_map([project], dataset).map_err(sql)?;
+        rows.map(|r| r.map_err(sql)).collect()
+    }
+
+    /// Dataset `source`'s results, the newest first: complete ones, or every one, as it is
+    /// written too, with `all`.
+    pub fn results(&self, source: &str, all: bool) -> Result<Vec<DatasetInfo>> {
+        let complete = if all { "" } else { "AND d.state = 'complete'" };
+        let mut q = self
+            .db
+            .prepare(&format!(
+                "{DATASET} WHERE r.source = ?1 {complete} ORDER BY d.created DESC, d.id DESC"
+            ))
+            .map_err(sql)?;
+        let rows = q.query_map([source], dataset).map_err(sql)?;
+        rows.map(|r| r.map_err(sql)).collect()
+    }
+
+    /// Dataset `source`'s complete results of provenance `key`: each with the output it holds,
+    /// by output.
+    pub fn results_by_key(&self, source: &str, key: &str) -> Result<Vec<(String, DatasetInfo)>> {
+        let mut q = self
+            .db
+            .prepare(&format!(
+                "{DATASET} WHERE r.source = ?1 AND r.key = ?2 AND d.state = 'complete'
+                 ORDER BY r.output"
+            ))
+            .map_err(sql)?;
+        let rows = q
+            .query_map(params![source, key], |r| Ok((r.get(10)?, dataset(r)?)))
+            .map_err(sql)?;
         rows.map(|r| r.map_err(sql)).collect()
     }
 

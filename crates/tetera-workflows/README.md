@@ -1,6 +1,6 @@
 # tetera-workflows
 
-Tetera's workflows, L4 (plan §6.2 and §6.10): work that drives the instrument from start to end, run as jobs ([ADR-0020](../../docs/adr/0020-the-job-service.md)). Autofocus, scans and calibration come in P1.16 to P1.18.
+Tetera's workflows, L4 (plan §6.2 and §6.10): work that drives the instrument from start to end, and batches over what it recorded, run as jobs ([ADR-0020](../../docs/adr/0020-the-job-service.md)).
 
 - **`capture(rig, request, step)`** takes one frame, N frames at an interval, or a burst at the camera's full rate, into a new dataset ([ADR-0021](../../docs/adr/0021-datasets-on-disk.md)):
   - **The request** names the project, the dataset, and what to take: `single`, `series` (`count`, `interval_ms`) or `burst` (`count`). The camera's `mode` is 0, full resolution, unless the request names one; its `bit_depth` is 12, and its `exposure_ms` is the live view's. A request that can't be taken, or a project that isn't there, is refused before the camera is touched.
@@ -29,6 +29,12 @@ The `capture` Thing (`tetera-api`) runs it as a hardware job, its step the job's
   - **`master_flat`:** on the blank field, the focus 3 depths of field up, N frames less their dark, a `FlatField`; refused below 10 % of full scale or above 90 %; judged on a new frame in focus, each colour's worst 32 × 32 cell against its mean, with it and without;
   - **`pixel_size`:** on a sample with texture, the stage moved a quarter of the field's shorter side along +x, −x, +y and −y, back to the start between, each frame taken a settle after the stage is still; each pair's green images registered, and the similarity fitted: the pixel at the sample, the camera's angle and the camera-to-stage affine. A registration whose peak is under twice the next is refused, as a scene without texture;
   - **`colour`:** on a chart, centred, its layout and references given: the stage at each patch in turn, its middle 100 µm's colours less the dark and divided by the flat; white balance from the brightest grey; the CCM and the root-polynomial fit; ΔE00 over the chart for each, and for white balance alone.
+- **`batch(rig, request, step)`** (P1.19a, plan §6.11) runs a recipe over a dataset's frames, a compute job's work, and keeps what it gives beside the dataset:
+  - **what the recipe is given:** its input named `frames`, or else its one input that is neither `dark` nor `flat`, takes each frame, raw, grey or colour as the dataset holds it; `dark` the master dark of the calibration set the dataset names that matches the frame's mode, binning, gain and exposure; `flat` the set's flat. With `ColourFrom::Calibration`, the default, each `tetera.colour` node takes the set's white balance and CCM;
+  - **how it runs:** in tiles of `tile` when every step reaches a bounded way, whole frames otherwise, on the GPU when the backends have one; frames in order;
+  - **what it keeps:** each image or frame output a result, its frames the source's, its pixel scaled with its width; scalars and tables in the results' metadata. A cancel or an error leaves none;
+  - **reuse:** the provenance's key finds a run's results; when every output is there they are given back, `reused`, with the provenance of the run that made them. A partial set is removed and made again;
+  - **refused before it runs:** an input it can't give, frames of another type than the dataset's, an output a result can't hold (JPEG, floats), a recipe with no image, and masters the dataset's calibration hasn't. `vram` says what to ask of the job service's budget.
 - **`FocusProbe`** is what the search drives: a z move that returns once the stage is still, and a measure of an image exposed since. P1.16b's is the instrument; **`focus::synthetic::Synthetic`** is a stage with backlash and steps over a known curve with noise, for tests and examples.
 
 ## How to try it

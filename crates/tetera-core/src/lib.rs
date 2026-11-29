@@ -8,8 +8,10 @@
 //! - [`id`]: typed IDs that sort by creation;
 //! - [`error`]: one error type, with a kind and a context chain;
 //! - [`log`]: log records and the ring that keeps the newest;
-//! - [`frame`]: the frame model: formats, layouts, metadata, the pool, and views.
+//! - [`frame`]: the frame model: formats, layouts, metadata, the pool, and views;
+//! - [`digest`]: SHA-256, from FIPS 180-4, which names a result's provenance (P1.19a).
 
+pub mod digest;
 pub mod error;
 pub mod frame;
 pub mod geometry;
