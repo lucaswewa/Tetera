@@ -85,6 +85,20 @@ impl Recipe {
     }
 }
 
+/// Tetera's own recipes, as `recipes/` has them (P1.19b): the live chain, crop and measure,
+/// denoise, and denoise and colour.
+pub fn stock() -> Vec<Recipe> {
+    [
+        include_str!("../recipes/live-chain.json"),
+        include_str!("../recipes/crop-and-measure.json"),
+        include_str!("../recipes/denoise.json"),
+        include_str!("../recipes/denoise-and-colour.json"),
+    ]
+    .into_iter()
+    .map(|text| Recipe::from_json(text).expect("a stock recipe is one"))
+    .collect()
+}
+
 /// A map whose keys must each appear once: JSON allows a key twice, and would keep the last.
 fn unique_keys<'de, D, V>(deserializer: D) -> std::result::Result<BTreeMap<String, V>, D::Error>
 where
@@ -205,5 +219,25 @@ mod tests {
             schema["required"],
             serde_json::json!(["name", "nodes", "outputs"])
         );
+    }
+
+    #[test]
+    fn the_stock_recipes_each_plan_under_their_own_name() {
+        let registry = crate::Registry::stock();
+        let recipes = stock();
+        let names: Vec<&str> = recipes.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "live chain",
+                "crop and measure",
+                "denoise",
+                "denoise and colour"
+            ]
+        );
+        for r in &recipes {
+            assert!(!r.summary.is_empty(), "{}", r.name);
+            crate::Plan::new(r, &registry).unwrap();
+        }
     }
 }

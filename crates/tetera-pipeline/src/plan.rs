@@ -12,7 +12,9 @@ use std::fmt;
 use tetera_core::{Error, Result};
 
 /// One thing wrong with a recipe: where, and what.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 pub struct Problem {
     /// Where in the recipe, such as ``node `stats`, input `image` ``.
     pub at: String,

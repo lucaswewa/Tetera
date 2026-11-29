@@ -25,6 +25,7 @@ tetera-core.workspace = true
 tetera-hal.workspace = true
 tetera-imaging.workspace = true
 tetera-jobs.workspace = true
+tetera-pipeline.workspace = true
 tetera-sim.workspace = true
 tetera-store.workspace = true
 tetera-workflows.workspace = true
@@ -33,7 +34,6 @@ tracing.workspace = true
 
 [dev-dependencies]
 teta-wot = { workspace = true, features = ["testing"] }
-tetera-pipeline.workspace = true
 tokio-tungstenite.workspace = true
 
 [lints]

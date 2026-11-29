@@ -11,18 +11,21 @@
 //! - [`framelog`]: the scratch frame log: raw frames appended to segment files as fast as the
 //!   camera makes them.
 //! - [`ingest`](mod@ingest): a frame log into a dataset, step by step, stopped when told.
+//! - [`recipes`]: recipes saved by name, as JSON, in `tetera.db` (P1.19b).
 
 pub mod calibration;
 pub mod dataset;
 pub mod framelog;
 pub mod index;
 pub mod ingest;
+pub mod recipes;
 pub mod store;
 
 pub use dataset::{DatasetReader, DatasetSpec, Derivation, Metadata, Samples, Stack};
 pub use framelog::{FrameLog, FrameLogWriter, LogEntry, LogHeader};
 pub use index::{DatasetInfo, FileInfo, Index, Project};
 pub use ingest::{ingest, ingest_first};
+pub use recipes::{Recipes, SavedRecipe};
 pub use store::{DatasetWriter, Store};
 
 #[cfg(test)]

@@ -1,18 +1,24 @@
-//! Batches (P1.19a) on the virtual instrument at 10×: a 5 × 5 scan's dataset run through
+//! Batches (P1.19a and P1.19b) on the virtual instrument at 10×, over HTTP through the
+//! `pipeline` Thing: a 5 × 5 scan's dataset run through a recipe saved from
 //! `recipes/denoise-and-colour.json`, its dark taken away, demosaicked, denoised by the
-//! bilateral filter, white-balanced and colour-corrected, as a compute job:
+//! bilateral filter, white-balanced and colour-corrected, as compute jobs:
 //!
 //! - **the calibration first,** the master darks and the colour on the chart, so that the
 //!   scan's dataset names a set with a dark and a CCM for the batch to take;
+//! - **the recipe saved** through the Thing, its bilateral filter a little stronger;
 //! - **whole frames, then tiles of 1,024,** each kept as a result beside the scan, the tiled
 //!   one checked against the whole, sample for sample;
-//! - **then again, reused:** the same recipe and inputs find the result there.
+//! - **then again, reused:** the same recipe and inputs find the result there; and the scan's
+//!   results, as the Thing lists them.
 //!
 //! It prints the provenance, and writes the first result frame as a JPEG to `target/batch/`.
 //!
 //! Run it with `cargo run --release -p tetera-api --features cuda --example batch`; `-- --smoke`
 //! does the same, smaller, with a small sensor on the CPU.
 
+use serde_json::{Value, json};
+use std::io::{Read, Write};
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 use tetera_api::instrument::{
@@ -23,12 +29,9 @@ use tetera_hal::Stage;
 use tetera_hal::camera::{Camera, CameraConfig};
 use tetera_hal::objective::ObjectiveMount;
 use tetera_imaging::correct::DarkLibrary;
-use tetera_jobs::{JobKind, JobState};
-use tetera_pipeline::{Recipe, Registry};
 use tetera_sim::light::CHANNEL;
 use tetera_store::Samples;
 use tetera_store::calibration::Measurement;
-use tetera_workflows::batch::{BatchRequest, BatchResult, BatchRig, ColourFrom, batch, vram};
 use tetera_workflows::calibrate::{
     CalibrationRig, Chart, ColourRequest, DarkRequest, colour, master_dark,
 };
@@ -194,104 +197,118 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         scanned.seconds
     );
 
-    // The batch, as a compute job: whole frames, then tiles, then again.
-    let recipe = Recipe::from_json(RECIPE)?;
-    let registry = Arc::new(Registry::stock());
-    let plan = tetera_pipeline::Plan::new(&recipe, &registry)?;
-    let previews = instrument.previews.clone();
-    let run = |tile: Option<[u32; 2]>| -> Result<BatchResult, Box<dyn std::error::Error>> {
-        let request = BatchRequest {
-            dataset: dataset.clone(),
-            recipe: recipe.clone(),
-            frames: None,
-            tile,
-            colour: ColourFrom::Calibration,
-        };
-        let (store, calibration, registry, previews) = (
-            store.clone(),
-            calibration.clone(),
-            registry.clone(),
-            previews.clone(),
-        );
-        let id = service.jobs().submit(
-            JobKind::Compute,
-            "batch",
-            vram(&plan, compute.sensor[0], compute.sensor[1], tile),
-            move |ctx| {
-                let rig = BatchRig {
-                    store: &store,
-                    calibrations: Some(calibration.store()),
-                    registry: &registry,
-                    compute: &previews,
-                };
-                let r = batch(&rig, &request, &mut |done, message| {
-                    ctx.progress(done, message);
-                    ctx.check()
-                })?;
-                serde_json::to_value(&r)
-                    .map_err(|e| tetera_core::Error::internal(format!("a batch's result: {e}")))
-            },
-        )?;
-        let job = service.jobs().wait(&id, Duration::from_secs(600))?;
-        if job.state != JobState::Succeeded {
-            return Err(format!("the batch {}: {:?}", job.state.name(), job.error).into());
-        }
-        Ok(serde_json::from_value(job.result.unwrap_or_default())?)
-    };
-    let read = |r: &BatchResult| -> Result<Vec<Samples>, Box<dyn std::error::Error>> {
-        let reader = store.read(&r.results[0].dataset.id)?;
+    // The batch over HTTP, through the `pipeline` Thing: a recipe saved, then run on the
+    // scan's dataset as compute jobs: whole frames, then tiles, then again.
+    let runtime = tokio::runtime::Runtime::new()?;
+    let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))?;
+    let addr = listener.local_addr()?;
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let serving = runtime.spawn(service.serve(listener, async {
+        let _ = stopped.await;
+    }));
+    let mut recipe: Value = serde_json::from_str(RECIPE)?;
+    recipe["name"] = json!("denoise and colour, smoother");
+    recipe["nodes"][2]["params"]["sigma_range"] = json!(160);
+    let name = recipe["name"].clone();
+    let saved = invoke(addr, "/pipeline/save_recipe", json!({ "recipe": recipe }))?;
+    let recipes = get(addr, "/pipeline/recipes")?;
+    println!(
+        "\nThrough the `pipeline` Thing at {addr}: recipe `{}` saved, beside {} of Tetera's own.",
+        saved["name"].as_str().unwrap_or_default(),
+        recipes
+            .as_array()
+            .map_or(0, |r| r.iter().filter(|r| r["stock"] == true).count())
+    );
+    let read = |r: &Value| -> Result<Vec<Samples>, Box<dyn std::error::Error>> {
+        let id = r["results"][0]["dataset"]["id"]
+            .as_str()
+            .unwrap_or_default();
+        let reader = store.read(id)?;
         Ok((0..reader.frames())
             .map(|t| reader.read(t))
             .collect::<tetera_core::Result<_>>()?)
     };
-    let whole = run(None)?;
-    let p = &whole.provenance;
+    let seconds = |r: &Value| r["seconds"].as_f64().unwrap_or(0.0);
+    let whole = run(
+        addr,
+        json!({ "dataset": dataset, "recipe": name, "whole": true }),
+    )?;
+    let p = &whole["provenance"];
+    let frames = whole["frames"].as_f64().unwrap_or(1.0);
     println!(
-        "\nThe batch, whole frames on the {}: {} frames in {:.2} s, {:.2} s a frame.",
-        p.backend,
-        whole.frames,
-        whole.seconds,
-        whole.seconds / whole.frames as f64
+        "The batch, whole frames on the {}: {frames} frames in {:.2} s, {:.2} s a frame.",
+        p["backend"].as_str().unwrap_or_default(),
+        seconds(&whole),
+        seconds(&whole) / frames
     );
-    println!("  Its provenance, key {}:", p.key);
-    for node in &p.nodes {
-        println!("    {} ({} v{})", node.id, node.node, node.version);
+    println!(
+        "  Its provenance, key {}:",
+        p["key"].as_str().unwrap_or_default()
+    );
+    for node in p["nodes"].as_array().into_iter().flatten() {
+        let text = |k: &str| node[k].as_str().unwrap_or_default().to_string();
+        println!("    {} ({} v{})", text("id"), text("node"), node["version"]);
     }
     println!(
         "    on {}, Tetera {}; given {}.",
-        p.inputs["dataset"], p.tetera, p.inputs["given"]
+        p["inputs"]["dataset"].as_str().unwrap_or_default(),
+        p["tetera"].as_str().unwrap_or_default(),
+        p["inputs"]["given"]
     );
-    let colour_node = p.recipe.nodes.iter().find(|n| n.id == "colour");
+    let colour_node = p["recipe"]["nodes"]
+        .as_array()
+        .and_then(|n| n.iter().find(|n| n["id"] == "colour"))
+        .cloned()
+        .unwrap_or_default();
     println!(
         "    the colour from calibration {}: white balance {}, the CCM {}.",
-        p.inputs["calibration"],
-        colour_node.map_or(serde_json::Value::Null, |n| n.params["white_balance"]
-            .clone()),
-        colour_node.map_or(serde_json::Value::Null, |n| n.params["matrix"].clone())
+        p["inputs"]["calibration"],
+        colour_node["params"]["white_balance"],
+        colour_node["params"]["matrix"]
     );
     let first = read(&whole)?;
-    for o in &whole.results {
-        store.delete(&o.dataset.id)?;
+    for o in whole["results"].as_array().into_iter().flatten() {
+        invoke(
+            addr,
+            "/datasets/delete",
+            json!({ "id": o["dataset"]["id"] }),
+        )?;
     }
     let tile = if smoke { [256, 256] } else { [1_024, 1_024] };
-    let tiled = run(Some(tile))?;
+    let tiled = run(
+        addr,
+        json!({ "dataset": dataset, "recipe": name, "tile": tile }),
+    )?;
     let same = read(&tiled)? == first;
     println!(
         "The batch in tiles of {} × {}: {:.2} s; the same as whole, sample for sample: {same}.",
-        tile[0], tile[1], tiled.seconds
+        tile[0],
+        tile[1],
+        seconds(&tiled)
     );
     if !same {
         return Err("a tiled batch gave something else than the whole one".into());
     }
-    let again = run(Some(tile))?;
+    let again = run(
+        addr,
+        json!({ "dataset": dataset, "recipe": name, "tile": tile }),
+    )?;
+    let made = tiled["results"][0]["dataset"]["id"].clone();
     println!(
         "Again, the same recipe and inputs: reused {} in {:.3} s, the result {}.",
-        again.reused, again.seconds, again.results[0].dataset.id
+        again["reused"],
+        seconds(&again),
+        made.as_str().unwrap_or_default()
     );
-    if !again.reused || again.results[0].dataset.id != tiled.results[0].dataset.id {
+    if again["reused"] != true || again["results"][0]["dataset"]["id"] != made {
         return Err("the same recipe and inputs ran again".into());
     }
-    let info = store.dataset(&tiled.results[0].dataset.id)?;
+    let listed = invoke(addr, "/pipeline/results", json!({ "dataset": dataset }))?;
+    println!(
+        "The scan's results, as `pipeline/results` lists them: {}, each with its provenance.",
+        listed.as_array().map_or(0, Vec::len)
+    );
+    let info = store.dataset(made.as_str().unwrap_or_default())?;
     println!(
         "The result: {}, {} frames, {:.1} MB, in {}.",
         info.name,
@@ -299,6 +316,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         info.bytes as f64 / 1e6,
         root.join("data").join(&info.path).display()
     );
+    let _ = stop.send(());
+    runtime.block_on(serving)??;
 
     // A look at its first frame.
     let reader = store.read(&info.id)?;
@@ -313,10 +332,75 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         )?;
         println!("Its first frame: {}.", out.join("first.jpg").display());
     }
-    drop(service);
+    drop(store);
+    drop(runtime);
     std::fs::remove_dir_all(&root)?;
     if smoke {
         println!("\nsmoke: ok");
     }
     Ok(())
+}
+
+/// Runs a batch through `pipeline/run` with `body`, and follows its job to its end through
+/// the `jobs` Thing: the batch's result.
+fn run(addr: SocketAddr, body: Value) -> Result<Value, Box<dyn std::error::Error>> {
+    let job = invoke(addr, "/pipeline/run", body)?;
+    let id = job["id"].clone();
+    loop {
+        let now = invoke(addr, "/jobs/get", json!({ "id": id }))?;
+        match now["state"].as_str() {
+            Some("succeeded") => return Ok(now["result"].clone()),
+            Some("failed" | "cancelled") => return Err(format!("the batch: {now}").into()),
+            _ => std::thread::sleep(Duration::from_millis(20)),
+        }
+    }
+}
+
+/// Invokes the action at `path` with `body`, and follows its invocation to its end: its output.
+fn invoke(addr: SocketAddr, path: &str, body: Value) -> Result<Value, Box<dyn std::error::Error>> {
+    let started = http(addr, "POST", path, Some(&body))?;
+    let href = started["href"]
+        .as_str()
+        .unwrap_or_default()
+        .replace(&format!("http://{addr}"), "");
+    loop {
+        let now = http(addr, "GET", &href, None)?;
+        match now["status"].as_str() {
+            Some("pending" | "running") => std::thread::sleep(Duration::from_millis(10)),
+            Some("completed") => return Ok(now["output"].clone()),
+            _ => return Err(format!("{path}: {now}").into()),
+        }
+    }
+}
+
+/// The property at `path`.
+fn get(addr: SocketAddr, path: &str) -> Result<Value, Box<dyn std::error::Error>> {
+    http(addr, "GET", path, None)
+}
+
+/// `method path`, with a JSON `body` if given, over a plain socket: the answer's JSON.
+fn http(
+    addr: SocketAddr,
+    method: &str,
+    path: &str,
+    body: Option<&Value>,
+) -> Result<Value, Box<dyn std::error::Error>> {
+    let body = body.map(Value::to_string).unwrap_or_default();
+    let mut s = std::net::TcpStream::connect(addr)?;
+    write!(
+        s,
+        "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )?;
+    let mut answer = Vec::new();
+    s.read_to_end(&mut answer)?;
+    let end = answer
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .map_or(answer.len(), |at| at + 4);
+    let head = String::from_utf8_lossy(&answer[..end]);
+    if !head.starts_with("HTTP/1.1 2") {
+        return Err(format!("{head}{}", String::from_utf8_lossy(&answer[end..])).into());
+    }
+    Ok(serde_json::from_slice(&answer[end..])?)
 }

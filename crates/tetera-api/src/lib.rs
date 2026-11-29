@@ -34,6 +34,7 @@ pub mod instrument;
 pub mod jobs;
 pub mod media;
 pub mod objective;
+pub mod pipeline;
 pub mod preview;
 pub mod scan;
 pub mod server;
