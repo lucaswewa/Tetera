@@ -192,6 +192,23 @@ fn a_dark_replaces_the_one_for_its_configuration_and_masters_read_back() {
     // A missing file is said.
     std::fs::remove_file(scratch.0.join("calibration/10x/1/master-1.raw")).unwrap();
     assert!(again.masters(&v2).is_err());
+    // Within 2 % of an exposure is that exposure's: mode 0 at 5.05 ms replaces 5 ms's.
+    let near = MasterDark {
+        exposure: Duration::from_micros(5_050),
+        ..dark(0, 5, 500)
+    };
+    let v3 = again
+        .record(
+            "10x",
+            Measurement::Darks(vec![(near, serde_json::json!({}))]),
+        )
+        .unwrap();
+    assert_eq!(v3.darks.len(), 3, "{:?}", v3.darks);
+    assert!(
+        v3.darks
+            .iter()
+            .any(|d| d.mode == 0 && (d.exposure_ms - 5.05).abs() < 1e-9)
+    );
 }
 
 #[test]

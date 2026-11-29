@@ -128,4 +128,9 @@ exclude_re = [
     # has probability nil, and either side of it is as good.
     "replace < with <= in pixel_size$",
     "replace < with <= in colour$",
+    # A preview's masters binned by 1, or not binned: the same mosaic.
+    "replace > with >= in preview$",
+    # A dark exactly 2 % from a set's: either way, one of the two is kept, as the library
+    # would select it.
+    "replace > with >= in Calibrations::record",
 ]

@@ -1094,6 +1094,27 @@ mod tests {
         )
         .to_json();
         assert!(!plain.contains("tetera.dark") && !plain.contains("tetera.flat"));
+        // A black level above full scale held just under it.
+        let small = MosaicLayout {
+            significant_bits: 8,
+            ..raw
+        };
+        let clamped = calibrated_recipe(
+            &small,
+            300,
+            (640, 427),
+            &Corrections {
+                dark: false,
+                flat: false,
+                ..corrections
+            },
+        )
+        .to_json()
+        .replace([' ', '\n'], "");
+        assert!(
+            clamped.contains("\"black\":254") && clamped.contains("\"white\":255"),
+            "{clamped}"
+        );
         assert!(plain.replace([' ', '\n'], "").contains("\"black\":100"));
         assert_eq!(
             recipe(&raw, 100, (640, 427), [1.0; 3]).to_json(),
