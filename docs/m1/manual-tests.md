@@ -450,3 +450,12 @@ The owner runs this, from the installed system service, with Checkpoints A's and
 - [ ] `sudo systemctl restart tetera`, fit `"10x"`, then `curl http://127.0.0.1:8310/calibration/current` — expect the same version: the sets survive a restart, their masters in `/var/lib/tetera/calibration/10x/`.
 - [ ] `sudo systemctl kill -s KILL tetera` — expect it active again a few seconds later, with a new PID; `sudo systemctl stop tetera` — expect it to stop cleanly, and stay down.
 - **Result:** see [P1.18c's notes](notes/P1.18c-calibration-sets-the-isp-and-the-calibration-thing.md#checkpoint-c).
+
+## P1.19a: Results and their provenance
+
+- **Prerequisites:** the phase's branch; the CUDA toolkit 13.3 in WSL, and the GPU.
+- [ ] `cargo run --release -p tetera-api --features cuda --example batch` — expect 10× calibrated, a master dark and the colour; a 5 × 5 scan of H&E at 5472 × 3648 naming that version; then `denoise and colour` over its 25 frames as a compute job on the GPU, whole frames in about half a second a frame; its provenance, each node's version, the dataset, the calibration's version, white balance and CCM; in tiles of 1,024 the same sample for sample; then again, reused in a few milliseconds. About a minute.
+- [ ] Open `target/batch/first.jpg` — expect the scan's first tile in colour: tissue pink, nuclei purple, the glass a neutral grey, its grain smoothed.
+- [ ] `cargo run --release -p tetera-api --example batch -- --smoke` — expect `smoke: ok`.
+- [ ] `cargo test -p tetera-core -p tetera-pipeline -p tetera-store -p tetera-workflows` — expect them to pass; and `TETERA_CUDA=1 cargo test -p tetera-workflows --features cuda batch` — expect the GPU's tiles to give what the CPU's whole frames do.
+- **Result:** see the [notes](notes/P1.19a-results-and-their-provenance.md#manual-test).
