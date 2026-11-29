@@ -525,9 +525,7 @@ impl StatusThing {
                     let levels = status.levels();
                     let _ = thing.status.set(status.clone());
                     if said.as_ref() != Some(&levels) {
-                        if said.is_some() || status.level != Level::Ok {
-                            tracing::info!(level = ?status.level, "the status changed");
-                        }
+                        tracing::info!(level = ?status.level, "the status is {:?}", status.level);
                         thing.changed.emit(status);
                         said = Some(levels);
                     }
