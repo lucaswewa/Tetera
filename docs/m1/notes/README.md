@@ -49,6 +49,6 @@ One file per phase, from the [template](template.md): what was built, how to try
 | P1.18c | Calibration sets, the ISP and the `calibration` Thing | Done | [P1.18c](P1.18c-calibration-sets-the-isp-and-the-calibration-thing.md) |
 | P1.19a | Results and their provenance | Done | [P1.19a](P1.19a-results-and-their-provenance.md) |
 | P1.19b | The `pipeline` Thing | Done | [P1.19b](P1.19b-the-pipeline-thing.md) |
-| P1.19c | Exports | Not started | — |
+| P1.19c | Exports | Done | [P1.19c](P1.19c-exports.md) |
 | P1.20 | Status, logs, power and settings | Not started | — |
 | P1.21 | Milestone 1 close | Not started | — |
