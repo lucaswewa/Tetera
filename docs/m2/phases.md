@@ -71,13 +71,14 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | ADRs | — |
 | Gates | G1 |
 | First estimate | code 140 (what holds the camera, read from the jobs 60; the camera's rule told 50; the reason given 30) · tests 200 · examples 30 · docs-as-code 20 · glue 30 = **420** (550 at ×1.3) |
+| Second estimate | code 180 (the hold: the hardware jobs running, the camera's rule told, its watch begun again when a hold ends, 80; the soak's watch of the status, a Fault failing it, 100) · tests 260 · examples 40 · docs-as-code 20 · glue 10 = **510** (660 at ×1.3), on 2026-11-30. The crates add `xtask`, for the soak |
 
 **Goal.** No Fault while a job holds the camera between frames.
 
 **Scope.**
 
 - **The camera's health** (P1.20a's rule: "streaming, but no frame for 2 s") knows when a hardware job holds the camera: a capture, a batch's acquisition, a scan, autofocus. While one does, a gap between frames is the job's, and the camera reads OK with the reason "held by job <name>".
-- **A real stall still shows:** a job that holds the camera and gets no frame for longer than its own longest wait (the snap's time-out) reads a Fault, as before.
+- **A real stall still shows:** a job that holds the camera and gets no frame for longer than its own longest wait (the snap's time-out) reads a Fault, as before. *At the second estimate:* the job finds it, not the status. A paused scan holds the camera without a frame as long as its user likes, so no wait is safe for the status; and a job's frames go to its own sink, which the camera Thing doesn't count. A job whose snap times out fails, which the jobs subsystem shows, and the live view started again after it reads the camera's Fault, as before.
 
 **Out of scope.** The other subsystems' rules; WSL's clock drift (R11, M5).
 
