@@ -98,7 +98,7 @@ Each phase's second estimate, made before its code and counting doc comments and
 | P1.20a | Status | 1,430 | 1,374 | ×0.96 | 629 | 525 |
 | P1.20b | Logs and settings | 1,620 | 1,729 | ×1.07 | 882 | 661 |
 | P1.20c | Power | 900 | 1,331 | ×1.48 | 597 | 504 |
-| P1.21 | Milestone 1 close | 1,280 | 1,808 | ×1.41 | 1,277 | 430 |
+| P1.21 | Milestone 1 close | 1,280 | 2,499 | ×1.95 | 1,346 | 1,035 |
 
 ## What worked
 
@@ -121,6 +121,7 @@ Each phase's second estimate, made before its code and counting doc comments and
   - an IPC handle opened from another process, for Python workers (P1.04a);
   - extension nodes in the catalogue and in recipes (P1.19b);
   - extensions' health in the status (P1.20a);
+  - **the status's false faults:** under the soak's back-to-back captures and scans, the camera's health read a fault, "streaming, but no frame for 2 s", while a job held the camera between frames; 59 times in 9 min. The status should know when a job holds the camera (P1.21);
   - non-local means, BM3D and learned denoisers, as extensions (P1.07a).
 - **For M3:** tiled z-stacks and the histo scan (P1.17b).
 - **For M4, the frontend:**
