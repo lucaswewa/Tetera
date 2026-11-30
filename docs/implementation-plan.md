@@ -5,7 +5,7 @@
 | Status | **Draft for the owner's review**, 2026-11-26. 16 questions answered the same day ([§14](#14-questions-for-the-owner)). Nothing is built until the owner approves it |
 | Covers | Architecture for all five milestones, the phase overview of every milestone, the local gates, the toolchain set-up, risks, and the questions this draft needs answered |
 | Inputs | [`goal.md`](goal.md) (the build specification, `tetera.md` until P1.01); `OScope` at `../OScope` (its plan, 62 ADRs, both retrospectives, `hardware.md`); `teta-wot` v0.2.0 at `../teta-wot`; this PC's toolchains, checked on 2026-11-26 |
-| Next | Milestone 1 closed on 2026-11-30. Milestone 2's phase specs, drafted in [`m2/phases.md`](m2/phases.md) on 2026-11-30 for the owner's review; then phase P2.00 |
+| Next | Milestone 1 closed on 2026-11-30. Milestone 2's phase specs, in [`m2/phases.md`](m2/phases.md), approved by the owner on 2026-11-30; phase P2.00 first |
 
 **How to review it.** Every proposal the owner hasn't confirmed yet is marked *(proposed)*. Every open question is in [§14](#14-questions-for-the-owner), with the answer this draft assumes. Answer there, and the plan changes to match, with a row in the [change log](#appendix-d-change-log).
 
@@ -726,13 +726,13 @@ Each driver phase is *Done* only after the owner has run its manual test on the 
 | P5.06 | Performance | The raw path at the camera's rate to scratch; preview latency and rate; GPU tuning; memory; several clients; H.264 only if needed | — |
 | P5.07 | Packaging and release 1.0 | A `.deb` and the systemd unit for WSL; a Windows bootstrap (`.wslconfig`, the task, usbipd); a 24-hour soak; the user's guide; the release; the retrospective | 0042 |
 
-**In all:** 95 phases, plus the spike: M1 49, as delivered; M2 17, as drafted; M3 10, M4 12, M5 7.
+**In all:** 95 phases, plus the spike: M1 49, as delivered; M2 17, as specified; M3 10, M4 12, M5 7.
 
 **Each phase's status** is in its milestone's notes' index, [`m1/notes/README.md`](m1/notes/README.md) and [`m2/notes/README.md`](m2/notes/README.md): *Not started*, *In review* or *Done*.
 
 **Milestone 1's detailed specs** are in [`m1/phases.md`](m1/phases.md): about 34,800 lines by first estimates. P1.14 and P1.15 were over 2,000 lines, and the owner split each in two on 2026-11-26.
 
-**Milestone 2's** are in [`m2/phases.md`](m2/phases.md), drafted on 2026-11-30 for the owner's review: about 20,900 lines by first estimates, 27,100 at ×1.3.
+**Milestone 2's** are in [`m2/phases.md`](m2/phases.md), approved by the owner on 2026-11-30: about 20,900 lines by first estimates, 27,100 at ×1.3.
 
 ## 10. Planned ADRs
 
@@ -1042,7 +1042,7 @@ Each question has this draft's assumption in **bold**. Answer any of them, and t
 - **Q34. Trust.** Are extensions trusted code, or should packages be signed and checked? **Trusted, and unsigned, in v1.**
 - **Q35. UI from extensions.** Panels described as data only, or real frontend code loaded at run time? **Data only.**
 
-Asked with Milestone 2's specs on 2026-11-30, each explained in [`m2/phases.md`](m2/phases.md#questions-for-the-owner):
+Asked with Milestone 2's specs on 2026-11-30, each explained in [`m2/phases.md`](m2/phases.md#questions-for-the-owner). *Answered: the owner approved every answer below on 2026-11-30.*
 
 - **Q53. Splitting M2.** The plan's eight phases split into 16 along their seams now, rather than at their second estimates? **Yes: 17 with P2.00, none over 2,000 at ×1.3.**
 - **Q54. The status's false faults.** In a phase of their own, first, or with P2.01b's change to the status? **Their own, P2.00, first.**
@@ -1248,3 +1248,4 @@ Asked with Milestone 2's specs on 2026-11-30, each explained in [`m2/phases.md`]
 | 2026-11-30 | **P1.21 measured 2,499 lines against its estimate of 1,280 (×1.95):** code 1,346, tests 1,035, the tests doubled by a fake server that G3's mutants asked for, to drive the soak's orchestration. `cargo xtask perf` judges §6.15's budgets from six examples' `perf:` lines: on the RTX A2000, eight met, and the virtual camera's full frame still (41 ms) and jogging at 1 mm/s (123 ms) missed and explained, as P1.12c measured them on the RTX 3070 Ti. `cargo xtask soak` finds growth by the Theil–Sen slope and its confidence interval; a leak injected on purpose was caught in five minutes. **Milestone 1:** P1.01 to P1.20c measured 88,186 lines against 65,500 estimated (×1.35); the [retrospective](m1/retrospective.md) has each phase, and what M2 inherits ([notes](m1/notes/P1.21-milestone-1-close.md#size)) |
 | 2026-11-30 | **Milestone 1 closed:** the owner ran the milestone's demo on P1.21's branch after G3, and every step passed: Checkpoints A, B and C from the installed system service, P1.19c's OME-TIFF in Fiji with Bio-Formats, the status and the logs, and P1.20c's four power actions for real, the service and WSL restarted and Windows rebooted and shut down. P1.21 merged without a release tag; M2 starts with its own approval ([notes](m1/notes/P1.21-milestone-1-close.md#the-owners-checkpoints)) |
 | 2026-11-30 | **Milestone 2's phase specs drafted** in [`m2/phases.md`](m2/phases.md) for the owner's review: the plan's eight phases split along their seams into 16, and P2.00 added for the status's false faults that M1's retrospective found; 17 phases, about 20,900 lines by first estimates, none over 2,000 at ×1.3. Questions Q53–Q62 asked with them, each with the answer the specs assume. 95 phases in all |
+| 2026-11-30 | **The owner approved Milestone 2's specs,** with every answer they assumed: M2 split into 17 phases (Q53), P2.00 first (Q54); changes to extensions at the next start (Q55); ABI 1 growing until M2's close, then frozen (Q56); the `zip` crate, deflate only (Q57); NumPy and pytest for the Python SDK (Q58); a socket pair to each worker (Q59); `gpu` and `instrument` permissions (Q60); samples in `extensions/samples/` (Q61); extension workflows alone in the `workflows` Thing (Q62) |

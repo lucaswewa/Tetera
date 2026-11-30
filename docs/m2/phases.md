@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Draft for the owner's review**, 2026-11-30 |
+| Status | **Approved by the owner**, 2026-11-30, with every answer it assumed to Q53–Q62 |
 | Covers | Every phase of Milestone 2, extensions: P2.00 and P2.01a–P2.08b |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.12](../implementation-plan.md#612-extensions) gives the design, its [§9](../implementation-plan.md#milestone-2-extensions) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | M1 as merged (`d2f28f3`); [M1's retrospective](../m1/retrospective.md), what M2 inherits and how estimates went; OScope's documents on its packages, Rust ABI and Python runtime (its ADRs 0018–0020 and the notes of its P24–P27), read for their ideas under ADR-0002 |
@@ -58,7 +58,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 - **ADRs:** 0025 (P2.01a), 0026 (P2.02a), 0027 (P2.03b), 0028 (P2.04a), 0029 (P2.06a), 0030 (P2.07a).
 - **No checkpoint** is planned in M2. Its close has the milestone's demo, which the owner runs (P2.08b).
 
-**The questions this draft assumes answers to** are Q53–Q62, in [plan §14](../implementation-plan.md#e-extensions), each with the answer assumed. They are gathered at the [end](#questions-for-the-owner).
+**The questions this draft asked,** Q53–Q62, are in [plan §14](../implementation-plan.md#e-extensions) and gathered at the [end](#questions-for-the-owner). The owner approved every answer it assumed on 2026-11-30.
 
 ---
 
@@ -87,7 +87,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 
 **Tests.** The rule with a hardware job running, and without; a stall under a job past the snap's time-out. **Broken on purpose:** the rule told nothing of the jobs; the soak's count of Faults must catch it.
 
-**Open questions.** Q54 (assumed: its own phase, first).
+**Open questions.** Q54 (answered: its own phase, first).
 
 ---
 
@@ -127,7 +127,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 
 **Tests.** A manifest's every field, and the unknown one; the API's range against this one, and a newer manifest; each guard on its own hostile package (traversal, absolute path, a link, a bomb that says less than it unpacks, a bad checksum, duplicate names, too many entries); the same package's SHA-256 twice. **Broken on purpose:** the traversal guard and the size guard, each removed in turn.
 
-**Open questions.** Q34 (answered: trusted, unsigned), Q57 (assumed: the `zip` crate, deflate only), Q60 (assumed: permissions declared, and lent only as declared).
+**Open questions.** Q34 (answered: trusted, unsigned), Q57 (answered: the `zip` crate, deflate only), Q60 (answered: permissions declared, and lent only as declared).
 
 ---
 
@@ -162,7 +162,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 
 **Tests.** Each change, and each across a start; the same package twice; a conflict; a failure part-way, leaving nothing; the incoming folder emptied; the Thing over HTTP. **Broken on purpose:** the rename of `state.json` (a test must find a torn state refused, not half-read), and the load plan's check of a removal asked.
 
-**Open questions.** Q55 (assumed: at the next start).
+**Open questions.** Q55 (answered: at the next start).
 
 ---
 
@@ -199,7 +199,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 
 **Tests.** The layouts pinned; a library of another version, one without the symbol, one whose description names what its manifest doesn't; a panic in the extension and in the host's functions; an output made twice. The tests build the sample libraries with cargo once a run. **Broken on purpose:** the version check (a test loads a library of another version and must see it refused), and the panic guard on the host's side.
 
-**Open questions.** Q29 (answered: in-process `cdylib`s), Q56 (assumed: ABI 1 grows until M2's close), Q61 (assumed: samples in `extensions/samples/`).
+**Open questions.** Q29 (answered: in-process `cdylib`s), Q56 (answered: ABI 1 grows until M2's close), Q61 (answered: samples in `extensions/samples/`).
 
 ---
 
@@ -332,7 +332,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 
 **Tests.** Segments made, mapped and dropped, the name gone; a message's framing, and a truncated or oversized one; the round trip across languages (`TETERA_PYTHON=1`); the Python side's own tests. **Broken on purpose:** the length check on a message (a test sends one past the limit), and a segment left mapped read-write as an input.
 
-**Open questions.** Q58 (assumed: NumPy and pytest), Q59 (assumed: a socket pair).
+**Open questions.** Q58 (answered: NumPy and pytest), Q59 (answered: a socket pair).
 
 ---
 
@@ -464,7 +464,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 
 **Tests.** Each instrument call through the ABI; a workflow without the permission; a cancel mid-move and mid-snap; a workflow that ignores a cancel; a panic in a workflow, as the job's error; the Thing over HTTP. **Broken on purpose:** the cancel's reach into the instrument calls, and the permission check.
 
-**Open questions.** Q60, Q62 (assumed: extension workflows only).
+**Open questions.** Q60, Q62 (answered: extension workflows only).
 
 ---
 
@@ -631,7 +631,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 
 ## Questions for the owner
 
-Each is also in [plan §14](../implementation-plan.md#e-extensions). The answer in bold is what this draft assumes.
+Each is also in [plan §14](../implementation-plan.md#e-extensions). The answer in bold is what this draft assumed; **the owner approved them all on 2026-11-30.**
 
 - **Q53. Splitting M2.** The plan's eight phases, split into 16 along their seams now, rather than at their second estimates, as M1's 21 became 49? **Yes: 17 phases with P2.00, none over 2,000 at ×1.3.**
 - **Q54. The status's false faults.** M1's retrospective found the camera read a Fault while a job held it. Fix it in a phase of its own, first, or with P2.01b's change to the status? **Its own phase, P2.00, first, so M2's soaks start clean.**
