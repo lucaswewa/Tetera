@@ -87,6 +87,8 @@ pub fn run(cli: &Cli) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    #[cfg(feature = "soak-leak")]
+    leak();
     if let Some(from) = config.settings_migrated_from {
         tracing::info!(
             from,
@@ -122,6 +124,20 @@ pub fn run(cli: &Cli) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Leaks a mebibyte a second, written so it is resident, for the soak to catch (P1.21).
+#[cfg(feature = "soak-leak")]
+fn leak() {
+    tracing::warn!("soak-leak: this build leaks a mebibyte a second, on purpose");
+    std::thread::spawn(|| {
+        loop {
+            // Read by nothing, an allocation the compiler may remove: `black_box` keeps it.
+            let leaked: &'static mut [u8] = Box::leak(vec![1u8; 1 << 20].into_boxed_slice());
+            std::hint::black_box(leaked);
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+    });
 }
 
 /// The settings folder the configuration names: its data root's, which the settings never

@@ -84,6 +84,9 @@ async fn main() -> anyhow::Result<()> {
             got.lowered,
             got.lowest_quality
         );
+        // `cargo xtask perf` reads them (P1.21).
+        println!("perf: preview.{name}.median {:.3} ms", at(0.5));
+        println!("perf: preview.{name}.p95 {:.3} ms", at(0.95));
     }
     let sessions: serde_json::Value = serde_json::from_str(&sessions)?;
     for s in sessions.as_array().into_iter().flatten() {

@@ -513,3 +513,28 @@ The owner runs this, from the installed system service, with Checkpoints A's and
 - [ ] `cargo run --release -p tetera-api --example system -- --smoke` — expect `smoke: ok`.
 - [ ] `cargo test -p tetera-api -- power` and `cargo test -p tetera-api --test power_logs` — expect them to pass.
 - **Result:** see the [notes](notes/P1.20c-power.md#manual-test).
+
+## P1.21: Milestone 1 close
+
+- **Prerequisites:** the phase's branch; the CUDA toolkit 13.3 in WSL, and the GPU; 40 GB free for G3 (`cargo xtask doctor`).
+- [ ] `cargo xtask perf` — expect each budget example to run, then each of plan §6.15's budgets met or explained, and `docs/performance/m1-baseline.md` written with this machine's CPU, memory and GPU. A missed budget that isn't explained fails it.
+- [ ] `cargo xtask soak --minutes 5 --every 5` — expect cycles of a capture, a batch and a z-scan, none failed; the preview client's frames; each series flat; `soak: pass`.
+- [ ] `cargo xtask soak --minutes 5 --every 5 --leak` — expect the server's warning that it leaks on purpose, and memory **grows**, near +3,600 MiB an hour; `soak: FAIL`.
+- [ ] `cargo xtask gate milestone --cuda --mutants` — expect G3 to pass: G2 on a fresh clone, the mutants on the change, the licence report, the release build, the budgets, and the hour's soak with nothing growing. About two hours.
+- **Result:** see the [notes](notes/P1.21-milestone-1-close.md#manual-test).
+
+## Milestone 1's demo
+
+The owner runs this at M1's close, from the installed system service, with Checkpoints A's, B's and C's; then P1.21's pull request records the result and merges.
+
+- **Prerequisites:** `m1/p1.21-milestone-close` after G3; the CUDA toolkit 13.3 in WSL, and the GPU; systemd in WSL; port 8310 free; a browser and Fiji on Windows.
+- [ ] Install the system unit again, as [`packaging/linux/README.md`](../../packaging/linux/README.md) says, as P1.20c changed it (`KillMode=mixed`); install the polkit rule (*Letting the service restart itself*); and register the Windows task from [`packaging/windows`](../../packaging/windows/README.md) (*Restarting WSL from Tetera*).
+- [ ] [Checkpoint C](#checkpoint-c-calibrate-autofocus-and-scan-from-the-installed-service)'s demo, with [A](#checkpoint-a-the-virtual-instrument-renders-he-live)'s and [B](#checkpoint-b-live-he-in-a-browser-page-while-jogging)'s — expect them to pass as at P1.18c.
+- [ ] [P1.19c](#p119c-exports)'s Fiji step: `target/batch/result.ome.tif` opened with Bio-Formats — expect the stack of 25 RGB frames, each at its stage position.
+- [ ] **The system:** `curl http://127.0.0.1:8310/status/status` — expect each subsystem's health and the roll-up; `curl http://127.0.0.1:8310/logs/files` — expect the log's files; set the log filter with `settings/set_log_filter`, then `sudo systemctl restart tetera` — expect the filter kept.
+- [ ] **The power actions, for real,** each requested and confirmed within 30 s with `curl`, as `packaging/linux/README.md` shows:
+  - `restart_service` — expect a new PID within seconds, and no `power: failed` in `journalctl -u tetera`;
+  - `restart_wsl` — expect every WSL window to close, and the service back a few seconds later;
+  - `reboot` — expect Windows to reboot 5 s later, and the service back after logon;
+  - `shutdown` — expect Windows to shut down 5 s later.
+- **Result:** passed, the owner, on 2026-11-30; see the [notes](notes/P1.21-milestone-1-close.md#the-owners-checkpoints).

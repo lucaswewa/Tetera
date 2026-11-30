@@ -147,4 +147,27 @@ exclude_re = [
     # The logs Thing's stop emptied: its tail's thread ends when the Thing goes, as the status
     # Thing's does.
     "replace LogsThing::stop_tail with \\(\\)",
+    # The soak's slopes from `points[i * 1..]`: the pairs it adds are of a point with itself,
+    # passed over as their x is the same.
+    "soak.rs:\\d+:\\d+: replace \\+ with \\* in slopes",
+    # A chunked body's last chunk, size 0, taken as a chunk: it adds nothing, and what follows
+    # it is the end.
+    "replace > with >= in dechunk",
+    # The tasks themselves, which build and run the examples or the release server, and read
+    # this machine: `cargo xtask perf` and `soak` run them, by hand and in G3. A unit test
+    # would build the workspace. What they call is tested.
+    "(perf|soak)\\.rs:\\d+:\\d+: replace run -> ",
+    "(perf|soak)\\.rs:\\d+:\\d+: .* in run$",
+    "replace Machine::here -> ",
+    # The GPU's memory, from `nvidia-smi` in the loop; reading its answers is tested.
+    "soak\\.rs:\\d+:\\d+: replace vram -> ",
+    # The soak's limits and the stop's grace, on their boundary: `<` as `<=`, `>` as `>=`, the
+    # same at any instant a run can see. Each limit's crossing is tested both ways. In
+    # `soak`, the cycles' `> 0` as `>= 0` too: it differs only for a soak that ends before
+    # its first cycle does, with none failed.
+    "replace < with <= in (stop|invoke)$",
+    "replace > with >= in (job|soak)$",
+    # The server's injected leak, which only `soak --leak` builds; the soak catching it is the
+    # broken-on-purpose check.
+    "replace leak with \\(\\)",
 ]

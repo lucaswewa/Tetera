@@ -309,6 +309,8 @@ fn main() -> Result<()> {
         println!("{:<12}{:>12}{on_gpu:>12}", "In all", show(total(&cpu)));
         if let Some(ms) = fused {
             println!("{:<12}{:>12}{:>12}", "Fused", "-", format!("{ms:.2} ms"));
+            // `cargo xtask perf` reads it (P1.21).
+            println!("perf: isp.{name}.fused {ms:.3} ms");
         }
         if gpu_times.is_some() {
             println!("Twins:      the previews identical, fused and unfused");

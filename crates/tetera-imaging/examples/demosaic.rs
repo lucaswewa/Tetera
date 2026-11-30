@@ -293,6 +293,8 @@ fn preview(compute: &Compute, raw: &Mosaic, passes: u32, smoke: bool) -> Result<
         "-",
         jpeg.len() / 1_024
     );
+    // `cargo xtask perf` reads it (P1.21).
+    println!("perf: jpeg.{width}x{height}.q80 {jpeg_ms:.3} ms");
     let total_cpu: f64 = cpu.iter().sum::<f64>() + jpeg_ms;
     let total_gpu = cuda.map_or_else(
         || String::from("-"),

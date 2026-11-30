@@ -40,6 +40,12 @@ fn main() -> Result<()> {
     std::fs::create_dir_all(&out)
         .map_err(|e| Error::internal(format!("{}: {e}", out.display())))?;
     let (backend, sensor, what) = backend(cpu, smoke)?;
+    // `cargo xtask perf` reads the `perf:` lines (P1.21), the backend in each key.
+    let tag = if matches!(backend, Backend::Cpu) {
+        "cpu"
+    } else {
+        "gpu"
+    };
     let config = VirtualCameraConfig {
         sensor,
         mounting_angle: 0.5_f64.to_radians(),
@@ -63,6 +69,7 @@ fn main() -> Result<()> {
     let live = run(&camera, seconds, Some(keep))?;
     stage.stop_jog()?;
     live.report(MODES[0].fast_fps);
+    println!("perf: camera.{tag}.jogging {:.3} ms", live.median_ms());
     if let (Some(a), Some(b)) = (live.positions.first(), live.positions.last()) {
         println!("  the stage from x = {a:.0} to {b:.0} µm");
     }
@@ -115,6 +122,16 @@ fn main() -> Result<()> {
                 r.rate(),
                 r.median_ms(),
                 r.dropped
+            );
+            println!(
+                "perf: camera.{tag}.mode{}.{bits}bit {:.3} ms",
+                m.id,
+                r.median_ms()
+            );
+            println!(
+                "perf: live.{tag}.mode{}.{bits}bit {:.3} fps",
+                m.id,
+                r.rate()
             );
         }
     }

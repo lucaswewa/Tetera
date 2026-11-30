@@ -1869,6 +1869,7 @@ Each phase has:
 | ADRs | — |
 | Gates | **G3** |
 | First estimate | code 700 · tests 200 · examples 50 = **950** |
+| Second estimate | code 820 (`perf` 260: the budgets 60, the examples run and their lines read 80, the baseline written 90, the machine described 30; `soak` 500: the server started and stopped 70, a client over HTTP 60, the load, a preview client and a loop of captures, batches and scans, 130, memory, VRAM, handles and disk sampled 90, the trend 60, the report 90; the gate's steps and the command line 40; the injected leak 20) · tests 320 · examples 80 (a `perf:` line in six examples, and autofocus's `--perf`) · docs-as-code 40 · glue 20 = **1,280** (1,664 at ×1.3), on 2026-11-30 |
 
 **Goal.** Measure Milestone 1 against its budgets, run it for an hour, and look back.
 
