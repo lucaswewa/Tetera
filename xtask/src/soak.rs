@@ -42,6 +42,30 @@ pub struct Options {
     pub leak: bool,
     /// The least warm-up, however short the run.
     pub least_warmup: Duration,
+    /// How long it waits for what it asks.
+    pub limits: Limits,
+}
+
+/// How long the soak waits for what it asks.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Limits {
+    /// For the server to serve.
+    pub ready: Duration,
+    /// For a job to end.
+    pub job: Duration,
+    /// For an invocation to end.
+    pub invocation: Duration,
+}
+
+impl Default for Limits {
+    /// 3 min for the server, 10 min for a job, 2 min for an invocation.
+    fn default() -> Self {
+        Self {
+            ready: Duration::from_secs(180),
+            job: Duration::from_secs(600),
+            invocation: Duration::from_secs(120),
+        }
+    }
 }
 
 impl Default for Options {
@@ -52,6 +76,7 @@ impl Default for Options {
             every: Duration::from_secs(10),
             leak: false,
             least_warmup: Duration::from_secs(60),
+            limits: Limits::default(),
         }
     }
 }
@@ -374,18 +399,27 @@ fn soak(
 ) -> Result<bool, String> {
     let ready = Instant::now();
     while get(addr, "/system/version").is_err() {
-        if ready.elapsed() > Duration::from_secs(180) {
-            return Err("the server wasn't serving within 3 min".into());
+        if ready.elapsed() > opts.limits.ready {
+            return Err(format!(
+                "the server wasn't serving within {}",
+                human(opts.limits.ready)
+            ));
         }
         if let Ok(Some(status)) = server.try_wait() {
             return Err(format!("the server stopped at its start: {status}"));
         }
         std::thread::sleep(Duration::from_millis(200));
     }
-    invoke(addr, "/camera/start_streaming", json!({}))?;
-    let _ = invoke(addr, "/datasets/create_project", json!({ "name": "soak" }));
+    let limits = opts.limits;
+    invoke(addr, "/camera/start_streaming", json!({}), limits)?;
+    let _ = invoke(
+        addr,
+        "/datasets/create_project",
+        json!({ "name": "soak" }),
+        limits,
+    );
     // A master dark, as the batch's recipe takes one, and the soak's data root has none.
-    job(addr, "/calibration/dark", json!({ "frames": 4 }))
+    job(addr, "/calibration/dark", json!({ "frames": 4 }), limits)
         .map_err(|e| format!("the master dark: {e}"))?;
     let pid = server.id();
     let load = Arc::new(Load::default());
@@ -396,7 +430,7 @@ fn soak(
     };
     let work = {
         let (load, halt) = (load.clone(), halt.clone());
-        std::thread::spawn(move || cycles(addr, &load, &halt))
+        std::thread::spawn(move || cycles(addr, &load, &halt, limits))
     };
     let began = Instant::now();
     let mut samples = Vec::new();
@@ -562,7 +596,7 @@ fn size(path: &Path) -> u64 {
 fn watch_preview(addr: SocketAddr, load: &Load, halt: &AtomicBool) {
     let marker = b"image/jpeg";
     while !halt.load(Ordering::Relaxed) {
-        let Ok(mut s) = TcpStream::connect(addr) else {
+        let Ok(mut s) = TcpStream::connect_timeout(&addr, Duration::from_secs(5)) else {
             std::thread::sleep(Duration::from_secs(1));
             continue;
         };
@@ -609,11 +643,11 @@ pub fn count(hay: &[u8], needle: &[u8]) -> usize {
 }
 
 /// Capture, batch and scan, then delete what they made, until `halt`.
-fn cycles(addr: SocketAddr, load: &Load, halt: &AtomicBool) {
+fn cycles(addr: SocketAddr, load: &Load, halt: &AtomicBool, limits: Limits) {
     let mut n = 0u64;
     while !halt.load(Ordering::Relaxed) {
         n += 1;
-        match cycle(addr, n) {
+        match cycle(addr, n, limits) {
             Ok(()) => {
                 load.cycles.fetch_add(1, Ordering::Relaxed);
             }
@@ -630,22 +664,23 @@ fn cycles(addr: SocketAddr, load: &Load, halt: &AtomicBool) {
     }
 }
 
-fn cycle(addr: SocketAddr, n: u64) -> Result<(), String> {
+fn cycle(addr: SocketAddr, n: u64, limits: Limits) -> Result<(), String> {
     let mut made = Vec::new();
-    let done = work(addr, n, &mut made);
+    let done = work(addr, n, &mut made, limits);
     // What it made, deleted whether it finished or not, so a failure leaves nothing to grow.
     let deleted = made
         .iter()
-        .try_for_each(|id| invoke(addr, "/datasets/delete", json!({ "id": id })).map(drop));
+        .try_for_each(|id| invoke(addr, "/datasets/delete", json!({ "id": id }), limits).map(drop));
     done.and(deleted)
 }
 
 /// A cycle's work, each dataset it makes put in `made`.
-fn work(addr: SocketAddr, n: u64, made: &mut Vec<String>) -> Result<(), String> {
+fn work(addr: SocketAddr, n: u64, made: &mut Vec<String>, limits: Limits) -> Result<(), String> {
     let captured = job(
         addr,
         "/capture/capture",
         json!({ "project": "soak", "name": format!("capture {n}"), "kind": { "kind": "single" } }),
+        limits,
     )?;
     let dataset = captured["dataset"]["id"]
         .as_str()
@@ -657,6 +692,7 @@ fn work(addr: SocketAddr, n: u64, made: &mut Vec<String>) -> Result<(), String> 
         addr,
         "/pipeline/run",
         json!({ "dataset": dataset, "recipe": "denoise and colour" }),
+        limits,
     )?;
     let scanned = job(
         addr,
@@ -666,21 +702,23 @@ fn work(addr: SocketAddr, n: u64, made: &mut Vec<String>) -> Result<(), String> 
             "name": format!("scan {n}"),
             "pattern": { "kind": "z_around", "planes": 3, "step": 1.0 },
         }),
+        limits,
     )?;
     made.extend(scanned["dataset"]["id"].as_str().map(String::from));
     Ok(())
 }
 
-/// Invokes `path` with `body` and follows the job it answers with to its end: its result.
-fn job(addr: SocketAddr, path: &str, body: Value) -> Result<Value, String> {
-    let queued = invoke(addr, path, body)?;
+/// Invokes `path` with `body` and follows the job it answers with to its end, within
+/// `limits.job`: its result.
+fn job(addr: SocketAddr, path: &str, body: Value, limits: Limits) -> Result<Value, String> {
+    let queued = invoke(addr, path, body, limits)?;
     let id = queued["id"]
         .as_str()
         .ok_or(format!("{path} answered with no job: {queued}"))?
         .to_string();
     let asked = Instant::now();
     loop {
-        let now = invoke(addr, "/jobs/get", json!({ "id": id }))?;
+        let now = invoke(addr, "/jobs/get", json!({ "id": id }), limits)?;
         match now["state"].as_str() {
             Some("succeeded") => return Ok(now["result"].clone()),
             Some("failed" | "cancelled") => {
@@ -689,16 +727,20 @@ fn job(addr: SocketAddr, path: &str, body: Value) -> Result<Value, String> {
                     now["state"], now["error"]
                 ));
             }
-            _ if asked.elapsed() > Duration::from_secs(600) => {
-                return Err(format!("{path}: the job didn't end within 10 min"));
+            _ if asked.elapsed() > limits.job => {
+                return Err(format!(
+                    "{path}: the job didn't end within {}",
+                    human(limits.job)
+                ));
             }
             _ => std::thread::sleep(Duration::from_millis(200)),
         }
     }
 }
 
-/// Invokes `path` with `body`, and follows the invocation to its end: its output.
-fn invoke(addr: SocketAddr, path: &str, body: Value) -> Result<Value, String> {
+/// Invokes `path` with `body`, and follows the invocation to its end, within
+/// `limits.invocation`: its output.
+fn invoke(addr: SocketAddr, path: &str, body: Value, limits: Limits) -> Result<Value, String> {
     let started = http(addr, "POST", path, Some(&body))?;
     let href = started["href"]
         .as_str()
@@ -707,10 +749,17 @@ fn invoke(addr: SocketAddr, path: &str, body: Value) -> Result<Value, String> {
     let asked = Instant::now();
     loop {
         let now = http(addr, "GET", &href, None)?;
-        match now["status"].as_str() {
-            Some("completed") => return Ok(now["output"].clone()),
-            Some("pending" | "running") if asked.elapsed() < Duration::from_secs(120) => {
+        let status = now["status"].as_str().unwrap_or_default();
+        match status {
+            "completed" => return Ok(now["output"].clone()),
+            "pending" | "running" if asked.elapsed() < limits.invocation => {
                 std::thread::sleep(Duration::from_millis(50));
+            }
+            "pending" | "running" => {
+                return Err(format!(
+                    "{path}: still {status} after {}",
+                    human(limits.invocation)
+                ));
             }
             _ => return Err(format!("{path}: {}", now["error"])),
         }
@@ -854,10 +903,26 @@ mod tests {
         assert_eq!(size(&dir), 4 * 1_048_576);
         assert_eq!(size(&dir.join("nothing")), 0);
         // This test's own process: some memory, threads and handles; the folder's 4 MiB.
+        let rss = || -> f64 {
+            std::fs::read_to_string("/proc/self/status")
+                .unwrap()
+                .lines()
+                .find_map(|l| l.strip_prefix("VmRSS:"))
+                .and_then(|v| v.split_whitespace().next()?.parse::<f64>().ok())
+                .unwrap()
+                / 1_024.0
+        };
+        let before = rss();
         let [memory, _, handles, threads, disk] =
             look(std::process::id(), std::slice::from_ref(&dir));
+        let after = rss();
         let memory = memory.unwrap();
-        assert!((1.0..100_000.0).contains(&memory), "{memory} MiB");
+        // As `/proc` has it, in KiB, read apart before and after: the tests beside this one
+        // change the process's memory as it runs, so within half and twice those.
+        assert!(
+            (before / 2.0..after.max(before) * 2.0).contains(&memory),
+            "{memory} MiB, against {before} and {after} MiB"
+        );
         assert!(handles.unwrap() >= 3.0 && threads.unwrap() >= 1.0);
         assert_eq!(disk, Some(4.0));
         std::fs::remove_dir_all(&dir).unwrap();
@@ -1058,13 +1123,15 @@ mod tests {
         assert!(page.contains("**3 samples, too few**"), "{page}");
     }
 
-    /// What the fake server does: its jobs fail, it has no preview, or it begins listening
-    /// only after `late`.
+    /// What the fake server does: its batches fail, it has no preview, it begins listening
+    /// only after `late`, or its jobs or its invocations take that long to end.
     #[derive(Clone, Copy, Default)]
     struct Behaves {
         batches_fail: bool,
         no_preview: bool,
         late: Option<Duration>,
+        slow_jobs: Option<Duration>,
+        slow_invocations: Option<Duration>,
     }
 
     /// A stand-in for the server on a loopback port: invocations that are pending once, then
@@ -1115,10 +1182,10 @@ mod tests {
     #[derive(Default)]
     struct FakeState {
         next: u64,
-        /// Each invocation's output, and whether it has been asked for once.
-        invocations: std::collections::HashMap<String, (Value, bool)>,
-        /// Each job's result, failure, and whether it has been asked for once.
-        jobs: std::collections::HashMap<String, (Value, Option<String>, bool)>,
+        /// Each invocation's output, whether it has been asked for once, and when it began.
+        invocations: std::collections::HashMap<String, (Value, bool, Instant)>,
+        /// Each job's result, failure, whether it has been asked for once, and when it began.
+        jobs: std::collections::HashMap<String, (Value, Option<String>, bool, Instant)>,
     }
 
     fn answer(
@@ -1166,11 +1233,14 @@ mod tests {
                 s,
                 "HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=f\r\n\r\n"
             );
-            while write!(
-                s,
-                "--f\r\nContent-Type: image/jpeg\r\nContent-Length: 4\r\n\r\nJPEG\r\n"
-            )
-            .is_ok()
+            // For 8 s at most, so a reader that won't stop can't hang its test.
+            let began = Instant::now();
+            while began.elapsed() < Duration::from_secs(8)
+                && write!(
+                    s,
+                    "--f\r\nContent-Type: image/jpeg\r\nContent-Length: 4\r\n\r\nJPEG\r\n"
+                )
+                .is_ok()
             {
                 std::thread::sleep(Duration::from_millis(5));
             }
@@ -1192,6 +1262,7 @@ mod tests {
                             json!({ "dataset": { "id": format!("captured-{n}") } }),
                             None,
                             false,
+                            Instant::now(),
                         ),
                     );
                     json!({ "id": id })
@@ -1199,7 +1270,8 @@ mod tests {
                 "/pipeline/run" => {
                     let id = job("batch");
                     let failure = behaves.batches_fail.then(|| "the batch broke".to_string());
-                    st.jobs.insert(id.clone(), (json!({}), failure, false));
+                    st.jobs
+                        .insert(id.clone(), (json!({}), failure, false, Instant::now()));
                     json!({ "id": id })
                 }
                 "/scan/scan" => {
@@ -1210,26 +1282,32 @@ mod tests {
                             json!({ "dataset": { "id": format!("scanned-{n}") } }),
                             None,
                             false,
+                            Instant::now(),
                         ),
                     );
                     json!({ "id": id })
                 }
                 "/calibration/dark" => {
                     let id = job("dark");
-                    st.jobs.insert(id.clone(), (json!({}), None, false));
+                    st.jobs
+                        .insert(id.clone(), (json!({}), None, false, Instant::now()));
                     json!({ "id": id })
                 }
                 "/jobs/get" => {
                     let id = body["id"].as_str().unwrap_or_default().to_string();
                     match st.jobs.get_mut(&id) {
-                        Some((_, _, asked)) if !*asked => {
+                        // Running when first asked, and until `slow` has passed.
+                        Some((_, _, asked, began))
+                            if !*asked
+                                || began.elapsed() < behaves.slow_jobs.unwrap_or_default() =>
+                        {
                             *asked = true;
                             json!({ "id": id, "state": "running" })
                         }
-                        Some((result, Some(why), _)) => {
+                        Some((result, Some(why), _, _)) => {
                             json!({ "id": id, "state": "failed", "error": why, "result": result })
                         }
-                        Some((result, None, _)) => {
+                        Some((result, None, _, _)) => {
                             json!({ "id": id, "state": "succeeded", "result": result })
                         }
                         None => json!({ "id": id, "state": "failed", "error": "no such job" }),
@@ -1238,7 +1316,8 @@ mod tests {
                 _ => Value::Null,
             };
             let inv = format!("inv-{n}");
-            st.invocations.insert(inv.clone(), (output, false));
+            st.invocations
+                .insert(inv.clone(), (output, false, Instant::now()));
             reply(
                 &mut s,
                 "201 Created",
@@ -1246,11 +1325,15 @@ mod tests {
             );
         } else if let Some(inv) = path.strip_prefix("/action_invocations/") {
             match st.invocations.get_mut(inv) {
-                Some((_, asked)) if !*asked => {
+                // Pending when first asked, and until the slow invocations' time has passed.
+                Some((_, asked, began))
+                    if !*asked
+                        || began.elapsed() < behaves.slow_invocations.unwrap_or_default() =>
+                {
                     *asked = true;
                     reply(&mut s, "200 OK", &json!({ "status": "pending" }));
                 }
-                Some((output, _)) => {
+                Some((output, _, _)) => {
                     // Chunked, as teta-wot's answers can be.
                     let text = json!({ "status": "completed", "output": output }).to_string();
                     let (a, b) = text.split_at(text.len() / 2);
@@ -1268,12 +1351,20 @@ mod tests {
         }
     }
 
+    /// A test's limits: seconds, not minutes.
+    const LIMITS: Limits = Limits {
+        ready: Duration::from_secs(10),
+        job: Duration::from_secs(10),
+        invocation: Duration::from_secs(10),
+    };
+
     fn quick() -> Options {
         Options {
             duration: Duration::from_secs(3),
             every: Duration::from_millis(100),
             leak: false,
             least_warmup: Duration::from_millis(500),
+            limits: LIMITS,
         }
     }
 
@@ -1297,7 +1388,7 @@ mod tests {
     fn a_cycle_captures_runs_a_batch_scans_and_deletes_what_it_made() {
         let fake = Fake::start(Behaves::default());
         assert_eq!(get(fake.addr, "/system/version").unwrap(), json!("0.1.0"));
-        cycle(fake.addr, 7).unwrap();
+        cycle(fake.addr, 7, LIMITS).unwrap();
         let capture = fake.posted("/capture/capture");
         assert_eq!(capture.len(), 1);
         assert!(
@@ -1332,7 +1423,7 @@ mod tests {
             batches_fail: true,
             ..Behaves::default()
         });
-        let e = cycle(fake.addr, 3).unwrap_err();
+        let e = cycle(fake.addr, 3, LIMITS).unwrap_err();
         assert!(
             e.contains("/pipeline/run") && e.contains("the batch broke"),
             "{e}"
@@ -1351,7 +1442,7 @@ mod tests {
         let fake = Fake::start(Behaves::default());
         let (load, halt) = (Load::default(), AtomicBool::new(false));
         std::thread::scope(|scope| {
-            scope.spawn(|| cycles(fake.addr, &load, &halt));
+            scope.spawn(|| cycles(fake.addr, &load, &halt, LIMITS));
             let began = Instant::now();
             while load.cycles.load(Ordering::Relaxed) < 2
                 && began.elapsed() < Duration::from_secs(30)
@@ -1374,7 +1465,7 @@ mod tests {
         });
         let (load, halt) = (Load::default(), AtomicBool::new(false));
         std::thread::scope(|scope| {
-            scope.spawn(|| cycles(failing.addr, &load, &halt));
+            scope.spawn(|| cycles(failing.addr, &load, &halt, LIMITS));
             let began = Instant::now();
             while load.failed.load(Ordering::Relaxed) < 1
                 && began.elapsed() < Duration::from_secs(30)
@@ -1407,7 +1498,14 @@ mod tests {
                 Some(1.0),
             ]
         };
+        let began = Instant::now();
         let passed = soak(&dir, &quick(), fake.addr, &mut server, &flat).unwrap();
+        // Its 3 s, the 400 ms wait and the master dark, and a cycle's end: no reader left on.
+        assert!(
+            began.elapsed() < Duration::from_secs(7),
+            "{:?}",
+            began.elapsed()
+        );
         assert!(
             passed,
             "{}",
@@ -1498,6 +1596,69 @@ mod tests {
         let mut gone = Command::new("true").spawn().unwrap();
         let e = soak(&dir, &quick(), never, &mut gone, &flat).unwrap_err();
         assert!(e.contains("stopped at its start"), "{e}");
+    }
+
+    #[test]
+    fn a_job_or_an_invocation_that_takes_too_long_is_given_up() {
+        let short = Limits {
+            job: Duration::from_secs(1),
+            invocation: Duration::from_secs(1),
+            ..LIMITS
+        };
+        // A job that ends after 3 s: given up after its 1 s.
+        let slow = Fake::start(Behaves {
+            slow_jobs: Some(Duration::from_secs(3)),
+            ..Behaves::default()
+        });
+        let asked = Instant::now();
+        let e = job(slow.addr, "/calibration/dark", json!({}), short).unwrap_err();
+        assert!(e.contains("didn't end within 1.0 s"), "{e}");
+        assert!(
+            asked.elapsed() < Duration::from_millis(2_500),
+            "{:?}",
+            asked.elapsed()
+        );
+        // Given time, it ends.
+        assert!(job(slow.addr, "/calibration/dark", json!({}), LIMITS).is_ok());
+        // An invocation pending for 3 s: the same.
+        let pending = Fake::start(Behaves {
+            slow_invocations: Some(Duration::from_secs(3)),
+            ..Behaves::default()
+        });
+        let asked = Instant::now();
+        let e = invoke(pending.addr, "/camera/start_streaming", json!({}), short).unwrap_err();
+        assert!(e.contains("still pending after 1.0 s"), "{e}");
+        assert!(
+            asked.elapsed() < Duration::from_millis(2_500),
+            "{:?}",
+            asked.elapsed()
+        );
+        assert!(invoke(pending.addr, "/camera/start_streaming", json!({}), LIMITS).is_ok());
+    }
+
+    #[test]
+    fn a_server_that_never_serves_is_given_up() {
+        let nobody = SocketAddr::from(([127, 0, 0, 1], free_port().unwrap()));
+        let mut server = Command::new("sleep").arg("4").spawn().unwrap();
+        let opts = Options {
+            limits: Limits {
+                ready: Duration::from_secs(1),
+                ..LIMITS
+            },
+            ..quick()
+        };
+        let asked = Instant::now();
+        let e = soak(&scratch("never"), &opts, nobody, &mut server, &|_| {
+            [None; 5]
+        })
+        .unwrap_err();
+        assert!(e.contains("wasn't serving within 1.0 s"), "{e}");
+        assert!(
+            asked.elapsed() < Duration::from_secs(3),
+            "{:?}",
+            asked.elapsed()
+        );
+        stop(&mut server, Duration::from_secs(5));
     }
 
     #[test]
