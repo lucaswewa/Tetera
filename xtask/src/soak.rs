@@ -820,7 +820,7 @@ mod tests {
         );
         // Spikes, a tenth of the samples twice as high: flat.
         let spikes = series(360, 10.0, |t| {
-            if (t as u64 / 10) % 10 == 0 {
+            if (t as u64 / 10).is_multiple_of(10) {
                 3_000.0
             } else {
                 1_500.0
