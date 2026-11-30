@@ -388,12 +388,13 @@ async fn until(client: &TestClient, done: impl Fn(&Value) -> bool) -> Value {
     panic!("the status never came to it: {status}");
 }
 
-/// Subsystem `name` of `status`.
+/// Subsystem `name` of `status`, or null before the status's first read, which has none.
 fn of<'a>(status: &'a Value, name: &str) -> &'a Value {
+    static NONE: Value = Value::Null;
     status["subsystems"]
         .as_array()
         .and_then(|s| s.iter().find(|s| s["name"] == name))
-        .unwrap()
+        .unwrap_or(&NONE)
 }
 
 #[tokio::test(flavor = "multi_thread")]
