@@ -1,8 +1,10 @@
 //! The status: each subsystem's rules at their thresholds; the roll-up; what the status
 //! remembers between reads; and the `status` Thing over HTTP, faults injected into the virtual
-//! camera and stage showing in the health and its roll-up, and clearing when they do.
+//! camera and stage showing in the health and its roll-up, and clearing when they do; and the
+//! camera held by a hardware job, its silence the job's (P2.00).
 
 use super::*;
+use crate::server::{Roots, build};
 use crate::tests::{Scratch, invoke, serve};
 use serde_json::{Value, json};
 use teta_wot::testing::TestClient;
@@ -55,31 +57,75 @@ fn the_camera_is_a_fault_streaming_without_frames_and_degraded_dropping_a_tenth(
         delivered,
         dropped,
     };
-    let still = camera(false, Seen::default());
+    let still = camera(false, Seen::default(), None);
     assert_eq!(
         (still.level, still.reasons[0].as_str()),
         (Level::Ok, "not streaming")
     );
-    assert_eq!(camera(true, seen(1_990, 0, 0)).level, Level::Ok);
-    let stalled = camera(true, seen(2_000, 0, 0));
+    assert_eq!(camera(true, seen(1_990, 0, 0), None).level, Level::Ok);
+    let stalled = camera(true, seen(2_000, 0, 0), None);
     assert_eq!(stalled.level, Level::Fault);
     assert!(
         stalled.reasons[0].contains("no frame for 2.0 s"),
         "{stalled:?}"
     );
     // A tenth of the frames since the last look dropped is still fine; more isn't.
-    assert_eq!(camera(true, seen(0, 45, 5)).level, Level::Ok);
-    let dropping = camera(true, seen(0, 44, 6));
+    assert_eq!(camera(true, seen(0, 45, 5), None).level, Level::Ok);
+    let dropping = camera(true, seen(0, 44, 6), None);
     assert_eq!(dropping.level, Level::Degraded);
     assert!(
         dropping.reasons[1].contains("6 of 50 frames dropped"),
         "{dropping:?}"
     );
     assert_eq!(
-        camera(true, seen(4_000, 0, 3)).level,
+        camera(true, seen(4_000, 0, 3), None).level,
         Level::Fault,
         "the worst"
     );
+}
+
+#[test]
+fn a_camera_held_by_a_job_is_ok_however_long_it_is_silent() {
+    let silent = Seen {
+        silent: Some(Duration::from_secs(600)),
+        delivered: 0,
+        dropped: 0,
+    };
+    for streaming in [true, false] {
+        let held = camera(streaming, silent, Some("scan"));
+        assert_eq!(
+            (held.level, held.reasons.as_slice()),
+            (Level::Ok, ["held by `scan`".to_string()].as_slice()),
+            "streaming {streaming}"
+        );
+    }
+    assert_eq!(camera(true, silent, None).level, Level::Fault, "not held");
+}
+
+#[test]
+fn the_hardware_job_running_holds_the_camera() {
+    let hardware = |name, state| {
+        let mut j = job(name, state, 0.0);
+        j.kind = JobKind::Hardware;
+        j
+    };
+    assert_eq!(holder(&[]), None);
+    assert_eq!(
+        holder(&[job("batch", JobState::Running, 0.2)]),
+        None,
+        "a compute job doesn't"
+    );
+    assert_eq!(
+        holder(&[hardware("scan", JobState::Queued)]),
+        None,
+        "nor one queued"
+    );
+    let active = [
+        job("batch", JobState::Running, 0.2),
+        hardware("scan", JobState::Queued),
+        hardware("capture", JobState::Running),
+    ];
+    assert_eq!(holder(&active), Some("capture"));
 }
 
 #[test]
@@ -276,27 +322,40 @@ fn the_watch_times_a_silent_camera_and_a_job_without_progress() {
         delivered,
         dropped,
     };
-    assert_eq!(w.camera(t0, false, count(0, 0)), Seen::default());
+    assert_eq!(w.camera(t0, false, count(0, 0), false), Seen::default());
     assert_eq!(
-        w.camera(t0, true, count(5, 0)),
+        w.camera(t0, true, count(5, 0), false),
         seen(Some(Duration::ZERO), 0, 0)
     );
     // The same count three seconds on, a frame dropped: silent that long.
     let later = t0 + Duration::from_secs(3);
     assert_eq!(
-        w.camera(later, true, count(5, 1)),
+        w.camera(later, true, count(5, 1), false),
         seen(Some(Duration::from_secs(3)), 0, 1)
     );
     // Four new frames, two dropped since: silent no longer.
     assert_eq!(
-        w.camera(later, true, count(9, 2)),
+        w.camera(later, true, count(9, 2), false),
         seen(Some(Duration::ZERO), 4, 2)
     );
     // Stopped, then started: it starts afresh.
-    assert_eq!(w.camera(later, false, count(9, 2)), Seen::default());
+    assert_eq!(w.camera(later, false, count(9, 2), false), Seen::default());
     assert_eq!(
-        w.camera(later + STALL, true, count(9, 2)),
+        w.camera(later + STALL, true, count(9, 2), false),
         seen(Some(Duration::ZERO), 0, 0)
+    );
+    // Held by a job, silent past the stall: nothing said, and the last frame forgotten, so
+    // that the silence is timed from the hold's end.
+    let held = later + STALL * 10;
+    assert_eq!(w.camera(held, true, count(9, 2), true), Seen::default());
+    let freed = held + STALL;
+    assert_eq!(
+        w.camera(freed, true, count(9, 2), false),
+        seen(Some(Duration::ZERO), 0, 0)
+    );
+    assert_eq!(
+        w.camera(freed + STALL, true, count(9, 2), false),
+        seen(Some(STALL), 0, 0)
     );
     // A job whose progress stands still ten minutes is stuck; one that moves isn't; one that
     // ended is forgotten.
@@ -485,4 +544,64 @@ fn nvidia_smi_answers_on_a_gpu() {
         now.total_mib > 1_000.0 && now.used_mib <= now.total_mib,
         "{now:?}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hardware_job_holding_the_camera_keeps_its_silence_from_a_fault_until_it_ends() {
+    let _cpu = crate::tests::CPU.read().await;
+    let scratch = Scratch::new();
+    let instrument = Instrument::new(
+        &crate::instrument::SimulatorConfig {
+            gpu: false,
+            sensor: crate::instrument::SensorSize::Tiny,
+            clock_rate: 1.0,
+            ..crate::instrument::SimulatorConfig::default()
+        },
+        &crate::instrument::ObjectivesConfig::default(),
+    )
+    .unwrap();
+    let roots = Roots::make(scratch.0.join("data"), scratch.0.join("scratch")).unwrap();
+    let service = build(Arc::new(instrument), roots).unwrap();
+    let jobs: Arc<JobService> = service.jobs().clone();
+    let client = TestClient::start(service.into_inner()).await.unwrap();
+    invoke(&client, "/camera/start_streaming", json!({})).await;
+    until(&client, |s| of(s, "camera")["reasons"][0] == "streaming").await;
+    // A hardware job holds the camera, and no frame comes, as between a scan's tiles.
+    let (go, gate) = std::sync::mpsc::channel::<()>();
+    jobs.submit(JobKind::Hardware, "scan", 0, move |_| {
+        gate.recv().unwrap();
+        Ok(json!({}))
+    })
+    .unwrap();
+    invoke(
+        &client,
+        "/simulation/inject",
+        json!({ "imperfection": "camera_stall" }),
+    )
+    .await;
+    let held = until(&client, |s| {
+        of(s, "camera")["reasons"][0] == "held by `scan`"
+    })
+    .await;
+    let since: Status = serde_json::from_value(held).unwrap();
+    // Read again past twice the stall: still held, and OK.
+    let later = until(&client, |s| {
+        serde_json::from_value::<Status>(s.clone())
+            .is_ok_and(|s| s.at.unix_nanos() - since.at.unix_nanos() > 2 * STALL.as_nanos() as i64)
+    })
+    .await;
+    assert_eq!(of(&later, "camera")["level"], "ok", "{later}");
+    assert_eq!(of(&later, "camera")["reasons"][0], "held by `scan`");
+    // The job ends, and the stall is the camera's again: a fault.
+    go.send(()).unwrap();
+    let stalled = until(&client, |s| of(s, "camera")["level"] == "fault").await;
+    assert!(
+        of(&stalled, "camera")["reasons"][0]
+            .as_str()
+            .unwrap()
+            .contains("no frame"),
+        "{stalled}"
+    );
+    invoke(&client, "/simulation/clear", json!({})).await;
+    invoke(&client, "/camera/stop_streaming", json!({})).await;
 }

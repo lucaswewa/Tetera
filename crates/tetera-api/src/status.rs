@@ -3,7 +3,9 @@
 //! each second and says when the roll-up, or a subsystem's level, changes.
 //!
 //! - **The camera:** streaming without a frame for [`STALL`], a fault; more than a tenth of
-//!   its frames dropped since the last look, degraded.
+//!   its frames dropped since the last look, degraded. While a hardware job holds it (a
+//!   capture, a scan, autofocus, a calibration), its silence is the job's, and the job's own
+//!   time-outs judge it (P2.00).
 //! - **The stage:** in alarm, a fault, until it is homed; no reading, a fault.
 //! - **The GPU:** on the CPU when the configuration asked for the GPU, degraded; from
 //!   `nvidia-smi`, its temperature, degraded from [`GPU_WARM_C`], a fault from [`GPU_HOT_C`],
@@ -30,7 +32,7 @@ use std::time::{Duration, Instant};
 use teta_wot::prelude::*;
 use tetera_core::{Clock, SystemClock, UtcTime};
 use tetera_hal::stage::{StageReading, StageState};
-use tetera_jobs::{Job, JobService, JobState};
+use tetera_jobs::{Job, JobKind, JobService, JobState};
 
 /// How long a streaming camera may go without a frame before it is a fault.
 pub const STALL: Duration = Duration::from_secs(2);
@@ -154,9 +156,16 @@ pub struct Seen {
     pub dropped: u64,
 }
 
-/// The camera's health: streaming, and what it did since the last look, `seen`.
-pub fn camera(streaming: bool, seen: Seen) -> Subsystem {
+/// The camera's health: streaming, and what it did since the last look, `seen`; or held by
+/// the hardware job `held`, whose wait for each frame has a time-out of its own.
+pub fn camera(streaming: bool, seen: Seen, held: Option<&str>) -> Subsystem {
     let mut s = Subsystem::new("camera");
+    if let Some(job) = held {
+        // The job stops the live stream, or waits between frames as long as a move, an
+        // autofocus or a pause takes, and its frames go to its own sink, not the one counted.
+        s.reasons.push(format!("held by `{job}`"));
+        return s;
+    }
     if !streaming {
         s.reasons.push("not streaming".into());
         return s;
@@ -362,10 +371,11 @@ pub struct Watch {
 }
 
 impl Watch {
-    /// The camera at `now`, streaming and having counted `count`: what it did since the last
-    /// look.
-    pub fn camera(&mut self, now: Instant, streaming: bool, count: FrameCount) -> Seen {
-        if !streaming {
+    /// The camera at `now`, streaming and having counted `count`, and `held` by a job: what it
+    /// did since the last look. A hold forgets the last frame, so that the camera's silence
+    /// is timed again from the hold's end, while the live view starts again.
+    pub fn camera(&mut self, now: Instant, streaming: bool, count: FrameCount, held: bool) -> Seen {
+        if !streaming || held {
             self.camera = None;
             return Seen::default();
         }
@@ -417,6 +427,15 @@ impl Watch {
     }
 }
 
+/// Of the `active` jobs, the hardware job running, which holds the camera: its name. Hardware
+/// jobs run one at a time (ADR-0020), and each of them uses the camera.
+pub fn holder(active: &[Job]) -> Option<&str> {
+    active
+        .iter()
+        .find(|j| j.kind == JobKind::Hardware && j.state == JobState::Running)
+        .map(|j| j.name.as_str())
+}
+
 /// Of `recent` jobs, those that failed within [`FAILED_LATELY`] of `now`.
 pub fn failed_lately(recent: Vec<Job>, now: UtcTime) -> Vec<Job> {
     let since = now.unix_nanos() - FAILED_LATELY.as_nanos() as i64;
@@ -451,9 +470,10 @@ fn read(parts: &Parts, watch: &mut Watch, clock: &SystemClock, gpu_now: Option<G
         .upgrade()
         .map(|c| c.counted())
         .unwrap_or_default();
-    let seen = watch.camera(now, streaming, count);
     let instrument = &parts.instrument;
     let active = parts.jobs.active();
+    let held = holder(&active);
+    let seen = watch.camera(now, streaming, count, held.is_some());
     let stuck = watch.jobs(now, &active);
     let failed = failed_lately(parts.jobs.recent(50).unwrap_or_default(), UtcTime::now());
     let roots = &parts.roots;
@@ -463,7 +483,7 @@ fn read(parts: &Parts, watch: &mut Watch, clock: &SystemClock, gpu_now: Option<G
         .collect();
     Status::of(
         vec![
-            camera(streaming, seen),
+            camera(streaming, seen, held),
             stage(tetera_hal::Stage::reading(instrument.stage.as_ref())),
             gpu(instrument.compute(), instrument.gpu_wanted(), gpu_now),
             disks(&found),

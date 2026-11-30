@@ -5,8 +5,10 @@
 //!   recorded position against the plan and against the simulator's truth;
 //! - **a 21-plane z-scan** around the current z, read back as one 3D array, each plane's
 //!   recorded z against the plan;
-//! - **a 3 × 3 snake through the `scan` Thing,** over HTTP on a loopback port: paused at its
-//!   fourth tile for a second, resumed, and followed to its end.
+//! - **a 3 × 3 snake through the `scan` Thing,** over HTTP on a loopback port, the live view
+//!   streaming: paused at its fourth tile past the camera's stall, resumed, and followed to its
+//!   end. Paused, the scan holds the camera without a frame, and the status reads it held by
+//!   the scan, not a fault (P2.00).
 //!
 //! Run it with `cargo run --release -p tetera-api --features cuda --example scan`; `-- --smoke`
 //! does the same, smaller, with a tiny sensor on the CPU.
@@ -18,6 +20,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tetera_api::instrument::{Instrument, ObjectivesConfig, SensorSize, SimulatorConfig};
 use tetera_api::server::{Roots, build};
+use tetera_api::status::STALL;
 use tetera_hal::Stage;
 use tetera_hal::objective::ObjectiveMount;
 use tetera_workflows::scan::{
@@ -164,6 +167,7 @@ async fn main() -> anyhow::Result<()> {
     let serving = tokio::spawn(service.serve(listener, async move {
         let _ = stopped.await;
     }));
+    invoke(addr, "/camera/start_streaming", json!({})).await?;
     let n = if smoke { 2.0 } else { 3.0 };
     let pause_at = if smoke { "tile 2 of 4" } else { "tile 4 of 9" };
     let pattern = serde_json::to_value(square(n, cx, cy))?;
@@ -191,13 +195,28 @@ async fn main() -> anyhow::Result<()> {
         tokio::time::sleep(Duration::from_millis(20)).await;
     };
     let paused = Instant::now();
-    tokio::time::sleep(Duration::from_secs(1)).await;
+    // Past the camera's stall, which a camera streaming without frames would be a fault after.
+    let wait = STALL + Duration::from_millis(200);
+    tokio::time::sleep(wait).await;
     let after = invoke(addr, "/jobs/get", json!({ "id": id })).await?;
+    let status: Value = serde_json::from_slice(&http(addr, "GET", "/status/status", None).await?)?;
+    let camera = status["subsystems"]
+        .as_array()
+        .and_then(|s| s.iter().find(|s| s["name"] == "camera"))
+        .cloned()
+        .unwrap_or_default();
     println!(
-        "  paused after {pause_at}, {:.0} % done; a second on, still {:.0} %, \"{}\"",
+        "  paused after {pause_at}, {:.0} % done; {:.1} s on, still {:.0} %, \"{}\"; the camera {}, {}",
         held["done"].as_f64().unwrap_or(0.0) * 100.0,
+        wait.as_secs_f64(),
         after["progress"].as_f64().unwrap_or(0.0) * 100.0,
-        after["message"].as_str().unwrap_or_default()
+        after["message"].as_str().unwrap_or_default(),
+        camera["level"],
+        camera["reasons"]
+    );
+    anyhow::ensure!(
+        camera["level"] == "ok" && camera["reasons"][0] == "held by `scan`",
+        "the camera, held by the paused scan: {camera}"
     );
     invoke(addr, "/scan/resume", json!({})).await?;
     let held_s = paused.elapsed().as_secs_f64();

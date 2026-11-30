@@ -7,28 +7,30 @@
 //!   throughout, and a loop of a capture, a batch over it, and a z-scan, each a job, their
 //!   datasets then deleted.
 //! - **The watch,** every `every`: the server's memory (`VmRSS`), its threads and open
-//!   handles, the GPU's memory in use, and the disk the data and scratch roots take.
+//!   handles, the GPU's memory in use, and the disk the data and scratch roots take. And each
+//!   [`STATUS_EVERY`], the server's status: a Fault in any subsystem fails the soak (P2.00).
 //! - **The verdict:** after a warm-up, a sixth of the run and at least a minute, each series'
 //!   trend is the Theil–Sen slope, the median of the slopes between every two samples (Theil
 //!   1950; Sen 1968), which a sawtooth or a few spikes don't move as they move a least-squares
 //!   line. A series grows when its slope is past its limit an hour, and the lower end of the
 //!   slope's 95 % confidence interval, from the ranks of the slopes (Sen 1968; Gilbert 1987,
 //!   ch. 16), is above zero: a short run's swings, a cycle's frames held and let go, aren't
-//!   growth. Growth fails the soak; so does the server stopping, a cycle failing, or the
-//!   preview getting nothing.
+//!   growth. Growth fails the soak; so does the server stopping, a cycle failing, the preview
+//!   getting nothing, or the status reading a Fault.
 //!
 //! `--leak` builds the server with its `soak-leak` feature, which leaks a mebibyte a second on
 //! purpose: the soak must fail on its memory.
 
 use crate::exec::{self, human, run_logged};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// What a soak runs.
@@ -255,6 +257,71 @@ pub struct Load {
     pub reconnects: AtomicU64,
     /// The first failure, said.
     pub first_failure: std::sync::Mutex<Option<String>>,
+    /// Times the status was read.
+    pub status_reads: AtomicU64,
+    /// Each subsystem the status read at Fault: how many times, and its first reasons.
+    pub faults: Mutex<BTreeMap<String, (u64, String)>>,
+}
+
+/// How often the soak reads the server's status, which reads itself each second.
+pub const STATUS_EVERY: Duration = Duration::from_secs(1);
+
+/// The subsystems of `status`, as the `status` Thing gives it, that are at Fault: each name,
+/// with its reasons.
+pub fn faults_in(status: &Value) -> Vec<(String, String)> {
+    status["subsystems"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|s| s["level"] == "fault")
+        .map(|s| {
+            let reasons: Vec<&str> = s["reasons"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
+            (
+                s["name"].as_str().unwrap_or("?").to_string(),
+                reasons.join("; "),
+            )
+        })
+        .collect()
+}
+
+impl Load {
+    /// One read of the status, `status`: counted, and each subsystem at Fault noted.
+    pub fn read_status(&self, status: &Value) {
+        self.status_reads.fetch_add(1, Ordering::Relaxed);
+        let mut faults = self.faults.lock().unwrap_or_else(PoisonError::into_inner);
+        for (name, why) in faults_in(status) {
+            faults.entry(name).or_insert((0, why)).0 += 1;
+        }
+    }
+
+    /// What the status read, said.
+    fn said_status(&self) -> String {
+        let reads = self.status_reads.load(Ordering::Relaxed);
+        let faults = self.faults.lock().unwrap_or_else(PoisonError::into_inner);
+        if faults.is_empty() {
+            return format!("- **The status:** read {reads} times, never at Fault.");
+        }
+        let each: Vec<String> = faults
+            .iter()
+            .map(|(name, (n, why))| {
+                let times = if *n == 1 {
+                    "once".into()
+                } else {
+                    format!("{n} times")
+                };
+                format!("{name} {times}, first \"{why}\"")
+            })
+            .collect();
+        format!(
+            "- **The status read a Fault,** of {reads} reads: {}.",
+            each.join("; ")
+        )
+    }
 }
 
 /// The soak's report, as Markdown.
@@ -291,6 +358,7 @@ pub fn render(
     if let Some(first) = load.first_failure.lock().ok().and_then(|f| f.clone()) {
         let _ = writeln!(s, "- **The first failure:** {first}");
     }
+    let _ = writeln!(s, "{}", load.said_status());
     if let Some(why) = stopped {
         let _ = writeln!(s, "- **The server stopped:** {why}");
     }
@@ -432,6 +500,10 @@ fn soak(
         let (load, halt) = (load.clone(), halt.clone());
         std::thread::spawn(move || cycles(addr, &load, &halt, limits))
     };
+    let health = {
+        let (load, halt) = (load.clone(), halt.clone());
+        std::thread::spawn(move || watch_status(addr, &load, &halt))
+    };
     let began = Instant::now();
     let mut samples = Vec::new();
     let mut csv = String::from("t_s,memory_mib,vram_mib,handles,threads,disk_mib\n");
@@ -469,6 +541,7 @@ fn soak(
     halt.store(true, Ordering::Relaxed);
     let _ = work.join();
     let _ = preview.join();
+    let _ = health.join();
     let from = warmed(opts.duration, opts.least_warmup);
     let trends: Vec<(Watched, Trend)> = WATCHED
         .iter()
@@ -495,7 +568,12 @@ fn soak(
         && trends.iter().all(|(_, t)| t.passes())
         && load.failed.load(Ordering::Relaxed) == 0
         && load.cycles.load(Ordering::Relaxed) > 0
-        && load.frames.load(Ordering::Relaxed) > 0)
+        && load.frames.load(Ordering::Relaxed) > 0
+        && load
+            .faults
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_empty())
 }
 
 /// Stops the server: SIGTERM, then a kill after `grace`.
@@ -620,6 +698,20 @@ fn watch_preview(addr: SocketAddr, load: &Load, halt: &AtomicBool) {
         }
         if !halt.load(Ordering::Relaxed) {
             load.reconnects.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
+/// The server's status, read each [`STATUS_EVERY`] into `load` until `halt`: a read that fails
+/// is left out, as the cycles' own requests say when the server is gone.
+fn watch_status(addr: SocketAddr, load: &Load, halt: &AtomicBool) {
+    while !halt.load(Ordering::Relaxed) {
+        let began = Instant::now();
+        if let Ok(status) = get(addr, "/status/status") {
+            load.read_status(&status);
+        }
+        while began.elapsed() < STATUS_EVERY && !halt.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(50));
         }
     }
 }
@@ -1128,6 +1220,7 @@ mod tests {
     #[derive(Clone, Copy, Default)]
     struct Behaves {
         batches_fail: bool,
+        faulty: bool,
         no_preview: bool,
         late: Option<Duration>,
         slow_jobs: Option<Duration>,
@@ -1249,6 +1342,20 @@ mod tests {
         let mut st = state.lock().unwrap();
         if method == "GET" && path == "/system/version" {
             reply(&mut s, "200 OK", &json!("0.1.0"));
+        } else if method == "GET" && path == "/status/status" {
+            let camera = if behaves.faulty {
+                json!({ "name": "camera", "level": "fault",
+                        "reasons": ["streaming, but no frame for 2.0 s"] })
+            } else {
+                json!({ "name": "camera", "level": "ok", "reasons": ["streaming"] })
+            };
+            let level = camera["level"].clone();
+            let stage = json!({ "name": "stage", "level": "ok", "reasons": ["idle"] });
+            reply(
+                &mut s,
+                "200 OK",
+                &json!({ "level": level, "subsystems": [camera, stage] }),
+            );
         } else if method == "POST" {
             st.next += 1;
             let n = st.next;
@@ -1546,6 +1653,34 @@ mod tests {
             "{page}"
         );
         assert!(!page.contains("got 0 frames"), "{page}");
+        assert!(page.contains("never at Fault"), "{page}");
+        let reads = fake
+            .requests()
+            .iter()
+            .filter(|r| r.starts_with("GET /status/status"))
+            .count();
+        assert!(
+            (2..=5).contains(&reads),
+            "{reads} reads of the status in 3 s"
+        );
+        stop(&mut server, Duration::from_secs(5));
+        // The status at Fault: the soak fails, saying which subsystem and why.
+        let faulty = Fake::start(Behaves {
+            faulty: true,
+            ..Behaves::default()
+        });
+        let dir = scratch("faulty");
+        let mut server = sleeper();
+        let passed = soak(&dir, &quick(), faulty.addr, &mut server, &flat).unwrap();
+        let page = std::fs::read_to_string(dir.join("summary.md")).unwrap();
+        assert!(
+            !passed
+                && page.contains("The status read a Fault")
+                && page.contains("camera")
+                && page.contains("no frame for 2.0 s")
+                && !page.contains("stage"),
+            "{page}"
+        );
         stop(&mut server, Duration::from_secs(5));
         // Growing: found, and the soak fails.
         let growing_fake = Fake::start(Behaves::default());
@@ -1708,5 +1843,36 @@ mod tests {
         assert_eq!(tally(&mut tail, b"\r\n\r\nJPEG", marker), 0);
         assert!(tail.len() < marker.len());
         assert_eq!(count(b"", b""), 0);
+    }
+
+    #[test]
+    fn the_status_counts_each_subsystem_at_fault_with_its_first_reasons() {
+        let load = Load::default();
+        let at = |camera: &str, stage: &str| {
+            json!({ "level": "fault", "subsystems": [
+                { "name": "camera", "level": camera, "reasons": ["streaming, but no frame", "held"] },
+                { "name": "stage", "level": stage, "reasons": ["in alarm"] },
+            ] })
+        };
+        assert_eq!(
+            faults_in(&at("fault", "ok")),
+            [(
+                "camera".to_string(),
+                "streaming, but no frame; held".to_string()
+            )]
+        );
+        assert!(faults_in(&json!({ "level": "ok" })).is_empty());
+        assert_eq!(
+            load.said_status(),
+            "- **The status:** read 0 times, never at Fault."
+        );
+        load.read_status(&at("ok", "degraded"));
+        load.read_status(&at("fault", "ok"));
+        load.read_status(&at("fault", "fault"));
+        let said = load.said_status();
+        assert_eq!(
+            said,
+            "- **The status read a Fault,** of 3 reads: camera 2 times, first \"streaming, but no frame; held\"; stage once, first \"in alarm\"."
+        );
     }
 }
