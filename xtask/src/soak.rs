@@ -40,6 +40,8 @@ pub struct Options {
     pub every: Duration,
     /// Whether the server leaks on purpose.
     pub leak: bool,
+    /// The least warm-up, however short the run.
+    pub least_warmup: Duration,
 }
 
 impl Default for Options {
@@ -49,6 +51,7 @@ impl Default for Options {
             duration: Duration::from_secs(3_600),
             every: Duration::from_secs(10),
             leak: false,
+            least_warmup: Duration::from_secs(60),
         }
     }
 }
@@ -193,9 +196,9 @@ impl Trend {
     }
 }
 
-/// The samples after the warm-up: a sixth of `duration`, and at least a minute.
-pub fn warmed(duration: Duration) -> f64 {
-    (duration.as_secs_f64() / 6.0).max(60.0)
+/// When the warm-up ends, s: a sixth of `duration`, and at least `least`.
+pub fn warmed(duration: Duration, least: Duration) -> f64 {
+    (duration.as_secs_f64() / 6.0).max(least.as_secs_f64())
 }
 
 /// `series`, points of seconds and a value, judged against `per_hour` from `from` seconds on:
@@ -269,7 +272,10 @@ pub fn render(
     let _ = writeln!(
         s,
         "- **The warm-up:** the first {}, not judged.\n",
-        human(Duration::from_secs_f64(warmed(opts.duration)))
+        human(Duration::from_secs_f64(warmed(
+            opts.duration,
+            opts.least_warmup
+        )))
     );
     let _ = writeln!(
         s,
@@ -343,8 +349,9 @@ pub fn run(root: &Path, opts: &Options) -> Result<bool, String> {
         .spawn()
         .map_err(|e| format!("the server won't start: {e}"))?;
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
-    let outcome = soak(&dir, opts, addr, &mut server);
-    stop(&mut server);
+    let roots = [data];
+    let outcome = soak(&dir, opts, addr, &mut server, &|pid| look(pid, &roots));
+    stop(&mut server, Duration::from_secs(30));
     let passed = outcome?;
     println!(
         "\nsoak: {}; {}",
@@ -354,8 +361,17 @@ pub fn run(root: &Path, opts: &Options) -> Result<bool, String> {
     Ok(passed)
 }
 
-/// The soak itself, the server at `addr` started.
-fn soak(dir: &Path, opts: &Options, addr: SocketAddr, server: &mut Child) -> Result<bool, String> {
+/// What a look at the server `pid` finds: each [`WATCHED`] series' value.
+type Look<'a> = &'a dyn Fn(u32) -> [Option<f64>; 5];
+
+/// The soak itself, the server at `addr` started as `server`, each sample `look`'s.
+fn soak(
+    dir: &Path,
+    opts: &Options,
+    addr: SocketAddr,
+    server: &mut Child,
+    look: Look,
+) -> Result<bool, String> {
     let ready = Instant::now();
     while get(addr, "/system/version").is_err() {
         if ready.elapsed() > Duration::from_secs(180) {
@@ -386,12 +402,11 @@ fn soak(dir: &Path, opts: &Options, addr: SocketAddr, server: &mut Child) -> Res
     let mut samples = Vec::new();
     let mut csv = String::from("t_s,memory_mib,vram_mib,handles,threads,disk_mib\n");
     let mut stopped = None;
-    let roots = [dir.join("data")];
     loop {
         let t = began.elapsed().as_secs_f64();
         let sample = Sample {
             t,
-            values: look(pid, &roots),
+            values: look(pid),
         };
         let _ = writeln!(
             csv,
@@ -420,7 +435,7 @@ fn soak(dir: &Path, opts: &Options, addr: SocketAddr, server: &mut Child) -> Res
     halt.store(true, Ordering::Relaxed);
     let _ = work.join();
     let _ = preview.join();
-    let from = warmed(opts.duration);
+    let from = warmed(opts.duration, opts.least_warmup);
     let trends: Vec<(Watched, Trend)> = WATCHED
         .iter()
         .enumerate()
@@ -449,13 +464,13 @@ fn soak(dir: &Path, opts: &Options, addr: SocketAddr, server: &mut Child) -> Res
         && load.frames.load(Ordering::Relaxed) > 0)
 }
 
-/// Stops the server: SIGTERM, then a kill after 30 s.
-fn stop(server: &mut Child) {
+/// Stops the server: SIGTERM, then a kill after `grace`.
+fn stop(server: &mut Child, grace: Duration) {
     let _ = Command::new("kill")
         .args(["-TERM", &server.id().to_string()])
         .status();
     let asked = Instant::now();
-    while asked.elapsed() < Duration::from_secs(30) {
+    while asked.elapsed() < grace {
         if let Ok(Some(_)) = server.try_wait() {
             return;
         }
@@ -506,22 +521,26 @@ fn vram(pid: u32) -> Option<f64> {
         None,
     )
     .unwrap_or_default();
-    let own = apps.lines().find_map(|l| {
-        let (p, mib) = l.split_once(',')?;
-        (p.trim() == pid.to_string()).then(|| mib.trim().parse().ok())?
-    });
-    own.or_else(|| {
-        exec::output(
+    own_vram(&apps, pid).or_else(|| {
+        first_number(&exec::output(
             "nvidia-smi",
             &["--query-gpu=memory.used", "--format=csv,noheader,nounits"],
             None,
-        )?
-        .lines()
-        .next()?
-        .trim()
-        .parse()
-        .ok()
+        )?)
     })
+}
+
+/// `pid`'s memory in `nvidia-smi`'s list of compute processes, `pid, MiB` lines.
+pub fn own_vram(apps: &str, pid: u32) -> Option<f64> {
+    apps.lines().find_map(|l| {
+        let (p, mib) = l.split_once(',')?;
+        (p.trim() == pid.to_string()).then(|| mib.trim().parse().ok())?
+    })
+}
+
+/// The number on `text`'s first line.
+pub fn first_number(text: &str) -> Option<f64> {
+    text.lines().next()?.trim().parse().ok()
 }
 
 /// The bytes the files under `path` hold.
@@ -558,12 +577,10 @@ fn watch_preview(addr: SocketAddr, load: &Load, halt: &AtomicBool) {
             match s.read(&mut buf) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
-                    // A part's header may straddle two reads: look in the last few bytes too.
-                    tail.extend_from_slice(&buf[..n]);
-                    load.frames
-                        .fetch_add(count(&tail, marker) as u64, Ordering::Relaxed);
-                    let keep = tail.len().saturating_sub(marker.len() - 1);
-                    tail.drain(..keep);
+                    load.frames.fetch_add(
+                        tally(&mut tail, &buf[..n], marker) as u64,
+                        Ordering::Relaxed,
+                    );
                 }
             }
         }
@@ -573,19 +590,22 @@ fn watch_preview(addr: SocketAddr, load: &Load, halt: &AtomicBool) {
     }
 }
 
-/// How many times `needle` is in `hay`, not overlapping.
-pub fn count(hay: &[u8], needle: &[u8]) -> usize {
-    let mut n = 0;
-    let mut at = 0;
-    while at + needle.len() <= hay.len() {
-        if &hay[at..at + needle.len()] == needle {
-            n += 1;
-            at += needle.len();
-        } else {
-            at += 1;
-        }
-    }
+/// The `marker`s a stream's next `chunk` completes, `tail` holding what came before it that
+/// could begin one: a part's header may straddle two reads.
+pub fn tally(tail: &mut Vec<u8>, chunk: &[u8], marker: &[u8]) -> usize {
+    tail.extend_from_slice(chunk);
+    let n = count(tail, marker);
+    let keep = tail.len().saturating_sub(marker.len() - 1);
+    tail.drain(..keep);
     n
+}
+
+/// How many times `needle`, which can't overlap itself, is in `hay`.
+pub fn count(hay: &[u8], needle: &[u8]) -> usize {
+    if needle.is_empty() {
+        return 0;
+    }
+    hay.windows(needle.len()).filter(|w| *w == needle).count()
 }
 
 /// Capture, batch and scan, then delete what they made, until `halt`.
@@ -765,6 +785,8 @@ pub fn dechunk(mut body: &[u8]) -> Vec<u8> {
 mod tests {
     use super::*;
 
+    const MINUTE: Duration = Duration::from_secs(60);
+
     /// `n` samples `every` seconds apart, each `f` of its time.
     fn series(n: usize, every: f64, f: impl Fn(f64) -> f64) -> Vec<(f64, f64)> {
         (0..n)
@@ -845,7 +867,7 @@ mod tests {
     fn growth_is_found_and_what_doesnt_grow_isnt() {
         let hour = 3_600.0;
         // An hour every 10 s: 360 samples, the first 10 min the warm-up.
-        let from = warmed(Duration::from_secs(3_600));
+        let from = warmed(Duration::from_secs(3_600), MINUTE);
         assert_eq!(from, 600.0);
         // Flat, with noise of ±20 MiB: flat.
         let flat = series(360, 10.0, |t| 1_500.0 + 20.0 * noise(t));
@@ -914,7 +936,7 @@ mod tests {
         // each cycle's frames are held and let go, 24 samples after the warm-up, no trend.
         let swings = |t: f64| 630.0 + 170.0 * (t / 17.0).sin() + 40.0 * noise(t);
         let three = series(37, 5.0, swings);
-        let from = warmed(Duration::from_secs(180));
+        let from = warmed(Duration::from_secs(180), MINUTE);
         assert!(
             trend(&three, from, 64.0).passes(),
             "{:?}",
@@ -922,7 +944,7 @@ mod tests {
         );
         // The same swings with `--leak`'s mebibyte a second, over 5 min: growth.
         let leaking = series(61, 5.0, |t| swings(t) + t);
-        let from = warmed(Duration::from_secs(300));
+        let from = warmed(Duration::from_secs(300), MINUTE);
         assert!(
             matches!(trend(&leaking, from, 64.0), Trend::Grows(s) if s > 1_800.0),
             "{:?}",
@@ -934,7 +956,7 @@ mod tests {
     fn the_injected_leak_is_found_in_five_minutes() {
         // `--leak`'s mebibyte a second, over 5 min sampled every 10 s, on a noisy base.
         let leak = series(30, 10.0, |t| 1_200.0 + t / 1.0 + 30.0 * noise(t));
-        let from = warmed(Duration::from_secs(300));
+        let from = warmed(Duration::from_secs(300), MINUTE);
         assert_eq!(from, 60.0);
         assert!(matches!(trend(&leak, from, 64.0), Trend::Grows(s) if s > 3_000.0));
     }
@@ -1034,5 +1056,496 @@ mod tests {
         );
         assert!(page.contains("| VRAM | 900.0 MiB | 900.0 MiB |"), "{page}");
         assert!(page.contains("**3 samples, too few**"), "{page}");
+    }
+
+    /// What the fake server does: its jobs fail, it has no preview, or it begins listening
+    /// only after `late`.
+    #[derive(Clone, Copy, Default)]
+    struct Behaves {
+        batches_fail: bool,
+        no_preview: bool,
+        late: Option<Duration>,
+    }
+
+    /// A stand-in for the server on a loopback port: invocations that are pending once, then
+    /// completed in a chunked answer; jobs running once, then ended; an MJPEG stream; and
+    /// every request kept, as `METHOD path body`.
+    struct Fake {
+        addr: SocketAddr,
+        log: Arc<std::sync::Mutex<Vec<String>>>,
+    }
+
+    impl Fake {
+        fn start(behaves: Behaves) -> Self {
+            let port = free_port().unwrap();
+            let addr = SocketAddr::from(([127, 0, 0, 1], port));
+            let log = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let state = Arc::new(std::sync::Mutex::new(FakeState::default()));
+            let (l, st) = (log.clone(), state.clone());
+            // Listening before it returns, unless it is to begin late.
+            let early = match behaves.late {
+                None => Some(std::net::TcpListener::bind(addr).unwrap()),
+                Some(_) => None,
+            };
+            std::thread::spawn(move || {
+                let listener = early.unwrap_or_else(|| {
+                    std::thread::sleep(behaves.late.unwrap_or_default());
+                    std::net::TcpListener::bind(addr).unwrap()
+                });
+                for stream in listener.incoming().flatten() {
+                    let (l, st) = (l.clone(), st.clone());
+                    std::thread::spawn(move || answer(stream, addr, behaves, &l, &st));
+                }
+            });
+            Self { addr, log }
+        }
+
+        fn requests(&self) -> Vec<String> {
+            self.log.lock().unwrap().clone()
+        }
+
+        fn posted(&self, path: &str) -> Vec<String> {
+            self.requests()
+                .into_iter()
+                .filter(|r| r.starts_with(&format!("POST {path} ")))
+                .collect()
+        }
+    }
+
+    #[derive(Default)]
+    struct FakeState {
+        next: u64,
+        /// Each invocation's output, and whether it has been asked for once.
+        invocations: std::collections::HashMap<String, (Value, bool)>,
+        /// Each job's result, failure, and whether it has been asked for once.
+        jobs: std::collections::HashMap<String, (Value, Option<String>, bool)>,
+    }
+
+    fn answer(
+        mut s: TcpStream,
+        addr: SocketAddr,
+        behaves: Behaves,
+        log: &std::sync::Mutex<Vec<String>>,
+        state: &std::sync::Mutex<FakeState>,
+    ) {
+        let mut head = Vec::new();
+        let mut byte = [0u8; 1];
+        while !head.ends_with(b"\r\n\r\n") && s.read_exact(&mut byte).is_ok() {
+            head.push(byte[0]);
+        }
+        let head = String::from_utf8_lossy(&head).into_owned();
+        let mut words = head.split_whitespace();
+        let (method, path) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
+        let length = head
+            .lines()
+            .find_map(|l| {
+                l.to_ascii_lowercase()
+                    .strip_prefix("content-length:")
+                    .map(|v| v.trim().to_string())
+            })
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+        let mut body = vec![0u8; length];
+        let _ = s.read_exact(&mut body);
+        let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+        log.lock().unwrap().push(format!("{method} {path} {body}"));
+        let reply = |s: &mut TcpStream, status: &str, json: &Value| {
+            let text = json.to_string();
+            let _ = write!(
+                s,
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\n\r\n{text}",
+                text.len()
+            );
+        };
+        if path.starts_with("/api/v1/preview/mjpeg") {
+            if behaves.no_preview {
+                reply(&mut s, "404 Not Found", &json!("no preview"));
+                return;
+            }
+            let _ = write!(
+                s,
+                "HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=f\r\n\r\n"
+            );
+            while write!(
+                s,
+                "--f\r\nContent-Type: image/jpeg\r\nContent-Length: 4\r\n\r\nJPEG\r\n"
+            )
+            .is_ok()
+            {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            return;
+        }
+        let mut st = state.lock().unwrap();
+        if method == "GET" && path == "/system/version" {
+            reply(&mut s, "200 OK", &json!("0.1.0"));
+        } else if method == "POST" {
+            st.next += 1;
+            let n = st.next;
+            let job = |kind: &str| format!("{kind}-job-{n}");
+            let output = match path {
+                "/capture/capture" => {
+                    let id = job("capture");
+                    st.jobs.insert(
+                        id.clone(),
+                        (
+                            json!({ "dataset": { "id": format!("captured-{n}") } }),
+                            None,
+                            false,
+                        ),
+                    );
+                    json!({ "id": id })
+                }
+                "/pipeline/run" => {
+                    let id = job("batch");
+                    let failure = behaves.batches_fail.then(|| "the batch broke".to_string());
+                    st.jobs.insert(id.clone(), (json!({}), failure, false));
+                    json!({ "id": id })
+                }
+                "/scan/scan" => {
+                    let id = job("scan");
+                    st.jobs.insert(
+                        id.clone(),
+                        (
+                            json!({ "dataset": { "id": format!("scanned-{n}") } }),
+                            None,
+                            false,
+                        ),
+                    );
+                    json!({ "id": id })
+                }
+                "/calibration/dark" => {
+                    let id = job("dark");
+                    st.jobs.insert(id.clone(), (json!({}), None, false));
+                    json!({ "id": id })
+                }
+                "/jobs/get" => {
+                    let id = body["id"].as_str().unwrap_or_default().to_string();
+                    match st.jobs.get_mut(&id) {
+                        Some((_, _, asked)) if !*asked => {
+                            *asked = true;
+                            json!({ "id": id, "state": "running" })
+                        }
+                        Some((result, Some(why), _)) => {
+                            json!({ "id": id, "state": "failed", "error": why, "result": result })
+                        }
+                        Some((result, None, _)) => {
+                            json!({ "id": id, "state": "succeeded", "result": result })
+                        }
+                        None => json!({ "id": id, "state": "failed", "error": "no such job" }),
+                    }
+                }
+                _ => Value::Null,
+            };
+            let inv = format!("inv-{n}");
+            st.invocations.insert(inv.clone(), (output, false));
+            reply(
+                &mut s,
+                "201 Created",
+                &json!({ "href": format!("http://{addr}/action_invocations/{inv}") }),
+            );
+        } else if let Some(inv) = path.strip_prefix("/action_invocations/") {
+            match st.invocations.get_mut(inv) {
+                Some((_, asked)) if !*asked => {
+                    *asked = true;
+                    reply(&mut s, "200 OK", &json!({ "status": "pending" }));
+                }
+                Some((output, _)) => {
+                    // Chunked, as teta-wot's answers can be.
+                    let text = json!({ "status": "completed", "output": output }).to_string();
+                    let (a, b) = text.split_at(text.len() / 2);
+                    let _ = write!(
+                        s,
+                        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{a}\r\n{:x}\r\n{b}\r\n0\r\n\r\n",
+                        a.len(),
+                        b.len()
+                    );
+                }
+                None => reply(&mut s, "404 Not Found", &json!({ "status": "gone" })),
+            }
+        } else {
+            reply(&mut s, "404 Not Found", &json!(null));
+        }
+    }
+
+    fn quick() -> Options {
+        Options {
+            duration: Duration::from_secs(3),
+            every: Duration::from_millis(100),
+            leak: false,
+            least_warmup: Duration::from_millis(500),
+        }
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("xtask-soak-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn sleeper() -> Child {
+        Command::new("sleep").arg("60").spawn().unwrap()
+    }
+
+    fn signal(server: &mut Child) -> Option<i32> {
+        use std::os::unix::process::ExitStatusExt;
+        server.try_wait().ok().flatten().and_then(|s| s.signal())
+    }
+
+    #[test]
+    fn a_cycle_captures_runs_a_batch_scans_and_deletes_what_it_made() {
+        let fake = Fake::start(Behaves::default());
+        assert_eq!(get(fake.addr, "/system/version").unwrap(), json!("0.1.0"));
+        cycle(fake.addr, 7).unwrap();
+        let capture = fake.posted("/capture/capture");
+        assert_eq!(capture.len(), 1);
+        assert!(
+            capture[0].contains(r#""name":"capture 7""#)
+                && capture[0].contains(r#""kind":"single""#),
+            "{capture:?}"
+        );
+        let batch = &fake.posted("/pipeline/run")[0];
+        assert!(
+            batch.contains(r#""dataset":"captured-1""#)
+                && batch.contains(r#""recipe":"denoise and colour""#),
+            "{batch}"
+        );
+        let scan = &fake.posted("/scan/scan")[0];
+        assert!(
+            scan.contains(r#""name":"scan 7""#)
+                && scan.contains(r#""kind":"z_around""#)
+                && scan.contains(r#""planes":3"#),
+            "{scan}"
+        );
+        let deleted = fake.posted("/datasets/delete");
+        assert_eq!(deleted.len(), 2, "{deleted:?}");
+        assert!(
+            deleted[0].contains("captured-1") && deleted[1].contains("scanned-"),
+            "{deleted:?}"
+        );
+    }
+
+    #[test]
+    fn a_cycle_that_fails_still_deletes_what_it_made() {
+        let fake = Fake::start(Behaves {
+            batches_fail: true,
+            ..Behaves::default()
+        });
+        let e = cycle(fake.addr, 3).unwrap_err();
+        assert!(
+            e.contains("/pipeline/run") && e.contains("the batch broke"),
+            "{e}"
+        );
+        let deleted = fake.posted("/datasets/delete");
+        assert_eq!(deleted.len(), 1, "the capture's: {deleted:?}");
+        assert!(deleted[0].contains("captured-1"));
+        assert!(
+            fake.posted("/scan/scan").is_empty(),
+            "no scan after the failure"
+        );
+    }
+
+    #[test]
+    fn the_cycles_are_counted_named_and_their_first_failure_kept() {
+        let fake = Fake::start(Behaves::default());
+        let (load, halt) = (Load::default(), AtomicBool::new(false));
+        std::thread::scope(|scope| {
+            scope.spawn(|| cycles(fake.addr, &load, &halt));
+            let began = Instant::now();
+            while load.cycles.load(Ordering::Relaxed) < 2
+                && began.elapsed() < Duration::from_secs(30)
+            {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            halt.store(true, Ordering::Relaxed);
+        });
+        assert!(load.cycles.load(Ordering::Relaxed) >= 2);
+        assert_eq!(load.failed.load(Ordering::Relaxed), 0);
+        let names: Vec<_> = fake.posted("/capture/capture");
+        assert!(
+            names[0].contains("capture 1") && names[1].contains("capture 2"),
+            "{names:?}"
+        );
+        // Failing: counted, and the first said.
+        let failing = Fake::start(Behaves {
+            batches_fail: true,
+            ..Behaves::default()
+        });
+        let (load, halt) = (Load::default(), AtomicBool::new(false));
+        std::thread::scope(|scope| {
+            scope.spawn(|| cycles(failing.addr, &load, &halt));
+            let began = Instant::now();
+            while load.failed.load(Ordering::Relaxed) < 1
+                && began.elapsed() < Duration::from_secs(30)
+            {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            halt.store(true, Ordering::Relaxed);
+        });
+        assert_eq!(load.cycles.load(Ordering::Relaxed), 0);
+        assert_eq!(load.failed.load(Ordering::Relaxed), 1);
+        let first = load.first_failure.lock().unwrap().clone().unwrap();
+        assert!(first.starts_with("cycle 1: /pipeline/run"), "{first}");
+    }
+
+    #[test]
+    fn the_soak_drives_the_server_and_judges_what_it_samples() {
+        // The fake listens only after 400 ms, as a server takes a while to start.
+        let fake = Fake::start(Behaves {
+            late: Some(Duration::from_millis(400)),
+            ..Behaves::default()
+        });
+        let dir = scratch("flat");
+        let mut server = sleeper();
+        let flat = |_: u32| {
+            [
+                Some(500.0),
+                Some(1_000.0),
+                Some(30.0),
+                Some(20.0),
+                Some(1.0),
+            ]
+        };
+        let passed = soak(&dir, &quick(), fake.addr, &mut server, &flat).unwrap();
+        assert!(
+            passed,
+            "{}",
+            std::fs::read_to_string(dir.join("summary.md")).unwrap()
+        );
+        // First the camera, the project and a master dark; then the cycles.
+        let posted: Vec<String> = fake
+            .requests()
+            .into_iter()
+            .filter(|r| r.starts_with("POST") && !r.contains("/jobs/get"))
+            .collect();
+        assert!(
+            posted[0].starts_with("POST /camera/start_streaming"),
+            "{posted:?}"
+        );
+        assert!(
+            posted[1].starts_with("POST /datasets/create_project")
+                && posted[1].contains(r#""name":"soak""#)
+        );
+        assert!(
+            posted[2].starts_with("POST /calibration/dark") && posted[2].contains(r#""frames":4"#)
+        );
+        assert!(posted[3].starts_with("POST /capture/capture"), "{posted:?}");
+        // Sampled every 100 ms for 3 s, into the CSV; the report says what the load did.
+        let csv = std::fs::read_to_string(dir.join("samples.csv")).unwrap();
+        let rows = csv.lines().count() - 1;
+        assert!((20..=40).contains(&rows), "{rows} samples");
+        assert!(
+            csv.lines()
+                .nth(1)
+                .unwrap()
+                .ends_with(",500.00,1000.00,30.00,20.00,1.00"),
+            "{csv}"
+        );
+        let page = std::fs::read_to_string(dir.join("summary.md")).unwrap();
+        assert!(
+            page.contains("0 failed") && page.contains("connected again 0 times"),
+            "{page}"
+        );
+        assert!(!page.contains("got 0 frames"), "{page}");
+        stop(&mut server, Duration::from_secs(5));
+        // Growing: found, and the soak fails.
+        let growing_fake = Fake::start(Behaves::default());
+        let began = Instant::now();
+        let growing = move |_: u32| {
+            let t = began.elapsed().as_secs_f64();
+            [
+                Some(500.0 + 100.0 * t),
+                Some(1_000.0),
+                Some(30.0),
+                Some(20.0),
+                Some(1.0),
+            ]
+        };
+        let dir = scratch("growing");
+        let mut server = sleeper();
+        let passed = soak(&dir, &quick(), growing_fake.addr, &mut server, &growing).unwrap();
+        let page = std::fs::read_to_string(dir.join("summary.md")).unwrap();
+        assert!(!passed && page.contains("**grows**"), "{page}");
+        stop(&mut server, Duration::from_secs(5));
+        // No preview: the soak fails, though nothing grew.
+        let blind = Fake::start(Behaves {
+            no_preview: true,
+            ..Behaves::default()
+        });
+        let dir = scratch("blind");
+        let mut server = sleeper();
+        let passed = soak(&dir, &quick(), blind.addr, &mut server, &flat).unwrap();
+        let page = std::fs::read_to_string(dir.join("summary.md")).unwrap();
+        assert!(!passed && page.contains("got 0 frames"), "{page}");
+        stop(&mut server, Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_server_that_stops_ends_the_soak_and_fails_it() {
+        let fake = Fake::start(Behaves::default());
+        let dir = scratch("stopped");
+        let mut server = Command::new("sh").args(["-c", "sleep 1"]).spawn().unwrap();
+        let flat = |_: u32| [Some(1.0); 5];
+        let passed = soak(&dir, &quick(), fake.addr, &mut server, &flat).unwrap();
+        let page = std::fs::read_to_string(dir.join("summary.md")).unwrap();
+        assert!(
+            !passed && page.contains("The server stopped:** after"),
+            "{page}"
+        );
+        // One that stops before it serves: said at once.
+        let never = SocketAddr::from(([127, 0, 0, 1], free_port().unwrap()));
+        let mut gone = Command::new("true").spawn().unwrap();
+        let e = soak(&dir, &quick(), never, &mut gone, &flat).unwrap_err();
+        assert!(e.contains("stopped at its start"), "{e}");
+    }
+
+    #[test]
+    fn a_server_is_stopped_gracefully_or_killed_after_its_grace() {
+        let mut polite = sleeper();
+        stop(&mut polite, Duration::from_secs(5));
+        assert_eq!(signal(&mut polite), Some(15), "SIGTERM was enough");
+        let mut deaf = Command::new("sh")
+            .args(["-c", "trap '' TERM; exec sleep 60"])
+            .spawn()
+            .unwrap();
+        // Let the shell set its trap before it is asked.
+        std::thread::sleep(Duration::from_millis(200));
+        let asked = Instant::now();
+        stop(&mut deaf, Duration::from_millis(400));
+        assert!(asked.elapsed() >= Duration::from_millis(400));
+        assert_eq!(signal(&mut deaf), Some(9), "killed after its grace");
+    }
+
+    #[test]
+    fn a_free_port_is_free_and_the_gpus_memory_is_read() {
+        let port = free_port().unwrap();
+        assert!(port > 0);
+        assert!(std::net::TcpListener::bind(("127.0.0.1", port)).is_ok());
+        assert_eq!(own_vram("123, 456\n789, 1000\n", 789), Some(1_000.0));
+        assert_eq!(own_vram("123, 456\n", 789), None);
+        assert_eq!(own_vram("", 1), None);
+        assert_eq!(first_number("2104\n3000\n"), Some(2_104.0));
+        assert_eq!(first_number("No devices"), None);
+    }
+
+    #[test]
+    fn the_streams_markers_are_tallied_across_reads_once_each() {
+        let marker = b"image/jpeg";
+        let mut tail = Vec::new();
+        assert_eq!(tally(&mut tail, b"--f\r\nContent-Type: ima", marker), 0);
+        assert_eq!(
+            tally(&mut tail, b"ge/jpeg\r\n\r\nJPEG", marker),
+            1,
+            "split across two reads"
+        );
+        // One that ends a read exactly isn't counted again by the next.
+        assert_eq!(
+            tally(&mut tail, b"--f\r\nContent-Type: image/jpeg", marker),
+            1
+        );
+        assert_eq!(tally(&mut tail, b"\r\n\r\nJPEG", marker), 0);
+        assert!(tail.len() < marker.len());
+        assert_eq!(count(b"", b""), 0);
     }
 }
