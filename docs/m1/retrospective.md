@@ -1,10 +1,10 @@
 # Milestone 1: the retrospective
 
-Milestone 1, the backend core, from the plan's approval on 2026-11-26 to P1.21 on 2026-11-30. The owner's checkpoints at its close are in P1.21's pull request.
+Milestone 1, the backend core, from the plan's approval on 2026-11-26 to P1.21 on 2026-11-30. The owner's checkpoints at its close passed on 2026-11-30 ([notes](notes/P1.21-milestone-1-close.md#the-owners-checkpoints)).
 
 ## What was built
 
-- **49 phases,** P1.01 to P1.21, each its own pull request and gated: 48 merged, and P1.21's open for the owner's checkpoints. P1.S0, the WSL2 hardware spike, was deferred on 2026-11-26 until the owner is at the instrument.
+- **49 phases,** P1.01 to P1.21, each its own pull request, gated and merged; P1.21's after the owner's checkpoints. P1.S0, the WSL2 hardware spike, was deferred on 2026-11-26 until the owner is at the instrument.
 - **13 crates and `xtask`,** in the layers of ADR-0005: the core types and logging; CPU and CUDA compute; imaging and the stock nodes; the pipeline engine; the HAL; the GPU simulator; acquisition and its frame bus; the dataset store and the job service; the workflows; the API on teta-wot; and the server.
 - **24 ADRs,** all *Accepted*.
 - **942 tests,** and 32 examples, each with a `--smoke` run that the gates take.

@@ -537,4 +537,4 @@ The owner runs this at M1's close, from the installed system service, with Check
   - `restart_wsl` — expect every WSL window to close, and the service back a few seconds later;
   - `reboot` — expect Windows to reboot 5 s later, and the service back after logon;
   - `shutdown` — expect Windows to shut down 5 s later.
-- **Result:** recorded in P1.21's pull request, then in the [notes](notes/P1.21-milestone-1-close.md#the-owners-checkpoints).
+- **Result:** passed, the owner, on 2026-11-30; see the [notes](notes/P1.21-milestone-1-close.md#the-owners-checkpoints).

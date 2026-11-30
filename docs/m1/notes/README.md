@@ -53,4 +53,4 @@ One file per phase, from the [template](template.md): what was built, how to try
 | P1.20a | Status | Done | [P1.20a](P1.20a-status.md) |
 | P1.20b | Logs and settings | Done | [P1.20b](P1.20b-logs-and-settings.md) |
 | P1.20c | Power | Done | [P1.20c](P1.20c-power.md) |
-| P1.21 | Milestone 1 close | In review | [P1.21](P1.21-milestone-1-close.md) |
+| P1.21 | Milestone 1 close | Done | [P1.21](P1.21-milestone-1-close.md) |
