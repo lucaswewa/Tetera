@@ -8,6 +8,8 @@
 | [Milestone 1 notes](m1/notes/README.md) | One file per phase: what was built, how to try it, deviations, measured size. The index shows each phase's status |
 | [Milestone 1 manual tests](m1/manual-tests.md) | How to try each phase by hand, and each checkpoint's demo |
 | [Milestone 1 retrospective](m1/retrospective.md) | Milestone 1 looked back on: estimates against measurements, phase by phase, and what M2 inherits |
+| [Milestone 2 phase specs](m2/phases.md) | Each phase of Milestone 2, extensions: scope, examples, criteria for done, tests, estimate. A draft for the owner's review |
+| [Milestone 2 notes](m2/notes/README.md) | One file per phase, as M1's. The index shows each phase's status |
 | [Performance](performance/README.md) | Each milestone's budgets, measured by `cargo xtask perf`, and the soak, `cargo xtask soak` |
 | [Architecture decision records](adr/README.md) | One record per significant decision, numbered across the project |
 | [Toolchain set-up](setup/toolchain.md) | Installing everything on Windows and in WSL2, step by step |

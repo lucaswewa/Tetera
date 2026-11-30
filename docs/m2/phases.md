@@ -1,0 +1,645 @@
+# Milestone 2 phase specifications
+
+| | |
+|---|---|
+| Status | **Draft for the owner's review**, 2026-11-30 |
+| Covers | Every phase of Milestone 2, extensions: P2.00 and P2.01a–P2.08b |
+| Companion | [The implementation plan](../implementation-plan.md): its [§6.12](../implementation-plan.md#612-extensions) gives the design, its [§9](../implementation-plan.md#milestone-2-extensions) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
+| Inputs | M1 as merged (`d2f28f3`); [M1's retrospective](../m1/retrospective.md), what M2 inherits and how estimates went; OScope's documents on its packages, Rust ABI and Python runtime (its ADRs 0018–0020 and the notes of its P24–P27), read for their ideas under ADR-0002 |
+
+## How to read a spec
+
+As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (crates, what it depends on, ADRs, gates, its **first estimate**), then its goal, scope and what is out of it, how to try it, when it is done, its tests and what is broken on purpose, and the questions it assumes an answer to.
+
+**Estimates.**
+
+- A first estimate is in five parts, in hand-written lines: code, tests, examples, docs-as-code and glue. Doc comments and blank lines count. Markdown docs don't. Python counts as code, tests or examples, as Rust does.
+- **M1's lessons are in these figures:** tests at about the code's size, more where a phase detects or supervises; about 80 lines for each unsafe boundary with its checks; and the ×1.3 that M1's second estimates needed (M1 came to ×1.35 in all). Each spec gives its figure at ×1.3, and **no figure at ×1.3 is over 2,000.**
+- Before a phase's code, its second estimate goes into the plan's change log, in a commit of its own. Over 2,000 goes to the owner.
+
+**What every phase does,** as in M1 (plan §7): tests; examples with a README and a `--smoke` mode; notes from [the template](../m1/notes/template.md), in `docs/m2/notes/`; a manual-test entry in `docs/m2/manual-tests.md`; new ADRs, *Accepted*; the phase's status in [the notes' index](notes/README.md); G1 before the pull request, G1c when the change reaches CUDA code, **G1p when it reaches Python** (plan §8), and G2 when the lock file or the gate's own code changes.
+
+**What M2 builds on.** No extension hooks exist in M1's code; the layer table in `xtask/src/layering.rs` already places the three new crates (`tetera-shm` at L1, `tetera-ext` and `tetera-ext-sdk` at L3) and allows them unsafe code. M2 has to change these parts of M1:
+
+- **the pipeline's descriptors and registry** hold `&'static str` (`Descriptor`, `PortSpec`, the registry's keys), and two places each build their own stock registry (the `pipeline` Thing and the preview pipeline). Nodes loaded at run time need owned names and one registry, shared (P2.03a);
+- **kernels** load only from `'static` sources (`KernelSource`); an extension's come as bytes (P2.03b);
+- **workflows** are free functions, each wrapped by its own Thing; there is no workflow trait (P2.06a);
+- **results** are OME-Zarr datasets with per-frame values; there is no artifact apart from them (P2.07a);
+- **the status** has no extensions subsystem (P2.01b), and reads a camera fault while a job holds the camera (P2.00).
+
+**Python's GPU** stays out of M2 (Q32): Python nodes run on the CPU, so the CUDA IPC handle P1.04a probed isn't needed until a later milestone asks for it.
+
+## Summary
+
+| ID | Phase | Depends on | First estimate | ×1.3 | Gates |
+|---|---|---|---|---|---|
+| [P2.00](#p200-the-status-while-a-job-holds-the-camera) | The status while a job holds the camera | P1.21 | 420 | 550 | G1 |
+| [P2.01a](#p201a-packages-the-manifest-and-the-reader) | Packages: the manifest and the reader | P2.00 | 1,250 | 1,630 | G1, G2 |
+| [P2.01b](#p201b-installed-extensions-and-the-extensions-thing) | Installed extensions, and the `extensions` Thing | P2.01a | 1,480 | 1,920 | G1 |
+| [P2.02a](#p202a-the-c-abi-and-the-loader) | The C ABI and the loader | P2.01b | 1,420 | 1,850 | G1 |
+| [P2.02b](#p202b-the-sdks-node-trait-and-ext-invert) | The SDK's node trait, and `ext-invert` | P2.02a | 1,360 | 1,770 | G1 |
+| [P2.03a](#p203a-extension-nodes-in-the-registry-and-in-recipes) | Extension nodes in the registry and in recipes | P2.02b | 1,350 | 1,760 | G1 |
+| [P2.03b](#p203b-the-gpu-through-the-sdk) | The GPU through the SDK | P2.03a | 1,500 | 1,950 | G1, G1c |
+| [P2.04a](#p204a-shared-memory-and-the-workers-protocol) | Shared memory and the worker's protocol | P2.03b | 1,260 | 1,640 | G1, G1p, G2 |
+| [P2.04b](#p204b-environments-the-worker-and-tetera_ext) | Environments, the worker and `tetera_ext` | P2.04a | 1,280 | 1,660 | G1, G1p |
+| [P2.04c](#p204c-the-workers-supervision) | The worker's supervision | P2.04b | 1,040 | 1,350 | G1, G1p |
+| [P2.05](#p205-python-nodes-in-recipes) | Python nodes in recipes | P2.04c | 1,150 | 1,500 | G1, G1p |
+| [P2.06a](#p206a-workflow-extensions-in-rust-and-the-workflows-thing) | Workflow extensions in Rust, and the `workflows` Thing | P2.05 | 1,530 | 1,990 | G1 |
+| [P2.06b](#p206b-workflow-extensions-in-python) | Workflow extensions in Python | P2.06a | 1,120 | 1,460 | G1, G1p |
+| [P2.07a](#p207a-artifacts) | Artifacts | P2.06b | 1,450 | 1,890 | G1, G1p |
+| [P2.07b](#p207b-ui-panels-as-data) | UI panels as data | P2.07a | 920 | 1,200 | G1, G1p |
+| [P2.08a](#p208a-the-developer-kit) | The developer kit | P2.07b | 1,450 | 1,890 | G1, G1p, G2 |
+| [P2.08b](#p208b-milestone-2-close) | Milestone 2 close | all | 900 | 1,170 | G3 |
+
+**In all:** 17 phases, about **20,900 lines** by first estimates, about 27,100 at ×1.3. The plan's eight are split along their seams before they start (Q53): M1's 21 phases became 49, most split when their second estimates passed the cap. P2.00 is new: M1's retrospective found the status's false faults (Q54).
+
+- **Over 2,000 at ×1.3:** none.
+- **Over the 1,500 target, first estimate:** P2.06a, with a split ready.
+- **ADRs:** 0025 (P2.01a), 0026 (P2.02a), 0027 (P2.03b), 0028 (P2.04a), 0029 (P2.06a), 0030 (P2.07a).
+- **No checkpoint** is planned in M2. Its close has the milestone's demo, which the owner runs (P2.08b).
+
+**The questions this draft assumes answers to** are Q53–Q62, in [plan §14](../implementation-plan.md#e-extensions), each with the answer assumed. They are gathered at the [end](#questions-for-the-owner).
+
+---
+
+## P2.00: The status while a job holds the camera
+
+| | |
+|---|---|
+| Crates | `tetera-api` |
+| Depends on | P1.21 |
+| ADRs | — |
+| Gates | G1 |
+| First estimate | code 140 (what holds the camera, read from the jobs 60; the camera's rule told 50; the reason given 30) · tests 200 · examples 30 · docs-as-code 20 · glue 30 = **420** (550 at ×1.3) |
+
+**Goal.** No Fault while a job holds the camera between frames.
+
+**Scope.**
+
+- **The camera's health** (P1.20a's rule: "streaming, but no frame for 2 s") knows when a hardware job holds the camera: a capture, a batch's acquisition, a scan, autofocus. While one does, a gap between frames is the job's, and the camera reads OK with the reason "held by job <name>".
+- **A real stall still shows:** a job that holds the camera and gets no frame for longer than its own longest wait (the snap's time-out) reads a Fault, as before.
+
+**Out of scope.** The other subsystems' rules; WSL's clock drift (R11, M5).
+
+**Try it.** `system`'s status part, with a scan running: no Fault.
+
+**Done when.** A one-hour soak (`cargo xtask soak --hours 1`) reads no camera Fault under its captures, batches and z-scans. P1.21 read 59 in its first 9 minutes.
+
+**Tests.** The rule with a hardware job running, and without; a stall under a job past the snap's time-out. **Broken on purpose:** the rule told nothing of the jobs; the soak's count of Faults must catch it.
+
+**Open questions.** Q54 (assumed: its own phase, first).
+
+---
+
+## P2.01a: Packages: the manifest and the reader
+
+| | |
+|---|---|
+| Crates | **`tetera-ext`** (new, L3) |
+| Depends on | P2.00 |
+| ADRs | 0025 extension packages |
+| Gates | G1; G2 (the lock file) |
+| First estimate | code 560 (the manifest and its checks 230; the reader, guarded 200; the package's SHA-256 and its versions 60; a writer for tests and `pack` 70) · tests 520 · examples 100 · docs-as-code 40 · glue 30 = **1,250** (1,630 at ×1.3) |
+
+**Goal.** Read a `.tetx` and know whether this Tetera can take it, before anything is written.
+
+**Scope.**
+
+- **The manifest,** `manifest.toml` at the package's root:
+  - `id` (reverse DNS, lower case, at most 100 characters), `name`, `publisher`, `version` (semver 2.0), `license` (an SPDX expression, shown, not checked: an extension's licence is its author's), `description`;
+  - `extension-api`: a semver range of **the extension API**, versioned apart from Tetera, 1.0.0 from M2;
+  - `kind`: `rust` or `python`;
+  - `[provides]`: `nodes`, `workflows` and `panels`, dotted names, each once, at least one in all;
+  - `permissions`: `gpu` and `instrument`, which the host lends only to an extension that names them (Q60);
+  - `[rust] library`: the path of its Linux x86_64 `.so` (WSL only, ADR-0003);
+  - `[python]`: `requires-python`, `entry` (a module's dotted name), and its `uv.lock`;
+  - unknown fields refused, so a typo is caught; every path it names must be in the package.
+- **The reader,** guarded: at most 10,000 entries and 4 GiB unpacked; relative `/`-separated names, without `..`, empty parts, control characters, or two names that differ only in case; no symbolic links or encrypted entries; an entry that unpacks to more than it says, or fails its checksum, refused. Through the `zip` crate, deflate only (Q57).
+- **Compatibility:** the extension API's range checked first, since a manifest from a newer API may have fields this one lacks; then the platform for a Rust package.
+- **The package's SHA-256,** through `tetera-core`'s digest, so that the same package installed twice is the same.
+- **A writer** of packages, for the tests, the examples and `cargo xtask ext pack` (P2.08a).
+
+**Out of scope.** Installing (P2.01b); loading code (P2.02a, P2.04b); signatures (Q34: trusted and unsigned in v1).
+
+**Try it.** `tetx` (`tetera-ext`): writes a package in memory, reads its manifest, and shows a hostile package refused, with why.
+
+**Done when.** Every hostile package of the tests is refused before a byte is written, each with its reason.
+
+**Tests.** A manifest's every field, and the unknown one; the API's range against this one, and a newer manifest; each guard on its own hostile package (traversal, absolute path, a link, a bomb that says less than it unpacks, a bad checksum, duplicate names, too many entries); the same package's SHA-256 twice. **Broken on purpose:** the traversal guard and the size guard, each removed in turn.
+
+**Open questions.** Q34 (answered: trusted, unsigned), Q57 (assumed: the `zip` crate, deflate only), Q60 (assumed: permissions declared, and lent only as declared).
+
+---
+
+## P2.01b: Installed extensions, and the `extensions` Thing
+
+| | |
+|---|---|
+| Crates | `tetera-ext`, `tetera-api`, `tetera-server` |
+| Depends on | P2.01a |
+| ADRs | 0025 (its lifecycle) |
+| Gates | G1 |
+| First estimate | code 660 (the folder and each extension's state 170; install, enable, disable and remove 170; the plan of what loads at a start 110; the `extensions` Thing and the upload route 170; the status's extensions subsystem 40) · tests 600 · examples 140 · docs-as-code 40 · glue 40 = **1,480** (1,920 at ×1.3) |
+
+**Goal.** Install, enable, disable and remove packages over HTTP, and know what a start will load.
+
+**Scope.**
+
+- **On disk,** in the data root: `extensions/.incoming/` (packages arriving, emptied at each start), and `extensions/<id>/state.json` (the version installed, its SHA-256, enabled or not, removal asked) beside `extensions/<id>/<version>/`, the package unpacked. State is written beside its file, then renamed over it.
+- **The lifecycle,** each change applied **at the next start** (Q55), since teta-wot fixes its Things when the server is built and a native library can't be unloaded safely:
+  - installing checks the package (P2.01a) and unpacks it into a fresh folder of its version; a new extension is enabled; the same package again changes nothing; the same ID and version from another package is refused;
+  - enabling, disabling and removing change the state; a start acts on it;
+  - nothing half-done survives a failure.
+- **The load plan,** at each start: which version of each extension loads, and why any doesn't.
+- **The `extensions` Thing:** the installed extensions and their state, the load plan, and what waits for a restart; `enable`, `disable` and `remove` actions; `POST /extensions/packages` takes a package's bytes and installs it. The restart is `power`'s (P1.20c).
+- **The status's extensions subsystem:** OK, or Degraded with each extension that failed to load, and why.
+
+**Out of scope.** Loading code (P2.02a on); upgrading a running extension without a restart.
+
+**Try it.** `extensions` (`tetera-api`): a package installed with `curl`, the server started again, and the extension listed as loaded.
+
+**Done when.** A package installs over HTTP, loads at the next start, and is gone after a removal and a start.
+
+**Tests.** Each change, and each across a start; the same package twice; a conflict; a failure part-way, leaving nothing; the incoming folder emptied; the Thing over HTTP. **Broken on purpose:** the rename of `state.json` (a test must find a torn state refused, not half-read), and the load plan's check of a removal asked.
+
+**Open questions.** Q55 (assumed: at the next start).
+
+---
+
+## P2.02a: The C ABI and the loader
+
+| | |
+|---|---|
+| Crates | **`tetera-ext-sdk`** (new, L3), `tetera-ext` |
+| Depends on | P2.01b |
+| ADRs | 0026 the Rust extension ABI |
+| Gates | G1 |
+| First estimate | code 660 (the ABI's tables, values and statuses 230; the host's table 150; the loader and its checks 180; panics caught both ways 100) · tests 500 · examples 160 · docs-as-code 50 · glue 50 = **1,420** (1,850 at ×1.3) |
+
+**Goal.** Load a Rust extension's library, and call it safely across a C boundary.
+
+**Scope.**
+
+- **The boundary is C,** in `tetera-ext-sdk`'s `abi` module, **ABI 1:**
+  - one exported function, `tetera_extension`, gives the extension's table, which lives as long as the library;
+  - **the extension's table:** its ABI version first, then `describe`, `prepare` (a node's parameters into a step, which may keep state, as the pipeline's steps do), `run` (a step on its inputs) and `release`;
+  - **the host's table,** lent to every call: its version, then `describe` (takes the description, as JSON), `output` (makes an output's buffer), `fail` (takes why a call failed) and `log` (into the server's log, with the extension's ID);
+  - **values,** the pipeline's on the CPU: raw mosaics with their Bayer phase, images of `u8`, `u16` and `f32` with 1, 3 or 4 channels and a row stride, scalars and tables; text as a pointer and a length;
+  - **statuses:** OK, FAILED, PANICKED.
+- **Ownership:** the host owns every buffer. Inputs are lent for a call; outputs are made by the host through `output`, filled by the extension, and kept by the host. Text is borrowed both ways. Nothing is freed across the boundary.
+- **Panics** are caught on both sides of every call; a panic becomes the step's error. Extensions must build with `panic = "unwind"`.
+- **The ABI's version:** every table starts with it, and the host loads only its own. ABI 1 grows in place until M2's close, then is frozen (Q56). A test pins every layout: sizes, alignments, offsets.
+- **The loader** (`tetera-ext`, with `libloading`): at each start, each Rust extension in the load plan: its version first, then its description, whose names must be exactly its manifest's `provides`. A library that fails says why, in the load plan and the status, until another version is installed. **Libraries are never unloaded.**
+
+**Out of scope.** The SDK's safe traits (P2.02b); nodes in the registry (P2.03a); the GPU (P2.03b).
+
+**Try it.** `ext-hello`, a sample whose library only describes itself, loaded by `loader` (`tetera-ext`), which prints its description.
+
+**Done when.** A sample library loads, describes itself and runs a call; a wrong version, a missing symbol and a panic each give their error, and the server goes on.
+
+**Tests.** The layouts pinned; a library of another version, one without the symbol, one whose description names what its manifest doesn't; a panic in the extension and in the host's functions; an output made twice. The tests build the sample libraries with cargo once a run. **Broken on purpose:** the version check (a test loads a library of another version and must see it refused), and the panic guard on the host's side.
+
+**Open questions.** Q29 (answered: in-process `cdylib`s), Q56 (assumed: ABI 1 grows until M2's close), Q61 (assumed: samples in `extensions/samples/`).
+
+---
+
+## P2.02b: The SDK's node trait, and `ext-invert`
+
+| | |
+|---|---|
+| Crates | `tetera-ext-sdk`, `extensions/samples/rust/ext-invert` (new) |
+| Depends on | P2.02a |
+| ADRs | 0026 (the SDK) |
+| Gates | G1 |
+| First estimate | code 600 (the node trait and its values 220; `export!` and its glue 200; parameters and their schema 120; running a node without Tetera 60) · tests 500 · examples 180 · docs-as-code 40 · glue 40 = **1,360** (1,770 at ×1.3) |
+
+**Goal.** Write a node extension in safe Rust.
+
+**Scope.**
+
+- **`Node`,** in safe Rust: its descriptor (an ID, ports, a parameter type that derives `JsonSchema`, as the pipeline's stock nodes do) and `prepare`, giving a step with `run(inputs, outputs)`.
+- **`export!(nodes…)`** expands into the table and `tetera_extension`. The glue's unsafe code is in the SDK, and the attribute an export needs comes from a macro of the SDK's, so that an extension's crate builds under `#![forbid(unsafe_code)]`.
+- **Parameters** are the extension's to read, from JSON, through serde: the host passes them as the recipe gives them. The schema describes them to the catalogue and, in M4, to forms.
+- **`run_in_memory`:** a node run without Tetera, for its author's tests.
+- **The SDK checks the host's version** too, and refuses to run under another.
+- **`ext-invert`:** an image's samples inverted, `u8`, `u16` or `f32`, the first sample extension, packed as a `.tetx`.
+
+**Out of scope.** Workflows (P2.06a); the GPU (P2.03b).
+
+**Try it.** `ext-invert`'s README: its tests through `run_in_memory`, then its package loaded by `loader`, a frame inverted through the host's table.
+
+**Done when.** `ext-invert` builds under `forbid(unsafe_code)`, passes its own tests without Tetera, and inverts a frame through the loader.
+
+**Tests.** The trait through `run_in_memory`; `export!`'s table loaded by the host; parameters that don't parse, as the step's error; a node that panics; ABI compatibility: a library built against the SDK's ABI 1 tables, read by the host's. **Broken on purpose:** the SDK's version check of the host.
+
+**Open questions.** None beyond P2.02a's.
+
+---
+
+## P2.03a: Extension nodes in the registry and in recipes
+
+| | |
+|---|---|
+| Crates | `tetera-pipeline`, `tetera-ext`, `tetera-acquire`, `tetera-api`, `tetera-server` |
+| Depends on | P2.02b |
+| ADRs | — (ADR-0012 amended: names owned, one registry) |
+| Gates | G1 |
+| First estimate | code 600 (descriptors and the registry with owned names 150; one registry, built at the start and shared 100; the node adapter 200; the catalogue's extension and the checks 80; the server's wiring 70) · tests 500 · examples 170 · docs-as-code 40 · glue 40 = **1,350** (1,760 at ×1.3) |
+
+**Goal.** An extension's nodes in any recipe, live or batch, beside the stock nodes.
+
+**Scope.**
+
+- **Owned names:** `Descriptor`, `PortSpec` and the registry's keys take names made at run time; stock nodes keep their `static` ones.
+- **One registry,** built at the start from the stock nodes and the loaded extensions', given to the `pipeline` Thing and the preview pipeline, which today each build their own.
+- **The node adapter:** an extension's node as a pipeline node, its steps calling the ABI. CPU only: a value on the GPU is copied to the host at its input, as the plan counts copies today.
+- **The checks at the start:** each node's descriptor as the registry checks stock nodes; no stock node's ID; exactly the manifest's `provides.nodes`. An extension that fails isn't loaded at all.
+- **The catalogue** says which extension, and which version, gives each node. A recipe naming a node no extension gives is refused when it is checked, naming the node.
+- **A step's error** fails its recipe's frame or job, not the server.
+
+**Out of scope.** GPU nodes (P2.03b); Python nodes (P2.05).
+
+**Try it.** `ext-nodes` (`tetera-api`): `ext-invert` installed, the server started again, and a live recipe with it: the preview inverted in the browser; then a batch run on a dataset.
+
+**Done when.** `ext-invert` runs in a live recipe and a batch, and the catalogue shows it with its extension.
+
+**Tests.** The registry with extension nodes; a clash with a stock ID; a node the manifest doesn't name; a recipe with an extension node, live and batch; the copies at a CPU node after GPU ones; a node failing mid-run. **Broken on purpose:** the clash check, and the step's error kept from the server.
+
+**Open questions.** None.
+
+---
+
+## P2.03b: The GPU through the SDK
+
+| | |
+|---|---|
+| Crates | `tetera-compute`, `tetera-ext-sdk`, `tetera-ext`, `tetera-pipeline`, `ext-invert` |
+| Depends on | P2.03a |
+| ADRs | 0027 GPU access for extensions |
+| Gates | G1, G1c |
+| First estimate | code 650 (the host's GPU functions: the context, the stream, buffers under a budget, modules from bytes, launches, 280; the SDK's safe wrappers 220; the adapter's device values 100; modules loaded from bytes in `tetera-compute` 50) · tests 560 · examples 210 · docs-as-code 40 · glue 40 = **1,500** (1,950 at ×1.3) |
+
+**Goal.** An extension's node runs on the host's GPU, its frames staying there.
+
+**Scope.**
+
+- **Through the host's table,** for an extension with the `gpu` permission (ABI 1, grown in place):
+  - its frames on the device, each a device pointer, its pitch and its format;
+  - the host's CUDA context current on the calling thread, and the step's stream;
+  - device buffers allocated and freed through an **extensions budget** beside the jobs' (`VramBudgets`, P1.04b);
+  - its own kernels, loaded from its bytes (a fat binary, as ADR-0010 has Tetera's, or PTX), found by name, and launched on the step's stream.
+- **No CUDA in the extension:** it calls the host's functions, and doesn't link the driver itself.
+- **The SDK's safe wrappers:** a module, a function, a device buffer that frees itself, a launch with its grid and its arguments checked for count.
+- **Backends:** a node says whether it runs on the CPU, the GPU or both. Without a GPU, a GPU-only node is unavailable, and says why in the catalogue.
+- **`ext-invert` on the GPU:** its kernel built by its `build.rs` with nvcc, as `tetera-compute`'s are.
+
+**Out of scope.** Fusion with stock kernels (P1.08c's fusion stays the stock nodes'); Python on the GPU (Q32).
+
+**Try it.** `ext-nodes --gpu`: `ext-invert` in a live recipe on the GPU, with no copies to the host.
+
+**Done when.** `ext-invert` on the GPU equals it on the CPU, in a live recipe without copies, and a budget overrun is refused as an error.
+
+**Tests** (`TETERA_CUDA=1`)**.** The twin: `ext-invert` on the GPU against the CPU, exactly; the copies counted; a buffer past the budget; a module that won't load; a launch with the wrong arguments; a launch from another thread; a GPU call from an extension without the permission. **Broken on purpose:** the budget check, and the permission check.
+
+**Open questions.** Q32 (answered: Rust has the GPU in M2), Q60.
+
+---
+
+## P2.04a: Shared memory and the worker's protocol
+
+| | |
+|---|---|
+| Crates | **`tetera-shm`** (new, L1), `tetera-ext`, `python/tetera-ext` (new), `xtask` |
+| Depends on | P2.03b |
+| ADRs | 0028 the Python extension runtime |
+| Gates | G1, G1p; G2 (the gate's Python step) |
+| First estimate | code 560 (segments and their mapping 220; the messages and their framing 200; the Python side's reading of both 140) · tests 500 (Rust 350, pytest 150) · examples 100 · docs-as-code 40 · glue 60 (`pyproject.toml`, `uv.lock`, G1p's step) = **1,260** (1,640 at ×1.3) |
+
+**Goal.** Frames and messages between the server and a Python process, fast and safe.
+
+**Scope.**
+
+- **`tetera-shm`:** shared-memory segments the host makes and owns, named `tetera-<pid>-<n>`, mapped by both sides, the name unlinked when the host drops one; through `rustix`, already in the lock file. A segment holds a frame's samples; its shape and format travel in the message.
+- **The protocol:** a socket pair, the worker's end as its file descriptor 3, its stdout and stderr kept for its log (Q59). Each message is a little-endian `u32` length, then UTF-8 JSON. Messages carry IDs, so that either side can ask (P2.06b's host calls): `hello` with the protocol's version, `ping`, `describe`, `run`, `output` (the worker asking for an output's segment), `done`, `error`.
+- **`python/tetera-ext`'s first part:** the protocol's framing and segments mapped as NumPy arrays sharing their memory, inputs read-only, through `mmap` (not `multiprocessing.shared_memory`, whose tracker unlinks segments it didn't make before Python 3.13). Its dependencies: NumPy, and pytest for its tests, locked by uv (Q58).
+- **G1p:** `cargo xtask gate` runs the SDK's pytest suite and the Rust tests that need Python, with `TETERA_PYTHON=1`, in place of M1's placeholder.
+
+**Out of scope.** Starting and supervising workers (P2.04b, P2.04c); environments (P2.04b).
+
+**Try it.** `shm` (`tetera-ext`): a frame written to a segment, read back by a Python script through the protocol, and the time a round trip takes.
+
+**Done when.** A 20 MP frame goes to Python and back through a segment unchanged, and its time is in the notes.
+
+**Tests.** Segments made, mapped and dropped, the name gone; a message's framing, and a truncated or oversized one; the round trip across languages (`TETERA_PYTHON=1`); the Python side's own tests. **Broken on purpose:** the length check on a message (a test sends one past the limit), and a segment left mapped read-write as an input.
+
+**Open questions.** Q58 (assumed: NumPy and pytest), Q59 (assumed: a socket pair).
+
+---
+
+## P2.04b: Environments, the worker and `tetera_ext`
+
+| | |
+|---|---|
+| Crates | `tetera-ext`, `python/tetera-ext`, `extensions/samples/python/ext-py-threshold` (new) |
+| Depends on | P2.04a |
+| ADRs | 0028 (environments, the worker) |
+| Gates | G1, G1p |
+| First estimate | code 540 (finding uv and making an environment at install 160; starting a worker and one call 170; `@node`, its schema from type hints, and the worker's loop 210) · tests 480 (Rust 300, pytest 180) · examples 180 · docs-as-code 40 · glue 40 = **1,280** (1,660 at ×1.3) |
+
+**Goal.** A Python extension's node runs in its own worker and environment.
+
+**Scope.**
+
+- **Environments, made at install:** in `<version>/.tetera/venv`, by uv, with the package's Python (`requires-python`), its `uv.lock` installed exactly (`uv sync --frozen`), online or from a wheelhouse, and the host's own `tetera_ext`. If a step fails, the install fails and leaves nothing.
+- **Finding uv:** the configured path, `TETERA_UV`, `PATH`, then `~/.local/bin`. Without uv, installing a Python extension fails, saying so; Rust extensions are unaffected.
+- **Its nodes, kept at install:** the worker started once to describe them, checked as a Rust extension's are, and kept in `.tetera/nodes.json`, so that a start doesn't run Python.
+- **The worker:** `python -m tetera_ext.worker <entry>`, in the package's folder, one per extension, serving one call at a time.
+- **`tetera_ext`:** `@node(id, …)` declares a function as a node: its positional parameters are its inputs, as NumPy arrays; its keyword-only ones its parameters, their schema from type hints and defaults; it returns its outputs.
+- **`ext-py-threshold`:** a grey image thresholded, the first Python sample, packed with its lock file.
+
+**Out of scope.** Restarts, time-outs and idle stops (P2.04c); nodes in recipes (P2.05).
+
+**Try it.** `python-node` (`tetera-ext`): `ext-py-threshold` installed into a data root, its environment made, and a frame thresholded through its worker.
+
+**Done when.** `ext-py-threshold` installs, describes itself without Python at the next start, and thresholds a frame.
+
+**Tests** (`TETERA_PYTHON=1`, uv's cache)**.** An environment made, and a failed one leaving nothing; uv not found; the nodes kept and read back; a call through the worker; a node that raises, as the call's error with its traceback in the log; the decorator's schemas (pytest). **Broken on purpose:** the install's clean-up after a failed environment.
+
+**Open questions.** Q58.
+
+---
+
+## P2.04c: The worker's supervision
+
+| | |
+|---|---|
+| Crates | `tetera-ext`, `tetera-api`, `tetera-server`, `python/tetera-ext` |
+| Depends on | P2.04b |
+| ADRs | 0028 (supervision) |
+| Gates | G1, G1p |
+| First estimate | code 420 (start and ping time-outs, warm workers, idle stops 150; call time-outs and kills 100; restarts and a death mid-call 100; stderr into errors and the log, and the status 70) · tests 480 · examples 60 · docs-as-code 30 · glue 50 (the server's `[python]` settings) = **1,040** (1,350 at ×1.3) |
+
+**Goal.** A worker that crashes, hangs or misbehaves costs a call, never the server.
+
+**Scope.**
+
+- **Started on first use,** answering a ping within the start time-out (two minutes by default, as uv may be slow the first time); **kept warm** between calls; **stopped** after an idle time (five minutes).
+- **A call's time-out** (two minutes by default, per node if its descriptor says): past it, the worker is killed, the call fails, and the next call starts another.
+- **A worker found dead** before a call is started again; one that dies during a call fails that call, with the last lines of its stderr.
+- **A protocol break** (a message that doesn't parse, an unknown reply) stops the worker.
+- **The server's `[python]` settings:** uv's path, a wheelhouse, the time-outs.
+- **The status:** each worker's state in the extensions subsystem; Degraded while one restarts too often (three times in a minute).
+- **At the server's stop,** every worker is killed and its segments dropped.
+
+**Out of scope.** Pools of workers per extension.
+
+**Try it.** `python-node --crash`: a sample that exits mid-call, the call's error, and the next call served by a new worker.
+
+**Done when.** Each failure above costs only its call, and the status shows it.
+
+**Tests** (`TETERA_PYTHON=1`)**.** A worker that hangs, crashes, exits mid-call, breaks the protocol, writes to stdout, and goes idle; the time-outs as options, so tests cross each in a second; the server's stop. **Broken on purpose:** the call's time-out, and the restart of a dead worker.
+
+**Open questions.** None.
+
+---
+
+## P2.05: Python nodes in recipes
+
+| | |
+|---|---|
+| Crates | `tetera-ext`, `tetera-pipeline`, `tetera-api` |
+| Depends on | P2.04c |
+| ADRs | — |
+| Gates | G1, G1p |
+| First estimate | code 460 (the Python node adapter 180; a worker's segments, reused 120; the registry and catalogue at the start 60; the costs measured 50; wiring 50) · tests 420 · examples 200 · docs-as-code 30 · glue 40 = **1,150** (1,500 at ×1.3) |
+
+**Goal.** Python and Rust nodes in one recipe, live and batch, with the cost of crossing known.
+
+**Scope.**
+
+- **The Python node adapter:** a Python extension's node as a pipeline node, its steps calling its worker. Its inputs come to the CPU first, as for CPU nodes.
+- **Segments reused:** each worker keeps its segments between calls, grown when a frame needs more, so that a live recipe doesn't make one a frame.
+- **The registry** takes Python nodes at the start, from the nodes kept at install, and the catalogue says so.
+- **The cost measured:** the time a frame takes to cross to Python and back, apart from the node's own work, in the step's timings and a `perf:` line.
+- **Live:** a Python node in a live recipe runs at the rate it can; the preview drops frames rather than queue them, as for any slow node.
+
+**Out of scope.** Python on the GPU (Q32); several workers per extension.
+
+**Try it.** `mixed-recipe` (`tetera-api`): a live recipe of stock nodes, `ext-invert` and `ext-py-threshold`, viewed in the browser, then the same in a batch, with the crossing's cost printed.
+
+**Done when.** A mixed recipe runs live and in a batch, and the cost of a crossing is measured at 1920 × 1280 and at full frame.
+
+**Tests** (`TETERA_PYTHON=1`)**.** A recipe of Rust and Python nodes, live and batch; segments reused across frames, and grown; a worker that dies under a live recipe, the frame's error and the next frame served. **Broken on purpose:** the reuse of segments (a test counts the segments a live run makes).
+
+**Open questions.** Q32.
+
+---
+
+## P2.06a: Workflow extensions in Rust, and the `workflows` Thing
+
+| | |
+|---|---|
+| Crates | `tetera-ext-sdk`, `tetera-ext`, `tetera-workflows`, `tetera-api`, `extensions/samples/rust/ext-spiral-scan` (new) |
+| Depends on | P2.05 |
+| ADRs | 0029 workflow extensions |
+| Gates | G1 |
+| First estimate | code 720 (the instrument API, a trait in `tetera-ext` implemented in `tetera-workflows` over the HAL, the bus and the store, 260; its functions on the host's table 180; the SDK's workflow trait and `export!` 130; running as a job and cancelling 60; the `workflows` Thing 90) · tests 550 · examples 180 · docs-as-code 40 · glue 40 = **1,530** (1,990 at ×1.3) |
+| Ready split | P2.06a (the instrument API and running as a job, 1,000) and P2.06a′ (the `workflows` Thing and `ext-spiral-scan`, 530) |
+
+**Goal.** An extension adds a workflow that drives the instrument, run as a job and cancelled like any other.
+
+**Scope.**
+
+- **The instrument API,** limited, for an extension with the `instrument` permission: the stage's position, a move and its wait; the objective and the light; the camera's settings and a frame snapped (raw, or through a recipe); autofocus, the stock one; a dataset made, frames added with their positions, and finished; progress; and whether the job is cancelled.
+- **The SDK's `Workflow`:** a descriptor (an ID, a summary, a parameter type with its schema) and `run(instrument, parameters)`, exported with the nodes.
+- **As a job:** a hardware job (P1.15a), one at a time with the other instrument jobs. **Cancelling** makes every instrument call return *cancelled*, and the workflow must return; one that doesn't within ten seconds after a cancel is reported as such in the job's log.
+- **The `workflows` Thing:** the extension workflows loaded, with their schemas, and `run(workflow, parameters)`, giving the job's ID. The stock workflows keep their own Things (Q62).
+- **`ext-spiral-scan`:** frames captured along an Archimedean spiral from the stage's position, into a dataset.
+
+**Out of scope.** Python workflows (P2.06b); a stock workflow's catalogue entry; extension workflows that add Things.
+
+**Try it.** `workflows` (`tetera-api`): `ext-spiral-scan` run with `curl`, its progress followed, a dataset made; then a run cancelled half-way.
+
+**Done when.** `ext-spiral-scan` makes its dataset, queued with the other hardware jobs, and a cancel stops it within a second.
+
+**Tests.** Each instrument call through the ABI; a workflow without the permission; a cancel mid-move and mid-snap; a workflow that ignores a cancel; a panic in a workflow, as the job's error; the Thing over HTTP. **Broken on purpose:** the cancel's reach into the instrument calls, and the permission check.
+
+**Open questions.** Q60, Q62 (assumed: extension workflows only).
+
+---
+
+## P2.06b: Workflow extensions in Python
+
+| | |
+|---|---|
+| Crates | `tetera-ext`, `python/tetera-ext`, `extensions/samples/python/ext-py-spiral-scan` (new) |
+| Depends on | P2.06a |
+| ADRs | 0029 (Python) |
+| Gates | G1, G1p |
+| First estimate | code 470 (the host answering a worker's instrument calls 200; `@workflow` and the instrument in Python 200; cancelling across 70) · tests 440 · examples 150 · docs-as-code 30 · glue 30 = **1,120** (1,460 at ×1.3) |
+
+**Goal.** The same workflows, written in Python.
+
+**Scope.**
+
+- **The worker asks, the host answers:** a running workflow's instrument calls go to the host as messages with their IDs, frames coming back in segments.
+- **`@workflow(id, …)`** in `tetera_ext`, its parameters as `@node`'s; `instrument` as an object of the same calls as Rust's.
+- **Cancelling:** the next instrument call raises `Cancelled`; a workflow that goes on is stopped with its worker after the grace.
+- **Time-outs:** a workflow's run has no call time-out, but its worker must answer pings.
+- **`ext-py-spiral-scan`:** `ext-spiral-scan` in Python, making the same positions.
+
+**Out of scope.** Python workflows that use the GPU (Q32).
+
+**Try it.** `workflows --python`: `ext-py-spiral-scan` run and cancelled, as in P2.06a.
+
+**Done when.** The Python spiral scan makes the same positions as the Rust one, and a cancel stops it.
+
+**Tests** (`TETERA_PYTHON=1`)**.** Each instrument call from Python; a cancel; a workflow that ignores it; a worker that dies mid-run; the two spirals' positions equal. **Broken on purpose:** `Cancelled` raised on the next call.
+
+**Open questions.** None.
+
+---
+
+## P2.07a: Artifacts
+
+| | |
+|---|---|
+| Crates | `tetera-store`, `tetera-ext-sdk`, `tetera-ext`, `python/tetera-ext`, `tetera-api` |
+| Depends on | P2.06b |
+| ADRs | 0030 artifacts and UI panels from extensions |
+| Gates | G1, G1p |
+| First estimate | code 660 (the kinds and their checks 200; stored with a result or a dataset, indexed, 180; written from the SDKs, Rust and Python, 180; served, 100) · tests 540 · examples 160 · docs-as-code 50 · glue 40 = **1,450** (1,890 at ×1.3) |
+
+**Goal.** Extensions give outputs of known kinds, which the host stores and serves.
+
+**Scope.**
+
+- **The kinds:**
+  - **image:** an OME-Zarr image, as a dataset's;
+  - **pyramid:** levels of an image for deep zoom, kept as files (M3's stitching and deep zoom fill them, P3.03);
+  - **volume:** an OME-Zarr volume;
+  - **table:** columns with names, units and types, kept as CSV with a JSON description;
+  - **annotations:** shapes (points, lines, polygons, boxes) with labels and properties, in image coordinates, as JSON;
+  - **report section:** Markdown with the artifacts it shows, for M4's reports.
+- **Stored** with the result or dataset that made it, in `artifacts/<id>/`, indexed with its kind, its maker (the extension, its version, the node or workflow, the parameters) and its provenance key (P1.19a).
+- **Written from the SDKs:** a node or workflow makes an artifact through the host, in Rust through the host's table, in Python through messages and segments; checked when it is finished.
+- **Served:** listed by a dataset's or a result's artifacts in the `datasets` Thing, and their files through the files route, as P1.19c serves exports.
+
+**Out of scope.** Viewers (M4); making pyramids (P3.03); volumes' bricks for VTK.js (P3.07); reports themselves (P4.10).
+
+**Try it.** `artifacts` (`tetera-api`): a sample node that measures a frame's regions and writes a table and annotations; both listed, and the table downloaded.
+
+**Done when.** Each kind can be written from Rust and Python, is checked, stored with its maker, and served.
+
+**Tests.** Each kind, valid and not; an artifact left unfinished by a failing node; from Python (`TETERA_PYTHON=1`); listing and serving; provenance kept. **Broken on purpose:** the table's check of its columns against its description.
+
+**Open questions.** None.
+
+---
+
+## P2.07b: UI panels as data
+
+| | |
+|---|---|
+| Crates | `tetera-ext`, `tetera-ext-sdk`, `python/tetera-ext`, `tetera-api`, `extensions/samples/rust/ext-regions` (new) |
+| Depends on | P2.07a |
+| ADRs | 0030 (panels) |
+| Gates | G1, G1p |
+| First estimate | code 360 (a panel's description and its checks 180; served by the `extensions` Thing 80; declared from the SDKs 100) · tests 340 · examples 160 · docs-as-code 40 · glue 20 = **920** (1,200 at ×1.3) |
+
+**Goal.** An extension describes a panel, as data, for M4 to render.
+
+**Scope.**
+
+- **A panel:** a title, where it goes (a tab of the app, M4), a form from its JSON Schema, actions (run a node on the frame in view, run a workflow, both with the form's values), and result views that show artifacts by kind.
+- **Checked at install,** against the manifest's `provides.panels` and the nodes and workflows it names. Panels never ship code (Q35).
+- **Served** by the `extensions` Thing, with their assets.
+- **`ext-regions`:** P2.07a's measuring node, packed with a panel that runs it and shows its table and annotations.
+
+**Out of scope.** Rendering panels (M4).
+
+**Try it.** `panels` (`tetera-api`): `ext-regions` installed, its panel served, and its action run with `curl` as M4 would.
+
+**Done when.** A panel is checked at install, served, and its action runs what it names.
+
+**Tests.** A panel valid and not (an action naming a node its extension lacks, a result view of an unknown kind); served over HTTP; the action run. **Broken on purpose:** the check that an action names a node or workflow of its own extension.
+
+**Open questions.** Q35 (answered: data only).
+
+---
+
+## P2.08a: The developer kit
+
+| | |
+|---|---|
+| Crates | `xtask`, templates (new) |
+| Depends on | P2.07b |
+| ADRs | — |
+| Gates | G1, G1p; G2 (the gate's own code) |
+| First estimate | code 620 (`ext new` 150; `ext pack`, building and checking 280; `ext install`, over HTTP 110; the command line 80) · tests 440 · examples 230 (the Rust and Python templates) · docs-as-code 100 · glue 60 = **1,450** (1,890 at ×1.3) |
+
+**Goal.** Make, pack and install an extension from a template, in minutes.
+
+**Scope.**
+
+- **`cargo xtask ext new <rust|python> <id>`:** a new extension from a template: a node, its tests, its manifest and README.
+- **`cargo xtask ext pack <folder>`:** builds it (a Rust extension in release, with `panic = "unwind"` checked; a Python one's lock file checked), writes its `.tetx`, and reads it back through P2.01a's reader, so that a package that wouldn't install isn't made.
+- **`cargo xtask ext install <package> [--server <url>] [--restart]`:** uploads it to a server, and asks `power` to restart the service if told to.
+- **The extension guide,** `docs/extensions/guide.md`: the package, the ABI's promises, the SDKs, nodes, the GPU, workflows, artifacts and panels, with the samples as its examples.
+- **The samples** built and packed by the gate, so that the kit stays working.
+
+**Out of scope.** Publishing extensions anywhere; signing (Q34).
+
+**Try it.** The guide's first page: `ext new`, `ext pack` and `ext install`, then the new node in a live recipe.
+
+**Done when.** A new extension of each language goes from `ext new` to a live recipe on a fresh server, by the guide alone.
+
+**Tests.** Each command on a scratch folder; a template's own tests pass as made; a package that `pack` must refuse; `install` against a test server. **Broken on purpose:** `pack`'s read-back.
+
+**Open questions.** None.
+
+---
+
+## P2.08b: Milestone 2 close
+
+| | |
+|---|---|
+| Crates | `xtask` |
+| Depends on | All of M2 |
+| ADRs | — |
+| Gates | **G3** |
+| First estimate | code 420 (the extension paths' budgets in `perf` 150; the soak's extension load 200; G3's steps 70) · tests 300 · examples 80 · docs-as-code 50 · glue 50 = **900** (1,170 at ×1.3) |
+
+**Goal.** Measure the extension paths, soak them, freeze ABI 1, and look back.
+
+**Scope.**
+
+- **`cargo xtask perf`:** the extension paths beside M1's budgets: a Rust node's cost beyond its work, on the CPU and the GPU; a Python crossing at 1920 × 1280 and at full frame; a mixed recipe's live rate. Budgets proposed for §6.15, then judged, in `docs/performance/m2-baseline.md`.
+- **The soak:** M1's load, with a live recipe holding a Rust node and a Python node, and an extension workflow in the loop; a Python worker killed now and then, and served again.
+- **ABI 1 frozen:** its layouts' test pinned as the version extensions build against from now on (Q56).
+- **G3**, the retrospective (`docs/m2/retrospective.md`), and **the milestone's demo**, which the owner runs: a Rust and a Python extension made from the templates, installed on the installed service, run live and in a batch; `ext-spiral-scan`; `ext-regions`'s panel and artifacts.
+
+**Try it.** `cargo xtask gate milestone --cuda --python --mutants`.
+
+**Done when.** G3 passes, each missed budget explained; the soak grows nothing and loses no call it shouldn't; the owner has run the demo.
+
+**Tests.** The new budgets' parsing and judging; the soak's extension load against a fake server. **Broken on purpose:** a leaking extension node, which the soak must catch.
+
+**Open questions.** Q56.
+
+---
+
+## Questions for the owner
+
+Each is also in [plan §14](../implementation-plan.md#e-extensions). The answer in bold is what this draft assumes.
+
+- **Q53. Splitting M2.** The plan's eight phases, split into 16 along their seams now, rather than at their second estimates, as M1's 21 became 49? **Yes: 17 phases with P2.00, none over 2,000 at ×1.3.**
+- **Q54. The status's false faults.** M1's retrospective found the camera read a Fault while a job held it. Fix it in a phase of its own, first, or with P2.01b's change to the status? **Its own phase, P2.00, first, so M2's soaks start clean.**
+- **Q55. When changes take effect.** Installing, enabling, disabling and removing an extension at the next start, through `power`'s restart, or at once? **At the next start.** teta-wot fixes its Things when the server is built, and a native library can't be unloaded safely. Libraries are never unloaded.
+- **Q56. The ABI's version during M2.** ABI 1 grows in place as M2's phases need it, its layouts' test updated in the pull request that changes it, and is frozen at M2's close? Or a new version for each change? **Grows until M2's close, then frozen.** No extension is outside the repository until then.
+- **Q57. Reading `.tetx` zips.** The `zip` crate (MIT), deflate only, pure Rust; or a reader of our own, which would need an inflater too? **The `zip` crate, deflate only:** a new crate, not a new class (no C, no CUDA). Its version at least two weeks old when P2.01a starts.
+- **Q58. The Python SDK's dependencies.** NumPy (native code: a new class of dependency, plan §5.2) and pytest for its tests, locked by uv with `exclude-newer` two weeks back? **Yes.** D11 already shares frames as NumPy arrays. An extension's own dependencies are its author's, installed from its lock file.
+- **Q59. The worker's channel.** A socket pair, the worker's end as its descriptor 3, keeping its stdout and stderr for its log; or length-prefixed JSON on stdin and stdout, as OScope did? **A socket pair,** as plan §6.12 has it: a stray `print` can't break the protocol.
+- **Q60. Permissions.** An extension declares `gpu` and `instrument` in its manifest, and the host lends only those? **Yes.** Extensions stay trusted code (Q34); this keeps a node from moving the stage by mistake, and shows the owner what an extension asks for.
+- **Q61. Where M2's samples live.** `extensions/samples/rust/` (workspace members, linted and tested by the gates) and `extensions/samples/python/`, beside M3's first-party extensions in `extensions/`? **Yes.**
+- **Q62. The `workflows` Thing.** Extension workflows only, the stock ones keeping their own Things; or the stock ones listed too, through a workflow trait they'd all implement? **Extension workflows only in M2.** M4's Scan tab knows the stock ones, and draws forms from schemas for the rest.
