@@ -4,6 +4,7 @@
 
 - **It runs** `/usr/local/bin/tetera-server` as a user of its own (`DynamicUser`), with its data in `/var/lib/tetera` and its configuration in `/etc/tetera/`.
 - **It restarts on failure:** killed, crashed, or stopped on an error, it is started again 2 s later. A clean stop shuts it down gracefully, and it stays down.
+- **A stop's SIGTERM goes to the server alone** (`KillMode=mixed`), which stops gracefully; what is left is killed after it. So the `systemctl` the `power` Thing runs to restart the service finishes, rather than being killed by the stop it asked for ([ADR-0024](../../docs/adr/0024-power-actions-under-wsl2.md)).
 - **Its logs go to journald** (`journalctl -u tetera`), which the server detects.
 - **It needs systemd in WSL:** `/etc/wsl.conf` has `[boot] systemd=true`, as [the toolchain's setup](../../docs/setup/toolchain.md) makes it.
 
@@ -29,7 +30,26 @@ curl http://127.0.0.1:8310/system/version
 journalctl -u tetera -f
 ```
 
-**To update it,** build and `install` the binary again, then `sudo systemctl restart tetera`.
+**To update it,** build and `install` the binary again, then `sudo systemctl restart tetera`. When the unit file changes, as P1.20c's `KillMode` did, install it again and `sudo systemctl daemon-reload` first.
+
+## Letting the service restart itself
+
+The `power` Thing's `restart_service` runs `systemctl restart --no-block tetera.service` as the service's own user, `tetera`. [`50-tetera-power.rules`](50-tetera-power.rules) lets polkit allow that, and nothing else: that unit, that verb, that user. The owner installs it:
+
+```bash
+sudo install -m 644 packaging/linux/50-tetera-power.rules /etc/polkit-1/rules.d/50-tetera-power.rules
+```
+
+polkit reads it at once. To try it, without restarting anything else, confirm a restart through the API:
+
+```bash
+curl -s -X POST -H 'Content-Type: application/json' -d '{"action": "restart_service"}' http://127.0.0.1:8310/power/request
+# then, within 30 s, with the token it answered with:
+curl -s -X POST -H 'Content-Type: application/json' -d '{"token": "<token>"}' http://127.0.0.1:8310/power/confirm
+journalctl -u tetera -n 20
+```
+
+The journal shows `power: running`, then the service stopping and starting again, with a new PID. Without the rule, the confirmation fails with `systemctl`'s "Interactive authentication required". `sudo rm /etc/polkit-1/rules.d/50-tetera-power.rules` removes it.
 
 **To see it restart,** kill it: `sudo systemctl kill -s KILL tetera`. `systemctl status tetera` shows it running again a few seconds later, with a new PID.
 
@@ -52,3 +72,5 @@ systemctl --user start tetera
 ```
 
 `%S` is `~/.local/state` for a user unit. `systemctl --user kill -s KILL tetera` shows the restart; `systemctl --user stop tetera` stops it.
+
+A user unit restarts itself without polkit, as the user's own manager runs it. Its configuration needs `[power] user_unit = true`, so the `power` Thing runs `systemctl --user`.

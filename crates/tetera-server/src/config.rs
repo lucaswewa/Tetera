@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::{Path, PathBuf};
-use tetera_api::{JobsOptions, ObjectivesConfig, SimulatorConfig};
+use tetera_api::{JobsOptions, ObjectivesConfig, PowerOptions, SimulatorConfig};
 use tetera_core::{Error, Result};
 use tetera_log::LogConfig;
 
@@ -74,6 +74,8 @@ pub struct Config {
     pub jobs: JobsOptions,
     /// Logging.
     pub log: LogConfig,
+    /// The power actions (P1.20c, ADR-0024).
+    pub power: PowerOptions,
     /// The settings folder, when a setting has moved the data root away from it (P1.20b):
     /// set at start, never from the file.
     #[serde(skip)]
@@ -244,6 +246,9 @@ mod tests {
             [log]
             filter = "debug"
             file = { dir = "logs" }
+            [power]
+            user_unit = true
+            dry_run = true
         "#;
         let c = Config::from_toml(text, Path::new("/etc/tetera")).unwrap();
         assert_eq!(
@@ -268,6 +273,8 @@ mod tests {
             Some(PathBuf::from("/etc/tetera/lenses.toml"))
         );
         assert_eq!(c.log.filter, "debug");
+        assert!(c.power.user_unit && c.power.dry_run);
+        assert_eq!(c.power.unit, "tetera.service", "the rest the defaults");
         assert_eq!(
             c.log.file.map(|f| f.dir),
             Some(PathBuf::from("/var/lib/tetera/logs")),

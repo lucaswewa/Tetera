@@ -4,9 +4,8 @@
 //! across a restart.
 
 use super::*;
-use crate::JobsOptions;
 use crate::instrument::tests::instrument;
-use crate::server::{Roots, build_logged};
+use crate::server::{Options, Roots, build_from};
 use crate::tests::{Scratch, invoke};
 use serde_json::json;
 use std::sync::Arc;
@@ -117,8 +116,15 @@ fn a_folder_keeps_its_settings_and_migrates_an_older_file_keeping_it() {
 /// A server on `scratch`'s roots, its logs `logs`.
 async fn served(scratch: &Scratch, logs: LogHandle) -> TestClient {
     let roots = Roots::make(scratch.0.join("data"), scratch.0.join("scratch")).unwrap();
-    let service =
-        build_logged(Arc::new(instrument()), roots, &JobsOptions::default(), logs).unwrap();
+    let service = build_from(
+        Arc::new(instrument()),
+        roots,
+        Options {
+            logs,
+            ..Options::default()
+        },
+    )
+    .unwrap();
     TestClient::start(service.into_inner()).await.unwrap()
 }
 

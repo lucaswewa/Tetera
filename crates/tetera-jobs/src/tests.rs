@@ -195,10 +195,11 @@ fn compute_jobs_run_side_by_side_up_to_the_pool_and_their_vram() {
     };
     let jobs = JobService::open(
         &scratch.db(),
-        config,
+        config.clone(),
         Some(budgets.reserve("compute jobs", 512 * MIB).unwrap()),
     )
     .unwrap();
+    assert_eq!(jobs.config(), &config);
     // Each job waits, up to 5 s, until `expect` are running, then holds 30 ms: on a busy CPU
     // the pool still fills, and one that let more in would show it.
     let run = |vram: u64, n: usize, expect: usize| {

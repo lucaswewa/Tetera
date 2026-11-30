@@ -178,7 +178,16 @@ pub async fn serve(
         data = %roots.data.display(),
         "serving"
     );
-    let service = tetera_api::build_logged(Arc::new(instrument), roots, &config.jobs, logs)?;
+    let power = tetera_api::power::Power::new(
+        config.power.clone(),
+        Arc::new(tetera_api::power::Spawn::default()),
+    );
+    let options = tetera_api::Options {
+        jobs: config.jobs,
+        logs,
+        power,
+    };
+    let service = tetera_api::build_from(Arc::new(instrument), roots, options)?;
     service.serve(listener, shutdown).await
 }
 

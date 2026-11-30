@@ -425,6 +425,11 @@ impl JobService {
             .ok_or_else(|| Error::not_found(format!("no job {id}")))
     }
 
+    /// Its configuration.
+    pub fn config(&self) -> &JobsConfig {
+        &self.shared.config
+    }
+
     /// The jobs queued and running, oldest first.
     pub fn active(&self) -> Vec<Job> {
         let mut jobs: Vec<Job> = lock(&self.shared.jobs)
