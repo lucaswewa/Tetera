@@ -70,7 +70,7 @@ pub const BUDGETS: &[Budget] = &[
     },
     Budget {
         explained: Some(
-            "at 1 mm/s at 20× each frame makes the tiles newly in view, about 150 (P1.12c), which took 74 ms on the RTX 3070 Ti and take longer on the RTX A2000, which then drops frames; slower jogs are within it. Making tiles ahead of the jog is M5's",
+            "at 1 mm/s at 20× each frame makes the tiles newly in view, about 150 (P1.12c), which took 74 ms on the RTX 3070 Ti and take longer on the RTX A2000, which then drops frames; at 100 µm/s a frame is within it, and at 250 µm/s the camera keeps its rate. Making tiles ahead of the jog is M5's",
         ),
         ..budget(
             "camera.gpu.jogging",
