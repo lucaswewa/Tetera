@@ -2,7 +2,9 @@
 //!
 //! - `layering` checks the layer rules of ADR-0005;
 //! - `gate <quick|phase|checkpoint|milestone>` runs a local gate of plan §8;
-//! - `doctor` checks this machine's tools, disk and memory.
+//! - `doctor` checks this machine's tools, disk and memory;
+//! - `perf` measures Milestone 1 against plan §6.15's budgets (P1.21);
+//! - `soak` runs the virtual instrument under load, watching for growth (P1.21).
 //!
 //! Everything runs on Linux, in WSL. The local gates are the merge gate: GitHub runs
 //! nothing (ADR-0005).
@@ -13,7 +15,9 @@ pub mod exec;
 pub mod gate;
 pub mod layering;
 pub mod metadata;
+pub mod perf;
 pub mod reach;
 pub mod runner;
+pub mod soak;
 pub mod stress;
 pub mod toml_lite;

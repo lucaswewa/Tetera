@@ -12,6 +12,9 @@ publish.workspace = true
 default = ["cuda"]
 # The camera and the sample on the GPU, when there is one. The build needs no CUDA toolkit.
 cuda = ["tetera-api/cuda"]
+# A leak on purpose, a mebibyte a second, for `cargo xtask soak --leak` to catch (P1.21).
+# Never for a real build.
+soak-leak = []
 
 [dependencies]
 clap.workspace = true

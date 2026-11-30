@@ -2,7 +2,8 @@
 //! depths of field of the simulator's true focus, the section's middle, at 5× and at 50×,
 //! each search's error against it; then a search's time at 10×; then a blank field, which
 //! finds no focus and leaves the stage where it was. `-- --compare` runs the other three
-//! measures too, 25 starts each.
+//! measures too, 25 starts each; `-- --perf` only the search's time at 10×, for
+//! `cargo xtask perf`.
 //!
 //! Run it with `cargo run --release -p tetera-api --features cuda --example autofocus`;
 //! `-- --smoke` takes a few starts at 20× on a tiny sensor on the CPU.
@@ -20,6 +21,8 @@ use tetera_workflows::{AutofocusRequest, FocusRig, autofocus, depth_of_field};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let smoke = std::env::args().any(|a| a == "--smoke");
     let compare = std::env::args().any(|a| a == "--compare");
+    // Only the search's time at 10×, for `cargo xtask perf` (P1.21).
+    let perf = std::env::args().any(|a| a == "--perf");
     let simulator = SimulatorConfig {
         gpu: !smoke,
         sensor: if smoke {
@@ -56,6 +59,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if smoke {
         runs = vec![("20x", FocusMeasure::NormalisedVariance, 1)];
+    }
+    if perf {
+        runs.clear();
     }
     println!(
         "\n  {:<10} {:<20} {:>7} {:>14} {:>12} {:>10} {:>10} {:>10}",
@@ -99,6 +105,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         times[times.len() / 2],
         times[times.len() - 1]
     );
+    println!("perf: autofocus.10x.median {:.3} s", times[times.len() / 2]);
     // A blank field.
     instrument.unload()?;
     let start = truth + 5.0;

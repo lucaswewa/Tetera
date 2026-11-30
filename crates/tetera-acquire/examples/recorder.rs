@@ -73,6 +73,18 @@ fn main() -> Result<()> {
         stats.missing,
         stats.waits
     );
+    // `cargo xtask perf` reads them (P1.21). The average counts the wait for the first frame;
+    // a recorder that kept every frame, the camera never held, sustained the camera's rate.
+    let kept_up = stats.missing == 0 && stats.waits == 0 && stats.frames == published;
+    println!("perf: recorder.average {:.1} MB/s", stats.rate() / 1e6);
+    println!(
+        "perf: recorder.sustained {:.1} MB/s",
+        if kept_up {
+            rate * frame_mb
+        } else {
+            stats.rate() / 1e6
+        }
+    );
 
     // Ingest, as a compute job.
     let root = out.join("data");

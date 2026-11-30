@@ -1,7 +1,7 @@
 //! The command line: `cargo xtask <task> [options]`.
 
 use crate::gate::{Level, Options};
-use crate::{doctor, layering, runner};
+use crate::{doctor, layering, perf, runner, soak};
 use std::path::PathBuf;
 
 /// What `cargo xtask help` prints.
@@ -21,6 +21,11 @@ tasks:
       --jobs <n>            runs side by side in the stress step (default: one per 2 CPUs, at most 8)
       --mutants             checkpoint and milestone: run cargo mutants on the change
   doctor                    check this machine's tools, disk and memory
+  perf                      run the budget examples, and write docs/performance/m1-baseline.md
+  soak [options]            the release server under load, watched for growth:
+      --hours <h>           how long (default 1); or --minutes <m>
+      --every <s>           seconds between samples (default 10)
+      --leak                the server leaking on purpose, for the soak to catch
   help                      print this
 ";
 
@@ -40,6 +45,8 @@ pub fn run(args: &[String]) -> Result<bool, String> {
         }
         Some("gate") => runner::run(&parse_gate(&args[1..])?),
         Some("doctor") => doctor::run(&cwd),
+        Some("perf") => perf::run(&cwd),
+        Some("soak") => soak::run(&cwd, &soak::parse(&args[1..])?),
         Some("help" | "--help" | "-h") => {
             print!("{USAGE}");
             Ok(true)

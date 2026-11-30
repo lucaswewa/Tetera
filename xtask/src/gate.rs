@@ -306,16 +306,15 @@ pub fn plan(opts: &Options, reach: &Reach, packages: &[PackageInfo]) -> Vec<Step
             "the workspace builds for release",
             cargo(&["build", "--locked", "--workspace", "--release"]),
         ));
-        let later = |what: &str| Action::Skip(format!("{what} arrives in P1.21"));
         steps.push(Step::new(
             "perf",
-            "the budgets of plan §6.15",
-            later("`cargo xtask perf`"),
+            "the budgets of plan §6.15, each met or explained",
+            cargo(&["xtask", "perf"]),
         ));
         steps.push(Step::new(
             "soak",
-            "an hour of the virtual instrument",
-            later("`cargo xtask soak`"),
+            "an hour of the virtual instrument under load, nothing growing",
+            cargo(&["xtask", "soak", "--hours", "1"]),
         ));
     }
     steps
@@ -676,6 +675,13 @@ mod tests {
         opts.in_clone = true;
         let steps = plan(&opts, &reach(&[]), &workspace());
         assert!(names(&steps).ends_with(&["mutants", "licences", "release build", "perf", "soak"]));
+        // The budgets, and an hour's soak, each run for real (P1.21).
+        let args = |name: &str| match &steps.iter().find(|s| s.name == name).unwrap().action {
+            Action::Cargo { args, .. } => args.join(" "),
+            other => panic!("{name}: {other:?}"),
+        };
+        assert_eq!(args("perf"), "xtask perf");
+        assert_eq!(args("soak"), "xtask soak --hours 1");
     }
 
     #[test]
