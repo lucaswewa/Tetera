@@ -147,4 +147,10 @@ exclude_re = [
     # The logs Thing's stop emptied: its tail's thread ends when the Thing goes, as the status
     # Thing's does.
     "replace LogsThing::stop_tail with \\(\\)",
+    # The soak's slopes from `points[i * 1..]`: the pairs it adds are of a point with itself,
+    # passed over as their x is the same.
+    "soak.rs:\\d+:\\d+: replace \\+ with \\* in slopes",
+    # A chunked body's last chunk, size 0, taken as a chunk: it adds nothing, and what follows
+    # it is the end.
+    "replace > with >= in dechunk",
 ]

@@ -306,12 +306,7 @@ impl Machine {
             ],
             None,
         )
-        .map_or("none".into(), |g| {
-            match g.split(", ").collect::<Vec<_>>()[..] {
-                [name, driver, memory] => format!("{name}, driver {driver}, {memory}"),
-                _ => g,
-            }
-        });
+        .map_or("none".into(), |g| gpu_line(&g));
         Self {
             commit: exec::output("git", &["rev-parse", "--short", "HEAD"], Some(root))
                 .unwrap_or_default(),
@@ -321,6 +316,14 @@ impl Machine {
             gpu,
             kernel: exec::output("uname", &["-r"], None).unwrap_or_default(),
         }
+    }
+}
+
+/// `nvidia-smi`'s name, driver and memory as the baseline shows them.
+pub fn gpu_line(csv: &str) -> String {
+    match csv.trim().split(", ").collect::<Vec<_>>()[..] {
+        [name, driver, memory] => format!("{name}, driver {driver}, {memory}"),
+        _ => csv.trim().to_string(),
     }
 }
 
@@ -565,6 +568,15 @@ mod tests {
                 b.key
             );
         }
+    }
+
+    #[test]
+    fn the_gpu_is_named_with_its_driver() {
+        assert_eq!(
+            gpu_line("NVIDIA RTX A2000 12GB, 621.40, 12282 MiB\n"),
+            "NVIDIA RTX A2000 12GB, driver 621.40, 12282 MiB"
+        );
+        assert_eq!(gpu_line("something else"), "something else");
     }
 
     #[test]

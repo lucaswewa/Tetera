@@ -786,8 +786,59 @@ mod tests {
         assert!((theil_sen(&line).unwrap() - 0.5).abs() < 1e-9);
         assert_eq!(theil_sen(&[(1.0, 2.0)]), None);
         assert_eq!(theil_sen(&[(1.0, 2.0), (1.0, 5.0)]), None, "no two x apart");
-        // An even number of slopes: the middle two's mean.
+        // Three slopes: the middle one.
         assert_eq!(theil_sen(&[(0.0, 0.0), (1.0, 1.0), (2.0, 4.0)]), Some(2.0));
+        // Six: 1, 1, 5/3, 2, 2, 3, the middle two's mean.
+        let six = [(0.0, 0.0), (1.0, 1.0), (2.0, 4.0), (3.0, 5.0)];
+        assert!((theil_sen(&six).unwrap() - 11.0 / 6.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn the_interval_is_at_the_ranks_sen_gives() {
+        // y = t² for t = 0 to 9: the slopes are i + j for i < j, 45 of them; C = 21.91, so the
+        // bounds are the 12th and the 34th: 6 and 12, about the median, 9 (worked by hand and
+        // checked apart from this code).
+        let squares = series(10, 1.0, |t| t * t);
+        assert_eq!(theil_sen_interval(&squares), Some((6.0, 9.0, 12.0)));
+        // y = t³: the slopes i² + ij + j² repeat less, so the ranks show: the 12th and the
+        // 34th are 36 and 109, about the median, 67.
+        let cubes = series(10, 1.0, |t| t * t * t);
+        assert_eq!(theil_sen_interval(&cubes), Some((36.0, 67.0, 109.0)));
+    }
+
+    #[test]
+    fn the_trends_edges() {
+        // Six samples after the warm-up are enough to judge.
+        let six = series(12, 12.0, |t| t);
+        assert!(matches!(trend(&six, 70.0, 64.0), Trend::Grows(_)));
+        // On the limit is within it: a slope of 2⁻⁷ a second, exactly 28.125 an hour.
+        let on = series(100, 10.0, |t| t / 128.0);
+        assert_eq!(trend(&on, 0.0, 28.125), Trend::Flat(28.125));
+        assert!(matches!(trend(&on, 0.0, 28.0), Trend::Grows(s) if s == 28.125));
+        // A single step, a cache allocated once, isn't sure growth: half the slopes are 0.
+        let step = series(10, 60.0, |t| if t < 300.0 { 500.0 } else { 1_500.0 });
+        assert!(matches!(trend(&step, 0.0, 64.0), Trend::Flat(s) if s > 64.0));
+        // A flat verdict says its slope an hour.
+        let within = series(360, 10.0, |t| 100.0 + 60.0 * t / 3_600.0);
+        assert!(matches!(trend(&within, 600.0, 64.0), Trend::Flat(s) if (s - 60.0).abs() < 1e-6));
+    }
+
+    #[test]
+    fn the_watch_reads_a_process_and_a_folder() {
+        let dir = std::env::temp_dir().join(format!("xtask-soak-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("a/b")).unwrap();
+        std::fs::write(dir.join("one"), vec![0u8; 1_048_576]).unwrap();
+        std::fs::write(dir.join("a/b/two"), vec![0u8; 3 * 1_048_576]).unwrap();
+        assert_eq!(size(&dir), 4 * 1_048_576);
+        assert_eq!(size(&dir.join("nothing")), 0);
+        // This test's own process: some memory, threads and handles; the folder's 4 MiB.
+        let [memory, _, handles, threads, disk] =
+            look(std::process::id(), std::slice::from_ref(&dir));
+        let memory = memory.unwrap();
+        assert!((1.0..100_000.0).contains(&memory), "{memory} MiB");
+        assert!(handles.unwrap() >= 3.0 && threads.unwrap() >= 1.0);
+        assert_eq!(disk, Some(4.0));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -899,9 +950,12 @@ mod tests {
         );
         let o = parse(&args("--minutes 5 --leak")).unwrap();
         assert_eq!((o.duration.as_secs(), o.leak), (300, true));
+        // Eight samples' worth is enough.
+        assert!(parse(&args("--minutes 1 --every 7.5")).is_ok());
         for (bad, says) in [
             ("--hours", "needs a value"),
             ("--hours -1", "positive number"),
+            ("--hours 0", "positive number"),
             ("--minutes x", "positive number"),
             ("--days 1", "doesn't take `--days`"),
             ("--minutes 1 --every 10", "too few samples"),
@@ -921,6 +975,8 @@ mod tests {
         assert!(split_head(b"HTTP/1.1 200 OK\r\n").is_none());
         assert_eq!(count(b"..image/jpeg..image/jpeg", b"image/jpeg"), 2);
         assert_eq!(count(b"image/jpe", b"image/jpeg"), 0);
+        assert_eq!(count(b"image/jpeg", b"image/jpeg"), 1);
+        assert_eq!(count(&[b'x'; 40], b"image/jpeg"), 0);
     }
 
     #[test]
