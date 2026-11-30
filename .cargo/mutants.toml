@@ -164,8 +164,9 @@ exclude_re = [
     # The soak's limits and the stop's grace, on their boundary: `<` as `<=`, `>` as `>=`, the
     # same at any instant a run can see. Each limit's crossing is tested both ways. In
     # `soak`, the cycles' `> 0` as `>= 0` too: it differs only for a soak that ends before
-    # its first cycle does, with none failed.
-    "replace < with <= in (stop|invoke)$",
+    # its first cycle does, with none failed. The status's read each second, in
+    # `watch_status`, likewise (P2.00).
+    "replace < with <= in (stop|invoke|watch_status)$",
     "replace > with >= in (job|soak)$",
     # The server's injected leak, which only `soak --leak` builds; the soak catching it is the
     # broken-on-purpose check.
