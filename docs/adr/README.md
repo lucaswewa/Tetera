@@ -30,3 +30,4 @@ The [plan's §10](../implementation-plan.md#10-planned-adrs) lists the ADRs stil
 | [0022](0022-scan-planning-and-the-scan-engine.md) | Scan planning and the scan engine | Accepted | P1.17a |
 | [0023](0023-the-calibration-model.md) | The calibration model | Accepted | P1.18a |
 | [0024](0024-power-actions-under-wsl2.md) | Power actions under WSL2 | Accepted | P1.20c |
+| [0025](0025-extension-packages.md) | Extension packages | Accepted | P2.01a |

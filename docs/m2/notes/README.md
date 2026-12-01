@@ -4,8 +4,8 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 
 | Phase | Title | Status | Notes |
 |---|---|---|---|
-| P2.00 | The status while a job holds the camera | In review | [P2.00](P2.00-the-status-while-a-job-holds-the-camera.md) |
-| P2.01a | Packages: the manifest and the reader | Not started | — |
+| P2.00 | The status while a job holds the camera | Done | [P2.00](P2.00-the-status-while-a-job-holds-the-camera.md) |
+| P2.01a | Packages: the manifest and the reader | In review | [P2.01a](P2.01a-packages-the-manifest-and-the-reader.md) |
 | P2.01b | Installed extensions, and the `extensions` Thing | Not started | — |
 | P2.02a | The C ABI and the loader | Not started | — |
 | P2.02b | The SDK's node trait, and `ext-invert` | Not started | — |
