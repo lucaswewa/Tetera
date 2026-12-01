@@ -569,7 +569,7 @@ fn a_scan_cancelled_at_any_tile_keeps_those_taken_as_a_valid_dataset() {
     let b = bench(FOCUS);
     let live = b.camera.config();
     for k in [1usize, 3, 6] {
-        let before = b.store.datasets("p").unwrap().len();
+        let before = b.store.datasets("p").unwrap();
         let e = scan(
             &b.rig(),
             &request(three_by_two()),
@@ -586,10 +586,16 @@ fn a_scan_cancelled_at_any_tile_keeps_those_taken_as_a_valid_dataset() {
         assert_eq!(e.kind(), ErrorKind::Cancelled);
         let datasets = b.store.datasets("p").unwrap();
         if k == 1 {
-            assert_eq!(datasets.len(), before, "none taken, no dataset");
+            assert_eq!(datasets.len(), before.len(), "none taken, no dataset");
         } else {
-            assert_eq!(datasets.len(), before + 1);
-            let read = b.store.read(&datasets[0].id).unwrap();
+            assert_eq!(datasets.len(), before.len() + 1);
+            // The one not there before: by id, not by place, as the list's order is the wall
+            // clock's, which WSL steps back now and then (R11).
+            let new = datasets
+                .iter()
+                .find(|d| before.iter().all(|b| b.id != d.id))
+                .unwrap();
+            let read = b.store.read(&new.id).unwrap();
             assert_eq!(read.frames(), k as u64 - 1, "{k}");
             read.read(k as u64 - 2).unwrap();
         }
