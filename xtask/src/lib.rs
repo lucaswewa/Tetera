@@ -2,6 +2,7 @@
 //!
 //! - `layering` checks the layer rules of ADR-0005;
 //! - `gate <quick|phase|checkpoint|milestone>` runs a local gate of plan §8;
+//! - `mutants` runs cargo-mutants with each mutant built from clean, safe from WSL's clock;
 //! - `doctor` checks this machine's tools, disk and memory;
 //! - `perf` measures Milestone 1 against plan §6.15's budgets (P1.21);
 //! - `soak` runs the virtual instrument under load, watching for growth (P1.21).
@@ -15,6 +16,7 @@ pub mod exec;
 pub mod gate;
 pub mod layering;
 pub mod metadata;
+pub mod mutants;
 pub mod perf;
 pub mod reach;
 pub mod runner;

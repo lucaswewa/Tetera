@@ -113,6 +113,12 @@ pub enum Action {
         /// How many times each binary runs.
         repeats: usize,
     },
+    /// Runs `cargo mutants` with these arguments, through the wrapper that builds each
+    /// mutant's package from clean (`cargo xtask mutants`).
+    Mutants {
+        /// cargo-mutants' arguments.
+        args: Vec<String>,
+    },
     /// Clones the commit into a clean folder, and runs the gate there.
     FreshClone,
     /// Runs nothing, for this reason.
@@ -279,14 +285,19 @@ pub fn plan(opts: &Options, reach: &Reach, packages: &[PackageInfo]) -> Vec<Step
         steps.push(match &opts.mutants_diff {
             Some(diff) => Step::new(
                 "mutants",
-                "cargo mutants on the change, to find tests that pass for the wrong reason",
-                cargo(&[
-                    "mutants",
-                    "--in-diff",
-                    &diff.display().to_string(),
-                    "--jobs",
-                    MUTANTS_JOBS,
-                ]),
+                "cargo mutants on the change, to find tests that pass for the wrong reason; \
+                 each mutant's package built from clean, as WSL's clock steps (R11)",
+                Action::Mutants {
+                    args: [
+                        "--in-diff",
+                        &diff.display().to_string(),
+                        "--jobs",
+                        MUTANTS_JOBS,
+                    ]
+                    .iter()
+                    .map(|a| a.to_string())
+                    .collect(),
+                },
             ),
             None => Step::new(
                 "mutants",
@@ -659,13 +670,12 @@ mod tests {
         let steps = plan(&opts, &reach(&[]), &workspace());
         assert_eq!(
             steps[12].action,
-            cargo(&[
-                "mutants",
-                "--in-diff",
-                "/tmp/change.diff",
-                "--jobs",
-                MUTANTS_JOBS
-            ])
+            Action::Mutants {
+                args: ["--in-diff", "/tmp/change.diff", "--jobs", MUTANTS_JOBS]
+                    .iter()
+                    .map(|a| a.to_string())
+                    .collect()
+            }
         );
     }
 
