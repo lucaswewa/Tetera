@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Approved by the owner**, 2026-11-30, with every answer it assumed to Q53–Q62 |
-| Covers | Every phase of Milestone 2, extensions: P2.00 and P2.01a–P2.08b |
+| Covers | Every phase of Milestone 2, extensions: P2.00 and P2.01a–P2.08b; P2.01c from P2.01b's split, 2026-12-01 |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.12](../implementation-plan.md#612-extensions) gives the design, its [§9](../implementation-plan.md#milestone-2-extensions) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | M1 as merged (`d2f28f3`); [M1's retrospective](../m1/retrospective.md), what M2 inherits and how estimates went; OScope's documents on its packages, Rust ABI and Python runtime (its ADRs 0018–0020 and the notes of its P24–P27), read for their ideas under ADR-0002 |
 
@@ -25,7 +25,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 - **kernels** load only from `'static` sources (`KernelSource`); an extension's come as bytes (P2.03b);
 - **workflows** are free functions, each wrapped by its own Thing; there is no workflow trait (P2.06a);
 - **results** are OME-Zarr datasets with per-frame values; there is no artifact apart from them (P2.07a);
-- **the status** has no extensions subsystem (P2.01b), and reads a camera fault while a job holds the camera (P2.00).
+- **the status** has no extensions subsystem (P2.01c), and reads a camera fault while a job holds the camera (P2.00).
 
 **Python's GPU** stays out of M2 (Q32): Python nodes run on the CPU, so the CUDA IPC handle P1.04a probed isn't needed until a later milestone asks for it.
 
@@ -35,8 +35,9 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 |---|---|---|---|---|---|
 | [P2.00](#p200-the-status-while-a-job-holds-the-camera) | The status while a job holds the camera | P1.21 | 420 | 550 | G1 |
 | [P2.01a](#p201a-packages-the-manifest-and-the-reader) | Packages: the manifest and the reader | P2.00 | 1,250 | 1,630 | G1, G2 |
-| [P2.01b](#p201b-installed-extensions-and-the-extensions-thing) | Installed extensions, and the `extensions` Thing | P2.01a | 1,480 | 1,920 | G1 |
-| [P2.02a](#p202a-the-c-abi-and-the-loader) | The C ABI and the loader | P2.01b | 1,420 | 1,850 | G1 |
+| [P2.01b](#p201b-installed-extensions) | Installed extensions | P2.01a | 1,350 | 1,760 | G1 |
+| [P2.01c](#p201c-the-extensions-thing) | The `extensions` Thing | P2.01b | 910 | 1,180 | G1 |
+| [P2.02a](#p202a-the-c-abi-and-the-loader) | The C ABI and the loader | P2.01c | 1,420 | 1,850 | G1 |
 | [P2.02b](#p202b-the-sdks-node-trait-and-ext-invert) | The SDK's node trait, and `ext-invert` | P2.02a | 1,360 | 1,770 | G1 |
 | [P2.03a](#p203a-extension-nodes-in-the-registry-and-in-recipes) | Extension nodes in the registry and in recipes | P2.02b | 1,350 | 1,760 | G1 |
 | [P2.03b](#p203b-the-gpu-through-the-sdk) | The GPU through the SDK | P2.03a | 1,500 | 1,950 | G1, G1c |
@@ -51,7 +52,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | [P2.08a](#p208a-the-developer-kit) | The developer kit | P2.07b | 1,450 | 1,890 | G1, G1p, G2 |
 | [P2.08b](#p208b-milestone-2-close) | Milestone 2 close | all | 900 | 1,170 | G3 |
 
-**In all:** 17 phases, about **20,900 lines** by first estimates, about 27,100 at ×1.3. The plan's eight are split along their seams before they start (Q53): M1's 21 phases became 49, most split when their second estimates passed the cap. P2.00 is new: M1's retrospective found the status's false faults (Q54).
+**In all:** 18 phases, about **21,700 lines** by first estimates, P2.01b and P2.01c from P2.01b's split, about 28,200 at ×1.3. The plan's eight are split along their seams before they start (Q53): M1's 21 phases became 49, most split when their second estimates passed the cap. P2.00 is new: M1's retrospective found the status's false faults (Q54).
 
 - **Over 2,000 at ×1.3:** none.
 - **Over the 1,500 target, first estimate:** P2.06a, with a split ready.
@@ -133,17 +134,18 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 
 ---
 
-## P2.01b: Installed extensions, and the `extensions` Thing
+## P2.01b: Installed extensions
 
 | | |
 |---|---|
-| Crates | `tetera-ext`, `tetera-api`, `tetera-server` |
+| Crates | `tetera-ext` |
 | Depends on | P2.01a |
 | ADRs | 0025 (its lifecycle) |
 | Gates | G1 |
-| First estimate | code 660 (the folder and each extension's state 170; install, enable, disable and remove 170; the plan of what loads at a start 110; the `extensions` Thing and the upload route 170; the status's extensions subsystem 40) · tests 600 · examples 140 · docs-as-code 40 · glue 40 = **1,480** (1,920 at ×1.3) |
+| First estimate | as P2.01b with the Thing: code 660 (the folder and each extension's state 170; install, enable, disable and remove 170; the plan of what loads at a start 110; the `extensions` Thing and the upload route 170; the status's extensions subsystem 40) · tests 600 · examples 140 · docs-as-code 40 · glue 40 = **1,480** (1,920 at ×1.3) |
+| Second estimate | code 580 (the folder, each extension's state and its writes 150; installing, a package unpacked into a fresh folder and renamed, the conflict, nothing half-done 200; enable, disable, remove and the list 80; the load plan at a start, removals and leftovers cleared, each manifest read again, and what waits for a restart 150) · tests 600 · examples 130 · docs-as-code 30 · glue 10 = **1,350** (1,760 at ×1.3), on 2026-12-01. The agent split P2.01b (second estimate 2,260, 2,940 at ×1.3) under the owner's standing approval: the Thing, the upload route and the status went to P2.01c. P2.01a came to ×1.54 its second estimate |
 
-**Goal.** Install, enable, disable and remove packages over HTTP, and know what a start will load.
+**Goal.** Install, enable, disable and remove packages in the data root, and know what a start will load.
 
 **Scope.**
 
@@ -151,20 +153,48 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 - **The lifecycle,** each change applied **at the next start** (Q55), since teta-wot fixes its Things when the server is built and a native library can't be unloaded safely:
   - installing checks the package (P2.01a) and unpacks it into a fresh folder of its version; a new extension is enabled; the same package again changes nothing; the same ID and version from another package is refused;
   - enabling, disabling and removing change the state; a start acts on it;
-  - nothing half-done survives a failure.
-- **The load plan,** at each start: which version of each extension loads, and why any doesn't.
-- **The `extensions` Thing:** the installed extensions and their state, the load plan, and what waits for a restart; `enable`, `disable` and `remove` actions; `POST /extensions/packages` takes a package's bytes and installs it. The restart is `power`'s (P1.20c).
-- **The status's extensions subsystem:** OK, or Degraded with each extension that failed to load, and why.
+  - nothing half-done survives a failure, nor a crash: a start clears what one left.
+- **The load plan,** at each start: which version of each extension loads, and why any doesn't; and what waits for the next start.
 
-**Out of scope.** Loading code (P2.02a on); upgrading a running extension without a restart.
+**Out of scope.** The Thing, the upload route and the status (P2.01c); loading code (P2.02a on); upgrading a running extension without a restart.
 
-**Try it.** `extensions` (`tetera-api`): a package installed with `curl`, the server started again, and the extension listed as loaded.
+**Try it.** `installed` (`tetera-ext`): packages installed in a scratch data root, a start, a newer version, one disabled, one removed, and the load plan after each start.
 
-**Done when.** A package installs over HTTP, loads at the next start, and is gone after a removal and a start.
+**Done when.** A package installs, is planned to load at the next start, and is gone after a removal and a start; a failure part-way leaves nothing.
 
-**Tests.** Each change, and each across a start; the same package twice; a conflict; a failure part-way, leaving nothing; the incoming folder emptied; the Thing over HTTP. **Broken on purpose:** the rename of `state.json` (a test must find a torn state refused, not half-read), and the load plan's check of a removal asked.
+**Tests.** Each change, and each across a start; the same package twice; a conflict; a failure part-way, leaving nothing; a crash's leftovers cleared; the incoming folder emptied. **Broken on purpose:** the rename of `state.json` (a test must find a torn state refused, not half-read), and the load plan's check of a removal asked.
 
 **Open questions.** Q55 (answered: at the next start).
+
+---
+
+## P2.01c: The `extensions` Thing
+
+| | |
+|---|---|
+| Crates | `tetera-api`, `tetera-server` |
+| Depends on | P2.01b |
+| ADRs | — |
+| Gates | G1 |
+| First estimate | from P2.01b's split: code 330 (the `extensions` Thing 150; the upload route, streamed into the incoming folder under a limit, 90; the status's extensions subsystem 40; the server's wiring 50) · tests 380 · examples 150 · docs-as-code 30 · glue 20 = **910** (1,180 at ×1.3); its own second estimate comes before its code |
+
+**Goal.** Install, enable, disable and remove packages over HTTP.
+
+**Scope.**
+
+- **The `extensions` Thing:** the installed extensions and their state, the load plan, and what waits for a restart; `enable`, `disable` and `remove` actions. The restart is `power`'s (P1.20c).
+- **`POST /extensions/packages`** takes a package's bytes, streamed into the incoming folder under a limit, and installs it; a refusal is the client's error, with its guard and why.
+- **The status's extensions subsystem:** OK, or Degraded with each extension that failed to load, and why.
+
+**Out of scope.** Loading code (P2.02a on).
+
+**Try it.** `extensions` (`tetera-api`): a package installed with `curl`, the server started again, and the extension listed as planned to load.
+
+**Done when.** A package installs over HTTP, is planned to load at the next start, and is gone after a removal and a start.
+
+**Tests.** The Thing over HTTP; an upload, a hostile one refused with its reason, one past the limit; the status Degraded by an extension that can't load. **Broken on purpose:** the upload's limit.
+
+**Open questions.** None.
 
 ---
 
@@ -173,7 +203,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | | |
 |---|---|
 | Crates | **`tetera-ext-sdk`** (new, L3), `tetera-ext` |
-| Depends on | P2.01b |
+| Depends on | P2.01c |
 | ADRs | 0026 the Rust extension ABI |
 | Gates | G1 |
 | First estimate | code 660 (the ABI's tables, values and statuses 230; the host's table 150; the loader and its checks 180; panics caught both ways 100) · tests 500 · examples 160 · docs-as-code 50 · glue 50 = **1,420** (1,850 at ×1.3) |

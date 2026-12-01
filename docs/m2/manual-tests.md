@@ -43,3 +43,15 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch.
 
   Expect `ok.tetx` taken, its SHA-256 the same as `sha256sum`'s; `link.tetx` refused by `Link`, `up.tetx` by `Traversal`, `case.tetx` by `Duplicate`, `newer.tetx` by `Api` ("it needs the extension API ^2, and this Tetera offers 1.0.0"), `bz.tetx` by `Method`.
 - **Result:** see the [notes](notes/P2.01a-packages-the-manifest-and-the-reader.md#manual-test).
+
+## P2.01b: Installed extensions
+
+- **Prerequisites:** the phase's branch.
+- [ ] `cargo run --release -p tetera-ext --example installed` — expect five starts:
+  1. nothing installed; two packages installed, each waiting for the next start;
+  2. both load; `invert` 1.1.0 installed and `blur` disabled; the same package of `blur` again: "nothing changed"; another package of `blur` 0.3.0: refused, "installed from another package"; what waits: `blur` loads → disabled, `invert` 1.0.0 → 1.1.0;
+  3. `blur` disabled, `invert` 1.1.0 loads; `invert`'s removal asked;
+  4. `invert` removed;
+  5. `blur` alone, disabled.
+- [ ] `ls /tmp | grep tetera-installed` — expect nothing: the example's scratch data root is gone.
+- **Result:** see the [notes](notes/P2.01b-installed-extensions.md#manual-test).

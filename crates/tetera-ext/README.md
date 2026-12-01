@@ -1,6 +1,6 @@
 # tetera-ext
 
-Tetera's extensions, L3 (plan §6.12, [ADR-0025](../../docs/adr/0025-extension-packages.md)): packages, written by others and installed by Tetera's user, that add nodes, workflows and panels. This crate reads and checks them now; installing them comes in P2.01b, loading them in P2.02a.
+Tetera's extensions, L3 (plan §6.12, [ADR-0025](../../docs/adr/0025-extension-packages.md)): packages, written by others and installed by Tetera's user, that add nodes, workflows and panels. This crate reads, checks and installs them; the `extensions` Thing comes in P2.01c, loading them in P2.02a.
 
 ## Packages
 
@@ -46,6 +46,28 @@ library = "lib/libinvert.so"         # a Linux x86-64 shared object, in the pack
 - **The package's SHA-256** is that of its bytes, so the same package installed twice is the same.
 - **`Writer`** writes a package in memory. Every file is deflated and dated 1980-01-01, so the same files make the same bytes.
 
+## Installed extensions
+
+`Extensions` keeps them in the data root's `extensions/`, and each change takes effect **at the next start** (Q55). teta-wot fixes its Things when the server is built, and a native library can't be unloaded safely.
+
+- **On disk:**
+  - `extensions/.incoming/` holds packages as they arrive, and is emptied at each start;
+  - `extensions/<id>/state.json` holds the version installed, its package's SHA-256, whether it is enabled, and whether its removal is asked. It is written beside itself, then renamed over itself, so it is never read half-written;
+  - `extensions/<id>/<version>/` holds the package, unpacked into a fresh folder, then renamed into place.
+- **`install`** checks the package, unpacks it and writes its state:
+  - a new extension is enabled;
+  - a new version of one already installed stays enabled or disabled as it was, and cancels a removal;
+  - the same package again changes nothing;
+  - the same id and version from another package is refused;
+  - a failure part-way leaves nothing.
+- **`enable`, `disable` and `remove`** change the state.
+- **A start, `Extensions::open`:**
+  - carries out the removals asked;
+  - clears what a failure or a crash left: a folder half-unpacked, an older version, a state half-written, an install that never wrote its state;
+  - reads each extension's manifest again;
+  - makes **the load plan**: each extension's version, and whether it loads, is disabled, is removed, or fails and why. A torn state, missing files, or a manifest this Tetera can no longer take is a failure, and nothing of it is cleared.
+- **`next` and `pending`:** the plan the next start will make, and what differs from this one's.
+
 ## How to try it
 
 ```bash
@@ -53,3 +75,17 @@ cargo run --release -p tetera-ext --example tetx
 ```
 
 It writes a package in memory, reads it back, and prints its manifest, its entries and its SHA-256. It writes the same files again and gets the same SHA-256; with the README edited, it gets another. Then it reads eleven hostile packages and prints how each is refused: a name climbing out, an absolute path, a link, an encrypted entry, a bomb of 16 MiB that says 1 KiB, a bad checksum, names differing only in case, 10,001 entries, two entries that each say 3 GiB, a newer extension API, and a library built for AArch64. `-- --smoke` runs it the same way, as it is brief.
+
+```bash
+cargo run --release -p tetera-ext --example installed
+```
+
+This example works in a scratch data root through five starts:
+
+1. It installs two extensions, which wait for the next start.
+2. Both load. It installs a newer version of one and disables the other. The same package again changes nothing, and another package of the same version is refused.
+3. The newer version loads, and the other is disabled. It asks for a removal.
+4. The removal is carried out.
+5. The disabled extension is all that is left.
+
+After each start it prints the load plan and what waits for the next one. `-- --smoke` runs it the same way.
