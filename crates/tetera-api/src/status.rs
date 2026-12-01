@@ -16,6 +16,7 @@
 //!   [`STUCK`], degraded.
 //! - **WSL:** the wall clock drifted past a second from Tetera's, degraded; memory below a
 //!   tenth, degraded, below a thirtieth, a fault.
+//! - **The extensions:** one that failed to load at this start, degraded, with why (P2.01c).
 
 use crate::camera::{CameraThing, FrameCount};
 use crate::host::{self, Disk, Memory};
@@ -82,7 +83,7 @@ pub enum Level {
 /// A subsystem's health.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Subsystem {
-    /// Its name: `camera`, `stage`, `gpu`, `disks`, `jobs` or `wsl`.
+    /// Its name: `camera`, `stage`, `gpu`, `disks`, `jobs`, `wsl` or `extensions`.
     pub name: String,
     /// Its level: the worst of its reasons'.
     pub level: Level,
@@ -330,6 +331,28 @@ pub fn jobs(active: usize, failed: &[Job], stuck: &[(String, Duration)]) -> Subs
     s
 }
 
+/// The extensions' health, from this start's load plan (P2.01c): Degraded by each extension
+/// that failed to load, with why; OK otherwise, saying how many loaded.
+pub fn extensions(plan: &tetera_ext::Plan) -> Subsystem {
+    let mut s = Subsystem::new("extensions");
+    for p in &plan.extensions {
+        if let tetera_ext::Outcome::Failed(why) = &p.outcome {
+            let version = p.state.as_ref().map_or("", |s| s.version.as_str());
+            s.says(
+                Level::Degraded,
+                format!("`{}` {version} failed to load: {why}", p.id),
+            );
+        }
+    }
+    if s.reasons.is_empty() {
+        s.reasons.push(match plan.loading().count() {
+            1 => "1 loaded".to_owned(),
+            n => format!("{n} loaded"),
+        });
+    }
+    s
+}
+
 /// WSL's health: the host's `memory`, and how far the wall clock has drifted from Tetera's,
 /// `drift_nanos`.
 pub fn wsl(memory: Option<Memory>, drift_nanos: i64) -> Subsystem {
@@ -459,6 +482,7 @@ struct Parts {
     instrument: Arc<Instrument>,
     roots: Arc<Roots>,
     jobs: Arc<JobService>,
+    extensions: Arc<tetera_ext::Extensions>,
     camera: Weak<CameraThing>,
 }
 
@@ -489,6 +513,7 @@ fn read(parts: &Parts, watch: &mut Watch, clock: &SystemClock, gpu_now: Option<G
             disks(&found),
             jobs(active.len(), &failed, &stuck),
             wsl(host::memory(), clock.drift()),
+            extensions(parts.extensions.plan()),
         ],
         UtcTime::now(),
     )
@@ -530,6 +555,9 @@ impl StatusThing {
             jobs: server
                 .service::<JobService>()
                 .context("the server has no job service")?,
+            extensions: server
+                .service::<tetera_ext::Extensions>()
+                .context("the server has no extensions")?,
             camera: Arc::downgrade(ThingRef::thing(&camera)),
         };
         let me = Arc::downgrade(ThingRef::thing(&me));

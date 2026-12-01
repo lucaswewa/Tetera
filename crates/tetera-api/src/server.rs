@@ -1,7 +1,7 @@
 //! The server: the instrument's Things on teta-wot, with its OpenAPI document and its
-//! interactive docs, and Tetera's own routes (`media`), served until a shutdown signal, then
-//! shut down gracefully. Its services: the instrument, the roots, the job service, and the
-//! dataset store.
+//! interactive docs, and Tetera's own routes (`media`, and `extensions`' upload), served until
+//! a shutdown signal, then shut down gracefully. Its services: the instrument, the roots, the
+//! job service, the dataset store, and the installed extensions.
 
 use crate::autofocus::AutofocusThing;
 use crate::calibration::{Calibration, CalibrationThing};
@@ -24,6 +24,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use teta_wot::server::ThingServer;
 use tetera_core::{Error, Result};
+use tetera_ext::Extensions;
 use tetera_jobs::JobService;
 use tetera_store::Store;
 use tokio::net::TcpListener;
@@ -93,7 +94,7 @@ impl std::fmt::Debug for Service {
 pub const CAMERA: &str = "camera";
 
 /// The names the Things are served under.
-pub const THINGS: [&str; 18] = [
+pub const THINGS: [&str; 19] = [
     "system",
     "simulation",
     CAMERA,
@@ -112,6 +113,7 @@ pub const THINGS: [&str; 18] = [
     "logs",
     "settings",
     "power",
+    "extensions",
 ];
 
 /// The server for `instrument`, its settings under `roots`, its jobs as `JobsOptions`' defaults.
@@ -149,16 +151,20 @@ pub struct Options {
     pub logs: tetera_log::LogHandle,
     /// The power actions (P1.20c, ADR-0024).
     pub power: Power,
+    /// The largest package `POST /extensions/packages` takes, in bytes (P2.01c).
+    pub upload_limit: u64,
 }
 
 impl Default for Options {
-    /// The jobs' defaults; a ring of its own for the logs, its filter `info`; and power
-    /// actions that refuse every command, as only the server binary acts.
+    /// The jobs' defaults; a ring of its own for the logs, its filter `info`; power actions
+    /// that refuse every command, as only the server binary acts; and uploads of at most
+    /// [`UPLOAD_LIMIT`](crate::extensions::UPLOAD_LIMIT).
     fn default() -> Self {
         Self {
             jobs: JobsOptions::default(),
             logs: tetera_log::LogHandle::detached(1_000, "info"),
             power: Power::new(PowerOptions::default(), Arc::new(Refuse)),
+            upload_limit: crate::extensions::UPLOAD_LIMIT,
         }
     }
 }
@@ -167,7 +173,12 @@ impl Default for Options {
 /// service's history in the data root's `tetera.db`, its compute jobs sharing the GPU's
 /// budgets; its datasets in the data root, those a crash left half-written removed.
 pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -> Result<Service> {
-    let Options { jobs, logs, power } = options;
+    let Options {
+        jobs,
+        logs,
+        power,
+        upload_limit,
+    } = options;
     let jobs = &jobs;
     let budget = instrument.budgets.as_ref().and_then(|b| {
         b.reserve("compute jobs", jobs.vram_mib << 20)
@@ -183,6 +194,10 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
     let calibration = Arc::new(Calibration::open(&roots.data)?);
     instrument.attach_calibration(calibration.clone());
     let recipes = Arc::new(tetera_store::Recipes::open(&roots.data.join(DATABASE))?);
+    let extensions = Arc::new(Extensions::open(
+        &roots.data.join(tetera_ext::installed::FOLDER),
+    )?);
+    let uploads = crate::extensions::routes(extensions.clone(), upload_limit);
     let preview = Arc::new(PreviewThing::default());
     let media = crate::media::routes(
         instrument.clone(),
@@ -202,6 +217,7 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
         .service(recipes)
         .service(Arc::new(logs))
         .service(Arc::new(power))
+        .service(extensions)
         .thing(THINGS[0], System::default())
         .thing(THINGS[1], Simulation::default())
         .thing(THINGS[2], CameraThing::default())
@@ -220,7 +236,9 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
         .thing(THINGS[15], crate::logs::LogsThing::default())
         .thing(THINGS[16], crate::settings::SettingsThing::default())
         .thing(THINGS[17], crate::power::PowerThing::default())
+        .thing(THINGS[18], crate::extensions::ExtensionsThing::default())
         .merge(media)
+        .merge(uploads)
         .build()
         .map_err(|e| Error::internal(format!("the server won't build: {e}")))?;
     Ok(Service {

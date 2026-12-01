@@ -56,7 +56,7 @@ fn main() -> Fallible<()> {
 
     // The health, once each subsystem has been read.
     let first = until(addr, "each subsystem read", |s| {
-        s["subsystems"].as_array().is_some_and(|v| v.len() == 6)
+        s["subsystems"].as_array().is_some_and(|v| v.len() == 7)
     })?;
     show("The health", &first);
 

@@ -416,7 +416,7 @@ async fn faults_injected_show_in_the_health_and_its_roll_up_and_clear_when_they_
     let mut events = client.events("/status/changed").await;
     // Read, each subsystem there; the camera streaming.
     let first = until(&client, |s| {
-        s["subsystems"].as_array().is_some_and(|v| v.len() == 6)
+        s["subsystems"].as_array().is_some_and(|v| v.len() == 7)
     })
     .await;
     let names: Vec<&str> = first["subsystems"]
@@ -425,7 +425,18 @@ async fn faults_injected_show_in_the_health_and_its_roll_up_and_clear_when_they_
         .iter()
         .map(|s| s["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["camera", "stage", "gpu", "disks", "jobs", "wsl"]);
+    assert_eq!(
+        names,
+        [
+            "camera",
+            "stage",
+            "gpu",
+            "disks",
+            "jobs",
+            "wsl",
+            "extensions"
+        ]
+    );
     assert_eq!(
         of(&first, "gpu")["level"],
         "ok",

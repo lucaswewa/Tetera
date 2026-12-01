@@ -16,6 +16,8 @@
 //!   (ADR-0021).
 //! - [`autofocus`]: the `autofocus` Thing: autofocus as a job, the focus curve its result.
 //! - [`scan`]: the `scan` Thing: a scan's plan, and the scan as a job, paused and resumed.
+//! - [`extensions`]: the `extensions` Thing, and the route a package is uploaded to
+//!   (ADR-0025).
 //! - [`error`]: Tetera's errors as teta-wot's.
 //! - [`server`]: the Things served, and shut down gracefully.
 //!
@@ -28,6 +30,7 @@ pub mod camera;
 pub mod capture;
 pub mod datasets;
 pub mod error;
+pub mod extensions;
 pub mod host;
 pub mod illumination;
 pub mod instrument;

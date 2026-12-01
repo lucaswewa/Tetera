@@ -55,3 +55,21 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch.
   5. `blur` alone, disabled.
 - [ ] `ls /tmp | grep tetera-installed` — expect nothing: the example's scratch data root is gone.
 - **Result:** see the [notes](notes/P2.01b-installed-extensions.md#manual-test).
+
+## P2.01c: The `extensions` Thing
+
+- **Prerequisites:** the phase's branch; the CUDA toolkit 13.3 in WSL, and the GPU; Python 3 for its `zipfile`; `curl`.
+- [ ] `cargo run --release -p tetera-api --example extensions` — expect four starts:
+  1. the upload answered 200, then waiting for the next start; the package for API ^2 refused with 422, "it needs the extension API ^2, and this Tetera offers 1.0.0";
+  2. planned to load, the status's extensions `"ok"`, `["1 loaded"]`; the removal asked;
+  3. removed;
+  4. nothing installed.
+- [ ] **Over HTTP on a server,** in a scratch folder:
+  1. Make `ok.tetx` and `newer.tetx` as P2.01a's entry does.
+  2. Start `cargo run --release -p tetera-server --features cuda -- --port 8311 --data-root /tmp/p201c`.
+  3. Upload: `curl -s --data-binary @ok.tetx -H 'Content-Type: application/octet-stream' http://127.0.0.1:8311/extensions/packages` — expect `{"id":"org.example.invert","version":"0.1.0","sha256":…,"changed":true}`.
+  4. `curl -s http://127.0.0.1:8311/extensions/pending` — expect the extension, `now` null, `next` loading.
+  5. Upload `newer.tetx` the same way — expect a 422, `"kind":"invalid_argument"`, "it needs the extension API ^2".
+  6. Stop the server with Ctrl-C and start it again as in step 2. Then `curl -s http://127.0.0.1:8311/extensions/plan` — expect `"does":"load"` — and `curl -s http://127.0.0.1:8311/status/status` — expect the `extensions` subsystem `"ok"`, `["1 loaded"]`.
+  7. `curl -s -X POST -H 'Content-Type: application/json' -d '{"id": "org.example.invert"}' http://127.0.0.1:8311/extensions/remove`. Start the server again — expect the plan `"does":"removed"`. Start it once more — expect `curl -s http://127.0.0.1:8311/extensions/installed` to give `[]`.
+- **Result:** see the [notes](notes/P2.01c-the-extensions-thing.md#manual-test).

@@ -2099,6 +2099,7 @@ dependencies = [
  "tetera-acquire",
  "tetera-compute",
  "tetera-core",
+ "tetera-ext",
  "tetera-hal",
  "tetera-imaging",
  "tetera-jobs",
@@ -2111,6 +2112,7 @@ dependencies = [
  "tokio-tungstenite",
  "toml",
  "tracing",
+ "uuid",
 ]
 
 [[package]]
