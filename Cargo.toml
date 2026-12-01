@@ -20,6 +20,7 @@ tetera-acquire = { path = "crates/tetera-acquire" }
 tetera-api = { path = "crates/tetera-api" }
 tetera-compute = { path = "crates/tetera-compute" }
 tetera-core = { path = "crates/tetera-core" }
+tetera-ext = { path = "crates/tetera-ext" }
 tetera-hal = { path = "crates/tetera-hal" }
 tetera-imaging = { path = "crates/tetera-imaging" }
 tetera-jobs = { path = "crates/tetera-jobs" }
@@ -46,6 +47,8 @@ rayon = "1.12.0"
 # FFTs for deconvolution on the CPU (P1.07b).
 rustfft = "6.4.1"
 schemars = "1.2.3"
+# Versions: an extension's own and the extension API's ranges in its manifest (P2.01a).
+semver = "1.0.28"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 # The jobs' history, and later the datasets' index, in `tetera.db`: SQLite built in (P1.15a).
@@ -57,6 +60,8 @@ tracing = "0.1.44"
 turbojpeg = { version = "1.5.1", default-features = false, features = ["cmake", "require-simd"] }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["std", "registry", "fmt", "ansi", "env-filter"] }
 uuid = { version = "1.29.2", features = ["v7", "serde"] }
+# `.tetx` packages, deflate only, in pure Rust (P2.01a, Q57).
+zip = { version = "9.6.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 # Datasets in OME-Zarr v3, compressed with zstd (P1.15b).
 zarrs = { version = "0.23.14", default-features = false, features = ["filesystem", "zstd"] }
 # The preview stream's WebSocket client, in tests and examples, as axum's own (P1.14b).

@@ -1,0 +1,24 @@
+//! Tetera's extensions, L3 (plan §6.12, ADR-0025): packages, written by others and
+//! installed by Tetera's user, that add nodes, workflows and panels.
+//!
+//! - [`manifest`]: `manifest.toml`, what a package is, what it gives and what it asks for,
+//!   read against this Tetera's extension API.
+//! - [`package`]: a `.tetx` read and checked, guarded so that a hostile one is refused before
+//!   a byte of it is written anywhere; its SHA-256; whether this Tetera can take it.
+//! - [`refusal`]: why a package is refused, and by which guard.
+//! - [`writer`]: a `.tetx` written, for the tests, the examples and `cargo xtask ext pack`.
+//!
+//! Installing comes in P2.01b, loading in P2.02a.
+
+pub mod manifest;
+pub mod package;
+pub mod refusal;
+pub mod writer;
+
+pub use manifest::{Code, EXTENSION_API, Kind, Manifest, Permission, Provides};
+pub use package::{Entry, Limits, Package};
+pub use refusal::{Guard, Refusal};
+pub use writer::Writer;
+
+#[cfg(test)]
+mod tests;
