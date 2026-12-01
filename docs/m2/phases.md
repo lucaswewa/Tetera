@@ -177,6 +177,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | ADRs | — |
 | Gates | G1 |
 | First estimate | from P2.01b's split: code 330 (the `extensions` Thing 150; the upload route, streamed into the incoming folder under a limit, 90; the status's extensions subsystem 40; the server's wiring 50) · tests 380 · examples 150 · docs-as-code 30 · glue 20 = **910** (1,180 at ×1.3); its own second estimate comes before its code |
+| Second estimate | code 340 (the `extensions` Thing and its views, with JSON schemas, 170; the upload route, streamed into the incoming folder under a limit, each failure its HTTP status, 110; the status's extensions subsystem 30; the server's wiring 30) · tests 420 · examples 170 · docs-as-code 30 · glue 20 = **980** (1,270 at ×1.3), on 2026-12-01 |
 
 **Goal.** Install, enable, disable and remove packages over HTTP.
 
