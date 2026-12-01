@@ -248,6 +248,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | ADRs | 0026 (calls) |
 | Gates | G1 |
 | First estimate | from P2.02a's split: code 450 (the host's calls: `prepare`, `run` and `release`, a step's handle, inputs lent, 150; `output`, each made once, of the size it says, kept by the host, 80; panics in a run caught both sides 40; the SDK's steps, its inputs read as slices and its outputs written, 180) · tests 450 · examples 120 · docs-as-code 30 · glue 20 = **1,070** (1,390 at ×1.3); its own second estimate comes before its code |
+| Second estimate | code 650 (the host's calls: a step's handle, `prepare`, `run` and `release` once, inputs lent, outputs gathered in order, 170; the host's `output`, each made once, its size checked, its buffer the host's, 110; the host's owned values 50; the SDK's `Step` and its glue 90; its inputs read through checked views, rows and stride, 120; its outputs written the same way 110) · tests 700 (a fixture whose nodes copy each kind of value, make an output twice, or of the wrong size, leave one out, fail and panic, 120) · examples 100 · docs-as-code 40 · glue 30 = **1,520** (1,980 at ×1.3), on 2026-12-01. P2.02a came to ×1.42 its second estimate; this one keeps under the cap by a fixture of several nodes rather than one a case |
 
 **Goal.** Run an extension's step on values, across the boundary, its outputs the host's.
 
