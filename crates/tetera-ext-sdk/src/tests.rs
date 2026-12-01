@@ -1005,3 +1005,124 @@ fn a_node_runs_in_memory_as_tetera_would_run_it() {
         "`test.double`: input 0: it holds 3 samples, not the 4 its sizes say"
     );
 }
+
+#[test]
+fn data_is_lent_with_each_field_its_kind_says() {
+    use crate::Data;
+    let mut texts = Vec::new();
+    let u8s = Data::U8 {
+        width: 3,
+        height: 2,
+        channels: 3,
+        samples: vec![1; 18],
+    };
+    let lent = u8s.lend(&mut texts).unwrap();
+    assert_eq!(
+        (
+            lent.kind,
+            lent.width,
+            lent.height,
+            lent.channels,
+            lent.stride,
+            lent.len
+        ),
+        (Kind::U8, 3, 2, 3, 9, 18)
+    );
+    let Data::U8 { samples, .. } = &u8s else {
+        unreachable!()
+    };
+    assert_eq!(lent.data.cast_const(), samples.as_ptr());
+    let u16s = Data::U16 {
+        width: 2,
+        height: 3,
+        channels: 1,
+        samples: vec![2; 6],
+    };
+    let lent = u16s.lend(&mut texts).unwrap();
+    assert_eq!((lent.kind, lent.stride, lent.len), (Kind::U16, 4, 12));
+    let floats = Data::F32 {
+        width: 1,
+        height: 2,
+        channels: 4,
+        samples: vec![0.5; 8],
+    };
+    let lent = floats.lend(&mut texts).unwrap();
+    assert_eq!((lent.kind, lent.stride, lent.len), (Kind::F32, 16, 32));
+    let raw = Data::Raw {
+        width: 3,
+        height: 2,
+        bayer: abi::bayer::GBRG,
+        bits: 12,
+        sites: vec![7; 6],
+    };
+    let lent = raw.lend(&mut texts).unwrap();
+    assert_eq!(
+        (
+            lent.kind,
+            lent.channels,
+            lent.stride,
+            lent.len,
+            lent.bayer,
+            lent.bits
+        ),
+        (Kind::RAW, 1, 6, 12, abi::bayer::GBRG, 12)
+    );
+    let lent = Data::Scalar(-0.5).lend(&mut texts).unwrap();
+    assert_eq!((lent.kind, lent.scalar), (Kind::SCALAR, -0.5));
+    assert!(lent.data.is_null());
+    let table = Data::Table(std::collections::BTreeMap::from([("n".to_owned(), 2.0)]));
+    let lent = table.lend(&mut texts).unwrap();
+    assert_eq!(lent.kind, Kind::TABLE);
+    // SAFETY: the text is `texts`' last, alive for the read.
+    assert_eq!(unsafe { lent.text.as_str() }, Some(r#"{"n":2.0}"#));
+}
+
+#[test]
+fn an_outputs_data_is_made_as_its_spec_says_or_refused_with_why() {
+    use crate::Data;
+    let spec = |kind, width, height, channels| Value {
+        kind,
+        width,
+        height,
+        channels,
+        ..Value::NONE
+    };
+    assert_eq!(
+        Data::made(&spec(Kind::U16, 2, 1, 3)).unwrap(),
+        Data::U16 {
+            width: 2,
+            height: 1,
+            channels: 3,
+            samples: vec![0; 6]
+        }
+    );
+    let raw = Value {
+        bayer: abi::bayer::RGGB,
+        bits: 10,
+        ..spec(Kind::RAW, 2, 2, 1)
+    };
+    assert_eq!(
+        Data::made(&raw).unwrap(),
+        Data::Raw {
+            width: 2,
+            height: 2,
+            bayer: 0,
+            bits: 10,
+            sites: vec![0; 4]
+        }
+    );
+    for (bad, why) in [
+        (spec(Kind::U8, 0, 2, 1), "it is 0 × 2"),
+        (spec(Kind::U8, 2, 0, 1), "it is 2 × 0"),
+        (spec(Kind::F32, 2, 2, 2), "it has 2 channels"),
+        (
+            spec(Kind::RAW, 2, 2, 1),
+            "its sites have 0 significant bits",
+        ),
+    ] {
+        assert_eq!(Data::made(&bad).unwrap_err(), why);
+    }
+    let mut made = Data::made(&spec(Kind::U8, 1, 1, 1)).unwrap();
+    assert!(!made.samples_mut().is_null());
+    assert!(Data::Scalar(1.0).samples_mut().is_null());
+}
