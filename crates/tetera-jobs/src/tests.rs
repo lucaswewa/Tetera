@@ -446,12 +446,16 @@ fn the_history_survives_a_restart_marks_the_interrupted_and_prunes_the_old() {
     assert_eq!(kept, [later], "the first pruned as the later one ended");
     // An unfinished job is never pruned.
     let h = History::open(&scratch.db()).unwrap();
+    let ended = l.finished.unwrap();
     let mut open = l;
     open.id = "still-queued".into();
     open.state = JobState::Queued;
     open.finished = None;
     h.save(&open).unwrap();
-    assert_eq!(h.prune(UtcTime::now()).unwrap(), 1, "the ended one alone");
+    // Just after the ended one ended, not "now": WSL steps the wall clock now and then (R11),
+    // and a now stepped back is before it ended.
+    let just_after = UtcTime::from_unix_nanos(ended.unix_nanos() + 1);
+    assert_eq!(h.prune(just_after).unwrap(), 1, "the ended one alone");
     assert!(h.get("still-queued").unwrap().is_some());
 }
 

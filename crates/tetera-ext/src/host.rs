@@ -4,10 +4,10 @@
 //! Each catches its own panics, so that none unwinds into the extension's code: a panic is
 //! the call's failure, and the server goes on.
 
-use crate::calls::{Data, MAX_OUTPUTS};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use tetera_ext_sdk::__glue::message;
 use tetera_ext_sdk::abi::{self, Ctx, HostTable, Status, Str, Value};
+use tetera_ext_sdk::owned::{Data, MAX_OUTPUTS};
 
 /// What one call to an extension told the host: its context, lent to the host's functions.
 #[derive(Debug, Default)]

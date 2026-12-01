@@ -6,7 +6,8 @@
 //! - **An output** is asked of the host, which makes its buffer, each index once: the step
 //!   writes into it, and the host keeps it.
 
-use crate::abi::{self, Ctx, HostTable, Kind, Status, Str, Value};
+use crate::abi::{Ctx, HostTable, Kind, Status, Str, Value};
+use crate::owned::mosaic;
 use std::collections::BTreeMap;
 
 /// An image's samples: `channels` to a pixel, `width` pixels to a row, rows `stride`
@@ -83,7 +84,7 @@ impl<T> ImageMut<'_, T> {
 }
 
 /// A raw mosaic: its sites, 16-bit, `bits` of each significant, its first 2 × 2 tile `bayer`
-/// (one of [`abi::bayer`]'s).
+/// (one of [`crate::abi::bayer`]'s).
 #[derive(Debug, Clone, Copy)]
 pub struct Raw<'a> {
     /// Its first tile.
@@ -201,17 +202,6 @@ fn channels(value: &Value, allowed: &[u32]) -> Result<(), String> {
     } else {
         Err(format!("it has {} channels", value.channels))
     }
-}
-
-/// A mosaic's tile and bits, checked.
-fn mosaic(bayer: u32, bits: u32) -> Result<(), String> {
-    if bayer > abi::bayer::GBRG {
-        return Err(format!("its tile is {bayer}, which ABI 1 has no tile for"));
-    }
-    if !(1..=16).contains(&bits) {
-        return Err(format!("its sites have {bits} significant bits"));
-    }
-    Ok(())
 }
 
 impl<'a> Input<'a> {

@@ -1,0 +1,20 @@
+[package]
+name = "ext-invert"
+description = "A sample Rust extension of Tetera: an image's samples inverted, as a node in safe Rust (P2.02c)."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+schemars.workspace = true
+serde.workspace = true
+tetera-ext-sdk.workspace = true
+
+[lints]
+workspace = true

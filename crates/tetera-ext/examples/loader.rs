@@ -1,7 +1,8 @@
 //! The loader (P2.02a, ADR-0026): `ext-hello`, the sample, packed, installed in a scratch
 //! data root, and loaded at a start, its description printed; beside it, three libraries
 //! that fail, each refused with why, while the process goes on. Then `hello.greet` prepared
-//! and run on a frame and a number, its output the host's (P2.02b).
+//! and run on a frame and a number, its output the host's (P2.02b); and `ext-invert`'s node,
+//! in safe Rust, inverting a frame (P2.02c).
 //!
 //! Run it with `cargo run --release -p tetera-ext --example loader`; `-- --smoke` runs it the
 //! same, as it is brief. The libraries are built by cargo the first time, into
@@ -21,7 +22,12 @@ mod libraries;
 
 /// `ext-hello`'s package, its library crate `name`'s, as extension `id`.
 fn package(name: &str, id: &str) -> Result<Vec<u8>> {
-    let sample = libraries::workspace().join("extensions/samples/rust/ext-hello/manifest.toml");
+    let sample = if name == "ext-invert" {
+        "extensions/samples/rust/ext-invert/manifest.toml"
+    } else {
+        "extensions/samples/rust/ext-hello/manifest.toml"
+    };
+    let sample = libraries::workspace().join(sample);
     let failed = |e: std::io::Error| Error::internal(e.to_string());
     let library = format!("lib/lib{}.so", name.replace('-', "_"));
     let manifest = std::fs::read_to_string(sample)
@@ -49,6 +55,7 @@ fn run(root: &Path) -> Result<()> {
     let extensions = Extensions::open(root)?;
     for (name, id) in [
         ("ext-hello", "org.tetera.samples.hello"),
+        ("ext-invert", "org.tetera.samples.invert"),
         ("ext-fixture-abi2", "org.example.abi"),
         ("ext-fixture-bare", "org.example.bare"),
         ("ext-fixture-panics", "org.example.panics"),
@@ -81,15 +88,16 @@ fn run(root: &Path) -> Result<()> {
             failed += 1;
         }
     }
-    if extensions.loaded().len() != 1 || failed != 3 {
+    if extensions.loaded().len() != 2 || failed != 3 {
         return Err(Error::internal(format!(
-            "{} loaded and {failed} refused, not 1 and 3",
+            "{} loaded and {failed} refused, not 2 and 3",
             extensions.loaded().len()
         )));
     }
     // A call (P2.02b): `hello.greet`, prepared and run on a frame and a number, its output the
     // host's.
-    let hello = &extensions.loaded()[0];
+    let loaded = |id: &str| extensions.loaded().iter().find(|l| l.id == id);
+    let hello = loaded("org.tetera.samples.hello").ok_or_else(|| Error::internal("no hello"))?;
     let mut step = hello
         .prepare("hello.greet", r#"{"greeting": "hello from the example"}"#)
         .map_err(Error::internal)?;
@@ -111,6 +119,27 @@ fn run(root: &Path) -> Result<()> {
         return Err(Error::internal("hello.greet made other than one output"));
     }
     drop(step);
+
+    // A node in safe Rust (P2.02c): `samples.invert`, its parameters read through serde, a
+    // 12-bit frame inverted.
+    let invert = loaded("org.tetera.samples.invert").ok_or_else(|| Error::internal("no invert"))?;
+    let schema = &invert.description.nodes[0].more["parameters"]["properties"]["maximum"];
+    println!("\n`samples.invert`'s parameter `maximum`: {schema}");
+    let mut step = invert
+        .prepare("samples.invert", r#"{"maximum": 4095}"#)
+        .map_err(Error::internal)?;
+    let frame = Data::U16 {
+        width: 4,
+        height: 1,
+        channels: 1,
+        samples: vec![0, 1_000, 4_000, 4_095],
+    };
+    let inverted = step.run(&[frame]).map_err(Error::internal)?;
+    println!("`samples.invert` on [0, 1000, 4000, 4095]: {inverted:?}");
+    match invert.prepare("samples.invert", r#"{"maximm": 1}"#) {
+        Ok(_) => return Err(Error::internal("a misspelt parameter was taken")),
+        Err(why) => println!("a misspelt parameter: {why}"),
+    }
     println!("\nThe process goes on.");
     Ok(())
 }
