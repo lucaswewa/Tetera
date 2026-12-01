@@ -12,8 +12,12 @@
 //! - [`refusal`]: why a package is refused, and by which guard.
 //! - [`writer`]: a `.tetx` written, for the tests, the examples and `cargo xtask ext pack`.
 //!
-//! The `extensions` Thing is `tetera-api`'s (P2.01c); calls with values come in P2.02b.
+//! - [`calls`]: a node prepared into a step, run on the host's values, its outputs the host's,
+//!   released once (P2.02b).
+//!
+//! The `extensions` Thing is `tetera-api`'s (P2.01c).
 
+pub mod calls;
 mod host;
 pub mod installed;
 pub mod loader;
@@ -22,6 +26,7 @@ pub mod package;
 pub mod refusal;
 pub mod writer;
 
+pub use calls::{Data, Step};
 pub use installed::{Extensions, Install, Outcome, Pending, Plan, Planned, State};
 pub use loader::Loaded;
 pub use manifest::{Code, EXTENSION_API, Kind, Manifest, Permission, Provides};

@@ -27,7 +27,9 @@
      - tables as JSON;
    - **statuses:** OK, FAILED, PANICKED;
    - **numbers, not enums:** kinds, statuses, levels and Bayer tiles are plain numbers, so that a value one side doesn't know is refused, never read as a variant that isn't there.
-2. **The host owns every buffer.** Inputs are lent for a call. Outputs are made by the host through `output`, filled by the extension, and kept by the host. Text is borrowed both ways. Nothing is freed across the boundary.
+2. **The host owns every buffer.** Inputs are lent for a call, read only. Outputs are made by the host through `output`, filled by the extension, and kept by the host. Text is borrowed both ways. Nothing is freed across the boundary.
+   - **Outputs** (P2.02b) are asked for by index: each once, its size checked, at most 64 to a run and 4 GiB each. A run's outputs come back in order, with no gap.
+   - **A step** is the extension's, behind a handle the host holds. It is made by `prepare`, run from one thread at a time, and released once, when the host drops it. A step given with a failure is released at once.
 3. **Versions:** every table starts with its ABI version, a `u32`, and the host reads it before anything else of the table, loading only its own. ABI 1 grows in place until Milestone 2's close, then is frozen (Q56). A test pins every size, alignment and offset, and changes in the pull request that changes the ABI.
 4. **Panics are caught on both sides of every call.**
    - The SDK's glue wraps each of the extension's functions, and tells the host the panic's message through `fail`.

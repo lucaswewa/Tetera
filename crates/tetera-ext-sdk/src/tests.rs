@@ -1,9 +1,9 @@
 //! ABI 1's layouts, pinned; its text; the description; and the glue's calls and panics.
 
 use crate::abi::{self, Ctx, ExtensionTable, HostTable, Kind, Status, Str, Value};
-use crate::{__glue, Description, Extension, Item, Level};
+use crate::{__glue, Description, Extension, Host, Input, Item, Level, Outputs, Step};
 use std::mem::{align_of, offset_of, size_of};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 #[test]
 fn abi_1s_layouts_are_pinned() {
@@ -161,12 +161,20 @@ fn a_description_says_its_ids_and_keeps_what_more_it_says() {
     assert!(serde_json::from_str::<Description>(r#"{"nodes": [], "filters": []}"#).is_err());
 }
 
-/// What the test host was told during one call.
+/// What the test host was told during one call, and the outputs it made.
 #[derive(Default)]
 struct Told {
     described: Option<String>,
     failed: Vec<String>,
     logged: Vec<(u32, String)>,
+    /// Each output made: its index, its spec, and its buffer, the host's.
+    outputs: Vec<(usize, Value, Vec<u64>)>,
+    /// Refuse every output.
+    refuse: bool,
+    /// Make each output a pixel wider than asked.
+    wider: bool,
+    /// Each table output's JSON, as the step gave it.
+    tables: Vec<String>,
 }
 
 unsafe extern "C" fn told_describe(ctx: Ctx, json: Str) -> Status {
@@ -176,8 +184,49 @@ unsafe extern "C" fn told_describe(ctx: Ctx, json: Str) -> Status {
     Status::OK
 }
 
-unsafe extern "C" fn told_output(_: Ctx, _: usize, _: *const Value, _: *mut Value) -> Status {
-    Status::FAILED
+unsafe extern "C" fn told_output(
+    ctx: Ctx,
+    index: usize,
+    spec: *const Value,
+    out: *mut Value,
+) -> Status {
+    // SAFETY: the tests lend a `Told` as the context; the glue lends the spec and the value
+    // to fill for the call.
+    let (told, spec) = unsafe { (&mut *ctx.cast::<Told>(), *spec) };
+    if told.refuse {
+        told.failed.push(format!("output {index}: refused"));
+        return Status::FAILED;
+    }
+    if spec.kind == Kind::TABLE {
+        // SAFETY: the glue lends the table's JSON for the call.
+        let json = unsafe { spec.text.as_str() };
+        told.tables.push(json.unwrap_or("not UTF-8").to_owned());
+    }
+    let size = match spec.kind {
+        Kind::U8 => 1,
+        Kind::U16 | Kind::RAW => 2,
+        Kind::F32 => 4,
+        _ => 0,
+    };
+    let width = spec.width + u32::from(told.wider);
+    let stride = width as usize * spec.channels as usize * size;
+    let len = stride * spec.height as usize;
+    let mut buffer = vec![0_u64; len.div_ceil(8)];
+    let made = Value {
+        width,
+        stride,
+        len,
+        data: if len == 0 {
+            std::ptr::null_mut()
+        } else {
+            buffer.as_mut_ptr().cast()
+        },
+        ..spec
+    };
+    // SAFETY: the glue lends the value to fill for the call.
+    unsafe { out.write(made) };
+    told.outputs.push((index, made, buffer));
+    Status::OK
 }
 
 unsafe extern "C" fn told_fail(ctx: Ctx, why: Str) {
@@ -206,10 +255,60 @@ static PANIC: AtomicBool = AtomicBool::new(false);
 
 struct Hello;
 
+/// Steps dropped.
+static RELEASED: AtomicUsize = AtomicUsize::new(0);
+
 impl Extension for Hello {
     fn describe(&self) -> Description {
         assert!(!PANIC.load(Ordering::SeqCst), "the test asked for a panic");
-        Description::nodes(["hello.greet"])
+        Description::nodes(["hello.count", "hello.panic", "hello.copy"])
+    }
+
+    fn prepare(&self, node: &str, params: &str) -> Result<Box<dyn Step>, String> {
+        match node {
+            "hello.count" | "hello.panic" | "hello.copy" => Ok(Box::new(Counting {
+                node: node.to_owned(),
+                params: params.to_owned(),
+            })),
+            _ => Err(format!("no node `{node}` here")),
+        }
+    }
+}
+
+/// A test step: counts its inputs, panics, or copies its first image.
+struct Counting {
+    node: String,
+    params: String,
+}
+
+impl Step for Counting {
+    fn run(
+        &mut self,
+        host: &Host<'_>,
+        inputs: &[Input<'_>],
+        outputs: &mut Outputs<'_>,
+    ) -> Result<(), String> {
+        host.log(Level::Info, &self.params);
+        match self.node.as_str() {
+            "hello.count" => outputs.scalar(0, inputs.len() as f64),
+            "hello.panic" => panic!("a test's step panics"),
+            _ => {
+                let Some(Input::U8(image)) = inputs.first() else {
+                    return Err("no image to copy".into());
+                };
+                let mut out = outputs.u8(0, image.width(), image.height(), image.channels())?;
+                for y in 0..image.height() {
+                    out.row_mut(y).copy_from_slice(image.row(y));
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+impl Drop for Counting {
+    fn drop(&mut self) {
+        RELEASED.fetch_add(1, Ordering::SeqCst);
     }
 }
 
@@ -237,22 +336,42 @@ fn describe(table: &ExtensionTable, host: *const HostTable) -> (Status, Told) {
     })
 }
 
-/// The table's `prepare` of `node`, with no parameters: the step it set, too.
+/// The table's `prepare` of `node`, its parameters `{"p": 1}`: the step it set, too.
 fn prepare(table: &ExtensionTable, node: &str) -> (Status, Told, *mut std::ffi::c_void) {
     let mut step = std::ptr::null_mut();
     let (status, said) = told(|ctx| {
         // SAFETY: as for `describe`; the texts and the step's place outlive the call.
-        unsafe { (table.prepare)(&HOST, ctx, Str::of(node), Str::of("{}"), &raw mut step) }
+        unsafe {
+            (table.prepare)(
+                &HOST,
+                ctx,
+                Str::of(node),
+                Str::of(r#"{"p": 1}"#),
+                &raw mut step,
+            )
+        }
     });
     (status, said, step)
 }
 
-/// The table's `run`, on no step and no inputs.
-fn run(table: &ExtensionTable) -> (Status, Told) {
-    told(|ctx| {
-        // SAFETY: as for `describe`; no input is read.
-        unsafe { (table.run)(&HOST, ctx, std::ptr::null_mut(), std::ptr::null(), 0) }
-    })
+/// The table's `run` of `step`, on `inputs`, the test host as `told` sets it.
+fn run(
+    table: &ExtensionTable,
+    step: *mut std::ffi::c_void,
+    inputs: &[Value],
+    mut said: Told,
+) -> (Status, Told) {
+    // SAFETY: as for `describe`; the inputs, and the samples they point at, outlive the call.
+    let status = unsafe {
+        (table.run)(
+            &HOST,
+            (&raw mut said).cast(),
+            step,
+            inputs.as_ptr(),
+            inputs.len(),
+        )
+    };
+    (status, said)
 }
 
 #[test]
@@ -275,7 +394,9 @@ fn the_glue_makes_the_extension_once_and_guards_each_call() {
     assert_eq!(status, Status::OK);
     assert_eq!(
         said.described.as_deref(),
-        Some(r#"{"nodes":[{"id":"hello.greet"}],"workflows":[],"panels":[]}"#)
+        Some(
+            r#"{"nodes":[{"id":"hello.count"},{"id":"hello.panic"},{"id":"hello.copy"}],"workflows":[],"panels":[]}"#
+        )
     );
 
     PANIC.store(true, Ordering::SeqCst);
@@ -290,22 +411,111 @@ fn the_glue_makes_the_extension_once_and_guards_each_call() {
         said.failed
     );
 
-    // Steps come in P2.02b: until then, each refused with why.
-    let (status, said, step) = prepare(table, "hello.greet");
+    // A node it runs, prepared, run and released; the parameters given as they came.
+    let (status, said, step) = prepare(table, "hello.count");
+    assert_eq!(status, Status::OK, "{:?}", said.failed);
+    assert!(!step.is_null());
+    let image = [1_u8, 2, 3, 4, 5, 6];
+    let inputs = [
+        Value {
+            kind: Kind::U8,
+            channels: 1,
+            width: 3,
+            height: 2,
+            stride: 3,
+            data: image.as_ptr().cast_mut(),
+            len: 6,
+            ..Value::NONE
+        },
+        Value {
+            kind: Kind::SCALAR,
+            scalar: 2.5,
+            ..Value::NONE
+        },
+    ];
+    let (status, said) = run(table, step, &inputs, Told::default());
+    assert_eq!(status, Status::OK, "{:?}", said.failed);
+    assert_eq!(said.logged, [(abi::level::INFO, r#"{"p": 1}"#.to_owned())]);
+    assert_eq!(said.outputs.len(), 1);
+    let (index, made, _) = &said.outputs[0];
+    assert_eq!((*index, made.kind, made.scalar), (0, Kind::SCALAR, 2.0));
+    // An input that isn't ABI 1's: refused before the step sees it.
+    let bad = [Value {
+        kind: Kind(99),
+        ..Value::NONE
+    }];
+    let (status, said) = run(table, step, &bad, Told::default());
     assert_eq!(status, Status::FAILED);
     assert_eq!(
         said.failed,
-        ["`hello.greet`: this SDK's extensions run no steps until P2.02b"]
+        ["input 0: its kind is 99, which ABI 1 doesn't have"]
     );
-    assert!(step.is_null());
-    let (status, said) = run(table);
-    assert_eq!(status, Status::FAILED);
-    assert_eq!(
-        said.failed,
-        ["this SDK's extensions run no steps until P2.02b"]
-    );
+    let released = RELEASED.load(Ordering::SeqCst);
+    // SAFETY: the step is the one `prepare` made, released once.
+    unsafe { (table.release)(step) };
+    assert_eq!(RELEASED.load(Ordering::SeqCst), released + 1);
     // SAFETY: releasing nothing does nothing.
     unsafe { (table.release)(std::ptr::null_mut()) };
+    assert_eq!(RELEASED.load(Ordering::SeqCst), released + 1);
+
+    // An image copied into an output the host made; the host refusing it; the host making it
+    // other than asked.
+    let (_, _, step) = prepare(table, "hello.copy");
+    let (status, said) = run(table, step, &inputs[..1], Told::default());
+    assert_eq!(status, Status::OK, "{:?}", said.failed);
+    let (_, made, buffer) = &said.outputs[0];
+    assert_eq!((made.width, made.height, made.stride), (3, 2, 3));
+    // SAFETY: the buffer holds the output's `len` bytes.
+    let copied = unsafe { std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>(), made.len) };
+    assert_eq!(copied, image);
+    let refusing = Told {
+        refuse: true,
+        ..Told::default()
+    };
+    let (status, said) = run(table, step, &inputs[..1], refusing);
+    assert_eq!(status, Status::FAILED);
+    assert_eq!(
+        said.failed,
+        ["output 0: refused", "the host refused output 0"]
+    );
+    let wider = Told {
+        wider: true,
+        ..Told::default()
+    };
+    let (status, said) = run(table, step, &inputs[..1], wider);
+    assert_eq!(status, Status::FAILED);
+    assert_eq!(said.failed, ["the host made output 0 other than asked"]);
+    let (status, said) = run(table, step, &[], Told::default());
+    assert_eq!(
+        (status, said.failed.as_slice()),
+        (Status::FAILED, &["no image to copy".to_owned()][..])
+    );
+    // SAFETY: as above.
+    unsafe { (table.release)(step) };
+
+    // A step that panics: the run's failure, the step still released once.
+    let (_, _, step) = prepare(table, "hello.panic");
+    let (status, said) = run(table, step, &[], Told::default());
+    assert_eq!(status, Status::PANICKED);
+    assert!(
+        said.failed[0].starts_with("it panicked: a test's step panics"),
+        "{:?}",
+        said.failed
+    );
+    // SAFETY: as above.
+    unsafe { (table.release)(step) };
+
+    // A node it doesn't run; no step; inputs missing.
+    let (status, said, step) = prepare(table, "hello.wave");
+    assert_eq!(status, Status::FAILED);
+    assert_eq!(said.failed, ["no node `hello.wave` here"]);
+    assert!(step.is_null());
+    let (status, said) = run(table, std::ptr::null_mut(), &[], Told::default());
+    assert_eq!(status, Status::FAILED);
+    assert_eq!(
+        said.failed,
+        ["the call to `run` isn't ABI 1's: no step, or no inputs"]
+    );
 
     // No host's table: refused, nothing called.
     let (status, said) = describe(table, std::ptr::null());
@@ -353,4 +563,214 @@ fn a_panics_message_is_read_whatever_it_holds() {
         caught(|| std::panic::panic_any(7_u8)),
         "a panic without a message"
     );
+}
+
+/// An image input of `T` at `data`: `width × height × channels`, rows `stride` bytes apart.
+fn image_value<T>(
+    kind: Kind,
+    data: &[T],
+    width: u32,
+    height: u32,
+    channels: u32,
+    stride: usize,
+) -> Value {
+    Value {
+        kind,
+        channels,
+        width,
+        height,
+        stride,
+        data: data.as_ptr().cast_mut().cast(),
+        len: std::mem::size_of_val(data),
+        ..Value::NONE
+    }
+}
+
+/// `value`, read: its view lives as long as the test's samples, not the value.
+fn read<'a>(value: &Value) -> Result<Input<'a>, String> {
+    // SAFETY: each test's value points at samples, and text, that outlive the read.
+    unsafe { Input::read(value) }
+}
+
+#[test]
+fn each_kind_of_input_is_read_through_its_view() {
+    // Rows padded: 3 pixels in a stride of 4.
+    let bytes = [1_u8, 2, 3, 0, 4, 5, 6, 0];
+    let Ok(Input::U8(image)) = read(&image_value(Kind::U8, &bytes, 3, 2, 1, 4)) else {
+        panic!("not a u8 image");
+    };
+    assert_eq!((image.width(), image.height(), image.channels()), (3, 2, 1));
+    assert_eq!(
+        image.rows().collect::<Vec<_>>(),
+        [&[1, 2, 3][..], &[4, 5, 6]]
+    );
+    let wide = [7_u16; 2 * 3 * 2];
+    let Ok(Input::U16(image)) = read(&image_value(Kind::U16, &wide, 2, 2, 3, 12)) else {
+        panic!("not a u16 image");
+    };
+    assert_eq!(image.channels(), 3);
+    assert_eq!(image.row(1), [7; 6]);
+    let floats = [0.5_f32; 4 * 2];
+    let Ok(Input::F32(image)) = read(&image_value(Kind::F32, &floats, 2, 1, 4, 32)) else {
+        panic!("not an f32 image");
+    };
+    assert_eq!(image.row(0), [0.5; 8]);
+    let sites = [10_u16, 20, 30, 40];
+    let raw = Value {
+        bayer: abi::bayer::GBRG,
+        bits: 12,
+        ..image_value(Kind::RAW, &sites, 2, 2, 1, 4)
+    };
+    let Ok(Input::Raw(read_raw)) = read(&raw) else {
+        panic!("not a mosaic");
+    };
+    assert_eq!((read_raw.bayer, read_raw.bits), (abi::bayer::GBRG, 12));
+    assert_eq!(read_raw.sites.row(1), [30, 40]);
+    let scalar = Value {
+        kind: Kind::SCALAR,
+        scalar: -1.5,
+        ..Value::NONE
+    };
+    assert!(matches!(read(&scalar), Ok(Input::Scalar(v)) if v == -1.5));
+    let json = r#"{"mean": 2.0, "max": 7}"#;
+    let table = Value {
+        kind: Kind::TABLE,
+        text: Str::of(json),
+        ..Value::NONE
+    };
+    let Ok(Input::Table(read_table)) = read(&table) else {
+        panic!("not a table");
+    };
+    assert_eq!(read_table["max"], 7.0);
+}
+
+#[test]
+fn an_input_that_isnt_abi_1s_is_refused_with_why() {
+    let bytes = [0_u8; 16];
+    let words = [0_u16; 8];
+    let u8s = |width, height, channels, stride| {
+        image_value(Kind::U8, &bytes, width, height, channels, stride)
+    };
+    let latin1 = [0xe9_u8];
+    let cases = [
+        (u8s(0, 2, 1, 4), "it is 0 × 2"),
+        (u8s(2, 2, 2, 4), "it has 2 channels"),
+        (
+            u8s(4, 2, 1, 3),
+            "its stride, 3 bytes, isn't whole samples of a row of 4",
+        ),
+        (u8s(4, 5, 1, 4), "it holds 16 bytes, fewer than its 20"),
+        (
+            image_value(Kind::U16, &words, 2, 2, 1, 5),
+            "its stride, 5 bytes, isn't whole samples of a row of 4",
+        ),
+        (
+            Value {
+                data: std::ptr::null_mut(),
+                ..u8s(2, 2, 1, 2)
+            },
+            "its samples aren't where an image of its type can be",
+        ),
+        (
+            Value {
+                // One byte on: not where a u16 can be.
+                data: words.as_ptr().cast::<u8>().wrapping_add(1).cast_mut(),
+                len: 8,
+                ..image_value(Kind::U16, &words, 2, 2, 1, 4)
+            },
+            "its samples aren't where an image of its type can be",
+        ),
+        (
+            Value {
+                bayer: 4,
+                bits: 12,
+                ..image_value(Kind::RAW, &words, 2, 2, 1, 4)
+            },
+            "its tile is 4, which ABI 1 has no tile for",
+        ),
+        (
+            Value {
+                bits: 17,
+                ..image_value(Kind::RAW, &words, 2, 2, 1, 4)
+            },
+            "its sites have 17 significant bits",
+        ),
+        (
+            Value {
+                bits: 12,
+                ..image_value(Kind::RAW, &words, 2, 2, 3, 12)
+            },
+            "it has 3 channels",
+        ),
+        (
+            Value {
+                kind: Kind::TABLE,
+                text: Str {
+                    ptr: latin1.as_ptr(),
+                    len: 1,
+                },
+                ..Value::NONE
+            },
+            "its table isn't UTF-8",
+        ),
+        (
+            Value {
+                kind: Kind::TABLE,
+                text: Str::of(r#"{"mean": "high"}"#),
+                ..Value::NONE
+            },
+            "its table isn't named numbers",
+        ),
+    ];
+    for (value, why) in cases {
+        match read(&value) {
+            Ok(input) => panic!("{why}: read as {input:?}"),
+            Err(said) => assert!(said.starts_with(why), "`{said}` isn't `{why}`"),
+        }
+    }
+}
+
+#[test]
+fn each_kind_of_output_is_asked_of_the_host_and_written() {
+    let mut said = Told::default();
+    {
+        // SAFETY: the test's host table is static, and `said` outlives the outputs.
+        let mut outputs = unsafe { Outputs::new(&HOST, (&raw mut said).cast()) };
+        let mut words = outputs.u16(0, 2, 2, 3).unwrap();
+        assert_eq!((words.width(), words.height(), words.channels()), (2, 2, 3));
+        words.row_mut(1).fill(9);
+        outputs.f32(1, 1, 1, 4).unwrap().row_mut(0).fill(0.25);
+        let mut raw = outputs.raw(2, 2, 2, abi::bayer::BGGR, 10).unwrap();
+        assert_eq!((raw.bayer, raw.bits), (abi::bayer::BGGR, 10));
+        raw.sites.row_mut(0).copy_from_slice(&[1, 2]);
+        outputs.scalar(3, 4.0).unwrap();
+        let table = std::collections::BTreeMap::from([("n".to_owned(), 3.0)]);
+        outputs.table(4, &table).unwrap();
+        assert_eq!(
+            outputs.raw(5, 2, 2, abi::bayer::RGGB, 0).unwrap_err(),
+            "output 5: its sites have 0 significant bits"
+        );
+    }
+    let kinds: Vec<(usize, Kind)> = said.outputs.iter().map(|(i, v, _)| (*i, v.kind)).collect();
+    assert_eq!(
+        kinds,
+        [
+            (0, Kind::U16),
+            (1, Kind::F32),
+            (2, Kind::RAW),
+            (3, Kind::SCALAR),
+            (4, Kind::TABLE)
+        ]
+    );
+    let samples = |n: usize| -> Vec<u16> {
+        let (_, made, buffer) = &said.outputs[n];
+        // SAFETY: the buffer holds the output's `len` bytes.
+        unsafe { std::slice::from_raw_parts(buffer.as_ptr().cast::<u16>(), made.len / 2) }.to_vec()
+    };
+    assert_eq!(samples(0), [0, 0, 0, 0, 0, 0, 9, 9, 9, 9, 9, 9]);
+    assert_eq!(samples(2), [1, 2, 0, 0]);
+    let (_, raw, _) = &said.outputs[2];
+    assert_eq!((raw.bayer, raw.bits), (abi::bayer::BGGR, 10));
+    assert_eq!(said.outputs[3].1.scalar, 4.0);
+    assert_eq!(said.tables, [r#"{"n":3.0}"#]);
 }

@@ -401,7 +401,9 @@ mod tests {
         std::thread::sleep(Duration::from_millis(50));
         let asked = Instant::now();
         let stats = recorder.stop().unwrap();
-        assert!(asked.elapsed() < Duration::from_secs(2), "it stopped");
+        // It stops, rather than waiting for a camera that never stops: a bound for a hang, not
+        // a speed, wide enough for a gate's loaded machine (P2.02b's G2 took longer than 2 s).
+        assert!(asked.elapsed() < Duration::from_secs(30), "it stopped");
         streaming.store(false, Ordering::Relaxed);
         camera.join().unwrap();
         assert!(stats.frames >= 5);

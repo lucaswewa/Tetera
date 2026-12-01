@@ -84,3 +84,10 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch.
   3. `curl -s http://127.0.0.1:8311/extensions/plan` — expect `org.tetera.samples.hello` `"does":"load"`, and `org.example.zlib` `"does":"failed"`, "its library has no `tetera_extension`".
   4. `curl -s http://127.0.0.1:8311/status/status` — expect the `extensions` subsystem `"degraded"`, naming `org.example.zlib` and why. The server goes on serving.
 - **Result:** see the [notes](notes/P2.02a-the-c-abi-the-loader-and-the-description.md#manual-test).
+
+## P2.02b: Calls across the boundary: values and outputs
+
+- **Prerequisites:** the phase's branch.
+- [ ] `cargo run --release -p tetera-ext --example loader` — expect, after P2.02a's lines, "`hello.greet` run on a 640 × 480 frame and 2.5:" and its one output, `Table({"images": 1.0, "inputs": 2.0, "samples": 307200.0, "sum": 2.5})`, then "The process goes on."
+- [ ] `cargo test -p tetera-ext calls -- --nocapture` — expect ten tests passed. Among their output, the echo fixture's panic, "a fixture's step panics", is printed by its own panic hook, and the run goes on.
+- **Result:** see the [notes](notes/P2.02b-calls-across-the-boundary-values-and-outputs.md#manual-test).

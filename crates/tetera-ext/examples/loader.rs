@@ -1,6 +1,7 @@
 //! The loader (P2.02a, ADR-0026): `ext-hello`, the sample, packed, installed in a scratch
 //! data root, and loaded at a start, its description printed; beside it, three libraries
-//! that fail, each refused with why, while the process goes on.
+//! that fail, each refused with why, while the process goes on. Then `hello.greet` prepared
+//! and run on a frame and a number, its output the host's (P2.02b).
 //!
 //! Run it with `cargo run --release -p tetera-ext --example loader`; `-- --smoke` runs it the
 //! same, as it is brief. The libraries are built by cargo the first time, into
@@ -9,7 +10,7 @@
 use std::io::Cursor;
 use std::path::Path;
 use tetera_core::{Error, Result};
-use tetera_ext::{Extensions, Outcome, Writer};
+use tetera_ext::{Data, Extensions, Outcome, Writer};
 
 #[allow(
     dead_code,
@@ -86,6 +87,30 @@ fn run(root: &Path) -> Result<()> {
             extensions.loaded().len()
         )));
     }
+    // A call (P2.02b): `hello.greet`, prepared and run on a frame and a number, its output the
+    // host's.
+    let hello = &extensions.loaded()[0];
+    let mut step = hello
+        .prepare("hello.greet", r#"{"greeting": "hello from the example"}"#)
+        .map_err(Error::internal)?;
+    let inputs = [
+        Data::U16 {
+            width: 640,
+            height: 480,
+            channels: 1,
+            samples: vec![1_000; 640 * 480],
+        },
+        Data::Scalar(2.5),
+    ];
+    let outputs = step.run(&inputs).map_err(Error::internal)?;
+    println!(
+        "\n`hello.greet` run on a 640 × 480 frame and 2.5: {:?}",
+        outputs
+    );
+    if outputs.len() != 1 {
+        return Err(Error::internal("hello.greet made other than one output"));
+    }
+    drop(step);
     println!("\nThe process goes on.");
     Ok(())
 }

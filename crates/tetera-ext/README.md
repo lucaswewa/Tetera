@@ -79,6 +79,15 @@ library = "lib/libinvert.so"         # a Linux x86-64 shared object, in the pack
 
 A library that fails is failed in the load plan, with why, and the status says so. The server goes on. **Libraries are never unloaded,** not even one that failed: it may have run code in the process already.
 
+**Calls** (`calls`, P2.02b):
+
+- `Loaded::prepare` makes a `Step` from a node the extension describes and its parameters;
+- `Step::run` runs it on the host's values, `Data`: mosaics, images of `u8`, `u16` and `f32`, scalars and tables. Inputs are lent read only, and checked against their sizes before the call;
+- each output is made by the host through its `output`: once, its size checked, at most 64 of them and 4 GiB each, its buffer the host's;
+- a run's outputs come back in order, with no gap;
+- a step's failure or panic is the call's error;
+- a step is released once, when it drops, and can move to another thread.
+
 **The host's table** lends `describe`, `output`, `fail` and `log` to each call, with the call's context. Each catches its own panics, so none unwinds into the extension: a panic is the call's failure. `log` writes into the server's log with the extension's id.
 
 ## How to try it
@@ -107,4 +116,4 @@ After each start it prints the load plan and what waits for the next one. `-- --
 cargo run --release -p tetera-ext --example loader
 ```
 
-It builds `ext-hello` and three fixture libraries with cargo, into `target/extensions/`. It installs each as a package in a scratch data root, and loads them at a start. `ext-hello` loads, and the example prints its table's ABI and its description. The fixtures are refused, each with why: one built for ABI 2, one without `tetera_extension`, and one whose `describe` panics. Then the process goes on. `-- --smoke` runs it the same way.
+It builds `ext-hello` and three fixture libraries with cargo, into `target/extensions/`. It installs each as a package in a scratch data root, and loads them at a start. `ext-hello` loads, and the example prints its table's ABI and its description. The fixtures are refused, each with why: one built for ABI 2, one without `tetera_extension`, and one whose `describe` panics. Then it runs `hello.greet` on a 640 × 480 frame and a number, and prints its table. Then the process goes on. `-- --smoke` runs it the same way.
