@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Approved by the owner**, 2026-11-30, with every answer it assumed to Q53–Q62 |
-| Covers | Every phase of Milestone 2, extensions: P2.00 and P2.01a–P2.08b; P2.01c from P2.01b's split, 2026-12-01 |
+| Covers | Every phase of Milestone 2, extensions: P2.00 and P2.01a–P2.08b; P2.01c and P2.02b from the splits of P2.01b and P2.02a, 2026-12-01 |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.12](../implementation-plan.md#612-extensions) gives the design, its [§9](../implementation-plan.md#milestone-2-extensions) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | M1 as merged (`d2f28f3`); [M1's retrospective](../m1/retrospective.md), what M2 inherits and how estimates went; OScope's documents on its packages, Rust ABI and Python runtime (its ADRs 0018–0020 and the notes of its P24–P27), read for their ideas under ADR-0002 |
 
@@ -37,9 +37,10 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | [P2.01a](#p201a-packages-the-manifest-and-the-reader) | Packages: the manifest and the reader | P2.00 | 1,250 | 1,630 | G1, G2 |
 | [P2.01b](#p201b-installed-extensions) | Installed extensions | P2.01a | 1,350 | 1,760 | G1 |
 | [P2.01c](#p201c-the-extensions-thing) | The `extensions` Thing | P2.01b | 910 | 1,180 | G1 |
-| [P2.02a](#p202a-the-c-abi-and-the-loader) | The C ABI and the loader | P2.01c | 1,420 | 1,850 | G1 |
-| [P2.02b](#p202b-the-sdks-node-trait-and-ext-invert) | The SDK's node trait, and `ext-invert` | P2.02a | 1,360 | 1,770 | G1 |
-| [P2.03a](#p203a-extension-nodes-in-the-registry-and-in-recipes) | Extension nodes in the registry and in recipes | P2.02b | 1,350 | 1,760 | G1 |
+| [P2.02a](#p202a-the-c-abi-the-loader-and-the-description) | The C ABI, the loader and the description | P2.01c | 1,380 | 1,790 | G1 |
+| [P2.02b](#p202b-calls-across-the-boundary-values-and-outputs) | Calls across the boundary: values and outputs | P2.02a | 1,070 | 1,390 | G1 |
+| [P2.02c](#p202c-the-sdks-node-trait-and-ext-invert) | The SDK's node trait, and `ext-invert` | P2.02b | 1,360 | 1,770 | G1 |
+| [P2.03a](#p203a-extension-nodes-in-the-registry-and-in-recipes) | Extension nodes in the registry and in recipes | P2.02c | 1,350 | 1,760 | G1 |
 | [P2.03b](#p203b-the-gpu-through-the-sdk) | The GPU through the SDK | P2.03a | 1,500 | 1,950 | G1, G1c |
 | [P2.04a](#p204a-shared-memory-and-the-workers-protocol) | Shared memory and the worker's protocol | P2.03b | 1,260 | 1,640 | G1, G1p, G2 |
 | [P2.04b](#p204b-environments-the-worker-and-tetera_ext) | Environments, the worker and `tetera_ext` | P2.04a | 1,280 | 1,660 | G1, G1p |
@@ -52,7 +53,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | [P2.08a](#p208a-the-developer-kit) | The developer kit | P2.07b | 1,450 | 1,890 | G1, G1p, G2 |
 | [P2.08b](#p208b-milestone-2-close) | Milestone 2 close | all | 900 | 1,170 | G3 |
 
-**In all:** 18 phases, about **21,700 lines** by first estimates, P2.01b and P2.01c from P2.01b's split, about 28,200 at ×1.3. The plan's eight are split along their seams before they start (Q53): M1's 21 phases became 49, most split when their second estimates passed the cap. P2.00 is new: M1's retrospective found the status's false faults (Q54).
+**In all:** 19 phases, about **22,700 lines** by first estimates, P2.01c from P2.01b's split and P2.02b from P2.02a's, about 29,500 at ×1.3. The plan's eight are split along their seams before they start (Q53): M1's 21 phases became 49, most split when their second estimates passed the cap. P2.00 is new: M1's retrospective found the status's false faults (Q54).
 
 - **Over 2,000 at ×1.3:** none.
 - **Over the 1,500 target, first estimate:** P2.06a, with a split ready.
@@ -199,59 +200,93 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 
 ---
 
-## P2.02a: The C ABI and the loader
+## P2.02a: The C ABI, the loader and the description
 
 | | |
 |---|---|
-| Crates | **`tetera-ext-sdk`** (new, L3), `tetera-ext` |
+| Crates | **`tetera-ext-sdk`** (new, L3), `tetera-ext`, `extensions/samples/rust/ext-hello` (new) |
 | Depends on | P2.01c |
 | ADRs | 0026 the Rust extension ABI |
 | Gates | G1 |
-| First estimate | code 660 (the ABI's tables, values and statuses 230; the host's table 150; the loader and its checks 180; panics caught both ways 100) · tests 500 · examples 160 · docs-as-code 50 · glue 50 = **1,420** (1,850 at ×1.3) |
+| First estimate | as P2.02a whole: code 660 (the ABI's tables, values and statuses 230; the host's table 150; the loader and its checks 180; panics caught both ways 100) · tests 500 · examples 160 · docs-as-code 50 · glue 50 = **1,420** (1,850 at ×1.3) |
+| Second estimate | code 670 (ABI 1's tables, values and statuses, whole, 230; the host's table and its context: `describe`, `log`, `fail`, each guarded against a panic, 100; the loader: the library, its symbol, its version, its description against its manifest, the load plan told, 180; the SDK's glue, so that an extension builds without unsafe code: an `Extension` trait, `export!`, panics caught, the host's table wrapped, 160) · tests 480 (the layouts pinned; fixture libraries built by cargo once a run) · examples 130 · docs-as-code 50 · glue 50 = **1,380** (1,790 at ×1.3), on 2026-12-01. The agent split P2.02a (second estimate 1,890 whole, 2,460 at ×1.3) under the owner's standing approval: calls, values and outputs went to P2.02b, and the SDK's node trait, P2.02b as specified, became P2.02c. Every crate outside the five allowed unsafe code takes the workspace's lints, so a sample extension needs the SDK's glue from the start |
 
-**Goal.** Load a Rust extension's library, and call it safely across a C boundary.
+**Goal.** Load a Rust extension's library, check it, and read its description, safely across a C boundary.
 
 **Scope.**
 
-- **The boundary is C,** in `tetera-ext-sdk`'s `abi` module, **ABI 1:**
+- **The boundary is C,** in `tetera-ext-sdk`'s `abi` module, **ABI 1,** laid out whole now, its layouts pinned:
   - one exported function, `tetera_extension`, gives the extension's table, which lives as long as the library;
   - **the extension's table:** its ABI version first, then `describe`, `prepare` (a node's parameters into a step, which may keep state, as the pipeline's steps do), `run` (a step on its inputs) and `release`;
   - **the host's table,** lent to every call: its version, then `describe` (takes the description, as JSON), `output` (makes an output's buffer), `fail` (takes why a call failed) and `log` (into the server's log, with the extension's ID);
   - **values,** the pipeline's on the CPU: raw mosaics with their Bayer phase, images of `u8`, `u16` and `f32` with 1, 3 or 4 channels and a row stride, scalars and tables; text as a pointer and a length;
   - **statuses:** OK, FAILED, PANICKED.
-- **Ownership:** the host owns every buffer. Inputs are lent for a call; outputs are made by the host through `output`, filled by the extension, and kept by the host. Text is borrowed both ways. Nothing is freed across the boundary.
-- **Panics** are caught on both sides of every call; a panic becomes the step's error. Extensions must build with `panic = "unwind"`.
+- **Ownership:** the host owns every buffer; text is borrowed both ways; nothing is freed across the boundary.
+- **Panics** are caught on both sides of every call; a panic becomes the call's error. Extensions must build with `panic = "unwind"`.
 - **The ABI's version:** every table starts with it, and the host loads only its own. ABI 1 grows in place until M2's close, then is frozen (Q56). A test pins every layout: sizes, alignments, offsets.
-- **The loader** (`tetera-ext`, with `libloading`): at each start, each Rust extension in the load plan: its version first, then its description, whose names must be exactly its manifest's `provides`. A library that fails says why, in the load plan and the status, until another version is installed. **Libraries are never unloaded.**
+- **The loader** (`tetera-ext`, with `libloading`): at each start, each Rust extension the load plan loads: its version first, then its description, whose names must be exactly its manifest's `provides`. A library that fails says why, in the load plan and the status, until another version is installed. **Libraries are never unloaded.**
+- **The SDK's glue,** so that an extension's crate builds without unsafe code, as every crate outside the five allowed it must: an `Extension` trait (its description), and `export!`, which expands into the table and `tetera_extension`, every call guarded against a panic. Its safe node trait is P2.02c's.
 
-**Out of scope.** The SDK's safe traits (P2.02b); nodes in the registry (P2.03a); the GPU (P2.03b).
+**Out of scope.** Calls with values and outputs (P2.02b); the SDK's node trait (P2.02c); nodes in the registry (P2.03a); the GPU (P2.03b).
 
 **Try it.** `ext-hello`, a sample whose library only describes itself, loaded by `loader` (`tetera-ext`), which prints its description.
 
-**Done when.** A sample library loads, describes itself and runs a call; a wrong version, a missing symbol and a panic each give their error, and the server goes on.
+**Done when.** A sample library loads and describes itself; a wrong version, a missing symbol, a description its manifest doesn't name and a panic each give their error, and the server goes on.
 
-**Tests.** The layouts pinned; a library of another version, one without the symbol, one whose description names what its manifest doesn't; a panic in the extension and in the host's functions; an output made twice. The tests build the sample libraries with cargo once a run. **Broken on purpose:** the version check (a test loads a library of another version and must see it refused), and the panic guard on the host's side.
+**Tests.** The layouts pinned; a library of another version, one without the symbol, one whose description names what its manifest doesn't; a panic in the extension's `describe` and in the host's. The tests build the sample and fixture libraries with cargo once a run. **Broken on purpose:** the version check (a test loads a library of another version and must see it refused), and the panic guard on the host's side.
 
 **Open questions.** Q29 (answered: in-process `cdylib`s), Q56 (answered: ABI 1 grows until M2's close), Q61 (answered: samples in `extensions/samples/`).
 
 ---
 
-## P2.02b: The SDK's node trait, and `ext-invert`
+## P2.02b: Calls across the boundary: values and outputs
+
+| | |
+|---|---|
+| Crates | `tetera-ext`, `tetera-ext-sdk` |
+| Depends on | P2.02a |
+| ADRs | 0026 (calls) |
+| Gates | G1 |
+| First estimate | from P2.02a's split: code 450 (the host's calls: `prepare`, `run` and `release`, a step's handle, inputs lent, 150; `output`, each made once, of the size it says, kept by the host, 80; panics in a run caught both sides 40; the SDK's steps, its inputs read as slices and its outputs written, 180) · tests 450 · examples 120 · docs-as-code 30 · glue 20 = **1,070** (1,390 at ×1.3); its own second estimate comes before its code |
+
+**Goal.** Run an extension's step on values, across the boundary, its outputs the host's.
+
+**Scope.**
+
+- **The host's calls:** `prepare` gives a step, `run` runs it on inputs lent for the call, `release` drops it, once.
+- **Outputs:** made by the host through `output`, each index once and of the size its value says, filled by the extension, and kept by the host. Inputs are lent for a call and never written.
+- **Panics in a step,** caught on both sides; a step's error is its call's, not the server's.
+- **The SDK's steps:** inputs read as typed slices, with their rows and stride; outputs written the same way; `fail` with why.
+- **`ext-hello`** gains a node that counts what it is given, so a call runs end to end.
+
+**Out of scope.** The SDK's node trait, parameters' schemas and `run_in_memory` (P2.02c).
+
+**Try it.** `loader` (`tetera-ext`): `ext-hello`'s step run on an image, its output read back.
+
+**Done when.** A step runs on each kind of value, its outputs read back exactly; an output made twice, one of the wrong size, and a panic in a step each give their error, and the server goes on.
+
+**Tests.** Each kind of value both ways; an output made twice, or of the wrong size, or not made; a panic in the extension's `run` and in the host's `output`; a step released once. **Broken on purpose:** the check of an output made twice.
+
+**Open questions.** None beyond P2.02a's.
+
+---
+
+## P2.02c: The SDK's node trait, and `ext-invert`
 
 | | |
 |---|---|
 | Crates | `tetera-ext-sdk`, `extensions/samples/rust/ext-invert` (new) |
-| Depends on | P2.02a |
+| Depends on | P2.02b |
 | ADRs | 0026 (the SDK) |
 | Gates | G1 |
-| First estimate | code 600 (the node trait and its values 220; `export!` and its glue 200; parameters and their schema 120; running a node without Tetera 60) · tests 500 · examples 180 · docs-as-code 40 · glue 40 = **1,360** (1,770 at ×1.3) |
+| First estimate | code 600 (the node trait and its values 220; `export!` and its glue 200; parameters and their schema 120; running a node without Tetera 60) · tests 500 · examples 180 · docs-as-code 40 · glue 40 = **1,360** (1,770 at ×1.3), as P2.02b before P2.02a's split; its own second estimate comes before its code |
 
 **Goal.** Write a node extension in safe Rust.
 
 **Scope.**
 
 - **`Node`,** in safe Rust: its descriptor (an ID, ports, a parameter type that derives `JsonSchema`, as the pipeline's stock nodes do) and `prepare`, giving a step with `run(inputs, outputs)`.
-- **`export!(nodes…)`** expands into the table and `tetera_extension`. The glue's unsafe code is in the SDK, and the attribute an export needs comes from a macro of the SDK's, so that an extension's crate builds under `#![forbid(unsafe_code)]`.
+- **`export!(nodes…)`** expands into the table and `tetera_extension`, on P2.02a's glue. The glue's unsafe code is in the SDK, and the attribute an export needs comes from a macro of the SDK's, so that an extension's crate builds under `#![forbid(unsafe_code)]`.
 - **Parameters** are the extension's to read, from JSON, through serde: the host passes them as the recipe gives them. The schema describes them to the catalogue and, in M4, to forms.
 - **`run_in_memory`:** a node run without Tetera, for its author's tests.
 - **The SDK checks the host's version** too, and refuses to run under another.
@@ -274,7 +309,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | | |
 |---|---|
 | Crates | `tetera-pipeline`, `tetera-ext`, `tetera-acquire`, `tetera-api`, `tetera-server` |
-| Depends on | P2.02b |
+| Depends on | P2.02c |
 | ADRs | — (ADR-0012 amended: names owned, one registry) |
 | Gates | G1 |
 | First estimate | code 600 (descriptors and the registry with owned names 150; one registry, built at the start and shared 100; the node adapter 200; the catalogue's extension and the checks 80; the server's wiring 70) · tests 500 · examples 170 · docs-as-code 40 · glue 40 = **1,350** (1,760 at ×1.3) |

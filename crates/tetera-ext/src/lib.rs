@@ -3,6 +3,8 @@
 //!
 //! - [`installed`]: the extensions installed in the data root, each change acted on at the
 //!   next start, and the load plan each start makes.
+//! - [`loader`]: each Rust extension a start loads, its library checked against ABI 1 and its
+//!   manifest, and never unloaded (ADR-0026).
 //! - [`manifest`]: `manifest.toml`, what a package is, what it gives and what it asks for,
 //!   read against this Tetera's extension API.
 //! - [`package`]: a `.tetx` read and checked, guarded so that a hostile one is refused before
@@ -10,15 +12,18 @@
 //! - [`refusal`]: why a package is refused, and by which guard.
 //! - [`writer`]: a `.tetx` written, for the tests, the examples and `cargo xtask ext pack`.
 //!
-//! The `extensions` Thing comes in P2.01c, loading in P2.02a.
+//! The `extensions` Thing is `tetera-api`'s (P2.01c); calls with values come in P2.02b.
 
+mod host;
 pub mod installed;
+pub mod loader;
 pub mod manifest;
 pub mod package;
 pub mod refusal;
 pub mod writer;
 
 pub use installed::{Extensions, Install, Outcome, Pending, Plan, Planned, State};
+pub use loader::Loaded;
 pub use manifest::{Code, EXTENSION_API, Kind, Manifest, Permission, Provides};
 pub use package::{Entry, Limits, Package};
 pub use refusal::{Guard, Refusal};

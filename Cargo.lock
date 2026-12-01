@@ -601,6 +601,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "ext-fixture-abi2"
+version = "0.1.0"
+dependencies = [
+ "tetera-ext-sdk",
+]
+
+[[package]]
+name = "ext-fixture-bare"
+version = "0.1.0"
+
+[[package]]
+name = "ext-fixture-panics"
+version = "0.1.0"
+dependencies = [
+ "tetera-ext-sdk",
+]
+
+[[package]]
+name = "ext-hello"
+version = "0.1.0"
+dependencies = [
+ "tetera-ext-sdk",
+]
+
+[[package]]
 name = "fallible-iterator"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2140,13 +2165,23 @@ dependencies = [
 name = "tetera-ext"
 version = "0.1.0"
 dependencies = [
+ "libloading",
  "semver",
  "serde",
  "serde_json",
  "tetera-core",
+ "tetera-ext-sdk",
  "toml",
  "tracing",
  "zip",
+]
+
+[[package]]
+name = "tetera-ext-sdk"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

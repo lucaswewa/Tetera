@@ -1,0 +1,238 @@
+//! ABI 1: the C boundary between Tetera and a Rust extension's library (ADR-0026).
+//!
+//! - **One symbol,** [`SYMBOL`], an [`Entry`]: it gives the extension's table, which lives as
+//!   long as the library.
+//! - **The extension's table,** [`ExtensionTable`]: its ABI version first, then `describe`,
+//!   `prepare`, `run` and `release`.
+//! - **The host's table,** [`HostTable`], lent to every call with the call's context: its ABI
+//!   version first, then `describe`, `output`, `fail` and `log`.
+//! - **Values,** [`Value`]: the pipeline's on the CPU, each in one layout, its [`Kind`] saying
+//!   which fields it uses.
+//! - **Statuses,** [`Status`]: OK, FAILED, PANICKED.
+//!
+//! **Ownership:** the host owns every buffer. Inputs are lent for a call; outputs are made by
+//! the host through `output`, filled by the extension, and kept by the host. Text, a [`Str`],
+//! is borrowed for the call both ways. Nothing is freed across the boundary.
+//!
+//! **Versions:** every table starts with its ABI version, and the host loads only its own.
+//! ABI 1 grows in place until Milestone 2's close, then is frozen (Q56); a test pins every
+//! layout here.
+//!
+//! **Kinds and statuses are numbers,** not Rust enums: a value the other side sends that this
+//! one doesn't know must be refused, never read as a variant that isn't there.
+
+use std::ffi::c_void;
+
+/// This SDK's ABI version.
+pub const ABI: u32 = 1;
+
+/// The name of the one symbol an extension's library exports, with its nul.
+pub const SYMBOL: &[u8] = b"tetera_extension\0";
+
+/// What [`SYMBOL`] is: it gives the extension's table, or null if it can't.
+pub type Entry = unsafe extern "C" fn() -> *const ExtensionTable;
+
+/// The host's context for one call, opaque to the extension, given back to each of the host's
+/// functions.
+pub type Ctx = *mut c_void;
+
+/// How a call ended.
+#[repr(transparent)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Status(pub u32);
+
+impl Status {
+    /// It did what it was asked.
+    pub const OK: Status = Status(0);
+    /// It failed, and said why through the host's `fail`.
+    pub const FAILED: Status = Status(1);
+    /// It panicked; the panic was caught, and its message given through the host's `fail`.
+    pub const PANICKED: Status = Status(2);
+}
+
+/// Text borrowed for a call: UTF-8, not nul-terminated.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct Str {
+    /// Its first byte; anything, if `len` is 0.
+    pub ptr: *const u8,
+    /// Its length in bytes.
+    pub len: usize,
+}
+
+impl Str {
+    /// `text`, borrowed: it must outlive the call it is lent to.
+    pub fn of(text: &str) -> Self {
+        Self {
+            ptr: text.as_ptr(),
+            len: text.len(),
+        }
+    }
+
+    /// The text, if it is UTF-8.
+    ///
+    /// # Safety
+    ///
+    /// `ptr` must point at `len` readable bytes that stay unchanged for `'a`, or `len` must
+    /// be 0.
+    pub unsafe fn as_str<'a>(self) -> Option<&'a str> {
+        if self.len == 0 {
+            return Some("");
+        }
+        if self.ptr.is_null() {
+            return None;
+        }
+        // SAFETY: the caller promises `len` readable bytes at `ptr`, unchanged for `'a`.
+        let bytes = unsafe { std::slice::from_raw_parts(self.ptr, self.len) };
+        std::str::from_utf8(bytes).ok()
+    }
+}
+
+/// What a [`Value`] holds.
+#[repr(transparent)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Kind(pub u32);
+
+impl Kind {
+    /// Nothing.
+    pub const NONE: Kind = Kind(0);
+    /// A raw mosaic: 16-bit sites, `bits` of each significant, its first 2 × 2 tile `bayer`.
+    pub const RAW: Kind = Kind(1);
+    /// An image of `u8` samples, `channels` to a pixel.
+    pub const U8: Kind = Kind(2);
+    /// An image of `u16` samples.
+    pub const U16: Kind = Kind(3);
+    /// An image of `f32` samples.
+    pub const F32: Kind = Kind(4);
+    /// One number, `scalar`.
+    pub const SCALAR: Kind = Kind(5);
+    /// Named numbers, `text` as a JSON object of numbers.
+    pub const TABLE: Kind = Kind(6);
+}
+
+/// A raw mosaic's first 2 × 2 tile, in [`Value::bayer`].
+pub mod bayer {
+    /// Red, green; green, blue.
+    pub const RGGB: u32 = 0;
+    /// Blue, green; green, red.
+    pub const BGGR: u32 = 1;
+    /// Green, red; blue, green.
+    pub const GRBG: u32 = 2;
+    /// Green, blue; red, green.
+    pub const GBRG: u32 = 3;
+}
+
+/// A value on a port, in one layout for every [`Kind`].
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct Value {
+    /// What it holds; the fields it doesn't use are zero.
+    pub kind: Kind,
+    /// An image's samples to a pixel: 1, 3 or 4. A mosaic's: 1.
+    pub channels: u32,
+    /// Pixels, or sites, in a row.
+    pub width: u32,
+    /// Rows.
+    pub height: u32,
+    /// Bytes from one row's start to the next's: at least `width × channels × the sample's
+    /// size`.
+    pub stride: usize,
+    /// A mosaic's first 2 × 2 tile, one of [`bayer`]'s.
+    pub bayer: u32,
+    /// A mosaic's significant bits, 1 to 16.
+    pub bits: u32,
+    /// The samples, row after row, owned by the host: read only for an input, written by
+    /// the extension for an output.
+    pub data: *mut u8,
+    /// The bytes at `data`: `stride × height`.
+    pub len: usize,
+    /// A scalar's number.
+    pub scalar: f64,
+    /// A table's JSON.
+    pub text: Str,
+}
+
+impl Value {
+    /// Nothing: every field zero.
+    pub const NONE: Value = Value {
+        kind: Kind::NONE,
+        channels: 0,
+        width: 0,
+        height: 0,
+        stride: 0,
+        bayer: 0,
+        bits: 0,
+        data: std::ptr::null_mut(),
+        len: 0,
+        scalar: 0.0,
+        text: Str {
+            ptr: std::ptr::null(),
+            len: 0,
+        },
+    };
+}
+
+/// A log record's level, for the host's `log`.
+pub mod level {
+    /// An error.
+    pub const ERROR: u32 = 1;
+    /// A warning.
+    pub const WARN: u32 = 2;
+    /// Information.
+    pub const INFO: u32 = 3;
+    /// Detail, for debugging.
+    pub const DEBUG: u32 = 4;
+}
+
+/// The host's functions, lent to every call. Each catches its own panics: none unwinds into
+/// the extension.
+#[repr(C)]
+#[derive(Debug)]
+pub struct HostTable {
+    /// The host's ABI version.
+    pub abi: u32,
+    /// Zero.
+    pub reserved: u32,
+    /// Takes the extension's description, as JSON, during `describe`.
+    pub describe: unsafe extern "C" fn(ctx: Ctx, json: Str) -> Status,
+    /// Makes output `index`'s buffer, as `spec` says: `out` is the value to fill, its `data`
+    /// the host's. Each output is made once.
+    pub output:
+        unsafe extern "C" fn(ctx: Ctx, index: usize, spec: *const Value, out: *mut Value) -> Status,
+    /// Takes why the call failed.
+    pub fail: unsafe extern "C" fn(ctx: Ctx, why: Str),
+    /// Writes `message` into the server's log at `level`, with the extension's id.
+    pub log: unsafe extern "C" fn(ctx: Ctx, level: u32, message: Str),
+}
+
+/// The extension's functions. Each catches its own panics: none unwinds into the host.
+#[repr(C)]
+#[derive(Debug)]
+pub struct ExtensionTable {
+    /// The extension's ABI version, read before anything else.
+    pub abi: u32,
+    /// Zero.
+    pub reserved: u32,
+    /// Gives the extension's description, as JSON, through the host's `describe`.
+    pub describe: unsafe extern "C" fn(host: *const HostTable, ctx: Ctx) -> Status,
+    /// Prepares node `node` with its parameters, `params` as JSON: `step` is set to the step,
+    /// which may keep state between runs.
+    pub prepare: unsafe extern "C" fn(
+        host: *const HostTable,
+        ctx: Ctx,
+        node: Str,
+        params: Str,
+        step: *mut *mut c_void,
+    ) -> Status,
+    /// Runs `step` on `count` inputs at `inputs`, lent for the call: its outputs made through
+    /// the host's `output`.
+    pub run: unsafe extern "C" fn(
+        host: *const HostTable,
+        ctx: Ctx,
+        step: *mut c_void,
+        inputs: *const Value,
+        count: usize,
+    ) -> Status,
+    /// Drops `step`, once.
+    pub release: unsafe extern "C" fn(step: *mut c_void),
+}

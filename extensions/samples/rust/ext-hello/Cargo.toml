@@ -1,0 +1,18 @@
+[package]
+name = "ext-hello"
+description = "The smallest Rust extension of Tetera: it only describes itself (P2.02a)."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+tetera-ext-sdk.workspace = true
+
+[lints]
+workspace = true

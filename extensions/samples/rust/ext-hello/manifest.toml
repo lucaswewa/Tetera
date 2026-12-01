@@ -1,0 +1,14 @@
+id = "org.tetera.samples.hello"
+name = "Hello"
+publisher = "Tetera"
+version = "0.1.0"
+license = "MIT"
+description = "The smallest Rust extension: it only describes itself."
+extension-api = "^1"
+kind = "rust"
+
+[provides]
+nodes = ["hello.greet"]
+
+[rust]
+library = "lib/libext_hello.so"

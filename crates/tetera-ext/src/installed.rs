@@ -142,7 +142,8 @@ pub struct Install {
 /// The installed extensions.
 pub struct Extensions {
     root: PathBuf,
-    plan: Plan,
+    pub(crate) plan: Plan,
+    pub(crate) loaded: Vec<crate::loader::Loaded>,
     changing: Mutex<()>,
     fail_at: Mutex<Option<String>>,
 }
@@ -187,6 +188,7 @@ impl Extensions {
         Ok(Self {
             root: root.to_owned(),
             plan,
+            loaded: Vec::new(),
             changing: Mutex::new(()),
             fail_at: Mutex::new(None),
         })

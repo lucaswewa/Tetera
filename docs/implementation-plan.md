@@ -437,7 +437,7 @@ GPU-first, with a bit-exact CPU reference on each backend, and the two backends 
 ### 6.12 Extensions
 
 - **A package** is a `.tetx` zip (Q30): `manifest.toml` (id, version, the SDK version it needs, kind, entry points, permissions), its payload (a Linux `.so`, or a Python package with a lock file), and its licences.
-- **Rust extensions** (P2.02a, P2.02b): in-process `cdylib`s behind a versioned C ABI. The SDK's macros generate the glue. A panic is caught at the boundary, and a version mismatch is refused at install.
+- **Rust extensions** (P2.02a–P2.02c): in-process `cdylib`s behind a versioned C ABI. The SDK's macros generate the glue. A panic is caught at the boundary, and a version mismatch is refused at install.
 - **GPU access for Rust extensions** (P2.03b): the SDK gives an extension a handle to the host's CUDA context and stream. The extension can allocate device buffers, load its own PTX, and receive frames already on the GPU.
 - **Python extensions** (P2.04a–P2.04c): one worker process each, with its own uv environment. Messages go over a socket, and frames through shared memory as NumPy arrays. Workers are supervised and restarted, and calls time out.
 - **Extension points:**
@@ -662,8 +662,9 @@ Split along their seams before they start (Q53), each under 2,000 lines at ×1.3
 | P2.01a | Packages: the manifest and the reader | `tetera-ext`; the `.tetx` manifest, the extension API's version, a guarded reader | A hostile package refused | 0025 |
 | P2.01b | Installed extensions | On disk; install, enable, disable, remove, at the next start; the load plan | Install, start again, remove | — |
 | P2.01c | The `extensions` Thing | The Thing; the upload route; the status | Install a package with `curl` | — |
-| P2.02a | The C ABI and the loader | `tetera-ext-sdk`'s ABI 1: tables, values, ownership, panics caught; the loader | `ext-hello` loaded | 0026 |
-| P2.02b | The SDK's node trait, and `ext-invert` | Safe traits, `export!`, parameters, `run_in_memory`, ABI compatibility tests | `ext-invert`, a Rust node extension | — |
+| P2.02a | The C ABI, the loader and the description | `tetera-ext-sdk`'s ABI 1: tables, values, ownership, panics caught; the loader; the SDK's glue | `ext-hello` loaded | 0026 |
+| P2.02b | Calls across the boundary: values and outputs | Steps prepared, run and released; inputs lent, outputs the host's; panics in a step | `ext-hello`'s step run | — |
+| P2.02c | The SDK's node trait, and `ext-invert` | Safe traits, `export!`, parameters, `run_in_memory`, ABI compatibility tests | `ext-invert`, a Rust node extension | — |
 | P2.03a | Extension nodes in the registry and in recipes | Owned names; one registry, shared; the node adapter; the catalogue | `ext-invert` in a live recipe | — |
 | P2.03b | The GPU through the SDK | The context, the stream, buffers under a budget, the extension's kernels from bytes | `ext-invert` on the GPU, live | 0027 |
 | P2.04a | Shared memory and the worker's protocol | `tetera-shm`; the messages over a socket pair; `tetera_ext`'s first part; G1p | A frame to Python and back | 0028 |
@@ -727,7 +728,7 @@ Each driver phase is *Done* only after the owner has run its manual test on the 
 | P5.06 | Performance | The raw path at the camera's rate to scratch; preview latency and rate; GPU tuning; memory; several clients; H.264 only if needed | — |
 | P5.07 | Packaging and release 1.0 | A `.deb` and the systemd unit for WSL; a Windows bootstrap (`.wslconfig`, the task, usbipd); a 24-hour soak; the user's guide; the release; the retrospective | 0042 |
 
-**In all:** 96 phases, plus the spike: M1 49, as delivered; M2 18, as specified and split; M3 10, M4 12, M5 7.
+**In all:** 97 phases, plus the spike: M1 49, as delivered; M2 19, as specified and split; M3 10, M4 12, M5 7.
 
 **Each phase's status** is in its milestone's notes' index, [`m1/notes/README.md`](m1/notes/README.md) and [`m2/notes/README.md`](m2/notes/README.md): *Not started*, *In review* or *Done*.
 
@@ -1259,3 +1260,5 @@ Asked with Milestone 2's specs on 2026-11-30, each explained in [`m2/phases.md`]
 | 2026-12-01 | **P2.01b measured 1,296 lines against its second estimate of 1,350 (×0.96):** code 592, tests 522. Installed extensions in the data root, each change at the next start: a package unpacked into a fresh folder and renamed into place, its state written beside itself and renamed; a start carries out the removals, clears what a failure or a crash left, reads each manifest again and makes the load plan. A fault at each step leaves nothing, and a torn state is refused ([notes](m2/notes/P2.01b-installed-extensions.md#size)) |
 | 2026-12-01 | **P2.01c's second estimate,** before its code: code 340 (the Thing and its views 170; the upload route, streamed under a limit, 110; the status's subsystem 30; the wiring 30) · tests 420 · examples 170 · docs-as-code 30 · glue 20 = **980** (1,270 at ×1.3), against 910 from P2.01b's split |
 | 2026-12-01 | **P2.01c measured 1,114 lines against its second estimate of 980 (×1.14):** code 477, tests 345. The `extensions` Thing (installed, plan, pending; enable, disable, remove), `POST /extensions/packages`, streamed into the incoming folder under a 2 GiB limit, and the status's seventh subsystem, `extensions`. A package uploaded with `curl` loaded at the next start and was gone after a removal ([notes](m2/notes/P2.01c-the-extensions-thing.md#size)) |
+| 2026-12-01 | **P2.02a's second estimate, and its split:** P2.02a whole came to 1,890 (2,460 at ×1.3), against 1,420 first. Every crate outside the five allowed unsafe code takes the workspace's lints, so a sample extension needs the SDK's glue from the start. The agent split it, under the owner's standing approval: **P2.02a, the C ABI, the loader and the description:** code 670 (ABI 1 whole 230; the host's table 100; the loader 180; the SDK's glue, `Extension` and `export!`, 160) · tests 480 · examples 130 · docs-as-code 50 · glue 50 = **1,380** (1,790 at ×1.3); **P2.02b, calls across the boundary: values and outputs, 1,070** (1,390); **P2.02c,** the SDK's node trait and `ext-invert`, P2.02b as specified, 1,360. 97 phases |
+| 2026-12-01 | **P2.02a measured 1,953 lines against its second estimate of 1,380 (×1.42):** code 849, tests 791. ABI 1 laid out whole in `tetera-ext-sdk` and its layouts pinned; the loader checks a library, its symbol, its version before the rest of its table, and a description naming exactly its manifest's `provides`, failing the plan with why and never unloading; panics guarded on both sides; `export!`, so that `ext-hello` and the fixtures need no unsafe code. ADR-0026 ([notes](m2/notes/P2.02a-the-c-abi-the-loader-and-the-description.md#size)) |
