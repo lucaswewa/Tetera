@@ -17,12 +17,17 @@
 //! tetera_ext_sdk::export!(Hello);
 //! ```
 //!
-//! Steps on values come in P2.02b; the safe node trait in P2.02c.
+//! - [`values`]: a step's inputs, read through checked views, and its outputs, written the
+//!   same way (P2.02b).
+//!
+//! The safe node trait, with its parameters' schema, comes in P2.02c.
 
 pub mod abi;
+pub mod values;
 
 use abi::{Ctx, HostTable, Status, Str};
 use serde::{Deserialize, Serialize};
+pub use values::{Image, ImageMut, Input, Outputs, Raw, RawMut};
 
 /// What an extension gives, each by its id: the names must be exactly its manifest's
 /// `provides`.
@@ -116,11 +121,30 @@ impl Host<'_> {
     }
 }
 
-/// A Rust extension: what it gives. One value of it is made, the first time the host asks,
-/// and kept as long as the library, so it is shared between threads.
+/// A Rust extension: what it gives, and its nodes' steps. One value of it is made, the first
+/// time the host asks, and kept as long as the library, so it is shared between threads.
 pub trait Extension: Send + Sync + 'static {
     /// What it gives: the names must be exactly its manifest's `provides`.
     fn describe(&self) -> Description;
+
+    /// Prepares node `node` with its parameters, `params`, JSON as the recipe gives them: a
+    /// step, or why not.
+    fn prepare(&self, node: &str, params: &str) -> Result<Box<dyn Step>, String> {
+        let _ = params;
+        Err(format!("this extension runs no node `{node}`"))
+    }
+}
+
+/// A node, prepared: it runs on inputs, making outputs, and may keep state between runs. The
+/// host runs a step from one thread at a time, and drops it once.
+pub trait Step: Send {
+    /// Runs on `inputs`, lent for the call, making `outputs`: or why not.
+    fn run(
+        &mut self,
+        host: &Host<'_>,
+        inputs: &[Input<'_>],
+        outputs: &mut Outputs<'_>,
+    ) -> Result<(), String>;
 }
 
 /// Exports `$extension`, an expression making an [`Extension`], as the library's one symbol
@@ -157,7 +181,7 @@ macro_rules! __export_abi {
 /// panic. Not for extensions to call.
 #[doc(hidden)]
 pub mod __glue {
-    use super::{Extension, Host};
+    use super::{Extension, Host, Input, Step};
     use crate::abi::{self, Ctx, ExtensionTable, HostTable, Status, Str, Value};
     use std::any::Any;
     use std::ffi::c_void;
@@ -244,44 +268,104 @@ pub mod __glue {
         })
     }
 
+    /// A step, as the glue keeps it behind the handle the host holds.
+    type Kept = Box<dyn Step>;
+
     unsafe extern "C" fn prepare(
         host_table: *const HostTable,
         ctx: Ctx,
         node: Str,
-        _params: Str,
-        _step: *mut *mut c_void,
+        params: Str,
+        step: *mut *mut c_void,
     ) -> Status {
-        // SAFETY: the host lends its table and the node's name for this call.
-        let (host, node) = unsafe { (host(host_table, ctx), node.as_str()) };
-        guarded(host.as_ref(), || {
-            if let Some(host) = &host {
-                host.fail(&format!(
-                    "`{}`: this SDK's extensions run no steps until P2.02b",
-                    node.unwrap_or("?")
-                ));
+        // SAFETY: the host lends its table, the node's name and the parameters for this call.
+        let (host, node, params) =
+            unsafe { (host(host_table, ctx), node.as_str(), params.as_str()) };
+        let Some(host) = host else {
+            return Status::FAILED;
+        };
+        guarded(Some(&host), || {
+            let (Some(extension), Some(node), Some(params), false) =
+                (EXTENSION.get(), node, params, step.is_null())
+            else {
+                host.fail(
+                    "the call to `prepare` isn't ABI 1's: no extension, node, parameters or step",
+                );
+                return Status::FAILED;
+            };
+            match extension.prepare(node, params) {
+                Ok(made) => {
+                    let kept: *mut Kept = Box::into_raw(Box::new(made));
+                    // SAFETY: the host lends the step's place for this call, checked non-null.
+                    unsafe { step.write(kept.cast()) };
+                    Status::OK
+                }
+                Err(why) => {
+                    host.fail(&why);
+                    Status::FAILED
+                }
             }
-            Status::FAILED
         })
     }
 
     unsafe extern "C" fn run(
         host_table: *const HostTable,
         ctx: Ctx,
-        _step: *mut c_void,
-        _inputs: *const Value,
-        _count: usize,
+        step: *mut c_void,
+        inputs: *const Value,
+        count: usize,
     ) -> Status {
         // SAFETY: the host lends its table for this call.
-        let host = unsafe { host(host_table, ctx) };
-        guarded(host.as_ref(), || {
-            if let Some(host) = &host {
-                host.fail("this SDK's extensions run no steps until P2.02b");
+        let Some(host) = (unsafe { host(host_table, ctx) }) else {
+            return Status::FAILED;
+        };
+        guarded(Some(&host), || {
+            if step.is_null() || (inputs.is_null() && count > 0) {
+                host.fail("the call to `run` isn't ABI 1's: no step, or no inputs");
+                return Status::FAILED;
             }
-            Status::FAILED
+            // SAFETY: the handle is one `prepare` made and the host hasn't released, and the
+            // host runs a step from one thread at a time, so nothing else holds it.
+            let step = unsafe { &mut *step.cast::<Kept>() };
+            let lent: &[Value] = if count == 0 {
+                &[]
+            } else {
+                // SAFETY: the host lends `count` inputs at `inputs` for the call.
+                unsafe { std::slice::from_raw_parts(inputs, count) }
+            };
+            let mut read = Vec::with_capacity(lent.len());
+            for (i, value) in lent.iter().enumerate() {
+                // SAFETY: the host lends each input's samples and text for the call.
+                match unsafe { Input::read(value) } {
+                    Ok(input) => read.push(input),
+                    Err(why) => {
+                        host.fail(&format!("input {i}: {why}"));
+                        return Status::FAILED;
+                    }
+                }
+            }
+            // SAFETY: the table and its context are the host's for this call.
+            let mut outputs = unsafe { crate::Outputs::new(host.table, ctx) };
+            match step.run(&host, &read, &mut outputs) {
+                Ok(()) => Status::OK,
+                Err(why) => {
+                    host.fail(&why);
+                    Status::FAILED
+                }
+            }
         })
     }
 
-    unsafe extern "C" fn release(_step: *mut c_void) {}
+    unsafe extern "C" fn release(step: *mut c_void) {
+        if step.is_null() {
+            return;
+        }
+        // A step that panics as it drops has no host to tell: the panic is caught, and dropped.
+        let _ = catch_unwind(|| {
+            // SAFETY: the handle is one `prepare` made, and the host releases each once.
+            drop(unsafe { Box::from_raw(step.cast::<Kept>()) });
+        });
+    }
 }
 
 #[cfg(test)]

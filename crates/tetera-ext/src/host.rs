@@ -4,6 +4,7 @@
 //! Each catches its own panics, so that none unwinds into the extension's code: a panic is
 //! the call's failure, and the server goes on.
 
+use crate::calls::{Data, MAX_OUTPUTS};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use tetera_ext_sdk::__glue::message;
 use tetera_ext_sdk::abi::{self, Ctx, HostTable, Status, Str, Value};
@@ -19,6 +20,10 @@ pub(crate) struct Call {
     pub failures: Vec<String>,
     /// The host's function to panic in, for the tests of the guard.
     pub panic_in: Option<&'static str>,
+    /// Whether a step is running: outputs are made only then.
+    pub running: bool,
+    /// The outputs made, by index.
+    pub outputs: Vec<Option<Data>>,
 }
 
 impl Call {
@@ -95,17 +100,48 @@ unsafe extern "C" fn describe(ctx: Ctx, json: Str) -> Status {
     })
 }
 
-unsafe extern "C" fn output(
-    ctx: Ctx,
-    index: usize,
-    _spec: *const Value,
-    _out: *mut Value,
-) -> Status {
+unsafe extern "C" fn output(ctx: Ctx, index: usize, spec: *const Value, out: *mut Value) -> Status {
     guarded(ctx, "output", |call| {
-        call.failures.push(format!(
-            "output {index} asked for outside a step's run: steps come in P2.02b"
-        ));
-        Status::FAILED
+        let refuse = |call: &mut Call, why: String| {
+            call.failures.push(format!("output {index}: {why}"));
+            Status::FAILED
+        };
+        if !call.running {
+            return refuse(call, "asked for outside a step's run".into());
+        }
+        // SAFETY: the extension lends the spec, and the value to fill, for the call to
+        // `output`; null is refused.
+        let (Some(spec), false) = (unsafe { spec.as_ref() }, out.is_null()) else {
+            return refuse(call, "no spec, or no value to fill".into());
+        };
+        if index >= MAX_OUTPUTS {
+            return refuse(call, format!("a run makes at most {MAX_OUTPUTS} outputs"));
+        }
+        if call.outputs.get(index).is_some_and(Option::is_some) {
+            return refuse(call, "made twice".into());
+        }
+        let mut made = match Data::made(spec) {
+            Ok(made) => made,
+            Err(why) => return refuse(call, why),
+        };
+        let mut value = match made.lend(&mut Vec::new()) {
+            Ok(value) => value,
+            Err(why) => return refuse(call, why),
+        };
+        value.data = made.samples_mut();
+        // A table's JSON, lent above, is gone with this call: the extension wrote it.
+        value.text = Str {
+            ptr: std::ptr::null(),
+            len: 0,
+        };
+        // SAFETY: checked non-null above; the extension lends it for the call.
+        unsafe { out.write(value) };
+        if call.outputs.len() <= index {
+            call.outputs.resize_with(index + 1, || None);
+        }
+        // The buffer stays where `value.data` points: moving its owner doesn't move it.
+        call.outputs[index] = Some(made);
+        Status::OK
     })
 }
 

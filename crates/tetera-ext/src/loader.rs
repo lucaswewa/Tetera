@@ -41,6 +41,19 @@ impl Loaded {
     pub fn table(&self) -> &'static ExtensionTable {
         self.table
     }
+
+    /// An extension of `table`, describing itself as `description`, without a library: for
+    /// the tests of calls.
+    #[cfg(test)]
+    pub(crate) fn fake(table: &'static ExtensionTable, description: Description) -> Self {
+        Self {
+            id: "org.example.fake".into(),
+            version: "0.1.0".into(),
+            path: PathBuf::new(),
+            description,
+            table,
+        }
+    }
 }
 
 impl Extensions {

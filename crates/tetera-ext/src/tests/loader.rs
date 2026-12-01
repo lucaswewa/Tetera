@@ -168,10 +168,7 @@ fn the_hosts_functions_take_what_they_should_and_refuse_the_rest() {
         (HOST.output)(ctx, 0, &Value::NONE, &raw mut out)
     });
     assert_eq!(status, Status::FAILED);
-    assert_eq!(
-        call.failures,
-        ["output 0 asked for outside a step's run: steps come in P2.02b"]
-    );
+    assert_eq!(call.failures, ["output 0: asked for outside a step's run"]);
 
     // SAFETY: as above.
     let (_, call) = hosted(None, |ctx| unsafe {

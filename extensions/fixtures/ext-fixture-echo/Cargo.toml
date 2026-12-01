@@ -1,0 +1,18 @@
+[package]
+name = "ext-fixture-echo"
+description = "A fixture for the loader's tests: an extension whose nodes copy each kind of value, and misbehave on purpose."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+tetera-ext-sdk.workspace = true
+
+[lints]
+workspace = true

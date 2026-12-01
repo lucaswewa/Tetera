@@ -612,6 +612,13 @@ name = "ext-fixture-bare"
 version = "0.1.0"
 
 [[package]]
+name = "ext-fixture-echo"
+version = "0.1.0"
+dependencies = [
+ "tetera-ext-sdk",
+]
+
+[[package]]
 name = "ext-fixture-panics"
 version = "0.1.0"
 dependencies = [
@@ -622,6 +629,7 @@ dependencies = [
 name = "ext-hello"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "tetera-ext-sdk",
 ]
 

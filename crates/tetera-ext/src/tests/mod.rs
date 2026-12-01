@@ -1,5 +1,6 @@
 //! The manifest, the reader's guards and the writer.
 
+mod calls;
 mod installed;
 mod libraries;
 mod loader;
