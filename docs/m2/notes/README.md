@@ -8,8 +8,9 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P2.01a | Packages: the manifest and the reader | Done | [P2.01a](P2.01a-packages-the-manifest-and-the-reader.md) |
 | P2.01b | Installed extensions | Done | [P2.01b](P2.01b-installed-extensions.md) |
 | P2.01c | The `extensions` Thing | In review | [P2.01c](P2.01c-the-extensions-thing.md) |
-| P2.02a | The C ABI and the loader | Not started | — |
-| P2.02b | The SDK's node trait, and `ext-invert` | Not started | — |
+| P2.02a | The C ABI, the loader and the description | Not started | — |
+| P2.02b | Calls across the boundary: values and outputs | Not started | — |
+| P2.02c | The SDK's node trait, and `ext-invert` | Not started | — |
 | P2.03a | Extension nodes in the registry and in recipes | Not started | — |
 | P2.03b | The GPU through the SDK | Not started | — |
 | P2.04a | Shared memory and the worker's protocol | Not started | — |
