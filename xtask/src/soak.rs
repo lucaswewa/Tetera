@@ -1237,15 +1237,22 @@ mod tests {
 
     impl Fake {
         fn start(behaves: Behaves) -> Self {
-            let port = free_port().unwrap();
-            let addr = SocketAddr::from(([127, 0, 0, 1], port));
             let log = Arc::new(std::sync::Mutex::new(Vec::new()));
             let state = Arc::new(std::sync::Mutex::new(FakeState::default()));
             let (l, st) = (log.clone(), state.clone());
-            // Listening before it returns, unless it is to begin late.
-            let early = match behaves.late {
-                None => Some(std::net::TcpListener::bind(addr).unwrap()),
-                Some(_) => None,
+            // Listening before it returns, on a port the system picks, unless it is to begin
+            // late. A late one must refuse connections until it begins, so its port is chosen
+            // ahead and bound later, and another process could take it between the two.
+            let (early, addr) = match behaves.late {
+                None => {
+                    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+                    let addr = listener.local_addr().unwrap();
+                    (Some(listener), addr)
+                }
+                Some(_) => (
+                    None,
+                    SocketAddr::from(([127, 0, 0, 1], free_port().unwrap())),
+                ),
             };
             std::thread::spawn(move || {
                 let listener = early.unwrap_or_else(|| {
