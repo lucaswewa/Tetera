@@ -22,6 +22,7 @@ teta-wot.workspace = true
 tetera-acquire.workspace = true
 tetera-compute.workspace = true
 tetera-core.workspace = true
+tetera-ext.workspace = true
 tetera-hal.workspace = true
 tetera-imaging.workspace = true
 tetera-jobs.workspace = true
@@ -33,6 +34,7 @@ tetera-workflows.workspace = true
 tokio.workspace = true
 toml.workspace = true
 tracing.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 teta-wot = { workspace = true, features = ["testing"] }

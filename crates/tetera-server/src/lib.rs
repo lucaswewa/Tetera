@@ -202,6 +202,7 @@ pub async fn serve(
         jobs: config.jobs,
         logs,
         power,
+        upload_limit: tetera_api::extensions::UPLOAD_LIMIT,
     };
     let service = tetera_api::build_from(Arc::new(instrument), roots, options)?;
     service.serve(listener, shutdown).await
