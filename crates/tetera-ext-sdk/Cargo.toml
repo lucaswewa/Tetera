@@ -1,0 +1,22 @@
+[package]
+name = "tetera-ext-sdk"
+description = "The SDK a Rust extension of Tetera builds against: ABI 1, the C boundary, and the glue that lets an extension build without unsafe code."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+# Allowed unsafe code for the boundary (ADR-0026), so it sets its own lints (ADR-0005).
+[lints.rust]
+unsafe_code = "allow"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "deny"

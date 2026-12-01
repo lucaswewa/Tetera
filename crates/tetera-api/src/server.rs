@@ -194,9 +194,11 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
     let calibration = Arc::new(Calibration::open(&roots.data)?);
     instrument.attach_calibration(calibration.clone());
     let recipes = Arc::new(tetera_store::Recipes::open(&roots.data.join(DATABASE))?);
-    let extensions = Arc::new(Extensions::open(
-        &roots.data.join(tetera_ext::installed::FOLDER),
-    )?);
+    let mut extensions = Extensions::open(&roots.data.join(tetera_ext::installed::FOLDER))?;
+    // Each Rust extension the plan loads, its library checked; those that fail are failed in
+    // the plan, and the status says so (P2.02a).
+    extensions.load();
+    let extensions = Arc::new(extensions);
     let uploads = crate::extensions::routes(extensions.clone(), upload_limit);
     let preview = Arc::new(PreviewThing::default());
     let media = crate::media::routes(

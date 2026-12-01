@@ -1,0 +1,176 @@
+//! The loader (ADR-0026): at a start, each Rust extension the load plan loads, its library
+//! loaded and checked. **Libraries are never unloaded:** one that ran code in the process
+//! stays, as unloading it isn't safe.
+//!
+//! The checks, in order:
+//!
+//! 1. **the library** loads, with `libloading`;
+//! 2. **its symbol,** `tetera_extension`, is there, and gives a table;
+//! 3. **its ABI version,** the table's first field, is this Tetera's, before anything else of
+//!    the table is read;
+//! 4. **its description,** asked for through the host's table, is ABI 1's JSON, and names
+//!    exactly what its manifest provides.
+//!
+//! A library that fails is failed in the load plan, with why, and the status says so (P2.01c);
+//! the server goes on.
+
+use crate::host::{Call, HOST};
+use crate::installed::{Extensions, Outcome};
+use crate::manifest::{Code, Manifest};
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use tetera_ext_sdk::Description;
+use tetera_ext_sdk::abi::{self, Entry, ExtensionTable, Status};
+
+/// A Rust extension, loaded and checked.
+#[derive(Debug)]
+pub struct Loaded {
+    /// Its id.
+    pub id: String,
+    /// Its version.
+    pub version: String,
+    /// Its library's path.
+    pub path: PathBuf,
+    /// What it gives.
+    pub description: Description,
+    table: &'static ExtensionTable,
+}
+
+impl Loaded {
+    /// Its table, as long as the process: its library is never unloaded.
+    pub fn table(&self) -> &'static ExtensionTable {
+        self.table
+    }
+}
+
+impl Extensions {
+    /// Loads each Rust extension this start's plan loads. Each that fails is failed in the
+    /// plan, with why, and logged. Python extensions are their workers' (P2.04b).
+    pub fn load(&mut self) -> &[Loaded] {
+        let root = self.root().to_owned();
+        let wanted: Vec<(String, String, Manifest)> = self
+            .plan()
+            .loading()
+            .filter_map(|p| {
+                let manifest = p.manifest.clone()?;
+                let version = p.state.as_ref()?.version.clone();
+                matches!(manifest.code, Code::Rust { .. })
+                    .then(|| (p.id.clone(), version, manifest))
+            })
+            .collect();
+        for (id, version, manifest) in wanted {
+            let Code::Rust { library } = &manifest.code else {
+                continue;
+            };
+            let path = root.join(&id).join(&version).join(library);
+            match load_library(&path, &manifest, None) {
+                Ok(loaded) => {
+                    tracing::info!(
+                        "extension {id} {version}: loaded, {} nodes",
+                        loaded.description.nodes.len()
+                    );
+                    self.loaded.push(loaded);
+                }
+                Err(why) => {
+                    tracing::warn!("extension {id} {version}: fails: {why}");
+                    self.fail(&id, why);
+                }
+            }
+        }
+        &self.loaded
+    }
+
+    /// The Rust extensions loaded at this start.
+    pub fn loaded(&self) -> &[Loaded] {
+        &self.loaded
+    }
+
+    /// Fails extension `id` in this start's plan, for `why`.
+    fn fail(&mut self, id: &str, why: String) {
+        if let Some(planned) = self.plan.extensions.iter_mut().find(|p| p.id == id) {
+            planned.outcome = Outcome::Failed(why);
+        }
+    }
+}
+
+/// Loads the library at `path` for the extension `manifest` says, and checks it; the host's
+/// function `panic_in` panics, for the tests of its guard.
+pub(crate) fn load_library(
+    path: &Path,
+    manifest: &Manifest,
+    panic_in: Option<&'static str>,
+) -> Result<Loaded, String> {
+    // SAFETY: loading a library runs its initialisers in this process. Extensions are trusted
+    // code (Q34), installed by Tetera's user, and checked as packages first (ADR-0025).
+    let library = unsafe { libloading::Library::new(path) }
+        .map_err(|e| format!("its library can't be loaded: {e}"))?;
+    // Never unloaded, whatever the checks find: it may have run code already.
+    let library: &'static libloading::Library = Box::leak(Box::new(library));
+    // SAFETY: the symbol, if there, is ABI 1's `Entry`: every Tetera extension exports it so.
+    let entry = unsafe { library.get::<Entry>(abi::SYMBOL) }
+        .map_err(|_| "its library has no `tetera_extension`".to_owned())?;
+    // SAFETY: as above; it takes nothing and gives its table's address, or null.
+    let table = unsafe { entry() };
+    if table.is_null() {
+        return Err("its `tetera_extension` gave no table: making the extension failed".into());
+    }
+    // SAFETY: every table of every ABI begins with its version, a `u32`, readable while the
+    // library is loaded, which is for good.
+    let version = unsafe { table.cast::<u32>().read() };
+    if version != abi::ABI {
+        return Err(format!(
+            "its library is built for ABI {version}, and this Tetera loads ABI {}",
+            abi::ABI
+        ));
+    }
+    // SAFETY: the table is ABI 1's, as its version says, and lives as long as its library.
+    let table: &'static ExtensionTable = unsafe { &*table };
+    let mut call = Call::to(&manifest.id);
+    call.panic_in = panic_in;
+    // SAFETY: the host's table is static, and the call outlives the call to `describe`.
+    let status = unsafe { (table.describe)(&HOST, call.ctx()) };
+    let json = match status {
+        Status::OK => call
+            .described
+            .take()
+            .ok_or_else(|| "its `describe` gave no description".to_owned())?,
+        Status::FAILED => return Err(format!("its `describe` failed: {}", call.why())),
+        Status::PANICKED => return Err(format!("its `describe` panicked: {}", call.why())),
+        Status(other) => {
+            return Err(format!(
+                "its `describe` answered {other}, which ABI 1 has no status for"
+            ));
+        }
+    };
+    let description: Description =
+        serde_json::from_str(&json).map_err(|e| format!("its description isn't ABI 1's: {e}"))?;
+    check_names(&description, manifest)?;
+    Ok(Loaded {
+        id: manifest.id.clone(),
+        version: manifest.version.to_string(),
+        path: path.to_owned(),
+        description,
+        table,
+    })
+}
+
+/// The description names exactly what the manifest provides: no more, no less, each once.
+fn check_names(description: &Description, manifest: &Manifest) -> Result<(), String> {
+    let provides = &manifest.provides;
+    for (what, described, provided) in [
+        ("nodes", &description.nodes, &provides.nodes),
+        ("workflows", &description.workflows, &provides.workflows),
+        ("panels", &description.panels, &provides.panels),
+    ] {
+        let ids: Vec<&str> = described.iter().map(|i| i.id.as_str()).collect();
+        let unique: BTreeSet<&str> = ids.iter().copied().collect();
+        let provided: BTreeSet<&str> = provided.iter().map(String::as_str).collect();
+        if unique.len() != ids.len() || unique != provided {
+            return Err(format!(
+                "it describes {what} {ids:?}, and its manifest provides {:?}",
+                provided.iter().collect::<Vec<_>>()
+            ));
+        }
+    }
+    Ok(())
+}

@@ -2,7 +2,8 @@
 resolver = "3"
 # `examples/*` joins when the first whole-server example crate does: Cargo refuses a member
 # pattern that matches no folder.
-members = ["crates/*", "xtask"]
+# Sample extensions, and the fixtures the loader's tests build (Q61, P2.02a).
+members = ["crates/*", "extensions/samples/rust/*", "extensions/fixtures/*", "xtask"]
 # Throwaway probes keep their own lock files and builds (P1.S0).
 exclude = ["spikes"]
 
@@ -21,6 +22,7 @@ tetera-api = { path = "crates/tetera-api" }
 tetera-compute = { path = "crates/tetera-compute" }
 tetera-core = { path = "crates/tetera-core" }
 tetera-ext = { path = "crates/tetera-ext" }
+tetera-ext-sdk = { path = "crates/tetera-ext-sdk" }
 tetera-hal = { path = "crates/tetera-hal" }
 tetera-imaging = { path = "crates/tetera-imaging" }
 tetera-jobs = { path = "crates/tetera-jobs" }

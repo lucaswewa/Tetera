@@ -16,6 +16,13 @@ use tetera_api::instrument::{Instrument, ObjectivesConfig, SensorSize, Simulator
 use tetera_api::server::{Options, Roots, build_from};
 use tetera_ext::Writer;
 
+#[allow(
+    dead_code,
+    reason = "the example takes what it needs of the loader's library builder"
+)]
+#[path = "../../tetera-ext/src/tests/libraries.rs"]
+mod libraries;
+
 type Fallible<T> = Result<T, Box<dyn std::error::Error>>;
 
 const ID: &str = "org.example.invert";
@@ -116,8 +123,8 @@ fn run(
     server.stop(runtime)
 }
 
-/// A package of `org.example.invert` for the extension API `api`, its library an x86-64
-/// shared object's ELF header.
+/// A package of `org.example.invert` for the extension API `api`, its library `ext-hello`'s,
+/// built by cargo the first time.
 fn package_for(api: &str) -> Fallible<Vec<u8>> {
     let manifest = format!(
         r#"id = "{ID}"
@@ -131,15 +138,13 @@ kind = "rust"
 permissions = ["gpu"]
 
 [provides]
-nodes = ["example.invert"]
+nodes = ["hello.greet"]
 
 [rust]
 library = "lib/libinvert.so"
 "#
     );
-    let mut library = vec![0_u8; 64 << 10];
-    library[..4].copy_from_slice(b"\x7fELF");
-    (library[4], library[5], library[16], library[18]) = (2, 1, 3, 62);
+    let library = std::fs::read(libraries::library("ext-hello"))?;
     let mut writer = Writer::new();
     writer
         .file("manifest.toml", manifest.as_bytes())?

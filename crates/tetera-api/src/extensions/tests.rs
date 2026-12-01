@@ -12,8 +12,8 @@ use tetera_ext::Writer;
 
 const ID: &str = "org.example.invert";
 
-/// A package of `org.example.invert` at `version`, its README saying `readme`, its library an
-/// x86-64 shared object's ELF header.
+/// A package of `org.example.invert` at `version`, its README saying `readme`, its library
+/// `ext-hello`'s, built by cargo once a run, so that a start loads it.
 fn package(version: &str, readme: &str) -> Vec<u8> {
     let manifest = format!(
         r#"id = "{ID}"
@@ -27,15 +27,13 @@ kind = "rust"
 permissions = ["gpu"]
 
 [provides]
-nodes = ["example.invert"]
+nodes = ["hello.greet"]
 
 [rust]
 library = "lib/libinvert.so"
 "#
     );
-    let mut library = vec![0_u8; 4_096];
-    library[..4].copy_from_slice(b"\x7fELF");
-    (library[4], library[5], library[16], library[18]) = (2, 1, 3, 62);
+    let library = std::fs::read(libraries::library("ext-hello")).unwrap();
     let mut writer = Writer::new();
     writer
         .file("manifest.toml", manifest.as_bytes())
@@ -126,7 +124,7 @@ async fn an_upload_installs_a_package_for_the_next_start() {
     assert_eq!(about["name"], "Invert");
     assert_eq!(about["kind"], "rust");
     assert_eq!(about["extension_api"], "^1");
-    assert_eq!(about["nodes"], json!(["example.invert"]));
+    assert_eq!(about["nodes"], json!(["hello.greet"]));
     assert_eq!(about["permissions"], json!(["gpu"]));
     assert_eq!(
         client.get("/extensions/pending").await.json(),
@@ -328,4 +326,67 @@ fn the_subsystem_counts_what_loaded_and_names_what_failed() {
         failing.reasons,
         ["`org.a.two` 1.0.0 failed to load: its files are missing"]
     );
+}
+
+#[allow(
+    dead_code,
+    reason = "the tests take what they need of the loader's library builder"
+)]
+#[path = "../../../tetera-ext/src/tests/libraries.rs"]
+mod libraries;
+
+/// A package of crate `name`'s library as extension `id`, providing `hello.greet`.
+fn library_package(name: &str, id: &str) -> Vec<u8> {
+    let library = format!("lib/lib{}.so", name.replace('-', "_"));
+    let manifest = std::fs::read_to_string(
+        libraries::workspace().join("extensions/samples/rust/ext-hello/manifest.toml"),
+    )
+    .unwrap()
+    .replace("org.tetera.samples.hello", id)
+    .replace("lib/libext_hello.so", &library);
+    let mut writer = Writer::new();
+    writer
+        .file("manifest.toml", manifest.as_bytes())
+        .unwrap()
+        .file(&library, &std::fs::read(libraries::library(name)).unwrap())
+        .unwrap();
+    writer.finish().unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_loads_ext_hello_and_a_library_of_another_abi_fails_while_the_server_goes_on() {
+    let scratch = Scratch::new();
+    let client = start(&scratch, UPLOAD_LIMIT).await;
+    for (name, id) in [
+        ("ext-hello", "org.tetera.samples.hello"),
+        ("ext-fixture-abi2", "org.example.abi"),
+    ] {
+        let (status, done) = upload(&client, library_package(name, id)).await;
+        assert_eq!(status, 200, "{done}");
+    }
+    drop(client);
+    let client = start(&scratch, UPLOAD_LIMIT).await;
+    let plan = client.get("/extensions/plan").await.json();
+    assert_eq!(
+        plan,
+        json!([
+            {
+                "id": "org.example.abi", "version": "0.1.0", "does": "failed",
+                "why": "its library is built for ABI 2, and this Tetera loads ABI 1",
+            },
+            { "id": "org.tetera.samples.hello", "version": "0.1.0", "does": "load", "why": null },
+        ])
+    );
+    let health = extensions_health(&client).await;
+    assert_eq!(
+        (&health["level"], &health["reasons"]),
+        (
+            &json!("degraded"),
+            &json!([
+                "`org.example.abi` 0.1.0 failed to load: its library is built for ABI 2, and this Tetera loads ABI 1"
+            ])
+        )
+    );
+    // The server goes on.
+    assert_eq!(client.get("/system/version").await.status, 200);
 }

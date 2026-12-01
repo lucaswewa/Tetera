@@ -1,6 +1,6 @@
 # tetera-ext
 
-Tetera's extensions, L3 (plan §6.12, [ADR-0025](../../docs/adr/0025-extension-packages.md)): packages, written by others and installed by Tetera's user, that add nodes, workflows and panels. This crate reads, checks and installs them; the `extensions` Thing comes in P2.01c, loading them in P2.02a.
+Tetera's extensions, L3 (plan §6.12, [ADR-0025](../../docs/adr/0025-extension-packages.md)): packages, written by others and installed by Tetera's user, that add nodes, workflows and panels. This crate reads, checks, installs and loads them; the `extensions` Thing is `tetera-api`'s (P2.01c).
 
 ## Packages
 
@@ -68,6 +68,19 @@ library = "lib/libinvert.so"         # a Linux x86-64 shared object, in the pack
   - makes **the load plan**: each extension's version, and whether it loads, is disabled, is removed, or fails and why. A torn state, missing files, or a manifest this Tetera can no longer take is a failure, and nothing of it is cleared.
 - **`next` and `pending`:** the plan the next start will make, and what differs from this one's.
 
+## The loader
+
+`Extensions::load`, at a start, loads each Rust extension the plan loads ([ADR-0026](../../docs/adr/0026-the-rust-extension-abi.md)). It checks, in order:
+
+1. **the library** loads, with `libloading`;
+2. **its symbol,** `tetera_extension`, is there, and gives a table;
+3. **its ABI version,** the table's first field, is this Tetera's, 1, before anything else of the table is read;
+4. **its description,** asked for through the host's table, is ABI 1's JSON, and names exactly what its manifest provides, no more and no less.
+
+A library that fails is failed in the load plan, with why, and the status says so. The server goes on. **Libraries are never unloaded,** not even one that failed: it may have run code in the process already.
+
+**The host's table** lends `describe`, `output`, `fail` and `log` to each call, with the call's context. Each catches its own panics, so none unwinds into the extension: a panic is the call's failure. `log` writes into the server's log with the extension's id.
+
 ## How to try it
 
 ```bash
@@ -89,3 +102,9 @@ This example works in a scratch data root through five starts:
 5. The disabled extension is all that is left.
 
 After each start it prints the load plan and what waits for the next one. `-- --smoke` runs it the same way.
+
+```bash
+cargo run --release -p tetera-ext --example loader
+```
+
+It builds `ext-hello` and three fixture libraries with cargo, into `target/extensions/`. It installs each as a package in a scratch data root, and loads them at a start. `ext-hello` loads, and the example prints its table's ABI and its description. The fixtures are refused, each with why: one built for ABI 2, one without `tetera_extension`, and one whose `describe` panics. Then the process goes on. `-- --smoke` runs it the same way.
