@@ -281,6 +281,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | ADRs | 0026 (the SDK) |
 | Gates | G1 |
 | First estimate | code 600 (the node trait and its values 220; `export!` and its glue 200; parameters and their schema 120; running a node without Tetera 60) · tests 500 · examples 180 · docs-as-code 40 · glue 40 = **1,360** (1,770 at ×1.3), as P2.02b before P2.02a's split; its own second estimate comes before its code |
+| Second estimate | code 520 (`Node`, its descriptor and ports, in the pipeline's JSON, 160; the nodes as an extension, and `export!(nodes: […])`, 110; parameters through serde and their schema 50; an in-memory host and `run_in_memory` 160; the SDK's check of the host's version 20) · tests 550 · examples 150 · docs-as-code 50 · glue 40 = **1,310** (1,700 at ×1.3), on 2026-12-01. The host's values, `Data`, move from `tetera-ext` to the SDK, so that `run_in_memory` needs no Tetera: about 280 lines moved, not written, and not counted here. The fix of `tetera-sim`'s stage-test helper, whose race failed P2.02b's G1, comes with it |
 
 **Goal.** Write a node extension in safe Rust.
 
