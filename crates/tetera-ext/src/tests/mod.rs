@@ -1,5 +1,6 @@
 //! The manifest, the reader's guards and the writer.
 
+mod installed;
 mod manifest;
 mod package;
 mod raw;
@@ -7,6 +8,28 @@ mod raw;
 use crate::{Package, Refusal, Writer};
 use raw::Raw;
 use std::io::Cursor;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// A folder of the test's own, removed when it drops.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("tetera-ext-test-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
 
 /// A sound manifest for a Rust extension, every field given.
 const MANIFEST: &str = r#"id = "org.example.invert"

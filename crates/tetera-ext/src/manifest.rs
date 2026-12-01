@@ -284,7 +284,7 @@ impl Raw {
 
 /// Reverse DNS, lower case: two labels or more, each of letters, digits and hyphens, neither
 /// starting nor ending with a hyphen.
-fn check_id(id: &str) -> Result<(), Refusal> {
+pub(crate) fn check_id(id: &str) -> Result<(), Refusal> {
     let label = |l: &str| {
         !l.is_empty()
             && l.len() <= 63

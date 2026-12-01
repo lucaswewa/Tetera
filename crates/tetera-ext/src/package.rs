@@ -20,7 +20,10 @@
 use crate::manifest::{Code, Manifest};
 use crate::refusal::{Guard, Refusal};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::path::Path;
+use tetera_core::Error;
 use tetera_core::digest::{self, Sha256};
 use zip::CompressionMethod;
 use zip::ZipArchive;
@@ -79,10 +82,7 @@ impl Package {
     /// Reads and checks a package within `limits`.
     pub fn read_with<R: Read + Seek>(mut source: R, limits: Limits) -> Result<Self, Refusal> {
         let sha256 = hash(&mut source)?;
-        let config = Config {
-            archive_offset: ArchiveOffset::Known(0),
-        };
-        let mut zip = ZipArchive::with_config(config, source)
+        let mut zip = ZipArchive::with_config(config(), source)
             .map_err(|e| Refusal::new(Guard::Zip, format!("the package isn't a zip: {e}")))?;
         let entries = directory(&zip, limits)?;
         let manifest = manifest(&mut zip, &entries)?;
@@ -140,6 +140,57 @@ impl Package {
     /// The same, in lower-case hex.
     pub fn sha256_hex(&self) -> String {
         digest::hex(&self.sha256)
+    }
+
+    /// Unpacks the package into the folder `into`, which mustn't exist yet: `source` is read
+    /// again, and must hold the same bytes, by their SHA-256. Each entry is written as it was
+    /// checked, through the same limit. A failure leaves `into` part-written, for the caller
+    /// to remove.
+    pub fn unpack<R: Read + Seek>(&self, source: R, into: &Path) -> tetera_core::Result<()> {
+        self.unpack_with(source, into, &mut |_| Ok(()))
+    }
+
+    /// The same, `before` told of each entry first, and able to stop the unpacking: for the
+    /// tests' faults.
+    pub(crate) fn unpack_with<R: Read + Seek>(
+        &self,
+        mut source: R,
+        into: &Path,
+        before: &mut dyn FnMut(&Entry) -> tetera_core::Result<()>,
+    ) -> tetera_core::Result<()> {
+        if hash(&mut source)? != self.sha256 {
+            return Err(Error::invalid_argument(
+                "the package changed after it was read",
+            ));
+        }
+        let mut zip = ZipArchive::with_config(config(), source)
+            .map_err(|e| Refusal::new(Guard::Zip, format!("the package isn't a zip: {e}")))?;
+        let failed = |path: &Path, e: io::Error| {
+            Error::internal(format!("{} can't be written: {e}", path.display()))
+        };
+        std::fs::create_dir(into).map_err(|e| failed(into, e))?;
+        for (index, entry) in self.entries.iter().enumerate() {
+            before(entry)?;
+            let path = into.join(&entry.name);
+            if entry.folder {
+                std::fs::create_dir_all(&path).map_err(|e| failed(&path, e))?;
+                continue;
+            }
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| failed(parent, e))?;
+            }
+            let mut file = File::create_new(&path).map_err(|e| failed(&path, e))?;
+            unpack(&mut zip, index, entry, &mut file)?;
+            file.sync_all().map_err(|e| failed(&path, e))?;
+        }
+        Ok(())
+    }
+}
+
+/// How a package is opened: from its first byte, nothing before it.
+fn config() -> Config {
+    Config {
+        archive_offset: ArchiveOffset::Known(0),
     }
 }
 

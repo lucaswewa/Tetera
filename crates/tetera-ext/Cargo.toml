@@ -11,8 +11,10 @@ publish.workspace = true
 [dependencies]
 semver.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 tetera-core.workspace = true
 toml.workspace = true
+tracing.workspace = true
 zip.workspace = true
 
 # Allowed unsafe code for the loader (P2.02a), so it sets its own lints (ADR-0005).

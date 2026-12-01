@@ -424,3 +424,39 @@ fn a_refusal_becomes_an_invalid_argument() {
             .starts_with("the package is refused: the package isn't a zip")
     );
 }
+
+#[test]
+fn a_package_unpacks_into_a_fresh_folder_as_it_was_checked() {
+    let scratch = super::Scratch::new();
+    let mut folder = Raw::stored("docs/", b"");
+    folder.mode = 0o040_755;
+    let mut entries = sound();
+    entries.extend([folder, Raw::stored("docs/a/b.md", b"# B\n")]);
+    let bytes = raw::zip(&entries);
+    let package = Package::read(Cursor::new(bytes.clone())).unwrap();
+    let into = scratch.0.join("1.2.3");
+    package.unpack(Cursor::new(bytes.clone()), &into).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(into.join("manifest.toml")).unwrap(),
+        MANIFEST
+    );
+    assert_eq!(
+        std::fs::read(into.join("lib/libinvert.so")).unwrap(),
+        library()
+    );
+    assert_eq!(std::fs::read(into.join("docs/a/b.md")).unwrap(), b"# B\n");
+    assert!(into.join("docs").is_dir());
+    // Into a folder that is there already: refused.
+    let error = package.unpack(Cursor::new(bytes), &into).unwrap_err();
+    assert!(error.message().contains("can't be written"), "{error}");
+    // Other bytes than those read: refused before a byte is written.
+    let elsewhere = scratch.0.join("other");
+    let error = package.unpack(Cursor::new(good()), &elsewhere).unwrap_err();
+    assert_eq!(error.kind(), tetera_core::ErrorKind::InvalidArgument);
+    assert!(
+        error
+            .message()
+            .contains("the package changed after it was read")
+    );
+    assert!(!elsewhere.exists());
+}
