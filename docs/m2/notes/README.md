@@ -1,0 +1,23 @@
+# Milestone 2: implementation notes
+
+One file per phase, from [M1's template](../../m1/notes/template.md): what was built, how to try it, deviations, tests and mutants, the gate, and the measured size against the estimate. This index carries each phase's status: *Not started*, *In review* when its pull request opens, *Done* when it is merged. The phases are specified in [`phases.md`](../phases.md).
+
+| Phase | Title | Status | Notes |
+|---|---|---|---|
+| P2.00 | The status while a job holds the camera | Not started | — |
+| P2.01a | Packages: the manifest and the reader | Not started | — |
+| P2.01b | Installed extensions, and the `extensions` Thing | Not started | — |
+| P2.02a | The C ABI and the loader | Not started | — |
+| P2.02b | The SDK's node trait, and `ext-invert` | Not started | — |
+| P2.03a | Extension nodes in the registry and in recipes | Not started | — |
+| P2.03b | The GPU through the SDK | Not started | — |
+| P2.04a | Shared memory and the worker's protocol | Not started | — |
+| P2.04b | Environments, the worker and `tetera_ext` | Not started | — |
+| P2.04c | The worker's supervision | Not started | — |
+| P2.05 | Python nodes in recipes | Not started | — |
+| P2.06a | Workflow extensions in Rust, and the `workflows` Thing | Not started | — |
+| P2.06b | Workflow extensions in Python | Not started | — |
+| P2.07a | Artifacts | Not started | — |
+| P2.07b | UI panels as data | Not started | — |
+| P2.08a | The developer kit | Not started | — |
+| P2.08b | Milestone 2 close | Not started | — |

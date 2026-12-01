@@ -5,7 +5,7 @@
 | Status | **Draft for the owner's review**, 2026-11-26. 16 questions answered the same day ([§14](#14-questions-for-the-owner)). Nothing is built until the owner approves it |
 | Covers | Architecture for all five milestones, the phase overview of every milestone, the local gates, the toolchain set-up, risks, and the questions this draft needs answered |
 | Inputs | [`goal.md`](goal.md) (the build specification, `tetera.md` until P1.01); `OScope` at `../OScope` (its plan, 62 ADRs, both retrospectives, `hardware.md`); `teta-wot` v0.2.0 at `../teta-wot`; this PC's toolchains, checked on 2026-11-26 |
-| Next | Milestone 1's phase specs, drafted in [`m1/phases.md`](m1/phases.md) on 2026-11-26 for the owner's review; then phase P1.01 |
+| Next | Milestone 1 closed on 2026-11-30. Milestone 2's phase specs, in [`m2/phases.md`](m2/phases.md), approved by the owner on 2026-11-30; phase P2.00 first |
 
 **How to review it.** Every proposal the owner hasn't confirmed yet is marked *(proposed)*. Every open question is in [§14](#14-questions-for-the-owner), with the answer this draft assumes. Answer there, and the plan changes to match, with a row in the [change log](#appendix-d-change-log).
 
@@ -223,7 +223,7 @@ A crate depends only on crates in lower layers, plus the few edges within a laye
 | L0 Foundation | `tetera-core` | Units, geometry (rects, 2D affines), the monotonic clock, IDs, frame and metadata types, the buffer pool's interface, errors. No I/O, no async | P1.02 |
 | L1 Compute | `tetera-compute` | CPU and CUDA backends, device buffers, pinned memory, streams, the kernel build, every CUDA kernel and its launch, fused kernels *(unsafe)* | P1.04a |
 | | `tetera-log` | The `tracing` set-up: the ring's layer, rolling JSON files, journald. Added by M1's specs: `tetera-core` does no I/O | P1.02 |
-| | `tetera-shm` | Named shared memory and the frame-ring layout, for Python workers *(unsafe)* | P2.04 |
+| | `tetera-shm` | Named shared memory and the frame-ring layout, for Python workers *(unsafe)* | P2.04a |
 | L1 Algorithms | `tetera-imaging` | The stock algorithms, each with a CPU twin here and a CUDA kernel in `tetera-compute`: Bayer, demosaic, dark, flat, CCM, denoise, deconvolution, resize, encode, focus measures, registration | P1.05a |
 | L2 Devices | `tetera-hal` | Device traits (`Camera`, `Stage`, `ObjectiveMount`, `Illumination`), capabilities and fakes | P1.09a |
 | | `tetera-sim` | The simulated world: the H&E sample, optics, illumination, the virtual camera and the virtual stage | P1.10a |
@@ -232,8 +232,8 @@ A crate depends only on crates in lower layers, plus the few edges within a laye
 | L2 Data | `tetera-store` | Datasets in OME-Zarr, the scratch frame log, the SQLite index | P1.15b, P1.15c |
 | L3 Engines | `tetera-jobs` | The job service | P1.15a |
 | | `tetera-pipeline` | The DAG engine, the node registry, the stock node wrappers, GPU residency and fusion | P1.08a |
-| | `tetera-ext` | `.tetx` packages, the native loader and the Python worker supervisor *(unsafe)* | P2.01 |
-| | `tetera-ext-sdk` | What Rust extension authors build against *(unsafe in generated glue)* | P2.02 |
+| | `tetera-ext` | `.tetx` packages, the native loader and the Python worker supervisor *(unsafe)* | P2.01a |
+| | `tetera-ext-sdk` | What Rust extension authors build against *(unsafe in generated glue)* | P2.02a |
 | L4 Services | `tetera-acquire` | The frame bus, preview, live statistics and the recorder | P1.14a |
 | | `tetera-workflows` | Capture, autofocus, scans, calibration, batch processing; the workflow trait that extensions implement | P1.15d |
 | L5 Interface | `tetera-api` | teta-wot Things and the media-plane routes. **The only crate that depends on `teta-wot`** | P1.13a |
@@ -284,8 +284,8 @@ Tetera/
 | `logs` | Records, filters, live tail | P1.20 |
 | `power` | Restart the service or WSL; reboot or shut down the host | P1.20 |
 | `settings` | System, display defaults, data and scratch locations | P1.20 |
-| `extensions` | Installed packages; install, enable, disable, remove | P2.01 |
-| `workflows` | The workflow catalogue, stock and extension, and runs | P2.06 |
+| `extensions` | Installed packages; install, enable, disable, remove | P2.01b |
+| `workflows` | The workflow catalogue and runs: extension workflows in M2 (Q62) | P2.06a |
 | `workspace` | Measurements, annotations, analysis results, reports | P4.10 |
 
 **The media plane** is Tetera's own axum routes, mounted beside the Things through teta-wot's router composition, so they share its security and shutdown:
@@ -415,7 +415,7 @@ GPU-first, with a bit-exact CPU reference on each backend, and the two backends 
   - **scanning:** an XY snake scan and a z-scan, stop and go;
   - **autofocus:** coarse to fine, on a focus measure;
   - **calibration:** dark, flat, pixel size and rotation, CCM, per objective.
-- **The workflow trait** (P2.06) lets extensions add workflows. They reach the instrument only through an API that limits what they can do: move, capture, autofocus, run a pipeline, write a dataset.
+- **The workflow trait** (P2.06a, P2.06b) lets extensions add workflows. They reach the instrument only through an API that limits what they can do: move, capture, autofocus, run a pipeline, write a dataset.
 - **Extension workflows (M3):** raster scan, position scan, tiled z-stack, histo scan.
 
 ### 6.11 Data on disk
@@ -437,17 +437,17 @@ GPU-first, with a bit-exact CPU reference on each backend, and the two backends 
 ### 6.12 Extensions
 
 - **A package** is a `.tetx` zip (Q30): `manifest.toml` (id, version, the SDK version it needs, kind, entry points, permissions), its payload (a Linux `.so`, or a Python package with a lock file), and its licences.
-- **Rust extensions** (P2.02): in-process `cdylib`s behind a versioned C ABI. The SDK's macros generate the glue. A panic is caught at the boundary, and a version mismatch is refused at install.
-- **GPU access for Rust extensions** (P2.03): the SDK gives an extension a handle to the host's CUDA context and stream. The extension can allocate device buffers, load its own PTX, and receive frames already on the GPU.
-- **Python extensions** (P2.04): one worker process each, with its own uv environment. Messages go over a socket, and frames through shared memory as NumPy arrays. Workers are supervised and restarted, and calls time out.
+- **Rust extensions** (P2.02a, P2.02b): in-process `cdylib`s behind a versioned C ABI. The SDK's macros generate the glue. A panic is caught at the boundary, and a version mismatch is refused at install.
+- **GPU access for Rust extensions** (P2.03b): the SDK gives an extension a handle to the host's CUDA context and stream. The extension can allocate device buffers, load its own PTX, and receive frames already on the GPU.
+- **Python extensions** (P2.04a–P2.04c): one worker process each, with its own uv environment. Messages go over a socket, and frames through shared memory as NumPy arrays. Workers are supervised and restarted, and calls time out.
 - **Extension points:**
 
   | Point | What it adds | Phase |
   |---|---|---|
-  | Processing node | A node in the registry, usable in any recipe, live or batch | P2.03, P2.05 |
-  | Workflow | A workflow in the catalogue, run as a job | P2.06 |
-  | Artifact | An output of a known kind (image, pyramid, volume, table, annotations, report section), which the host stores and serves | P2.07 |
-  | UI panel | A panel described as data (JSON Schema forms, actions, results), which the app renders | P2.07 |
+  | Processing node | A node in the registry, usable in any recipe, live or batch | P2.03a, P2.03b, P2.05 |
+  | Workflow | A workflow in the catalogue, run as a job | P2.06a, P2.06b |
+  | Artifact | An output of a known kind (image, pyramid, volume, table, annotations, report section), which the host stores and serves | P2.07a |
+  | UI panel | A panel described as data (JSON Schema forms, actions, results), which the app renders | P2.07b |
 
 - **First-party extensions** (M3) live in `extensions/`. They are built and packed like a third party's, using only the public SDK.
 
@@ -654,16 +654,27 @@ The tables give each phase's scope. The detailed specs (goal, scope, example, do
 
 ### Milestone 2: extensions
 
+Split along their seams before they start (Q53), each under 2,000 lines at ×1.3. The specs are in [`m2/phases.md`](m2/phases.md).
+
 | ID | Phase | Scope | Try it | ADRs |
 |---|---|---|---|---|
-| P2.01 | Packages and the registry | `.tetx` format, manifest, versions and compatibility, install, enable, disable, remove; the `extensions` Thing | Install a package with `curl` | 0025 |
-| P2.02 | The Rust ABI and SDK | `tetera-ext-sdk`: a versioned C ABI, safe traits and macros, panics caught, ABI compatibility tests | `ext-invert`, a Rust node extension | 0026 |
-| P2.03 | Rust nodes, and the GPU | Extension nodes in the registry and in recipes; GPU access through the SDK (context, stream, device buffers, the extension's PTX) | `ext-invert` on the GPU, in a live recipe | 0027 |
-| P2.04 | The Python runtime | `tetera-shm`; a worker per extension; uv environments; the IPC protocol; supervision, restart, timeouts; the `tetera_ext` package | `ext-py-threshold`, a Python node | 0028 |
-| P2.05 | Python nodes in recipes | Python nodes in live and batch recipes, mixed with Rust; transfer costs measured | A mixed recipe, live | — |
-| P2.06 | Workflow extensions | The workflow trait and its limited instrument API, in Rust and Python; runs as jobs; cancel; the `workflows` Thing | `ext-spiral-scan` | 0029 |
-| P2.07 | Artifacts and UI panels | Artifact kinds (image, pyramid, volume, table, annotations, report section), stored and served; panels described as data, for M4 | An extension that writes a table and declares a panel | 0030 |
-| P2.08 | The developer kit; Milestone 2 close | `cargo xtask ext new / pack / install`; Rust and Python templates; the extension guide; G3; the retrospective | Make, pack and install an extension from the template | — |
+| P2.00 | The status while a job holds the camera | The camera's health knows when a hardware job holds it (M1's retrospective) | A soak with no camera Fault | — |
+| P2.01a | Packages: the manifest and the reader | `tetera-ext`; the `.tetx` manifest, the extension API's version, a guarded reader | A hostile package refused | 0025 |
+| P2.01b | Installed extensions, and the `extensions` Thing | On disk; install, enable, disable, remove, at the next start; the load plan; the upload route; the status | Install a package with `curl` | — |
+| P2.02a | The C ABI and the loader | `tetera-ext-sdk`'s ABI 1: tables, values, ownership, panics caught; the loader | `ext-hello` loaded | 0026 |
+| P2.02b | The SDK's node trait, and `ext-invert` | Safe traits, `export!`, parameters, `run_in_memory`, ABI compatibility tests | `ext-invert`, a Rust node extension | — |
+| P2.03a | Extension nodes in the registry and in recipes | Owned names; one registry, shared; the node adapter; the catalogue | `ext-invert` in a live recipe | — |
+| P2.03b | The GPU through the SDK | The context, the stream, buffers under a budget, the extension's kernels from bytes | `ext-invert` on the GPU, live | 0027 |
+| P2.04a | Shared memory and the worker's protocol | `tetera-shm`; the messages over a socket pair; `tetera_ext`'s first part; G1p | A frame to Python and back | 0028 |
+| P2.04b | Environments, the worker and `tetera_ext` | uv environments at install; the worker; `@node` | `ext-py-threshold`, a Python node | — |
+| P2.04c | The worker's supervision | Start, ping and call time-outs; restarts; idle stops; the status | A worker that crashes mid-call | — |
+| P2.05 | Python nodes in recipes | Python nodes in live and batch recipes, mixed with Rust; segments reused; transfer costs measured | A mixed recipe, live | — |
+| P2.06a | Workflow extensions in Rust, and the `workflows` Thing | The limited instrument API; workflows as hardware jobs; cancel; the `workflows` Thing | `ext-spiral-scan` | 0029 |
+| P2.06b | Workflow extensions in Python | The worker's instrument calls; `@workflow`; cancel | `ext-py-spiral-scan` | — |
+| P2.07a | Artifacts | Image, pyramid, volume, table, annotations, report section: written, stored, served | A table and annotations from a node | 0030 |
+| P2.07b | UI panels as data | Panels as JSON Schema forms, actions and result views, checked and served, for M4 | `ext-regions`'s panel | — |
+| P2.08a | The developer kit | `cargo xtask ext new / pack / install`; Rust and Python templates; the extension guide | Make, pack and install an extension from the template | — |
+| P2.08b | Milestone 2 close | The extension paths' budgets; the soak with extensions; ABI 1 frozen; G3; the retrospective; the milestone's demo | The milestone's demo | — |
 
 ### Milestone 3: extension nodes and workflows
 
@@ -715,11 +726,13 @@ Each driver phase is *Done* only after the owner has run its manual test on the 
 | P5.06 | Performance | The raw path at the camera's rate to scratch; preview latency and rate; GPU tuning; memory; several clients; H.264 only if needed | — |
 | P5.07 | Packaging and release 1.0 | A `.deb` and the systemd unit for WSL; a Windows bootstrap (`.wslconfig`, the task, usbipd); a 24-hour soak; the user's guide; the release; the retrospective | 0042 |
 
-**In all:** 75 phases, plus the spike: M1 38, M2 8, M3 10, M4 12, M5 7.
+**In all:** 95 phases, plus the spike: M1 49, as delivered; M2 17, as specified; M3 10, M4 12, M5 7.
 
-**Each phase's status** is in [`m1/notes/README.md`](m1/notes/README.md): *Not started*, *In review* or *Done*.
+**Each phase's status** is in its milestone's notes' index, [`m1/notes/README.md`](m1/notes/README.md) and [`m2/notes/README.md`](m2/notes/README.md): *Not started*, *In review* or *Done*.
 
 **Milestone 1's detailed specs** are in [`m1/phases.md`](m1/phases.md): about 34,800 lines by first estimates. P1.14 and P1.15 were over 2,000 lines, and the owner split each in two on 2026-11-26.
+
+**Milestone 2's** are in [`m2/phases.md`](m2/phases.md), approved by the owner on 2026-11-30: about 20,900 lines by first estimates, 27,100 at ×1.3.
 
 ## 10. Planned ADRs
 
@@ -751,12 +764,12 @@ Numbered across the project. Each is written in the phase named.
 | 0022 | Scan planning and the scan engine | P1.17a |
 | 0023 | The calibration model | P1.18a |
 | 0024 | Power actions under WSL2 | P1.20c |
-| 0025 | Extension packages | P2.01 |
-| 0026 | The Rust extension ABI | P2.02 |
-| 0027 | GPU access for extensions | P2.03 |
-| 0028 | The Python extension runtime | P2.04 |
-| 0029 | Workflow extensions | P2.06 |
-| 0030 | Artifacts and UI panels from extensions | P2.07 |
+| 0025 | Extension packages | P2.01a |
+| 0026 | The Rust extension ABI | P2.02a |
+| 0027 | GPU access for extensions | P2.03b |
+| 0028 | The Python extension runtime | P2.04a |
+| 0029 | Workflow extensions | P2.06a |
+| 0030 | Artifacts and UI panels from extensions | P2.07a |
 | 0031 | Stitching | P3.02 |
 | 0032 | Deep-zoom serving | P3.03 |
 | 0033 | Volumes on the media plane | P3.07 |
@@ -948,7 +961,7 @@ A first draft. **From P1.01, [`setup/toolchain.md`](setup/toolchain.md) is the g
 | R7 | **WSL doesn't start without a login,** and stops when idle | The instrument isn't there after a reboot | `instanceIdleTimeout=-1` in `.wslconfig`; a Windows task at boot (P1.13a for development, P5.07 hardened) (Q12) |
 | R8 | **Scope:** 75 phases | A long project | Checkpoints give usable increments. Estimates before the code. Cut lines: P3.08 (object recognition), P3.05 (tiled z-stack) and P4.10's reports can move to a later release |
 | R9 | **The extension ABI** must stay stable across SDK versions | Old extensions break, or crash the server | A versioned C ABI checked at install; panics caught; tests against the previous SDK version; Python in separate processes |
-| R10 | **Extensions as the only home** of stitching, deep zoom, depth from focus and volumes | The SDK must be rich enough for heavy, GPU-bound nodes | P2.03 gives Rust extensions the GPU; P3.01 is a small extension that proves the path before P3.02 |
+| R10 | **Extensions as the only home** of stitching, deep zoom, depth from focus and volumes | The SDK must be rich enough for heavy, GPU-bound nodes | P2.03b gives Rust extensions the GPU; P3.01 is a small extension that proves the path before P3.02 |
 | R11 | **The host's sleep, and WSL's clock drift** | Wrong wall-clock times in metadata | A monotonic clock; UTC mapped at start-up and re-checked; a status warning on drift |
 | R12 | **The browser at 30–60 fps** at high resolution | Jank in the live view | Viewport-sized frames, decoding in a worker, WebGL |
 | R13 | **Upstream teta-wot gaps** | A phase waits on an upstream release | Small U-phases; or a local route, recorded in an ADR, until the release (Q51) |
@@ -1028,6 +1041,19 @@ Each question has this draft's assumption in **bold**. Answer any of them, and t
 - **Q33. Object recognition.** Classical image processing (scikit-image, for example), a model run with ONNX Runtime, or PyTorch? Where would a model's weights come from, under which licence? **Classical first; an ONNX model optional, if its weights' licence allows.** *Answered: see the table above.*
 - **Q34. Trust.** Are extensions trusted code, or should packages be signed and checked? **Trusted, and unsigned, in v1.**
 - **Q35. UI from extensions.** Panels described as data only, or real frontend code loaded at run time? **Data only.**
+
+Asked with Milestone 2's specs on 2026-11-30, each explained in [`m2/phases.md`](m2/phases.md#questions-for-the-owner). *Answered: the owner approved every answer below on 2026-11-30.*
+
+- **Q53. Splitting M2.** The plan's eight phases split into 16 along their seams now, rather than at their second estimates? **Yes: 17 with P2.00, none over 2,000 at ×1.3.**
+- **Q54. The status's false faults.** In a phase of their own, first, or with P2.01b's change to the status? **Their own, P2.00, first.**
+- **Q55. When changes to extensions take effect.** At the next start, through `power`'s restart, or at once? **At the next start; native libraries are never unloaded.**
+- **Q56. The ABI's version during M2.** ABI 1 grows in place until M2's close, then is frozen? **Yes.**
+- **Q57. Reading `.tetx` zips.** The `zip` crate, deflate only, or a reader of our own? **The `zip` crate, deflate only.**
+- **Q58. The Python SDK's dependencies.** NumPy (native code, a new class) and pytest, locked by uv? **Yes.**
+- **Q59. The worker's channel.** A socket pair on the worker's descriptor 3, or JSON on stdin and stdout? **A socket pair.**
+- **Q60. Permissions.** `gpu` and `instrument` declared in the manifest, and lent only as declared? **Yes; extensions stay trusted (Q34).**
+- **Q61. Where M2's samples live.** `extensions/samples/rust/` and `extensions/samples/python/`? **Yes.**
+- **Q62. The `workflows` Thing.** Extension workflows only, or the stock ones too? **Extension workflows only in M2.**
 
 ### F. Data and the Workspace
 
@@ -1221,3 +1247,5 @@ Each question has this draft's assumption in **bold**. Answer any of them, and t
 | 2026-11-30 | **P1.21's second estimate,** before its code: code 820 (`cargo xtask perf` 260: the budgets of §6.15, six examples run in release and their `perf:` lines read, the baseline written with the machine it ran on; `cargo xtask soak` 500: the release server on a data root of its own, a preview client and a loop of captures, batches and scans over HTTP, the server's memory, VRAM, handles and disk sampled, a trend found by the Theil–Sen slope, and the report; the gate's G3 steps and the command line 40; a leak a feature injects, for the soak to catch, 20) · tests 320 · examples 80 · docs-as-code 40 · glue 20 = 1,280, 1,664 at ×1.3, against 950 first. Under 2,000: one phase |
 | 2026-11-30 | **P1.21 measured 2,499 lines against its estimate of 1,280 (×1.95):** code 1,346, tests 1,035, the tests doubled by a fake server that G3's mutants asked for, to drive the soak's orchestration. `cargo xtask perf` judges §6.15's budgets from six examples' `perf:` lines: on the RTX A2000, eight met, and the virtual camera's full frame still (41 ms) and jogging at 1 mm/s (123 ms) missed and explained, as P1.12c measured them on the RTX 3070 Ti. `cargo xtask soak` finds growth by the Theil–Sen slope and its confidence interval; a leak injected on purpose was caught in five minutes. **Milestone 1:** P1.01 to P1.20c measured 88,186 lines against 65,500 estimated (×1.35); the [retrospective](m1/retrospective.md) has each phase, and what M2 inherits ([notes](m1/notes/P1.21-milestone-1-close.md#size)) |
 | 2026-11-30 | **Milestone 1 closed:** the owner ran the milestone's demo on P1.21's branch after G3, and every step passed: Checkpoints A, B and C from the installed system service, P1.19c's OME-TIFF in Fiji with Bio-Formats, the status and the logs, and P1.20c's four power actions for real, the service and WSL restarted and Windows rebooted and shut down. P1.21 merged without a release tag; M2 starts with its own approval ([notes](m1/notes/P1.21-milestone-1-close.md#the-owners-checkpoints)) |
+| 2026-11-30 | **Milestone 2's phase specs drafted** in [`m2/phases.md`](m2/phases.md) for the owner's review: the plan's eight phases split along their seams into 16, and P2.00 added for the status's false faults that M1's retrospective found; 17 phases, about 20,900 lines by first estimates, none over 2,000 at ×1.3. Questions Q53–Q62 asked with them, each with the answer the specs assume. 95 phases in all |
+| 2026-11-30 | **The owner approved Milestone 2's specs,** with every answer they assumed: M2 split into 17 phases (Q53), P2.00 first (Q54); changes to extensions at the next start (Q55); ABI 1 growing until M2's close, then frozen (Q56); the `zip` crate, deflate only (Q57); NumPy and pytest for the Python SDK (Q58); a socket pair to each worker (Q59); `gpu` and `instrument` permissions (Q60); samples in `extensions/samples/` (Q61); extension workflows alone in the `workflows` Thing (Q62) |
