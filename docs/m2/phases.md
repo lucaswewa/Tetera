@@ -101,6 +101,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | ADRs | 0025 extension packages |
 | Gates | G1; G2 (the lock file) |
 | First estimate | code 560 (the manifest and its checks 230; the reader, guarded 200; the package's SHA-256 and its versions 60; a writer for tests and `pack` 70) · tests 520 · examples 100 · docs-as-code 40 · glue 30 = **1,250** (1,630 at ×1.3) |
+| Second estimate | code 680 (the manifest and its checks 270, read in two steps so that a newer API's fields are its range's to refuse; the reader, guarded, each entry unpacked through a limit before anything is written, 230; the platform, from the library's ELF header, 50; the package's SHA-256 and its versions 50; a writer 80) · tests 580 (the hostile packages written by hand, byte by byte, 120) · examples 110 · docs-as-code 40 · glue 40 = **1,450** (1,890 at ×1.3), on 2026-12-01 |
 
 **Goal.** Read a `.tetx` and know whether this Tetera can take it, before anything is written.
 
