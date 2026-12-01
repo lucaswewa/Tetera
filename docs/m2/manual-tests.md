@@ -73,3 +73,14 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch.
   6. Stop the server with Ctrl-C and start it again as in step 2. Then `curl -s http://127.0.0.1:8311/extensions/plan` — expect `"does":"load"` — and `curl -s http://127.0.0.1:8311/status/status` — expect the `extensions` subsystem `"ok"`, `["1 loaded"]`.
   7. `curl -s -X POST -H 'Content-Type: application/json' -d '{"id": "org.example.invert"}' http://127.0.0.1:8311/extensions/remove`. Start the server again — expect the plan `"does":"removed"`. Start it once more — expect `curl -s http://127.0.0.1:8311/extensions/installed` to give `[]`.
 - **Result:** see the [notes](notes/P2.01c-the-extensions-thing.md#manual-test).
+
+## P2.02a: The C ABI, the loader and the description
+
+- **Prerequisites:** the phase's branch; Python 3 for its `zipfile`; `curl`.
+- [ ] `cargo run --release -p tetera-ext --example loader` — expect four installs, then at the start: `org.tetera.samples.hello` loaded, its table ABI 1 and its description `{"nodes":[{"id":"hello.greet"}],"workflows":[],"panels":[]}`; refused, each with why: `org.example.abi`, "built for ABI 2, and this Tetera loads ABI 1"; `org.example.bare`, "has no `tetera_extension`"; `org.example.panics`, "its `describe` panicked: it panicked: a fixture's describe panics" (its panic's message is also on the terminal); and "The process goes on."
+- [ ] **On a server.**
+  1. `cargo build --release -p ext-hello`. In a scratch folder, pack `extensions/samples/rust/ext-hello/manifest.toml` with `target/release/libext_hello.so` as `lib/libext_hello.so` into `hello.tetx`. Pack the same manifest with `/usr/lib/x86_64-linux-gnu/libz.so.1` as `lib/libext_hello.so`, and the id changed to `org.example.zlib`, into `zlib.tetx`. Use Python's `zipfile`, as P2.01a's entry does.
+  2. Start `cargo run --release -p tetera-server --features cuda -- --port 8311 --data-root /tmp/p202a`. Upload both with `curl --data-binary @… -H 'Content-Type: application/octet-stream' http://127.0.0.1:8311/extensions/packages`, then stop the server with Ctrl-C and start it again.
+  3. `curl -s http://127.0.0.1:8311/extensions/plan` — expect `org.tetera.samples.hello` `"does":"load"`, and `org.example.zlib` `"does":"failed"`, "its library has no `tetera_extension`".
+  4. `curl -s http://127.0.0.1:8311/status/status` — expect the `extensions` subsystem `"degraded"`, naming `org.example.zlib` and why. The server goes on serving.
+- **Result:** see the [notes](notes/P2.02a-the-c-abi-the-loader-and-the-description.md#manual-test).
