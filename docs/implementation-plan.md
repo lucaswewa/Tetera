@@ -284,7 +284,7 @@ Tetera/
 | `logs` | Records, filters, live tail | P1.20 |
 | `power` | Restart the service or WSL; reboot or shut down the host | P1.20 |
 | `settings` | System, display defaults, data and scratch locations | P1.20 |
-| `extensions` | Installed packages; install, enable, disable, remove | P2.01b |
+| `extensions` | Installed packages; install, enable, disable, remove | P2.01c |
 | `workflows` | The workflow catalogue and runs: extension workflows in M2 (Q62) | P2.06a |
 | `workspace` | Measurements, annotations, analysis results, reports | P4.10 |
 
@@ -660,7 +660,8 @@ Split along their seams before they start (Q53), each under 2,000 lines at ×1.3
 |---|---|---|---|---|
 | P2.00 | The status while a job holds the camera | The camera's health knows when a hardware job holds it (M1's retrospective) | A soak with no camera Fault | — |
 | P2.01a | Packages: the manifest and the reader | `tetera-ext`; the `.tetx` manifest, the extension API's version, a guarded reader | A hostile package refused | 0025 |
-| P2.01b | Installed extensions, and the `extensions` Thing | On disk; install, enable, disable, remove, at the next start; the load plan; the upload route; the status | Install a package with `curl` | — |
+| P2.01b | Installed extensions | On disk; install, enable, disable, remove, at the next start; the load plan | Install, start again, remove | — |
+| P2.01c | The `extensions` Thing | The Thing; the upload route; the status | Install a package with `curl` | — |
 | P2.02a | The C ABI and the loader | `tetera-ext-sdk`'s ABI 1: tables, values, ownership, panics caught; the loader | `ext-hello` loaded | 0026 |
 | P2.02b | The SDK's node trait, and `ext-invert` | Safe traits, `export!`, parameters, `run_in_memory`, ABI compatibility tests | `ext-invert`, a Rust node extension | — |
 | P2.03a | Extension nodes in the registry and in recipes | Owned names; one registry, shared; the node adapter; the catalogue | `ext-invert` in a live recipe | — |
@@ -726,7 +727,7 @@ Each driver phase is *Done* only after the owner has run its manual test on the 
 | P5.06 | Performance | The raw path at the camera's rate to scratch; preview latency and rate; GPU tuning; memory; several clients; H.264 only if needed | — |
 | P5.07 | Packaging and release 1.0 | A `.deb` and the systemd unit for WSL; a Windows bootstrap (`.wslconfig`, the task, usbipd); a 24-hour soak; the user's guide; the release; the retrospective | 0042 |
 
-**In all:** 95 phases, plus the spike: M1 49, as delivered; M2 17, as specified; M3 10, M4 12, M5 7.
+**In all:** 96 phases, plus the spike: M1 49, as delivered; M2 18, as specified and split; M3 10, M4 12, M5 7.
 
 **Each phase's status** is in its milestone's notes' index, [`m1/notes/README.md`](m1/notes/README.md) and [`m2/notes/README.md`](m2/notes/README.md): *Not started*, *In review* or *Done*.
 
@@ -1254,3 +1255,4 @@ Asked with Milestone 2's specs on 2026-11-30, each explained in [`m2/phases.md`]
 | 2026-12-01 | **The owner's standing approval for P2.01a–P2.03b,** the six phases of Rust extensions: each merged when its gate passes, a second estimate over 2,000 split along its seams, and a change to teta-wot, if one is needed, made as a U-phase and tagged |
 | 2026-12-01 | **P2.01a's second estimate,** before its code: code 680 (the manifest and its checks 270; the reader, guarded, 230; the platform, from the library's ELF header, 50; the SHA-256 and the versions 50; a writer 80) · tests 580 · examples 110 · docs-as-code 40 · glue 40 = **1,450** (1,890 at ×1.3), against 1,250 first. The manifest is read in two steps, its `extension-api` first, so that a newer API's fields are refused by its range, not as unknown; every entry is unpacked through a limit, to nowhere, before anything is written; the hostile packages of the tests are written by hand, byte by byte, as no zip writer writes them |
 | 2026-12-01 | **P2.01a measured 2,237 lines against its second estimate of 1,450 (×1.54):** code 939, tests 998. `tetera-ext` reads a `.tetx` and refuses a hostile one before anything is written, each refusal naming its guard: the directory's names, kinds, sizes and methods, the manifest read for its API first, every entry unpacked through a limit, and a Rust library's ELF header. `zip` 9.6.1 added, deflate only, with four of its dependencies held to versions two weeks old. ADR-0025 ([notes](m2/notes/P2.01a-packages-the-manifest-and-the-reader.md#size)) |
+| 2026-12-01 | **P2.01b's second estimate, and its split:** P2.01b whole came to 2,260 (2,940 at ×1.3), against 1,480 first. The agent split it, under the owner's standing approval: **P2.01b, installed extensions:** code 580 (the folder and each extension's state 150; installing, unpacked into a fresh folder and renamed, the conflict, nothing half-done 200; enable, disable, remove and the list 80; the load plan, and what waits for a restart 150) · tests 600 · examples 130 · docs-as-code 30 · glue 10 = **1,350** (1,760 at ×1.3); **P2.01c, the `extensions` Thing,** the upload route and the status, **910** (1,180). P2.01a's ×1.54 is in these figures. 96 phases |
