@@ -2,7 +2,7 @@
 //! [`runner`](crate::runner) runs.
 
 use crate::reach::Reach;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// A gate's level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,8 +60,9 @@ impl Level {
 pub struct Options {
     /// The level.
     pub level: Level,
-    /// The ref whose merge base with `HEAD` the change is measured from.
-    pub base: String,
+    /// The ref whose merge base with `HEAD` the change is measured from, if one was given;
+    /// otherwise [`crate::reach::default_base`]'s.
+    pub base: Option<String>,
     /// Run the CUDA tests even if no reached package has a `cuda` feature.
     pub cuda: bool,
     /// Run the Python tests.
@@ -81,13 +82,21 @@ impl Options {
     pub fn new(level: Level) -> Self {
         Self {
             level,
-            base: "main".to_string(),
+            base: None,
             cuda: false,
             python: false,
             jobs: 0,
             mutants: false,
             in_clone: false,
             mutants_diff: None,
+        }
+    }
+
+    /// The ref the change is measured from in the repository at `root`.
+    pub fn base_in(&self, root: &Path) -> String {
+        match &self.base {
+            Some(base) => base.clone(),
+            None => crate::reach::default_base(root).to_string(),
         }
     }
 }

@@ -1,6 +1,6 @@
 # Mutants built from clean
 
-- **Status:** In review: its own pull request, by the owner's choice
+- **Status:** Done: its own pull request, merged on the owner's word
 - **Found in:** P2.02b (2026-12-01), plan risk R11
 - **Size:** no estimate (not a phase) → measured 815: code 317, tests 498
 
@@ -73,7 +73,7 @@ Each build line in `target/mutants-check/mutants.out/log/*.log` starts with `…
 ## Follow-ups and known gaps
 
 - `~/.cache/tetera/cargo-clean-first` is no longer needed.
-- **The gate's base from a worktree:** `--base` defaults to the local `main`, which lags `origin/main` there after a merge. Until the gate checks it, pass `--base origin/main` from a worktree.
-- **The stall test's waits** (`tetera-sim`, from P1.20a): its two spin loops on `is_stalled` have no bound, so a stream that never stalls hangs the test past cargo-mutants' timeout, and the gate's mutants step fails on the timeout.
+- **The gate's base from a worktree:** `--base` defaults to the local `main`, which lags `origin/main` there after a merge. Fixed since: [gates measured from origin/main](gates-measured-from-origin-main.md).
+- **The stall test's waits** (`tetera-sim`, from P1.20a): its two spin loops on `is_stalled` have no bound, so a stream that never stalls hangs the test past cargo-mutants' timeout, and the gate's mutants step fails on the timeout. Fixed since: [simulator tests that hung](simulator-tests-that-hung.md).
 - `--test-workspace` is refused, not supported. Supporting it would mean cleaning every member for each mutant. Tetera's `mutants.toml` doesn't set it.
 - `--test-tool nextest` goes through the same rules (`nextest run --no-run`, then `nextest run`), untried: Tetera doesn't use nextest.

@@ -15,7 +15,8 @@ tasks:
                               phase (G1)       everything the change reaches, with stress runs
                               checkpoint (G2)  everything, on a fresh clone of the commit
                               milestone (G3)   the checkpoint, and the release's checks
-      --base <ref>          measure the change from this ref's merge base (default: main)
+      --base <ref>          measure the change from this ref's merge base (default: origin/main,
+                            or main in a repository without it)
       --cuda                run the CUDA tests even where no reached package has a `cuda` feature
       --python              run the Python tests
       --jobs <n>            runs side by side in the stress step (default: one per 2 CPUs, at most 8)
@@ -76,7 +77,7 @@ pub fn parse_gate(args: &[String]) -> Result<Options, String> {
     while let Some(arg) = args.next() {
         let mut value = || args.next().cloned().ok_or(format!("{arg} needs a value"));
         match arg.as_str() {
-            "--base" => opts.base = value()?,
+            "--base" => opts.base = Some(value()?),
             "--jobs" => {
                 let v = value()?;
                 opts.jobs = v
@@ -107,14 +108,16 @@ mod tests {
     fn the_level_comes_first_and_options_follow() {
         let opts = parse(&["phase", "--base", "origin/main", "--jobs", "4", "--cuda"]).unwrap();
         assert_eq!(opts.level, Level::Phase);
-        assert_eq!(opts.base, "origin/main");
+        assert_eq!(opts.base.as_deref(), Some("origin/main"));
         assert_eq!(opts.jobs, 4);
         assert!(opts.cuda && !opts.python && !opts.mutants && !opts.in_clone);
     }
 
     #[test]
-    fn defaults_measure_from_main() {
-        assert_eq!(parse(&["quick"]).unwrap(), Options::new(Level::Quick));
+    fn without_a_base_the_gate_picks_it() {
+        let opts = parse(&["quick"]).unwrap();
+        assert_eq!(opts, Options::new(Level::Quick));
+        assert_eq!(opts.base, None);
     }
 
     #[test]
