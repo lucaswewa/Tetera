@@ -48,6 +48,9 @@
    - an extension implements `Extension`;
    - `export!` expands into the symbol and the table, made from an SDK macro, so that the extension's crate needs no unsafe code;
    - the extension is made once, the first time the host asks, and kept for the library's life.
+   - **the node trait** (P2.02c): a `Node` gives its descriptor, in the pipeline's JSON, and its steps from parameters that serde reads and `schemars` describes. `export!(nodes: [A, B])` makes the extension from them;
+   - **the SDK checks the host's version** too, and refuses a host of another ABI, reading nothing of its table but its version;
+   - **`run_in_memory`** runs a node on an in-memory host with Tetera's host's rules, so that an extension's tests need no Tetera. The host's values, `Data`, are the SDK's for it.
 
 ## Consequences
 
