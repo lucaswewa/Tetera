@@ -438,13 +438,13 @@ GPU-first, with a bit-exact CPU reference on each backend, and the two backends 
 
 - **A package** is a `.tetx` zip (Q30): `manifest.toml` (id, version, the SDK version it needs, kind, entry points, permissions), its payload (a Linux `.so`, or a Python package with a lock file), and its licences.
 - **Rust extensions** (P2.02a–P2.02c): in-process `cdylib`s behind a versioned C ABI. The SDK's macros generate the glue. A panic is caught at the boundary, and a version mismatch is refused at install.
-- **GPU access for Rust extensions** (P2.03b): the SDK gives an extension a handle to the host's CUDA context and stream. The extension can allocate device buffers, load its own PTX, and receive frames already on the GPU.
+- **GPU access for Rust extensions** (P2.03b, P2.03c): the SDK gives an extension a handle to the host's CUDA context and stream. The extension can allocate device buffers, load its own PTX, and receive frames already on the GPU.
 - **Python extensions** (P2.04a–P2.04c): one worker process each, with its own uv environment. Messages go over a socket, and frames through shared memory as NumPy arrays. Workers are supervised and restarted, and calls time out.
 - **Extension points:**
 
   | Point | What it adds | Phase |
   |---|---|---|
-  | Processing node | A node in the registry, usable in any recipe, live or batch | P2.03a, P2.03b, P2.05 |
+  | Processing node | A node in the registry, usable in any recipe, live or batch | P2.03a, P2.03b, P2.03c, P2.05 |
   | Workflow | A workflow in the catalogue, run as a job | P2.06a, P2.06b |
   | Artifact | An output of a known kind (image, pyramid, volume, table, annotations, report section), which the host stores and serves | P2.07a |
   | UI panel | A panel described as data (JSON Schema forms, actions, results), which the app renders | P2.07b |
@@ -666,7 +666,8 @@ Split along their seams before they start (Q53), each under 2,000 lines at ×1.3
 | P2.02b | Calls across the boundary: values and outputs | Steps prepared, run and released; inputs lent, outputs the host's; panics in a step | `ext-hello`'s step run | — |
 | P2.02c | The SDK's node trait, and `ext-invert` | Safe traits, `export!`, parameters, `run_in_memory`, ABI compatibility tests | `ext-invert`, a Rust node extension | — |
 | P2.03a | Extension nodes in the registry and in recipes | Owned names; one registry, shared; the node adapter; the catalogue | `ext-invert` in a live recipe | — |
-| P2.03b | The GPU through the SDK | The context, the stream, buffers under a budget, the extension's kernels from bytes | `ext-invert` on the GPU, live | 0027 |
+| P2.03b | The GPU through the host's table | The context, the stream, buffers under a budget, the extension's kernels from bytes, the `gpu` permission | A fixture's kernel on the host's GPU | 0027 |
+| P2.03c | Extension nodes on the GPU | Device values across the boundary; backends; `ext-invert`'s kernel | `ext-invert` on the GPU, live | — |
 | P2.04a | Shared memory and the worker's protocol | `tetera-shm`; the messages over a socket pair; `tetera_ext`'s first part; G1p | A frame to Python and back | 0028 |
 | P2.04b | Environments, the worker and `tetera_ext` | uv environments at install; the worker; `@node` | `ext-py-threshold`, a Python node | — |
 | P2.04c | The worker's supervision | Start, ping and call time-outs; restarts; idle stops; the status | A worker that crashes mid-call | — |
@@ -728,7 +729,7 @@ Each driver phase is *Done* only after the owner has run its manual test on the 
 | P5.06 | Performance | The raw path at the camera's rate to scratch; preview latency and rate; GPU tuning; memory; several clients; H.264 only if needed | — |
 | P5.07 | Packaging and release 1.0 | A `.deb` and the systemd unit for WSL; a Windows bootstrap (`.wslconfig`, the task, usbipd); a 24-hour soak; the user's guide; the release; the retrospective | 0042 |
 
-**In all:** 97 phases, plus the spike: M1 49, as delivered; M2 19, as specified and split; M3 10, M4 12, M5 7.
+**In all:** 98 phases, plus the spike: M1 49, as delivered; M2 20, as specified and split; M3 10, M4 12, M5 7.
 
 **Each phase's status** is in its milestone's notes' index, [`m1/notes/README.md`](m1/notes/README.md) and [`m2/notes/README.md`](m2/notes/README.md): *Not started*, *In review* or *Done*.
 
@@ -1268,3 +1269,4 @@ Asked with Milestone 2's specs on 2026-11-30, each explained in [`m2/phases.md`]
 | 2026-12-01 | **P2.02c measured 1,235 lines written against its second estimate of 1,310 (×0.94),** and 258 of `Data` moved: code 455, tests 518. `Node` in safe Rust, its descriptor in the pipeline's JSON, its parameters through serde and their schema; `export!(nodes: […])`; `run_in_memory` on an in-memory host with Tetera's rules; the SDK checks the host's version. `ext-invert` builds under `forbid(unsafe_code)` and inverts a frame through the loader. Two old tests made robust against load and WSL's clock ([notes](m2/notes/P2.02c-the-sdks-node-trait-and-ext-invert.md#size)) |
 | 2026-12-02 | **P2.03a's second estimate,** before its code: code 620 (owned names 100; a node's extension in its descriptor 30; the node adapter 260; the nodes registered and checked 100; one registry shared 130) · tests 550 · examples 200 · docs-as-code 40 · glue 30 = **1,440** (1,870 at ×1.3), against 1,350 first |
 | 2026-12-02 | **P2.03a measured 1,688 lines against its second estimate of 1,440 (×1.17):** code 572, tests 740. Owned names in the pipeline; an extension's node as a pipeline node, checked and registered at a start, an extension refused whole on a clash or a node it can't be; one registry for the `pipeline` Thing, its batches and the previews; the catalogue says each node's extension; a preview's own recipe, run on its image before it is encoded, so an extension's node reaches the live view. ADR-0012 amended ([notes](m2/notes/P2.03a-extension-nodes-in-the-registry-and-in-recipes.md#size)) |
+| 2026-12-02 | **P2.03b's second estimate, and its split:** P2.03b whole came to 1,810 (2,350 at ×1.3), against 1,500 first. The agent split it, under the owner's standing approval, which covers both halves: **P2.03b, the GPU through the host's table:** code 690 (ABI 1's GPU functions 60; modules from bytes 40; the host's GPU functions under an extensions budget and the `gpu` permission 300; each extension's GPU state 70; the SDK's wrappers 220) · tests 560 · examples 120 · docs-as-code 40 · glue 30 = **1,440** (1,870 at ×1.3); **P2.03c, extension nodes on the GPU,** device values, backends and `ext-invert`'s kernel, **740** (960). 98 phases |
