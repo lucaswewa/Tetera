@@ -20,7 +20,7 @@ import numpy as np
 _FOLDER = "/dev/shm"
 
 # A name as the host gives one. Nothing else is opened: no path, no other program's memory.
-_NAME = re.compile(r"tetera-[0-9]+-[0-9]+", re.ASCII)
+_NAME = re.compile(r"tetera-[0-9]+-[0-9]+")
 
 # The samples a segment holds: 8-bit, 16-bit and float, little-endian.
 _SAMPLES = ("|u1", "<u2", "<f4")

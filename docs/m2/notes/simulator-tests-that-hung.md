@@ -1,6 +1,6 @@
 # Simulator tests that hung
 
-- **Status:** In review: one pull request with [gates measured from origin/main](gates-measured-from-origin-main.md), by the owner's choice
+- **Status:** Done: one pull request with [gates measured from origin/main](gates-measured-from-origin-main.md), by the owner's choice
 - **Found in:** a G2 run with `--mutants` for the mutants change (pull request 65), 2026-12-02
 - **Size:** no estimate (not a phase) → measured 18: all tests
 

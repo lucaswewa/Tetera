@@ -20,9 +20,6 @@ use std::ptr::NonNull;
 use std::sync::atomic::{AtomicU64, Ordering};
 use tetera_core::{Error, Result};
 
-/// The names tried for a segment, past those that a dead process of the same number left.
-const NAMES_TRIED: u32 = 1_000;
-
 /// The number in the next segment's name.
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
@@ -66,14 +63,13 @@ impl Segment {
         let failed =
             |e: Errno| Error::internal(format!("a segment of {len} bytes can't be made: {e}"));
         let flags = shm::OFlags::CREATE | shm::OFlags::EXCL | shm::OFlags::RDWR;
-        let mut tried = 0;
         let (name, fd) = loop {
             let n = NEXT.fetch_add(1, Ordering::Relaxed);
             let name = format!("tetera-{}-{n}", std::process::id());
             match shm::open(path(&name), flags, Mode::RUSR | Mode::WUSR) {
                 Ok(fd) => break (name, fd),
-                // Left by a dead process of this number: another name.
-                Err(Errno::EXIST) if tried < NAMES_TRIED => tried += 1,
+                // Left by a dead process of this number: the next name.
+                Err(Errno::EXIST) => {}
                 Err(e) => return Err(failed(e)),
             }
         };
