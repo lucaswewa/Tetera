@@ -447,6 +447,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | ADRs | 0028 (the protocol) |
 | Gates | G1, G1p |
 | First estimate | from P2.04a's split: code 640 (the messages and their values 240; their framing, the channel and its calls, the worker's descriptor 250; the Python side's 150) · tests 600 (Rust 400, pytest 200) · examples 150 · docs-as-code 40 · glue 20 = **1,450** (1,890 at ×1.3); its own second estimate comes before its code |
+| Second estimate | code 710 · tests 620 · examples 120 · docs-as-code 40 · glue 10 = **1,500** (1,950 at ×1.3) |
 
 **Goal.** Frames and messages between the server and a Python process, fast and safe.
 
