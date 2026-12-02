@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Approved by the owner**, 2026-11-30, with every answer it assumed to Q53–Q62 |
-| Covers | Every phase of Milestone 2, extensions: P2.00 and P2.01a–P2.08b; P2.01c, P2.02b, P2.03c and P2.04b from the splits of P2.01b, P2.02a, P2.03b and P2.04a, 2026-12-01 and 02 |
+| Covers | Every phase of Milestone 2, extensions: P2.00 and P2.01a–P2.08b; P2.01c, P2.02b, P2.03c, P2.04b and P2.04d from the splits of P2.01b, P2.02a, P2.03b, P2.04a and P2.04c, 2026-12-01 and 02 |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.12](../implementation-plan.md#612-extensions) gives the design, its [§9](../implementation-plan.md#milestone-2-extensions) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | M1 as merged (`d2f28f3`); [M1's retrospective](../m1/retrospective.md), what M2 inherits and how estimates went; OScope's documents on its packages, Rust ABI and Python runtime (its ADRs 0018–0020 and the notes of its P24–P27), read for their ideas under ADR-0002 |
 
@@ -45,9 +45,10 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | [P2.03c](#p203c-extension-nodes-on-the-gpu) | Extension nodes on the GPU | P2.03b | 740 | 960 | G1, G1c |
 | [P2.04a](#p204a-shared-memory-and-the-gates-python-step) | Shared memory, and the gate's Python step | P2.03c | 1,280 | 1,660 | G1, G1p, G2 |
 | [P2.04b](#p204b-the-workers-protocol) | The worker's protocol | P2.04a | 1,450 | 1,890 | G1, G1p |
-| [P2.04c](#p204c-environments-the-worker-and-tetera_ext) | Environments, the worker and `tetera_ext` | P2.04b | 1,280 | 1,660 | G1, G1p |
-| [P2.04d](#p204d-the-workers-supervision) | The worker's supervision | P2.04c | 1,040 | 1,350 | G1, G1p |
-| [P2.05](#p205-python-nodes-in-recipes) | Python nodes in recipes | P2.04d | 1,150 | 1,500 | G1, G1p |
+| [P2.04c](#p204c-python-nodes-and-the-worker) | Python nodes and the worker | P2.04b | 1,205 | 1,570 | G1, G1p |
+| [P2.04d](#p204d-environments-at-install) | Environments at install | P2.04c | 1,110 | 1,440 | G1, G1p |
+| [P2.04e](#p204e-the-workers-supervision) | The worker's supervision | P2.04d | 1,040 | 1,350 | G1, G1p |
+| [P2.05](#p205-python-nodes-in-recipes) | Python nodes in recipes | P2.04e | 1,150 | 1,500 | G1, G1p |
 | [P2.06a](#p206a-workflow-extensions-in-rust-and-the-workflows-thing) | Workflow extensions in Rust, and the `workflows` Thing | P2.05 | 1,530 | 1,990 | G1 |
 | [P2.06b](#p206b-workflow-extensions-in-python) | Workflow extensions in Python | P2.06a | 1,120 | 1,460 | G1, G1p |
 | [P2.07a](#p207a-artifacts) | Artifacts | P2.06b | 1,450 | 1,890 | G1, G1p |
@@ -55,7 +56,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | [P2.08a](#p208a-the-developer-kit) | The developer kit | P2.07b | 1,450 | 1,890 | G1, G1p, G2 |
 | [P2.08b](#p208b-milestone-2-close) | Milestone 2 close | all | 900 | 1,170 | G3 |
 
-**In all:** 21 phases, about **24,900 lines** by first estimates, P2.01c, P2.02b, P2.03c and P2.04b from the splits of P2.01b, P2.02a, P2.03b and P2.04a, about 32,300 at ×1.3. The plan's eight are split along their seams before they start (Q53): M1's 21 phases became 49, most split when their second estimates passed the cap. P2.00 is new: M1's retrospective found the status's false faults (Q54).
+**In all:** 22 phases, about **25,900 lines** by first estimates, P2.01c, P2.02b, P2.03c, P2.04b and P2.04d from the splits of P2.01b, P2.02a, P2.03b, P2.04a and P2.04c, about 33,700 at ×1.3. The plan's eight are split along their seams before they start (Q53): M1's 21 phases became 49, most split when their second estimates passed the cap. P2.00 is new: M1's retrospective found the status's false faults (Q54).
 
 - **Over 2,000 at ×1.3:** none.
 - **Over the 1,500 target, first estimate:** P2.06a, with a split ready.
@@ -426,7 +427,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 - **`python/tetera-ext`'s first part:** segments mapped as NumPy arrays sharing their memory, inputs read-only, through `mmap` (not `multiprocessing.shared_memory`, whose tracker unlinks segments it didn't make before Python 3.13). Its dependencies: NumPy, and pytest for its tests, locked by uv (Q58).
 - **G1p:** `cargo xtask gate` runs the SDK's pytest suite and the Rust tests that need Python, with `TETERA_PYTHON=1`, in place of M1's placeholder. `cargo xtask doctor` needs uv.
 
-**Out of scope.** The messages (P2.04b); starting and supervising workers, and environments (P2.04c, P2.04d).
+**Out of scope.** The messages (P2.04b); starting and supervising workers, and environments (P2.04c, P2.04e).
 
 **Try it.** `segment` (`tetera-shm`): a frame written to a segment, changed by a Python script, read back, and the time each copy takes.
 
@@ -457,7 +458,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 - **Its values:** a step's inputs and outputs, each frame's shape and format with its segment's name, numbers and tables in the message.
 - **`python/tetera-ext`:** the protocol's framing, its messages, and its values as NumPy arrays.
 
-**Out of scope.** Starting and supervising workers (P2.04c, P2.04d); environments (P2.04c).
+**Out of scope.** Starting and supervising workers (P2.04c, P2.04e); environments (P2.04c).
 
 **Try it.** `shm` (`tetera-ext`): a frame sent to a Python script through the protocol, its output read back, and the time a round trip takes.
 
@@ -469,45 +470,75 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 
 ---
 
-## P2.04c: Environments, the worker and `tetera_ext`
+## P2.04c: Python nodes and the worker
 
 | | |
 |---|---|
-| Crates | `tetera-ext`, `python/tetera-ext`, `extensions/samples/python/ext-py-threshold` (new) |
+| Crates | `tetera-ext`, `python/tetera-ext` |
 | Depends on | P2.04b |
-| ADRs | 0028 (environments, the worker) |
+| ADRs | 0028 (the worker) |
 | Gates | G1, G1p |
-| First estimate | code 540 (finding uv and making an environment at install 160; starting a worker and one call 170; `@node`, its schema from type hints, and the worker's loop 210) · tests 480 (Rust 300, pytest 180) · examples 180 · docs-as-code 40 · glue 40 = **1,280** (1,660 at ×1.3) |
+| First estimate | as P2.04c whole, with P2.04d: code 540 (finding uv and making an environment at install 160; starting a worker and one call 170; `@node`, its schema from type hints, and the worker's loop 210) · tests 480 (Rust 300, pytest 180) · examples 180 · docs-as-code 40 · glue 40 = **1,280** (1,660 at ×1.3) |
+| Second estimate | code 510 (a worker's process, its description checked, and a call 170; `@node` and its ports 150; the parameters' schema from type hints 110; the worker's loop 80) · tests 520 (Rust 250, pytest 270) · examples 110 · docs-as-code 50 · glue 15 = **1,205** (1,570 at ×1.3) |
 
-**Goal.** A Python extension's node runs in its own worker and environment.
+**Goal.** A Python extension's node runs in its own worker.
 
 **Scope.**
 
-- **Environments, made at install:** in `<version>/.tetera/venv`, by uv, with the package's Python (`requires-python`), its `uv.lock` installed exactly (`uv sync --frozen`), online or from a wheelhouse, and the host's own `tetera_ext`. If a step fails, the install fails and leaves nothing.
+- **`tetera_ext`:** `@node(id, …)` declares a function as a node: its positional parameters are its inputs, as NumPy arrays; its keyword-only ones its parameters, their schema from type hints and defaults; it returns its outputs.
+- **The worker:** `python -m tetera_ext.worker <entry>`, in the package's folder, one per extension, serving one call at a time.
+- **In `tetera-ext`:** a worker started with a given Python, its nodes described, checked as a Rust extension's are, and run; its standard error kept in a file, its last lines in the error when it can't start.
+- **The host's own `tetera_ext`** goes with the server, so the two sides always agree.
+
+**Out of scope.** Environments and installing (P2.04d); restarts, time-outs and idle stops (P2.04e); nodes in recipes (P2.05).
+
+**Try it.** `python-node` (`tetera-ext`): a Python node described, and a frame thresholded through its worker.
+
+**Done when.** A function with `@node` describes itself to the server, and thresholds a frame.
+
+**Tests** (`TETERA_PYTHON=1`)**.** A worker that starts, describes itself and runs; one whose module is missing or broken, as the error with its last lines; nodes other than its manifest provides; a node that raises, as the call's error with its traceback in the log; the decorator's schemas, and what it refuses (pytest). **Broken on purpose:** the check of its nodes against its manifest.
+
+**Open questions.** None.
+
+---
+
+## P2.04d: Environments at install
+
+| | |
+|---|---|
+| Crates | `tetera-ext`, `extensions/samples/python/ext-py-threshold` (new) |
+| Depends on | P2.04c |
+| ADRs | 0028 (environments) |
+| Gates | G1, G1p |
+| First estimate | from P2.04c's split: code 410 (finding uv 60; an environment made, online or from a wheelhouse, within a limit 190; its nodes kept, and read at a start 160) · tests 420 · examples 200 (with the sample) · docs-as-code 40 · glue 40 = **1,110** (1,440 at ×1.3); its own second estimate comes before its code |
+
+**Goal.** A Python extension installs with its own libraries.
+
+**Scope.**
+
+- **Environments, made at install:** in `<version>/.tetera/venv`, by uv, with the package's Python (`requires-python`), its `uv.lock` installed exactly (`uv sync --frozen`), online or from a wheelhouse. If a step fails, the install fails and leaves nothing.
 - **Finding uv:** the configured path, `TETERA_UV`, `PATH`, then `~/.local/bin`. Without uv, installing a Python extension fails, saying so; Rust extensions are unaffected.
 - **Its nodes, kept at install:** the worker started once to describe them, checked as a Rust extension's are, and kept in `.tetera/nodes.json`, so that a start doesn't run Python.
-- **The worker:** `python -m tetera_ext.worker <entry>`, in the package's folder, one per extension, serving one call at a time.
-- **`tetera_ext`:** `@node(id, …)` declares a function as a node: its positional parameters are its inputs, as NumPy arrays; its keyword-only ones its parameters, their schema from type hints and defaults; it returns its outputs.
 - **`ext-py-threshold`:** a grey image thresholded, the first Python sample, packed with its lock file.
 
-**Out of scope.** Restarts, time-outs and idle stops (P2.04d); nodes in recipes (P2.05).
+**Out of scope.** Restarts, time-outs and idle stops (P2.04e); nodes in recipes (P2.05).
 
 **Try it.** `python-node` (`tetera-ext`): `ext-py-threshold` installed into a data root, its environment made, and a frame thresholded through its worker.
 
 **Done when.** `ext-py-threshold` installs, describes itself without Python at the next start, and thresholds a frame.
 
-**Tests** (`TETERA_PYTHON=1`, uv's cache)**.** An environment made, and a failed one leaving nothing; uv not found; the nodes kept and read back; a call through the worker; a node that raises, as the call's error with its traceback in the log; the decorator's schemas (pytest). **Broken on purpose:** the install's clean-up after a failed environment.
+**Tests** (`TETERA_PYTHON=1`, uv's cache)**.** An environment made, and a failed one leaving nothing; uv not found; the nodes kept and read back; a call through the worker. **Broken on purpose:** the install's clean-up after a failed environment.
 
 **Open questions.** Q58.
 
 ---
 
-## P2.04d: The worker's supervision
+## P2.04e: The worker's supervision
 
 | | |
 |---|---|
 | Crates | `tetera-ext`, `tetera-api`, `tetera-server`, `python/tetera-ext` |
-| Depends on | P2.04c |
+| Depends on | P2.04d |
 | ADRs | 0028 (supervision) |
 | Gates | G1, G1p |
 | First estimate | code 420 (start and ping time-outs, warm workers, idle stops 150; call time-outs and kills 100; restarts and a death mid-call 100; stderr into errors and the log, and the status 70) · tests 480 · examples 60 · docs-as-code 30 · glue 50 (the server's `[python]` settings) = **1,040** (1,350 at ×1.3) |
@@ -541,7 +572,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | | |
 |---|---|
 | Crates | `tetera-ext`, `tetera-pipeline`, `tetera-api` |
-| Depends on | P2.04d |
+| Depends on | P2.04e |
 | ADRs | — |
 | Gates | G1, G1p |
 | First estimate | code 460 (the Python node adapter 180; a worker's segments, reused 120; the registry and catalogue at the start 60; the costs measured 50; wiring 50) · tests 420 · examples 200 · docs-as-code 30 · glue 40 = **1,150** (1,500 at ×1.3) |

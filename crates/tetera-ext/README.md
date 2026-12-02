@@ -130,7 +130,7 @@ A library that fails is failed in the load plan, with why, and the status says s
 - **`Channel::run`** runs one node: its inputs go through shared memory, and its outputs come back the same way. A Python exception is the run's error, with its traceback, and the channel stays good (`Failed::Answer`).
 - **A broken channel** (`Failed::Broken`) is one that closed, took too long, or carried something that isn't a message. It is of no more use.
 
-Starting workers in their own environments, and restarting them, come in P2.04c and P2.04d.
+Their nodes come in P2.04c, their own environments in P2.04d, and restarting them in P2.04e.
 
 ## How to try it
 

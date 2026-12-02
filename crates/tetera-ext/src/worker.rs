@@ -5,7 +5,8 @@
 //!   the name of the memory.
 //! - [`channel`]: the socket the messages go over, and a question with its answer.
 //!
-//! Starting a worker and looking after it come in P2.04c and P2.04d.
+//! A worker and its nodes come in P2.04c, its environment in P2.04d, and looking after it in
+//! P2.04e.
 
 pub mod channel;
 pub mod frames;

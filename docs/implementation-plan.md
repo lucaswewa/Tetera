@@ -439,7 +439,7 @@ GPU-first, with a bit-exact CPU reference on each backend, and the two backends 
 - **A package** is a `.tetx` zip (Q30): `manifest.toml` (id, version, the SDK version it needs, kind, entry points, permissions), its payload (a Linux `.so`, or a Python package with a lock file), and its licences.
 - **Rust extensions** (P2.02a–P2.02c): in-process `cdylib`s behind a versioned C ABI. The SDK's macros generate the glue. A panic is caught at the boundary, and a version mismatch is refused at install.
 - **GPU access for Rust extensions** (P2.03b, P2.03c): the SDK gives an extension a handle to the host's CUDA context and stream. The extension can allocate device buffers, load its own PTX, and receive frames already on the GPU.
-- **Python extensions** (P2.04a–P2.04d): one worker process each, with its own uv environment. Messages go over a socket, and frames through shared memory as NumPy arrays. Workers are supervised and restarted, and calls time out.
+- **Python extensions** (P2.04a–P2.04e): one worker process each, with its own uv environment. Messages go over a socket, and frames through shared memory as NumPy arrays. Workers are supervised and restarted, and calls time out.
 - **Extension points:**
 
   | Point | What it adds | Phase |
@@ -670,8 +670,9 @@ Split along their seams before they start (Q53), each under 2,000 lines at ×1.3
 | P2.03c | Extension nodes on the GPU | Device values across the boundary; backends; `ext-invert`'s kernel | `ext-invert` on the GPU, live | — |
 | P2.04a | Shared memory, and the gate's Python step | `tetera-shm`; segments as NumPy arrays, `tetera_ext`'s first part; G1p | A frame changed by Python in place | 0028 |
 | P2.04b | The worker's protocol | The messages over a socket pair; values in segments | A frame to Python and back | — |
-| P2.04c | Environments, the worker and `tetera_ext` | uv environments at install; the worker; `@node` | `ext-py-threshold`, a Python node | — |
-| P2.04d | The worker's supervision | Start, ping and call time-outs; restarts; idle stops; the status | A worker that crashes mid-call | — |
+| P2.04c | Python nodes and the worker | `@node`, its schema from type hints; the worker, its nodes checked and run | A Python function as a node | — |
+| P2.04d | Environments at install | uv environments at install; its nodes kept | `ext-py-threshold`, a Python node | — |
+| P2.04e | The worker's supervision | Start, ping and call time-outs; restarts; idle stops; the status | A worker that crashes mid-call | — |
 | P2.05 | Python nodes in recipes | Python nodes in live and batch recipes, mixed with Rust; segments reused; transfer costs measured | A mixed recipe, live | — |
 | P2.06a | Workflow extensions in Rust, and the `workflows` Thing | The limited instrument API; workflows as hardware jobs; cancel; the `workflows` Thing | `ext-spiral-scan` | 0029 |
 | P2.06b | Workflow extensions in Python | The worker's instrument calls; `@workflow`; cancel | `ext-py-spiral-scan` | — |
@@ -730,7 +731,7 @@ Each driver phase is *Done* only after the owner has run its manual test on the 
 | P5.06 | Performance | The raw path at the camera's rate to scratch; preview latency and rate; GPU tuning; memory; several clients; H.264 only if needed | — |
 | P5.07 | Packaging and release 1.0 | A `.deb` and the systemd unit for WSL; a Windows bootstrap (`.wslconfig`, the task, usbipd); a 24-hour soak; the user's guide; the release; the retrospective | 0042 |
 
-**In all:** 99 phases, plus the spike: M1 49, as delivered; M2 21, as specified and split; M3 10, M4 12, M5 7.
+**In all:** 100 phases, plus the spike: M1 49, as delivered; M2 22, as specified and split; M3 10, M4 12, M5 7.
 
 **Each phase's status** is in its milestone's notes' index, [`m1/notes/README.md`](m1/notes/README.md) and [`m2/notes/README.md`](m2/notes/README.md): *Not started*, *In review* or *Done*.
 
@@ -1282,3 +1283,4 @@ Asked with Milestone 2's specs on 2026-11-30, each explained in [`m2/phases.md`]
 | 2026-12-02 | **P2.04a measured 1,303 lines against its second estimate of 1,280 (×1.02):** code 421, tests 672. Shared-memory segments the host makes and owns, mapped in Python as NumPy arrays, an input read-only to the system; a 20 MP frame to Python and back unchanged, 11 ms in and 12 ms out; the gate's Python step; ADR-0028. cargo-mutants leaves out what git ignores, as it was copying other sessions' worktrees ([notes](m2/notes/P2.04a-shared-memory-and-the-gates-python-step.md#size)) |
 | 2026-12-02 | **P2.04b's second estimate,** before its code: code 710 (the messages and their values 150; a step's values into segments and out of them 120; the framing, the channel and its calls 190; the worker's descriptor 50; the Python side's channel 120 and values 80) · tests 620 (Rust 400, pytest 220) · examples 120 · docs-as-code 40 · glue 10 = **1,500** (1,950 at ×1.3), against 1,450 first, from P2.04a's split. Under 2,000 at ×1.3: not split |
 | 2026-12-02 | **P2.04b measured 2,452 lines against its second estimate of 1,500 (×1.63),** over the 2,000 cap: code 1,093, tests 1,197. Messages to and from a Python worker over a socket, its frames in shared memory; either side asking; a Python exception failing one request; a 20 MP frame there and back in about 56 ms. Tests are over half of it, as each refusal is checked in both languages; later estimates for a protocol count its tests at the code's size, and its message types in full. ADR-0028 amended ([notes](m2/notes/P2.04b-the-workers-protocol.md#size)) |
+| 2026-12-02 | **P2.04c's second estimate, and its split:** P2.04c whole came to 2,315 (3,010 at ×1.3), against 1,280 first: the first counted neither the checks of what a package's author writes, nor the tests in both languages at the code's size. The agent split it, under the owner's standing approval, which covers both halves: **P2.04c, Python nodes and the worker:** code 510 (a worker's process, its description checked, and a call 170; `@node` and its ports 150; the parameters' schema 110; the worker's loop 80) · tests 520 · examples 110 · docs-as-code 50 · glue 15 = **1,205** (1,570 at ×1.3); **P2.04d, environments at install,** **1,110** (1,440). What was P2.04d is P2.04e. 100 phases |
