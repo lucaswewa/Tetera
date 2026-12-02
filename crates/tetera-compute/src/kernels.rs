@@ -152,8 +152,9 @@ const FATBIN_MAGIC: [u8; 4] = 0xBA55_ED50_u32.to_le_bytes();
 /// An ELF file's first four bytes: a cubin is one.
 const ELF_MAGIC: [u8; 4] = *b"\x7fELF";
 
-/// The most parameters a kernel is read as having: CUDA allows 32,764 bytes of them.
-const MAX_PARAMS: usize = 8192;
+/// The most parameters a kernel is read as having: CUDA allows 32,764 bytes of them, so as
+/// many of a byte each.
+const MAX_PARAMS: usize = 32_764;
 
 /// The little-endian integer of `N` bytes at `at` in `bytes`, if it is in them.
 fn read_le<const N: usize>(bytes: &[u8], at: usize) -> Option<u64> {

@@ -249,6 +249,13 @@ fn a_kernel_runs_on_a_buffer_that_frees_itself() {
     let address = {
         let samples = gpu.upload(&[1.0_f32, 2.0, 3.0]).unwrap();
         assert_eq!((samples.len(), samples.is_empty()), (12, false));
+        let none = gpu.alloc(0).unwrap();
+        assert_eq!(
+            (none.len(), none.is_empty()),
+            (0, true),
+            "as a host may give"
+        );
+        drop(none);
         let (n, value) = (3_u32, 0.5_f32);
         let args = [Arg::buffer(&samples), Arg::value(&n), Arg::value(&value)];
         gpu.launch(kernel, Launch::linear(n, 256), &args).unwrap();
@@ -259,7 +266,7 @@ fn a_kernel_runs_on_a_buffer_that_frees_itself() {
         samples.address()
     };
     assert_eq!(out, [1.5, 2.5, 3.5]);
-    assert_eq!(fake.freed, [address], "freed as it dropped, once");
+    assert_eq!(fake.freed[1..], [address], "freed as it dropped, once");
     assert!(fake.buffers.is_empty());
     assert_eq!(fake.modules, [b"PTX".to_vec()]);
     let (handle, launch, args) = &fake.launched[0];

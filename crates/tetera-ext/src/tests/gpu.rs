@@ -2,27 +2,32 @@
 //! misuse refused, as an error; the permission and the GPU checked first; and the host's
 //! functions called directly, as an extension in C would.
 
+use super::Scratch;
 use super::libraries::{library, workspace};
 use crate::gpu::{Access, Lent};
 use crate::host::{Call, HOST};
 use crate::loader::{Loaded, load_library};
-use crate::{Data, Manifest};
+use crate::{Data, Extensions, Manifest, Writer};
+use std::io::Cursor;
 use std::sync::Arc;
-use tetera_ext_sdk::abi::Status;
+use tetera_ext_sdk::abi::{Launch, Status, Str};
+
+/// The fixture's manifest's text, as extension `org.example.gpu`, naming `permissions`.
+fn manifest_text(permissions: &str) -> String {
+    std::fs::read_to_string(workspace().join("extensions/samples/rust/ext-hello/manifest.toml"))
+        .unwrap()
+        .replace("org.tetera.samples.hello", "org.example.gpu")
+        .replace("[\"hello.greet\"]", "[\"gpu.add\", \"gpu.misuse\"]")
+        .replace("lib/libext_hello.so", "lib/libext_fixture_gpu.so")
+        .replace(
+            "kind = \"rust\"",
+            &format!("kind = \"rust\"\npermissions = {permissions}"),
+        )
+}
 
 /// The fixture's manifest, as extension `org.example.gpu`, naming `permissions`.
 fn manifest(permissions: &str) -> Manifest {
-    let text = std::fs::read_to_string(
-        workspace().join("extensions/samples/rust/ext-hello/manifest.toml"),
-    )
-    .unwrap()
-    .replace("org.tetera.samples.hello", "org.example.gpu")
-    .replace("[\"hello.greet\"]", "[\"gpu.add\", \"gpu.misuse\"]")
-    .replace(
-        "kind = \"rust\"",
-        &format!("kind = \"rust\"\npermissions = {permissions}"),
-    );
-    Manifest::parse(&text).unwrap()
+    Manifest::parse(&manifest_text(permissions)).unwrap()
 }
 
 /// The fixture, loaded with `permissions`, lent `gpu`.
@@ -88,6 +93,36 @@ fn without_a_gpu_each_gpu_call_is_refused_saying_why() {
     );
 }
 
+#[test]
+fn a_start_lends_what_its_server_lends_to_the_extensions_it_loads() {
+    let scratch = Scratch::new();
+    let root = scratch.0.join("extensions");
+    let mut writer = Writer::new();
+    writer
+        .file("manifest.toml", manifest_text("[\"gpu\"]").as_bytes())
+        .unwrap()
+        .file(
+            "lib/libext_fixture_gpu.so",
+            &std::fs::read(library("ext-fixture-gpu")).unwrap(),
+        )
+        .unwrap();
+    let extensions = Extensions::open(&root).unwrap();
+    extensions
+        .install(Cursor::new(writer.finish().unwrap()))
+        .unwrap();
+    drop(extensions);
+
+    let mut extensions = Extensions::open(&root).unwrap();
+    extensions.lend_gpu(Err("a test's server lends none".into()));
+    let loaded = extensions.load();
+    assert_eq!(loaded.len(), 1, "{:?}", extensions.plan());
+    let err = run(&loaded[0], "gpu.add", r#"{"value": 1}"#).unwrap_err();
+    assert!(
+        err.contains("gpu_module: the server lends no GPU: a test's server lends none"),
+        "what the start was lent, not its default: {err}"
+    );
+}
+
 /// A call whose GPU is `access`.
 fn call(access: Option<Access>) -> Call {
     let mut call = Call::to("org.example.c");
@@ -106,6 +141,60 @@ fn outside_a_nodes_prepare_and_run_the_gpu_isnt_lent() {
         call.why(),
         "gpu_alloc: the GPU is lent to a node's `prepare` and `run` alone"
     );
+}
+
+#[test]
+fn each_gpu_function_refuses_without_the_permission_or_a_gpu() {
+    for (permitted, why) in [
+        (
+            false,
+            "the GPU needs the `gpu` permission, which org.example.c's manifest doesn't name",
+        ),
+        (true, "the server lends no GPU: none here"),
+    ] {
+        let mut call = call(Some(Access::new(
+            "org.example.c",
+            permitted,
+            Err("none here".into()),
+        )));
+        let ctx = call.ctx();
+        let (mut handle, mut params, mut byte) = (0_u64, 0_usize, 0_u8);
+        let launch = Launch {
+            grid: [1; 3],
+            block: [1; 3],
+            shared: 0,
+            reserved: 0,
+        };
+        let name = Str {
+            ptr: b"add".as_ptr(),
+            len: 3,
+        };
+        // SAFETY: the host's own table, with a call it keeps for the calls, and each place
+        // and each byte lent for its call.
+        let statuses = unsafe {
+            [
+                (HOST.gpu_alloc)(ctx, 16, &raw mut handle),
+                (HOST.gpu_free)(ctx, 1),
+                (HOST.gpu_upload)(ctx, 1, 0, &raw const byte, 1),
+                (HOST.gpu_download)(ctx, 1, 0, &raw mut byte, 1),
+                (HOST.gpu_module)(ctx, &raw const byte, 1, &raw mut handle),
+                (HOST.gpu_kernel)(ctx, 1, name, &raw mut handle, &raw mut params),
+                (HOST.gpu_launch)(ctx, 1, &raw const launch, std::ptr::null(), 0),
+            ]
+        };
+        assert_eq!(statuses, [Status::FAILED; 7]);
+        let functions = [
+            "gpu_alloc",
+            "gpu_free",
+            "gpu_upload",
+            "gpu_download",
+            "gpu_module",
+            "gpu_kernel",
+            "gpu_launch",
+        ];
+        assert_eq!(call.failures, functions.map(|f| format!("{f}: {why}")));
+        assert_eq!((handle, params), (0, 0), "nothing written");
+    }
 }
 
 #[test]
@@ -128,7 +217,7 @@ mod on_the_gpu {
     use crate::HostGpu;
     use crate::gpu::{MAX_KERNELS, MAX_MODULES};
     use tetera_compute::budget::VramBudgets;
-    use tetera_ext_sdk::abi::{Arg, Launch, Str};
+    use tetera_ext_sdk::abi::Arg;
 
     /// The fixture's kernel.
     const PTX: &str = include_str!("../../../../extensions/fixtures/ext-fixture-gpu/src/add.ptx");
@@ -183,6 +272,23 @@ mod on_the_gpu {
             "every block's"
         );
         assert_eq!(gpu.budget().used(), 0, "each buffer freed as its run ended");
+    }
+
+    #[test]
+    fn without_the_permission_a_lent_gpu_is_refused_still() {
+        let gpu = gpu_or_skip!(MIB);
+        let loaded = fixture("[]", Ok(gpu.clone()));
+        let err = run(&loaded, "gpu.add", r#"{"value": 1}"#).unwrap_err();
+        assert!(
+            err.contains("gpu_module: the GPU needs the `gpu` permission"),
+            "{err}"
+        );
+        let err = run(&loaded, "gpu.misuse", r#"{"what": "leak", "bytes": 16}"#).unwrap_err();
+        assert!(
+            err.contains("gpu_alloc: the GPU needs the `gpu` permission"),
+            "{err}"
+        );
+        assert_eq!(gpu.budget().used(), 0);
     }
 
     #[test]
