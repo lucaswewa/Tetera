@@ -5,7 +5,11 @@ use crate::{__glue, Description, Extension, Host, Input, Item, Level, Outputs, S
 use std::mem::{align_of, offset_of, size_of};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+mod device;
 mod gpu;
+
+/// Where the test host's frames and images on the GPU are said to be.
+const DEVICE_ADDRESS: u64 = 0x7f00_0000_0000;
 
 #[test]
 fn abi_1s_layouts_are_pinned() {
@@ -224,7 +228,7 @@ unsafe extern "C" fn told_output(
         let json = unsafe { spec.text.as_str() };
         told.tables.push(json.unwrap_or("not UTF-8").to_owned());
     }
-    let size = match spec.kind {
+    let size = match spec.kind.on_host() {
         Kind::U8 => 1,
         Kind::U16 | Kind::RAW => 2,
         Kind::F32 => 4,
@@ -240,6 +244,9 @@ unsafe extern "C" fn told_output(
         len,
         data: if len == 0 {
             std::ptr::null_mut()
+        } else if spec.kind.on_device() {
+            // A device address, which nothing on the host reads.
+            (DEVICE_ADDRESS + (index as u64) * 0x10_0000) as *mut u8
         } else {
             buffer.as_mut_ptr().cast()
         },

@@ -261,7 +261,9 @@ Extension nodes in recipes (P2.03a), over HTTP on a loopback port:
 2. The live view is read through MJPEG, plain and with `?recipe=inverted_view`, a saved recipe of the node: the two images' means add to about 255.
 3. A frame is captured, and a batch of a recipe ending with the node runs on it.
 
-The server builds one registry, the stock nodes and the loaded extensions', and gives it to the `pipeline` Thing, its batches and the previews. While it waits, the two views can be seen in a browser. `-- --smoke` takes a tiny sensor on the CPU, and doesn't wait.
+The server builds one registry, the stock nodes and the loaded extensions', and gives it to the `pipeline` Thing, its batches and the previews. Without a GPU, it tells the registry why, and the catalogue marks a node on the GPU alone `unavailable`, saying why (P2.03c). While it waits, the two views can be seen in a browser. `-- --smoke` takes a tiny sensor on the CPU, and doesn't wait.
+
+`-- --gpu`, with `--features cuda`, runs it on the GPU (P2.03c): `samples.invert` runs there in the live view and the batch, and between two resizes on the GPU, on the server's own registry, its result is the CPU's with one copy up and one down.
 
 ## The live view
 

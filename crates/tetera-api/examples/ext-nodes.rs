@@ -1,12 +1,19 @@
 //! Extension nodes in recipes (P2.03a): `ext-invert` installed on a server and loaded at its
-//! next start, its node in the catalogue with its extension; the live view through MJPEG,
-//! plain and through a recipe with the node, its image inverted; then a batch with it.
+//! next start, its node in the catalogue with its extension and its backends; the live view
+//! through MJPEG, plain and through a recipe with the node, its image inverted; then a batch
+//! with it.
+//!
+//! On the GPU (P2.03c, `--gpu`): the server's node runs there, and a recipe of a resize on the
+//! GPU, the node, and another resize runs on the server's own registry, its frames staying on
+//! the GPU between them: one copy up, one down, and the CPU's result exactly.
 //!
 //! Run it with `cargo run --release -p tetera-api --example ext-nodes`; `-- --smoke` runs it
-//! on a tiny sensor, without the GPU. Open `http://<address>/api/v1/preview/mjpeg` and the
-//! same with `?recipe=inverted_view` in a browser while it waits, to see both.
+//! on a tiny sensor, without the GPU, and `-- --gpu` on the GPU, which needs
+//! `--features cuda`. Open `http://<address>/api/v1/preview/mjpeg` and the same with
+//! `?recipe=inverted_view` in a browser while it waits, to see both.
 
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::SocketAddr;
 use std::path::Path;
@@ -29,8 +36,9 @@ type Fallible<T> = Result<T, Box<dyn std::error::Error>>;
 
 fn main() -> Fallible<()> {
     let smoke = std::env::args().any(|a| a == "--smoke");
+    let gpu = std::env::args().any(|a| a == "--gpu");
     let simulator = SimulatorConfig {
-        gpu: !smoke,
+        gpu: gpu || !smoke,
         sensor: if smoke {
             SensorSize::Tiny
         } else {
@@ -42,7 +50,7 @@ fn main() -> Fallible<()> {
     let root = std::env::temp_dir().join(format!("tetera-ext-nodes-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let runtime = tokio::runtime::Runtime::new()?;
-    let result = run(&runtime, &instrument, &root, smoke);
+    let result = run(&runtime, &instrument, &root, smoke, gpu);
     let _ = std::fs::remove_dir_all(&root);
     result
 }
@@ -52,6 +60,7 @@ fn run(
     instrument: &Arc<Instrument>,
     root: &Path,
     smoke: bool,
+    gpu: bool,
 ) -> Fallible<()> {
     let server = Server::start(runtime, instrument, root)?;
     let (status, done) = upload(server.addr, &package()?)?;
@@ -106,6 +115,9 @@ fn run(
     if (plain + inverted - 255.0).abs() > 15.0 {
         return Err(format!("the view wasn't inverted: {plain} and {inverted}").into());
     }
+    if gpu {
+        on_the_gpu(instrument)?;
+    }
 
     // A batch: a capture, demosaicked, shown in 8 bits, inverted.
     invoke(addr, "/datasets/create_project", json!({ "name": "nodes" }))?;
@@ -147,6 +159,56 @@ fn run(
         return Err(format!("the batch failed: {job}").into());
     }
     server.stop(runtime)
+}
+
+/// Between two resizes on the GPU, the node, on the server's registry: its frames stay on the
+/// GPU, and its result is the CPU's.
+fn on_the_gpu(instrument: &Instrument) -> Fallible<()> {
+    use tetera_compute::{BackendKind, Compute};
+    use tetera_pipeline::{Context, Plan, Recipe, Value as Port};
+    let gpu = &instrument.previews;
+    if gpu.kind() != BackendKind::Cuda {
+        return Err(format!("--gpu, without a GPU: {}", gpu.why()).into());
+    }
+    let recipe = Recipe::from_json(
+        &json!({
+            "name": "between",
+            "inputs": { "image": { "kind": "image", "channels": 1, "sample": "u16" } },
+            "nodes": [
+                { "id": "before", "node": "tetera.resize", "params": { "width": 640, "height": 480 }, "inputs": { "image": "image" } },
+                { "id": "invert", "node": "samples.invert", "params": { "maximum": 4095 }, "inputs": { "image": "before.image" } },
+                { "id": "after", "node": "tetera.resize", "params": { "width": 320, "height": 240 }, "inputs": { "image": "invert.image" } }
+            ],
+            "outputs": { "image": "after.image" }
+        })
+        .to_string(),
+    )?;
+    let (width, height) = (1280_u32, 960_u32);
+    let samples = (0..width * height).map(|i| (i % 4_096) as u16).collect();
+    let image = Port::U16(tetera_imaging::Image::new(width, height, 1, samples)?);
+    let inputs = || BTreeMap::from([("image".to_owned(), image.clone())]);
+    let registry = instrument.registry();
+    let mut on_gpu = Plan::new(&recipe, &registry)?;
+    let got = on_gpu.run(&Context { compute: gpu }, inputs())?;
+    let cpu = Compute::cpu_only()?;
+    let mut on_cpu = Plan::new(&recipe, &registry)?;
+    let expected = on_cpu.run(&Context { compute: &cpu }, inputs())?;
+    let copies = on_gpu.copies();
+    println!(
+        "  on the GPU, `tetera.resize`, `samples.invert` and `tetera.resize`: {} copy up, {} down, {} bytes; {} the CPU's",
+        copies.uploads,
+        copies.downloads,
+        copies.bytes,
+        if got == expected {
+            "the same as"
+        } else {
+            "not"
+        }
+    );
+    if got != expected || (copies.uploads, copies.downloads) != (1, 1) {
+        return Err("the node on the GPU wasn't the CPU's, or copied to the host".into());
+    }
+    Ok(())
 }
 
 /// `ext-invert`'s package, built by cargo the first time.

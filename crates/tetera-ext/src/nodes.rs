@@ -8,12 +8,18 @@
 //!   refused whole: its nodes aren't registered, and its plan says why.
 //! - **Its steps** call the extension across the boundary (P2.02b). The pipeline moves a value
 //!   from the GPU to the host, and counts the copy, before a step of a node on the CPU alone,
-//!   so a step here converts host values only.
+//!   so such a step converts host values only.
+//! - **A node on the GPU** (P2.03c), from an extension whose manifest names `gpu`, is run there
+//!   when the backends have one: its frames and images are lent where they are, and its own
+//!   are made there, so nothing is copied to the host. Without the permission, a node on both
+//!   runs on the CPU alone, and one on the GPU alone is refused.
 //! - **A step's failure,** or its panic, is its frame's or its job's, never the server's.
 
-use crate::calls::Step as ExtensionStep;
+use crate::calls::{Lend, Step as ExtensionStep};
+use crate::host::Made;
 use crate::installed::{Extensions, Outcome};
 use crate::loader::Loaded;
+use std::borrow::Cow;
 use std::sync::Arc;
 use tetera_compute::imaging::MosaicLayout;
 use tetera_core::frame::format::BayerPattern;
@@ -37,11 +43,27 @@ impl ExtensionNode {
         let mut descriptor: Descriptor = serde_json::from_value(json.into())
             .map_err(|e| format!("node `{}`'s descriptor isn't the pipeline's: {e}", item.id))?;
         descriptor.check().map_err(|e| e.message().to_owned())?;
-        if descriptor.backends.cuda || !descriptor.backends.cpu {
+        if !descriptor.backends.cpu && !descriptor.backends.cuda {
             return Err(format!(
-                "node `{}` runs on the GPU: an extension's node runs on the CPU until P2.03c",
+                "node `{}` runs neither on the CPU nor on the GPU",
                 item.id
             ));
+        }
+        if descriptor.backends.cuda && !loaded.gpu.permitted() {
+            if !descriptor.backends.cpu {
+                return Err(format!(
+                    "node `{}` runs on the GPU alone, which needs the `gpu` permission, and {}'s \
+                     manifest doesn't name it",
+                    item.id, loaded.id
+                ));
+            }
+            tracing::warn!(
+                extension = %loaded.id,
+                "node `{}` runs on the GPU too, which needs the `gpu` permission its manifest \
+                 doesn't name: it runs on the CPU alone",
+                item.id
+            );
+            descriptor.backends.cuda = false;
         }
         if descriptor.fusable {
             return Err(format!(
@@ -80,6 +102,7 @@ impl Node for ExtensionNode {
         Ok(Box::new(Running {
             id: self.loaded.id.clone(),
             step,
+            on_gpu: self.descriptor.backends.cuda,
         }))
     }
 }
@@ -88,17 +111,45 @@ impl Node for ExtensionNode {
 struct Running {
     id: String,
     step: ExtensionStep,
+    /// Whether its node runs on the GPU when the backends have one.
+    on_gpu: bool,
 }
 
 impl Step for Running {
-    fn run(&mut self, _context: &Context, inputs: &[&Value]) -> Result<Vec<Value>> {
-        let data = inputs
+    fn run(&mut self, context: &Context, inputs: &[&Value]) -> Result<Vec<Value>> {
+        #[cfg(feature = "cuda")]
+        let gpu = context.compute.cuda().filter(|_| self.on_gpu).cloned();
+        #[cfg(not(feature = "cuda"))]
+        let _ = (context, self.on_gpu);
+        let lends = inputs
             .iter()
             .enumerate()
-            .map(|(i, v)| to_data(v).map_err(|why| self.failed(&format!("input {i}: {why}"))))
+            .map(|(i, v)| {
+                #[cfg(feature = "cuda")]
+                if let Some(lent) = gpu.as_ref().and_then(|gpu| crate::device::lend(gpu, v)) {
+                    return Ok(Lend::Lent(lent));
+                }
+                to_data(v)
+                    .map(|d| Lend::Host(Cow::Owned(d)))
+                    .map_err(|why| self.failed(&format!("input {i}: {why}")))
+            })
             .collect::<Result<Vec<_>>>()?;
-        let made = self.step.run(&data).map_err(|why| self.failed(&why))?;
-        made.into_iter().map(from_data).collect()
+        let made = self
+            .step
+            .call(&lends, |_call| {
+                #[cfg(feature = "cuda")]
+                {
+                    _call.device = gpu.clone();
+                }
+            })
+            .map_err(|why| self.failed(&why))?;
+        made.into_iter()
+            .map(|made| match made {
+                Made::Host(data) => from_data(data),
+                #[cfg(feature = "cuda")]
+                Made::Device(value) => Ok(value),
+            })
+            .collect()
     }
 }
 
@@ -109,7 +160,7 @@ impl Running {
 }
 
 /// ABI 1's tile for a pattern.
-fn tile(pattern: BayerPattern) -> u32 {
+pub(crate) fn tile(pattern: BayerPattern) -> u32 {
     match pattern {
         BayerPattern::Rggb => abi::bayer::RGGB,
         BayerPattern::Bggr => abi::bayer::BGGR,
@@ -119,7 +170,7 @@ fn tile(pattern: BayerPattern) -> u32 {
 }
 
 /// The pattern for ABI 1's tile.
-fn pattern(tile: u32) -> Result<BayerPattern> {
+pub(crate) fn pattern(tile: u32) -> Result<BayerPattern> {
     Ok(match tile {
         abi::bayer::RGGB => BayerPattern::Rggb,
         abi::bayer::BGGR => BayerPattern::Bggr,

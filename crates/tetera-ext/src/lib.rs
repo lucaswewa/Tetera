@@ -20,6 +20,8 @@
 //! The `extensions` Thing is `tetera-api`'s (P2.01c).
 
 pub mod calls;
+#[cfg(feature = "cuda")]
+mod device;
 pub mod gpu;
 mod host;
 pub mod installed;

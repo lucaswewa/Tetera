@@ -119,6 +119,7 @@ A library that fails is failed in the load plan, with why, and the status says s
 - **Each makes the context current** on the calling thread, so a step may run on any thread.
 - **Each refuses, with why,** without the permission, without a GPU, outside a node's `prepare` and `run`, or given a buffer, module or kernel that isn't the call's or the extension's. The refusal is the call's failure, named by its function.
 - **What a kernel's arguments mean** can't be checked: an extension is trusted code (Q34).
+- **A node on the GPU** (P2.03c), its extension naming the permission, runs there when the backends have a GPU (`device`): each frame or image is lent where it is, by its device address and pitch, and its outputs are made there by `output`, as the pipeline's own device values, so nothing is copied to the host. Without the permission, a node on both runs on the CPU, and one on the GPU alone is refused.
 
 ## How to try it
 

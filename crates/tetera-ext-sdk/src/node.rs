@@ -24,7 +24,7 @@ pub trait Node: Send + Sync + 'static {
 }
 
 /// What a node declares: the pipeline's descriptor, less what the SDK fills in (its
-/// parameters' schema, its backends, that it isn't fusable).
+/// parameters' schema, that it isn't fusable).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct NodeDescriptor {
     /// Its id: lower-case words joined by dots, one of its manifest's `provides.nodes`.
@@ -39,6 +39,20 @@ pub struct NodeDescriptor {
     pub outputs: Vec<Port>,
     /// Whether its step keeps state from one run to the next.
     pub stateful: bool,
+    /// Where it runs: the CPU, the GPU, or both (P2.03c).
+    #[serde(skip)]
+    pub backends: Backends,
+}
+
+/// Where a node runs. On the GPU, its step is given frames and images there, as
+/// [`crate::DeviceValue`]s, and makes its own there: its extension's manifest must name the
+/// `gpu` permission.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Backends {
+    /// The CPU: its step is given values on the host, as when there is no GPU.
+    pub cpu: bool,
+    /// The host's GPU, when the server has one.
+    pub gpu: bool,
 }
 
 impl NodeDescriptor {
@@ -51,6 +65,10 @@ impl NodeDescriptor {
             inputs: Vec::new(),
             outputs: Vec::new(),
             stateful: false,
+            backends: Backends {
+                cpu: true,
+                gpu: false,
+            },
         }
     }
 
@@ -69,6 +87,22 @@ impl NodeDescriptor {
     /// The same, its step keeping state between runs.
     pub fn stateful(mut self) -> Self {
         self.stateful = true;
+        self
+    }
+
+    /// The same, on the GPU as well as the CPU: on the GPU when the server has one, its step
+    /// given frames and images there.
+    pub fn on_gpu(mut self) -> Self {
+        self.backends.gpu = true;
+        self
+    }
+
+    /// The same, on the GPU alone: without a GPU, unavailable, and the catalogue says why.
+    pub fn on_gpu_alone(mut self) -> Self {
+        self.backends = Backends {
+            cpu: false,
+            gpu: true,
+        };
         self
     }
 }
@@ -214,8 +248,8 @@ impl Extension for Nodes {
 }
 
 impl Item {
-    /// A node's item: its descriptor, its parameters' JSON Schema, the CPU as its backend, and
-    /// not fusable. For an extension of its own, not of [`Node`]s.
+    /// A node's item: its descriptor, its parameters' JSON Schema, its backends, and not
+    /// fusable. For an extension of its own, not of [`Node`]s.
     pub fn node(descriptor: NodeDescriptor, parameters: serde_json::Value) -> Self {
         let serde_json::Value::Object(mut more) =
             serde_json::to_value(&descriptor).expect("a descriptor is JSON")
@@ -224,9 +258,10 @@ impl Item {
         };
         more.remove("id");
         more.insert("parameters".into(), parameters);
+        let Backends { cpu, gpu } = descriptor.backends;
         more.insert(
             "backends".into(),
-            serde_json::json!({ "cpu": true, "cuda": false }),
+            serde_json::json!({ "cpu": cpu, "cuda": gpu }),
         );
         more.insert("fusable".into(), false.into());
         Self {

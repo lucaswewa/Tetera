@@ -90,9 +90,12 @@ fn it_takes_one_image() {
 }
 
 #[test]
-fn its_descriptor_says_its_ports() {
+fn its_descriptor_says_its_ports_and_where_it_runs() {
     let d = Invert.descriptor();
     assert_eq!(d.id, "samples.invert");
     assert_eq!(d.inputs[0].ty, PortType::ANY_IMAGE);
     assert_eq!(d.outputs[0].follows.as_deref(), Some("image"));
+    // On the CPU always, and on the GPU too when nvcc built its kernel.
+    let built = crate::kernels::INVERT.is_some();
+    assert_eq!((d.backends.cpu, d.backends.gpu), (true, built));
 }

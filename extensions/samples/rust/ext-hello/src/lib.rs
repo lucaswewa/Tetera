@@ -77,6 +77,7 @@ impl Step for Greet {
                     continue;
                 }
                 Input::Table(_) => continue,
+                _ => return Err("`hello.greet` runs on the CPU, and was given another kind".into()),
             };
             add("images", 1.0);
             add("samples", samples as f64);

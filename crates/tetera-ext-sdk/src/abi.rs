@@ -6,8 +6,9 @@
 //!   `prepare`, `run` and `release`.
 //! - **The host's table,** [`HostTable`], lent to every call with the call's context: its ABI
 //!   version first, then `describe`, `output`, `fail` and `log`.
-//! - **Values,** [`Value`]: the pipeline's on the CPU, each in one layout, its [`Kind`] saying
-//!   which fields it uses.
+//! - **Values,** [`Value`]: the pipeline's, each in one layout, its [`Kind`] saying which
+//!   fields it uses. A frame or an image on the GPU (P2.03c) is a device kind, its `data` a
+//!   device address and its `stride` its pitch.
 //! - **Statuses,** [`Status`]: OK, FAILED, PANICKED.
 //! - **The GPU,** for an extension with the `gpu` permission (P2.03b): device buffers, modules
 //!   from bytes, and launches, through the host's table; [`Launch`] and [`Arg`].
@@ -110,6 +111,33 @@ impl Kind {
     pub const SCALAR: Kind = Kind(5);
     /// Named numbers, `text` as a JSON object of numbers.
     pub const TABLE: Kind = Kind(6);
+    /// The bit that puts a frame or an image on the host's GPU (P2.03c): its `data` a device
+    /// address, its `stride` its pitch, its `len` the bytes there.
+    pub const DEVICE: u32 = 0x100;
+    /// A raw mosaic on the GPU.
+    pub const DEVICE_RAW: Kind = Kind(Self::DEVICE | 1);
+    /// An image of `u8` samples on the GPU.
+    pub const DEVICE_U8: Kind = Kind(Self::DEVICE | 2);
+    /// An image of `u16` samples on the GPU.
+    pub const DEVICE_U16: Kind = Kind(Self::DEVICE | 3);
+    /// An image of `f32` samples on the GPU.
+    pub const DEVICE_F32: Kind = Kind(Self::DEVICE | 4);
+
+    /// Whether it is on the GPU.
+    pub fn on_device(self) -> bool {
+        self.0 & Self::DEVICE != 0
+    }
+
+    /// The same kind on the host: a device kind's frame or image, any other kind itself.
+    pub fn on_host(self) -> Kind {
+        Kind(self.0 & !Self::DEVICE)
+    }
+
+    /// The same kind on the GPU, if it is a frame or an image.
+    pub fn on_gpu(self) -> Option<Kind> {
+        matches!(self, Self::RAW | Self::U8 | Self::U16 | Self::F32)
+            .then_some(Kind(self.0 | Self::DEVICE))
+    }
 }
 
 /// A raw mosaic's first 2 × 2 tile, in [`Value::bayer`].
@@ -144,7 +172,8 @@ pub struct Value {
     /// A mosaic's significant bits, 1 to 16.
     pub bits: u32,
     /// The samples, row after row, owned by the host: read only for an input, written by
-    /// the extension for an output.
+    /// the extension for an output. For a device kind, their device address on the host's
+    /// GPU, which the extension's kernels alone may touch.
     pub data: *mut u8,
     /// The bytes at `data`: `stride × height`.
     pub len: usize,

@@ -323,6 +323,12 @@ impl Plan {
                     gpu && planned.descriptor.backends.cuda,
                 ),
             };
+            if !on_device && !planned.descriptor.backends.cpu {
+                return Err(Error::invalid_argument(format!(
+                    "node `{}` ({}) runs on the GPU alone, and the backends have none",
+                    planned.id, planned.descriptor.id
+                )));
+            }
             ran.push(match &fused {
                 Some((chain, _)) if fused_here => chain
                     .iter()
@@ -460,6 +466,55 @@ mod tests {
 
     fn names(log: &Mutex<Vec<(String, f64)>>) -> Vec<String> {
         log.lock().unwrap().drain(..).map(|(n, _)| n).collect()
+    }
+
+    #[test]
+    fn a_node_on_the_gpu_alone_is_unavailable_without_one_in_the_catalogue_plan_and_run() {
+        let (mut registry, log) = registry();
+        let scalar = |name| PortSpec::new(name, PortType::Scalar, "a number");
+        let mut d = Descriptor::new("test.gpu", 1, "adds, on the GPU alone")
+            .input(scalar("a"))
+            .input(scalar("b"))
+            .output(scalar("sum"))
+            .parameters::<Name>()
+            .on_cuda();
+        d.backends.cpu = false;
+        registry.register(Arc::new(Add(d, log.clone()))).unwrap();
+        let recipe = Recipe::from_json(
+            r#"{
+            "name": "gpu",
+            "inputs": {"x": {"kind": "scalar"}},
+            "nodes": [{"id": "add", "node": "test.gpu", "params": {"name": "add"}, "inputs": {"a": "x", "b": "x"}}],
+            "outputs": {"sum": "add.sum"}
+        }"#,
+        )
+        .unwrap();
+        // No word of a missing GPU: the plan is made, and a run on the CPU alone refuses it.
+        let mut plan = Plan::new(&recipe, &registry).unwrap();
+        let cpu = Compute::cpu_only().unwrap();
+        let x = BTreeMap::from([("x".to_string(), Value::Scalar(1.0))]);
+        let err = plan.run(&Context { compute: &cpu }, x).unwrap_err();
+        assert_eq!(
+            err.message(),
+            "node `add` (test.gpu) runs on the GPU alone, and the backends have none"
+        );
+        assert!(names(&log).is_empty(), "the step never ran");
+        // Without a GPU: the catalogue says why it is unavailable, and a plan is refused.
+        registry.without_gpu("asked for the CPU");
+        let catalogue = registry.catalogue();
+        let entry = |id: &str| {
+            let all = catalogue.as_array().unwrap();
+            all.iter().find(|e| e["id"] == id).unwrap().clone()
+        };
+        let why = "it runs on the GPU alone, and there is none: asked for the CPU";
+        assert_eq!(entry("test.gpu")["unavailable"], why);
+        assert!(entry("test.add").get("unavailable").is_none(), "on the CPU");
+        let err = Plan::new(&recipe, &registry).unwrap_err();
+        assert!(
+            err.message()
+                .contains(&format!("node `add`: `test.gpu` is unavailable: {why}")),
+            "{err}"
+        );
     }
 
     #[test]
