@@ -62,6 +62,8 @@ pub struct Summary<'a> {
     pub commit: String,
     /// Whether the working tree had uncommitted changes.
     pub dirty: bool,
+    /// The ref the change was measured from.
+    pub base: String,
     /// The merge base the change was measured from, where one was.
     pub merge_base: Option<String>,
     /// When the gate started, in UTC.
@@ -88,7 +90,8 @@ pub fn run(opts: &Options) -> Result<bool, String> {
         .join(format!("{started}-{}", opts.level.name()));
     std::fs::create_dir_all(&dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
 
-    let (merge_base, reach) = work_out_reach(opts, &root, &meta)?;
+    let base = opts.base_in(&root);
+    let (merge_base, reach) = work_out_reach(opts, &base, &root, &meta)?;
     let steps = gate::plan(opts, &reach, &package_infos(&meta));
     println!(
         "{} ({}): {} steps; logs in {}",
@@ -119,6 +122,7 @@ pub fn run(opts: &Options) -> Result<bool, String> {
         opts,
         commit: git(&["rev-parse", "--short", "HEAD"]).unwrap_or_default(),
         dirty: git(&["status", "--porcelain"]).is_some_and(|s| !s.is_empty()),
+        base,
         merge_base,
         started,
         elapsed: clock.elapsed(),
@@ -148,6 +152,7 @@ fn note_suffix(note: &str) -> String {
 
 fn work_out_reach(
     opts: &Options,
+    base: &str,
     root: &Path,
     meta: &Metadata,
 ) -> Result<(Option<String>, Reach), String> {
@@ -161,13 +166,13 @@ fn work_out_reach(
                 .collect(),
         };
         let merge_base = if opts.mutants && !opts.in_clone {
-            Some(reach::changed_files(root, &opts.base)?.0)
+            Some(reach::changed_files(root, base)?.0)
         } else {
             None
         };
         return Ok((merge_base, everything));
     }
-    let (merge_base, changed) = reach::changed_files(root, &opts.base)?;
+    let (merge_base, changed) = reach::changed_files(root, base)?;
     let dirs: Vec<PackageDir> = meta
         .packages
         .iter()
@@ -399,11 +404,11 @@ pub fn render(s: &Summary) -> String {
         "clean"
     };
     out += &format!("- **Commit:** `{}`, working tree {tree}\n", s.commit);
-    if let Some(base) = &s.merge_base {
+    if let Some(merge_base) = &s.merge_base {
         out += &format!(
             "- **Base:** `{}`, merge base `{}`\n",
-            s.opts.base,
-            &base[..base.len().min(10)]
+            s.base,
+            &merge_base[..merge_base.len().min(10)]
         );
     }
     out += &format!(
@@ -452,8 +457,7 @@ mod tests {
 
     #[test]
     fn the_summary_reports_the_result_the_reach_and_each_step() {
-        let mut opts = Options::new(Level::Phase);
-        opts.base = "main".into();
+        let opts = Options::new(Level::Phase);
         let reach = Reach {
             everything: None,
             packages: [(
@@ -481,6 +485,7 @@ mod tests {
             opts: &opts,
             commit: "abc1234".into(),
             dirty: true,
+            base: "origin/main".into(),
             merge_base: Some("0123456789abcdef".into()),
             started: "20261126-120000".into(),
             elapsed: Duration::from_secs(75),
@@ -489,7 +494,7 @@ mod tests {
         });
         assert!(text.starts_with("# Gate G1 (phase)\n"));
         assert!(text.contains("`abc1234`, working tree with uncommitted changes"));
-        assert!(text.contains("merge base `0123456789`"));
+        assert!(text.contains("- **Base:** `origin/main`, merge base `0123456789`\n"));
         assert!(text.contains("took 1 min 15 s"));
         assert!(text.contains("- **Result:** FAIL, 1 step(s)"));
         assert!(text.contains("- `tetera-core`: changed: `crates/tetera-core/src/lib.rs`"));
@@ -518,6 +523,7 @@ mod tests {
             opts: &opts,
             commit: "abc1234".into(),
             dirty: false,
+            base: "origin/main".into(),
             merge_base: None,
             started: "now".into(),
             elapsed: Duration::from_secs(1),

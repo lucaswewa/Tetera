@@ -95,6 +95,23 @@ fn owner_of<'a>(path: &str, packages: &'a [PackageDir]) -> Option<&'a str> {
         .map(|p| p.name.as_str())
 }
 
+/// The ref a change is measured from when none is given: `origin/main`, or `main` in a
+/// repository without it. Git won't update `main` from a worktree while another checkout has
+/// it, so there the local `main` falls behind, and a change would be measured with pull
+/// requests merged since. `origin/main` doesn't: the fetch that brings a newer `main` to
+/// build on moves it too.
+pub fn default_base(root: &Path) -> &'static str {
+    let origin = "refs/remotes/origin/main";
+    match exec::output(
+        "git",
+        &["rev-parse", "--verify", "--quiet", origin],
+        Some(root),
+    ) {
+        Some(_) => "origin/main",
+        None => "main",
+    }
+}
+
 /// The files changed since `base`'s merge base with `HEAD`, committed or not, and untracked
 /// files; with the merge base itself.
 pub fn changed_files(root: &Path, base: &str) -> Result<(String, Vec<String>), String> {
