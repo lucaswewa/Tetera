@@ -1,7 +1,7 @@
 //! The command line: `cargo xtask <task> [options]`.
 
 use crate::gate::{Level, Options};
-use crate::{doctor, layering, perf, runner, soak};
+use crate::{doctor, layering, mutants, perf, runner, soak};
 use std::path::PathBuf;
 
 /// What `cargo xtask help` prints.
@@ -20,6 +20,9 @@ tasks:
       --python              run the Python tests
       --jobs <n>            runs side by side in the stress step (default: one per 2 CPUs, at most 8)
       --mutants             checkpoint and milestone: run cargo mutants on the change
+  mutants [options]         cargo mutants, each mutant's package built from clean: WSL's clock
+                            steps (R11) can leave a mutant untested; the options are its own,
+                            for example: -p <crate> -f <file>, or --in-diff <diff>
   doctor                    check this machine's tools, disk and memory
   perf                      run the budget examples, and write docs/performance/m1-baseline.md
   soak [options]            the release server under load, watched for growth:
@@ -44,6 +47,7 @@ pub fn run(args: &[String]) -> Result<bool, String> {
             Ok(found.is_empty())
         }
         Some("gate") => runner::run(&parse_gate(&args[1..])?),
+        Some("mutants") => mutants::run(&cwd, &args[1..]),
         Some("doctor") => doctor::run(&cwd),
         Some("perf") => perf::run(&cwd),
         Some("soak") => soak::run(&cwd, &soak::parse(&args[1..])?),

@@ -25,4 +25,7 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P2.08a | The developer kit | Not started | — |
 | P2.08b | Milestone 2 close | Not started | — |
 
-Between phases: [flakes found by the gate](flakes-found-by-the-gate.md): the virtual camera's resume after a stall reads the clock before it says so; the jobs' and datasets' lists go newest first by id, as WSL's clock steps (R11) can move `created` back; and the jobs tests wait for the wall clock to pass a job's keep.
+Between phases:
+
+- [flakes found by the gate](flakes-found-by-the-gate.md): the virtual camera's resume after a stall reads the clock before it says so; the jobs' and datasets' lists go newest first by id, as WSL's clock steps (R11) can move `created` back; and the jobs tests wait for the wall clock to pass a job's keep.
+- [mutants built from clean](mutants-built-from-clean.md), found in P2.02b: `cargo xtask mutants` and the gate's `--mutants` build each mutant's package from clean, as WSL's clock steps (R11).

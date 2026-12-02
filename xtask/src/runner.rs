@@ -5,6 +5,7 @@ use crate::exec::{self, human};
 use crate::gate::{self, Action, Level, Options, PackageInfo, Step};
 use crate::layering;
 use crate::metadata::Metadata;
+use crate::mutants;
 use crate::reach::{self, PackageDir, Reach};
 use crate::stress;
 use std::path::{Path, PathBuf};
@@ -240,6 +241,13 @@ fn execute(
                     StepResult::new(Status::Fail, o.elapsed, format!("see {}", file_name(log)))
                 }
                 Err(e) => failed(format!("cargo didn't start: {e}")),
+            }
+        }
+        Action::Mutants { args } => {
+            match mutants::run_in(root, &meta.target_directory, args, Some(log)) {
+                Ok(true) => StepResult::new(Status::Pass, start.elapsed(), ""),
+                Ok(false) => failed(format!("see {}", file_name(log))),
+                Err(e) => failed(e),
             }
         }
         Action::Stress { packages, repeats } => {
