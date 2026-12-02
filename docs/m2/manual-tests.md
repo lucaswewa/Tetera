@@ -148,3 +148,13 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch.
 - [ ] `cargo xtask doctor` — expect uv among the tools needed now.
 - [ ] Add `assert False` to a test in `python/tetera-ext/tests`, and run `cargo xtask gate quick` — expect "python sdk … FAIL". Take it out again.
 - **Result:** see the [notes](notes/P2.04a-shared-memory-and-the-gates-python-step.md#manual-test).
+
+## P2.04b: The worker's protocol
+
+- **Prerequisites:** the phase's branch; uv.
+- [ ] `cargo run --release -p tetera-ext --example shm` — expect a worker started; a 20 MP frame to it and back five times, with the time of each; a number instead of a frame refused, and the next frame served; a stray print that breaks nothing; and the worker ended when the channel closes.
+- [ ] `cargo run -p tetera-ext --example shm -- --smoke` — expect it to say that Python is skipped.
+- [ ] `TETERA_PYTHON=1 cargo test -p tetera-ext`, and the same without the switch — expect every test to pass, and without it four to say they are skipped (add `-- --nocapture`).
+- [ ] `cd python/tetera-ext && uv run --locked pytest` — expect every test to pass.
+- [ ] `ls /dev/shm` — expect no `tetera-…` left.
+- **Result:** see the [notes](notes/P2.04b-the-workers-protocol.md#manual-test).

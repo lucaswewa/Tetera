@@ -15,7 +15,36 @@ out[:] = 4095 - frame
 - **The samples** are `uint8`, `uint16` or `float32`.
 - **`shm.SegmentError`** says why a segment can't be mapped: a name that isn't one, a segment that is gone, or one too small for its array.
 
-The host makes the segments ([`tetera-shm`](../../crates/tetera-shm/README.md)). The messages that name them come in P2.04b.
+The host makes the segments ([`tetera-shm`](../../crates/tetera-shm/README.md)).
+
+## Messages
+
+A worker talks to the host over file descriptor 3, so it may print what it likes:
+
+```python
+from tetera_ext import protocol, values
+
+def run(message):
+    inputs = [values.read(v) for v in message["inputs"]]
+    outputs = [255 - inputs[0]]
+    return {"outputs": [values.write(channel, i, v) for i, v in enumerate(outputs)]}
+
+channel = protocol.Channel.to_host()
+channel.hello()
+channel.serve({"run": run})   # until the host closes the channel
+```
+
+| In a message | In Python |
+|---|---|
+| an image | a NumPy array, rows by columns (by channels, if 3 or 4), of `uint8`, `uint16` or `float32` |
+| a raw frame | `values.Raw(sites, tile, bits)` |
+| a number | a `float` |
+| named numbers | a `dict` |
+
+- **An input** shares the host's memory and is read-only. **An output** is copied into memory the host makes for it.
+- **A function that raises** answers with the error and its traceback, and the next question is served.
+
+P2.04c puts `@node` on top of this, so an extension's author won't write it.
 
 ## How to try it
 

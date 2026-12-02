@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-02
-- Phase: P2.04a, shared memory. P2.04b adds the protocol, P2.04c environments and the worker, P2.04d supervision
+- Phase: P2.04a, shared memory; amended in P2.04b, the protocol. P2.04c adds environments and the worker, P2.04d supervision
 
 ## Context
 
@@ -56,3 +56,20 @@
 - **`memfd` with the descriptor passed over the socket:** no name to leave behind, and it can be sealed against being cut short. Passing descriptors needs more unsafe code on the Rust side, and the spec's segments are named (P2.04a). A later version can change to it without a change in what a node sees.
 - **`multiprocessing.shared_memory`:** its tracker, above.
 - **Apache Arrow or a shared-memory library:** a new class of dependency, for one array in one process.
+
+## Amendment, P2.04b: the protocol
+
+- **The channel is a socket pair** (Q59). The worker has its end as file descriptor 3. Its standard output and error stay free, so a stray `print` can't break a message.
+- **A message** is its length, a little-endian 32-bit number, then that many bytes of UTF-8 JSON. The longest is 16 MiB. A longer one is refused as soon as its length is read.
+- **Either side can ask.** Each message has an ID, and an answer (`done` or `error`) has its question's. Each side counts its own questions.
+- **The messages:**
+  - from the worker: `hello`, first, with the protocol's version; and `output`, during a run, to ask for an output's memory;
+  - from the server: `ping`, `describe` and `run`.
+- **A worker that speaks another version** is told so, and isn't used.
+- **Frames are only named in a message.** An input's memory is made before the question is sent, and goes after the answer. An output's memory is made when the worker asks, once for each output. The answer must name that memory and that frame, or it is refused. So a worker can't make the server read memory it chose itself.
+- **JSON has no NaN and no infinity.** Those three numbers are sent as the texts `nan`, `inf` and `-inf`.
+- **Two kinds of failure:**
+  - an error in the answer, such as a Python exception, with its traceback. The channel stays good;
+  - a broken channel: closed, too slow, or a message that isn't one or can't come now. The channel is of no more use, and P2.04d starts another worker.
+- **In Python,** a frame comes as a NumPy array, or as a `Raw` with its tile and bits. An output is copied into the memory asked for.
+- **Costs:** one copy of an output in Python, as a node makes its own array; and `rustix`, now used by `tetera-ext` too, to give the worker its descriptor between its fork and its start.
