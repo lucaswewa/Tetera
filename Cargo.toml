@@ -28,6 +28,7 @@ tetera-imaging = { path = "crates/tetera-imaging" }
 tetera-jobs = { path = "crates/tetera-jobs" }
 tetera-log = { path = "crates/tetera-log" }
 tetera-pipeline = { path = "crates/tetera-pipeline" }
+tetera-shm = { path = "crates/tetera-shm" }
 tetera-sim = { path = "crates/tetera-sim" }
 tetera-store = { path = "crates/tetera-store" }
 tetera-workflows = { path = "crates/tetera-workflows" }
@@ -48,6 +49,8 @@ proptest = "1.12.0"
 rayon = "1.12.0"
 # FFTs for deconvolution on the CPU (P1.07b).
 rustfft = "6.4.1"
+# Shared memory for the Python workers (P2.04a); in the lock file since P1.01, through tempfile.
+rustix = { version = "1.1.6", default-features = false, features = ["std", "fs", "mm", "shm"] }
 schemars = "1.2.3"
 # Versions: an extension's own and the extension API's ranges in its manifest (P2.01a).
 semver = "1.0.28"

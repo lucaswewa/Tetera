@@ -2293,6 +2293,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tetera-shm"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "tetera-core",
+ "tracing",
+]
+
+[[package]]
 name = "tetera-sim"
 version = "0.1.0"
 dependencies = [

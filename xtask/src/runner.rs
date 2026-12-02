@@ -164,6 +164,7 @@ fn work_out_reach(
                 .iter()
                 .map(|p| (p.name.clone(), "everything".to_string()))
                 .collect(),
+            python: None,
         };
         let merge_base = if opts.mutants && !opts.in_clone {
             Some(reach::changed_files(root, base)?.0)
@@ -202,6 +203,7 @@ fn package_infos(meta: &Metadata) -> Vec<PackageInfo> {
             has_bins: p.has_bins(),
             examples: p.examples(),
             cuda: p.features.contains_key("cuda"),
+            python: p.python(),
         })
         .collect()
 }
@@ -246,6 +248,18 @@ fn execute(
                     StepResult::new(Status::Fail, o.elapsed, format!("see {}", file_name(log)))
                 }
                 Err(e) => failed(format!("cargo didn't start: {e}")),
+            }
+        }
+        Action::Uv { args, limit_secs } => {
+            let uv = std::env::var("TETERA_UV").unwrap_or_else(|_| "uv".to_string());
+            let mut cmd = Command::new(uv);
+            cmd.args(args).current_dir(root);
+            match exec::run_logged(cmd, log, Some(Duration::from_secs(*limit_secs))) {
+                Ok(o) if o.success => StepResult::new(Status::Pass, o.elapsed, ""),
+                Ok(o) => {
+                    StepResult::new(Status::Fail, o.elapsed, format!("see {}", file_name(log)))
+                }
+                Err(e) => failed(format!("uv didn't start: {e}")),
             }
         }
         Action::Mutants { args } => {
@@ -424,7 +438,7 @@ pub fn render(s: &Summary) -> String {
     out += "\n## What the change reaches\n\n";
     if let Some(why) = &s.reach.everything {
         out += &format!("Everything: {why}.\n");
-    } else if s.reach.packages.is_empty() {
+    } else if s.reach.packages.is_empty() && s.reach.python.is_none() {
         out += "No package: no package holds a changed file.\n";
     } else {
         if s.opts.level == Level::Quick {
@@ -432,6 +446,9 @@ pub fn render(s: &Summary) -> String {
         }
         for (name, why) in &s.reach.packages {
             out += &format!("- `{name}`: {why}\n");
+        }
+        if let Some(why) = &s.reach.python {
+            out += &format!("- Python: {why}\n");
         }
     }
 
@@ -465,6 +482,7 @@ mod tests {
                 "changed: `crates/tetera-core/src/lib.rs`".to_string(),
             )]
             .into(),
+            python: Some("changed: `python/a.py`".into()),
         };
         let step = |name: &str, status| {
             (
@@ -498,6 +516,7 @@ mod tests {
         assert!(text.contains("took 1 min 15 s"));
         assert!(text.contains("- **Result:** FAIL, 1 step(s)"));
         assert!(text.contains("- `tetera-core`: changed: `crates/tetera-core/src/lib.rs`"));
+        assert!(text.contains("- Python: changed: `python/a.py`\n"));
         assert!(text.contains("| 2 | tests | FAIL | 1.5 s | a / b |  |"));
         assert!(text.contains("| 3 | cuda | skip |"));
     }
@@ -518,6 +537,7 @@ mod tests {
         let reach = Reach {
             everything: None,
             packages: [("tetera-core".to_string(), "changed".to_string())].into(),
+            python: None,
         };
         let text = render(&Summary {
             opts: &opts,
