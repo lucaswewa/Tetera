@@ -1,6 +1,6 @@
 # ADR-0012: The pipeline model
 
-- Status: Accepted
+- Status: Accepted; amended 2026-12-02 by P2.03a
 - Date: 2026-11-27
 - Phase: P1.08a
 
@@ -59,3 +59,12 @@
 - **Validating parameters against their JSON Schema with a validator crate:** a large dependency. And the node would still read the parameters into its own types, so there would be two checks to keep in step.
 - **Dynamic values without declared types,** checked only when they run: simpler nodes, but mistakes found mid-run, which the plan rules out.
 - **Stopping at the first problem:** simpler, but a recipe with three mistakes takes three tries.
+
+## Amendment, P2.03a: owned names, and one registry
+
+- **Names are owned or static.** A `Descriptor`'s id and summary, and a `PortSpec`'s name, `follows` and summary, are `Cow<'static, str>`, and the registry keys nodes by `String`. Stock nodes keep their static names. An extension's node is described at run time from its extension's description, the pipeline's own JSON, which a `Descriptor` now reads back as well as writes.
+- **A descriptor says which extension gives its node,** `extension: {id, version}`, and the catalogue shows it. A stock node has none.
+- **One registry,** built when the server is built: the stock nodes, then each loaded extension's. It is given to the `pipeline` Thing, its batches and the previews, which until now each built the stock registry on their own.
+- **An extension's node is checked as a stock node is.** It mustn't share an id with a node already registered, whatever its version, and it runs on the CPU, unfused, until P2.03b. An extension one of whose nodes fails is refused whole.
+- **A preview may run a recipe of its own** on its image before it is encoded: one image in, one out, named by the preview's parameters and found by the server among the stock and the saved recipes. This is how an extension's node reaches the live view.
+

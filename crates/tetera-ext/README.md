@@ -90,6 +90,21 @@ A library that fails is failed in the load plan, with why, and the status says s
 
 **The host's table** lends `describe`, `output`, `fail` and `log` to each call, with the call's context. Each catches its own panics, so none unwinds into the extension: a panic is the call's failure. `log` writes into the server's log with the extension's id.
 
+## Extension nodes
+
+`nodes` (P2.03a) makes each loaded extension's node a pipeline node, beside the stock nodes in the server's one registry:
+
+- **its descriptor** is read from the extension's description, the pipeline's own JSON, with its extension and version added for the catalogue;
+- **`Extensions::register_nodes`,** at a start, checks each node as the registry checks a stock node:
+  - its id may clash with no node already registered, whatever its version;
+  - it must run on the CPU, until P2.03b;
+  - it must not be fusable;
+  - none of its ports may carry an encoded image.
+
+  An extension one of whose nodes fails is refused whole, and its plan says why;
+- **its steps** convert the pipeline's values on the host to `Data` and back. The pipeline moves a value from the GPU first, counting the copy, for a node on the CPU alone;
+- **a step's failure or panic** is its frame's or its job's error, never the server's.
+
 ## How to try it
 
 ```bash

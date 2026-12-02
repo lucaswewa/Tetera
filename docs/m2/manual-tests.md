@@ -99,3 +99,16 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch.
 - [ ] `grep -n unsafe extensions/samples/rust/ext-invert/src/*.rs` — expect only `#![forbid(unsafe_code)]`: the crate has no unsafe code of its own.
 - [ ] `cargo run --release -p tetera-ext --example loader` — expect `org.tetera.samples.invert` loaded, its description holding its ports, backends and parameters; its parameter `maximum`'s schema, with its description; "`samples.invert` on [0, 1000, 4000, 4095]: [U16 { …, samples: [4095, 3095, 95, 0] }]"; and "a misspelt parameter: `samples.invert` can't be prepared: its parameters don't parse: unknown field `maximm`, expected `maximum` …".
 - **Result:** see the [notes](notes/P2.02c-the-sdks-node-trait-and-ext-invert.md#manual-test).
+
+## P2.03a: Extension nodes in the registry and in recipes
+
+- **Prerequisites:** the phase's branch; the CUDA toolkit 13.3 in WSL, and the GPU; Python 3 for its `zipfile`; `curl`; a browser.
+- [ ] `cargo run --release -p tetera-api --example ext-nodes` — expect `ext-invert` installed and loaded, `samples.invert` in the catalogue from `org.tetera.samples.invert` 0.1.0, the live view's means plain and through `inverted_view` adding to about 255, and a batch of `inverted` on a capture, succeeded. While it waits 10 s, open the two MJPEG addresses it prints in a browser: the second is the first, inverted.
+- [ ] **On a server.**
+  1. `cargo build --release -p ext-invert`. Pack `extensions/samples/rust/ext-invert/manifest.toml` with `target/release/libext_invert.so` as `lib/libext_invert.so` into `invert.tetx`, with Python's `zipfile`, as P2.01a's entry does.
+  2. Start `cargo run --release -p tetera-server --features cuda -- --port 8311 --data-root /tmp/p203a`, upload `invert.tetx` with `curl --data-binary @invert.tetx -H 'Content-Type: application/octet-stream' http://127.0.0.1:8311/extensions/packages`, stop the server with Ctrl-C, and start it again.
+  3. `curl -s http://127.0.0.1:8311/pipeline/catalogue` — expect `samples.invert`, with `"extension":{"id":"org.tetera.samples.invert","version":"0.1.0"}`.
+  4. Save the live view's recipe: `curl -s -X POST -H 'Content-Type: application/json' -d '{"recipe": {"name": "inverted_view", "inputs": {"image": {"kind": "image", "channels": 3, "sample": "u8"}}, "nodes": [{"id": "invert", "node": "samples.invert", "inputs": {"image": "image"}}], "outputs": {"image": "invert.image"}}}' http://127.0.0.1:8311/pipeline/save_recipe`.
+  5. Start the camera (`curl -X POST http://127.0.0.1:8311/camera/start_streaming`). Open `http://127.0.0.1:8311/api/v1/preview/mjpeg` and `http://127.0.0.1:8311/api/v1/preview/mjpeg?recipe=inverted_view` in two tabs — expect the second to be the first, inverted, live.
+  6. `curl 'http://127.0.0.1:8311/api/v1/preview/mjpeg?recipe=no_such'` — expect the stream to give no frame, and the server to go on.
+- **Result:** see the [notes](notes/P2.03a-extension-nodes-in-the-registry-and-in-recipes.md#manual-test).

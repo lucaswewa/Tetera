@@ -40,7 +40,7 @@ Tetera's HTTP interface, L5 (plan §6.2, [ADR-0017](../../docs/adr/0017-control-
   - **An action:** an anticipated failure ends its invocation as `error`, with a message led by its kind, such as `invalid_argument: …`. A cancellation ends it `cancelled`.
   - **A property:** a value a device refuses is a 422; anything else is a 500.
 - **`media`** has Tetera's own routes, merged in front of the Things' (ADR-0017):
-  - `/api/v1/preview/mjpeg`, the preview as MJPEG, for an `<img>` or any tool that plays it, a session for each viewer: `?width=&height=&quality=&max_rate=`, the rest from `preview/defaults`;
+  - `/api/v1/preview/mjpeg`, the preview as MJPEG, for an `<img>` or any tool that plays it, a session for each viewer: `?width=&height=&quality=&max_rate=&recipe=`, the rest from `preview/defaults`;
   - `/live-view`, a plain page: the live image over the stream, its rate and its time from exposure to paint, a histogram, the camera's start and stop, and buttons that jog the stage;
   - `/api/v1/datasets/{id}/thumbnail.jpg`, a dataset's thumbnail: a 404 for one that isn't there, a 409 for one being written;
   - `/api/v1/datasets/{id}/files/{path}`, a dataset's file, its exports among them, streamed to download: only a file its files list, a 404 otherwise;
@@ -117,7 +117,7 @@ The invocation's `timeStarted` and `timeCompleted` are about 0.6 s apart, plus u
 - the image's size, its quality, and whether a slow link lowered it;
 - the last acknowledged frame's latency: from its exposure's end to its acknowledgement, on the server's clock.
 
-The client sends its whole state as JSON text, `{"width", "height", "roi", "quality", "max_rate", "ack"}`, when it changes and once it has painted each frame:
+The client sends its whole state as JSON text, `{"width", "height", "roi", "quality", "max_rate", "ack", "recipe"}`, when it changes and once it has painted each frame. `recipe` names a recipe of the preview's own, run on each image before it is encoded: one 8-bit image in, one out, a stock or a saved recipe (P2.03a):
 
 - a field left out takes `preview/defaults`;
 - `ack` is the last frame painted, by its sequence number, and no more than two frames go unacknowledged;
@@ -247,6 +247,20 @@ The `extensions` Thing (P2.01c), over HTTP on a loopback port, through four star
 4. Nothing is installed.
 
 `-- --smoke` takes a tiny sensor on the CPU.
+
+## Extension nodes
+
+```bash
+cargo run --release -p tetera-api --example ext-nodes
+```
+
+Extension nodes in recipes (P2.03a), over HTTP on a loopback port:
+
+1. `ext-invert` is installed, and loads at the next start. Its node, `samples.invert`, is in the `pipeline` Thing's catalogue, with its extension.
+2. The live view is read through MJPEG, plain and with `?recipe=inverted_view`, a saved recipe of the node: the two images' means add to about 255.
+3. A frame is captured, and a batch of a recipe ending with the node runs on it.
+
+The server builds one registry, the stock nodes and the loaded extensions', and gives it to the `pipeline` Thing, its batches and the previews. While it waits, the two views can be seen in a browser. `-- --smoke` takes a tiny sensor on the CPU, and doesn't wait.
 
 ## The live view
 
