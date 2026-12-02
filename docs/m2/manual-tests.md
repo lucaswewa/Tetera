@@ -91,3 +91,11 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch.
 - [ ] `cargo run --release -p tetera-ext --example loader` — expect, after P2.02a's lines, "`hello.greet` run on a 640 × 480 frame and 2.5:" and its one output, `Table({"images": 1.0, "inputs": 2.0, "samples": 307200.0, "sum": 2.5})`, then "The process goes on."
 - [ ] `cargo test -p tetera-ext calls -- --nocapture` — expect ten tests passed. Among their output, the echo fixture's panic, "a fixture's step panics", is printed by its own panic hook, and the run goes on.
 - **Result:** see the [notes](notes/P2.02b-calls-across-the-boundary-values-and-outputs.md#manual-test).
+
+## P2.02c: The SDK's node trait, and `ext-invert`
+
+- **Prerequisites:** the phase's branch.
+- [ ] `cargo test -p ext-invert` — expect four tests passed: the node run without Tetera, through the SDK's `run_in_memory`.
+- [ ] `grep -n unsafe extensions/samples/rust/ext-invert/src/*.rs` — expect only `#![forbid(unsafe_code)]`: the crate has no unsafe code of its own.
+- [ ] `cargo run --release -p tetera-ext --example loader` — expect `org.tetera.samples.invert` loaded, its description holding its ports, backends and parameters; its parameter `maximum`'s schema, with its description; "`samples.invert` on [0, 1000, 4000, 4095]: [U16 { …, samples: [4095, 3095, 95, 0] }]"; and "a misspelt parameter: `samples.invert` can't be prepared: its parameters don't parse: unknown field `maximm`, expected `maximum` …".
+- **Result:** see the [notes](notes/P2.02c-the-sdks-node-trait-and-ext-invert.md#manual-test).

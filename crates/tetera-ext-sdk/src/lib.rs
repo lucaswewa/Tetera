@@ -20,12 +20,21 @@
 //! - [`values`]: a step's inputs, read through checked views, and its outputs, written the
 //!   same way (P2.02b).
 //!
-//! The safe node trait, with its parameters' schema, comes in P2.02c.
+//! - [`node`]: the safe node trait, its descriptor in the pipeline's JSON and its parameters'
+//!   schema; `export!(nodes: [A, B])` (P2.02c).
+//! - [`memory`]: a node run without Tetera, for its author's tests (P2.02c).
+//! - [`owned`]: the host's values, which Tetera's host and the in-memory one both hold.
 
 pub mod abi;
+pub mod memory;
+pub mod node;
+pub mod owned;
 pub mod values;
 
 use abi::{Ctx, HostTable, Status, Str};
+pub use memory::{InMemory, prepare_in_memory, run_in_memory};
+pub use node::{Node, NodeDescriptor, Nodes, Port, PortType, Sample};
+pub use owned::Data;
 use serde::{Deserialize, Serialize};
 pub use values::{Image, ImageMut, Input, Outputs, Raw, RawMut};
 
@@ -147,10 +156,16 @@ pub trait Step: Send {
     ) -> Result<(), String>;
 }
 
-/// Exports `$extension`, an expression making an [`Extension`], as the library's one symbol
-/// and its table. Use it once, in a `cdylib`; the crate needs no unsafe code of its own.
+/// Exports an extension as the library's one symbol and its table. Use it once, in a
+/// `cdylib`; the crate needs no unsafe code of its own.
+///
+/// - `export!(nodes: [A, B])`: an extension of [`Node`]s, its description their descriptors.
+/// - `export!(e)`: `e`, an expression making an [`Extension`] of one's own.
 #[macro_export]
 macro_rules! export {
+    (nodes: [$($node:expr),+ $(,)?]) => {
+        $crate::export!($crate::Nodes::new()$(.with($node))+);
+    };
     ($extension:expr) => {
         /// The library's one symbol: its table (ADR-0026).
         #[unsafe(no_mangle)]
@@ -229,10 +244,13 @@ pub mod __glue {
     ///
     /// # Safety
     ///
-    /// `host` must be the host's table, or null, for the length of the call.
+    /// `host` must be the host's table, or null, for the length of the call. A table of
+    /// another ABI is refused: none is given.
     unsafe fn host<'a>(host: *const HostTable, ctx: Ctx) -> Option<Host<'a>> {
         // SAFETY: the caller promises the table is the host's, or null, for the call.
-        unsafe { host.as_ref() }.map(|table| Host { table, ctx })
+        let table = unsafe { host.as_ref() }?;
+        // A host of another ABI: nothing of its table but its version is read (P2.02c).
+        (table.abi == abi::ABI).then_some(Host { table, ctx })
     }
 
     /// Runs `call` with the host, its panic caught and told to the host as the call's failure.

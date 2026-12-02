@@ -421,3 +421,55 @@ fn the_hosts_output_refuses_what_abi_1_doesnt_ask() {
         })
     );
 }
+
+/// `ext-invert`, loaded under its own manifest.
+fn invert() -> Loaded {
+    let manifest = std::fs::read_to_string(
+        workspace().join("extensions/samples/rust/ext-invert/manifest.toml"),
+    )
+    .unwrap();
+    load_library(
+        &library("ext-invert"),
+        &Manifest::parse(&manifest).unwrap(),
+        None,
+    )
+    .unwrap()
+}
+
+#[test]
+fn ext_invert_loads_its_descriptor_crosses_and_it_inverts_a_frame() {
+    let invert = invert();
+    let item = &invert.description.nodes[0];
+    assert_eq!(item.id, "samples.invert");
+    assert_eq!(item.more["inputs"][0]["type"]["kind"], "image");
+    assert_eq!(item.more["outputs"][0]["follows"], "image");
+    assert_eq!(item.more["backends"]["cpu"], true);
+    assert!(item.more["parameters"]["properties"]["maximum"].is_object());
+    let mut step = invert
+        .prepare("samples.invert", r#"{"maximum": 4095}"#)
+        .unwrap();
+    let frame = Data::U16 {
+        width: 2,
+        height: 2,
+        channels: 1,
+        samples: vec![0, 95, 4_000, 4_095],
+    };
+    assert_eq!(
+        step.run(&[frame]).unwrap(),
+        [Data::U16 {
+            width: 2,
+            height: 2,
+            channels: 1,
+            samples: vec![4_095, 4_000, 95, 0],
+        }]
+    );
+    let why = invert
+        .prepare("samples.invert", r#"{"maximm": 1}"#)
+        .unwrap_err();
+    assert!(
+        why.starts_with(
+            "`samples.invert` can't be prepared: its parameters don't parse: unknown field `maximm`"
+        ),
+        "{why}"
+    );
+}

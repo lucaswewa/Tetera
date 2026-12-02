@@ -250,6 +250,16 @@ static HOST: HostTable = HostTable {
     log: told_log,
 };
 
+/// A host of ABI 2: the glue must read nothing of it but its version.
+static HOST_ABI_2: HostTable = HostTable {
+    abi: 2,
+    reserved: 0,
+    describe: told_describe,
+    output: told_output,
+    fail: told_fail,
+    log: told_log,
+};
+
 /// Panics in `describe` while set.
 static PANIC: AtomicBool = AtomicBool::new(false);
 
@@ -521,6 +531,10 @@ fn the_glue_makes_the_extension_once_and_guards_each_call() {
     let (status, said) = describe(table, std::ptr::null());
     assert_eq!(status, Status::FAILED);
     assert!(said.failed.is_empty() && said.described.is_none());
+    // A host of another ABI: refused, nothing of its table but its version read.
+    let (status, said) = describe(table, &HOST_ABI_2);
+    assert_eq!(status, Status::FAILED);
+    assert!(said.failed.is_empty() && said.described.is_none());
 
     // A table of another ABI, for the host's tests.
     assert_eq!(__glue::table_of(2).abi, 2);
@@ -773,4 +787,342 @@ fn each_kind_of_output_is_asked_of_the_host_and_written() {
     assert_eq!((raw.bayer, raw.bits), (abi::bayer::BGGR, 10));
     assert_eq!(said.outputs[3].1.scalar, 4.0);
     assert_eq!(said.tables, [r#"{"n":3.0}"#]);
+}
+
+/// A test node: doubles its one image's samples, or makes its outputs as `mode` says.
+struct Doubling;
+
+#[derive(serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct DoublingParams {
+    /// What to do: `double`, `twice`, `gap`, `panic` or `log`.
+    mode: String,
+}
+
+impl crate::Node for Doubling {
+    type Params = DoublingParams;
+
+    fn descriptor(&self) -> crate::NodeDescriptor {
+        crate::NodeDescriptor::new("test.double", "Doubles an image.")
+            .input(crate::Port::new(
+                "image",
+                crate::PortType::Image {
+                    channels: Some(1),
+                    sample: Some(crate::Sample::U8),
+                },
+                "An image.",
+            ))
+            .output(
+                crate::Port::new("image", crate::PortType::ANY_IMAGE, "Doubled.").follows("image"),
+            )
+            .output(crate::Port::new(
+                "count",
+                crate::PortType::Scalar,
+                "Its samples.",
+            ))
+            .stateful()
+    }
+
+    fn prepare(&self, params: DoublingParams) -> Result<Box<dyn Step>, String> {
+        Ok(Box::new(DoublingStep(params.mode)))
+    }
+}
+
+struct DoublingStep(String);
+
+impl Step for DoublingStep {
+    fn run(
+        &mut self,
+        host: &Host<'_>,
+        inputs: &[Input<'_>],
+        outputs: &mut Outputs<'_>,
+    ) -> Result<(), String> {
+        match self.0.as_str() {
+            "twice" => {
+                outputs.scalar(0, 1.0)?;
+                outputs.scalar(0, 2.0)
+            }
+            "gap" => outputs.scalar(1, 1.0),
+            "panic" => panic!("a test node panics"),
+            "log" => {
+                host.log(Level::Warn, "a warning");
+                Ok(())
+            }
+            _ => {
+                let Some(Input::U8(image)) = inputs.first() else {
+                    return Err("no image".into());
+                };
+                let mut out = outputs.u8(0, image.width(), image.height(), 1)?;
+                for y in 0..image.height() {
+                    for (o, i) in out.row_mut(y).iter_mut().zip(image.row(y)) {
+                        *o = i.saturating_mul(2);
+                    }
+                }
+                outputs.scalar(1, f64::from(image.width() * image.height()))
+            }
+        }
+    }
+}
+
+fn mode(mode: &str) -> DoublingParams {
+    DoublingParams { mode: mode.into() }
+}
+
+#[test]
+fn a_nodes_item_is_the_pipelines_descriptor_with_its_schema_and_backends() {
+    let nodes = crate::Nodes::new().with(Doubling);
+    let d = nodes.describe();
+    assert_eq!(d.nodes.len(), 1);
+    let item = serde_json::to_value(&d.nodes[0]).unwrap();
+    assert_eq!(item["id"], "test.double");
+    assert_eq!(item["version"], 1);
+    assert_eq!(item["summary"], "Doubles an image.");
+    assert_eq!(
+        item["inputs"],
+        serde_json::json!([{
+            "name": "image",
+            "type": { "kind": "image", "channels": 1, "sample": "u8" },
+            "summary": "An image.",
+        }])
+    );
+    assert_eq!(
+        item["outputs"],
+        serde_json::json!([
+            { "name": "image", "type": { "kind": "image" }, "follows": "image", "summary": "Doubled." },
+            { "name": "count", "type": { "kind": "scalar" }, "summary": "Its samples." },
+        ])
+    );
+    assert_eq!(item["stateful"], true);
+    assert_eq!(item["fusable"], false);
+    assert_eq!(
+        item["backends"],
+        serde_json::json!({ "cpu": true, "cuda": false })
+    );
+    assert_eq!(item["parameters"]["properties"]["mode"]["type"], "string");
+    assert_eq!(item["parameters"]["required"], serde_json::json!(["mode"]));
+    for (ty, json) in [
+        (crate::PortType::Raw, serde_json::json!({ "kind": "raw" })),
+        (
+            crate::PortType::Table,
+            serde_json::json!({ "kind": "table" }),
+        ),
+        (
+            crate::PortType::Image {
+                channels: None,
+                sample: Some(crate::Sample::F32),
+            },
+            serde_json::json!({ "kind": "image", "sample": "f32" }),
+        ),
+        (
+            crate::PortType::Image {
+                channels: Some(3),
+                sample: Some(crate::Sample::U16),
+            },
+            serde_json::json!({ "kind": "image", "channels": 3, "sample": "u16" }),
+        ),
+    ] {
+        assert_eq!(serde_json::to_value(ty).unwrap(), json);
+    }
+}
+
+#[test]
+fn nodes_prepare_by_id_their_parameters_read_through_serde() {
+    let nodes = crate::Nodes::default().with(Doubling);
+    assert!(
+        nodes
+            .prepare("test.double", r#"{"mode": "double"}"#)
+            .is_ok()
+    );
+    let why = nodes
+        .prepare("test.double", r#"{"mood": "double"}"#)
+        .err()
+        .unwrap();
+    assert!(
+        why.starts_with("its parameters don't parse: unknown field `mood`"),
+        "{why}"
+    );
+    let why = nodes.prepare("test.double", "{}").err().unwrap();
+    assert!(
+        why.starts_with("its parameters don't parse: missing field `mode`"),
+        "{why}"
+    );
+    let why = nodes.prepare("test.triple", "{}").err().unwrap();
+    assert_eq!(why, "this extension has no node `test.triple`");
+}
+
+#[test]
+fn a_node_runs_in_memory_as_tetera_would_run_it() {
+    let image = crate::Data::U8 {
+        width: 3,
+        height: 1,
+        channels: 1,
+        samples: vec![1, 2, 200],
+    };
+    assert_eq!(
+        crate::run_in_memory(&Doubling, mode("double"), std::slice::from_ref(&image)).unwrap(),
+        [
+            crate::Data::U8 {
+                width: 3,
+                height: 1,
+                channels: 1,
+                samples: vec![2, 4, 255],
+            },
+            crate::Data::Scalar(3.0),
+        ]
+    );
+    let run = |m: &str| crate::run_in_memory(&Doubling, mode(m), &[]).unwrap_err();
+    assert_eq!(run("double"), "`test.double` failed: no image");
+    assert_eq!(
+        run("twice"),
+        "`test.double` failed: output 0: made twice; the host refused output 0"
+    );
+    assert_eq!(
+        run("gap"),
+        "`test.double` made no output 0, though it made 2 outputs"
+    );
+    assert_eq!(
+        run("panic"),
+        "`test.double` panicked: it panicked: a test node panics"
+    );
+    let mut step = crate::prepare_in_memory(&Doubling, mode("log")).unwrap();
+    assert!(step.run(&[]).unwrap().is_empty());
+    assert!(step.run(&[]).unwrap().is_empty());
+    assert_eq!(
+        step.logged(),
+        [
+            (abi::level::WARN, "a warning".to_owned()),
+            (abi::level::WARN, "a warning".to_owned())
+        ]
+    );
+    let bad = crate::Data::U8 {
+        width: 2,
+        height: 2,
+        channels: 1,
+        samples: vec![0; 3],
+    };
+    assert_eq!(
+        crate::run_in_memory(&Doubling, mode("double"), &[bad]).unwrap_err(),
+        "`test.double`: input 0: it holds 3 samples, not the 4 its sizes say"
+    );
+}
+
+#[test]
+fn data_is_lent_with_each_field_its_kind_says() {
+    use crate::Data;
+    let mut texts = Vec::new();
+    let u8s = Data::U8 {
+        width: 3,
+        height: 2,
+        channels: 3,
+        samples: vec![1; 18],
+    };
+    let lent = u8s.lend(&mut texts).unwrap();
+    assert_eq!(
+        (
+            lent.kind,
+            lent.width,
+            lent.height,
+            lent.channels,
+            lent.stride,
+            lent.len
+        ),
+        (Kind::U8, 3, 2, 3, 9, 18)
+    );
+    let Data::U8 { samples, .. } = &u8s else {
+        unreachable!()
+    };
+    assert_eq!(lent.data.cast_const(), samples.as_ptr());
+    let u16s = Data::U16 {
+        width: 2,
+        height: 3,
+        channels: 1,
+        samples: vec![2; 6],
+    };
+    let lent = u16s.lend(&mut texts).unwrap();
+    assert_eq!((lent.kind, lent.stride, lent.len), (Kind::U16, 4, 12));
+    let floats = Data::F32 {
+        width: 1,
+        height: 2,
+        channels: 4,
+        samples: vec![0.5; 8],
+    };
+    let lent = floats.lend(&mut texts).unwrap();
+    assert_eq!((lent.kind, lent.stride, lent.len), (Kind::F32, 16, 32));
+    let raw = Data::Raw {
+        width: 3,
+        height: 2,
+        bayer: abi::bayer::GBRG,
+        bits: 12,
+        sites: vec![7; 6],
+    };
+    let lent = raw.lend(&mut texts).unwrap();
+    assert_eq!(
+        (
+            lent.kind,
+            lent.channels,
+            lent.stride,
+            lent.len,
+            lent.bayer,
+            lent.bits
+        ),
+        (Kind::RAW, 1, 6, 12, abi::bayer::GBRG, 12)
+    );
+    let lent = Data::Scalar(-0.5).lend(&mut texts).unwrap();
+    assert_eq!((lent.kind, lent.scalar), (Kind::SCALAR, -0.5));
+    assert!(lent.data.is_null());
+    let table = Data::Table(std::collections::BTreeMap::from([("n".to_owned(), 2.0)]));
+    let lent = table.lend(&mut texts).unwrap();
+    assert_eq!(lent.kind, Kind::TABLE);
+    // SAFETY: the text is `texts`' last, alive for the read.
+    assert_eq!(unsafe { lent.text.as_str() }, Some(r#"{"n":2.0}"#));
+}
+
+#[test]
+fn an_outputs_data_is_made_as_its_spec_says_or_refused_with_why() {
+    use crate::Data;
+    let spec = |kind, width, height, channels| Value {
+        kind,
+        width,
+        height,
+        channels,
+        ..Value::NONE
+    };
+    assert_eq!(
+        Data::made(&spec(Kind::U16, 2, 1, 3)).unwrap(),
+        Data::U16 {
+            width: 2,
+            height: 1,
+            channels: 3,
+            samples: vec![0; 6]
+        }
+    );
+    let raw = Value {
+        bayer: abi::bayer::RGGB,
+        bits: 10,
+        ..spec(Kind::RAW, 2, 2, 1)
+    };
+    assert_eq!(
+        Data::made(&raw).unwrap(),
+        Data::Raw {
+            width: 2,
+            height: 2,
+            bayer: 0,
+            bits: 10,
+            sites: vec![0; 4]
+        }
+    );
+    for (bad, why) in [
+        (spec(Kind::U8, 0, 2, 1), "it is 0 × 2"),
+        (spec(Kind::U8, 2, 0, 1), "it is 2 × 0"),
+        (spec(Kind::F32, 2, 2, 2), "it has 2 channels"),
+        (
+            spec(Kind::RAW, 2, 2, 1),
+            "its sites have 0 significant bits",
+        ),
+    ] {
+        assert_eq!(Data::made(&bad).unwrap_err(), why);
+    }
+    let mut made = Data::made(&spec(Kind::U8, 1, 1, 1)).unwrap();
+    assert!(!made.samples_mut().is_null());
+    assert!(Data::Scalar(1.0).samples_mut().is_null());
 }

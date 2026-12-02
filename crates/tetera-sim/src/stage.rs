@@ -782,15 +782,21 @@ mod tests {
         stage.clock().now().saturating_since(start)
     }
 
-    /// Runs `f`, which waits on the stage's stepped clock, while another thread steps it.
+    /// Runs `f`, which waits on the stage's stepped clock, while another thread steps it. The
+    /// clock steps only once the thread running `f` has begun: on a loaded machine, a clock
+    /// stepped before it could finish what `f` was to interrupt (P2.02b's G1).
     fn stepping<T: Send>(stage: &VirtualStage, f: impl FnOnce() -> T + Send) -> T {
-        let done = AtomicBool::new(false);
+        let (begun, done) = (AtomicBool::new(false), AtomicBool::new(false));
         std::thread::scope(|scope| {
             let worker = scope.spawn(|| {
+                begun.store(true, Ordering::Release);
                 let out = f();
                 done.store(true, Ordering::Release);
                 out
             });
+            while !begun.load(Ordering::Acquire) {
+                std::thread::yield_now();
+            }
             while !done.load(Ordering::Acquire) {
                 stage.clock().step(ms(1)).unwrap();
                 std::thread::sleep(Duration::from_micros(100));
