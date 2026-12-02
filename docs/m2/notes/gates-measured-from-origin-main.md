@@ -1,0 +1,50 @@
+# Gates measured from origin/main
+
+- **Status:** built and committed locally; how it's delivered is the owner's call
+- **Found in:** a G2 run with `--mutants` for the mutants change (pull request 65), 2026-12-02
+- **Size:** no estimate (not a phase) → measured 114: code 44, tests 70
+
+## Summary
+
+A gate compares a branch with `main` to work out what the branch changed. It used the local `main`. In a worktree that copy falls behind after a pull request is merged, because git won't update a branch that another checkout (`~/repos/Tetera`) has open.
+
+So a gate run from a worktree could count pull requests that were already merged as part of the change. On 2026-12-02 a G2 ran mutants on pull request 64's files that way, and failed on one of them.
+
+Gates now compare with `origin/main`, git's copy of GitHub's `main` as last fetched.
+
+## What changed
+
+- **The default:** with no `--base`, a gate uses `origin/main`. A repository without one uses `main`, as before (`reach::default_base`).
+- **`--base <ref>`** still picks any other ref (`Options::base_in`).
+- **The summary's base line** names the ref that was used.
+- **Docs:** `cargo xtask help`, CLAUDE.md's gates, ADR-0005's reach and the plan's §8.
+
+## Tests, and broken on purpose
+
+`xtask/tests/reach.rs` builds a real repository, a clone of it with `main` open, and a worktree beside it. A commit then lands on the remote, and the worktree's branch is rebased onto it. The test checks that git refuses to move the local `main`, that the local `main` counts the merged file as part of the change, and that the default doesn't.
+
+| What was broken | Result |
+|---|---|
+| the default is `main`, as before | the worktree test fails |
+| the default is always `origin/main` | the test with no remote fails |
+| a given `--base` is ignored | the worktree test fails |
+
+**For real:** G0 in a worktree whose local `main` was one pull request behind (`299817e`) measured from `origin/main` at `4549a9a`.
+
+MUTANTS_RESULT
+
+## Design notes
+
+- **No fetch.** Gates stay off the network. They don't need it: to build on a newer `main`, a branch has to fetch it, and that fetch moves `origin/main` too.
+- **If `origin/main` is behind,** the branch is built on that older `main` as well, so the comparison is still right.
+- **Not a warning.** Keeping `main` and warning would leave every worktree run needing `--base origin/main` by hand.
+- **Commits on the local `main` alone** now count as part of a branch built on them. Nothing is committed there (CLAUDE.md), and the mistake would only make a gate check more.
+
+## Gate
+
+GATE_RESULT
+
+## Follow-ups and known gaps
+
+- Pull request 65's notes say to pass `--base origin/main` from a worktree. Once this is merged, that's no longer needed.
+- **The G2 summary's commit** is read when the run ends, not when it starts. If the worktree moves to another commit meanwhile, the outer summary names the wrong one. The summary inside the fresh clone is right.

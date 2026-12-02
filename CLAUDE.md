@@ -35,6 +35,7 @@ cargo xtask gate milestone     # G3, at a milestone's end
 ```
 
 - Each run writes `target/gates/<time>-<level>/summary.md`; paste the phase gate's into the pull request.
+- A change is measured from `origin/main`, as last fetched, not from the local `main`, which falls behind in a worktree; `--base <ref>` picks another.
 - Add `--cuda` when a change reaches CUDA code without a `cuda` feature saying so.
 - Mutants: write the list for what the phase detects or supervises, read the tests against it, then run `cargo xtask mutants -p <crate> -f <file>` (cargo-mutants' own options); the notes record what was missed.
 - Never plain `cargo mutants`: WSL's clock steps (R11) can leave a mutated file older than its last build, and the mutant is tested on a stale binary. `cargo xtask mutants`, and the gate's `--mutants`, build each mutant's package from clean, on the pinned toolchain.

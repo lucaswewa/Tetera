@@ -30,3 +30,4 @@ Between phases:
 - [flakes found by the gate](flakes-found-by-the-gate.md): the virtual camera's resume after a stall reads the clock before it says so; the jobs' and datasets' lists go newest first by id, as WSL's clock steps (R11) can move `created` back; and the jobs tests wait for the wall clock to pass a job's keep.
 - [mutants built from clean](mutants-built-from-clean.md), found in P2.02b: `cargo xtask mutants` and the gate's `--mutants` build each mutant's package from clean, as WSL's clock steps (R11).
 - [simulator tests that hung](simulator-tests-that-hung.md): the virtual camera's stall test and the stage tests' `stepping` fail, not hang, when the simulator is broken.
+- [gates measured from origin/main](gates-measured-from-origin-main.md): a gate run in a worktree no longer counts pull requests already merged as part of its change.

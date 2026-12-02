@@ -31,7 +31,7 @@ A new crate, or a new edge within a layer, changes the table in the pull request
 | G2 `checkpoint` | At a checkpoint | Everything, on a **fresh clone** of the commit; `cargo mutants` on the change with `--mutants` |
 | G3 `milestone` | At a milestone's end | G2, the licence report and a release build; the performance budgets and the soak from P1.21 |
 
-- **Reach:** the files changed since the merge base with `--base` (default `main`), committed or not, and untracked files. The workspace's manifest and lock file, the toolchain, `rustfmt.toml`, `deny.toml`, `.cargo/` and `xtask/` reach everything. Docs reach no package.
+- **Reach:** the files changed since the merge base with `--base` (default `origin/main`, or `main` in a repository without it), committed or not, and untracked files. The workspace's manifest and lock file, the toolchain, `rustfmt.toml`, `deny.toml`, `.cargo/` and `xtask/` reach everything. Docs reach no package.
 - **Stress:** the reached test binaries, 3 times each, side by side, each run pinned to two CPUs with `taskset`.
 - **Fresh clone:** `target/gate-clone/src`, fetched and cleaned for each run, with its own target folder kept between runs so it starts warm. Uncommitted changes aren't included, and the summary says so.
 - **Summary:** `target/gates/<time>-<level>/summary.md`, with what the change reaches and why, and each step with its result, time and reason, and each step's log beside it. A pull request carries its phase gate's summary.
