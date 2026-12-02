@@ -9,6 +9,7 @@ mod manifest;
 mod nodes;
 mod package;
 mod raw;
+mod worker;
 
 use crate::{Package, Refusal, Writer};
 use raw::Raw;

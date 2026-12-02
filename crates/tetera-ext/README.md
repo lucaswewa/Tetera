@@ -121,6 +121,17 @@ A library that fails is failed in the load plan, with why, and the status says s
 - **What a kernel's arguments mean** can't be checked: an extension is trusted code (Q34).
 - **A node on the GPU** (P2.03c), its extension naming the permission, runs there when the backends have a GPU (`device`): each frame or image is lent where it is, by its device address and pitch, and its outputs are made there by `output`, as the pipeline's own device values, so nothing is copied to the host. Without the permission, a node on both runs on the CPU, and one on the GPU alone is refused.
 
+## Python workers
+
+`worker` (P2.04b, [ADR-0028](../../docs/adr/0028-the-python-extension-runtime.md)) carries messages to and from a Python extension's worker, over a socket:
+
+- **`Channel::spawn`** starts a program with the other end of the socket as its file descriptor 3.
+- **`Channel::welcome`** waits for its first message, and checks the protocol's version.
+- **`Channel::run`** runs one node: its inputs go through shared memory, and its outputs come back the same way. A Python exception is the run's error, with its traceback, and the channel stays good (`Failed::Answer`).
+- **A broken channel** (`Failed::Broken`) is one that closed, took too long, or carried something that isn't a message. It is of no more use.
+
+Starting workers in their own environments, and restarting them, come in P2.04c and P2.04d.
+
 ## How to try it
 
 ```bash
@@ -154,3 +165,9 @@ cargo run --release -p tetera-ext --features cuda --example gpu
 ```
 
 It builds `ext-fixture-gpu`, which links no CUDA, and installs it twice in a scratch data root: once with the `gpu` permission, once without. At a start it lends them the GPU, with a budget of 1 MiB. The fixture's own kernel, PTX written by hand, adds 0.5 to each sample of a 4 × 2 image on the GPU, and the example prints the result. A buffer of 2 MiB is refused, past the budget, and the extension without the permission is refused its first GPU call. Without the `cuda` feature, or without a GPU, it shows each refusal and why. `-- --smoke` runs it the same way.
+
+```bash
+cargo run --release -p tetera-ext --example shm
+```
+
+It needs uv. It starts a Python worker, sends it a 20 MP raw frame, and checks the inverted frame that comes back, with the time of each trip. Then it gives the node a number instead of a frame: that is refused, and the next frame is served. `-- --smoke` takes a small frame, and runs only with `TETERA_PYTHON=1`.

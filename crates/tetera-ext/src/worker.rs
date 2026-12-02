@@ -1,0 +1,92 @@
+//! The messages between the server and a Python worker (P2.04b, ADR-0028).
+//!
+//! - [`message`]: what each side says, as JSON, and a step's values in it.
+//! - [`frames`]: frames put into shared memory and taken out, so that a message carries only
+//!   the name of the memory.
+//! - [`channel`]: the socket the messages go over, and a question with its answer.
+//!
+//! Starting a worker and looking after it come in P2.04c and P2.04d.
+
+pub mod channel;
+pub mod frames;
+pub mod message;
+
+pub use channel::{Broken, Channel, Failed, MAX_MESSAGE};
+pub use frames::{Outputs, Sent};
+pub use message::{Body, Frame, Message, PROTOCOL, Sample, Value};
+
+use serde::Deserialize;
+use tetera_ext_sdk::owned::Data;
+
+/// What a worker said of itself when it started.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hello {
+    /// Its SDK's version.
+    pub sdk: String,
+    /// Its Python's version.
+    pub python: String,
+}
+
+/// A run's answer.
+#[derive(Deserialize)]
+struct Ran {
+    outputs: Vec<Value>,
+}
+
+impl Channel {
+    /// Waits for the worker's first message, and answers it. A worker that speaks another
+    /// version of the protocol is told so, and the channel is of no more use.
+    pub fn welcome(&mut self) -> Result<Hello, Broken> {
+        let Message { id, body } = self.receive()?;
+        let Body::Hello {
+            protocol,
+            sdk,
+            python,
+        } = body
+        else {
+            return Err(Broken::Protocol(format!(
+                "its first message is `{}`, not `hello`",
+                body.name()
+            )));
+        };
+        if protocol != PROTOCOL {
+            let why = format!("it speaks version {protocol}, and this Tetera {PROTOCOL}");
+            self.answer(id, Err(why.clone()))?;
+            return Err(Broken::Protocol(why));
+        }
+        self.answer(id, Ok(serde_json::Value::Null))?;
+        Ok(Hello { sdk, python })
+    }
+
+    /// Runs `node` once on `inputs`: its outputs, in order. The frames of both go through
+    /// shared memory, which is gone when this returns.
+    pub fn run(
+        &mut self,
+        node: &str,
+        params: serde_json::Value,
+        inputs: &[Data],
+    ) -> Result<Vec<Data>, Failed> {
+        let failed = |message: String| Failed::Answer {
+            message,
+            trace: String::new(),
+        };
+        let sent = inputs
+            .iter()
+            .enumerate()
+            .map(|(i, data)| Sent::new(data).map_err(|why| failed(format!("input {i}: {why}"))))
+            .collect::<Result<Vec<_>, _>>()?;
+        let question = Body::Run {
+            node: node.to_owned(),
+            params,
+            inputs: sent.iter().map(|s| s.value.clone()).collect(),
+        };
+        let mut outputs = Outputs::default();
+        let answer = self.ask(question, |theirs| match theirs {
+            Body::Output { index, frame } => outputs.make(index, frame).map(Into::into),
+            other => Err(format!("a run can't ask `{}`", other.name())),
+        })?;
+        let ran: Ran = serde_json::from_value(answer)
+            .map_err(|e| failed(format!("its outputs can't be read: {e}")))?;
+        outputs.take(ran.outputs).map_err(failed)
+    }
+}
