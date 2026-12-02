@@ -415,10 +415,7 @@ fn the_history_survives_a_restart_marks_the_interrupted_and_prunes_the_old() {
     assert!(left.error.unwrap().contains("interrupted"));
     let recent = jobs.recent(10).unwrap();
     assert_eq!(recent.len(), 4);
-    assert!(
-        recent.windows(2).all(|w| w[0].created >= w[1].created),
-        "newest first"
-    );
+    assert!(recent.windows(2).all(|w| w[0].id > w[1].id), "newest first");
     assert_eq!(jobs.recent(1).unwrap().len(), 1);
     assert!(
         jobs.submit(JobKind::Hardware, "late", 0, |_| Ok(json!(null)))
@@ -480,6 +477,31 @@ fn a_jobs_own_end_never_prunes_it_however_brief_the_keep() {
     assert_eq!(jobs.wait(&later, LONG).unwrap().result, Some(json!(2)));
     let kept: Vec<String> = jobs.recent(10).unwrap().into_iter().map(|j| j.id).collect();
     assert_eq!(kept, [later], "the first pruned as the later one ended");
+}
+
+#[test]
+fn the_newest_job_is_the_last_made_even_when_the_wall_clock_stepped_back() {
+    // WSL's clock steps (R11): a job made after another can carry an earlier `created`. Its
+    // id, a UUID v7, still sorts after it (`uuid`'s `now_v7` keeps one process's in order),
+    // so the history lists by id.
+    let scratch = Scratch::new();
+    let h = History::open(&scratch.db()).unwrap();
+    let job = |name: &str| {
+        Job::new(
+            uuid::Uuid::now_v7().to_string(),
+            JobKind::Hardware,
+            name.into(),
+            0,
+        )
+    };
+    let first = job("first");
+    let mut second = job("second");
+    second.created = UtcTime::from_unix_nanos(first.created.unix_nanos() - 100_000_000);
+    h.save(&first).unwrap();
+    h.save(&second).unwrap();
+    let names = |n| -> Vec<String> { h.recent(n).unwrap().into_iter().map(|j| j.name).collect() };
+    assert_eq!(names(2), ["second", "first"], "the last made first");
+    assert_eq!(names(1), ["second"]);
 }
 
 #[test]
