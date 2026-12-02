@@ -920,6 +920,21 @@ mod tests {
                 two.inputs.insert("other".into(), PortType::Scalar);
                 Ok(two)
             }
+            "both" => {
+                // Two images in: the last of them an image, as one alone would be.
+                let mut both = small();
+                both.inputs.insert(
+                    "zzz".into(),
+                    PortType::image(3, tetera_pipeline::port::SampleType::U8),
+                );
+                Ok(both)
+            }
+            "table" => Recipe::from_json(
+                r#"{"name": "table",
+                    "inputs": {"image": {"kind": "image", "channels": 3, "sample": "u8"}},
+                    "nodes": [{"id": "stats", "node": "tetera.statistics", "inputs": {"image": "image"}}],
+                    "outputs": {"stats": "stats.table"}}"#,
+            ),
             other => Err(Error::not_found(format!("no recipe `{other}`"))),
         });
         s.set_recipes(Some(source));
@@ -939,6 +954,21 @@ mod tests {
                 s.last_error()
             );
             std::thread::sleep(Duration::from_millis(5));
+        }
+        for (seq, name) in [(10, "both"), (11, "table")] {
+            s.set_params(named(name)).unwrap();
+            *lock(&s.shared.error) = None;
+            bus.publish(frame(&pool, seq, 2_000));
+            let started = Instant::now();
+            while s.last_error().is_none() {
+                assert!(
+                    started.elapsed() < Duration::from_secs(10),
+                    "{name} never failed"
+                );
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let said = s.last_error().unwrap_or_default();
+            assert!(said.contains("one image in and one out"), "{name}: {said}");
         }
         s.set_params(named("two")).unwrap();
         bus.publish(frame(&pool, 4, 2_000));
