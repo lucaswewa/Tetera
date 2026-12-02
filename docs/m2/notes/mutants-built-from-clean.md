@@ -1,8 +1,8 @@
 # Mutants built from clean
 
-- **Status:** built and committed locally; how it's delivered (its own pull request, or within a phase) is the owner's call
+- **Status:** In review: its own pull request, by the owner's choice
 - **Found in:** P2.02b (2026-12-01), plan risk R11
-- **Size:** no estimate (not a phase) → measured 762: code 314, tests 448
+- **Size:** no estimate (not a phase) → measured 815: code 317, tests 498
 
 ## Summary
 
@@ -44,7 +44,7 @@ Each build line in `target/mutants-check/mutants.out/log/*.log` starts with `…
 
 - **Clean, not touch.** Touching the mutated file to "now" doesn't help when the clock has stepped back, as "now" is then older than the build. Cleaning the one package removes its fingerprints, so it's built whatever the clock says, and its dependencies stay built.
 - **One clean a mutant, not two.** cargo-mutants runs a build (`test --no-run`) and then the tests (`test`) for each mutant, with no change to the files in between (`Options::phases` in 27.1.0). Cleaning before both would build each mutant twice. The note in `target/` lets the test run use the build just made. It fails safe: a `test` that doesn't follow its own build cleans first.
-- **A copy of xtask, not a script.** The gate's tooling is Rust (plan §5.5), so the wrapper is tested with the rest. It's a copy so that a mutant of xtask built into the same target folder doesn't become the wrapper, and so a rebuild of xtask during a run doesn't change it.
+- **A copy of xtask, not a script.** The gate's tooling is Rust (plan §5.5), so the wrapper is tested with the rest. It's a copy so that a mutant of xtask built into the same target folder doesn't become the wrapper, and so a rebuild of xtask during a run doesn't change it. It's copied from `/proc/self/exe`, the running binary itself, not from the path `current_exe` names: a gate's build steps replace xtask's file before its mutants step, and that path is then gone.
 - **The toolchain.** cargo-mutants copies `rust-toolchain.toml` into its build folder, but a test that runs cargo in a scratch folder outside the workspace (xtask's own tests do) gets rustup's default toolchain unless `RUSTUP_TOOLCHAIN` says otherwise. That is the likeliest cause of P2.02b's incident, where rustup started updating `stable` twice at once. `cargo xtask` already inherits the variable from rustup's proxy, and xtask now sets it explicitly for cargo-mutants and the wrapper. The wrapper sets it again for the real cargo, from `TETERA_CARGO`'s path.
 - **Not fixed upstream.** Cargo's checksum freshness (`-Zchecksum-freshness`) would make mtimes irrelevant, but it is nightly only. The first test checks that cargo still goes stale on a backdated file, and says the wrapper may be unneeded if it ever doesn't.
 
@@ -54,7 +54,8 @@ Each build line in `target/mutants-check/mutants.out/log/*.log` starts with `…
 - **Broken on purpose** (`xtask/tests/mutants.rs`), each on a scratch crate outside the workspace:
   1. a mutant dated 2001 passes under plain `cargo test` (the stale build), and fails through the wrapper. The wrapper's build compiles and keeps its note, and its test run compiles nothing and uses the note once. A test run with no build before it cleans first;
   2. the wrapper refuses a build of no package, and needs `TETERA_CARGO`;
-  3. cargo-mutants with the stand-in `CARGO` that dates every file 2001 before each build: run as `cargo mutants` would, **0 caught, 2 missed**; run as `cargo xtask mutants`, **2 caught, 0 missed**, with the stand-in seen in front of the baseline's and each mutant's build.
+  3. cargo-mutants with the stand-in `CARGO` that dates every file 2001 before each build: run as `cargo mutants` would, **0 caught, 2 missed**; run as `cargo xtask mutants`, **2 caught, 0 missed**, with the stand-in seen in front of the baseline's and each mutant's build;
+  4. xtask started from a copy deleted before it runs, through `/proc/self/fd`, as a gate's builds leave it (G2 found this, below): before the fix, it fails with G2's error (`copying …/xtask-replaced (deleted) to …: No such file or directory`); after it, the wrapper is the running binary, byte for byte.
 - **Mutants:** what must hold: each build cleans what it names, in the right folder; only a test run straight after its own build skips the clean; a build of no package is refused; the toolchain is pinned; the wrapper never takes itself as the real cargo. `cargo xtask mutants -p xtask --in-diff <the change>` (`-j 3`, 6 minutes): 54 mutants, **43 caught, 9 unviable, 2 missed**:
   - `==` → `!=` in `decide`'s check for a package: no test had a build naming only `--release` or a profile, and no package. Now `build --release` and `test --no-run --profile=mutants --workspace` are refused in the unit test;
   - a failed `cargo clean` taken as passed, in `wrap`: no test made the clean fail. Now the wrapper, cleaning a package that doesn't exist, stops with its own message before the build, and keeps no record.
@@ -64,7 +65,9 @@ Each build line in `target/mutants-check/mutants.out/log/*.log` starts with `…
 ## Gate
 
 - **G0** (`cargo xtask gate quick`), on `main` at `47845e2` with this change: **pass**, 24 steps. A change to `xtask/` reaches every package, so it lints and unit-tests the whole workspace.
-- **G1:** to run before the pull request.
+- **`cargo xtask gate phase --cuda`: G1 pass** at `e2589a3`, rebased on `main` at `299817e` (P2.03c), in 15 min 35 s, with no other gate running: 78 steps, the stress runs (32 binaries, 3 at once on 2 CPUs each) none failed. It passed too at `35dae95` on `3fc3e93`. Three runs before those failed on tests this change doesn't reach, with another gate running at once: they were flakes, fixed in their own pull request ([flakes found by the gate](flakes-found-by-the-gate.md)).
+- **`cargo xtask gate checkpoint --cuda --mutants`: G2 failed** at `e2589a3`, due as the gate's own code changes. Its 77 steps before the mutants passed. The mutants step failed at once: `copying …/target/debug/xtask (deleted) to …/cargo-clean-first: No such file or directory`. The gate's build steps had rebuilt xtask's binary under the gate running from it. G1 has no mutants step, and `cargo xtask mutants` starts from a binary just built, so neither could find it. Fixed, and broken on purpose as the fourth test above.
+- **After the fix:** G1 and G2, to run.
 
 ## Follow-ups and known gaps
 
