@@ -241,14 +241,9 @@ impl<'a> DeviceValue<'a> {
         self.pitch
     }
 
-    /// The bytes at its address.
-    pub fn len(&self) -> usize {
+    /// The bytes at its address: at least its rows'.
+    pub fn bytes(&self) -> usize {
         self.len
-    }
-
-    /// Whether it holds no bytes: never, as one of no pixels is refused.
-    pub fn is_empty(&self) -> bool {
-        self.len == 0
     }
 
     /// Its address, as a kernel's argument.

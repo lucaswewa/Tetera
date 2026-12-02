@@ -344,6 +344,24 @@ fn output(index: usize, spec: &Value, running: bool) -> (Status, crate::host::Ca
 }
 
 #[test]
+fn an_output_on_the_gpu_is_made_only_for_a_step_the_host_runs_there() {
+    let spec = Value {
+        kind: Kind::DEVICE_U8,
+        channels: 1,
+        width: 2,
+        height: 2,
+        ..Value::NONE
+    };
+    let (status, call) = output(0, &spec, true);
+    assert_eq!(status, Status::FAILED);
+    assert_eq!(
+        call.failures,
+        ["output 0: on the GPU, made only for a step the host runs there"]
+    );
+    assert!(call.outputs.is_empty());
+}
+
+#[test]
 fn the_hosts_output_refuses_what_abi_1_doesnt_ask() {
     let image = |width, height, channels| Value {
         kind: Kind::U8,

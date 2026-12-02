@@ -124,3 +124,17 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch.
   3. `curl -s http://127.0.0.1:8311/pipeline/catalogue` — expect `gpu.add` and `gpu.misuse`, with `"extension":{"id":"org.example.gpu","version":"0.1.0"}`.
   4. Start it again with a configuration whose `[simulator]` says `gpu = false` — expect "extensions: no GPU lent: asked for the CPU", and the extension loaded as before.
 - **Result:** see the [notes](notes/P2.03b-the-gpu-through-the-hosts-table.md#manual-test).
+
+## P2.03c: Extension nodes on the GPU
+
+- **Prerequisites:** the phase's branch; the CUDA toolkit 13.3 in WSL, with nvcc, and the GPU; Python 3 for its `zipfile`; `curl`.
+- [ ] `cargo run --release -p tetera-api --features cuda --example ext-nodes -- --gpu` — expect `samples.invert` in the catalogue on `{"cpu":true,"cuda":true}`; the live view's means through `inverted_view` adding to about 255; "on the GPU, `tetera.resize`, `samples.invert` and `tetera.resize`: 1 copy up, 1 down, …; the same as the CPU's"; and the batch succeeded.
+- [ ] `cargo run --release -p tetera-api --example ext-nodes -- --smoke` — expect the same on the CPU, without the GPU's line.
+- [ ] `NVCC=none cargo test -p ext-invert` — expect its tests to pass, its descriptor on the CPU alone.
+- [ ] **On a server.**
+  1. `cargo build --release -p ext-invert`. Pack `extensions/samples/rust/ext-invert/manifest.toml`, which names `permissions = ["gpu"]`, with `target/release/libext_invert.so` as `lib/libext_invert.so`, into `invert.tetx`, with Python's `zipfile`, as P2.01a's entry does.
+  2. Start `cargo run --release -p tetera-server -- --port 8311 --data-root /tmp/p203c` — expect "extensions: the GPU lent". Upload `invert.tetx` with `curl --data-binary @invert.tetx -H 'Content-Type: application/octet-stream' http://127.0.0.1:8311/extensions/packages`, stop the server with Ctrl-C, and start it again — expect "extension org.tetera.samples.invert 0.1.0: loaded, 1 node".
+  3. `curl -s http://127.0.0.1:8311/pipeline/catalogue` — expect `samples.invert` with `"backends":{"cpu":true,"cuda":true}`, and no `unavailable`.
+  4. Start it again with a configuration whose `[simulator]` says `gpu = false` — expect "extensions: no GPU lent: asked for the CPU", the extension loaded, and `samples.invert` in the catalogue without `unavailable`, as it runs on the CPU too.
+- **Result:** see the [notes](notes/P2.03c-extension-nodes-on-the-gpu.md#manual-test).
+

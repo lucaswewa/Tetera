@@ -49,13 +49,8 @@ fn a_device_input_is_read_with_its_format_its_address_and_its_pitch() {
     };
     assert_eq!(image.format(), Format::image(Kind::U16, 3, 2, 3));
     assert_eq!(
-        (
-            image.address(),
-            image.pitch(),
-            image.len(),
-            image.is_empty()
-        ),
-        (DEVICE_ADDRESS, 32, 64, false)
+        (image.address(), image.pitch(), image.bytes()),
+        (DEVICE_ADDRESS, 32, 64)
     );
     assert_eq!(image.format().sample_size(), Ok(2));
     let raw = Value {
@@ -132,7 +127,7 @@ fn a_device_output_is_asked_of_the_host_and_checked() {
             .device(0, Format::image(Kind::F32, 5, 3, 4))
             .unwrap();
         assert_eq!(image.format(), Format::image(Kind::F32, 5, 3, 4));
-        assert_eq!((image.pitch(), image.len()), (80, 240));
+        assert_eq!((image.pitch(), image.bytes()), (80, 240));
         let mosaic = outputs
             .device(1, Format::raw(2, 2, abi::bayer::BGGR, 10))
             .unwrap();

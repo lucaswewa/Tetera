@@ -374,6 +374,83 @@ fn a_node_on_the_gpu_runs_there_with_the_permission_and_on_the_cpu_without_it() 
 }
 
 #[test]
+#[cfg(feature = "cuda")]
+fn a_value_on_the_gpu_is_lent_by_its_address_and_pitch_and_made_there_packed() {
+    use abi::Kind;
+    use tetera_imaging::{DeviceImage, DeviceMosaic};
+    use tetera_pipeline::port::OnDevice;
+    let gpu = tetera_compute::cuda_or_skip!();
+    let layout = MosaicLayout {
+        width: 6,
+        height: 4,
+        pattern: BayerPattern::Grbg,
+        significant_bits: 12,
+    };
+    let mosaic = Mosaic::new(layout, (0..24).collect()).unwrap();
+    let on_gpu = DeviceMosaic::upload(&gpu, &mosaic).unwrap();
+    let address = gpu.address(on_gpu.buffer());
+    let value = Value::DeviceRaw(OnDevice::new(on_gpu));
+    let lent = crate::device::lend(&gpu, &value).unwrap();
+    assert_eq!(
+        (lent.kind, lent.width, lent.height, lent.channels),
+        (Kind::DEVICE_RAW, 6, 4, 1)
+    );
+    assert_eq!((lent.stride, lent.len, lent.data as u64), (12, 48, address));
+    assert_eq!((lent.bayer, lent.bits), (abi::bayer::GRBG, 12));
+    let image = DeviceImage::<f32>::zeros(&gpu, 5, 2, 3).unwrap();
+    let lent = crate::device::lend(&gpu, &Value::DeviceF32(OnDevice::new(image))).unwrap();
+    assert_eq!(
+        (lent.kind, lent.channels, lent.stride, lent.len),
+        (Kind::DEVICE_F32, 3, 60, 120)
+    );
+    assert!(
+        crate::device::lend(&gpu, &Value::Scalar(1.0)).is_none(),
+        "on the host"
+    );
+
+    // Made as a spec asks: zeroed and packed, the pipeline's own value.
+    let spec = abi::Value {
+        kind: Kind::DEVICE_RAW,
+        channels: 1,
+        width: 6,
+        height: 4,
+        bayer: abi::bayer::GRBG,
+        bits: 12,
+        ..abi::Value::NONE
+    };
+    let (made, lent) = crate::device::make(&gpu, &spec).unwrap();
+    let Value::DeviceRaw(m) = &made else {
+        panic!("{made:?}");
+    };
+    assert_eq!(*m.layout(), layout);
+    assert_eq!(m.download(&gpu).unwrap().sites(), [0; 24]);
+    assert_eq!((lent.stride, lent.len, lent.bits), (12, 48, 12));
+    let u16s = abi::Value {
+        kind: Kind::DEVICE_U16,
+        channels: 3,
+        width: 5,
+        height: 2,
+        ..abi::Value::NONE
+    };
+    let (made, lent) = crate::device::make(&gpu, &u16s).unwrap();
+    assert!(matches!(made, Value::DeviceU16(_)), "{made:?}");
+    assert_eq!((lent.stride, lent.len), (30, 60));
+    // Refused as an output on the host is.
+    let refused = |spec: abi::Value| crate::device::make(&gpu, &spec).unwrap_err();
+    assert_eq!(
+        refused(abi::Value { bits: 0, ..spec }),
+        "its sites have 0 significant bits"
+    );
+    assert_eq!(
+        refused(abi::Value {
+            channels: 2,
+            ..u16s
+        }),
+        "it has 2 channels"
+    );
+}
+
+#[test]
 fn each_kind_of_value_converts_both_ways() {
     let layout = MosaicLayout {
         width: 2,
