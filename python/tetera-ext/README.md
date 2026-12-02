@@ -1,6 +1,32 @@
 # tetera_ext
 
-Tetera's Python SDK ([ADR-0028](../../docs/adr/0028-the-python-extension-runtime.md)). Its first part maps the host's shared memory as NumPy arrays:
+Tetera's Python SDK ([ADR-0028](../../docs/adr/0028-the-python-extension-runtime.md)). A node is a function:
+
+```python
+from typing import Annotated
+import numpy as np
+from tetera_ext import Between, Image, node
+
+@node("example.threshold", "Keeps the samples above a level, and counts them.")
+def threshold(
+    image: Image(channels=1, sample="u8"),
+    *,
+    level: Annotated[int, Between(0, 255), "Samples above it are kept."] = 128,
+) -> {"image": Image(like="image"), "kept": float}:
+    kept = image > level
+    return np.where(kept, image, 0).astype("uint8"), kept.sum()
+```
+
+- **Its inputs** come first: an `Image`, a `Raw` frame, a `float` (a number) or a `dict` (named numbers). An image's channels and samples, left out, are any. An input can't be written.
+- **Its parameters** come after `*`: a `bool`, `int`, `float` or `str`, a choice (`Literal["a", "b"]`), or any of these or nothing (`int | None`). `Between` limits a number, and a text says what it is for. Each is checked before the function is called.
+- **Its outputs** are the return hint: one, or a `dict` of them by name for a function that returns a tuple. `Image(like="image")` is an image like that input.
+- **The function isn't changed,** so it can be called and tested as any other.
+
+The package's lock file must have NumPy. Tetera brings `tetera_ext` itself.
+
+## Shared memory
+
+What is underneath maps the host's shared memory as NumPy arrays:
 
 ```python
 from tetera_ext import shm
@@ -44,7 +70,7 @@ channel.serve({"run": run})   # until the host closes the channel
 - **An input** shares the host's memory and is read-only. **An output** is copied into memory the host makes for it.
 - **A function that raises** answers with the error and its traceback, and the next question is served.
 
-P2.04c puts `@node` on top of this, so an extension's author won't write it.
+`python -P -m tetera_ext.worker <module>` does this for a module's nodes, so an extension's author needn't write it.
 
 ## How to try it
 

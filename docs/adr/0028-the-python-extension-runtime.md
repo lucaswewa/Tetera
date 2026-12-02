@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-02
-- Phase: P2.04a, shared memory; amended in P2.04b, the protocol. P2.04c adds the worker, P2.04d environments, P2.04e supervision
+- Phase: P2.04a, shared memory; amended in P2.04b, the protocol, and P2.04c, nodes and the worker. P2.04d adds environments, P2.04e supervision
 
 ## Context
 
@@ -73,3 +73,18 @@
   - a broken channel: closed, too slow, or a message that isn't one or can't come now. The channel is of no more use, and P2.04e starts another worker.
 - **In Python,** a frame comes as a NumPy array, or as a `Raw` with its tile and bits. An output is copied into the memory asked for.
 - **Costs:** one copy of an output in Python, as a node makes its own array; and `rustix`, now used by `tetera-ext` too, to give the worker its descriptor between its fork and its start.
+
+## Amendment, P2.04c: nodes and the worker
+
+- **A node is a Python function** with `@node(id, summary)`:
+  - its positional parameters are its inputs: an `Image`, a `Raw` frame, a `float` or a `dict`;
+  - its keyword-only parameters are the node's parameters, their JSON Schema from type hints, and checked before the function is called;
+  - its return hint is its output, or a `dict` of outputs by name;
+  - the function itself isn't changed, so its author can call and test it.
+- **One worker runs one extension,** one call at a time: `python -P -m tetera_ext.worker <module>`, in the package's folder. It imports the module, says hello, and answers until the server closes the channel.
+- **The server carries the SDK** inside its own program, and writes it out for its workers. So both sides of the protocol always agree, and an extension's lock file doesn't pin it. The extension's own lock file must have NumPy.
+- **No module of the extension's can stand in for the SDK** (`-P`, and the SDK's folder first). Its folder comes before Python's own modules, as for any program.
+- **Its nodes must be exactly those its manifest provides,** each one the pipeline can take, and on the CPU (Q32).
+- **What a worker prints goes to a file.** When it can't start, the error ends with that file's last 12 lines, so an author sees the Python error. A node's traceback goes to the server's log.
+- **A worker is stopped (killed) when the server lets it go.** It keeps nothing that needs saving.
+- **Costs:** the parameters are checked at each run, not once; and a node keeps no state between runs.

@@ -4,17 +4,21 @@
 //! - [`frames`]: frames put into shared memory and taken out, so that a message carries only
 //!   the name of the memory.
 //! - [`channel`]: the socket the messages go over, and a question with its answer.
+//! - [`process`]: a worker started, its nodes described and run (P2.04c); [`sdk`]: the Python
+//!   SDK it runs with.
 //!
-//! A worker and its nodes come in P2.04c, its environment in P2.04d, and looking after it in
-//! P2.04e.
+//! Its environment comes in P2.04d, and looking after it in P2.04e.
 
 pub mod channel;
 pub mod frames;
 pub mod message;
+pub mod process;
+pub mod sdk;
 
 pub use channel::{Broken, Channel, Failed, MAX_MESSAGE};
 pub use frames::{Outputs, Sent};
 pub use message::{Body, Frame, Message, PROTOCOL, Sample, Value};
+pub use process::{Launch, Worker};
 
 use serde::Deserialize;
 use tetera_ext_sdk::owned::Data;

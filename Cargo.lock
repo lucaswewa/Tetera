@@ -2204,6 +2204,7 @@ dependencies = [
  "tetera-shm",
  "toml",
  "tracing",
+ "tracing-subscriber",
  "zip",
 ]
 

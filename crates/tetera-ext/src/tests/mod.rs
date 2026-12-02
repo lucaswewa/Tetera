@@ -8,6 +8,13 @@ mod loader;
 mod manifest;
 mod nodes;
 mod package;
+mod process;
+#[allow(
+    dead_code,
+    reason = "the tests take what they need of tetera-shm's helper"
+)]
+#[path = "../../../tetera-shm/src/tests/python.rs"]
+mod python;
 mod raw;
 mod worker;
 
@@ -110,3 +117,14 @@ fn refused(bytes: Vec<u8>) -> Refusal {
         Err(refusal) => refusal,
     }
 }
+
+/// Python is run, or the test skipped.
+macro_rules! python_or_skip {
+    () => {
+        if !python::enabled() {
+            eprintln!("skipped: set TETERA_PYTHON=1 to run Python tests");
+            return;
+        }
+    };
+}
+use python_or_skip;

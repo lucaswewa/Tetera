@@ -1,0 +1,174 @@
+//! A worker: a Python process that runs one extension's nodes, one call at a time.
+//!
+//! What it prints goes to a file of its own. If it can't start, the error ends with that
+//! file's last lines, so that its author sees the Python error.
+
+use super::{Body, Channel, Failed, Hello};
+use crate::loader::check_names;
+use crate::manifest::Manifest;
+use crate::nodes::descriptor;
+use std::fs::File;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::Duration;
+use tetera_ext_sdk::Description;
+use tetera_ext_sdk::owned::Data;
+
+/// The most of its output shown in an error, in lines and in bytes.
+const TAIL_LINES: usize = 12;
+const TAIL_BYTES: usize = 4096;
+
+/// How to start a worker.
+#[derive(Debug, Clone)]
+pub struct Launch {
+    /// The extension's ID, for the log.
+    pub id: String,
+    /// Its Python.
+    pub python: PathBuf,
+    /// The folder its module is in, which it runs in.
+    pub folder: PathBuf,
+    /// Its module.
+    pub entry: String,
+    /// The folder the SDK was written into ([`super::sdk::write`]).
+    pub sdk: PathBuf,
+    /// The file for what it prints.
+    pub log: PathBuf,
+}
+
+impl Launch {
+    /// Starts it, and waits for its first message, `limit` at most.
+    pub fn start(&self, limit: Duration) -> Result<Worker, String> {
+        let log = || File::create(&self.log).and_then(|f| Ok((f.try_clone()?, f)));
+        let (out, err) = log().map_err(|e| {
+            format!(
+                "its output's file {} can't be made: {e}",
+                self.log.display()
+            )
+        })?;
+        let mut command = Command::new(&self.python);
+        command
+            // Its folder isn't put before the SDK, whose name a module there could take.
+            .args(["-P", "-m", "tetera_ext.worker", &self.entry])
+            .current_dir(&self.folder)
+            .env("PYTHONPATH", &self.sdk)
+            .env("PYTHONNOUSERSITE", "1")
+            .env("PYTHONDONTWRITEBYTECODE", "1")
+            .env("PYTHONUNBUFFERED", "1")
+            .env_remove("PYTHONHOME")
+            .env_remove("VIRTUAL_ENV")
+            .stdin(Stdio::null())
+            .stdout(out)
+            .stderr(err);
+        let (child, mut channel) = Channel::spawn(command)
+            .map_err(|e| format!("its Python, {}, didn't start: {e}", self.python.display()))?;
+        // Stopped if it isn't welcomed.
+        let child = Running(child);
+        channel
+            .set_timeout(Some(limit))
+            .map_err(|e| e.to_string())
+            .and_then(|()| channel.welcome().map_err(|e| e.to_string()))
+            .map_err(|why| self.with_tail(&format!("its worker didn't start: {why}")))
+            .map(|hello| Worker {
+                launch: self.clone(),
+                child,
+                channel,
+                hello,
+            })
+    }
+
+    /// `why`, and the last lines of what it printed.
+    fn with_tail(&self, why: &str) -> String {
+        match tail(&self.log) {
+            Some(tail) => format!("{why}. The last it printed:\n{tail}"),
+            None => why.to_owned(),
+        }
+    }
+}
+
+/// A process, stopped when this drops.
+#[derive(Debug)]
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        // It may be in the middle of anything, and keeps nothing: killed, it just ends.
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// A worker that is running. It is stopped when this drops.
+#[derive(Debug)]
+pub struct Worker {
+    launch: Launch,
+    child: Running,
+    channel: Channel,
+    hello: Hello,
+}
+
+impl Worker {
+    /// What it said of itself.
+    pub fn hello(&self) -> &Hello {
+        &self.hello
+    }
+
+    /// Its process's number.
+    pub fn pid(&self) -> u32 {
+        self.child.0.id()
+    }
+
+    /// How long one message may keep it waiting. No limit if `None`.
+    pub fn set_timeout(&self, limit: Option<Duration>) -> std::io::Result<()> {
+        self.channel.set_timeout(limit)
+    }
+
+    /// Its nodes, which must be just those that `manifest` provides, and nodes the pipeline can
+    /// take.
+    pub fn describe(&mut self, manifest: &Manifest) -> Result<Description, String> {
+        let answer = self
+            .channel
+            .ask(Body::Describe, |_| Err("not while it describes".into()))
+            .map_err(|why| self.launch.with_tail(&why.to_string()))?;
+        let description: Description = serde_json::from_value(answer)
+            .map_err(|e| format!("its description can't be read: {e}"))?;
+        check_names(&description, manifest)?;
+        for item in &description.nodes {
+            let descriptor = descriptor(item)?;
+            if descriptor.backends.cuda {
+                return Err(format!(
+                    "node `{}` runs on the GPU: a Python node runs on the CPU",
+                    item.id
+                ));
+            }
+        }
+        Ok(description)
+    }
+
+    /// Runs `node` once. A Python error's traceback goes to the log.
+    pub fn run(
+        &mut self,
+        node: &str,
+        params: serde_json::Value,
+        inputs: &[Data],
+    ) -> Result<Vec<Data>, Failed> {
+        let ran = self.channel.run(node, params, inputs);
+        if let Err(Failed::Answer { message, trace }) = &ran
+            && !trace.is_empty()
+        {
+            tracing::warn!(
+                extension = %self.launch.id,
+                "node `{node}` failed: {message}\n{trace}"
+            );
+        }
+        ran
+    }
+}
+
+/// The last lines of the file at `path`, if it holds any.
+fn tail(path: &Path) -> Option<String> {
+    let bytes = std::fs::read(path).ok()?;
+    let text = String::from_utf8_lossy(&bytes[bytes.len().saturating_sub(TAIL_BYTES)..]);
+    let lines: Vec<&str> = text.trim().lines().collect();
+    let last = lines[lines.len().saturating_sub(TAIL_LINES)..].join("\n");
+    (!last.is_empty()).then_some(last)
+}
