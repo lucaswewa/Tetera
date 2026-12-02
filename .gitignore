@@ -25,3 +25,8 @@ rustc-ice-*.txt
 
 # Tetera
 .tetera/
+
+# Python: uv's environments, and what Python and pytest leave.
+.venv/
+__pycache__/
+.pytest_cache/

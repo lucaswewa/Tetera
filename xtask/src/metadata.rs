@@ -34,6 +34,9 @@ pub struct Package {
     /// Its features, by name.
     #[serde(default)]
     pub features: BTreeMap<String, Vec<String>>,
+    /// What its `Cargo.toml` says under `[package.metadata]`.
+    #[serde(default)]
+    pub metadata: serde_json::Value,
 }
 
 /// One dependency of a member.
@@ -79,6 +82,20 @@ impl Package {
     /// Its examples' names.
     pub fn examples(&self) -> Vec<String> {
         self.targets_of("example").map(|t| t.name.clone()).collect()
+    }
+
+    /// The examples that run Python, if `[package.metadata.tetera.python]` says that its tests
+    /// do (P2.04a).
+    pub fn python(&self) -> Option<Vec<String>> {
+        let python = self.metadata.get("tetera")?.get("python")?;
+        let examples = python.get("examples").and_then(|e| e.as_array());
+        Some(
+            examples
+                .into_iter()
+                .flatten()
+                .filter_map(|e| e.as_str().map(str::to_string))
+                .collect(),
+        )
     }
 
     fn targets_of<'a>(&'a self, kind: &'a str) -> impl Iterator<Item = &'a Target> + 'a {
@@ -157,7 +174,22 @@ mod tests {
             dependencies,
             targets,
             features: BTreeMap::new(),
+            metadata: serde_json::Value::Null,
         }
+    }
+
+    #[test]
+    fn a_package_says_whether_its_tests_run_python_and_which_examples_do() {
+        let with = |metadata| Package {
+            metadata,
+            ..package("a", vec![], vec![])
+        };
+        assert_eq!(with(serde_json::Value::Null).python(), None);
+        assert_eq!(with(serde_json::json!({ "tetera": {} })).python(), None);
+        let python = serde_json::json!({ "tetera": { "python": { "examples": ["a", "b"] } } });
+        assert_eq!(with(python).python(), Some(vec!["a".into(), "b".into()]));
+        let tests_only = serde_json::json!({ "tetera": { "python": {} } });
+        assert_eq!(with(tests_only).python(), Some(vec![]));
     }
 
     #[test]

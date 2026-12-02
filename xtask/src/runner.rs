@@ -164,6 +164,7 @@ fn work_out_reach(
                 .iter()
                 .map(|p| (p.name.clone(), "everything".to_string()))
                 .collect(),
+            python: None,
         };
         let merge_base = if opts.mutants && !opts.in_clone {
             Some(reach::changed_files(root, base)?.0)
@@ -202,8 +203,22 @@ fn package_infos(meta: &Metadata) -> Vec<PackageInfo> {
             has_bins: p.has_bins(),
             examples: p.examples(),
             cuda: p.features.contains_key("cuda"),
+            python: p.python(),
         })
         .collect()
+}
+
+/// Runs `cmd`, called `name`, as a step: it passes if the command succeeds in its limit.
+fn run_command(cmd: Command, name: &str, log: &Path, limit: Option<Duration>) -> StepResult {
+    match exec::run_logged(cmd, log, limit) {
+        Ok(o) if o.success => StepResult::new(Status::Pass, o.elapsed, ""),
+        Ok(o) => StepResult::new(Status::Fail, o.elapsed, format!("see {}", file_name(log))),
+        Err(e) => StepResult::new(
+            Status::Fail,
+            Duration::ZERO,
+            format!("{name} didn't start: {e}"),
+        ),
+    }
 }
 
 fn execute(
@@ -240,13 +255,13 @@ fn execute(
             for (key, value) in env {
                 cmd.env(key, value);
             }
-            match exec::run_logged(cmd, log, limit_secs.map(Duration::from_secs)) {
-                Ok(o) if o.success => StepResult::new(Status::Pass, o.elapsed, ""),
-                Ok(o) => {
-                    StepResult::new(Status::Fail, o.elapsed, format!("see {}", file_name(log)))
-                }
-                Err(e) => failed(format!("cargo didn't start: {e}")),
-            }
+            run_command(cmd, "cargo", log, limit_secs.map(Duration::from_secs))
+        }
+        Action::Uv { args, limit_secs } => {
+            let uv = std::env::var("TETERA_UV").unwrap_or_else(|_| "uv".to_string());
+            let mut cmd = Command::new(uv);
+            cmd.args(args).current_dir(root);
+            run_command(cmd, "uv", log, Some(Duration::from_secs(*limit_secs)))
         }
         Action::Mutants { args } => {
             match mutants::run_in(root, &meta.target_directory, args, Some(log)) {
@@ -424,7 +439,7 @@ pub fn render(s: &Summary) -> String {
     out += "\n## What the change reaches\n\n";
     if let Some(why) = &s.reach.everything {
         out += &format!("Everything: {why}.\n");
-    } else if s.reach.packages.is_empty() {
+    } else if s.reach.packages.is_empty() && s.reach.python.is_none() {
         out += "No package: no package holds a changed file.\n";
     } else {
         if s.opts.level == Level::Quick {
@@ -432,6 +447,9 @@ pub fn render(s: &Summary) -> String {
         }
         for (name, why) in &s.reach.packages {
             out += &format!("- `{name}`: {why}\n");
+        }
+        if let Some(why) = &s.reach.python {
+            out += &format!("- Python: {why}\n");
         }
     }
 
@@ -465,6 +483,7 @@ mod tests {
                 "changed: `crates/tetera-core/src/lib.rs`".to_string(),
             )]
             .into(),
+            python: Some("changed: `python/a.py`".into()),
         };
         let step = |name: &str, status| {
             (
@@ -498,8 +517,31 @@ mod tests {
         assert!(text.contains("took 1 min 15 s"));
         assert!(text.contains("- **Result:** FAIL, 1 step(s)"));
         assert!(text.contains("- `tetera-core`: changed: `crates/tetera-core/src/lib.rs`"));
+        assert!(text.contains("- Python: changed: `python/a.py`\n"));
         assert!(text.contains("| 2 | tests | FAIL | 1.5 s | a / b |  |"));
         assert!(text.contains("| 3 | cuda | skip |"));
+    }
+
+    #[test]
+    fn a_commands_step_passes_fails_or_says_it_didnt_start() {
+        let dir = std::env::temp_dir().join(format!("xtask-runner-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("01-step.log");
+        let run = |program: &str, args: &[&str], limit| {
+            let mut cmd = Command::new(program);
+            cmd.args(args);
+            let result = run_command(cmd, "uv", &log, limit);
+            (result.status, result.note)
+        };
+        assert_eq!(run("true", &[], None), (Status::Pass, String::new()));
+        let failed = (Status::Fail, "see 01-step.log".to_string());
+        assert_eq!(run("false", &[], None), failed);
+        let limit = Some(Duration::from_millis(100));
+        assert_eq!(run("sleep", &["60"], limit), failed, "past its limit");
+        let (status, note) = run("no-such-program-here", &[], None);
+        assert_eq!(status, Status::Fail);
+        assert!(note.starts_with("uv didn't start: "), "{note}");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -518,6 +560,7 @@ mod tests {
         let reach = Reach {
             everything: None,
             packages: [("tetera-core".to_string(), "changed".to_string())].into(),
+            python: None,
         };
         let text = render(&Summary {
             opts: &opts,

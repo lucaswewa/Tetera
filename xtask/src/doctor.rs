@@ -166,7 +166,7 @@ fn checks(root: &Path) -> Vec<Check> {
         Need::From("from P1.04"),
     ));
     out.push(node_check(run("node", &["--version"])));
-    out.push(tool("uv", "uv", &["--version"], Need::From("from M2")));
+    out.push(tool("uv", "uv", &["--version"], Need::Now));
     out
 }
 

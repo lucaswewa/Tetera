@@ -113,6 +113,13 @@ pub enum Action {
         /// A time limit in seconds, after which it fails.
         limit_secs: Option<u64>,
     },
+    /// Runs uv, for Python (P2.04a).
+    Uv {
+        /// Its arguments.
+        args: Vec<String>,
+        /// A time limit in seconds, after which it fails.
+        limit_secs: u64,
+    },
     /// Checks the layer rules.
     Layering,
     /// Runs the packages' test binaries several times side by side, two CPUs each.
@@ -168,6 +175,8 @@ pub struct PackageInfo {
     pub examples: Vec<String>,
     /// Whether it has a `cuda` feature.
     pub cuda: bool,
+    /// The examples that run Python, if its tests do.
+    pub python: Option<Vec<String>>,
 }
 
 /// How many times the phase gate runs each reached test binary (plan §8).
@@ -176,6 +185,10 @@ pub const STRESS_REPEATS: usize = 3;
 pub const MUTANTS_JOBS: &str = "4";
 /// How long an example's smoke run may take before it fails.
 pub const SMOKE_LIMIT_SECS: u64 = 120;
+/// How long the Python SDK's tests may take before they fail, uv's downloads among it.
+pub const PYTEST_LIMIT_SECS: u64 = 300;
+/// The Python SDK's folder.
+pub const PYTHON_SDK: &str = "python/tetera-ext";
 
 /// The steps a gate with `opts` runs, for a change that reaches `reach`.
 pub fn plan(opts: &Options, reach: &Reach, packages: &[PackageInfo]) -> Vec<Step> {
@@ -219,6 +232,9 @@ pub fn plan(opts: &Options, reach: &Reach, packages: &[PackageInfo]) -> Vec<Step
         steps.push(Step::new("tests", "nothing to test", skip));
         if opts.level == Level::Phase {
             steps.push(deny_step());
+            steps.extend(python_steps(opts, reach, packages, &reached));
+        } else if let Some(why) = &reach.python {
+            steps.push(python_sdk_step(why));
         }
         return steps;
     }
@@ -231,6 +247,9 @@ pub fn plan(opts: &Options, reach: &Reach, packages: &[PackageInfo]) -> Vec<Step
     if opts.level == Level::Quick {
         for p in &reached {
             steps.push(unit_tests(p));
+        }
+        if let Some(why) = &reach.python {
+            steps.push(python_sdk_step(why));
         }
         return steps;
     }
@@ -284,11 +303,7 @@ pub fn plan(opts: &Options, reach: &Reach, packages: &[PackageInfo]) -> Vec<Step
     }
 
     steps.extend(cuda_steps(opts, &reached));
-    steps.push(Step::new(
-        "python",
-        "the Python SDK's tests",
-        Action::Skip("no Python SDK until M2".to_string()),
-    ));
+    steps.extend(python_steps(opts, reach, packages, &reached));
 
     if whole {
         steps.push(match &opts.mutants_diff {
@@ -445,6 +460,90 @@ fn cuda_steps(opts: &Options, reached: &[&PackageInfo]) -> Vec<Step> {
     steps
 }
 
+fn python_sdk_step(why: &str) -> Step {
+    let args = ["run", "--locked", "--directory", PYTHON_SDK, "pytest"];
+    Step::new(
+        "python sdk",
+        format!("the Python SDK's tests; {why}"),
+        Action::Uv {
+            args: args.map(str::to_string).to_vec(),
+            limit_secs: PYTEST_LIMIT_SECS,
+        },
+    )
+}
+
+/// G1p: the Python SDK's tests; and with `TETERA_PYTHON=1`, the tests of the packages whose
+/// tests run Python, and the smoke runs of their examples that do. All of them when the change
+/// reaches Python code, and otherwise those it reaches.
+fn python_steps(
+    opts: &Options,
+    reach: &Reach,
+    packages: &[PackageInfo],
+    reached: &[&PackageInfo],
+) -> Vec<Step> {
+    let whole = opts.level.on_fresh_clone();
+    let every = match &reach.python {
+        _ if whole => Some("a checkpoint runs everything".to_string()),
+        Some(why) => Some(why.clone()),
+        None => opts.python.then(|| "--python was given".to_string()),
+    };
+    let with_python: Vec<(&PackageInfo, &Vec<String>)> = packages
+        .iter()
+        .filter(|p| every.is_some() || reached.contains(p))
+        .filter_map(|p| p.python.as_ref().map(|examples| (p, examples)))
+        .collect();
+    let names: Vec<&str> = with_python.iter().map(|(p, _)| p.name.as_str()).collect();
+    let why = match every {
+        Some(why) => why,
+        None if names.is_empty() => {
+            return vec![Step::new(
+                "python",
+                "the Python SDK and what runs Python",
+                Action::Skip("the change reaches no Python".to_string()),
+            )];
+        }
+        None => format!("reached, and its tests run Python: {}", names.join(", ")),
+    };
+    let mut steps = vec![python_sdk_step(&why)];
+    if names.is_empty() {
+        return steps;
+    }
+    let with_switch = |args: &[&str], limit: Option<u64>| {
+        let mut action = cargo(args);
+        if let Action::Cargo {
+            env, limit_secs, ..
+        } = &mut action
+        {
+            env.push(("TETERA_PYTHON".to_string(), "1".to_string()));
+            *limit_secs = limit;
+        }
+        action
+    };
+    let mut test = vec!["test", "--locked"];
+    test.extend(names.iter().flat_map(|name| ["-p", name]));
+    steps.push(Step::new("python tests", why, with_switch(&test, None)));
+    for (p, examples) in with_python {
+        for example in examples {
+            let args = [
+                "run",
+                "--locked",
+                "-p",
+                &p.name,
+                "--example",
+                example,
+                "--",
+                "--smoke",
+            ];
+            steps.push(Step::new(
+                format!("python smoke {}/{example}", p.name),
+                format!("an example of `{}`, with Python", p.name),
+                with_switch(&args, Some(SMOKE_LIMIT_SECS)),
+            ));
+        }
+    }
+    steps
+}
+
 fn selection(whole: bool, reached: &[&PackageInfo]) -> Vec<String> {
     if whole {
         return vec!["--workspace".to_string()];
@@ -475,6 +574,7 @@ mod tests {
             has_bins: name == "xtask" || name == "xtask-bin-only",
             examples: examples.iter().map(|e| e.to_string()).collect(),
             cuda,
+            python: None,
         }
     }
 
@@ -493,7 +593,32 @@ mod tests {
                 .iter()
                 .map(|n| (n.to_string(), "changed".to_string()))
                 .collect(),
+            python: None,
         }
+    }
+
+    /// The workspace, and two packages whose tests run Python.
+    fn with_python() -> Vec<PackageInfo> {
+        let python = |name: &str, examples: &[&str]| PackageInfo {
+            python: Some(examples.iter().map(|e| e.to_string()).collect()),
+            ..info(name, &["plain"], false)
+        };
+        let mut all = workspace();
+        all.push(python("tetera-ext", &[]));
+        all.push(python("tetera-shm", &["segment"]));
+        all
+    }
+
+    /// The names of the Python steps among `steps`.
+    fn python_names(steps: &[Step]) -> Vec<&str> {
+        let mut found = names(steps);
+        found.retain(|name| name.starts_with("python"));
+        found
+    }
+
+    /// The first step called `name`'s Python action.
+    fn action<'a>(steps: &'a [Step], name: &str) -> &'a Action {
+        &steps.iter().find(|s| s.name == name).unwrap().action
     }
 
     fn names(steps: &[Step]) -> Vec<&str> {
@@ -635,8 +760,9 @@ mod tests {
         let steps = plan(&Options::new(Level::Phase), &reach(&[]), &workspace());
         assert_eq!(
             names(&steps),
-            ["fmt", "layering", "clippy", "tests", "deny"]
+            ["fmt", "layering", "clippy", "tests", "deny", "python"]
         );
+        assert!(matches!(steps[5].action, Action::Skip(_)));
     }
 
     #[test]
@@ -665,7 +791,7 @@ mod tests {
                 "cuda clippy",
                 "cuda tests",
                 "cuda smoke tetera-compute/info",
-                "python",
+                "python sdk",
                 "mutants"
             ]
         );
@@ -686,6 +812,111 @@ mod tests {
                     .collect()
             }
         );
+    }
+
+    #[test]
+    fn a_reached_package_that_runs_python_brings_the_sdks_tests_its_own_and_its_examples() {
+        let phase = Options::new(Level::Phase);
+        let steps = plan(&phase, &reach(&["tetera-shm"]), &with_python());
+        assert_eq!(
+            python_names(&steps),
+            [
+                "python sdk",
+                "python tests",
+                "python smoke tetera-shm/segment"
+            ]
+        );
+        assert_eq!(
+            *action(&steps, "python sdk"),
+            Action::Uv {
+                args: ["run", "--locked", "--directory", PYTHON_SDK, "pytest"]
+                    .map(str::to_string)
+                    .to_vec(),
+                limit_secs: PYTEST_LIMIT_SECS,
+            }
+        );
+        let switch = [("TETERA_PYTHON".to_string(), "1".to_string())];
+        let Action::Cargo { args, env, .. } = action(&steps, "python tests") else {
+            panic!()
+        };
+        assert_eq!(args, &["test", "--locked", "-p", "tetera-shm"]);
+        assert_eq!(env, &switch);
+        let Action::Cargo {
+            args,
+            env,
+            limit_secs,
+        } = action(&steps, "python smoke tetera-shm/segment")
+        else {
+            panic!()
+        };
+        assert_eq!(
+            args[2..],
+            ["-p", "tetera-shm", "--example", "segment", "--", "--smoke"]
+        );
+        assert_eq!(
+            (env, *limit_secs),
+            (&switch.to_vec(), Some(SMOKE_LIMIT_SECS))
+        );
+        // The same examples run without the switch too, and nothing else's tests run Python.
+        assert!(names(&steps).contains(&"smoke tetera-shm/plain"));
+        let steps = plan(&phase, &reach(&["tetera-core"]), &with_python());
+        assert_eq!(python_names(&steps), ["python"]);
+        assert!(matches!(action(&steps, "python"), Action::Skip(_)));
+    }
+
+    #[test]
+    fn changed_python_code_brings_every_package_that_runs_python() {
+        let mut change = reach(&[]);
+        change.python = Some("changed: `python/a.py`".into());
+        let every = [
+            "python sdk",
+            "python tests",
+            "python smoke tetera-shm/segment",
+        ];
+        // Even with no package reached, and each step says why.
+        let steps = plan(&Options::new(Level::Phase), &change, &with_python());
+        assert_eq!(python_names(&steps), every);
+        let Action::Cargo { args, .. } = action(&steps, "python tests") else {
+            panic!()
+        };
+        assert_eq!(args[2..], ["-p", "tetera-ext", "-p", "tetera-shm"]);
+        assert!(steps.iter().any(|s| s.why.contains("python/a.py")));
+        change.packages = reach(&["tetera-core"]).packages;
+        let steps = plan(&Options::new(Level::Phase), &change, &with_python());
+        assert_eq!(python_names(&steps), every);
+        // Before a commit, the SDK's own tests are enough, whatever else changed.
+        for packages in [&["tetera-core"][..], &[]] {
+            change.packages = reach(packages).packages;
+            let steps = plan(&Options::new(Level::Quick), &change, &with_python());
+            assert_eq!(python_names(&steps), ["python sdk"], "{packages:?}");
+        }
+        let steps = plan(
+            &Options::new(Level::Quick),
+            &reach(&["tetera-shm"]),
+            &with_python(),
+        );
+        assert!(python_names(&steps).is_empty(), "no Python code changed");
+    }
+
+    #[test]
+    fn a_checkpoint_and_the_python_option_run_every_python_step() {
+        let mut checkpoint = Options::new(Level::Checkpoint);
+        checkpoint.in_clone = true;
+        let mut asked = Options::new(Level::Phase);
+        asked.python = true;
+        for opts in [checkpoint, asked] {
+            let steps = plan(&opts, &reach(&["tetera-core"]), &with_python());
+            assert_eq!(
+                python_names(&steps),
+                [
+                    "python sdk",
+                    "python tests",
+                    "python smoke tetera-shm/segment"
+                ],
+                "{:?}",
+                opts.level
+            );
+        }
     }
 
     #[test]

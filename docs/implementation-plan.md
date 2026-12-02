@@ -223,7 +223,7 @@ A crate depends only on crates in lower layers, plus the few edges within a laye
 | L0 Foundation | `tetera-core` | Units, geometry (rects, 2D affines), the monotonic clock, IDs, frame and metadata types, the buffer pool's interface, errors. No I/O, no async | P1.02 |
 | L1 Compute | `tetera-compute` | CPU and CUDA backends, device buffers, pinned memory, streams, the kernel build, every CUDA kernel and its launch, fused kernels *(unsafe)* | P1.04a |
 | | `tetera-log` | The `tracing` set-up: the ring's layer, rolling JSON files, journald. Added by M1's specs: `tetera-core` does no I/O | P1.02 |
-| | `tetera-shm` | Named shared memory and the frame-ring layout, for Python workers *(unsafe)* | P2.04a |
+| | `tetera-shm` | Named shared-memory segments for frames, for Python workers *(unsafe)* | P2.04a |
 | L1 Algorithms | `tetera-imaging` | The stock algorithms, each with a CPU twin here and a CUDA kernel in `tetera-compute`: Bayer, demosaic, dark, flat, CCM, denoise, deconvolution, resize, encode, focus measures, registration | P1.05a |
 | L2 Devices | `tetera-hal` | Device traits (`Camera`, `Stage`, `ObjectiveMount`, `Illumination`), capabilities and fakes | P1.09a |
 | | `tetera-sim` | The simulated world: the H&E sample, optics, illumination, the virtual camera and the virtual stage | P1.10a |
@@ -439,7 +439,7 @@ GPU-first, with a bit-exact CPU reference on each backend, and the two backends 
 - **A package** is a `.tetx` zip (Q30): `manifest.toml` (id, version, the SDK version it needs, kind, entry points, permissions), its payload (a Linux `.so`, or a Python package with a lock file), and its licences.
 - **Rust extensions** (P2.02a–P2.02c): in-process `cdylib`s behind a versioned C ABI. The SDK's macros generate the glue. A panic is caught at the boundary, and a version mismatch is refused at install.
 - **GPU access for Rust extensions** (P2.03b, P2.03c): the SDK gives an extension a handle to the host's CUDA context and stream. The extension can allocate device buffers, load its own PTX, and receive frames already on the GPU.
-- **Python extensions** (P2.04a–P2.04c): one worker process each, with its own uv environment. Messages go over a socket, and frames through shared memory as NumPy arrays. Workers are supervised and restarted, and calls time out.
+- **Python extensions** (P2.04a–P2.04d): one worker process each, with its own uv environment. Messages go over a socket, and frames through shared memory as NumPy arrays. Workers are supervised and restarted, and calls time out.
 - **Extension points:**
 
   | Point | What it adds | Phase |
@@ -668,9 +668,10 @@ Split along their seams before they start (Q53), each under 2,000 lines at ×1.3
 | P2.03a | Extension nodes in the registry and in recipes | Owned names; one registry, shared; the node adapter; the catalogue | `ext-invert` in a live recipe | — |
 | P2.03b | The GPU through the host's table | The context, the stream, buffers under a budget, the extension's kernels from bytes, the `gpu` permission | A fixture's kernel on the host's GPU | 0027 |
 | P2.03c | Extension nodes on the GPU | Device values across the boundary; backends; `ext-invert`'s kernel | `ext-invert` on the GPU, live | — |
-| P2.04a | Shared memory and the worker's protocol | `tetera-shm`; the messages over a socket pair; `tetera_ext`'s first part; G1p | A frame to Python and back | 0028 |
-| P2.04b | Environments, the worker and `tetera_ext` | uv environments at install; the worker; `@node` | `ext-py-threshold`, a Python node | — |
-| P2.04c | The worker's supervision | Start, ping and call time-outs; restarts; idle stops; the status | A worker that crashes mid-call | — |
+| P2.04a | Shared memory, and the gate's Python step | `tetera-shm`; segments as NumPy arrays, `tetera_ext`'s first part; G1p | A frame changed by Python in place | 0028 |
+| P2.04b | The worker's protocol | The messages over a socket pair; values in segments | A frame to Python and back | — |
+| P2.04c | Environments, the worker and `tetera_ext` | uv environments at install; the worker; `@node` | `ext-py-threshold`, a Python node | — |
+| P2.04d | The worker's supervision | Start, ping and call time-outs; restarts; idle stops; the status | A worker that crashes mid-call | — |
 | P2.05 | Python nodes in recipes | Python nodes in live and batch recipes, mixed with Rust; segments reused; transfer costs measured | A mixed recipe, live | — |
 | P2.06a | Workflow extensions in Rust, and the `workflows` Thing | The limited instrument API; workflows as hardware jobs; cancel; the `workflows` Thing | `ext-spiral-scan` | 0029 |
 | P2.06b | Workflow extensions in Python | The worker's instrument calls; `@workflow`; cancel | `ext-py-spiral-scan` | — |
@@ -729,7 +730,7 @@ Each driver phase is *Done* only after the owner has run its manual test on the 
 | P5.06 | Performance | The raw path at the camera's rate to scratch; preview latency and rate; GPU tuning; memory; several clients; H.264 only if needed | — |
 | P5.07 | Packaging and release 1.0 | A `.deb` and the systemd unit for WSL; a Windows bootstrap (`.wslconfig`, the task, usbipd); a 24-hour soak; the user's guide; the release; the retrospective | 0042 |
 
-**In all:** 98 phases, plus the spike: M1 49, as delivered; M2 20, as specified and split; M3 10, M4 12, M5 7.
+**In all:** 99 phases, plus the spike: M1 49, as delivered; M2 21, as specified and split; M3 10, M4 12, M5 7.
 
 **Each phase's status** is in its milestone's notes' index, [`m1/notes/README.md`](m1/notes/README.md) and [`m2/notes/README.md`](m2/notes/README.md): *Not started*, *In review* or *Done*.
 
@@ -927,7 +928,7 @@ A first draft. **From P1.01, [`setup/toolchain.md`](setup/toolchain.md) is the g
 
    At P4.01, Playwright's Chromium: `npx playwright install --with-deps chromium`.
 
-5. **uv**, for Python extensions (from M2):
+5. **uv**, for Python extensions and the gate's Python step (from P2.04a):
 
    ```bash
    curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -1277,3 +1278,5 @@ Asked with Milestone 2's specs on 2026-11-30, each explained in [`m2/phases.md`]
 | 2026-12-02 | **Mutants built from clean, found in P2.02b (R11), 815 lines: code 317, tests 498.** WSL's clock steps can leave a mutated file older than its package's last build, and cargo-mutants then tests a stale binary: 9 of P2.02b's first 10 "missed" mutants were caught when built from clean. `cargo xtask mutants <its options>`, and G2's and G3's `--mutants`, run cargo-mutants through a wrapper in xtask that cleans each build's packages first, on the pinned toolchain. Broken on purpose with files dated 2001 before each build: plain, 2 of 2 mutants missed; through xtask, 2 of 2 caught. On P2.02b's `values.rs`, 0 missed of 109. G2 found the wrapper copied from a binary the gate's builds had replaced; it's copied from `/proc/self/exe` ([notes](m2/notes/mutants-built-from-clean.md)) |
 | 2026-12-02 | **Simulator tests that hung, 18 lines, all tests.** A mutant that made the virtual camera's stream end at once hung its stall test, which waited with no limit, and cargo-mutants' timeout failed G2's mutants step. Its waits now fail after 5 s, and the stage tests' `stepping` ends when its thread does. Each broken on purpose: all hung before, all fail within seconds now. Notes: [simulator tests that hung](m2/notes/simulator-tests-that-hung.md) |
 | 2026-12-02 | **Gates measured from `origin/main`, 114 lines: code 44, tests 70.** A gate measured its change from the local `main`, which git won't update from a worktree while the main checkout has it open, so a G2 ran mutants on a pull request already merged. The default is now `origin/main`, with no fetch, or `main` in a repository without it. Broken on purpose three ways, each caught. Notes: [gates measured from origin/main](m2/notes/gates-measured-from-origin-main.md) |
+| 2026-12-02 | **P2.04a's second estimate, and its split:** P2.04a whole came to 2,730 (3,550 at ×1.3), against 1,260 first: the first counted neither the gate's steps and what reaches them, nor the checks on each side of the protocol, and its tests at less than the code's size. The agent split it, under the owner's standing approval, which covers both halves: **P2.04a, shared memory and the gate's Python step:** code 500 (segments and their mapping 230; a segment as a NumPy array 110; G1p's steps, what reaches them, and a step that runs uv 160) · tests 460 · examples 170 · docs-as-code 80 · glue 70 = **1,280** (1,660 at ×1.3); **P2.04b, the worker's protocol,** **1,450** (1,890). What were P2.04b and P2.04c are P2.04c and P2.04d. 99 phases |
+| 2026-12-02 | **P2.04a measured 1,303 lines against its second estimate of 1,280 (×1.02):** code 421, tests 672. Shared-memory segments the host makes and owns, mapped in Python as NumPy arrays, an input read-only to the system; a 20 MP frame to Python and back unchanged, 11 ms in and 12 ms out; the gate's Python step; ADR-0028. cargo-mutants leaves out what git ignores, as it was copying other sessions' worktrees ([notes](m2/notes/P2.04a-shared-memory-and-the-gates-python-step.md#size)) |

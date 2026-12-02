@@ -17,6 +17,10 @@ pub const REACHES_EVERYTHING: &[&str] = &[
     "xtask/",
 ];
 
+/// The folders of Python code, which no package holds: a change there reaches the Python steps
+/// (G1p, P2.04a).
+pub const REACHES_PYTHON: &[&str] = &["python/", "extensions/samples/python/"];
+
 /// A workspace member and its folder, as reach sees them.
 #[derive(Debug, Clone)]
 pub struct PackageDir {
@@ -33,6 +37,8 @@ pub struct Reach {
     pub everything: Option<String>,
     /// The packages reached, each with why.
     pub packages: BTreeMap<String, String>,
+    /// Why the Python steps run, when the change reaches Python code.
+    pub python: Option<String>,
 }
 
 /// Works out what `changed` reaches. `edges` are the members' dependencies as (dependent,
@@ -46,6 +52,11 @@ pub fn compute(
 ) -> Reach {
     let mut reach = Reach::default();
     for path in changed {
+        if REACHES_PYTHON.iter().any(|dir| path.starts_with(dir)) {
+            reach
+                .python
+                .get_or_insert_with(|| format!("changed: `{path}`"));
+        }
         let rule = REACHES_EVERYTHING
             .iter()
             .find(|rule| match rule.strip_suffix('/') {
@@ -213,6 +224,24 @@ mod tests {
         let r = reached(&["crates/tetera-core/Cargo.toml"], false);
         assert!(r.everything.is_none());
         assert_eq!(r.packages.keys().collect::<Vec<_>>(), ["tetera-core"]);
+    }
+
+    #[test]
+    fn python_code_reaches_the_python_steps_and_no_package() {
+        for path in [
+            "python/tetera-ext/src/tetera_ext/shm.py",
+            "python/tetera-ext/uv.lock",
+            "extensions/samples/python/ext-py-threshold/pyproject.toml",
+        ] {
+            let r = reached(&[path, "docs/README.md"], true);
+            assert_eq!(r.python, Some(format!("changed: `{path}`")));
+            assert!(r.packages.is_empty() && r.everything.is_none(), "{path}");
+        }
+        let r = reached(&["pythonic/a.py", "crates/tetera-core/python/b.py"], true);
+        assert_eq!(r.python, None, "another folder's");
+        // With a change that reaches everything, it is still said.
+        let r = reached(&["xtask/src/reach.rs", "python/tetera-ext/a.py"], false);
+        assert!(r.everything.is_some() && r.python.is_some());
     }
 
     #[test]

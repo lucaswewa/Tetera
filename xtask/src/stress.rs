@@ -188,6 +188,7 @@ mod tests {
                 dependencies: vec![],
                 targets: vec![],
                 features: BTreeMap::new(),
+                metadata: serde_json::Value::Null,
             }],
             workspace_root: "/ws".into(),
             target_directory: "/ws/target".into(),

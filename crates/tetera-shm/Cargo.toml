@@ -1,0 +1,27 @@
+[package]
+name = "tetera-shm"
+description = "Tetera's shared memory: segments the host makes and owns, mapped by its Python workers."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Its tests, and these examples, run Python when `TETERA_PYTHON=1` (G1p, P2.04a).
+[package.metadata.tetera.python]
+examples = ["segment"]
+
+[dependencies]
+rustix.workspace = true
+tetera-core.workspace = true
+tracing.workspace = true
+
+# Allowed unsafe code for the mapping (P2.04a), so it sets its own lints (ADR-0005).
+[lints.rust]
+unsafe_code = "allow"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "deny"

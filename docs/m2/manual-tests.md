@@ -138,3 +138,13 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch.
   4. Start it again with a configuration whose `[simulator]` says `gpu = false` — expect "extensions: no GPU lent: asked for the CPU", the extension loaded, and `samples.invert` in the catalogue without `unavailable`, as it runs on the CPU too.
 - **Result:** see the [notes](notes/P2.03c-extension-nodes-on-the-gpu.md#manual-test).
 
+## P2.04a: Shared memory, and the gate's Python step
+
+- **Prerequisites:** the phase's branch; uv.
+- [ ] `cargo run --release -p tetera-shm --example segment` — expect a 20 MP frame written to a segment, inverted by NumPy, and read back, with the time of each, and "Every sample is right".
+- [ ] `ls /dev/shm` after it — expect no `tetera-…` left.
+- [ ] `cd python/tetera-ext && uv run --locked pytest` — expect every test to pass.
+- [ ] `TETERA_PYTHON=1 cargo test -p tetera-shm`, and the same without the switch — expect every test to pass, and without it four to say "skipped: set TETERA_PYTHON=1" (add `-- --nocapture` to see it).
+- [ ] `cargo xtask doctor` — expect uv among the tools needed now.
+- [ ] Add `assert False` to a test in `python/tetera-ext/tests`, and run `cargo xtask gate quick` — expect "python sdk … FAIL". Take it out again.
+- **Result:** see the [notes](notes/P2.04a-shared-memory-and-the-gates-python-step.md#manual-test).

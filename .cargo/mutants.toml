@@ -1,3 +1,7 @@
+# Leave out what git ignores when the tree is copied: other sessions' worktrees, in `.claude/`,
+# held 163 GB of builds, and a run stuck copying them (P2.04a).
+gitignore = true
+
 # cargo-mutants' settings (ADR-0005). Each exclusion is a mutant no test can tell from the
 # original, with the reason. Add one only with its reason, and say so in the phase's notes.
 exclude_re = [
