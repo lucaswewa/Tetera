@@ -1,6 +1,6 @@
 # Flakes found by the gate
 
-- **Status:** built and committed locally; how it's delivered is the owner's call
+- **Status:** Done: its own pull request, merged on the owner's word
 - **Found in:** G1 runs for the mutants change (`cargo xtask mutants`, its own pull request, 2026-12-02), on a machine loaded by another gate at once; plan risk R11 for the second and third
 - **Size:** no estimate (not a phase) → measured 114: code 14, tests 100
 
@@ -35,7 +35,8 @@ Three runs of `cargo xtask gate phase --cuda` failed on tests that the change th
 ## Gate
 
 - **G0** (`cargo xtask gate quick`), rebased on `main` at `3fc3e93`, at `9ee379e` with these notes uncommitted: **pass**, 6 steps: fmt, layering, clippy, and the unit tests of `tetera-store`, `tetera-jobs` and `tetera-sim`.
-- **G1:** to run before the pull request, on a machine with no other gate running.
+- **`cargo xtask gate phase --cuda`: G1 pass**, on 2026-12-02, at `fb02ba4`, rebased on `main` at `299817e` (P2.03c), with the notes' gate section uncommitted, in 13 min 41 s, with no other gate running. It ran 51 steps over the 7 crates the change reaches: their suites and smoke runs, again with CUDA. The stress runs (10 binaries, 3 at once on 2 CPUs each) had none failed. Python was skipped, as there's no Python SDK yet. An earlier G1, at `6a227d3` on `3fc3e93`, passed too.
+- **G2 isn't due:** the lock file, the toolchain, `.cargo/` and the gate's code are unchanged.
 
 ## Follow-ups and known gaps
 
