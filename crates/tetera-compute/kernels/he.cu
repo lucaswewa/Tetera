@@ -30,6 +30,8 @@
 #define LAYER 0.5f
 #define PI_F 3.14159265358979f
 #define TAU_F 6.28318530717959f
+// math.h's INFINITY, by its bits: NVRTC compiles without the host's headers.
+#define INF_F __int_as_float(0x7f800000)
 
 // --- noise.rs ---
 
@@ -111,8 +113,8 @@ __device__ Cellular cellular(u32 seed, u32 salt, double x, double y, double cell
     lattice(y, cell, &iy, &ty);
     float size = (float)cell;
     Cellular best;
-    best.f1 = INFINITY;
-    best.f2 = INFINITY;
+    best.f1 = INF_F;
+    best.f2 = INF_F;
     best.hash = 0;
     best.ox = 0.0f;
     best.oy = 0.0f;

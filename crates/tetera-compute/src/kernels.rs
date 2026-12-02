@@ -19,7 +19,8 @@ mod generated {
 pub struct KernelSource {
     /// The file's name, without `.cu`.
     pub name: &'static str,
-    /// Its CUDA C source.
+    /// Its CUDA C source, which NVRTC compiles without the host's headers: a kernel includes
+    /// none, and defines itself what it would take from one, such as math.h's `INFINITY`.
     pub source: &'static str,
     /// Its fat binary, when `nvcc` compiled it at build time: machine code for each major
     /// architecture, and PTX for newer ones.
@@ -243,6 +244,73 @@ mod tests {
         let module = Module::load(&gpu, &from_source).unwrap();
         assert_eq!(module.origin(), Origin::Nvrtc);
         assert!(module.function("scale_offset_u16_f32").is_ok());
+    }
+
+    /// Every kernel file, as the build embedded it.
+    const ALL: [KernelSource; 13] = [
+        SCALE, BAYER, RESIZE, DISPLAY, DECONVOLVE, DENOISE, FUSED, ISP, FIELD, HE, SENSOR, TARGET,
+        DEMOSAIC,
+    ];
+
+    /// The kernels `source` defines, by name: each `__global__ void name(`.
+    fn entry_points(source: &str) -> Vec<&str> {
+        source
+            .split("__global__ void ")
+            .skip(1)
+            .filter_map(|rest| rest.split('(').next())
+            .map(str::trim)
+            .collect()
+    }
+
+    #[test]
+    fn every_kernel_file_is_listed_with_its_kernels() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("kernels");
+        let mut files: Vec<String> = std::fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "cu"))
+            .map(|path| path.file_stem().unwrap().to_string_lossy().into_owned())
+            .collect();
+        files.sort();
+        let mut listed: Vec<&str> = ALL.iter().map(|kernel| kernel.name).collect();
+        listed.sort_unstable();
+        assert_eq!(listed, files, "each kernels/*.cu is in ALL, once");
+        for kernel in ALL {
+            assert!(!entry_points(kernel.source).is_empty(), "{}", kernel.name);
+        }
+        assert_eq!(
+            entry_points("extern \"C\" __global__ void a(int n) {}\n__global__ void b (float* x)"),
+            ["a", "b"]
+        );
+    }
+
+    /// NVRTC compiles without the host's headers, so a kernel that leans on one (math.h's
+    /// `INFINITY`, say) builds under `nvcc` but not here: each is compiled from its source, and
+    /// each of its kernels found by name.
+    #[test]
+    fn without_fat_binaries_every_kernel_compiles_with_nvrtc() {
+        let gpu = crate::cuda_or_skip!();
+        let mut failures = Vec::new();
+        for kernel in ALL {
+            let from_source = KernelSource {
+                fatbin: None,
+                ..kernel
+            };
+            let module = match Module::load(&gpu, &from_source) {
+                Ok(module) => module,
+                Err(e) => {
+                    failures.push(format!("{}: {e}", kernel.name));
+                    continue;
+                }
+            };
+            assert_eq!(module.origin(), Origin::Nvrtc, "{}", kernel.name);
+            for name in entry_points(kernel.source) {
+                if let Err(e) = module.function(name) {
+                    failures.push(format!("{}: {e}", kernel.name));
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
     }
 
     #[test]
