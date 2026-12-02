@@ -93,6 +93,14 @@ impl Drop for Scratch {
     }
 }
 
+/// Writes `text` to `path` as a program that may be run.
+fn script(path: &Path, text: &str) {
+    fs::write(path, text).unwrap();
+    let mut permissions = fs::metadata(path).unwrap().permissions();
+    std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
+    fs::set_permissions(path, permissions).unwrap();
+}
+
 fn text(out: &Output) -> String {
     format!(
         "{}\n{}",
@@ -190,14 +198,13 @@ fn cargo_mutants_misses_backdated_mutants_alone_and_catches_them_through_xtask()
     // cargo runs in is dated 2001, as a mutated file is when the clock has stepped back.
     // Each build it so dates is written to $BACKDATED.
     let backdate = ws.0.join("bin").join("backdate-cargo");
-    fs::write(
+    script(
         &backdate,
         "#!/bin/bash\ncase \"$1\" in test|build|check) \
          find . -path ./target -prune -o -name '*.rs' -exec touch -d 2001-01-01 {} + ; \
          echo \"$*\" >> \"$BACKDATED\" ;; esac\n\
          exec \"$NEXT_CARGO\" \"$@\"\n",
-    )
-    .unwrap();
+    );
     // How many test builds were backdated, into `log`.
     let backdated = |log: &Path| {
         fs::read_to_string(log)
@@ -206,9 +213,6 @@ fn cargo_mutants_misses_backdated_mutants_alone_and_catches_them_through_xtask()
             .filter(|l| l.starts_with("test --no-run"))
             .count()
     };
-    let mut permissions = fs::metadata(&backdate).unwrap().permissions();
-    std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
-    fs::set_permissions(&backdate, permissions).unwrap();
 
     // Without the wrapper, as `cargo mutants` runs: every mutant is tested on the build
     // before it, and passes.
@@ -255,4 +259,50 @@ fn cargo_mutants_misses_backdated_mutants_alone_and_catches_them_through_xtask()
             .exists()
     );
     assert!(result.status.success(), "{}", text(&result));
+}
+
+#[test]
+fn the_wrapper_is_made_from_xtask_running_after_a_build_replaced_its_binary() {
+    // In a gate, the build steps before the mutants rebuild `target/debug/xtask` while the
+    // gate runs from it: the file it started from is gone, and `current_exe` names it
+    // "… (deleted)". xtask is started here from a copy deleted before it runs, as that
+    // leaves it.
+    let ws = Scratch::new("replaced");
+    let gone = ws.0.join("bin").join("xtask-replaced");
+    fs::copy(env!("CARGO_BIN_EXE_xtask"), &gone).unwrap();
+    let binary = fs::File::open(&gone).unwrap();
+    fs::remove_file(&gone).unwrap();
+    // A stand-in for cargo-mutants, which notes the `CARGO` it was given.
+    script(
+        &ws.0.join("bin").join("cargo-mutants"),
+        "#!/bin/sh\necho \"$CARGO\" > \"$GIVEN\"\n",
+    );
+    let path = std::env::join_paths(
+        std::iter::once(ws.0.join("bin"))
+            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    let fd = std::os::fd::AsRawFd::as_raw_fd(&binary);
+    let result = ws
+        .command(Path::new(&format!("/proc/self/fd/{fd}")))
+        .arg("mutants")
+        .env("PATH", path)
+        .env("GIVEN", ws.0.join("given"))
+        .output()
+        .unwrap();
+    drop(binary);
+    assert!(result.status.success(), "{}", text(&result));
+    let wrapper = ws
+        .krate()
+        .join("target/mutants-cargo")
+        .join(mutants::WRAPPER);
+    assert_eq!(
+        fs::read(&wrapper).unwrap(),
+        fs::read(env!("CARGO_BIN_EXE_xtask")).unwrap(),
+        "the wrapper is the running xtask"
+    );
+    assert_eq!(
+        fs::read_to_string(ws.0.join("given")).unwrap().trim(),
+        wrapper.display().to_string()
+    );
 }

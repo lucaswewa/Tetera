@@ -204,14 +204,17 @@ impl Wrapped {
     /// cargo. A copy, as a mutant of xtask built into the same target folder mustn't become
     /// the wrapper.
     pub fn prepare(target: &Path, root: &Path) -> Result<Self, String> {
-        let me = std::env::current_exe().map_err(|e| format!("finding xtask's binary: {e}"))?;
+        // The running binary itself, which `/proc/self/exe` opens even when a build has
+        // replaced the file it started from, as a gate's builds replace xtask's before its
+        // mutants step: `current_exe` then names a file that's gone.
+        let me = Path::new("/proc/self/exe");
         let dir = target.join("mutants-cargo");
         std::fs::create_dir_all(&dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
         let wrapper = dir.join(WRAPPER);
         // Removed first: a wrapper still running from an earlier run keeps its own copy.
         let _ = std::fs::remove_file(&wrapper);
-        std::fs::copy(&me, &wrapper)
-            .map_err(|e| format!("copying {} to {}: {e}", me.display(), wrapper.display()))?;
+        std::fs::copy(me, &wrapper)
+            .map_err(|e| format!("copying xtask's binary to {}: {e}", wrapper.display()))?;
         let from_run = std::env::var_os("CARGO").map(PathBuf::from);
         Ok(Self {
             wrapper,
