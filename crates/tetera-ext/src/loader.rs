@@ -67,7 +67,7 @@ impl Loaded {
 
 impl Extensions {
     /// Loads each Rust extension this start's plan loads. Each that fails is failed in the
-    /// plan, with why, and logged. Python extensions are their workers' (P2.04b).
+    /// plan, with why, and logged. Python extensions are their workers' (P2.04c).
     pub fn load(&mut self) -> &[Loaded] {
         let root = self.root().to_owned();
         let wanted: Vec<(String, String, Manifest)> = self

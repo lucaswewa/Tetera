@@ -85,7 +85,7 @@ pub enum Permission {
 pub enum Kind {
     /// A library loaded into the server (P2.02a).
     Rust,
-    /// A module run by a worker process (P2.04b).
+    /// A module run by a worker process (P2.04c).
     Python,
 }
 

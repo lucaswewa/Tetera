@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Approved by the owner**, 2026-11-30, with every answer it assumed to Q53–Q62 |
-| Covers | Every phase of Milestone 2, extensions: P2.00 and P2.01a–P2.08b; P2.01c, P2.02b and P2.03c from the splits of P2.01b, P2.02a and P2.03b, 2026-12-01 and 02 |
+| Covers | Every phase of Milestone 2, extensions: P2.00 and P2.01a–P2.08b; P2.01c, P2.02b, P2.03c and P2.04b from the splits of P2.01b, P2.02a, P2.03b and P2.04a, 2026-12-01 and 02 |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.12](../implementation-plan.md#612-extensions) gives the design, its [§9](../implementation-plan.md#milestone-2-extensions) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | M1 as merged (`d2f28f3`); [M1's retrospective](../m1/retrospective.md), what M2 inherits and how estimates went; OScope's documents on its packages, Rust ABI and Python runtime (its ADRs 0018–0020 and the notes of its P24–P27), read for their ideas under ADR-0002 |
 
@@ -43,10 +43,11 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | [P2.03a](#p203a-extension-nodes-in-the-registry-and-in-recipes) | Extension nodes in the registry and in recipes | P2.02c | 1,350 | 1,760 | G1 |
 | [P2.03b](#p203b-the-gpu-through-the-hosts-table) | The GPU through the host's table | P2.03a | 1,440 | 1,870 | G1, G1c |
 | [P2.03c](#p203c-extension-nodes-on-the-gpu) | Extension nodes on the GPU | P2.03b | 740 | 960 | G1, G1c |
-| [P2.04a](#p204a-shared-memory-and-the-workers-protocol) | Shared memory and the worker's protocol | P2.03c | 1,260 | 1,640 | G1, G1p, G2 |
-| [P2.04b](#p204b-environments-the-worker-and-tetera_ext) | Environments, the worker and `tetera_ext` | P2.04a | 1,280 | 1,660 | G1, G1p |
-| [P2.04c](#p204c-the-workers-supervision) | The worker's supervision | P2.04b | 1,040 | 1,350 | G1, G1p |
-| [P2.05](#p205-python-nodes-in-recipes) | Python nodes in recipes | P2.04c | 1,150 | 1,500 | G1, G1p |
+| [P2.04a](#p204a-shared-memory-and-the-gates-python-step) | Shared memory, and the gate's Python step | P2.03c | 1,280 | 1,660 | G1, G1p, G2 |
+| [P2.04b](#p204b-the-workers-protocol) | The worker's protocol | P2.04a | 1,450 | 1,890 | G1, G1p |
+| [P2.04c](#p204c-environments-the-worker-and-tetera_ext) | Environments, the worker and `tetera_ext` | P2.04b | 1,280 | 1,660 | G1, G1p |
+| [P2.04d](#p204d-the-workers-supervision) | The worker's supervision | P2.04c | 1,040 | 1,350 | G1, G1p |
+| [P2.05](#p205-python-nodes-in-recipes) | Python nodes in recipes | P2.04d | 1,150 | 1,500 | G1, G1p |
 | [P2.06a](#p206a-workflow-extensions-in-rust-and-the-workflows-thing) | Workflow extensions in Rust, and the `workflows` Thing | P2.05 | 1,530 | 1,990 | G1 |
 | [P2.06b](#p206b-workflow-extensions-in-python) | Workflow extensions in Python | P2.06a | 1,120 | 1,460 | G1, G1p |
 | [P2.07a](#p207a-artifacts) | Artifacts | P2.06b | 1,450 | 1,890 | G1, G1p |
@@ -54,7 +55,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | [P2.08a](#p208a-the-developer-kit) | The developer kit | P2.07b | 1,450 | 1,890 | G1, G1p, G2 |
 | [P2.08b](#p208b-milestone-2-close) | Milestone 2 close | all | 900 | 1,170 | G3 |
 
-**In all:** 20 phases, about **23,400 lines** by first estimates, P2.01c, P2.02b and P2.03c from the splits of P2.01b, P2.02a and P2.03b, about 30,400 at ×1.3. The plan's eight are split along their seams before they start (Q53): M1's 21 phases became 49, most split when their second estimates passed the cap. P2.00 is new: M1's retrospective found the status's false faults (Q54).
+**In all:** 21 phases, about **24,900 lines** by first estimates, P2.01c, P2.02b, P2.03c and P2.04b from the splits of P2.01b, P2.02a, P2.03b and P2.04a, about 32,300 at ×1.3. The plan's eight are split along their seams before they start (Q53): M1's 21 phases became 49, most split when their second estimates passed the cap. P2.00 is new: M1's retrospective found the status's false faults (Q54).
 
 - **Over 2,000 at ×1.3:** none.
 - **Over the 1,500 target, first estimate:** P2.06a, with a split ready.
@@ -124,7 +125,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 - **The package's SHA-256,** through `tetera-core`'s digest, so that the same package installed twice is the same.
 - **A writer** of packages, for the tests, the examples and `cargo xtask ext pack` (P2.08a).
 
-**Out of scope.** Installing (P2.01b); loading code (P2.02a, P2.04b); signatures (Q34: trusted and unsigned in v1).
+**Out of scope.** Installing (P2.01b); loading code (P2.02a, P2.04c); signatures (Q34: trusted and unsigned in v1).
 
 **Try it.** `tetx` (`tetera-ext`): writes a package in memory, reads its manifest, and shows a hostile package refused, with why.
 
@@ -406,43 +407,73 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 
 ---
 
-## P2.04a: Shared memory and the worker's protocol
+## P2.04a: Shared memory, and the gate's Python step
 
 | | |
 |---|---|
-| Crates | **`tetera-shm`** (new, L1), `tetera-ext`, `python/tetera-ext` (new), `xtask` |
-| Depends on | P2.03b |
-| ADRs | 0028 the Python extension runtime |
+| Crates | **`tetera-shm`** (new, L1), `python/tetera-ext` (new), `xtask` |
+| Depends on | P2.03c |
+| ADRs | 0028 the Python extension runtime (shared memory) |
 | Gates | G1, G1p; G2 (the gate's Python step) |
-| First estimate | code 560 (segments and their mapping 220; the messages and their framing 200; the Python side's reading of both 140) · tests 500 (Rust 350, pytest 150) · examples 100 · docs-as-code 40 · glue 60 (`pyproject.toml`, `uv.lock`, G1p's step) = **1,260** (1,640 at ×1.3) |
+| First estimate | as P2.04a whole, with P2.04b: code 560 (segments and their mapping 220; the messages and their framing 200; the Python side's reading of both 140) · tests 500 (Rust 350, pytest 150) · examples 100 · docs-as-code 40 · glue 60 (`pyproject.toml`, `uv.lock`, G1p's step) = **1,260** (1,640 at ×1.3) |
+| Second estimate | code 500 (segments and their mapping 230; a segment as a NumPy array 110; G1p's steps, what reaches them, and a step that runs uv 160) · tests 460 (Rust 200, pytest 130, the gate 130) · examples 170 · docs-as-code 80 · glue 70 = **1,280** (1,660 at ×1.3) |
+
+**Goal.** A frame shared between the server and a Python process, in memory both map.
+
+**Scope.**
+
+- **`tetera-shm`:** shared-memory segments the host makes and owns, named `tetera-<pid>-<n>`, mapped by both sides, the name unlinked when the host drops one; through `rustix`, already in the lock file. A segment holds a frame's samples; its shape and format travel in the message (P2.04b).
+- **`python/tetera-ext`'s first part:** segments mapped as NumPy arrays sharing their memory, inputs read-only, through `mmap` (not `multiprocessing.shared_memory`, whose tracker unlinks segments it didn't make before Python 3.13). Its dependencies: NumPy, and pytest for its tests, locked by uv (Q58).
+- **G1p:** `cargo xtask gate` runs the SDK's pytest suite and the Rust tests that need Python, with `TETERA_PYTHON=1`, in place of M1's placeholder. `cargo xtask doctor` needs uv.
+
+**Out of scope.** The messages (P2.04b); starting and supervising workers, and environments (P2.04c, P2.04d).
+
+**Try it.** `segment` (`tetera-shm`): a frame written to a segment, changed by a Python script, read back, and the time each copy takes.
+
+**Done when.** A 20 MP frame goes to Python and back through segments unchanged, and its time is in the notes.
+
+**Tests.** Segments made, mapped and dropped, the name gone; a copy past a segment's end; the frame across languages (`TETERA_PYTHON=1`); the Python side's own tests; the gate's steps, and what reaches them. **Broken on purpose:** a segment left mapped read-write as an input.
+
+**Open questions.** Q58 (answered: NumPy and pytest).
+
+---
+
+## P2.04b: The worker's protocol
+
+| | |
+|---|---|
+| Crates | `tetera-ext`, `python/tetera-ext` |
+| Depends on | P2.04a |
+| ADRs | 0028 (the protocol) |
+| Gates | G1, G1p |
+| First estimate | from P2.04a's split: code 640 (the messages and their values 240; their framing, the channel and its calls, the worker's descriptor 250; the Python side's 150) · tests 600 (Rust 400, pytest 200) · examples 150 · docs-as-code 40 · glue 20 = **1,450** (1,890 at ×1.3); its own second estimate comes before its code |
 
 **Goal.** Frames and messages between the server and a Python process, fast and safe.
 
 **Scope.**
 
-- **`tetera-shm`:** shared-memory segments the host makes and owns, named `tetera-<pid>-<n>`, mapped by both sides, the name unlinked when the host drops one; through `rustix`, already in the lock file. A segment holds a frame's samples; its shape and format travel in the message.
 - **The protocol:** a socket pair, the worker's end as its file descriptor 3, its stdout and stderr kept for its log (Q59). Each message is a little-endian `u32` length, then UTF-8 JSON. Messages carry IDs, so that either side can ask (P2.06b's host calls): `hello` with the protocol's version, `ping`, `describe`, `run`, `output` (the worker asking for an output's segment), `done`, `error`.
-- **`python/tetera-ext`'s first part:** the protocol's framing and segments mapped as NumPy arrays sharing their memory, inputs read-only, through `mmap` (not `multiprocessing.shared_memory`, whose tracker unlinks segments it didn't make before Python 3.13). Its dependencies: NumPy, and pytest for its tests, locked by uv (Q58).
-- **G1p:** `cargo xtask gate` runs the SDK's pytest suite and the Rust tests that need Python, with `TETERA_PYTHON=1`, in place of M1's placeholder.
+- **Its values:** a step's inputs and outputs, each frame's shape and format with its segment's name, numbers and tables in the message.
+- **`python/tetera-ext`:** the protocol's framing, its messages, and its values as NumPy arrays.
 
-**Out of scope.** Starting and supervising workers (P2.04b, P2.04c); environments (P2.04b).
+**Out of scope.** Starting and supervising workers (P2.04c, P2.04d); environments (P2.04c).
 
-**Try it.** `shm` (`tetera-ext`): a frame written to a segment, read back by a Python script through the protocol, and the time a round trip takes.
+**Try it.** `shm` (`tetera-ext`): a frame sent to a Python script through the protocol, its output read back, and the time a round trip takes.
 
-**Done when.** A 20 MP frame goes to Python and back through a segment unchanged, and its time is in the notes.
+**Done when.** A 20 MP frame goes to Python and back through the protocol unchanged, and its time is in the notes.
 
-**Tests.** Segments made, mapped and dropped, the name gone; a message's framing, and a truncated or oversized one; the round trip across languages (`TETERA_PYTHON=1`); the Python side's own tests. **Broken on purpose:** the length check on a message (a test sends one past the limit), and a segment left mapped read-write as an input.
+**Tests.** A message's framing, and a truncated or oversized one; either side asking; a segment named that isn't one, or too small for its shape; the round trip across languages (`TETERA_PYTHON=1`); the Python side's own tests. **Broken on purpose:** the length check on a message (a test sends one past the limit).
 
-**Open questions.** Q58 (answered: NumPy and pytest), Q59 (answered: a socket pair).
+**Open questions.** Q59 (answered: a socket pair).
 
 ---
 
-## P2.04b: Environments, the worker and `tetera_ext`
+## P2.04c: Environments, the worker and `tetera_ext`
 
 | | |
 |---|---|
 | Crates | `tetera-ext`, `python/tetera-ext`, `extensions/samples/python/ext-py-threshold` (new) |
-| Depends on | P2.04a |
+| Depends on | P2.04b |
 | ADRs | 0028 (environments, the worker) |
 | Gates | G1, G1p |
 | First estimate | code 540 (finding uv and making an environment at install 160; starting a worker and one call 170; `@node`, its schema from type hints, and the worker's loop 210) · tests 480 (Rust 300, pytest 180) · examples 180 · docs-as-code 40 · glue 40 = **1,280** (1,660 at ×1.3) |
@@ -458,7 +489,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 - **`tetera_ext`:** `@node(id, …)` declares a function as a node: its positional parameters are its inputs, as NumPy arrays; its keyword-only ones its parameters, their schema from type hints and defaults; it returns its outputs.
 - **`ext-py-threshold`:** a grey image thresholded, the first Python sample, packed with its lock file.
 
-**Out of scope.** Restarts, time-outs and idle stops (P2.04c); nodes in recipes (P2.05).
+**Out of scope.** Restarts, time-outs and idle stops (P2.04d); nodes in recipes (P2.05).
 
 **Try it.** `python-node` (`tetera-ext`): `ext-py-threshold` installed into a data root, its environment made, and a frame thresholded through its worker.
 
@@ -470,12 +501,12 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 
 ---
 
-## P2.04c: The worker's supervision
+## P2.04d: The worker's supervision
 
 | | |
 |---|---|
 | Crates | `tetera-ext`, `tetera-api`, `tetera-server`, `python/tetera-ext` |
-| Depends on | P2.04b |
+| Depends on | P2.04c |
 | ADRs | 0028 (supervision) |
 | Gates | G1, G1p |
 | First estimate | code 420 (start and ping time-outs, warm workers, idle stops 150; call time-outs and kills 100; restarts and a death mid-call 100; stderr into errors and the log, and the status 70) · tests 480 · examples 60 · docs-as-code 30 · glue 50 (the server's `[python]` settings) = **1,040** (1,350 at ×1.3) |
@@ -509,7 +540,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | | |
 |---|---|
 | Crates | `tetera-ext`, `tetera-pipeline`, `tetera-api` |
-| Depends on | P2.04c |
+| Depends on | P2.04d |
 | ADRs | — |
 | Gates | G1, G1p |
 | First estimate | code 460 (the Python node adapter 180; a worker's segments, reused 120; the registry and catalogue at the start 60; the costs measured 50; wiring 50) · tests 420 · examples 200 · docs-as-code 30 · glue 40 = **1,150** (1,500 at ×1.3) |
