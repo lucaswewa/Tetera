@@ -1,6 +1,6 @@
 # Gates measured from origin/main
 
-- **Status:** built and committed locally; how it's delivered is the owner's call
+- **Status:** In review: one pull request with [simulator tests that hung](simulator-tests-that-hung.md), by the owner's choice
 - **Found in:** a G2 run with `--mutants` for the mutants change (pull request 65), 2026-12-02
 - **Size:** no estimate (not a phase) → measured 114: code 44, tests 70
 
