@@ -411,6 +411,13 @@ pub struct Instrument {
     registry: std::sync::RwLock<Option<Arc<tetera_pipeline::Registry>>>,
     /// The saved recipes, once the server attaches them, for the previews' recipes (P2.03a).
     recipes: std::sync::RwLock<Option<Arc<tetera_store::Recipes>>>,
+    /// The GPU lent to extensions, its budget reserved at the first server's start and kept:
+    /// an instrument may outlive a server, and the last one's nodes may hold it still (P2.03b).
+    #[cfg_attr(
+        not(feature = "cuda"),
+        expect(dead_code, reason = "a build without CUDA lends no GPU")
+    )]
+    pub(crate) extensions_gpu: Mutex<Option<tetera_ext::HostGpu>>,
     compute: Compute,
     /// Whether the configuration asked for the GPU (P1.20a).
     gpu_wanted: bool,
@@ -521,6 +528,7 @@ impl Instrument {
             calibration: std::sync::OnceLock::new(),
             registry: std::sync::RwLock::new(None),
             recipes: std::sync::RwLock::new(None),
+            extensions_gpu: Mutex::new(None),
             pixel_um: sensor.pixel,
             gpu_wanted: simulator.gpu,
             compute: Compute {

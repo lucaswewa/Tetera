@@ -20,6 +20,7 @@
 //! The `extensions` Thing is `tetera-api`'s (P2.01c).
 
 pub mod calls;
+pub mod gpu;
 mod host;
 pub mod installed;
 pub mod loader;
@@ -30,6 +31,7 @@ pub mod refusal;
 pub mod writer;
 
 pub use calls::{Data, Step};
+pub use gpu::{HostGpu, Lent};
 pub use installed::{Extensions, Install, Outcome, Pending, Plan, Planned, State};
 pub use loader::Loaded;
 pub use manifest::{Code, EXTENSION_API, Kind, Manifest, Permission, Provides};

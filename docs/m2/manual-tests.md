@@ -112,3 +112,15 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch.
   5. Start the camera (`curl -X POST http://127.0.0.1:8311/camera/start_streaming`). Open `http://127.0.0.1:8311/api/v1/preview/mjpeg` and `http://127.0.0.1:8311/api/v1/preview/mjpeg?recipe=inverted_view` in two tabs — expect the second to be the first, inverted, live.
   6. `curl 'http://127.0.0.1:8311/api/v1/preview/mjpeg?recipe=no_such'` — expect the stream to give no frame, and the server to go on.
 - **Result:** see the [notes](notes/P2.03a-extension-nodes-in-the-registry-and-in-recipes.md#manual-test).
+
+## P2.03b: The GPU through the host's table
+
+- **Prerequisites:** the phase's branch; the CUDA toolkit 13.3 in WSL, and the GPU; Python 3 for its `zipfile`; `curl`.
+- [ ] `cargo run --release -p tetera-ext --features cuda --example gpu` — expect the GPU's name; `gpu.add` of 0.5 on [0, 1, …, 7] giving [0.5, 1.5, …, 7.5]; a buffer of 2 MiB refused, past the budget of 1 MiB; and the extension without the permission refused, "the GPU needs the `gpu` permission".
+- [ ] The same without `--features cuda` — expect "no GPU lent: this build has no `cuda` feature", and each GPU call refused saying so.
+- [ ] **On a server.**
+  1. `cargo build --release -p ext-fixture-gpu`. Pack a manifest for `org.example.gpu`, naming `permissions = ["gpu"]` and providing `gpu.add` and `gpu.misuse`, with `target/release/libext_fixture_gpu.so` as `lib/libext_fixture_gpu.so`, into `gpu.tetx`, with Python's `zipfile`, as P2.01a's entry does.
+  2. Start `cargo run --release -p tetera-server -- --port 8311 --data-root /tmp/p203b` — expect its log to say "extensions: the GPU lent, with 512 MiB of VRAM". Upload `gpu.tetx` with `curl --data-binary @gpu.tetx -H 'Content-Type: application/octet-stream' http://127.0.0.1:8311/extensions/packages`, stop the server with Ctrl-C, and start it again — expect "extension org.example.gpu 0.1.0: loaded, 2 nodes".
+  3. `curl -s http://127.0.0.1:8311/pipeline/catalogue` — expect `gpu.add` and `gpu.misuse`, with `"extension":{"id":"org.example.gpu","version":"0.1.0"}`.
+  4. Start it again with a configuration whose `[simulator]` says `gpu = false` — expect "extensions: no GPU lent: asked for the CPU", and the extension loaded as before.
+- **Result:** see the [notes](notes/P2.03b-the-gpu-through-the-hosts-table.md#manual-test).

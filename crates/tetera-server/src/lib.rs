@@ -203,6 +203,7 @@ pub async fn serve(
         logs,
         power,
         upload_limit: tetera_api::extensions::UPLOAD_LIMIT,
+        extensions_vram_mib: tetera_api::EXTENSIONS_VRAM_MIB,
     };
     let service = tetera_api::build_from(Arc::new(instrument), roots, options)?;
     service.serve(listener, shutdown).await

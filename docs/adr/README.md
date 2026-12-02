@@ -32,3 +32,4 @@ The [plan's §10](../implementation-plan.md#10-planned-adrs) lists the ADRs stil
 | [0024](0024-power-actions-under-wsl2.md) | Power actions under WSL2 | Accepted | P1.20c |
 | [0025](0025-extension-packages.md) | Extension packages | Accepted | P2.01a |
 | [0026](0026-the-rust-extension-abi.md) | The Rust extension ABI | Accepted | P2.02a |
+| [0027](0027-gpu-access-for-extensions.md) | GPU access for extensions | Accepted | P2.03b |

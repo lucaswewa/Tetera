@@ -14,11 +14,13 @@
 //! A library that fails is failed in the load plan, with why, and the status says so (P2.01c);
 //! the server goes on.
 
+use crate::gpu::{Access, Lent};
 use crate::host::{Call, HOST};
 use crate::installed::{Extensions, Outcome};
-use crate::manifest::{Code, Manifest};
+use crate::manifest::{Code, Manifest, Permission};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use tetera_ext_sdk::Description;
 use tetera_ext_sdk::abi::{self, Entry, ExtensionTable, Status};
 
@@ -34,6 +36,8 @@ pub struct Loaded {
     /// What it gives.
     pub description: Description,
     table: &'static ExtensionTable,
+    /// Its access to the host's GPU (P2.03b).
+    pub(crate) gpu: Arc<Access>,
 }
 
 impl Loaded {
@@ -52,6 +56,11 @@ impl Loaded {
             path: PathBuf::new(),
             description,
             table,
+            gpu: Arc::new(Access::new(
+                "org.example.fake",
+                false,
+                Err("none lent".into()),
+            )),
         }
     }
 }
@@ -76,7 +85,7 @@ impl Extensions {
                 continue;
             };
             let path = root.join(&id).join(&version).join(library);
-            match load_library(&path, &manifest, None) {
+            match load_library(&path, &manifest, self.gpu.clone(), None) {
                 Ok(loaded) => {
                     tracing::info!(
                         "extension {id} {version}: loaded, {} nodes",
@@ -98,6 +107,12 @@ impl Extensions {
         &self.loaded
     }
 
+    /// Lends the extensions loaded after it the host's GPU, or says why none (P2.03b): each
+    /// with the `gpu` permission may use it. Until it is called, none is lent.
+    pub fn lend_gpu(&mut self, gpu: Lent) {
+        self.gpu = gpu;
+    }
+
     /// Fails extension `id` in this start's plan, for `why`.
     fn fail(&mut self, id: &str, why: String) {
         if let Some(planned) = self.plan.extensions.iter_mut().find(|p| p.id == id) {
@@ -106,11 +121,13 @@ impl Extensions {
     }
 }
 
-/// Loads the library at `path` for the extension `manifest` says, and checks it; the host's
-/// function `panic_in` panics, for the tests of its guard.
+/// Loads the library at `path` for the extension `manifest` says, and checks it, lending it
+/// `gpu` if its manifest names the permission; the host's function `panic_in` panics, for the
+/// tests of its guard.
 pub(crate) fn load_library(
     path: &Path,
     manifest: &Manifest,
+    gpu: Lent,
     panic_in: Option<&'static str>,
 ) -> Result<Loaded, String> {
     // SAFETY: loading a library runs its initialisers in this process. Extensions are trusted
@@ -164,6 +181,11 @@ pub(crate) fn load_library(
         path: path.to_owned(),
         description,
         table,
+        gpu: Arc::new(Access::new(
+            &manifest.id,
+            manifest.permissions.contains(&Permission::Gpu),
+            gpu,
+        )),
     })
 }
 

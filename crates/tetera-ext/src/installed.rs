@@ -144,6 +144,7 @@ pub struct Extensions {
     root: PathBuf,
     pub(crate) plan: Plan,
     pub(crate) loaded: Vec<crate::loader::Loaded>,
+    pub(crate) gpu: crate::gpu::Lent,
     changing: Mutex<()>,
     fail_at: Mutex<Option<String>>,
 }
@@ -189,6 +190,7 @@ impl Extensions {
             root: root.to_owned(),
             plan,
             loaded: Vec::new(),
+            gpu: Err("the server lent none".into()),
             changing: Mutex::new(()),
             fail_at: Mutex::new(None),
         })

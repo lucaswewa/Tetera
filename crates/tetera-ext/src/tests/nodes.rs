@@ -297,7 +297,7 @@ fn a_node_the_pipeline_cant_take_refuses_its_extension() {
     for (why, says) in whys.iter().zip([
         "node `bare.node`'s descriptor isn't the pipeline's: missing field `version`",
         "node `bad.port`: input `Image` isn't a lower-case word",
-        "node `on.gpu` runs on the GPU: an extension's node runs on the CPU until P2.03b",
+        "node `on.gpu` runs on the GPU: an extension's node runs on the CPU until P2.03c",
         "node `is.fusable` says it is fusable: fusion is the stock nodes'",
         "node `is.encoded`'s port `image` carries an encoded image, which ABI 1 doesn't",
     ]) {

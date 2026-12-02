@@ -3,10 +3,15 @@
 //!
 //! Each catches its own panics, so that none unwinds into the extension's code: a panic is
 //! the call's failure, and the server goes on.
+//!
+//! The GPU's functions (P2.03b) are lent to a node's `prepare` and `run`, each through the
+//! extension's access, its buffers the call's ([`crate::gpu`]).
 
+use crate::gpu::{Access, Buffers};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Arc;
 use tetera_ext_sdk::__glue::message;
-use tetera_ext_sdk::abi::{self, Ctx, HostTable, Status, Str, Value};
+use tetera_ext_sdk::abi::{self, Arg, Ctx, HostTable, Launch, Status, Str, Value};
 use tetera_ext_sdk::owned::{Data, MAX_OUTPUTS};
 
 /// What one call to an extension told the host: its context, lent to the host's functions.
@@ -24,6 +29,10 @@ pub(crate) struct Call {
     pub running: bool,
     /// The outputs made, by index.
     pub outputs: Vec<Option<Data>>,
+    /// The extension's GPU, lent to a node's `prepare` and `run` (P2.03b).
+    pub gpu: Option<Arc<Access>>,
+    /// The device buffers the call allocated, freed when it ends.
+    pub buffers: Buffers,
 }
 
 impl Call {
@@ -58,6 +67,13 @@ pub(crate) static HOST: HostTable = HostTable {
     output,
     fail,
     log,
+    gpu_alloc,
+    gpu_free,
+    gpu_upload,
+    gpu_download,
+    gpu_module,
+    gpu_kernel,
+    gpu_launch,
 };
 
 /// Runs `body` on the call `ctx` is, as the host's function `function`, its panic caught and
@@ -167,4 +183,174 @@ unsafe extern "C" fn log(ctx: Ctx, level: u32, message: Str) {
         }
         Status::OK
     });
+}
+
+/// Runs `body` as the host's GPU function `function`, guarded, with the call's buffers and
+/// the extension's access: its refusal kept, with the function's name, as the call's failure.
+fn on_gpu(
+    ctx: Ctx,
+    function: &'static str,
+    body: impl FnOnce(&mut Buffers, &Access) -> Result<(), String>,
+) -> Status {
+    guarded(ctx, function, |call| {
+        let done = match call.gpu.clone() {
+            Some(access) => body(&mut call.buffers, &access),
+            None => Err("the GPU is lent to a node's `prepare` and `run` alone".into()),
+        };
+        done.map_or_else(
+            |why| {
+                call.failures.push(format!("{function}: {why}"));
+                Status::FAILED
+            },
+            |()| Status::OK,
+        )
+    })
+}
+
+/// `place`, written with `value`; refused if null.
+///
+/// # Safety
+///
+/// `place` must be null, or the extension's, lent to write for the call.
+unsafe fn put<T>(place: *mut T, value: T) -> Result<(), String> {
+    if place.is_null() {
+        return Err("no place for its answer".into());
+    }
+    // SAFETY: as the caller promises; checked non-null.
+    unsafe { place.write(value) };
+    Ok(())
+}
+
+/// The `len` bytes at `ptr`, lent by the extension for the call: refused if null and not
+/// empty.
+///
+/// # Safety
+///
+/// `ptr` must be null, or `len` bytes the extension lends for the call.
+unsafe fn lent<'a>(ptr: *const u8, len: usize) -> Result<&'a [u8], String> {
+    if len == 0 {
+        return Ok(&[]);
+    }
+    if ptr.is_null() {
+        return Err(format!("{len} bytes at null"));
+    }
+    // SAFETY: as the caller promises; checked non-null.
+    Ok(unsafe { std::slice::from_raw_parts(ptr, len) })
+}
+
+unsafe extern "C" fn gpu_alloc(ctx: Ctx, len: usize, address: *mut u64) -> Status {
+    on_gpu(ctx, "gpu_alloc", |buffers, access| {
+        let made = access.alloc(buffers, len)?;
+        // SAFETY: the extension lends the place for the call. Refused, the buffer is freed at
+        // the call's end.
+        unsafe { put(address, made) }
+    })
+}
+
+unsafe extern "C" fn gpu_free(ctx: Ctx, address: u64) -> Status {
+    on_gpu(ctx, "gpu_free", |buffers, access| {
+        access.free(buffers, address)
+    })
+}
+
+unsafe extern "C" fn gpu_upload(
+    ctx: Ctx,
+    address: u64,
+    offset: usize,
+    src: *const u8,
+    len: usize,
+) -> Status {
+    on_gpu(ctx, "gpu_upload", |buffers, access| {
+        // SAFETY: the extension lends `len` bytes at `src` for the call.
+        let src = unsafe { lent(src, len) }?;
+        access.upload(buffers, address, offset, src)
+    })
+}
+
+unsafe extern "C" fn gpu_download(
+    ctx: Ctx,
+    address: u64,
+    offset: usize,
+    dst: *mut u8,
+    len: usize,
+) -> Status {
+    on_gpu(ctx, "gpu_download", |buffers, access| {
+        if len == 0 {
+            return access.download(buffers, address, offset, &mut []);
+        }
+        if dst.is_null() {
+            return Err(format!("{len} bytes at null"));
+        }
+        // SAFETY: the extension lends `len` bytes at `dst` for the call, to write; checked
+        // non-null.
+        let dst = unsafe { std::slice::from_raw_parts_mut(dst, len) };
+        access.download(buffers, address, offset, dst)
+    })
+}
+
+unsafe extern "C" fn gpu_module(
+    ctx: Ctx,
+    image: *const u8,
+    len: usize,
+    module: *mut u64,
+) -> Status {
+    on_gpu(ctx, "gpu_module", |_, access| {
+        // SAFETY: the extension lends `len` bytes at `image` for the call.
+        let image = unsafe { lent(image, len) }?;
+        let handle = access.module(image)?;
+        // SAFETY: the extension lends the place for the call.
+        unsafe { put(module, handle) }
+    })
+}
+
+unsafe extern "C" fn gpu_kernel(
+    ctx: Ctx,
+    module: u64,
+    name: Str,
+    kernel: *mut u64,
+    params: *mut usize,
+) -> Status {
+    on_gpu(ctx, "gpu_kernel", |_, access| {
+        // SAFETY: the extension lends the name for the call.
+        let name = unsafe { name.as_str() }.ok_or("a kernel's name that isn't UTF-8")?;
+        let (handle, count) = access.kernel(module, name)?;
+        // SAFETY: the extension lends both places for the call.
+        unsafe {
+            put(kernel, handle)?;
+            put(params, count)
+        }
+    })
+}
+
+unsafe extern "C" fn gpu_launch(
+    ctx: Ctx,
+    kernel: u64,
+    launch: *const Launch,
+    args: *const Arg,
+    count: usize,
+) -> Status {
+    on_gpu(ctx, "gpu_launch", |_, access| {
+        // SAFETY: the extension lends the launch for the call; null is refused.
+        let launch = unsafe { launch.as_ref() }.ok_or("no launch")?;
+        let args: &[Arg] = if count == 0 {
+            &[]
+        } else if args.is_null() {
+            return Err(format!("{count} arguments at null"));
+        } else {
+            // SAFETY: the extension lends `count` arguments at `args` for the call.
+            unsafe { std::slice::from_raw_parts(args, count) }
+        };
+        let bytes = args
+            .iter()
+            .enumerate()
+            .map(|(i, a)| {
+                // SAFETY: the extension lends each argument's `size` bytes for the call.
+                unsafe { lent(a.value.cast(), a.size) }
+                    .map_err(|why| format!("argument {i}: {why}"))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        // SAFETY: what the arguments mean is the extension's promise, trusted code (Q34):
+        // the host has checked their count and their sizes, and nothing more can be checked.
+        unsafe { access.launch(kernel, launch, &bytes) }
+    })
 }

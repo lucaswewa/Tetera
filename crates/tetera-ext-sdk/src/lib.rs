@@ -24,14 +24,18 @@
 //!   schema; `export!(nodes: [A, B])` (P2.02c).
 //! - [`memory`]: a node run without Tetera, for its author's tests (P2.02c).
 //! - [`owned`]: the host's values, which Tetera's host and the in-memory one both hold.
+//! - [`gpu`]: the host's GPU, for an extension with the `gpu` permission: device buffers,
+//!   modules, kernels and launches, through the host's table (P2.03b).
 
 pub mod abi;
+pub mod gpu;
 pub mod memory;
 pub mod node;
 pub mod owned;
 pub mod values;
 
 use abi::{Ctx, HostTable, Status, Str};
+pub use gpu::{Arg, DeviceBuffer, Gpu, Kernel, Launch, Module};
 pub use memory::{InMemory, prepare_in_memory, run_in_memory};
 pub use node::{Node, NodeDescriptor, Nodes, Port, PortType, Sample};
 pub use owned::Data;
@@ -116,6 +120,12 @@ impl Host<'_> {
         // SAFETY: the table and its context are the host's for this call (`__glue::host`),
         // and the message outlives it.
         unsafe { (self.table.log)(self.ctx, level, Str::of(message)) }
+    }
+
+    /// The host's GPU, for this call (P2.03b): each of its functions needs the `gpu`
+    /// permission, and a server with a GPU, or is refused with why.
+    pub fn gpu(&self) -> gpu::Gpu<'_> {
+        gpu::Gpu::new(self.table, self.ctx)
     }
 
     /// Tells the host why the call failed.

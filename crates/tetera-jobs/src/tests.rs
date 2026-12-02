@@ -460,6 +460,29 @@ fn the_history_survives_a_restart_marks_the_interrupted_and_prunes_the_old() {
 }
 
 #[test]
+fn a_jobs_own_end_never_prunes_it_however_brief_the_keep() {
+    // Saving a job's end can take longer than the keep, here a nanosecond: the cutoff is the
+    // moment before it ended, so whoever waits for it finds it, until the next job ends.
+    let scratch = Scratch::new();
+    let brief = JobsConfig {
+        keep: Duration::from_nanos(1),
+        ..JobsConfig::default()
+    };
+    let jobs = JobService::open(&scratch.db(), brief, None).unwrap();
+    let first = jobs
+        .submit(JobKind::Hardware, "move", 0, |_| Ok(json!(1)))
+        .unwrap();
+    let f = jobs.wait(&first, LONG).unwrap();
+    assert_eq!((f.state, f.result), (JobState::Succeeded, Some(json!(1))));
+    let later = jobs
+        .submit(JobKind::Hardware, "move", 0, |_| Ok(json!(2)))
+        .unwrap();
+    assert_eq!(jobs.wait(&later, LONG).unwrap().result, Some(json!(2)));
+    let kept: Vec<String> = jobs.recent(10).unwrap().into_iter().map(|j| j.id).collect();
+    assert_eq!(kept, [later], "the first pruned as the later one ended");
+}
+
+#[test]
 fn a_stopped_service_takes_no_more_jobs() {
     let scratch = Scratch::new();
     let mut jobs = service(&scratch);

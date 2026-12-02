@@ -59,7 +59,7 @@
   - a panic, an extension of another version, a missing symbol and a description that doesn't match are each refused with why, and the server goes on;
   - an extension's crate has no unsafe code.
 - **Costs:**
-  - values are the pipeline's on the CPU only, in one flat layout, until P2.03b adds the GPU's;
+  - values are the pipeline's on the CPU only, in one flat layout, until P2.03c adds the GPU's ([ADR-0027](0027-gpu-access-for-extensions.md));
   - a library loaded once stays loaded, until the server restarts;
   - extension authors must keep `panic = "unwind"`.
 - **To watch:**

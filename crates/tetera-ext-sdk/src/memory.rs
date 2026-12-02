@@ -26,7 +26,60 @@ static MEMORY: HostTable = HostTable {
     output,
     fail,
     log,
+    gpu_alloc,
+    gpu_free,
+    gpu_upload,
+    gpu_download,
+    gpu_module,
+    gpu_kernel,
+    gpu_launch,
 };
+
+/// Why each GPU function is refused in memory.
+const NO_GPU: &str = "in memory, there is no GPU: a node's GPU path is tried on Tetera's host";
+
+/// Refuses a GPU function, saying why in the run's failures.
+fn no_gpu(ctx: Ctx, function: &str) -> Status {
+    // SAFETY: as for `output`.
+    if let Some(memory) = unsafe { memory(ctx) } {
+        memory.failures.push(format!("{function}: {NO_GPU}"));
+    }
+    Status::FAILED
+}
+
+unsafe extern "C" fn gpu_alloc(ctx: Ctx, _: usize, _: *mut u64) -> Status {
+    no_gpu(ctx, "gpu_alloc")
+}
+
+unsafe extern "C" fn gpu_free(ctx: Ctx, _: u64) -> Status {
+    no_gpu(ctx, "gpu_free")
+}
+
+unsafe extern "C" fn gpu_upload(ctx: Ctx, _: u64, _: usize, _: *const u8, _: usize) -> Status {
+    no_gpu(ctx, "gpu_upload")
+}
+
+unsafe extern "C" fn gpu_download(ctx: Ctx, _: u64, _: usize, _: *mut u8, _: usize) -> Status {
+    no_gpu(ctx, "gpu_download")
+}
+
+unsafe extern "C" fn gpu_module(ctx: Ctx, _: *const u8, _: usize, _: *mut u64) -> Status {
+    no_gpu(ctx, "gpu_module")
+}
+
+unsafe extern "C" fn gpu_kernel(ctx: Ctx, _: u64, _: Str, _: *mut u64, _: *mut usize) -> Status {
+    no_gpu(ctx, "gpu_kernel")
+}
+
+unsafe extern "C" fn gpu_launch(
+    ctx: Ctx,
+    _: u64,
+    _: *const abi::Launch,
+    _: *const abi::Arg,
+    _: usize,
+) -> Status {
+    no_gpu(ctx, "gpu_launch")
+}
 
 /// The run `ctx` is.
 ///
@@ -192,5 +245,57 @@ impl InMemory {
     /// What its runs logged so far, each with its level, one of [`abi::level`]'s.
     pub fn logged(&self) -> &[(u32, String)] {
         &self.logged
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_gpu_function_is_refused_saying_why() {
+        let mut memory = Memory::default();
+        let ctx: Ctx = (&raw mut memory).cast();
+        let (mut address, mut params) = (0, 0);
+        let mut byte = 0;
+        let launch = abi::Launch {
+            grid: [1; 3],
+            block: [1; 3],
+            shared: 0,
+            reserved: 0,
+        };
+        // SAFETY: the in-memory table's functions, each given `memory` and places to write.
+        let statuses = unsafe {
+            [
+                (MEMORY.gpu_alloc)(ctx, 16, &raw mut address),
+                (MEMORY.gpu_free)(ctx, 1),
+                (MEMORY.gpu_upload)(ctx, 1, 0, &raw const byte, 1),
+                (MEMORY.gpu_download)(ctx, 1, 0, &raw mut byte, 1),
+                (MEMORY.gpu_module)(ctx, &raw const byte, 1, &raw mut address),
+                (MEMORY.gpu_kernel)(ctx, 1, Str::of("k"), &raw mut address, &raw mut params),
+                (MEMORY.gpu_launch)(ctx, 1, &raw const launch, std::ptr::null(), 0),
+            ]
+        };
+        assert_eq!(statuses, [Status::FAILED; 7]);
+        let functions: Vec<&str> = memory
+            .failures
+            .iter()
+            .map(|f| f.strip_suffix(&format!(": {NO_GPU}")).unwrap())
+            .collect();
+        assert_eq!(
+            functions,
+            [
+                "gpu_alloc",
+                "gpu_free",
+                "gpu_upload",
+                "gpu_download",
+                "gpu_module",
+                "gpu_kernel",
+                "gpu_launch"
+            ]
+        );
+        // SAFETY: a null context is refused, nothing read.
+        let null = unsafe { (MEMORY.gpu_free)(std::ptr::null_mut(), 1) };
+        assert_eq!(null, Status::FAILED);
     }
 }

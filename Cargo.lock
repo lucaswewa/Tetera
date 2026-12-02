@@ -620,6 +620,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ext-fixture-gpu"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tetera-ext-sdk",
+]
+
+[[package]]
 name = "ext-fixture-panics"
 version = "0.1.0"
 dependencies = [

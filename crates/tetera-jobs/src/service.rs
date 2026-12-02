@@ -196,13 +196,16 @@ impl Shared {
         };
         let mut job = entry.job.clone();
         change(&mut job);
+        // The cutoff before its end, so that however long the save takes, the job's own end
+        // never prunes it.
+        let cutoff = ago(self.config.keep);
         job.finish(state);
         {
             let history = lock(&self.history);
             if let Err(e) = history.save(&job) {
                 tracing::warn!("job {id} not saved: {e}");
             }
-            if let Err(e) = history.prune(ago(self.config.keep)) {
+            if let Err(e) = history.prune(cutoff) {
                 tracing::warn!("the jobs' history not pruned: {e}");
             }
         }

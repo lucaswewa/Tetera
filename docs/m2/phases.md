@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Approved by the owner**, 2026-11-30, with every answer it assumed to Q53–Q62 |
-| Covers | Every phase of Milestone 2, extensions: P2.00 and P2.01a–P2.08b; P2.01c and P2.02b from the splits of P2.01b and P2.02a, 2026-12-01 |
+| Covers | Every phase of Milestone 2, extensions: P2.00 and P2.01a–P2.08b; P2.01c, P2.02b and P2.03c from the splits of P2.01b, P2.02a and P2.03b, 2026-12-01 and 02 |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.12](../implementation-plan.md#612-extensions) gives the design, its [§9](../implementation-plan.md#milestone-2-extensions) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | M1 as merged (`d2f28f3`); [M1's retrospective](../m1/retrospective.md), what M2 inherits and how estimates went; OScope's documents on its packages, Rust ABI and Python runtime (its ADRs 0018–0020 and the notes of its P24–P27), read for their ideas under ADR-0002 |
 
@@ -41,8 +41,9 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | [P2.02b](#p202b-calls-across-the-boundary-values-and-outputs) | Calls across the boundary: values and outputs | P2.02a | 1,070 | 1,390 | G1 |
 | [P2.02c](#p202c-the-sdks-node-trait-and-ext-invert) | The SDK's node trait, and `ext-invert` | P2.02b | 1,360 | 1,770 | G1 |
 | [P2.03a](#p203a-extension-nodes-in-the-registry-and-in-recipes) | Extension nodes in the registry and in recipes | P2.02c | 1,350 | 1,760 | G1 |
-| [P2.03b](#p203b-the-gpu-through-the-sdk) | The GPU through the SDK | P2.03a | 1,500 | 1,950 | G1, G1c |
-| [P2.04a](#p204a-shared-memory-and-the-workers-protocol) | Shared memory and the worker's protocol | P2.03b | 1,260 | 1,640 | G1, G1p, G2 |
+| [P2.03b](#p203b-the-gpu-through-the-hosts-table) | The GPU through the host's table | P2.03a | 1,440 | 1,870 | G1, G1c |
+| [P2.03c](#p203c-extension-nodes-on-the-gpu) | Extension nodes on the GPU | P2.03b | 740 | 960 | G1, G1c |
+| [P2.04a](#p204a-shared-memory-and-the-workers-protocol) | Shared memory and the worker's protocol | P2.03c | 1,260 | 1,640 | G1, G1p, G2 |
 | [P2.04b](#p204b-environments-the-worker-and-tetera_ext) | Environments, the worker and `tetera_ext` | P2.04a | 1,280 | 1,660 | G1, G1p |
 | [P2.04c](#p204c-the-workers-supervision) | The worker's supervision | P2.04b | 1,040 | 1,350 | G1, G1p |
 | [P2.05](#p205-python-nodes-in-recipes) | Python nodes in recipes | P2.04c | 1,150 | 1,500 | G1, G1p |
@@ -53,7 +54,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | [P2.08a](#p208a-the-developer-kit) | The developer kit | P2.07b | 1,450 | 1,890 | G1, G1p, G2 |
 | [P2.08b](#p208b-milestone-2-close) | Milestone 2 close | all | 900 | 1,170 | G3 |
 
-**In all:** 19 phases, about **22,700 lines** by first estimates, P2.01c from P2.01b's split and P2.02b from P2.02a's, about 29,500 at ×1.3. The plan's eight are split along their seams before they start (Q53): M1's 21 phases became 49, most split when their second estimates passed the cap. P2.00 is new: M1's retrospective found the status's false faults (Q54).
+**In all:** 20 phases, about **23,400 lines** by first estimates, P2.01c, P2.02b and P2.03c from the splits of P2.01b, P2.02a and P2.03b, about 30,400 at ×1.3. The plan's eight are split along their seams before they start (Q53): M1's 21 phases became 49, most split when their second estimates passed the cap. P2.00 is new: M1's retrospective found the status's false faults (Q54).
 
 - **Over 2,000 at ×1.3:** none.
 - **Over the 1,500 target, first estimate:** P2.06a, with a split ready.
@@ -340,27 +341,56 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 
 ---
 
-## P2.03b: The GPU through the SDK
+## P2.03b: The GPU through the host's table
 
 | | |
 |---|---|
-| Crates | `tetera-compute`, `tetera-ext-sdk`, `tetera-ext`, `tetera-pipeline`, `ext-invert` |
+| Crates | `tetera-compute`, `tetera-ext-sdk`, `tetera-ext`, `tetera-api`, `extensions/fixtures/ext-fixture-gpu` (new) |
 | Depends on | P2.03a |
 | ADRs | 0027 GPU access for extensions |
 | Gates | G1, G1c |
-| First estimate | code 650 (the host's GPU functions: the context, the stream, buffers under a budget, modules from bytes, launches, 280; the SDK's safe wrappers 220; the adapter's device values 100; modules loaded from bytes in `tetera-compute` 50) · tests 560 · examples 210 · docs-as-code 40 · glue 40 = **1,500** (1,950 at ×1.3) |
+| First estimate | as P2.03b whole: code 650 (the host's GPU functions: the context, the stream, buffers under a budget, modules from bytes, launches, 280; the SDK's safe wrappers 220; the adapter's device values 100; modules loaded from bytes in `tetera-compute` 50) · tests 560 · examples 210 · docs-as-code 40 · glue 40 = **1,500** (1,950 at ×1.3) |
+| Second estimate | code 690 (ABI 1's GPU functions and a device buffer's handle, grown in place, 60; modules loaded from bytes in `tetera-compute` 40; the host's GPU functions: its context current on the calling thread, its stream, buffers allocated, copied and freed under an extensions budget, modules from bytes, launches with their arguments counted against the kernel's, the `gpu` permission, 300; each extension's GPU state, and the budget from the server, 70; the SDK's safe wrappers: a module, a function, a device buffer that frees itself, a launch, 220) · tests 560 (a fixture extension that runs its own kernel, written in PTX, on its own buffers) · examples 120 · docs-as-code 40 · glue 30 = **1,440** (1,870 at ×1.3), on 2026-12-02. The agent split P2.03b (second estimate 1,810 whole, 2,350 at ×1.3) under the owner's standing approval, which covers both halves: device values in the pipeline and `ext-invert` on the GPU went to P2.03c |
+
+**Goal.** An extension uses the host's GPU, through the host's table, without linking CUDA.
+
+**Scope.**
+
+- **Through the host's table,** for an extension with the `gpu` permission (ABI 1, grown in place):
+  - the host's CUDA context current on the calling thread, and the step's stream;
+  - device buffers allocated, copied to and from, and freed, through an **extensions budget** beside the jobs' (`VramBudgets`, P1.04b);
+  - its own kernels, loaded from its bytes (a fat binary, as ADR-0010 has Tetera's, or PTX), found by name, and launched on the step's stream, their arguments counted against the kernel's own.
+- **No CUDA in the extension:** it calls the host's functions, and doesn't link the driver itself.
+- **The SDK's safe wrappers:** a module, a function, a device buffer that frees itself, a launch with its grid and its arguments checked for count.
+- **Without a GPU, or without the permission,** each GPU function refuses, with why.
+
+**Out of scope.** Device values in the pipeline and `ext-invert` on the GPU (P2.03c); fusion with stock kernels; Python on the GPU (Q32).
+
+**Try it.** `gpu` (`tetera-ext`): a fixture extension runs its own kernel on its own buffers through the host's table, and a buffer past its budget is refused.
+
+**Done when.** An extension's kernel runs on the host's GPU through the SDK, and a budget overrun, a module that won't load, a launch with the wrong arguments and a call without the permission are each refused as an error.
+
+**Tests** (`TETERA_CUDA=1`)**.** A kernel of the fixture's run, and its result read back; a buffer past the budget; a module that won't load; a launch with the wrong arguments; a step run from another thread; a GPU call from an extension without the permission. **Broken on purpose:** the budget check, and the permission check.
+
+**Open questions.** Q32 (answered: Rust has the GPU in M2), Q60.
+
+---
+
+## P2.03c: Extension nodes on the GPU
+
+| | |
+|---|---|
+| Crates | `tetera-ext-sdk`, `tetera-ext`, `tetera-pipeline`, `ext-invert` |
+| Depends on | P2.03b |
+| ADRs | 0027 (device values) |
+| Gates | G1, G1c |
+| First estimate | from P2.03b's split: code 290 (device values across the boundary: a frame on the device, its pointer, its pitch and its format, 90; the adapter's device values, and a node on the GPU in the registry, 100; backends: a node on the CPU, the GPU or both, and a GPU-only node unavailable without a GPU, saying why in the catalogue, 60; `ext-invert`'s kernel, built by its `build.rs` with nvcc, 40) · tests 280 · examples 120 · docs-as-code 30 · glue 20 = **740** (960 at ×1.3); its own second estimate comes before its code |
 
 **Goal.** An extension's node runs on the host's GPU, its frames staying there.
 
 **Scope.**
 
-- **Through the host's table,** for an extension with the `gpu` permission (ABI 1, grown in place):
-  - its frames on the device, each a device pointer, its pitch and its format;
-  - the host's CUDA context current on the calling thread, and the step's stream;
-  - device buffers allocated and freed through an **extensions budget** beside the jobs' (`VramBudgets`, P1.04b);
-  - its own kernels, loaded from its bytes (a fat binary, as ADR-0010 has Tetera's, or PTX), found by name, and launched on the step's stream.
-- **No CUDA in the extension:** it calls the host's functions, and doesn't link the driver itself.
-- **The SDK's safe wrappers:** a module, a function, a device buffer that frees itself, a launch with its grid and its arguments checked for count.
+- **Its frames on the device,** each a device pointer, its pitch and its format, lent and made as the host's values are.
 - **Backends:** a node says whether it runs on the CPU, the GPU or both. Without a GPU, a GPU-only node is unavailable, and says why in the catalogue.
 - **`ext-invert` on the GPU:** its kernel built by its `build.rs` with nvcc, as `tetera-compute`'s are.
 
@@ -368,11 +398,11 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 
 **Try it.** `ext-nodes --gpu`: `ext-invert` in a live recipe on the GPU, with no copies to the host.
 
-**Done when.** `ext-invert` on the GPU equals it on the CPU, in a live recipe without copies, and a budget overrun is refused as an error.
+**Done when.** `ext-invert` on the GPU equals it on the CPU, in a live recipe without copies.
 
-**Tests** (`TETERA_CUDA=1`)**.** The twin: `ext-invert` on the GPU against the CPU, exactly; the copies counted; a buffer past the budget; a module that won't load; a launch with the wrong arguments; a launch from another thread; a GPU call from an extension without the permission. **Broken on purpose:** the budget check, and the permission check.
+**Tests** (`TETERA_CUDA=1`)**.** The twin: `ext-invert` on the GPU against the CPU, exactly; the copies counted; a GPU-only node without a GPU. **Broken on purpose:** the pitch's check of a device value.
 
-**Open questions.** Q32 (answered: Rust has the GPU in M2), Q60.
+**Open questions.** None beyond P2.03b's.
 
 ---
 

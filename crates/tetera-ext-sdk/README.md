@@ -70,7 +70,7 @@ tetera_ext_sdk::export!(nodes: [Invert]);
   - its descriptor: an id, a version, ports and a summary, in the pipeline's JSON;
   - its parameters' type, read from the recipe's JSON through serde. An unknown or missing field is the prepare's error, naming it. Its JSON Schema, from `schemars`, describes the parameters to the catalogue and, in M4, to forms;
   - its steps, from the parameters.
-- **`export!(nodes: [A, B])`** makes the extension: its description from the nodes' descriptors, each with its parameters' schema, CPU as its backend (the GPU comes in P2.03b), and not fusable.
+- **`export!(nodes: [A, B])`** makes the extension: its description from the nodes' descriptors, each with its parameters' schema, CPU as its backend (a node on the GPU comes in P2.03c), and not fusable.
 - **A step** may keep state between runs. The host runs it from one thread at a time, and drops it once.
 - **Inputs** (`values`) are lent for the call, and read through checked views:
   - each kind, its sizes, its stride and its samples are checked before the step sees them;
@@ -82,6 +82,30 @@ tetera_ext_sdk::export!(nodes: [Invert]);
 - **The SDK checks the host's version:** a host of another ABI is refused, and nothing of its table but its version is read.
 - **The description's names** must be exactly the manifest's `provides`, or the loader refuses the extension.
 - **An extension of one's own,** not of nodes, implements `Extension` (`describe` and `prepare`) and is exported with `export!(e)`, as `ext-hello` is.
+
+## The GPU
+
+An extension with the `gpu` permission uses the host's GPU through the host's table (P2.03b, [ADR-0027](../../docs/adr/0027-gpu-access-for-extensions.md)). It links no CUDA:
+
+```rust
+use tetera_ext_sdk::{Arg, Launch};
+
+const PTX: &[u8] = include_bytes!("add.ptx");
+
+let gpu = host.gpu();
+let kernel = gpu.kernel(gpu.module(PTX)?, "add_f32")?;
+let samples = gpu.upload(&floats)?;
+let n = floats.len() as u32;
+gpu.launch(kernel, Launch::linear(n, 256), &[Arg::buffer(&samples), Arg::value(&n), Arg::value(&0.5_f32)])?;
+samples.download(0, &mut floats)?;
+```
+
+- **`Host::gpu`** gives the GPU for the call. Each of its functions is refused, with why, without the permission or without a GPU on the server.
+- **A module** is loaded from the extension's bytes: a fat binary, a cubin, or PTX text, which the driver compiles for the device. **A kernel** is found in it by name, and says how many parameters it takes. Both are the extension's as long as the server runs, so a step may keep their handles between runs; the same bytes give the same module.
+- **A `DeviceBuffer`** is the call's: zeroed, counted against the extensions' budget, and freed when it drops. The host frees any left at the call's end.
+- **A launch** runs on the host's stream. The SDK checks its arguments' count and that its grid and blocks aren't empty; the host checks each argument's size against the kernel's parameter. A `download` waits for the work queued before it.
+- **An argument** is a number (`Arg::value`) or a buffer's address (`Arg::buffer`), lent for the launch. What the kernel does with it is the extension's: the host can't check it, and a kernel that faults spoils the GPU for the server, as a stock kernel's fault would.
+- **In memory,** there is no GPU: each function is refused, saying so.
 
 ## Testing a node without Tetera
 

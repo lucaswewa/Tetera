@@ -10,7 +10,7 @@ publish.workspace = true
 
 [features]
 # The camera, the sample, the previews and batches on the GPU, when there is one.
-cuda = ["tetera-acquire/cuda", "tetera-compute/cuda", "tetera-sim/cuda", "tetera-workflows/cuda"]
+cuda = ["tetera-acquire/cuda", "tetera-compute/cuda", "tetera-ext/cuda", "tetera-sim/cuda", "tetera-workflows/cuda"]
 
 [dependencies]
 anyhow.workspace = true

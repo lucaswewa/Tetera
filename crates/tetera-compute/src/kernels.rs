@@ -2,8 +2,13 @@
 //! time as a fat binary when `nvcc` compiled it, and always as CUDA C source, which NVRTC
 //! compiles at run time when there is no fat binary. A backend loads each module once, on
 //! first use.
+//!
+//! A module may also be loaded from an image given at run time, an extension's (P2.03b): a
+//! fat binary, a cubin or PTX text. Its kernels are found by name, each with its parameters'
+//! sizes, so that a launch's arguments can be counted against them.
 
 use crate::cuda::{CudaBackend, library_loads};
+use cudarc::driver::sys;
 use cudarc::driver::{CudaFunction, CudaModule};
 use cudarc::nvrtc::Ptx;
 use std::fmt;
@@ -120,10 +125,14 @@ pub const DEMOSAIC: KernelSource = KernelSource {
 /// Where a loaded module's code came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Origin {
-    /// `nvcc`'s fat binary, made when the crate was built.
+    /// `nvcc`'s fat binary, made when the crate was built, or given at run time.
     FatBinary,
     /// NVRTC's PTX, compiled when the module was loaded.
     Nvrtc,
+    /// A cubin, given at run time: machine code for one architecture.
+    Cubin,
+    /// PTX text, given at run time, which the driver compiles for the device.
+    Ptx,
 }
 
 impl fmt::Display for Origin {
@@ -131,8 +140,50 @@ impl fmt::Display for Origin {
         f.write_str(match self {
             Self::FatBinary => "nvcc's fat binary",
             Self::Nvrtc => "NVRTC's PTX",
+            Self::Cubin => "a cubin",
+            Self::Ptx => "PTX text",
         })
     }
+}
+
+/// A fat binary's first four bytes, little-endian.
+const FATBIN_MAGIC: [u8; 4] = 0xBA55_ED50_u32.to_le_bytes();
+
+/// An ELF file's first four bytes: a cubin is one.
+const ELF_MAGIC: [u8; 4] = *b"\x7fELF";
+
+/// The most parameters a kernel is read as having: CUDA allows 32,764 bytes of them, so as
+/// many of a byte each.
+const MAX_PARAMS: usize = 32_764;
+
+/// The little-endian integer of `N` bytes at `at` in `bytes`, if it is in them.
+fn read_le<const N: usize>(bytes: &[u8], at: usize) -> Option<u64> {
+    let field: [u8; N] = bytes.get(at..at.checked_add(N)?)?.try_into().ok()?;
+    Some(field.iter().rev().fold(0, |n, &b| n << 8 | u64::from(b)))
+}
+
+/// Whether `image`, a fat binary or a 64-bit cubin, holds all the bytes its header says it
+/// has: the driver reads an image by its header alone, so a short one would be read past its
+/// end.
+fn whole(image: &[u8]) -> bool {
+    let len = image.len() as u64;
+    if image.starts_with(&FATBIN_MAGIC) {
+        // The header: its magic, a version (2 bytes), its own size (2), the body's size (8).
+        let (Some(header), Some(body)) = (read_le::<2>(image, 6), read_le::<8>(image, 8)) else {
+            return false;
+        };
+        return header.checked_add(body).is_some_and(|end| end <= len);
+    }
+    // ELF64, its class at 4 being 2: its section headers' table at the offset at 0x28, of the
+    // size at 0x3A times the count at 0x3C; its program headers' at 0x20, 0x36 and 0x38.
+    let table = |offset, size, count| -> Option<u64> {
+        read_le::<8>(image, offset)?
+            .checked_add(read_le::<2>(image, size)?.checked_mul(read_le::<2>(image, count)?)?)
+    };
+    image.get(4) == Some(&2)
+        && [table(0x28, 0x3A, 0x3C), table(0x20, 0x36, 0x38)]
+            .iter()
+            .all(|end| end.is_some_and(|end| end <= len))
 }
 
 /// A loaded module.
@@ -179,9 +230,79 @@ impl Module {
         Ok(Self { module, origin })
     }
 
+    /// Loads a module from `image`, given at run time (P2.03b): a fat binary, a cubin, or PTX
+    /// text, which the driver compiles for the device. An image that is none of these, or is
+    /// shorter than its header says, is refused before the driver reads it.
+    pub fn from_image(gpu: &CudaBackend, image: &[u8]) -> Result<Self> {
+        let (code, origin) = if image.starts_with(&FATBIN_MAGIC) || image.starts_with(&ELF_MAGIC) {
+            if !whole(image) {
+                return Err(Error::invalid_argument(format!(
+                    "a module's image of {} bytes, shorter than its header says",
+                    image.len()
+                )));
+            }
+            let origin = if image.starts_with(&FATBIN_MAGIC) {
+                Origin::FatBinary
+            } else {
+                Origin::Cubin
+            };
+            (Ptx::from_binary(image.to_vec()), origin)
+        } else {
+            // PTX text, perhaps ended as a C string is.
+            let text = std::str::from_utf8(image)
+                .ok()
+                .map(|t| t.trim_end_matches('\0'))
+                .filter(|t| !t.is_empty() && !t.contains('\0'))
+                .ok_or_else(|| {
+                    Error::invalid_argument(
+                        "a module's image that is neither a fat binary, a cubin nor PTX text",
+                    )
+                })?;
+            (Ptx::from_src(text), Origin::Ptx)
+        };
+        let module = gpu.context().load_module(code).map_err(|e| {
+            Error::invalid_argument(format!("CUDA wouldn't load the module, {origin}: {e:?}"))
+        })?;
+        Ok(Self { module, origin })
+    }
+
     /// Where its code came from.
     pub fn origin(&self) -> Origin {
         self.origin
+    }
+
+    /// The kernel called `name` in it, with its parameters' sizes (P2.03b).
+    pub fn kernel(&self, name: &str) -> Result<Kernel> {
+        let function = self.function(name)?;
+        let mut params = Vec::new();
+        while params.len() < MAX_PARAMS {
+            let (mut offset, mut size) = (0, 0);
+            // SAFETY: the function is its module's, held here, and its context is current, as
+            // finding it made it; the offset and the size are written, nothing else.
+            let found = unsafe {
+                sys::cuFuncGetParamInfo(
+                    function.cu_function(),
+                    params.len(),
+                    &mut offset,
+                    &mut size,
+                )
+            };
+            match found {
+                sys::CUresult::CUDA_SUCCESS => params.push(size),
+                // Past its last parameter.
+                sys::CUresult::CUDA_ERROR_INVALID_VALUE => break,
+                other => {
+                    return Err(Error::hardware(format!(
+                        "kernel `{name}`'s parameters can't be read: {other:?}"
+                    )));
+                }
+            }
+        }
+        Ok(Kernel {
+            name: name.to_owned(),
+            function,
+            params,
+        })
     }
 
     /// The kernel called `name` in it.
@@ -192,12 +313,34 @@ impl Module {
     }
 }
 
+/// A kernel, found by name in a module, with its parameters' sizes, in bytes (P2.03b).
+#[derive(Debug, Clone)]
+pub struct Kernel {
+    name: String,
+    function: CudaFunction,
+    params: Vec<usize>,
+}
+
+impl Kernel {
+    /// Its name.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Its parameters' sizes, in bytes, in order.
+    pub fn params(&self) -> &[usize] {
+        &self.params
+    }
+
+    /// The `cudarc` function, for a launch.
+    pub(crate) fn function(&self) -> &CudaFunction {
+        &self.function
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The first four bytes of a fat binary, little-endian.
-    const FATBIN_MAGIC: u32 = 0xBA55_ED50;
 
     #[test]
     fn the_kernels_are_embedded_with_their_source() {
@@ -208,7 +351,7 @@ mod tests {
                 .contains("__global__ void scale_offset_u16_f32")
         );
         if let Some(fatbin) = SCALE.fatbin {
-            assert_eq!(fatbin[..4], FATBIN_MAGIC.to_le_bytes(), "a fat binary");
+            assert_eq!(fatbin[..4], FATBIN_MAGIC, "a fat binary");
         }
         assert_eq!(Origin::FatBinary.to_string(), "nvcc's fat binary");
         assert_eq!(Origin::Nvrtc.to_string(), "NVRTC's PTX");
@@ -272,5 +415,101 @@ mod tests {
                 .contains("CUDA wouldn't load the garbled kernels"),
             "{err}"
         );
+    }
+
+    /// A 64-bit ELF header of `len` bytes in all, its section and program headers' tables
+    /// at the offsets given, each of 2 entries of 64 bytes.
+    fn elf(len: usize, sections: u64, programs: u64) -> Vec<u8> {
+        let mut image = vec![0; len];
+        image[..4].copy_from_slice(&ELF_MAGIC);
+        image[4] = 2;
+        image[0x20..0x28].copy_from_slice(&programs.to_le_bytes());
+        image[0x28..0x30].copy_from_slice(&sections.to_le_bytes());
+        for at in [0x36, 0x3A] {
+            image[at..at + 2].copy_from_slice(&64_u16.to_le_bytes());
+            image[at + 2..at + 4].copy_from_slice(&2_u16.to_le_bytes());
+        }
+        image
+    }
+
+    #[test]
+    fn an_image_must_hold_what_its_header_says() {
+        let mut fatbin = FATBIN_MAGIC.to_vec();
+        fatbin.extend([1, 0, 16, 0]);
+        fatbin.extend(8_u64.to_le_bytes());
+        fatbin.extend([0; 8]);
+        assert!(whole(&fatbin), "a header of 16 and a body of 8");
+        assert!(!whole(&fatbin[..23]), "a byte short");
+        assert!(!whole(&fatbin[..12]), "its header cut");
+        fatbin[8..16].copy_from_slice(&u64::MAX.to_le_bytes());
+        assert!(!whole(&fatbin), "a body past any end");
+        if let Some(built) = SCALE.fatbin {
+            assert!(whole(built));
+            assert!(!whole(&built[..built.len() - 1]));
+        }
+
+        assert!(whole(&elf(512, 64, 256)), "both tables end at 192 and 384");
+        assert!(whole(&elf(384, 256, 64)), "the sections' at its end");
+        assert!(!whole(&elf(383, 256, 64)), "the sections' past its end");
+        assert!(!whole(&elf(383, 64, 256)), "the programs' past its end");
+        assert!(!whole(&elf(512, u64::MAX, 64)), "an offset past any end");
+        let mut elf32 = elf(512, 64, 256);
+        elf32[4] = 1;
+        assert!(!whole(&elf32), "a 32-bit ELF file isn't a cubin");
+        assert!(!whole(&elf(512, 64, 256)[..0x3D]), "its header cut");
+        assert!(!whole(b"not a module"));
+        assert_eq!(Origin::Cubin.to_string(), "a cubin");
+        assert_eq!(Origin::Ptx.to_string(), "PTX text");
+    }
+
+    #[test]
+    fn a_module_loads_from_an_image_given_at_run_time() {
+        let gpu = crate::cuda_or_skip!();
+        let ptx = cudarc::nvrtc::compile_ptx(SCALE.source).unwrap().to_src();
+        let module = Module::from_image(&gpu, ptx.as_bytes()).unwrap();
+        assert_eq!(module.origin(), Origin::Ptx);
+        let kernel = module.kernel("scale_offset_u16_f32").unwrap();
+        assert_eq!(kernel.name(), "scale_offset_u16_f32");
+        assert_eq!(
+            kernel.params(),
+            [8, 8, 4, 4, 4],
+            "two pointers, two floats and a count"
+        );
+        let ended = format!("{ptx}\0");
+        let module = Module::from_image(&gpu, ended.as_bytes()).unwrap();
+        assert_eq!(module.origin(), Origin::Ptx, "PTX ended as a C string is");
+        if let Some(fatbin) = SCALE.fatbin {
+            let module = Module::from_image(&gpu, fatbin).unwrap();
+            assert_eq!(module.origin(), Origin::FatBinary);
+            assert!(module.kernel("scale_offset_u16_f32").is_ok());
+        }
+        let err = module.kernel("no_such_kernel").unwrap_err();
+        assert!(
+            err.to_string().contains("no kernel `no_such_kernel`"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn an_image_that_wont_load_is_refused() {
+        let gpu = crate::cuda_or_skip!();
+        let refused = |image: &[u8], why: &str| {
+            let err = Module::from_image(&gpu, image).unwrap_err();
+            assert_eq!(err.kind(), tetera_core::ErrorKind::InvalidArgument, "{err}");
+            assert!(err.to_string().contains(why), "{why}: {err}");
+        };
+        let neither = "neither a fat binary, a cubin nor PTX text";
+        refused(&[0xFF, 0xFE, 0x00], neither);
+        refused(b"", neither);
+        refused(b"\0\0", neither);
+        refused(b".version 8.0\0.target sm_75", neither);
+        refused(
+            b".version 8.0\n.target sm_75\n this isn't PTX",
+            "CUDA wouldn't load the module, PTX text",
+        );
+        refused(&elf(383, 256, 64), "shorter than its header says");
+        if let Some(fatbin) = SCALE.fatbin {
+            refused(&fatbin[..fatbin.len() / 2], "shorter than its header says");
+        }
     }
 }

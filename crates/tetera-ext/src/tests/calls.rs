@@ -23,6 +23,7 @@ fn echo() -> Loaded {
     load_library(
         &library("ext-fixture-echo"),
         &Manifest::parse(&manifest).unwrap(),
+        Err("none".into()),
         None,
     )
     .unwrap()
@@ -36,6 +37,7 @@ fn hello() -> Loaded {
     load_library(
         &library("ext-hello"),
         &Manifest::parse(&manifest).unwrap(),
+        Err("none".into()),
         None,
     )
     .unwrap()
@@ -431,6 +433,7 @@ fn invert() -> Loaded {
     load_library(
         &library("ext-invert"),
         &Manifest::parse(&manifest).unwrap(),
+        Err("none".into()),
         None,
     )
     .unwrap()
