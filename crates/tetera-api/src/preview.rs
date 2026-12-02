@@ -111,13 +111,15 @@ impl PreviewThing {
         };
         let slot = Arc::new(Slot::default());
         let into = slot.clone();
-        let session = Session::start(
+        let session = Session::start_with(
             &instrument.bus,
             instrument.previews.clone(),
+            instrument.registry(),
             wanted(&subscriber.params()),
             move |p| into.put(p),
         )?;
         session.set_calibration(Some(instrument.calibration_source()));
+        session.set_recipes(Some(instrument.recipe_source()));
         let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
         let clock = instrument.camera.clock().clone();
         let mut window = AckWindow::default();

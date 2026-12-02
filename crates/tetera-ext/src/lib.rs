@@ -5,6 +5,8 @@
 //!   next start, and the load plan each start makes.
 //! - [`loader`]: each Rust extension a start loads, its library checked against ABI 1 and its
 //!   manifest, and never unloaded (ADR-0026).
+//! - [`nodes`]: an extension's node as a pipeline node, registered beside the stock nodes at
+//!   a start (P2.03a).
 //! - [`manifest`]: `manifest.toml`, what a package is, what it gives and what it asks for,
 //!   read against this Tetera's extension API.
 //! - [`package`]: a `.tetx` read and checked, guarded so that a hostile one is refused before
@@ -22,6 +24,7 @@ mod host;
 pub mod installed;
 pub mod loader;
 pub mod manifest;
+pub mod nodes;
 pub mod package;
 pub mod refusal;
 pub mod writer;
@@ -30,6 +33,7 @@ pub use calls::{Data, Step};
 pub use installed::{Extensions, Install, Outcome, Pending, Plan, Planned, State};
 pub use loader::Loaded;
 pub use manifest::{Code, EXTENSION_API, Kind, Manifest, Permission, Provides};
+pub use nodes::ExtensionNode;
 pub use package::{Entry, Limits, Package};
 pub use refusal::{Guard, Refusal};
 pub use writer::Writer;

@@ -3,13 +3,14 @@
 
 use crate::port::{PortSpec, PortType, Value};
 use schemars::JsonSchema;
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use tetera_compute::Compute;
 use tetera_core::{Error, Result};
 
 /// The backends a node can run on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Backends {
     /// The CPU.
     pub cpu: bool,
@@ -18,15 +19,16 @@ pub struct Backends {
 }
 
 /// What a node declares: its id and version, its ports, its parameters' JSON Schema, its
-/// backends, and whether the fusion pass may fold it into a fused kernel.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+/// backends, and whether the fusion pass may fold it into a fused kernel. Its names are owned
+/// or static: an extension's node is described at run time (P2.03a), a stock node in code.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Descriptor {
     /// Its stable id, such as `tetera.crop`.
-    pub id: &'static str,
+    pub id: Cow<'static, str>,
     /// Its version: a recipe may ask for one.
     pub version: u32,
     /// What it does, in a sentence.
-    pub summary: &'static str,
+    pub summary: Cow<'static, str>,
     /// Its inputs, in the order its step takes them.
     pub inputs: Vec<PortSpec>,
     /// Its outputs, in the order its step gives them.
@@ -40,6 +42,18 @@ pub struct Descriptor {
     /// Whether its step keeps state from one run to the next, so it runs every time even on
     /// held inputs.
     pub stateful: bool,
+    /// The extension that gives it, and its version; none for a stock node (P2.03a).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extension: Option<Origin>,
+}
+
+/// The extension that gives a node, and its version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Origin {
+    /// The extension's id.
+    pub id: String,
+    /// Its version.
+    pub version: String,
 }
 
 /// The parameters of a node that takes none.
@@ -49,11 +63,16 @@ pub struct NoParameters {}
 
 impl Descriptor {
     /// A node with no ports yet, taking no parameters, on the CPU alone, not fusable.
-    pub fn new(id: &'static str, version: u32, summary: &'static str) -> Self {
+    pub fn new(
+        id: impl Into<Cow<'static, str>>,
+        version: u32,
+        summary: impl Into<Cow<'static, str>>,
+    ) -> Self {
         Self {
-            id,
+            id: id.into(),
             version,
-            summary,
+            summary: summary.into(),
+            extension: None,
             inputs: Vec::new(),
             outputs: Vec::new(),
             parameters: schema::<NoParameters>(),
@@ -122,7 +141,7 @@ impl Descriptor {
         }
         for (side, ports) in [("input", &self.inputs), ("output", &self.outputs)] {
             for (i, port) in ports.iter().enumerate() {
-                if !word(port.name) {
+                if !word(&port.name) {
                     return bad(format!("{side} `{}` isn't a lower-case word", port.name));
                 }
                 if ports[..i].iter().any(|p| p.name == port.name) {
@@ -131,8 +150,8 @@ impl Descriptor {
             }
         }
         for port in &self.outputs {
-            match port.follows {
-                Some(input) if !self.inputs.iter().any(|p| p.name == input) => {
+            match &port.follows {
+                Some(input) if !self.inputs.iter().any(|p| p.name == *input) => {
                     return bad(format!(
                         "output `{}` follows `{input}`, which is no input",
                         port.name
@@ -154,9 +173,9 @@ impl Descriptor {
     pub fn output_types(&self, inputs: &[PortType]) -> Vec<PortType> {
         self.outputs
             .iter()
-            .map(|port| match port.follows {
+            .map(|port| match &port.follows {
                 Some(name) => {
-                    let i = self.inputs.iter().position(|p| p.name == name);
+                    let i = self.inputs.iter().position(|p| p.name == *name);
                     i.map_or(port.ty, |i| port.ty.following(&inputs[i]))
                 }
                 None => port.ty,

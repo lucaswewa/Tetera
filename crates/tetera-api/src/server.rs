@@ -194,10 +194,17 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
     let calibration = Arc::new(Calibration::open(&roots.data)?);
     instrument.attach_calibration(calibration.clone());
     let recipes = Arc::new(tetera_store::Recipes::open(&roots.data.join(DATABASE))?);
+    instrument.attach_recipes(recipes.clone());
     let mut extensions = Extensions::open(&roots.data.join(tetera_ext::installed::FOLDER))?;
     // Each Rust extension the plan loads, its library checked; those that fail are failed in
     // the plan, and the status says so (P2.02a).
     extensions.load();
+    // One registry, the stock nodes and the loaded extensions', for the `pipeline` Thing, its
+    // batches and the previews (P2.03a).
+    let mut registry = tetera_pipeline::Registry::stock();
+    extensions.register_nodes(&mut registry);
+    let registry = Arc::new(registry);
+    instrument.attach_registry(registry.clone());
     let extensions = Arc::new(extensions);
     let uploads = crate::extensions::routes(extensions.clone(), upload_limit);
     let preview = Arc::new(PreviewThing::default());
@@ -220,6 +227,7 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
         .service(Arc::new(logs))
         .service(Arc::new(power))
         .service(extensions)
+        .service(registry)
         .thing(THINGS[0], System::default())
         .thing(THINGS[1], Simulation::default())
         .thing(THINGS[2], CameraThing::default())

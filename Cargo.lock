@@ -615,6 +615,7 @@ version = "0.1.0"
 name = "ext-fixture-echo"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "tetera-ext-sdk",
 ]
 
@@ -2186,8 +2187,11 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "tetera-compute",
  "tetera-core",
  "tetera-ext-sdk",
+ "tetera-imaging",
+ "tetera-pipeline",
  "toml",
  "tracing",
  "zip",

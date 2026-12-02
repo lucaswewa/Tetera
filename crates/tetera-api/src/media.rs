@@ -70,6 +70,7 @@ struct MjpegQuery {
     height: Option<u32>,
     quality: Option<u8>,
     max_rate: Option<f64>,
+    recipe: Option<String>,
 }
 
 /// The routes, for `ThingServerBuilder::merge`.
@@ -234,18 +235,21 @@ async fn mjpeg(
         height: query.height.unwrap_or(defaults.height),
         quality: query.quality.unwrap_or(defaults.quality),
         max_rate: query.max_rate.unwrap_or(defaults.max_rate),
+        recipe: query.recipe.or(defaults.recipe.clone()),
         ..defaults
     };
     let slot = Arc::new(Slot::default());
     let into = slot.clone();
-    let session = match Session::start(
+    let session = match Session::start_with(
         &media.instrument.bus,
         media.instrument.previews.clone(),
+        media.instrument.registry(),
         params,
         move |p| into.put(p),
     ) {
         Ok(session) => {
             session.set_calibration(Some(media.instrument.calibration_source()));
+            session.set_recipes(Some(media.instrument.recipe_source()));
             Running(Some(session))
         }
         Err(e) => return (StatusCode::BAD_REQUEST, e.to_string()).into_response(),

@@ -25,7 +25,7 @@ use tetera_imaging::bayer::{BinMode, bin};
 use tetera_imaging::jpeg::JpegEncoder;
 use tetera_imaging::{DarkLibrary, Image, Mosaic, MosaicLayout};
 use tetera_pipeline::node::Context;
-use tetera_pipeline::port::Value;
+use tetera_pipeline::port::{PortType, Value};
 use tetera_pipeline::{Plan, Recipe, Registry};
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -49,6 +49,11 @@ pub struct PreviewParams {
     pub max_rate: f64,
     /// Red's, green's and blue's gains.
     pub white_balance: [f64; 3],
+    /// A recipe, by its name, run on each preview's image before it is encoded: its one input
+    /// the 8-bit image, its one output the 8-bit image shown (P2.03a). The session's recipe
+    /// source finds it; with none, a preview with a recipe fails.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recipe: Option<String>,
 }
 
 impl Default for PreviewParams {
@@ -61,6 +66,7 @@ impl Default for PreviewParams {
             quality: 80,
             max_rate: 60.0,
             white_balance: [1.0; 3],
+            recipe: None,
         }
     }
 }
@@ -102,6 +108,10 @@ pub struct LiveCalibration {
 
 /// Where a session finds its calibration, asked each frame: none, none applied.
 pub type CalibrationSource = Arc<dyn Fn() -> Option<Arc<LiveCalibration>> + Send + Sync>;
+
+/// Where a session finds the recipe its parameters name, to run on each preview's image
+/// (P2.03a): the recipe, or why there is none.
+pub type RecipeSource = Arc<dyn Fn(&str) -> Result<Recipe> + Send + Sync>;
 
 /// No colour matrix.
 pub const IDENTITY: [[f64; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
@@ -189,6 +199,7 @@ pub struct SessionStats {
 struct Shared {
     params: Mutex<(PreviewParams, Link)>,
     calibration: Mutex<Option<CalibrationSource>>,
+    recipes: Mutex<Option<RecipeSource>>,
     stats: Mutex<(SessionStats, VecDeque<(Instant, StageTimes)>)>,
     error: Mutex<Option<String>>,
     stop: AtomicBool,
@@ -339,10 +350,22 @@ type Planned = (Made, Plan, Vec<(String, Value)>);
 
 impl Session {
     /// A session on `bus`'s frames, making previews as `params` says on `compute`, each handed
-    /// to `deliver` on the session's thread.
+    /// to `deliver` on the session's thread, its recipes planned against the stock nodes.
     pub fn start(
         bus: &FrameBus,
         compute: Arc<Compute>,
+        params: PreviewParams,
+        deliver: impl FnMut(Preview) + Send + 'static,
+    ) -> Result<Self> {
+        Self::start_with(bus, compute, Arc::new(Registry::stock()), params, deliver)
+    }
+
+    /// The same, its recipes planned against `registry`: the server's, the stock nodes and the
+    /// extensions' (P2.03a).
+    pub fn start_with(
+        bus: &FrameBus,
+        compute: Arc<Compute>,
+        registry: Arc<Registry>,
         params: PreviewParams,
         deliver: impl FnMut(Preview) + Send + 'static,
     ) -> Result<Self> {
@@ -351,6 +374,7 @@ impl Session {
         let shared = Arc::new(Shared {
             params: Mutex::new((params, Link::default())),
             calibration: Mutex::new(None),
+            recipes: Mutex::new(None),
             stats: Mutex::new((SessionStats::default(), VecDeque::new())),
             error: Mutex::new(None),
             stop: AtomicBool::new(false),
@@ -358,7 +382,7 @@ impl Session {
         let running = shared.clone();
         let thread = std::thread::Builder::new()
             .name("preview session".into())
-            .spawn(move || run(&running, &latest, &compute, deliver))
+            .spawn(move || run(&running, &latest, &compute, &registry, deliver))
             .map_err(|e| Error::internal(format!("the preview session won't start: {e}")))?;
         Ok(Self {
             shared,
@@ -381,6 +405,11 @@ impl Session {
     /// Sets where it finds its calibration, from the next frame: none, none applied.
     pub fn set_calibration(&self, source: Option<CalibrationSource>) {
         *lock(&self.shared.calibration) = source;
+    }
+
+    /// Sets where it finds the recipe its parameters name, from the next frame (P2.03a).
+    pub fn set_recipes(&self, source: Option<RecipeSource>) {
+        *lock(&self.shared.recipes) = source;
     }
 
     /// Sets the slow link's hook, from the next frame.
@@ -458,9 +487,15 @@ fn window(
 }
 
 /// The session's thread: the newest frame, at most at the maximum rate, to a preview.
-fn run(shared: &Shared, latest: &Latest, compute: &Compute, mut deliver: impl FnMut(Preview)) {
-    let registry = Registry::stock();
+fn run(
+    shared: &Shared,
+    latest: &Latest,
+    compute: &Compute,
+    registry: &Registry,
+    mut deliver: impl FnMut(Preview),
+) {
     let mut plan: Option<Planned> = None;
+    let mut after: Option<(String, Plan)> = None;
     let mut encoder: Option<JpegEncoder> = None;
     let mut last: Option<Instant> = None;
     while !shared.stop.load(Ordering::Acquire) {
@@ -481,17 +516,22 @@ fn run(shared: &Shared, latest: &Latest, compute: &Compute, mut deliver: impl Fn
         let calibration = lock(&shared.calibration)
             .clone()
             .and_then(|source| source());
+        let recipes = lock(&shared.recipes).clone();
         last = Some(Instant::now());
-        match preview(
-            &frame,
-            &params,
-            &link,
-            calibration.as_deref(),
-            compute,
-            &registry,
-            &mut plan,
-            &mut encoder,
-        ) {
+        let made = recipe_after(&params, recipes.as_ref(), registry, &mut after).and_then(|()| {
+            preview(
+                &frame,
+                &params,
+                &link,
+                calibration.as_deref(),
+                compute,
+                registry,
+                &mut plan,
+                after.as_mut().map(|(_, p)| p),
+                &mut encoder,
+            )
+        });
+        match made {
             Ok(made) => {
                 drop(frame);
                 {
@@ -512,6 +552,59 @@ fn run(shared: &Shared, latest: &Latest, compute: &Compute, mut deliver: impl Fn
     }
 }
 
+/// The recipe the parameters name, found and planned when it changes: none if they name none.
+fn recipe_after(
+    params: &PreviewParams,
+    recipes: Option<&RecipeSource>,
+    registry: &Registry,
+    after: &mut Option<(String, Plan)>,
+) -> Result<()> {
+    let wanted = params.recipe.as_deref();
+    if after.as_ref().map(|(name, _)| name.as_str()) == wanted {
+        return Ok(());
+    }
+    *after = None;
+    let Some(name) = wanted else {
+        return Ok(());
+    };
+    let source = recipes.ok_or_else(|| {
+        Error::invalid_argument(format!("recipe `{name}`: this preview has no recipes"))
+    })?;
+    let recipe = source(name)?;
+    let plan = Plan::new(&recipe, registry)?;
+    let one_image = |mut ports: Vec<(&str, &PortType)>| {
+        ports.len() == 1 && matches!(ports.pop(), Some((_, PortType::Image { .. })))
+    };
+    if !one_image(plan.inputs().collect()) || !one_image(plan.outputs().collect()) {
+        return Err(Error::invalid_argument(format!(
+            "recipe `{name}` runs on a preview's image only with one image in and one out"
+        )));
+    }
+    *after = Some((name.to_owned(), plan));
+    Ok(())
+}
+
+/// The preview's image, through the recipe after the live one.
+fn run_after(plan: &mut Plan, compute: &Compute, image: Image<u8>) -> Result<Image<u8>> {
+    let input = plan
+        .inputs()
+        .next()
+        .map(|(name, _)| name.to_owned())
+        .expect("one input, checked");
+    let mut outputs = plan.run(
+        &Context { compute },
+        BTreeMap::from([(input, Value::U8(image))]),
+    )?;
+    match outputs.pop_first() {
+        Some((_, Value::U8(image))) => Ok(image),
+        other => Err(Error::invalid_argument(format!(
+            "recipe `{}` gave {:?}, not an 8-bit image",
+            plan.name(),
+            other.map(|(_, v)| v.port_type())
+        ))),
+    }
+}
+
 /// One frame to a preview.
 #[allow(clippy::too_many_arguments)]
 fn preview(
@@ -522,6 +615,7 @@ fn preview(
     compute: &Compute,
     registry: &Registry,
     plan: &mut Option<Planned>,
+    after: Option<&mut Plan>,
     encoder: &mut Option<JpegEncoder>,
 ) -> Result<Preview> {
     let start = Instant::now();
@@ -588,7 +682,7 @@ fn preview(
     let mut inputs = BTreeMap::from([("raw".to_string(), Value::Raw(mosaic))]);
     inputs.extend(masters.iter().cloned());
     let mut outputs = live.run(&Context { compute }, inputs)?;
-    let image: Image<u8> = match outputs.remove("image") {
+    let mut image: Image<u8> = match outputs.remove("image") {
         Some(Value::U8(image)) => image,
         other => {
             return Err(Error::internal(format!(
@@ -597,6 +691,9 @@ fn preview(
             )));
         }
     };
+    if let Some(after) = after {
+        image = run_after(after, compute, image)?;
+    }
     let isp = isp_start.elapsed();
     let quality = link
         .quality
@@ -780,6 +877,93 @@ mod tests {
             ),
             "nothing once stopped"
         );
+    }
+
+    /// A recipe after the live one: the preview's image cropped to 40 × 30.
+    fn small() -> Recipe {
+        Recipe::from_json(
+            r#"{"name": "small",
+                "inputs": {"image": {"kind": "image", "channels": 3, "sample": "u8"}},
+                "nodes": [{"id": "small", "node": "tetera.crop", "params": {"x": 0, "y": 0, "width": 40, "height": 30},
+                           "inputs": {"image": "image"}}],
+                "outputs": {"image": "small.image"}}"#,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_recipe_the_parameters_name_runs_on_each_previews_image() {
+        let bus = FrameBus::new();
+        let pool = pool();
+        let named = |name: &str| PreviewParams {
+            width: 128,
+            height: 128,
+            recipe: Some(name.into()),
+            ..PreviewParams::default()
+        };
+        let (s, rx) = session(&bus, named("small"));
+        // No recipes: the frame fails, saying why.
+        bus.publish(frame(&pool, 1, 2_000));
+        let started = Instant::now();
+        while s.last_error().is_none() {
+            assert!(started.elapsed() < Duration::from_secs(10), "never failed");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(
+            s.last_error().as_deref(),
+            Some("recipe `small`: this preview has no recipes")
+        );
+        let source: RecipeSource = Arc::new(|name: &str| match name {
+            "small" => Ok(small()),
+            "two" => {
+                let mut two = small();
+                two.inputs.insert("other".into(), PortType::Scalar);
+                Ok(two)
+            }
+            other => Err(Error::not_found(format!("no recipe `{other}`"))),
+        });
+        s.set_recipes(Some(source));
+        bus.publish(frame(&pool, 2, 2_000));
+        let p = next_or(&rx, &s);
+        assert_eq!((p.width, p.height, p.meta.seq), (40, 30, 2));
+        let decoded = tetera_imaging::jpeg::decode_rgb(&p.jpeg).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (40, 30));
+        // Another name; none; one that takes two inputs.
+        s.set_params(named("none")).unwrap();
+        bus.publish(frame(&pool, 3, 2_000));
+        let started = Instant::now();
+        while s.last_error().as_deref() != Some("no recipe `none`") {
+            assert!(
+                started.elapsed() < Duration::from_secs(10),
+                "{:?}",
+                s.last_error()
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        s.set_params(named("two")).unwrap();
+        bus.publish(frame(&pool, 4, 2_000));
+        let started = Instant::now();
+        while !s
+            .last_error()
+            .is_some_and(|e| e.contains("one image in and one out"))
+        {
+            assert!(
+                started.elapsed() < Duration::from_secs(10),
+                "{:?}",
+                s.last_error()
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // No recipe again: the preview of the viewport's size.
+        s.set_params(PreviewParams {
+            width: 128,
+            height: 128,
+            ..PreviewParams::default()
+        })
+        .unwrap();
+        bus.publish(frame(&pool, 5, 2_000));
+        let p = next_or(&rx, &s);
+        assert_eq!((p.width, p.height), (128, 96));
     }
 
     #[test]

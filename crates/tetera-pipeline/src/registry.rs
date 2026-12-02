@@ -9,7 +9,7 @@ use tetera_core::{Error, Result};
 /// Nodes by id, then version.
 #[derive(Clone, Default)]
 pub struct Registry {
-    nodes: BTreeMap<&'static str, BTreeMap<u32, Arc<dyn Node>>>,
+    nodes: BTreeMap<String, BTreeMap<u32, Arc<dyn Node>>>,
 }
 
 impl fmt::Debug for Registry {
@@ -47,7 +47,7 @@ impl Registry {
     pub fn register(&mut self, node: Arc<dyn Node>) -> Result<()> {
         let d = node.descriptor();
         d.check()?;
-        let versions = self.nodes.entry(d.id).or_default();
+        let versions = self.nodes.entry(d.id.to_string()).or_default();
         if versions.contains_key(&d.version) {
             return Err(Error::invalid_argument(format!(
                 "`{}` version {} is registered already",
@@ -131,7 +131,10 @@ mod tests {
     #[test]
     fn the_stock_registry_holds_every_stock_node() {
         let registry = Registry::stock();
-        let ids: Vec<(&str, u32)> = registry.descriptors().map(|d| (d.id, d.version)).collect();
+        let ids: Vec<(&str, u32)> = registry
+            .descriptors()
+            .map(|d| (d.id.as_ref(), d.version))
+            .collect();
         let expected = [
             "tetera.bayer_split",
             "tetera.bilateral",

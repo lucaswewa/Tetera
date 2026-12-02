@@ -3,14 +3,35 @@
 //! `export!` makes its library's symbol and table.
 
 use std::collections::BTreeMap;
-use tetera_ext_sdk::{Description, Extension, Host, Input, Level, Outputs, Step};
+use tetera_ext_sdk::{
+    Description, Extension, Host, Input, Item, Level, NodeDescriptor, Outputs, Port, PortType, Step,
+};
 
 /// The extension.
 struct Hello;
 
 impl Extension for Hello {
     fn describe(&self) -> Description {
-        Description::nodes(["hello.greet"])
+        let greet = NodeDescriptor::new("hello.greet", "Counts what it is given.")
+            .input(Port::new(
+                "image",
+                PortType::ANY_IMAGE,
+                "An image to count.",
+            ))
+            .output(Port::new(
+                "counts",
+                PortType::Table,
+                "Its inputs, images, samples and sum.",
+            ));
+        let parameters = serde_json::json!({
+            "type": "object",
+            "properties": { "greeting": { "type": "string", "description": "What it logs." } },
+            "additionalProperties": false,
+        });
+        Description {
+            nodes: vec![Item::node(greet, parameters)],
+            ..Description::default()
+        }
     }
 
     fn prepare(&self, node: &str, params: &str) -> Result<Box<dyn Step>, String> {

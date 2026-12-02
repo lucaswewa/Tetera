@@ -23,7 +23,7 @@ use tetera_ext_sdk::Description;
 use tetera_ext_sdk::abi::{self, Entry, ExtensionTable, Status};
 
 /// A Rust extension, loaded and checked.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Loaded {
     /// Its id.
     pub id: String,

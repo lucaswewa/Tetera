@@ -5,6 +5,7 @@ mod installed;
 mod libraries;
 mod loader;
 mod manifest;
+mod nodes;
 mod package;
 mod raw;
 

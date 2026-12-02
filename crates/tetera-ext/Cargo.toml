@@ -8,13 +8,20 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# The pipeline's CUDA paths, for the tests of an extension node between GPU nodes (P2.03a).
+cuda = ["tetera-pipeline/cuda", "tetera-compute/cuda"]
+
 [dependencies]
 libloading.workspace = true
 semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tetera-compute.workspace = true
 tetera-core.workspace = true
 tetera-ext-sdk.workspace = true
+tetera-imaging.workspace = true
+tetera-pipeline.workspace = true
 toml.workspace = true
 tracing.workspace = true
 zip.workspace = true
