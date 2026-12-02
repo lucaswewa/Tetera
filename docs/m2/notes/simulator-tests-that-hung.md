@@ -41,7 +41,7 @@ Each was run before the change and after it, with a limit of 40 s:
 ## Gate
 
 - **G0** (`cargo xtask gate quick`), on `main` at `4549a9a`: **pass**.
-- **G1:** to run before the pull request.
+- **`cargo xtask gate phase --cuda --base origin/main`: G1 pass** at `c53b269`, on `main` at `4549a9a`, in 12 min 57 s, with no other gate running: 49 steps. The stress runs (8 binaries, 3 at once) had none failed. Python was skipped, as there's no Python SDK yet.
 - **G2 isn't due:** the lock file, the toolchain, `.cargo/` and the gate's code are unchanged.
 
 ## Follow-ups and known gaps
