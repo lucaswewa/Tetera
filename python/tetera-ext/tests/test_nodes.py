@@ -91,6 +91,7 @@ def like_nothing(a: Image) -> Image(like="b"): ...
 def odd_input(a: int) -> float: ...
 def odd_output(a: Image) -> list: ...
 def capital(A: Image) -> float: ...
+def capital_later(aB: Image) -> float: ...
 def capital_output(a: Image) -> {"Out": float}: ...
 def odd_parameter(a: Image, *, p: list) -> float: ...
 def no_parameter_hint(a: Image, *, p=1) -> float: ...
@@ -111,6 +112,7 @@ def no_parameter_hint(a: Image, *, p=1) -> float: ...
         (odd_input, "`a` can't be <class 'int'>"),
         (odd_output, "can't be <class 'list'>"),
         (capital, "`A` isn't a lower-case word"),
+        (capital_later, "`aB` isn't a lower-case word"),
         (capital_output, "`Out` isn't a lower-case word"),
         (odd_parameter, "parameter `p` can't be of type"),
         (no_parameter_hint, "`p` has no type hint"),
@@ -121,6 +123,15 @@ def test_a_function_that_cant_be_a_node_is_refused_naming_it(function, why):
         node("a.b", "Does it.")(function)
     assert str(caught.value).startswith("node `a.b`: ") and why in str(caught.value)
     assert nodes.declared() == {}
+
+
+def test_hints_written_as_text_are_read():
+    # As `from __future__ import annotations` makes every hint.
+    def f(a: "Image(channels=3)", *, level: "int" = 1) -> "float": ...
+
+    told = described(f)
+    assert told["inputs"] == [image("a", channels=3)]
+    assert told["parameters"]["properties"]["level"]["type"] == "integer"
 
 
 def test_an_image_is_one_the_pipeline_has():
@@ -185,8 +196,8 @@ class Served:
 
 def test_the_worker_describes_and_runs_the_nodes_it_found():
     @node("a.twice", "Twice.")
-    def twice(a: float) -> float:
-        return 2 * a
+    def twice(a: float, *, more: float = 0) -> float:
+        return 2 * a + more
 
     channel = Served()
     worker.serve(channel, nodes.declared())
@@ -199,6 +210,8 @@ def test_the_worker_describes_and_runs_the_nodes_it_found():
         "inputs": [{"kind": "scalar", "value": 4.0}],
     }
     assert run(message) == {"outputs": [{"kind": "scalar", "value": 8.0}]}
+    (more,) = run(message | {"params": {"more": 1}})["outputs"]
+    assert more["value"] == 9.0
     with pytest.raises(LookupError, match="there is no node `a.thrice`"):
         run(message | {"node": "a.thrice"})
 

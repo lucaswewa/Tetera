@@ -356,6 +356,35 @@ fn one_that_takes_too_long_to_start_is_stopped() {
 }
 
 #[test]
+fn a_node_that_takes_longer_than_its_limit_breaks_the_channel() {
+    python_or_skip!();
+    let scratch = Scratch::new();
+    let code = "
+import time
+from tetera_ext import node
+
+@node('sample.sleeps', 'Sleeps.')
+def sleeps(seconds: float) -> float:
+    time.sleep(seconds)
+    return seconds
+";
+    let mut worker = launch(&scratch, code).start(LONG).unwrap();
+    let sleep = |worker: &mut Worker, seconds| {
+        worker.run("sample.sleeps", json!({}), &[Data::Scalar(seconds)])
+    };
+    assert_eq!(sleep(&mut worker, 0.0).unwrap(), [Data::Scalar(0.0)]);
+    worker
+        .set_timeout(Some(Duration::from_millis(300)))
+        .unwrap();
+    let start = Instant::now();
+    let Err(Failed::Broken(why)) = sleep(&mut worker, 20.0) else {
+        panic!("it waited")
+    };
+    assert_eq!(why.to_string(), "it took too long");
+    assert!(start.elapsed() < Duration::from_secs(20));
+}
+
+#[test]
 fn it_is_stopped_when_it_is_dropped() {
     python_or_skip!();
     let scratch = Scratch::new();

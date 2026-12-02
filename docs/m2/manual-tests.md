@@ -158,3 +158,13 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch.
 - [ ] `cd python/tetera-ext && uv run --locked pytest` — expect every test to pass.
 - [ ] `ls /dev/shm` — expect no `tetera-…` left.
 - **Result:** see the [notes](notes/P2.04b-the-workers-protocol.md#manual-test).
+
+## P2.04c: Python nodes and the worker
+
+- **Prerequisites:** the phase's branch; uv.
+- [ ] `cargo run --release -p tetera-ext --example python-node` — expect a worker started; its node and parameter described; an image thresholded at 128 and at 200; a level of 999 refused; and a manifest that names another node refused.
+- [ ] `cargo run -p tetera-ext --example python-node -- --smoke` — expect it to say that Python is skipped.
+- [ ] `TETERA_PYTHON=1 cargo test -p tetera-ext`, and the same without the switch — expect every test to pass, and without it 13 to say they are skipped (add `-- --nocapture`).
+- [ ] `cd python/tetera-ext && uv run --locked pytest` — expect every test to pass.
+- [ ] `ls /dev/shm`, and `ps -eo args | grep "[p]ython -P -m tetera_ext"` — expect no `tetera-…`, and no worker.
+- **Result:** see the [notes](notes/P2.04c-python-nodes-and-the-worker.md#manual-test).

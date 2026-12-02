@@ -555,6 +555,8 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 - **The status:** each worker's state in the extensions subsystem; Degraded while one restarts too often (three times in a minute).
 - **At the server's stop,** every worker is killed and its segments dropped.
 
+- **A worker ends with its server,** even one killed while a node runs (found in P2.04c).
+
 **Out of scope.** Pools of workers per extension.
 
 **Try it.** `python-node --crash`: a sample that exits mid-call, the call's error, and the next call served by a new worker.
