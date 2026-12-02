@@ -269,7 +269,7 @@ mod number {
         } else if n.is_nan() {
             to.serialize_str("nan")
         } else {
-            to.serialize_str(if *n > 0.0 { "inf" } else { "-inf" })
+            to.serialize_str(if n.is_sign_positive() { "inf" } else { "-inf" })
         }
     }
 

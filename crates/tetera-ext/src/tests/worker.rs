@@ -337,10 +337,14 @@ fn a_question_is_answered_with_its_id_after_the_other_sides_own() {
     assert_eq!(said, answers.map(|(id, body)| Message { id, body }));
 
     let (_, answer, _) = asked(&[r#"{"id":1,"type":"error","message":"broke","trace":"at 2"}"#]);
-    let Err(Failed::Answer { message, trace }) = answer else {
-        panic!("{answer:?}")
+    let Err(failed) = answer else { panic!() };
+    assert_eq!(failed.to_string(), "broke");
+    let Failed::Answer { trace, .. } = failed else {
+        panic!("{failed:?}")
     };
-    assert_eq!((message.as_str(), trace.as_str()), ("broke", "at 2"));
+    assert_eq!(trace, "at 2");
+    let broken = Failed::Broken(Broken::Closed);
+    assert_eq!(broken.to_string(), "it closed the channel");
 }
 
 #[test]
@@ -596,6 +600,8 @@ fn outputs_that_arent_what_was_asked_for_are_refused() {
         refused(&|name| vec![frame(name, &one), frame(name, &one)]),
         "output 1: a frame in memory it never asked for"
     );
+    let most = vec![Value::Scalar { value: 0.0 }; 64];
+    assert_eq!(Outputs::default().take(most).unwrap().len(), 64);
     let many = vec![Value::Scalar { value: 0.0 }; 65];
     assert_eq!(
         Outputs::default().take(many).unwrap_err(),

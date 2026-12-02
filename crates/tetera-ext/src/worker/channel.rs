@@ -150,33 +150,31 @@ impl Channel {
 
     /// Waits for the next message.
     pub fn receive(&mut self) -> Result<Message, Broken> {
-        let mut length = [0; 4];
-        self.fill(&mut length, true)?;
-        let length = u32::from_le_bytes(length);
+        let length = self.take(4, true)?;
+        let length = u32::from_le_bytes(length.try_into().expect("4 bytes were taken"));
         if length > MAX_MESSAGE {
             return Err(Broken::Protocol(format!(
                 "a message of {length} bytes is longer than {MAX_MESSAGE}"
             )));
         }
-        let mut json = vec![0; length as usize];
-        self.fill(&mut json, false)?;
+        let json = self.take(length, false)?;
         serde_json::from_slice(&json)
             .map_err(|e| Broken::Protocol(format!("what it sent isn't a message: {e}")))
     }
 
-    /// Fills `bytes` from the socket. It may close only before the first, if `at_start`.
-    fn fill(&mut self, bytes: &mut [u8], at_start: bool) -> Result<(), Broken> {
-        let mut got = 0;
-        while got < bytes.len() {
-            match self.stream.read(&mut bytes[got..]) {
-                Ok(0) if at_start && got == 0 => return Err(Broken::Closed),
-                Ok(0) => return Err(Broken::Protocol("a message cut short".into())),
-                Ok(n) => got += n,
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-                Err(e) => return Err(e.into()),
-            }
+    /// The next `count` bytes. The socket may close only before the first, if `at_start`.
+    fn take(&mut self, count: u32, at_start: bool) -> Result<Vec<u8>, Broken> {
+        let mut bytes = Vec::new();
+        let got = (&self.stream)
+            .take(u64::from(count))
+            .read_to_end(&mut bytes)?;
+        if got == 0 && at_start {
+            return Err(Broken::Closed);
         }
-        Ok(())
+        if got < count as usize {
+            return Err(Broken::Protocol("a message cut short".into()));
+        }
+        Ok(bytes)
     }
 
     /// Answers question `id`.

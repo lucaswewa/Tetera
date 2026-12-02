@@ -154,6 +154,11 @@ def test_what_isnt_an_output_is_refused_before_the_host_is_asked(host, made, why
     assert host.asked == []
 
 
+def test_a_whole_number_comes_as_a_float():
+    assert type(values.read({"kind": "scalar", "value": 3})) is float
+    assert type(values.read({"kind": "table", "values": {"n": 3}})["n"]) is float
+
+
 def test_an_input_it_doesnt_know_is_refused():
     with pytest.raises(ValueError, match="kind 'video'"):
         values.read({"kind": "video"})

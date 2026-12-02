@@ -53,7 +53,7 @@ def read(value: dict[str, Any]) -> Any:
 def write(channel: Channel, index: int, made: Any) -> dict[str, Any]:
     """Output `index`, as the message says it. A frame is copied into memory asked of the
     host."""
-    if isinstance(made, numbers.Real) and not isinstance(made, bool | np.bool_):
+    if isinstance(made, numbers.Real):
         return {"kind": "scalar", "value": _sent(made)}
     if isinstance(made, dict):
         return {"kind": "table", "values": {str(k): _sent(n) for k, n in made.items()}}
