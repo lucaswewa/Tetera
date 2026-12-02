@@ -50,5 +50,4 @@ Gates now compare with `origin/main`, git's copy of GitHub's `main` as last fetc
 
 ## Follow-ups and known gaps
 
-- Pull request 65's notes say to pass `--base origin/main` from a worktree. Once this is merged, that's no longer needed.
 - **The G2 summary's commit** is read when the run ends, not when it starts. If the worktree moves to another commit meanwhile, the outer summary names the wrong one. The summary inside the fresh clone is right.
