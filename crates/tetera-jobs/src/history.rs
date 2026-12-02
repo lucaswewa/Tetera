@@ -70,11 +70,13 @@ impl History {
         json.map(|j| parse(&j)).transpose()
     }
 
-    /// The `limit` newest jobs, newest first.
+    /// The `limit` newest jobs, newest first: by id, a UUID v7, which one process makes in
+    /// order whatever the wall clock does. Not by `created`, which WSL's clock steps (R11)
+    /// can put before an older job's.
     pub fn recent(&self, limit: usize) -> Result<Vec<Job>> {
         let mut q = self
             .db
-            .prepare("SELECT job FROM jobs ORDER BY created DESC, id DESC LIMIT ?1")
+            .prepare("SELECT job FROM jobs ORDER BY id DESC LIMIT ?1")
             .map_err(sql)?;
         let rows = q
             .query_map([limit as i64], |r| r.get::<_, String>(0))

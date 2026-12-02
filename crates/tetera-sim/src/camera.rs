@@ -720,9 +720,10 @@ fn stream(
             continue;
         }
         if std::mem::take(&mut was_stalled) {
-            // The stream takes up again from now.
-            shared.stalling.store(false, Ordering::Release);
+            // The stream takes up again from now: the time read before it says it has,
+            // as whoever waits on `is_stalled` may step the clock straight after.
             next = clock.now();
+            shared.stalling.store(false, Ordering::Release);
         }
         let start = if config.trigger == Trigger::Software {
             match wanted.recv_timeout(POLL) {

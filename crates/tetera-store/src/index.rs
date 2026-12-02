@@ -268,27 +268,29 @@ impl Index {
     }
 
     /// Project `project`'s complete datasets, the newest first: results aside, which are
-    /// listed with their source.
+    /// listed with their source. The newest by id, a UUID v7, which one process makes in
+    /// order whatever the wall clock does. Not by `created`, which WSL's clock steps (R11)
+    /// can put before an older dataset's.
     pub fn datasets(&self, project: &str) -> Result<Vec<DatasetInfo>> {
         let mut q = self
             .db
             .prepare(&format!(
                 "{DATASET} WHERE p.name = ?1 AND d.state = 'complete' AND r.source IS NULL
-                 ORDER BY d.created DESC, d.id DESC"
+                 ORDER BY d.id DESC"
             ))
             .map_err(sql)?;
         let rows = q.query_map([project], dataset).map_err(sql)?;
         rows.map(|r| r.map_err(sql)).collect()
     }
 
-    /// Dataset `source`'s results, the newest first: complete ones, or every one, as it is
-    /// written too, with `all`.
+    /// Dataset `source`'s results, the newest first, by id as in [`Index::datasets`]:
+    /// complete ones, or every one, as it is written too, with `all`.
     pub fn results(&self, source: &str, all: bool) -> Result<Vec<DatasetInfo>> {
         let complete = if all { "" } else { "AND d.state = 'complete'" };
         let mut q = self
             .db
             .prepare(&format!(
-                "{DATASET} WHERE r.source = ?1 {complete} ORDER BY d.created DESC, d.id DESC"
+                "{DATASET} WHERE r.source = ?1 {complete} ORDER BY d.id DESC"
             ))
             .map_err(sql)?;
         let rows = q.query_map([source], dataset).map_err(sql)?;

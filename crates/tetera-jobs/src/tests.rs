@@ -50,6 +50,15 @@ fn until_running(jobs: &JobService, id: &str) {
     }
 }
 
+/// Waits until the wall clock, as the history's pruning reads it, is `keep` past `ended`. A
+/// fixed sleep can end before: WSL steps the wall clock back now and then (R11).
+fn until_past(ended: UtcTime, keep: Duration) {
+    let past = ended.unix_nanos() + i64::try_from(keep.as_nanos()).unwrap();
+    while UtcTime::now().unix_nanos() <= past {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 #[test]
 fn a_job_goes_from_queued_to_running_to_its_end_with_its_progress_log_and_result() {
     let scratch = Scratch::new();
@@ -415,10 +424,7 @@ fn the_history_survives_a_restart_marks_the_interrupted_and_prunes_the_old() {
     assert!(left.error.unwrap().contains("interrupted"));
     let recent = jobs.recent(10).unwrap();
     assert_eq!(recent.len(), 4);
-    assert!(
-        recent.windows(2).all(|w| w[0].created >= w[1].created),
-        "newest first"
-    );
+    assert!(recent.windows(2).all(|w| w[0].id > w[1].id), "newest first");
     assert_eq!(jobs.recent(1).unwrap().len(), 1);
     assert!(
         jobs.submit(JobKind::Hardware, "late", 0, |_| Ok(json!(null)))
@@ -426,18 +432,19 @@ fn the_history_survives_a_restart_marks_the_interrupted_and_prunes_the_old() {
     );
     drop(jobs);
     // Kept 50 ms: the ended jobs are pruned when the service opens, and as jobs end.
+    let keep = Duration::from_millis(50);
     let brief = JobsConfig {
-        keep: Duration::from_millis(50),
+        keep,
         ..JobsConfig::default()
     };
-    std::thread::sleep(Duration::from_millis(100));
+    let ended = History::open(&scratch.db()).unwrap().recent(10).unwrap();
+    until_past(ended.iter().filter_map(|j| j.finished).max().unwrap(), keep);
     let jobs = JobService::open(&scratch.db(), brief, None).unwrap();
     assert!(jobs.recent(10).unwrap().is_empty(), "all pruned");
     let first = jobs
         .submit(JobKind::Hardware, "move", 0, |_| Ok(json!(null)))
         .unwrap();
-    jobs.wait(&first, LONG).unwrap();
-    std::thread::sleep(Duration::from_millis(100));
+    until_past(jobs.wait(&first, LONG).unwrap().finished.unwrap(), keep);
     let later = jobs
         .submit(JobKind::Hardware, "move", 0, |_| Ok(json!(null)))
         .unwrap();
@@ -473,6 +480,8 @@ fn a_jobs_own_end_never_prunes_it_however_brief_the_keep() {
         .submit(JobKind::Hardware, "move", 0, |_| Ok(json!(1)))
         .unwrap();
     let f = jobs.wait(&first, LONG).unwrap();
+    // The first past its keep before the later one ends, whatever WSL's clock does (R11).
+    until_past(f.finished.unwrap(), Duration::from_nanos(1));
     assert_eq!((f.state, f.result), (JobState::Succeeded, Some(json!(1))));
     let later = jobs
         .submit(JobKind::Hardware, "move", 0, |_| Ok(json!(2)))
@@ -480,6 +489,31 @@ fn a_jobs_own_end_never_prunes_it_however_brief_the_keep() {
     assert_eq!(jobs.wait(&later, LONG).unwrap().result, Some(json!(2)));
     let kept: Vec<String> = jobs.recent(10).unwrap().into_iter().map(|j| j.id).collect();
     assert_eq!(kept, [later], "the first pruned as the later one ended");
+}
+
+#[test]
+fn the_newest_job_is_the_last_made_even_when_the_wall_clock_stepped_back() {
+    // WSL's clock steps (R11): a job made after another can carry an earlier `created`. Its
+    // id, a UUID v7, still sorts after it (`uuid`'s `now_v7` keeps one process's in order),
+    // so the history lists by id.
+    let scratch = Scratch::new();
+    let h = History::open(&scratch.db()).unwrap();
+    let job = |name: &str| {
+        Job::new(
+            uuid::Uuid::now_v7().to_string(),
+            JobKind::Hardware,
+            name.into(),
+            0,
+        )
+    };
+    let first = job("first");
+    let mut second = job("second");
+    second.created = UtcTime::from_unix_nanos(first.created.unix_nanos() - 100_000_000);
+    h.save(&first).unwrap();
+    h.save(&second).unwrap();
+    let names = |n| -> Vec<String> { h.recent(n).unwrap().into_iter().map(|j| j.name).collect() };
+    assert_eq!(names(2), ["second", "first"], "the last made first");
+    assert_eq!(names(1), ["second"]);
 }
 
 #[test]

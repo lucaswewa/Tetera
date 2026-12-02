@@ -3,14 +3,15 @@
 //! requests refused.
 
 use crate::dataset::{IMAGE, METADATA, THUMBNAIL, THUMBNAIL_SIZE};
-use crate::{DatasetSpec, Samples, Store};
+use crate::index::ResultOf;
+use crate::{DatasetInfo, DatasetSpec, Index, Project, Samples, Store};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tetera_core::frame::format::BayerPattern;
 use tetera_core::frame::pool::HostAllocator;
-use tetera_core::{ErrorKind, Frame, FrameLayout, FramePool, PixelFormat, Timestamp};
+use tetera_core::{ErrorKind, Frame, FrameLayout, FramePool, PixelFormat, Timestamp, UtcTime};
 
 /// A folder of the test's own, removed when it drops.
 pub(crate) struct Scratch(pub(crate) PathBuf);
@@ -523,6 +524,61 @@ fn the_index_survives_a_restart_and_a_deleted_dataset_goes() {
     );
     assert_eq!(store.datasets("a").unwrap().len(), 1);
     assert!(format!("{store:?}").contains("Store"));
+}
+
+#[test]
+fn the_newest_dataset_is_the_last_made_even_when_the_wall_clock_stepped_back() {
+    // WSL's clock steps (R11): a dataset made after another can carry an earlier `created`.
+    // Its id, a UUID v7, still sorts after it (`uuid`'s `now_v7` keeps one process's in
+    // order), so the lists go by id.
+    let scratch = Scratch::new();
+    let mut index = Index::open(&scratch.0.join("tetera.db")).unwrap();
+    let project = Project {
+        id: uuid::Uuid::now_v7().to_string(),
+        name: "a".into(),
+        created: UtcTime::now(),
+    };
+    index.add_project(&project).unwrap();
+    // Each made after the one before, and `back` ms before it on the wall clock.
+    let now = UtcTime::now();
+    let made = |name: &str, back: i64| DatasetInfo {
+        id: uuid::Uuid::now_v7().to_string(),
+        project: "a".into(),
+        name: name.into(),
+        kind: "capture".into(),
+        created: UtcTime::from_unix_nanos(now.unix_nanos() - back * 1_000_000),
+        frames: 0,
+        bytes: 0,
+        path: PathBuf::from(name),
+        complete: false,
+        source: None,
+    };
+    let names =
+        |list: Vec<DatasetInfo>| -> Vec<String> { list.into_iter().map(|d| d.name).collect() };
+    let (first, second) = (made("first", 0), made("second", 100));
+    for d in [&first, &second] {
+        index.add_dataset(&project.id, d, None).unwrap();
+        index.complete(&d.id, 0, &[]).unwrap();
+    }
+    assert_eq!(
+        names(index.datasets("a").unwrap()),
+        ["second", "first"],
+        "the last made first"
+    );
+    let (one, two) = (made("one", 200), made("two", 300));
+    for (r, key) in [(&one, "k1"), (&two, "k2")] {
+        let of = ResultOf {
+            source: &first.id,
+            key,
+            output: "out",
+        };
+        index.add_dataset(&project.id, r, Some(of)).unwrap();
+    }
+    assert_eq!(
+        names(index.results(&first.id, true).unwrap()),
+        ["two", "one"],
+        "the last made first"
+    );
 }
 
 #[test]
