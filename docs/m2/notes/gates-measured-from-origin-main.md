@@ -31,7 +31,7 @@ Gates now compare with `origin/main`, git's copy of GitHub's `main` as last fetc
 
 **For real:** G0 in a worktree whose local `main` was one pull request behind (`299817e`) measured from `origin/main` at `4549a9a`.
 
-MUTANTS_RESULT
+**Mutants,** run with pull request 65's `xtask mutants` on this change's lines in `xtask/`: 14 mutants, **11 caught, 3 unviable, 0 missed**, in 2 minutes.
 
 ## Design notes
 
@@ -42,7 +42,10 @@ MUTANTS_RESULT
 
 ## Gate
 
-GATE_RESULT
+- **G0** (`cargo xtask gate quick`), on `main` at `4549a9a`: **pass**, 26 steps.
+- **`cargo xtask gate phase --cuda`: G1 pass** at `bae45bc`, measured from `origin/main` at `4549a9a` with no `--base` given, in 14 min 33 s, with no other gate running: 78 steps. The stress runs (31 binaries, 3 at once) had none failed.
+- **`cargo xtask gate checkpoint --cuda`: G2 pass,** as the gate's own code changed, on a fresh clone of `bae45bc`, in 10 min 50 s: 77 steps. Its mutants step was skipped: it would run plain `cargo mutants`, which can test a stale build (R11), until pull request 65 is merged. The mutants were run on this change's lines above.
+- Python was skipped in both, as there's no Python SDK yet.
 
 ## Follow-ups and known gaps
 
