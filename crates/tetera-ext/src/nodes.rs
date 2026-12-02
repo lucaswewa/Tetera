@@ -39,7 +39,7 @@ impl ExtensionNode {
         descriptor.check().map_err(|e| e.message().to_owned())?;
         if descriptor.backends.cuda || !descriptor.backends.cpu {
             return Err(format!(
-                "node `{}` runs on the GPU: an extension's node runs on the CPU until P2.03b",
+                "node `{}` runs on the GPU: an extension's node runs on the CPU until P2.03c",
                 item.id
             ));
         }

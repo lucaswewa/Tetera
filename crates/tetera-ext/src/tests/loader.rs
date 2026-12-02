@@ -21,7 +21,7 @@ fn hello() -> Manifest {
 }
 
 fn refused(name: &str, manifest: &Manifest, panic_in: Option<&'static str>) -> String {
-    match load_library(&library(name), manifest, panic_in) {
+    match load_library(&library(name), manifest, Err("none".into()), panic_in) {
         Ok(loaded) => panic!("{name} was loaded: {loaded:?}"),
         Err(why) => why,
     }
@@ -30,7 +30,7 @@ fn refused(name: &str, manifest: &Manifest, panic_in: Option<&'static str>) -> S
 #[test]
 fn ext_hello_loads_and_describes_itself() {
     let path = library("ext-hello");
-    let loaded = load_library(&path, &hello(), None).unwrap();
+    let loaded = load_library(&path, &hello(), Err("none".into()), None).unwrap();
     assert_eq!(loaded.id, "org.tetera.samples.hello");
     assert_eq!(loaded.version, "0.1.0");
     assert_eq!(loaded.path, path);
@@ -44,7 +44,7 @@ fn ext_hello_loads_and_describes_itself() {
     assert!(loaded.description.workflows.is_empty() && loaded.description.panels.is_empty());
     assert_eq!(loaded.table().abi, abi::ABI);
     // Loaded again: the same library, already in the process, described again.
-    let again = load_library(&path, &hello(), None).unwrap();
+    let again = load_library(&path, &hello(), Err("none".into()), None).unwrap();
     assert_eq!(again.description, loaded.description);
 }
 
@@ -69,9 +69,15 @@ fn a_file_that_isnt_a_library_is_refused() {
     let scratch = Scratch::new();
     let path = scratch.0.join("libnothing.so");
     std::fs::write(&path, raw::elf(3, 62)).unwrap();
-    let why = load_library(&path, &hello(), None).unwrap_err();
+    let why = load_library(&path, &hello(), Err("none".into()), None).unwrap_err();
     assert!(why.starts_with("its library can't be loaded: "), "{why}");
-    let why = load_library(&scratch.0.join("missing.so"), &hello(), None).unwrap_err();
+    let why = load_library(
+        &scratch.0.join("missing.so"),
+        &hello(),
+        Err("none".into()),
+        None,
+    )
+    .unwrap_err();
     assert!(why.starts_with("its library can't be loaded: "), "{why}");
 }
 
@@ -116,7 +122,7 @@ fn a_panic_in_the_extensions_describe_is_its_failure_and_the_host_goes_on() {
         "its `describe` panicked: it panicked: a fixture's describe panics"
     );
     // The process goes on, and loads the next.
-    assert!(load_library(&library("ext-hello"), &hello(), None).is_ok());
+    assert!(load_library(&library("ext-hello"), &hello(), Err("none".into()), None).is_ok());
 }
 
 #[test]
@@ -125,7 +131,7 @@ fn a_panic_in_the_hosts_describe_is_caught_and_the_load_fails() {
         refused("ext-hello", &hello(), Some("describe")),
         "its `describe` failed: the host's `describe` panicked: a test's panic in the host's `describe`"
     );
-    assert!(load_library(&library("ext-hello"), &hello(), None).is_ok());
+    assert!(load_library(&library("ext-hello"), &hello(), Err("none".into()), None).is_ok());
 }
 
 /// Calls `f` with a call to `org.example.x` as the context, the host's function `panic_in`

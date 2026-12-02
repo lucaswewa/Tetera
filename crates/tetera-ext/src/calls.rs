@@ -7,9 +7,11 @@
 //!   gap.
 //! - **A step's failure, or its panic,** is the call's error, never the server's.
 
+use crate::gpu::Access;
 use crate::host::{Call, HOST};
 use crate::loader::Loaded;
 use std::ffi::c_void;
+use std::sync::Arc;
 use tetera_ext_sdk::abi::{ExtensionTable, Status, Str};
 pub use tetera_ext_sdk::owned::{Data, MAX_OUTPUT, MAX_OUTPUTS};
 
@@ -21,6 +23,7 @@ pub struct Step {
     node: String,
     table: &'static ExtensionTable,
     handle: *mut c_void,
+    gpu: Arc<Access>,
     /// The host's function to panic in during a run, for the tests of its guard.
     pub(crate) panic_in: Option<&'static str>,
 }
@@ -37,6 +40,7 @@ impl Loaded {
         }
         let table = self.table();
         let mut call = Call::to(&self.id);
+        call.gpu = Some(self.gpu.clone());
         let mut handle: *mut c_void = std::ptr::null_mut();
         // SAFETY: the host's table is static, and the call, the texts and the step's place
         // outlive the call to `prepare`.
@@ -55,6 +59,7 @@ impl Loaded {
                 node: node.to_owned(),
                 table,
                 handle,
+                gpu: self.gpu.clone(),
                 panic_in: None,
             });
         }
@@ -95,6 +100,7 @@ impl Step {
         let mut call = Call::to(&self.id);
         call.running = true;
         call.panic_in = self.panic_in;
+        call.gpu = Some(self.gpu.clone());
         // SAFETY: the host's table is static; the call, the inputs lent and their texts outlive
         // the call to `run`; the handle is the step's, not released, and taken mutably here.
         let status =

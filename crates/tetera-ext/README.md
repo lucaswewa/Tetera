@@ -97,13 +97,28 @@ A library that fails is failed in the load plan, with why, and the status says s
 - **its descriptor** is read from the extension's description, the pipeline's own JSON, with its extension and version added for the catalogue;
 - **`Extensions::register_nodes`,** at a start, checks each node as the registry checks a stock node:
   - its id may clash with no node already registered, whatever its version;
-  - it must run on the CPU, until P2.03b;
+  - it must run on the CPU, until P2.03c;
   - it must not be fusable;
   - none of its ports may carry an encoded image.
 
   An extension one of whose nodes fails is refused whole, and its plan says why;
 - **its steps** convert the pipeline's values on the host to `Data` and back. The pipeline moves a value from the GPU first, counting the copy, for a node on the CPU alone;
 - **a step's failure or panic** is its frame's or its job's error, never the server's.
+
+## The GPU
+
+`gpu` (P2.03b, [ADR-0027](../../docs/adr/0027-gpu-access-for-extensions.md)) lends the host's GPU to each extension whose manifest names the `gpu` permission, through the host's table. The extension links no CUDA.
+
+- **`Extensions::lend_gpu`,** before `load`, lends the server's CUDA backend and the extensions' one budget (`HostGpu`), or says why none. The server reserves the budget from the GPU's budgets, beside the camera's and the compute jobs', once for its instrument.
+- **The functions,** lent to a node's `prepare` and `run`:
+  - `gpu_alloc` and `gpu_free`: zeroed buffers, each granted from the budget first, and freed by the extension or at the call's end;
+  - `gpu_upload` and `gpu_download`: copies into and out of a buffer, from an offset, each checked against its size. A download waits for the work queued before it;
+  - `gpu_module`: a module from the extension's bytes, a fat binary, a cubin or PTX text. An image shorter than its header says is refused before the driver reads it. The same bytes give the same handle; at most 64 modules;
+  - `gpu_kernel`: a kernel by name, and how many parameters it takes; at most 256;
+  - `gpu_launch`: on the backend's stream, its arguments counted and each sized against the kernel's parameters, its reserved field zero.
+- **Each makes the context current** on the calling thread, so a step may run on any thread.
+- **Each refuses, with why,** without the permission, without a GPU, outside a node's `prepare` and `run`, or given a buffer, module or kernel that isn't the call's or the extension's. The refusal is the call's failure, named by its function.
+- **What a kernel's arguments mean** can't be checked: an extension is trusted code (Q34).
 
 ## How to try it
 
@@ -132,3 +147,9 @@ cargo run --release -p tetera-ext --example loader
 ```
 
 It builds `ext-hello`, `ext-invert` and three fixture libraries with cargo, into `target/extensions/`. It installs each as a package in a scratch data root, and loads them at a start. `ext-hello` loads, and the example prints its table's ABI and its description. The fixtures are refused, each with why: one built for ABI 2, one without `tetera_extension`, and one whose `describe` panics. Then it runs `hello.greet` on a 640 × 480 frame and a number, and prints its table. Last, it loads `ext-invert`, prints its parameter's schema, inverts a 12-bit frame and refuses a misspelt parameter. Then the process goes on. `-- --smoke` runs it the same way.
+
+```bash
+cargo run --release -p tetera-ext --features cuda --example gpu
+```
+
+It builds `ext-fixture-gpu`, which links no CUDA, and installs it twice in a scratch data root: once with the `gpu` permission, once without. At a start it lends them the GPU, with a budget of 1 MiB. The fixture's own kernel, PTX written by hand, adds 0.5 to each sample of a 4 × 2 image on the GPU, and the example prints the result. A buffer of 2 MiB is refused, past the budget, and the extension without the permission is refused its first GPU call. Without the `cuda` feature, or without a GPU, it shows each refusal and why. `-- --smoke` runs it the same way.

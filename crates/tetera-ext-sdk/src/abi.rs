@@ -9,6 +9,8 @@
 //! - **Values,** [`Value`]: the pipeline's on the CPU, each in one layout, its [`Kind`] saying
 //!   which fields it uses.
 //! - **Statuses,** [`Status`]: OK, FAILED, PANICKED.
+//! - **The GPU,** for an extension with the `gpu` permission (P2.03b): device buffers, modules
+//!   from bytes, and launches, through the host's table; [`Launch`] and [`Arg`].
 //!
 //! **Ownership:** the host owns every buffer. Inputs are lent for a call; outputs are made by
 //! the host through `output`, filled by the extension, and kept by the host. Text, a [`Str`],
@@ -203,6 +205,77 @@ pub struct HostTable {
     pub fail: unsafe extern "C" fn(ctx: Ctx, why: Str),
     /// Writes `message` into the server's log at `level`, with the extension's id.
     pub log: unsafe extern "C" fn(ctx: Ctx, level: u32, message: Str),
+    /// Allocates `bytes` on the host's GPU, under the extensions' budget, for this call:
+    /// `buffer` is set to its device pointer. Freed by `gpu_free`, or at the call's end
+    /// (P2.03b, ADR-0027). The GPU functions need the `gpu` permission.
+    pub gpu_alloc: unsafe extern "C" fn(ctx: Ctx, bytes: usize, buffer: *mut u64) -> Status,
+    /// Frees `buffer`, one of this call's.
+    pub gpu_free: unsafe extern "C" fn(ctx: Ctx, buffer: u64) -> Status,
+    /// Copies `len` bytes from `src` into `buffer`, from `offset`.
+    pub gpu_upload: unsafe extern "C" fn(
+        ctx: Ctx,
+        buffer: u64,
+        offset: usize,
+        src: *const u8,
+        len: usize,
+    ) -> Status,
+    /// Copies `len` bytes of `buffer`, from `offset`, into `dst`, once the stream's work before
+    /// it has run.
+    pub gpu_download: unsafe extern "C" fn(
+        ctx: Ctx,
+        buffer: u64,
+        offset: usize,
+        dst: *mut u8,
+        len: usize,
+    ) -> Status,
+    /// Loads a module from its `len` bytes at `image`, a fat binary, a cubin or PTX text:
+    /// `module` is set to its handle, the extension's for as long as the server runs. The same
+    /// bytes give the same handle.
+    pub gpu_module:
+        unsafe extern "C" fn(ctx: Ctx, image: *const u8, len: usize, module: *mut u64) -> Status,
+    /// Finds kernel `name` in `module`: `kernel` is set to its handle, the extension's for as
+    /// long as the server runs, and `params` to how many parameters it takes.
+    pub gpu_kernel: unsafe extern "C" fn(
+        ctx: Ctx,
+        module: u64,
+        name: Str,
+        kernel: *mut u64,
+        params: *mut usize,
+    ) -> Status,
+    /// Launches `kernel` on the host's stream, as `launch` says, with `count` arguments at
+    /// `args`, counted and each sized against the kernel's parameters.
+    pub gpu_launch: unsafe extern "C" fn(
+        ctx: Ctx,
+        kernel: u64,
+        launch: *const Launch,
+        args: *const Arg,
+        count: usize,
+    ) -> Status,
+}
+
+/// A kernel's launch: its grid, its blocks, and its shared memory (P2.03b).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Launch {
+    /// Blocks in the grid, x, y and z.
+    pub grid: [u32; 3],
+    /// Threads in a block, x, y and z.
+    pub block: [u32; 3],
+    /// Dynamic shared memory, bytes.
+    pub shared: u32,
+    /// Zero.
+    pub reserved: u32,
+}
+
+/// A kernel's argument: where its value is, and its size in bytes, which must be the
+/// kernel's parameter's (P2.03b).
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct Arg {
+    /// Its value, lent for the launch.
+    pub value: *const c_void,
+    /// Its size.
+    pub size: usize,
 }
 
 /// The extension's functions. Each catches its own panics: none unwinds into the host.

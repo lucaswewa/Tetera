@@ -1,9 +1,11 @@
 //! ABI 1's layouts, pinned; its text; the description; and the glue's calls and panics.
 
-use crate::abi::{self, Ctx, ExtensionTable, HostTable, Kind, Status, Str, Value};
+use crate::abi::{self, Arg, Ctx, ExtensionTable, HostTable, Kind, Launch, Status, Str, Value};
 use crate::{__glue, Description, Extension, Host, Input, Item, Level, Outputs, Step};
 use std::mem::{align_of, offset_of, size_of};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+mod gpu;
 
 #[test]
 fn abi_1s_layouts_are_pinned() {
@@ -30,7 +32,8 @@ fn abi_1s_layouts_are_pinned() {
         ],
         [0, 4, 8, 12, 16, 24, 28, 32, 40, 48, 56]
     );
-    assert_eq!((size_of::<HostTable>(), align_of::<HostTable>()), (40, 8));
+    // Grown in place by P2.03b: P2.02's fields where they were, the GPU's after them.
+    assert_eq!((size_of::<HostTable>(), align_of::<HostTable>()), (96, 8));
     assert_eq!(
         [
             offset_of!(HostTable, abi),
@@ -39,9 +42,28 @@ fn abi_1s_layouts_are_pinned() {
             offset_of!(HostTable, output),
             offset_of!(HostTable, fail),
             offset_of!(HostTable, log),
+            offset_of!(HostTable, gpu_alloc),
+            offset_of!(HostTable, gpu_free),
+            offset_of!(HostTable, gpu_upload),
+            offset_of!(HostTable, gpu_download),
+            offset_of!(HostTable, gpu_module),
+            offset_of!(HostTable, gpu_kernel),
+            offset_of!(HostTable, gpu_launch),
         ],
-        [0, 4, 8, 16, 24, 32]
+        [0, 4, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88]
     );
+    assert_eq!((size_of::<Launch>(), align_of::<Launch>()), (32, 4));
+    assert_eq!(
+        [
+            offset_of!(Launch, grid),
+            offset_of!(Launch, block),
+            offset_of!(Launch, shared),
+            offset_of!(Launch, reserved),
+        ],
+        [0, 12, 24, 28]
+    );
+    assert_eq!((size_of::<Arg>(), align_of::<Arg>()), (16, 8));
+    assert_eq!((offset_of!(Arg, value), offset_of!(Arg, size)), (0, 8));
     assert_eq!(
         (size_of::<ExtensionTable>(), align_of::<ExtensionTable>()),
         (40, 8)
@@ -248,6 +270,7 @@ static HOST: HostTable = HostTable {
     output: told_output,
     fail: told_fail,
     log: told_log,
+    ..gpu::REFUSING
 };
 
 /// A host of ABI 2: the glue must read nothing of it but its version.
@@ -258,6 +281,7 @@ static HOST_ABI_2: HostTable = HostTable {
     output: told_output,
     fail: told_fail,
     log: told_log,
+    ..gpu::REFUSING
 };
 
 /// Panics in `describe` while set.

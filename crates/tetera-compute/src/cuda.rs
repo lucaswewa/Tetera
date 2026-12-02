@@ -4,13 +4,15 @@
 //! `cudarc` panics when it can't load a library, so every path here first checks that the
 //! library loads, with [`library_loads`], and reports an error instead.
 
-use crate::kernels::{KernelSource, Module};
+use crate::kernels::{Kernel, KernelSource, Module};
 use crate::select::DeviceInfo;
 use cudarc::driver::sys::{self, CUdevice_attribute};
 use cudarc::driver::{
-    CudaContext, CudaSlice, CudaStream, DeviceRepr, DriverError, PinnedHostSlice, ValidAsZeroBits,
+    CudaContext, CudaSlice, CudaStream, DevicePtr, DeviceRepr, DriverError, PinnedHostSlice,
+    ValidAsZeroBits,
 };
 use std::collections::HashMap;
+use std::ffi::c_void;
 use std::sync::{Arc, Mutex, PoisonError};
 use tetera_core::frame::{Allocator, BufferStorage};
 use tetera_core::{Error, Result};
@@ -220,6 +222,103 @@ impl CudaBackend {
         self.download_into(buffer, samples)
     }
 
+    /// A buffer's device address, as a kernel takes it (P2.03b).
+    pub fn address<T>(&self, buffer: &DeviceBuffer<T>) -> u64 {
+        let (address, _recorded) = buffer.slice.device_ptr(&self.stream);
+        address
+    }
+
+    /// `host` copied into `buffer`'s bytes from `offset`, once the default stream's work
+    /// before it is done (P2.03b). It returns once the copy is done.
+    pub fn copy_in(&self, buffer: &mut DeviceBuffer<u8>, offset: usize, host: &[u8]) -> Result<()> {
+        let end = within(buffer.len(), offset, host.len())?;
+        let mut bytes = buffer.slice.slice_mut(offset..end);
+        self.stream
+            .memcpy_htod(host, &mut bytes)
+            .map_err(|e| hardware("upload", e))?;
+        self.synchronize()
+    }
+
+    /// `buffer`'s bytes from `offset` copied into `host`, once the default stream's work
+    /// before it is done (P2.03b). It returns once the copy has written `host`.
+    pub fn copy_out(
+        &self,
+        buffer: &DeviceBuffer<u8>,
+        offset: usize,
+        host: &mut [u8],
+    ) -> Result<()> {
+        let end = within(buffer.len(), offset, host.len())?;
+        self.stream
+            .memcpy_dtoh(&buffer.slice.slice(offset..end), host)
+            .map_err(|e| hardware("download", e))?;
+        self.synchronize()
+    }
+
+    /// Launches `kernel` on the default stream, its `grid` of `block`s with `shared` bytes of
+    /// dynamic shared memory, each of `args` the bytes of its parameter (P2.03b). The
+    /// arguments are counted, and each sized, against the kernel's parameters first.
+    ///
+    /// # Safety
+    ///
+    /// The arguments must be what the kernel reads them as: each device address one of memory
+    /// on this context that stays allocated until the kernel has run, and the kernel's to read
+    /// and write as it does.
+    pub unsafe fn launch(
+        &self,
+        kernel: &Kernel,
+        grid: (u32, u32, u32),
+        block: (u32, u32, u32),
+        shared: u32,
+        args: &[&[u8]],
+    ) -> Result<()> {
+        let params = kernel.params();
+        if args.len() != params.len() {
+            return Err(Error::invalid_argument(format!(
+                "kernel `{}` takes {} arguments, and was given {}",
+                kernel.name(),
+                params.len(),
+                args.len()
+            )));
+        }
+        if let Some((i, (arg, size))) = args
+            .iter()
+            .zip(params)
+            .enumerate()
+            .find(|(_, (arg, size))| arg.len() != **size)
+        {
+            return Err(Error::invalid_argument(format!(
+                "kernel `{}`'s argument {i} is {} bytes, and its parameter {size}",
+                kernel.name(),
+                arg.len()
+            )));
+        }
+        // The driver reads each parameter's bytes from its pointer during the call.
+        let mut pointers: Vec<*mut c_void> =
+            args.iter().map(|a| a.as_ptr().cast_mut().cast()).collect();
+        self.ctx
+            .bind_to_thread()
+            .map_err(|e| hardware("launch", e))?;
+        // SAFETY: the function is the kernel's, its module held by it; each pointer is to as
+        // many bytes as its parameter, read during the call; the stream is this context's;
+        // what the arguments mean is the caller's promise.
+        unsafe {
+            cudarc::driver::result::launch_kernel(
+                kernel.function().cu_function(),
+                grid,
+                block,
+                shared,
+                self.stream.cu_stream(),
+                &mut pointers,
+            )
+        }
+        .map_err(|e| {
+            Error::invalid_argument(format!(
+                "CUDA refused the launch of `{}`: {e:?}",
+                kernel.name()
+            ))
+        })
+    }
+
     /// Waits until the default stream's work is done.
     pub fn synchronize(&self) -> Result<()> {
         self.stream
@@ -250,6 +349,18 @@ impl CudaBackend {
             ctx: self.ctx.clone(),
         }
     }
+}
+
+/// The end of `len` bytes from `offset` in a buffer of `size` bytes, if they are in it.
+fn within(size: usize, offset: usize, len: usize) -> Result<usize> {
+    offset
+        .checked_add(len)
+        .filter(|&end| end <= size)
+        .ok_or_else(|| {
+            Error::invalid_argument(format!(
+                "{len} bytes from {offset} are past a buffer of {size}"
+            ))
+        })
 }
 
 /// Elements on the device.
@@ -364,6 +475,76 @@ mod tests {
             return None;
         }
         Some(CudaBackend::new(0).expect("TETERA_CUDA=1 promises a working device 0"))
+    }
+
+    #[test]
+    fn a_kernel_runs_on_bytes_its_arguments_checked() {
+        let Some(gpu) = gpu() else { return };
+        let module = gpu.module(&crate::kernels::SCALE).unwrap();
+        let kernel = module.kernel("scale_offset_u16_f32").unwrap();
+        let samples: Vec<u8> = [10_u16, 20, 30]
+            .iter()
+            .flat_map(|s| s.to_le_bytes())
+            .collect();
+        let mut input = gpu.zeros::<u8>(8).unwrap();
+        // From byte 2: the copy goes where it is told.
+        gpu.copy_in(&mut input, 2, &samples).unwrap();
+        let output = gpu.zeros::<u8>(12).unwrap();
+        let (out, from) = (gpu.address(&output), gpu.address(&input) + 2);
+        let (scale, offset, n) = (0.5_f32, 1.0_f32, 3_u32);
+        let args: [&[u8]; 5] = [
+            &out.to_ne_bytes(),
+            &from.to_ne_bytes(),
+            &scale.to_ne_bytes(),
+            &offset.to_ne_bytes(),
+            &n.to_ne_bytes(),
+        ];
+        // SAFETY: two addresses of buffers held until the stream is waited for, below, the
+        // output 3 floats long and the input 3 samples, and the kernel's other parameters.
+        unsafe { gpu.launch(&kernel, (1, 1, 1), (32, 1, 1), 0, &args) }.unwrap();
+        let mut bytes = [0_u8; 12];
+        gpu.copy_out(&output, 0, &mut bytes).unwrap();
+        let floats: Vec<f32> = bytes
+            .chunks(4)
+            .map(|b| f32::from_ne_bytes(b.try_into().unwrap()))
+            .collect();
+        assert_eq!(floats, [6.0, 11.0, 16.0]);
+        let mut last = [0_u8; 4];
+        gpu.copy_out(&output, 8, &mut last).unwrap();
+        assert_eq!(f32::from_ne_bytes(last), 16.0, "from an offset");
+
+        let wrong = |args: &[&[u8]]| {
+            // SAFETY: each is refused before the launch.
+            unsafe { gpu.launch(&kernel, (1, 1, 1), (32, 1, 1), 0, args) }
+                .unwrap_err()
+                .to_string()
+        };
+        let count = wrong(&args[..4]);
+        assert!(
+            count.contains("takes 5 arguments, and was given 4"),
+            "{count}"
+        );
+        let short = [args[0], args[1], args[2], args[3], &[3_u8, 0]];
+        let size = wrong(&short);
+        assert!(
+            size.contains("argument 4 is 2 bytes, and its parameter 4"),
+            "{size}"
+        );
+        // SAFETY: an empty grid, which CUDA refuses before running anything.
+        let empty = unsafe { gpu.launch(&kernel, (0, 1, 1), (32, 1, 1), 0, &args) }.unwrap_err();
+        assert!(
+            empty.to_string().contains("CUDA refused the launch"),
+            "{empty}"
+        );
+
+        for (offset, len) in [(5, 4), (9, 0), (usize::MAX, 2)] {
+            let err = gpu.copy_in(&mut input, offset, &vec![0; len]).unwrap_err();
+            assert!(err.to_string().contains("past a buffer of 8"), "{err}");
+            let err = gpu.copy_out(&input, offset, &mut vec![0; len]).unwrap_err();
+            assert!(err.to_string().contains("past a buffer of 8"), "{err}");
+        }
+        gpu.copy_in(&mut input, 8, &[]).unwrap();
+        gpu.copy_out(&input, 4, &mut [0; 4]).unwrap();
     }
 
     #[test]

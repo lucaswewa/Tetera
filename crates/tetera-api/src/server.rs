@@ -153,20 +153,60 @@ pub struct Options {
     pub power: Power,
     /// The largest package `POST /extensions/packages` takes, in bytes (P2.01c).
     pub upload_limit: u64,
+    /// The VRAM the extensions share, MiB, on the GPU (P2.03b).
+    pub extensions_vram_mib: u64,
 }
+
+/// The VRAM the extensions share by default, MiB (P2.03b).
+pub const EXTENSIONS_VRAM_MIB: u64 = 512;
 
 impl Default for Options {
     /// The jobs' defaults; a ring of its own for the logs, its filter `info`; power actions
     /// that refuse every command, as only the server binary acts; and uploads of at most
-    /// [`UPLOAD_LIMIT`](crate::extensions::UPLOAD_LIMIT).
+    /// [`UPLOAD_LIMIT`](crate::extensions::UPLOAD_LIMIT); the extensions' VRAM,
+    /// [`EXTENSIONS_VRAM_MIB`].
     fn default() -> Self {
         Self {
             jobs: JobsOptions::default(),
             logs: tetera_log::LogHandle::detached(1_000, "info"),
             power: Power::new(PowerOptions::default(), Arc::new(Refuse)),
             upload_limit: crate::extensions::UPLOAD_LIMIT,
+            extensions_vram_mib: EXTENSIONS_VRAM_MIB,
         }
     }
+}
+
+/// The GPU the extensions are lent, their budget `mib` from the GPU's budgets, reserved at the
+/// instrument's first server and kept: or why none (P2.03b).
+#[cfg(feature = "cuda")]
+pub(crate) fn extensions_gpu(instrument: &Instrument, mib: u64) -> tetera_ext::Lent {
+    let mut kept = instrument
+        .extensions_gpu
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(gpu) = kept.as_ref() {
+        return Ok(gpu.clone());
+    }
+    let backend = instrument
+        .previews
+        .cuda()
+        .ok_or_else(|| instrument.previews.why().to_owned())?;
+    let budgets = instrument
+        .budgets
+        .as_ref()
+        .ok_or("the GPU's memory isn't shared out")?;
+    let budget = budgets
+        .reserve("extensions", mib << 20)
+        .map_err(|e| format!("their VRAM budget can't be reserved: {}", e.message()))?;
+    let gpu = tetera_ext::HostGpu::new(backend.clone(), budget);
+    *kept = Some(gpu.clone());
+    Ok(gpu)
+}
+
+/// No GPU is lent without CUDA.
+#[cfg(not(feature = "cuda"))]
+pub(crate) fn extensions_gpu(_: &Instrument, _: u64) -> tetera_ext::Lent {
+    Err("this build has no `cuda` feature".into())
 }
 
 /// The server for `instrument`, its settings under `roots`, built with `options`: its job
@@ -178,6 +218,7 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
         logs,
         power,
         upload_limit,
+        extensions_vram_mib,
     } = options;
     let jobs = &jobs;
     let budget = instrument.budgets.as_ref().and_then(|b| {
@@ -196,6 +237,17 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
     let recipes = Arc::new(tetera_store::Recipes::open(&roots.data.join(DATABASE))?);
     instrument.attach_recipes(recipes.clone());
     let mut extensions = Extensions::open(&roots.data.join(tetera_ext::installed::FOLDER))?;
+    // The GPU, for those with the `gpu` permission, under a budget of their own (P2.03b).
+    match extensions_gpu(&instrument, extensions_vram_mib) {
+        Ok(gpu) => {
+            tracing::info!("extensions: the GPU lent, with {extensions_vram_mib} MiB of VRAM");
+            extensions.lend_gpu(Ok(gpu));
+        }
+        Err(why) => {
+            tracing::info!("extensions: no GPU lent: {why}");
+            extensions.lend_gpu(Err(why));
+        }
+    }
     // Each Rust extension the plan loads, its library checked; those that fail are failed in
     // the plan, and the status says so (P2.02a).
     extensions.load();
@@ -286,5 +338,60 @@ impl Service {
     #[cfg(test)]
     pub(crate) fn into_inner(self) -> ThingServer {
         self.server
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::instrument::tests::instrument;
+
+    #[test]
+    fn without_a_gpu_the_extensions_are_lent_none_and_told_why() {
+        let instrument = instrument();
+        let why = extensions_gpu(&instrument, EXTENSIONS_VRAM_MIB).unwrap_err();
+        let expected = if cfg!(feature = "cuda") {
+            instrument.previews.why().to_owned()
+        } else {
+            "this build has no `cuda` feature".to_owned()
+        };
+        assert_eq!(why, expected);
+        assert!(!why.is_empty());
+    }
+
+    #[test]
+    #[cfg(feature = "cuda")]
+    fn on_the_gpu_the_extensions_are_lent_it_under_a_budget_of_their_own() {
+        if !tetera_compute::select::cuda_tests_enabled() {
+            eprintln!("skipped: set TETERA_CUDA=1 to run CUDA tests");
+            return;
+        }
+        let instrument = Instrument::new(
+            &crate::SimulatorConfig {
+                sensor: crate::SensorSize::Tiny,
+                clock_rate: 10.0,
+                vram_mib: 64,
+                ..crate::SimulatorConfig::default()
+            },
+            &crate::ObjectivesConfig::default(),
+        )
+        .unwrap();
+        let budgets = instrument.budgets.clone().expect("the GPU's budgets");
+        let before = budgets.reserved();
+        let why = extensions_gpu(&instrument, 1 << 30).unwrap_err();
+        assert!(
+            why.starts_with("their VRAM budget can't be reserved: "),
+            "{why}"
+        );
+        assert_eq!(budgets.reserved(), before, "nothing reserved");
+        let gpu = extensions_gpu(&instrument, 128).unwrap();
+        assert_eq!(gpu.budget().user(), "extensions");
+        assert_eq!(gpu.budget().limit(), 128 << 20);
+        assert_eq!(budgets.reserved(), before + (128 << 20));
+        drop(gpu);
+        // A second server's start: the budget kept, not reserved twice.
+        let again = extensions_gpu(&instrument, 256).unwrap();
+        assert_eq!(again.budget().limit(), 128 << 20, "the first start's");
+        assert_eq!(budgets.reserved(), before + (128 << 20));
     }
 }
