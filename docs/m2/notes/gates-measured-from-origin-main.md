@@ -46,6 +46,7 @@ Gates now compare with `origin/main`, git's copy of GitHub's `main` as last fetc
 - **`cargo xtask gate phase --cuda`: G1 pass** at `bae45bc`, measured from `origin/main` at `4549a9a` with no `--base` given, in 14 min 33 s, with no other gate running: 78 steps. The stress runs (31 binaries, 3 at once) had none failed.
 - **`cargo xtask gate checkpoint --cuda`: G2 pass,** as the gate's own code changed, on a fresh clone of `bae45bc`, in 10 min 50 s: 77 steps. Its mutants step was skipped: it would run plain `cargo mutants`, which can test a stale build (R11), until pull request 65 is merged. The mutants were run on this change's lines above.
 - Python was skipped in both, as there's no Python SDK yet.
+- **Both changes together, at `a44b3c0`,** on `main` at `4549a9a`: **G1 pass** (`cargo xtask gate phase --cuda`) in 14 min 35 s, 78 steps, the stress runs (31 binaries, 3 at once) none failed; **G2 pass** (`cargo xtask gate checkpoint --cuda`) on a fresh clone in 11 min 11 s, 77 steps, its mutants step skipped. Python was skipped in both.
 
 ## Follow-ups and known gaps
 
