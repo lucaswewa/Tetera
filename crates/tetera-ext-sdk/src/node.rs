@@ -157,26 +157,10 @@ trait Erased: Send + Sync {
 
 impl<N: Node> Erased for N {
     fn item(&self) -> Item {
-        let descriptor = self.descriptor();
-        let serde_json::Value::Object(mut more) =
-            serde_json::to_value(&descriptor).expect("a descriptor is JSON")
-        else {
-            unreachable!("a descriptor is an object");
-        };
-        more.remove("id");
-        more.insert(
-            "parameters".into(),
+        Item::node(
+            self.descriptor(),
             serde_json::to_value(schemars::schema_for!(N::Params)).expect("a schema is JSON"),
-        );
-        more.insert(
-            "backends".into(),
-            serde_json::json!({ "cpu": true, "cuda": false }),
-        );
-        more.insert("fusable".into(), false.into());
-        Item {
-            id: descriptor.id,
-            more,
-        }
+        )
     }
 
     fn id(&self) -> String {
@@ -226,5 +210,28 @@ impl Extension for Nodes {
             .find(|n| n.id() == node)
             .ok_or_else(|| format!("this extension has no node `{node}`"))?
             .prepare_json(params)
+    }
+}
+
+impl Item {
+    /// A node's item: its descriptor, its parameters' JSON Schema, the CPU as its backend, and
+    /// not fusable. For an extension of its own, not of [`Node`]s.
+    pub fn node(descriptor: NodeDescriptor, parameters: serde_json::Value) -> Self {
+        let serde_json::Value::Object(mut more) =
+            serde_json::to_value(&descriptor).expect("a descriptor is JSON")
+        else {
+            unreachable!("a descriptor is an object");
+        };
+        more.remove("id");
+        more.insert("parameters".into(), parameters);
+        more.insert(
+            "backends".into(),
+            serde_json::json!({ "cpu": true, "cuda": false }),
+        );
+        more.insert("fusable".into(), false.into());
+        Self {
+            id: descriptor.id,
+            more,
+        }
     }
 }

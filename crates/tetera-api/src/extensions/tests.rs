@@ -390,3 +390,157 @@ async fn a_start_loads_ext_hello_and_a_library_of_another_abi_fails_while_the_se
     // The server goes on.
     assert_eq!(client.get("/system/version").await.status, 200);
 }
+
+/// `ext-invert`'s package, as its manifest says.
+fn invert_package() -> Vec<u8> {
+    let manifest = std::fs::read_to_string(
+        libraries::workspace().join("extensions/samples/rust/ext-invert/manifest.toml"),
+    )
+    .unwrap();
+    let mut writer = Writer::new();
+    writer
+        .file("manifest.toml", manifest.as_bytes())
+        .unwrap()
+        .file(
+            "lib/libext_invert.so",
+            &std::fs::read(libraries::library("ext-invert")).unwrap(),
+        )
+        .unwrap();
+    writer.finish().unwrap()
+}
+
+/// A raw dataset of three 64 × 48 frames in project `p`: its id.
+fn raw_dataset(store: &tetera_store::Store) -> String {
+    use tetera_core::frame::format::BayerPattern;
+    let _ = store.create_project("p");
+    let spec = tetera_store::DatasetSpec {
+        name: "a scan".into(),
+        kind: "scan".into(),
+        format: tetera_core::PixelFormat::bayer16(BayerPattern::Rggb, 12).unwrap(),
+        width: 64,
+        height: 48,
+        frames: 3,
+        pixel_size_um: 0.5,
+        interval_s: 0.0,
+        z_step_um: None,
+        instrument: json!({ "instrument": { "calibration": null } }),
+    };
+    let mut w = store.create_dataset("p", spec).unwrap();
+    for t in 0..3_u64 {
+        let sites = (0..64 * 48_u32)
+            .map(|i| (200 + i % 64 * 30) as u16)
+            .collect();
+        let meta = tetera_core::frame::meta::FrameMeta {
+            seq: t,
+            ..Default::default()
+        };
+        w.append_samples(tetera_store::Samples::U16(sites), meta)
+            .unwrap();
+    }
+    w.finish().unwrap().id
+}
+
+/// The mean of a preview's samples, decoded.
+fn mean(preview: &tetera_acquire::preview::Preview) -> f64 {
+    let image = tetera_imaging::jpeg::decode_rgb(&preview.jpeg).unwrap();
+    image.data().iter().map(|&v| f64::from(v)).sum::<f64>() / image.data().len() as f64
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ext_invert_runs_in_the_catalogue_a_batch_and_the_live_preview() {
+    let scratch = Scratch::new();
+    let client = start(&scratch, UPLOAD_LIMIT).await;
+    assert_eq!(upload(&client, invert_package()).await.0, 200);
+    drop(client);
+    // A start, its instrument kept to watch its previews.
+    let roots = Roots::make(scratch.0.join("data"), scratch.0.join("scratch")).unwrap();
+    let instrument = Arc::new(instrument());
+    let service = build_from(instrument.clone(), roots, Options::default()).unwrap();
+    let store = service.store().clone();
+    let client = TestClient::start(service.into_inner()).await.unwrap();
+
+    // The catalogue says whose the node is.
+    let catalogue = client.get("/pipeline/catalogue").await.json();
+    let node = catalogue
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["id"] == "samples.invert")
+        .expect("the extension's node in the catalogue")
+        .clone();
+    assert_eq!(
+        node["extension"],
+        json!({ "id": "org.tetera.samples.invert", "version": "0.1.0" })
+    );
+
+    // A batch: demosaicked, shown in 8 bits, inverted.
+    let batch = json!({
+        "name": "inverted",
+        "inputs": { "raw": { "kind": "raw" } },
+        "nodes": [
+            { "id": "rgb", "node": "tetera.demosaic", "inputs": { "raw": "raw" } },
+            { "id": "show", "node": "tetera.display",
+              "params": { "levels": [{ "black": 0, "white": 4095 }] }, "inputs": { "image": "rgb.image" } },
+            { "id": "invert", "node": "samples.invert", "inputs": { "image": "show.image" } }
+        ],
+        "outputs": { "shown": "invert.image" }
+    });
+    let saved = invoke(&client, "/pipeline/save_recipe", json!({ "recipe": batch })).await;
+    assert_eq!(saved["status"], "completed", "{saved}");
+    let dataset = raw_dataset(&store);
+    let started = invoke(
+        &client,
+        "/pipeline/run",
+        json!({ "dataset": dataset, "recipe": "inverted" }),
+    )
+    .await;
+    let job = crate::tests::ended(&client, started["output"]["id"].as_str().unwrap()).await;
+    assert_eq!(job["state"], "succeeded", "{job}");
+    assert_eq!(job["result"]["frames"], 3);
+
+    // Live: the preview's image inverted by a recipe the preview names.
+    let view = json!({
+        "name": "inverted_view",
+        "inputs": { "image": { "kind": "image", "channels": 3, "sample": "u8" } },
+        "nodes": [{ "id": "invert", "node": "samples.invert", "inputs": { "image": "image" } }],
+        "outputs": { "image": "invert.image" }
+    });
+    let saved = invoke(&client, "/pipeline/save_recipe", json!({ "recipe": view })).await;
+    assert_eq!(saved["status"], "completed", "{saved}");
+    let watch = |recipe: Option<&str>| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let session = tetera_acquire::preview::Session::start_with(
+            &instrument.bus,
+            instrument.previews.clone(),
+            instrument.registry(),
+            tetera_acquire::PreviewParams {
+                width: 64,
+                height: 64,
+                recipe: recipe.map(str::to_owned),
+                ..tetera_acquire::PreviewParams::default()
+            },
+            move |p| {
+                let _ = tx.send(p);
+            },
+        )
+        .unwrap();
+        session.set_recipes(Some(instrument.recipe_source()));
+        (session, rx)
+    };
+    let (plain, plain_rx) = watch(None);
+    let (inverted, inverted_rx) = watch(Some("inverted_view"));
+    invoke(&client, "/camera/start_streaming", json!({})).await;
+    let next = |rx: &std::sync::mpsc::Receiver<tetera_acquire::preview::Preview>,
+                s: &tetera_acquire::preview::Session| {
+        rx.recv_timeout(Duration::from_secs(30))
+            .unwrap_or_else(|_| panic!("no preview: {:?}", s.last_error()))
+    };
+    let (a, b) = (
+        mean(&next(&plain_rx, &plain)),
+        mean(&next(&inverted_rx, &inverted)),
+    );
+    assert!((a + b - 255.0).abs() < 12.0, "plain {a}, inverted {b}");
+    plain.stop();
+    inverted.stop();
+    invoke(&client, "/camera/stop_streaming", json!({})).await;
+}

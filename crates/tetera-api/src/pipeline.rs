@@ -121,7 +121,7 @@ fn problems(recipe: &str, problems: &[Problem]) -> Error {
 #[thing_impl]
 impl PipelineThing {
     /// Finds the instrument, the store, the recipes, the calibration sets and the job
-    /// service; the registry is the stock nodes'.
+    /// service; the registry is the server's, the stock nodes and the extensions' (P2.03a).
     #[on_start]
     async fn find_parts(&self, ctx: ThingCtx) -> anyhow::Result<()> {
         let server = ctx.server();
@@ -141,7 +141,9 @@ impl PipelineThing {
             jobs: server
                 .service::<JobService>()
                 .context("the server has no job service")?,
-            registry: Arc::new(Registry::stock()),
+            registry: server
+                .service::<Registry>()
+                .context("the server has no registry")?,
         };
         let _ = self.parts.set(parts);
         Ok(())

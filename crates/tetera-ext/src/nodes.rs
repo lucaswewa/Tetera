@@ -1,0 +1,268 @@
+//! Extension nodes in the pipeline (P2.03a): an extension's node as a pipeline node, beside
+//! the stock nodes in one registry.
+//!
+//! - **Its descriptor** is read from the extension's description, the pipeline's own JSON, its
+//!   extension and version added for the catalogue.
+//! - **At the start,** each loaded extension's nodes are checked, as the registry checks stock
+//!   nodes, and must clash with no node already registered. An extension whose node fails is
+//!   refused whole: its nodes aren't registered, and its plan says why.
+//! - **Its steps** call the extension across the boundary (P2.02b). The pipeline moves a value
+//!   from the GPU to the host, and counts the copy, before a step of a node on the CPU alone,
+//!   so a step here converts host values only.
+//! - **A step's failure,** or its panic, is its frame's or its job's, never the server's.
+
+use crate::calls::Step as ExtensionStep;
+use crate::installed::{Extensions, Outcome};
+use crate::loader::Loaded;
+use std::sync::Arc;
+use tetera_compute::imaging::MosaicLayout;
+use tetera_core::frame::format::BayerPattern;
+use tetera_core::{Error, Result};
+use tetera_ext_sdk::{Data, Item, abi};
+use tetera_imaging::{Image, Mosaic};
+use tetera_pipeline::node::Origin;
+use tetera_pipeline::{Context, Descriptor, Node, PortType, Registry, Step, Value};
+
+/// An extension's node, as a pipeline node.
+pub struct ExtensionNode {
+    loaded: Arc<Loaded>,
+    descriptor: Descriptor,
+}
+
+impl ExtensionNode {
+    /// The node `item` describes, given by `loaded`: or why it can't be one.
+    pub fn new(loaded: Arc<Loaded>, item: &Item) -> std::result::Result<Self, String> {
+        let mut json = item.more.clone();
+        json.insert("id".into(), item.id.clone().into());
+        let mut descriptor: Descriptor = serde_json::from_value(json.into())
+            .map_err(|e| format!("node `{}`'s descriptor isn't the pipeline's: {e}", item.id))?;
+        descriptor.check().map_err(|e| e.message().to_owned())?;
+        if descriptor.backends.cuda || !descriptor.backends.cpu {
+            return Err(format!(
+                "node `{}` runs on the GPU: an extension's node runs on the CPU until P2.03b",
+                item.id
+            ));
+        }
+        if descriptor.fusable {
+            return Err(format!(
+                "node `{}` says it is fusable: fusion is the stock nodes'",
+                item.id
+            ));
+        }
+        let ports = descriptor.inputs.iter().chain(&descriptor.outputs);
+        if let Some(port) = ports
+            .into_iter()
+            .find(|p| matches!(p.ty, PortType::Encoded { .. }))
+        {
+            return Err(format!(
+                "node `{}`'s port `{}` carries an encoded image, which ABI 1 doesn't",
+                item.id, port.name
+            ));
+        }
+        descriptor.extension = Some(Origin {
+            id: loaded.id.clone(),
+            version: loaded.version.clone(),
+        });
+        Ok(Self { loaded, descriptor })
+    }
+}
+
+impl Node for ExtensionNode {
+    fn descriptor(&self) -> &Descriptor {
+        &self.descriptor
+    }
+
+    fn prepare(&self, parameters: &serde_json::Value) -> Result<Box<dyn Step>> {
+        let step = self
+            .loaded
+            .prepare(&self.descriptor.id, &parameters.to_string())
+            .map_err(|why| Error::invalid_argument(format!("{}: {why}", self.loaded.id)))?;
+        Ok(Box::new(Running {
+            id: self.loaded.id.clone(),
+            step,
+        }))
+    }
+}
+
+/// An extension node's step, in the pipeline.
+struct Running {
+    id: String,
+    step: ExtensionStep,
+}
+
+impl Step for Running {
+    fn run(&mut self, _context: &Context, inputs: &[&Value]) -> Result<Vec<Value>> {
+        let data = inputs
+            .iter()
+            .enumerate()
+            .map(|(i, v)| to_data(v).map_err(|why| self.failed(&format!("input {i}: {why}"))))
+            .collect::<Result<Vec<_>>>()?;
+        let made = self.step.run(&data).map_err(|why| self.failed(&why))?;
+        made.into_iter().map(from_data).collect()
+    }
+}
+
+impl Running {
+    fn failed(&self, why: &str) -> Error {
+        Error::internal(format!("extension {}: {why}", self.id))
+    }
+}
+
+/// ABI 1's tile for a pattern.
+fn tile(pattern: BayerPattern) -> u32 {
+    match pattern {
+        BayerPattern::Rggb => abi::bayer::RGGB,
+        BayerPattern::Bggr => abi::bayer::BGGR,
+        BayerPattern::Grbg => abi::bayer::GRBG,
+        BayerPattern::Gbrg => abi::bayer::GBRG,
+    }
+}
+
+/// The pattern for ABI 1's tile.
+fn pattern(tile: u32) -> Result<BayerPattern> {
+    Ok(match tile {
+        abi::bayer::RGGB => BayerPattern::Rggb,
+        abi::bayer::BGGR => BayerPattern::Bggr,
+        abi::bayer::GRBG => BayerPattern::Grbg,
+        abi::bayer::GBRG => BayerPattern::Gbrg,
+        other => {
+            return Err(Error::internal(format!(
+                "a mosaic's tile {other}, which ABI 1 doesn't have"
+            )));
+        }
+    })
+}
+
+/// A pipeline value on the host, as the host's value for a step.
+pub(crate) fn to_data(value: &Value) -> std::result::Result<Data, String> {
+    Ok(match value {
+        Value::Raw(m) => {
+            let layout = m.layout();
+            Data::Raw {
+                width: layout.width,
+                height: layout.height,
+                bayer: tile(layout.pattern),
+                bits: u32::from(layout.significant_bits),
+                sites: m.sites().to_vec(),
+            }
+        }
+        Value::U8(i) => Data::U8 {
+            width: i.width(),
+            height: i.height(),
+            channels: u32::from(i.channels()),
+            samples: i.data().to_vec(),
+        },
+        Value::U16(i) => Data::U16 {
+            width: i.width(),
+            height: i.height(),
+            channels: u32::from(i.channels()),
+            samples: i.data().to_vec(),
+        },
+        Value::F32(i) => Data::F32 {
+            width: i.width(),
+            height: i.height(),
+            channels: u32::from(i.channels()),
+            samples: i.data().to_vec(),
+        },
+        Value::Scalar(v) => Data::Scalar(*v),
+        Value::Table(t) => Data::Table(t.clone()),
+        other => {
+            return Err(format!(
+                "a value of type {}, which an extension's node doesn't take",
+                other.port_type()
+            ));
+        }
+    })
+}
+
+/// A step's output, as a pipeline value.
+pub(crate) fn from_data(data: Data) -> Result<Value> {
+    let channels =
+        |c: u32| u8::try_from(c).map_err(|_| Error::internal(format!("an image of {c} channels")));
+    Ok(match data {
+        Data::Raw {
+            width,
+            height,
+            bayer,
+            bits,
+            sites,
+        } => {
+            let layout = MosaicLayout {
+                width,
+                height,
+                pattern: pattern(bayer)?,
+                significant_bits: u8::try_from(bits)
+                    .map_err(|_| Error::internal(format!("a mosaic of {bits} bits")))?,
+            };
+            Value::Raw(Mosaic::new(layout, sites)?)
+        }
+        Data::U8 {
+            width,
+            height,
+            channels: c,
+            samples,
+        } => Value::U8(Image::new(width, height, channels(c)?, samples)?),
+        Data::U16 {
+            width,
+            height,
+            channels: c,
+            samples,
+        } => Value::U16(Image::new(width, height, channels(c)?, samples)?),
+        Data::F32 {
+            width,
+            height,
+            channels: c,
+            samples,
+        } => Value::F32(Image::new(width, height, channels(c)?, samples)?),
+        Data::Scalar(v) => Value::Scalar(v),
+        Data::Table(t) => Value::Table(t),
+    })
+}
+
+impl Extensions {
+    /// Registers each loaded extension's nodes in `registry`, beside the nodes already there.
+    /// An extension whose node isn't sound, or clashes with a node already registered, is
+    /// refused whole: none of its nodes is registered, and its plan says why. How many nodes
+    /// were registered.
+    pub fn register_nodes(&mut self, registry: &mut Registry) -> usize {
+        let mut registered = 0;
+        let mut refused = Vec::new();
+        for loaded in &self.loaded {
+            let shared = Arc::new(loaded.clone());
+            let nodes = loaded
+                .description
+                .nodes
+                .iter()
+                .map(|item| {
+                    let node = ExtensionNode::new(shared.clone(), item)?;
+                    if registry.find(&item.id, None).is_ok() {
+                        return Err(format!(
+                            "node `{}` is registered already, by Tetera or another extension",
+                            item.id
+                        ));
+                    }
+                    Ok(node)
+                })
+                .collect::<std::result::Result<Vec<_>, String>>();
+            match nodes {
+                Ok(nodes) => {
+                    for node in nodes {
+                        match registry.register(Arc::new(node)) {
+                            Ok(()) => registered += 1,
+                            Err(e) => refused.push((loaded.id.clone(), e.message().to_owned())),
+                        }
+                    }
+                }
+                Err(why) => refused.push((loaded.id.clone(), why)),
+            }
+        }
+        for (id, why) in refused {
+            tracing::warn!("extension {id}: fails: {why}");
+            if let Some(planned) = self.plan.extensions.iter_mut().find(|p| p.id == id) {
+                planned.outcome = Outcome::Failed(why);
+            }
+            self.loaded.retain(|l| l.id != id);
+        }
+        registered
+    }
+}

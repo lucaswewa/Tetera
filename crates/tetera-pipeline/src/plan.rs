@@ -165,13 +165,13 @@ impl Plan {
             };
             let descriptor = node.descriptor().clone();
             for name in use_.inputs.keys() {
-                if !descriptor.inputs.iter().any(|p| p.name == name) {
+                if !descriptor.inputs.iter().any(|p| p.name == name.as_str()) {
                     problem(
                         format!("{at}, input `{name}`"),
                         format!(
                             "`{}` has no such input; its inputs are {}",
                             descriptor.id,
-                            listed(descriptor.inputs.iter().map(|p| p.name))
+                            listed(descriptor.inputs.iter().map(|p| p.name.as_ref()))
                         ),
                     );
                 }
@@ -206,7 +206,7 @@ impl Plan {
                             Some(o) => Ok(Resolved::Output(n, o)),
                             None => Err(format!(
                                 "`{node}` has no output `{port}`; its outputs are {}",
-                                listed(c.descriptor.outputs.iter().map(|p| p.name))
+                                listed(c.descriptor.outputs.iter().map(|p| p.name.as_ref()))
                             )),
                         },
                     }
@@ -222,7 +222,7 @@ impl Plan {
             let mut sources = Vec::with_capacity(c.descriptor.inputs.len());
             for port in &c.descriptor.inputs {
                 let at = format!("node `{}`, input `{}`", use_.id, port.name);
-                sources.push(match use_.inputs.get(port.name) {
+                sources.push(match use_.inputs.get(port.name.as_ref()) {
                     None => {
                         problem(at, "nothing feeds it".into());
                         None
@@ -314,7 +314,8 @@ impl Plan {
                         format!("node `{}`, input `{}`", recipe.nodes[i].id, port.name),
                         format!(
                             "it takes {}, but `{}` gives {ty}",
-                            port.ty, recipe.nodes[i].inputs[port.name]
+                            port.ty,
+                            recipe.nodes[i].inputs[port.name.as_ref()]
                         ),
                     );
                 }

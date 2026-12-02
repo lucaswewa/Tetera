@@ -405,6 +405,12 @@ pub struct Instrument {
     truths: Truths,
     /// Its calibration sets, once the server attaches them (P1.18c).
     calibration: std::sync::OnceLock<Arc<crate::calibration::Calibration>>,
+    /// The nodes its recipes may name, once the server attaches them: the stock nodes and the
+    /// extensions' (P2.03a).
+    /// Replaced at each server's start, as an instrument may outlive a server.
+    registry: std::sync::RwLock<Option<Arc<tetera_pipeline::Registry>>>,
+    /// The saved recipes, once the server attaches them, for the previews' recipes (P2.03a).
+    recipes: std::sync::RwLock<Option<Arc<tetera_store::Recipes>>>,
     compute: Compute,
     /// Whether the configuration asked for the GPU (P1.20a).
     gpu_wanted: bool,
@@ -513,6 +519,8 @@ impl Instrument {
             target: Mutex::new(None),
             truths: simulator.truths.clone(),
             calibration: std::sync::OnceLock::new(),
+            registry: std::sync::RwLock::new(None),
+            recipes: std::sync::RwLock::new(None),
             pixel_um: sensor.pixel,
             gpu_wanted: simulator.gpu,
             compute: Compute {
@@ -626,6 +634,62 @@ impl Instrument {
     /// Its calibration sets, once the server has attached them.
     pub fn calibration(&self) -> Option<&Arc<crate::calibration::Calibration>> {
         self.calibration.get()
+    }
+
+    /// Attaches the registry its recipes are planned against: the server's, the stock nodes and
+    /// the extensions', in place of the last server's (P2.03a).
+    pub fn attach_registry(&self, registry: Arc<tetera_pipeline::Registry>) {
+        *self
+            .registry
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(registry);
+    }
+
+    /// Attaches the saved recipes, the server's, in place of the last's, for the previews'
+    /// recipes (P2.03a).
+    pub fn attach_recipes(&self, recipes: Arc<tetera_store::Recipes>) {
+        *self
+            .recipes
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(recipes);
+    }
+
+    /// Where a preview finds the recipe its parameters name: a stock recipe, or one saved
+    /// (P2.03a).
+    pub fn recipe_source(self: &Arc<Self>) -> tetera_acquire::preview::RecipeSource {
+        let me = Arc::downgrade(self);
+        Arc::new(move |name: &str| {
+            if let Some(stock) = tetera_pipeline::recipe::stock()
+                .into_iter()
+                .find(|r| r.name == name)
+            {
+                return Ok(stock);
+            }
+            let instrument = me
+                .upgrade()
+                .ok_or_else(|| tetera_core::Error::busy("the instrument is gone"))?;
+            let recipes = instrument
+                .recipes
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone()
+                .ok_or_else(|| {
+                    tetera_core::Error::not_found(format!(
+                        "no recipe `{name}`: none are saved here"
+                    ))
+                })?;
+            tetera_pipeline::Recipe::from_json(&recipes.get(name)?.json)
+        })
+    }
+
+    /// The registry its recipes are planned against: the server's, or the stock nodes' alone
+    /// before a server attaches one.
+    pub fn registry(&self) -> Arc<tetera_pipeline::Registry> {
+        self.registry
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+            .unwrap_or_else(|| Arc::new(tetera_pipeline::Registry::stock()))
     }
 
     /// The fitted objective's current calibration set, if it has one.

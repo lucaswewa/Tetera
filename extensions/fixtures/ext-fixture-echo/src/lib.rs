@@ -9,7 +9,10 @@
 //! - `echo.fail`: fails, with why;
 //! - `echo.panic`: panics.
 
-use tetera_ext_sdk::{Description, Extension, Host, ImageMut, Input, Outputs, Step};
+use tetera_ext_sdk::{
+    Description, Extension, Host, ImageMut, Input, Item, NodeDescriptor, Outputs, Port, PortType,
+    Step,
+};
 
 const NODES: [&str; 7] = [
     "echo.copy",
@@ -26,7 +29,29 @@ struct Echo;
 
 impl Extension for Echo {
     fn describe(&self) -> Description {
-        Description::nodes(NODES)
+        // Each takes an image, as a recipe sees it; `echo.count` gives a number, the rest an
+        // image of the input's type (P2.03a).
+        let nodes = NODES
+            .iter()
+            .map(|&id| {
+                let d = NodeDescriptor::new(id, "A fixture's node.").input(Port::new(
+                    "image",
+                    PortType::ANY_IMAGE,
+                    "An image.",
+                ));
+                let d = if id == "echo.count" {
+                    d.output(Port::new("count", PortType::Scalar, "Its runs."))
+                        .stateful()
+                } else {
+                    d.output(Port::new("image", PortType::ANY_IMAGE, "An image.").follows("image"))
+                };
+                Item::node(d, serde_json::json!({ "type": "object" }))
+            })
+            .collect();
+        Description {
+            nodes,
+            ..Description::default()
+        }
     }
 
     fn prepare(&self, node: &str, _params: &str) -> Result<Box<dyn Step>, String> {

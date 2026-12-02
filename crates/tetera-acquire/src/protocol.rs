@@ -134,6 +134,9 @@ pub struct ClientState {
     pub max_rate: Option<f64>,
     /// The last frame painted, by its sequence number.
     pub ack: Option<u64>,
+    /// A recipe, by its name, run on each preview's image before it is encoded (P2.03a).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recipe: Option<String>,
 }
 
 /// [`ClientState`] as it comes, before it is checked.
@@ -146,6 +149,7 @@ struct Unchecked {
     quality: Option<u8>,
     max_rate: Option<f64>,
     ack: Option<u64>,
+    recipe: Option<String>,
 }
 
 impl<'de> Deserialize<'de> for ClientState {
@@ -159,6 +163,7 @@ impl<'de> Deserialize<'de> for ClientState {
             quality: u.quality,
             max_rate: u.max_rate,
             ack: u.ack,
+            recipe: u.recipe,
         };
         state
             .params(&PreviewParams::default())
@@ -177,6 +182,7 @@ impl ClientState {
             quality: self.quality.unwrap_or(defaults.quality),
             max_rate: self.max_rate.unwrap_or(defaults.max_rate),
             white_balance: defaults.white_balance,
+            recipe: self.recipe.clone().or_else(|| defaults.recipe.clone()),
         };
         params.check()?;
         Ok(params)

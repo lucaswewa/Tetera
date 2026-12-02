@@ -2,6 +2,7 @@
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt;
 use tetera_imaging::{Image, Mosaic};
@@ -151,35 +152,39 @@ impl fmt::Display for PortType {
 }
 
 /// A port of a node: its name, its type, and what it is for.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PortSpec {
     /// Its name, unique among the node's inputs, or among its outputs.
-    pub name: &'static str,
+    pub name: Cow<'static, str>,
     /// Its type.
     #[serde(rename = "type")]
     pub ty: PortType,
     /// On an output, the input whose type fills in what its own leaves open.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub follows: Option<&'static str>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follows: Option<Cow<'static, str>>,
     /// What it is for, in a sentence.
-    pub summary: &'static str,
+    pub summary: Cow<'static, str>,
 }
 
 impl PortSpec {
     /// A port named `name` of type `ty`.
-    pub fn new(name: &'static str, ty: PortType, summary: &'static str) -> Self {
+    pub fn new(
+        name: impl Into<Cow<'static, str>>,
+        ty: PortType,
+        summary: impl Into<Cow<'static, str>>,
+    ) -> Self {
         Self {
-            name,
+            name: name.into(),
             ty,
             follows: None,
-            summary,
+            summary: summary.into(),
         }
     }
 
     /// The same output, its open parts taken from the input named `input`.
-    pub fn following(self, input: &'static str) -> Self {
+    pub fn following(self, input: impl Into<Cow<'static, str>>) -> Self {
         Self {
-            follows: Some(input),
+            follows: Some(input.into()),
             ..self
         }
     }

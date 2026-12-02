@@ -10,8 +10,8 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P2.01c | The `extensions` Thing | Done | [P2.01c](P2.01c-the-extensions-thing.md) |
 | P2.02a | The C ABI, the loader and the description | Done | [P2.02a](P2.02a-the-c-abi-the-loader-and-the-description.md) |
 | P2.02b | Calls across the boundary: values and outputs | Done | [P2.02b](P2.02b-calls-across-the-boundary-values-and-outputs.md) |
-| P2.02c | The SDK's node trait, and `ext-invert` | In review | [P2.02c](P2.02c-the-sdks-node-trait-and-ext-invert.md) |
-| P2.03a | Extension nodes in the registry and in recipes | Not started | — |
+| P2.02c | The SDK's node trait, and `ext-invert` | Done | [P2.02c](P2.02c-the-sdks-node-trait-and-ext-invert.md) |
+| P2.03a | Extension nodes in the registry and in recipes | In review | [P2.03a](P2.03a-extension-nodes-in-the-registry-and-in-recipes.md) |
 | P2.03b | The GPU through the SDK | Not started | — |
 | P2.04a | Shared memory and the worker's protocol | Not started | — |
 | P2.04b | Environments, the worker and `tetera_ext` | Not started | — |

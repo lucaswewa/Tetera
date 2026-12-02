@@ -70,6 +70,19 @@ struct MjpegQuery {
     height: Option<u32>,
     quality: Option<u8>,
     max_rate: Option<f64>,
+    recipe: Option<String>,
+}
+
+/// An MJPEG viewer's preview: its query over the preview's defaults.
+fn mjpeg_params(query: MjpegQuery, defaults: PreviewParams) -> PreviewParams {
+    PreviewParams {
+        width: query.width.unwrap_or(defaults.width),
+        height: query.height.unwrap_or(defaults.height),
+        quality: query.quality.unwrap_or(defaults.quality),
+        max_rate: query.max_rate.unwrap_or(defaults.max_rate),
+        recipe: query.recipe.or(defaults.recipe.clone()),
+        ..defaults
+    }
 }
 
 /// The routes, for `ThingServerBuilder::merge`.
@@ -224,28 +237,23 @@ async fn mjpeg(
     let Ok(Query(query)) = query else {
         return (
             StatusCode::BAD_REQUEST,
-            "the query takes width, height, quality and max_rate",
+            "the query takes width, height, quality, max_rate and recipe",
         )
             .into_response();
     };
-    let defaults = media.preview.defaults();
-    let params = PreviewParams {
-        width: query.width.unwrap_or(defaults.width),
-        height: query.height.unwrap_or(defaults.height),
-        quality: query.quality.unwrap_or(defaults.quality),
-        max_rate: query.max_rate.unwrap_or(defaults.max_rate),
-        ..defaults
-    };
+    let params = mjpeg_params(query, media.preview.defaults());
     let slot = Arc::new(Slot::default());
     let into = slot.clone();
-    let session = match Session::start(
+    let session = match Session::start_with(
         &media.instrument.bus,
         media.instrument.previews.clone(),
+        media.instrument.registry(),
         params,
         move |p| into.put(p),
     ) {
         Ok(session) => {
             session.set_calibration(Some(media.instrument.calibration_source()));
+            session.set_recipes(Some(media.instrument.recipe_source()));
             Running(Some(session))
         }
         Err(e) => return (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
@@ -291,4 +299,25 @@ fn part(jpeg: &[u8]) -> Bytes {
     b.extend_from_slice(jpeg);
     b.extend_from_slice(b"\r\n");
     Bytes::from(b)
+}
+
+#[cfg(test)]
+mod params_tests {
+    use super::*;
+
+    #[test]
+    fn an_mjpeg_viewers_query_overrides_the_defaults_its_recipe_among_them() {
+        let query: MjpegQuery =
+            serde_json::from_value(serde_json::json!({ "width": 320, "recipe": "inverted_view" }))
+                .unwrap();
+        let params = mjpeg_params(query, PreviewParams::default());
+        assert_eq!((params.width, params.height), (320, 1_280));
+        assert_eq!(params.recipe.as_deref(), Some("inverted_view"));
+        let defaults = PreviewParams {
+            recipe: Some("kept".into()),
+            ..PreviewParams::default()
+        };
+        let none: MjpegQuery = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert_eq!(mjpeg_params(none, defaults).recipe.as_deref(), Some("kept"));
+    }
 }

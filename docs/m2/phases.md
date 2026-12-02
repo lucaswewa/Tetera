@@ -315,6 +315,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | ADRs | — (ADR-0012 amended: names owned, one registry) |
 | Gates | G1 |
 | First estimate | code 600 (descriptors and the registry with owned names 150; one registry, built at the start and shared 100; the node adapter 200; the catalogue's extension and the checks 80; the server's wiring 70) · tests 500 · examples 170 · docs-as-code 40 · glue 40 = **1,350** (1,760 at ×1.3) |
+| Second estimate | code 620 (owned names in descriptors, ports and the registry, read back from JSON, 100; the extension and version that give a node, in its descriptor and the catalogue, 30; the node adapter: its descriptor read from the extension's description, the pipeline's values to and from the host's, its steps, 260; the nodes registered at the start, each checked, an extension refused whole, 100; one registry built by the server and given to the `pipeline` Thing, its batches and the preview, 130) · tests 550 · examples 200 · docs-as-code 40 · glue 30 = **1,440** (1,870 at ×1.3), on 2026-12-02. The pipeline already moves a value to the host, and counts the copy, for a step whose node runs on the CPU alone, so the adapter converts host values only |
 
 **Goal.** An extension's nodes in any recipe, live or batch, beside the stock nodes.
 
