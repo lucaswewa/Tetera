@@ -909,6 +909,7 @@ mod tests {
     use crate::clock::Rate;
     use crate::he::SectionConfig;
     use crate::stage::VirtualStageConfig;
+    use std::time::Instant;
     use tetera_core::frame::meta::LightState;
     use tetera_core::{StagePos, Um};
     use tetera_hal::contract::camera as contract;
@@ -923,6 +924,16 @@ mod tests {
         height: 72,
         pixel: 2.4,
     };
+
+    /// Waits until `done`, for up to 5 s of the host's time: a stream that never gets there
+    /// fails its test, rather than hanging it.
+    fn wait_for(what: &str, done: impl Fn() -> bool) {
+        let start = Instant::now();
+        while !done() {
+            assert!(start.elapsed() < Duration::from_secs(5), "never {what}");
+            std::thread::yield_now();
+        }
+    }
 
     /// A scene on a clock at `rate`: the stage in focus over tissue, `objective` fitted,
     /// the light on.
@@ -1660,18 +1671,14 @@ mod tests {
         assert!(!camera.is_stalled(), "not until its stream has seen it");
         camera.start(sink).unwrap();
         // Its stream stalled, then ten intervals on: it streams.
-        while !camera.is_stalled() {
-            std::thread::yield_now();
-        }
+        wait_for("stalled", || camera.is_stalled());
         clock.step(timing.interval * 10).unwrap();
         assert!(camera.is_streaming());
         // Let go: its first frame is exposed after the stall, the first of its stream, and
         // nothing was counted lost.
         camera.stall(false);
         let resumed = clock.now();
-        while camera.is_stalled() {
-            std::thread::yield_now();
-        }
+        wait_for("let go", || !camera.is_stalled());
         clock.step(timing.span() + timing.interval).unwrap();
         let first = frames.recv_timeout(Duration::from_secs(10)).unwrap();
         camera.stop().unwrap();
