@@ -109,6 +109,7 @@ impl Step for Node {
                         ),
                         Input::Scalar(value) => outputs.scalar(i, *value)?,
                         Input::Table(table) => outputs.table(i, table)?,
+                        _ => return Err(format!("input {i}: a kind `echo.copy` doesn't copy")),
                     }
                 }
                 Ok(())

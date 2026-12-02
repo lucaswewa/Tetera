@@ -5,10 +5,15 @@
 //!   samples consistent; its samples where it says, aligned for their type.
 //! - **An output** is asked of the host, which makes its buffer, each index once: the step
 //!   writes into it, and the host keeps it.
+//! - **On the GPU** (P2.03c), a frame or an image is a [`DeviceValue`]: its [`Format`], its device
+//!   address and its pitch, checked as an image on the host is. Only kernels touch its
+//!   samples.
 
 use crate::abi::{Ctx, HostTable, Kind, Status, Str, Value};
+use crate::gpu::Arg;
 use crate::owned::mosaic;
 use std::collections::BTreeMap;
+use std::marker::PhantomData;
 
 /// An image's samples: `channels` to a pixel, `width` pixels to a row, rows `stride`
 /// samples apart.
@@ -106,8 +111,156 @@ pub struct RawMut<'a> {
     pub sites: ImageMut<'a, u16>,
 }
 
-/// An input, read.
+/// A frame's or an image's format: its kind on the host, its size, its channels, and a
+/// mosaic's tile and bits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Format {
+    /// Its kind on the host: [`Kind::RAW`], [`Kind::U8`], [`Kind::U16`] or [`Kind::F32`].
+    pub kind: Kind,
+    /// Pixels, or sites, in a row.
+    pub width: u32,
+    /// Rows.
+    pub height: u32,
+    /// Samples to a pixel: 1, 3 or 4, and 1 for a mosaic.
+    pub channels: u32,
+    /// A mosaic's first 2 × 2 tile, one of [`crate::abi::bayer`]'s; 0 for an image.
+    pub bayer: u32,
+    /// A mosaic's significant bits, 1 to 16; 0 for an image.
+    pub bits: u32,
+}
+
+impl Format {
+    /// An image of `kind`'s samples.
+    pub fn image(kind: Kind, width: u32, height: u32, channels: u32) -> Self {
+        Self {
+            kind,
+            width,
+            height,
+            channels,
+            bayer: 0,
+            bits: 0,
+        }
+    }
+
+    /// A raw mosaic.
+    pub fn raw(width: u32, height: u32, bayer: u32, bits: u32) -> Self {
+        Self {
+            kind: Kind::RAW,
+            width,
+            height,
+            channels: 1,
+            bayer,
+            bits,
+        }
+    }
+
+    /// The bytes of one sample, or why it is no frame or image.
+    pub fn sample_size(&self) -> Result<usize, String> {
+        match self.kind {
+            Kind::U8 => Ok(1),
+            Kind::RAW | Kind::U16 => Ok(2),
+            Kind::F32 => Ok(4),
+            Kind(other) => Err(format!("its kind is {other}, no frame or image")),
+        }
+    }
+
+    /// Whether it is a frame or an image ABI 1 has: its sample's size.
+    fn check(&self) -> Result<usize, String> {
+        let size = self.sample_size()?;
+        if self.kind == Kind::RAW {
+            if self.channels != 1 {
+                return Err(format!("it has {} channels", self.channels));
+            }
+            mosaic(self.bayer, self.bits)?;
+        } else if ![1, 3, 4].contains(&self.channels) {
+            return Err(format!("it has {} channels", self.channels));
+        }
+        Ok(size)
+    }
+
+    /// Its value on the GPU, as a spec for the host's `output`.
+    fn on_gpu(&self) -> Value {
+        Value {
+            kind: self.kind.on_gpu().unwrap_or(Kind::NONE),
+            channels: self.channels,
+            width: self.width,
+            height: self.height,
+            bayer: self.bayer,
+            bits: self.bits,
+            ..Value::NONE
+        }
+    }
+}
+
+/// A frame or an image on the host's GPU, lent for the call or made for it: its format, its
+/// device address, and its pitch, the bytes from one row's start to the next's. Only the
+/// extension's kernels may touch its samples, launched during the call.
+#[derive(Debug, Clone, Copy)]
+pub struct DeviceValue<'a> {
+    format: Format,
+    address: u64,
+    pitch: usize,
+    len: usize,
+    call: PhantomData<&'a ()>,
+}
+
+impl<'a> DeviceValue<'a> {
+    /// `value`, a device kind, checked: its format, and its pitch and bytes against its size.
+    fn read(value: &Value) -> Result<DeviceValue<'a>, String> {
+        let format = Format {
+            kind: value.kind.on_host(),
+            width: value.width,
+            height: value.height,
+            channels: value.channels,
+            bayer: value.bayer,
+            bits: value.bits,
+        };
+        let size = format.check()?;
+        layout_of(value, size, size)?;
+        Ok(DeviceValue {
+            format,
+            address: value.data as u64,
+            pitch: value.stride,
+            len: value.len,
+            call: PhantomData,
+        })
+    }
+
+    /// Its format.
+    pub fn format(&self) -> Format {
+        self.format
+    }
+
+    /// Its samples' device address.
+    pub fn address(&self) -> u64 {
+        self.address
+    }
+
+    /// The bytes from one row's start to the next's: at least a row's.
+    pub fn pitch(&self) -> usize {
+        self.pitch
+    }
+
+    /// The bytes at its address.
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    /// Whether it holds no bytes: never, as one of no pixels is refused.
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Its address, as a kernel's argument.
+    pub fn arg(&self) -> Arg<'_> {
+        Arg::value(&self.address)
+    }
+}
+
+/// An input, read. ABI 1 may grow more kinds until Milestone 2's close, so a match on one
+/// needs an arm for the rest.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub enum Input<'a> {
     /// A raw mosaic.
     Raw(Raw<'a>),
@@ -121,6 +274,8 @@ pub enum Input<'a> {
     Scalar(f64),
     /// Named numbers.
     Table(BTreeMap<String, f64>),
+    /// A frame or an image on the host's GPU, for a step the host runs there (P2.03c).
+    DeviceValue(DeviceValue<'a>),
 }
 
 /// A sample type an image may hold.
@@ -143,7 +298,11 @@ impl Sample for f32 {
 /// Whether `value`'s sizes and stride are an image of `T`'s, `channels` to a pixel: the
 /// samples the buffer must hold, and its stride in samples.
 fn layout<T>(value: &Value) -> Result<(usize, usize), String> {
-    let size = size_of::<T>();
+    layout_of(value, size_of::<T>(), align_of::<T>())
+}
+
+/// The same for samples of `size` bytes, aligned to `align`: on the host or the GPU.
+fn layout_of(value: &Value, size: usize, align: usize) -> Result<(usize, usize), String> {
     if value.width == 0 || value.height == 0 {
         return Err(format!("it is {} × {}", value.width, value.height));
     }
@@ -168,7 +327,7 @@ fn layout<T>(value: &Value) -> Result<(usize, usize), String> {
             value.len
         ));
     }
-    if value.data.is_null() || !(value.data as usize).is_multiple_of(align_of::<T>()) {
+    if value.data.is_null() || !(value.data as usize).is_multiple_of(align) {
         return Err("its samples aren't where an image of its type can be".into());
     }
     let samples = value.len / size;
@@ -234,6 +393,7 @@ impl<'a> Input<'a> {
                     }
                 })
             }
+            kind if kind.on_device() => DeviceValue::read(value).map(Input::DeviceValue),
             Kind::SCALAR => Ok(Input::Scalar(value.scalar)),
             Kind::TABLE => {
                 // SAFETY: as the caller promises.
@@ -380,6 +540,18 @@ impl<'a> Outputs<'a> {
                 samples,
             },
         })
+    }
+
+    /// Output `index`, a frame or an image of `format` on the host's GPU, for its kernels to
+    /// write (P2.03c). The host makes it only for a step it runs on the GPU.
+    pub fn device(&mut self, index: usize, format: Format) -> Result<DeviceValue<'a>, String> {
+        format.check().map_err(|e| format!("output {index}: {e}"))?;
+        let made = self.ask(index, &format.on_gpu())?;
+        let device = DeviceValue::read(&made).map_err(|e| format!("output {index}: {e}"))?;
+        if !made.kind.on_device() || device.format != format {
+            return Err(format!("the host made output {index} other than asked"));
+        }
+        Ok(device)
     }
 
     /// Output `index`, one number.

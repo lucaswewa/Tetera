@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-02
-- Phase: P2.03b (P2.03c adds device values in the pipeline)
+- Phase: P2.03b; amended in P2.03c, device values in the pipeline
 
 ## Context
 
@@ -71,3 +71,27 @@
 - **The host compiles CUDA C for the extension with NVRTC:** a compiler at run time for every extension, and slower starts. Fat binaries and PTX are what Tetera's own kernels are already; NVRTC can be added later.
 - **Buffers kept by the step between runs:** handles that outlive calls, and leaks when one is forgotten. The call's buffers are enough until device values carry frames (P2.03c).
 - **Checking that a pointer argument is one of the extension's buffers:** the driver gives sizes, not types, so a pointer can't be told from a number.
+
+## Amendment, P2.03c: device values, and backends
+
+- **A frame or an image on the GPU crosses as a device kind** of ABI 1's `Value`: its frame or image kind with one bit more, `Kind::DEVICE` (0x100). `data` is its device address, `stride` its pitch, `len` its bytes there. The value's layout doesn't change. Kinds stay numbers, so a host or an extension that doesn't know one refuses it.
+- **A node says where it runs:** the CPU, the GPU, or both, as the pipeline's `backends` do. The SDK's `NodeDescriptor::on_gpu` and `on_gpu_alone` set them.
+- **On the GPU, only with the permission:**
+  - a node on the GPU from an extension whose manifest names `gpu` runs there when the backends have a GPU, as a stock node on CUDA does;
+  - without the permission, a node on both runs on the CPU alone, with a warning, and a node on the GPU alone refuses its extension.
+- **Without a GPU, a node on the GPU alone is unavailable.** The server tells the registry why there is none, and then:
+  - the catalogue gives the node an `unavailable` field saying why;
+  - a recipe naming it is refused;
+  - a run without a GPU refuses its step, even when the registry wasn't told.
+- **Its inputs are lent where they are,** the pipeline's own device buffers by their addresses. They are read only, as host inputs are, and an extension's kernel that writes one breaks its promise.
+- **Its outputs are made on the GPU** by the host's `output`, asked with a device kind, and only for a step the pipeline runs there:
+  - each is zeroed and packed, a row's pitch its samples' bytes;
+  - each is made with the pipeline's backend, as a stock node's output is, so it counts against no extension's budget;
+  - it is the pipeline's value once the call ends, read by the next node without a copy.
+- **The SDK checks a device value as it checks an image on the host:** its kind, size and channels, and its pitch against a row, its bytes against its rows, and its address against its sample's alignment. `DeviceValue` gives its format, address and pitch, and its address as a kernel's argument. `Outputs::device` asks for one.
+- **The pipeline's backend and the GPU lent to extensions** share their context and their default stream, so a kernel an extension launches is ordered with the stock nodes' work without events. The server lends the one its previews have.
+- **`Input` is `#[non_exhaustive]`**, so a kind ABI 1 grows before its freeze doesn't break an extension's match.
+- **Costs:**
+  - an extension's node isn't fused with the stock nodes (P1.08c's fusion stays theirs);
+  - a pitch is always a row's samples, as the pipeline's device values are packed;
+  - a node on the GPU of a server that has one, but couldn't lend it to extensions, fails its runs, saying why.

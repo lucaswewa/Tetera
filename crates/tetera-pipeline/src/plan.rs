@@ -164,6 +164,12 @@ impl Plan {
                 }
             };
             let descriptor = node.descriptor().clone();
+            if let Some(why) = registry.unavailable(&descriptor) {
+                problem(
+                    at.clone(),
+                    format!("`{}` is unavailable: {why}", descriptor.id),
+                );
+            }
             for name in use_.inputs.keys() {
                 if !descriptor.inputs.iter().any(|p| p.name == name.as_str()) {
                     problem(

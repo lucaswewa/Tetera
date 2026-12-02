@@ -252,6 +252,14 @@ mod device {
             })
         }
 
+        /// A zeroed mosaic of `layout` on `gpu`.
+        pub fn zeros(gpu: &CudaBackend, layout: MosaicLayout) -> Result<Self> {
+            Ok(Self {
+                layout,
+                buffer: gpu.zeros(layout.sites())?,
+            })
+        }
+
         /// A mosaic of `layout` already on the device, in `buffer`.
         pub(crate) fn from_parts(layout: MosaicLayout, buffer: DeviceBuffer<u16>) -> Self {
             debug_assert_eq!(buffer.len(), layout.sites());

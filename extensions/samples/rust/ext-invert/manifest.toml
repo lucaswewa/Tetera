@@ -6,6 +6,7 @@ license = "MIT"
 description = "An image's samples inverted: the largest value less each sample."
 extension-api = "^1"
 kind = "rust"
+permissions = ["gpu"]
 
 [provides]
 nodes = ["samples.invert"]

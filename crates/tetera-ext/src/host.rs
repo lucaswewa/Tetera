@@ -5,7 +5,8 @@
 //! the call's failure, and the server goes on.
 //!
 //! The GPU's functions (P2.03b) are lent to a node's `prepare` and `run`, each through the
-//! extension's access, its buffers the call's ([`crate::gpu`]).
+//! extension's access, its buffers the call's ([`crate::gpu`]). A step the pipeline runs on the
+//! GPU has its frames and images made there (P2.03c).
 
 use crate::gpu::{Access, Buffers};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -13,6 +14,16 @@ use std::sync::Arc;
 use tetera_ext_sdk::__glue::message;
 use tetera_ext_sdk::abi::{self, Arg, Ctx, HostTable, Launch, Status, Str, Value};
 use tetera_ext_sdk::owned::{Data, MAX_OUTPUTS};
+
+/// An output a step made: on the host, or on the GPU, the pipeline's own value (P2.03c).
+#[derive(Debug, PartialEq)]
+pub(crate) enum Made {
+    /// On the host.
+    Host(Data),
+    /// A frame or an image on the GPU.
+    #[cfg(feature = "cuda")]
+    Device(tetera_pipeline::Value),
+}
 
 /// What one call to an extension told the host: its context, lent to the host's functions.
 #[derive(Debug, Default)]
@@ -28,7 +39,10 @@ pub(crate) struct Call {
     /// Whether a step is running: outputs are made only then.
     pub running: bool,
     /// The outputs made, by index.
-    pub outputs: Vec<Option<Data>>,
+    pub outputs: Vec<Option<Made>>,
+    /// The GPU the pipeline runs this step on: its frames and images are made there (P2.03c).
+    #[cfg(feature = "cuda")]
+    pub device: Option<tetera_compute::CudaBackend>,
     /// The extension's GPU, lent to a node's `prepare` and `run` (P2.03b).
     pub gpu: Option<Arc<Access>>,
     /// The device buffers the call allocated, freed when it ends.
@@ -136,19 +150,14 @@ unsafe extern "C" fn output(ctx: Ctx, index: usize, spec: *const Value, out: *mu
         if call.outputs.get(index).is_some_and(Option::is_some) {
             return refuse(call, "made twice".into());
         }
-        let mut made = match Data::made(spec) {
+        let made = if spec.kind.on_device() {
+            on_device(call, spec)
+        } else {
+            on_host(spec)
+        };
+        let (value, made) = match made {
             Ok(made) => made,
             Err(why) => return refuse(call, why),
-        };
-        let mut value = match made.lend(&mut Vec::new()) {
-            Ok(value) => value,
-            Err(why) => return refuse(call, why),
-        };
-        value.data = made.samples_mut();
-        // A table's JSON, lent above, is gone with this call: the extension wrote it.
-        value.text = Str {
-            ptr: std::ptr::null(),
-            len: 0,
         };
         // SAFETY: checked non-null above; the extension lends it for the call.
         unsafe { out.write(value) };
@@ -160,6 +169,36 @@ unsafe extern "C" fn output(ctx: Ctx, index: usize, spec: *const Value, out: *mu
         Status::OK
     })
 }
+
+/// An output on the host, made as `spec` asks, and its value for the extension to fill.
+fn on_host(spec: &Value) -> Result<(Value, Made), String> {
+    let mut made = Data::made(spec)?;
+    let mut value = made.lend(&mut Vec::new())?;
+    value.data = made.samples_mut();
+    // A table's JSON, lent above, is gone with this call: the extension wrote it.
+    value.text = Str {
+        ptr: std::ptr::null(),
+        len: 0,
+    };
+    Ok((value, Made::Host(made)))
+}
+
+/// A frame or an image on the GPU, made as `spec` asks for a step the pipeline runs there.
+#[cfg(feature = "cuda")]
+fn on_device(call: &Call, spec: &Value) -> Result<(Value, Made), String> {
+    let gpu = call.device.as_ref().ok_or(NOT_ON_GPU)?;
+    let (made, value) = crate::device::make(gpu, spec)?;
+    Ok((value, Made::Device(made)))
+}
+
+/// None, without CUDA.
+#[cfg(not(feature = "cuda"))]
+fn on_device(_: &Call, _: &Value) -> Result<(Value, Made), String> {
+    Err(NOT_ON_GPU.into())
+}
+
+/// Why an output on the GPU is refused a step not run there.
+const NOT_ON_GPU: &str = "on the GPU, made only for a step the host runs there";
 
 unsafe extern "C" fn fail(ctx: Ctx, why: Str) {
     guarded(ctx, "fail", |call| {

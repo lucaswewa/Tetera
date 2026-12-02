@@ -93,6 +93,22 @@ fn samples(
     Ok(n)
 }
 
+/// The samples of the frame or the image `spec` asks for, on the host or the GPU, checked: its
+/// size and channels, a mosaic's tile and bits, and no more than [`MAX_OUTPUT`] bytes.
+pub fn samples_of(spec: &abi::Value) -> Result<usize, String> {
+    let (width, height, channels) = (spec.width, spec.height, spec.channels);
+    match spec.kind.on_host() {
+        Kind::RAW => {
+            mosaic(spec.bayer, spec.bits)?;
+            samples(width, height, channels, &[1], 2)
+        }
+        Kind::U8 => samples(width, height, channels, &[1, 3, 4], 1),
+        Kind::U16 => samples(width, height, channels, &[1, 3, 4], 2),
+        Kind::F32 => samples(width, height, channels, &[1, 3, 4], 4),
+        Kind(other) => Err(format!("its kind is {other}, no frame or image")),
+    }
+}
+
 /// A mosaic's tile and bits, checked.
 pub(crate) fn mosaic(bayer: u32, bits: u32) -> Result<(), String> {
     if bayer > abi::bayer::GBRG {
@@ -109,34 +125,30 @@ impl Data {
     pub fn made(spec: &abi::Value) -> Result<Data, String> {
         let (width, height, channels) = (spec.width, spec.height, spec.channels);
         match spec.kind {
-            Kind::RAW => {
-                mosaic(spec.bayer, spec.bits)?;
-                let n = samples(width, height, channels, &[1], 2)?;
-                Ok(Data::Raw {
-                    width,
-                    height,
-                    bayer: spec.bayer,
-                    bits: spec.bits,
-                    sites: vec![0; n],
-                })
-            }
+            Kind::RAW => Ok(Data::Raw {
+                width,
+                height,
+                bayer: spec.bayer,
+                bits: spec.bits,
+                sites: vec![0; samples_of(spec)?],
+            }),
             Kind::U8 => Ok(Data::U8 {
                 width,
                 height,
                 channels,
-                samples: vec![0; samples(width, height, channels, &[1, 3, 4], 1)?],
+                samples: vec![0; samples_of(spec)?],
             }),
             Kind::U16 => Ok(Data::U16 {
                 width,
                 height,
                 channels,
-                samples: vec![0; samples(width, height, channels, &[1, 3, 4], 2)?],
+                samples: vec![0; samples_of(spec)?],
             }),
             Kind::F32 => Ok(Data::F32 {
                 width,
                 height,
                 channels,
-                samples: vec![0.0; samples(width, height, channels, &[1, 3, 4], 4)?],
+                samples: vec![0.0; samples_of(spec)?],
             }),
             Kind::SCALAR => Ok(Data::Scalar(spec.scalar)),
             Kind::TABLE => {

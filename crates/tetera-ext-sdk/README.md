@@ -107,6 +107,27 @@ samples.download(0, &mut floats)?;
 - **An argument** is a number (`Arg::value`) or a buffer's address (`Arg::buffer`), lent for the launch. What the kernel does with it is the extension's: the host can't check it, and a kernel that faults spoils the GPU for the server, as a stock kernel's fault would.
 - **In memory,** there is no GPU: each function is refused, saying so.
 
+### A node on the GPU
+
+A node may run on the GPU, its frames and images staying there (P2.03c). It says so in its descriptor, and its step is then given a `DeviceValue` for each frame or image, and makes its outputs there:
+
+```rust
+NodeDescriptor::new("samples.invert", "Each sample inverted.").on_gpu() // or .on_gpu_alone()
+
+Input::DeviceValue(image) => {
+    let out = outputs.device(0, image.format())?;
+    let (in_pitch, out_pitch) = (image.pitch() as u64, out.pitch() as u64);
+    gpu.launch(kernel, launch, &[image.arg(), Arg::value(&in_pitch), out.arg(), Arg::value(&out_pitch), /* … */])?;
+}
+```
+
+- **Its backends:** `on_gpu` for both the CPU and the GPU, `on_gpu_alone` for the GPU alone. With a GPU, the host runs it there. Without one, a node on both is given values on the host, and a node on the GPU alone is unavailable: the catalogue says why, and a recipe naming it is refused.
+- **The `gpu` permission** is needed. Without it, a node on both runs on the CPU, and a node on the GPU alone refuses its extension.
+- **A `DeviceValue`** is a frame or an image on the host's GPU: its `Format` (kind, size, channels, and a mosaic's tile and bits), its device address, and its pitch, the bytes from one row's start to the next's. Its samples are touched only by the extension's kernels. The SDK checks its pitch against a row and its bytes against its rows before giving it.
+- **An input** is the pipeline's own buffer, lent for the call and read only.
+- **An output** is made by the host, zeroed, for the kernel to write; it becomes the pipeline's value, read by the next node without a copy.
+- **`Input` is non-exhaustive:** a match on it needs an arm for the rest, as ABI 1 may grow until Milestone 2's close.
+
 ## Testing a node without Tetera
 
 ```rust

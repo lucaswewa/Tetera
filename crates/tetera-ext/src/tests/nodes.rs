@@ -18,8 +18,9 @@ use tetera_pipeline::{Context, Plan, Recipe, Registry, Value};
 
 const ECHO_NODES: &str = r#"["echo.copy", "echo.count", "echo.twice", "echo.wrong", "echo.gap", "echo.fail", "echo.panic"]"#;
 
-/// A package of crate `name`'s library as extension `id`, providing `nodes`.
-fn package(name: &str, id: &str, nodes: &str) -> Vec<u8> {
+/// A package of crate `name`'s library as extension `id`, providing `nodes`, naming
+/// `permissions`.
+fn package(name: &str, id: &str, nodes: &str, permissions: &str) -> Vec<u8> {
     let library_path = format!("lib/lib{}.so", name.replace('-', "_"));
     let manifest = std::fs::read_to_string(
         workspace().join("extensions/samples/rust/ext-hello/manifest.toml"),
@@ -27,7 +28,11 @@ fn package(name: &str, id: &str, nodes: &str) -> Vec<u8> {
     .unwrap()
     .replace("org.tetera.samples.hello", id)
     .replace("lib/libext_hello.so", &library_path)
-    .replace("[\"hello.greet\"]", nodes);
+    .replace("[\"hello.greet\"]", nodes)
+    .replace(
+        "kind = \"rust\"",
+        &format!("kind = \"rust\"\npermissions = {permissions}"),
+    );
     let mut writer = Writer::new();
     writer
         .file("manifest.toml", manifest.as_bytes())
@@ -39,15 +44,25 @@ fn package(name: &str, id: &str, nodes: &str) -> Vec<u8> {
 
 /// A start with `packages` installed: the extensions loaded, and the registry with theirs.
 fn start(scratch: &Scratch, packages: &[(&str, &str, &str)]) -> (Extensions, Registry, usize) {
+    start_lent(scratch, packages, "[]", Err("none lent".into()))
+}
+
+/// The same, each package naming `permissions`, the start lent `gpu`.
+fn start_lent(
+    scratch: &Scratch,
+    packages: &[(&str, &str, &str)],
+    permissions: &str,
+    gpu: crate::Lent,
+) -> (Extensions, Registry, usize) {
     let root = scratch.0.join("extensions");
     let extensions = Extensions::open(&root).unwrap();
     for (name, id, nodes) in packages {
-        extensions
-            .install(Cursor::new(package(name, id, nodes)))
-            .unwrap();
+        let bytes = package(name, id, nodes, permissions);
+        extensions.install(Cursor::new(bytes)).unwrap();
     }
     drop(extensions);
     let mut extensions = Extensions::open(&root).unwrap();
+    extensions.lend_gpu(gpu);
     extensions.load();
     let mut registry = Registry::stock();
     let n = extensions.register_nodes(&mut registry);
@@ -286,23 +301,76 @@ fn a_node_the_pipeline_cant_take_refuses_its_extension() {
     let (_, n, whys, left) = register(vec![
         fake("org.example.bare", vec![Item::new("bare.node")]),
         edited("bad.port", |m| m["inputs"][0]["name"] = "Image".into()),
-        edited("on.gpu", |m| m["backends"]["cuda"] = true.into()),
+        edited("on.gpu", |m| {
+            m["backends"] = serde_json::json!({ "cpu": false, "cuda": true });
+        }),
+        edited("on.nothing", |m| m["backends"]["cpu"] = false.into()),
         edited("is.fusable", |m| m["fusable"] = true.into()),
         edited("is.encoded", |m| {
             m["inputs"][0]["type"] = serde_json::json!({ "kind": "encoded", "format": "jpeg" });
         }),
     ]);
     assert_eq!((n, left), (0, 0));
-    assert_eq!(whys.len(), 5, "{whys:?}");
+    assert_eq!(whys.len(), 6, "{whys:?}");
     for (why, says) in whys.iter().zip([
         "node `bare.node`'s descriptor isn't the pipeline's: missing field `version`",
         "node `bad.port`: input `Image` isn't a lower-case word",
-        "node `on.gpu` runs on the GPU: an extension's node runs on the CPU until P2.03c",
+        "node `on.gpu` runs on the GPU alone, which needs the `gpu` permission, and \
+         org.example.on-gpu's manifest doesn't name it",
+        "node `on.nothing` runs neither on the CPU nor on the GPU",
         "node `is.fusable` says it is fusable: fusion is the stock nodes'",
         "node `is.encoded`'s port `image` carries an encoded image, which ABI 1 doesn't",
     ]) {
         assert!(why.starts_with(says), "`{why}` isn't `{says}`");
     }
+}
+
+#[test]
+fn a_node_on_the_gpu_runs_there_with_the_permission_and_on_the_cpu_without_it() {
+    let both = |m: &mut serde_json::Map<String, serde_json::Value>| {
+        m["backends"] = serde_json::json!({ "cpu": true, "cuda": true });
+    };
+    let alone = |m: &mut serde_json::Map<String, serde_json::Value>| {
+        m["backends"] = serde_json::json!({ "cpu": false, "cuda": true });
+    };
+    let with = |id: &str, permitted: bool, edit: fn(&mut serde_json::Map<_, _>)| {
+        let mut i = item(id);
+        edit(&mut i.more);
+        let mut loaded = fake(&format!("org.example.{}", id.replace('.', "-")), vec![i]);
+        loaded.gpu = std::sync::Arc::new(crate::gpu::Access::new(
+            &loaded.id,
+            permitted,
+            Err("none lent".into()),
+        ));
+        loaded
+    };
+    let (mut registry, n, whys, _) = register(vec![
+        with("both.allowed", true, both),
+        with("both.not", false, both),
+        with("alone.allowed", true, alone),
+    ]);
+    assert_eq!((n, whys.len()), (3, 0), "{whys:?}");
+    let backends = |id: &str| registry.find(id, None).unwrap().descriptor().backends;
+    assert!(backends("both.allowed").cuda && backends("both.allowed").cpu);
+    assert!(
+        !backends("both.not").cuda,
+        "without the permission, the CPU alone"
+    );
+    assert!(backends("alone.allowed").cuda && !backends("alone.allowed").cpu);
+    // Without a GPU, the node on the GPU alone is unavailable, its extension named.
+    registry.without_gpu("asked for the CPU");
+    let catalogue = registry.catalogue();
+    let entry = catalogue
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["id"] == "alone.allowed")
+        .unwrap();
+    assert_eq!(
+        entry["unavailable"],
+        "it runs on the GPU alone, and there is none: asked for the CPU"
+    );
+    assert_eq!(entry["extension"]["id"], "org.example.alone-allowed");
 }
 
 #[test]
@@ -374,44 +442,135 @@ fn each_kind_of_value_converts_both_ways() {
     );
 }
 
+/// Three nodes: a resize on the GPU, `node`, and a resize on the GPU.
+#[cfg(feature = "cuda")]
+fn between(node: &str, params: &str) -> String {
+    format!(
+        r#"{{
+        "name": "between",
+        "inputs": {{"image": {{"kind": "image", "channels": 1, "sample": "u16"}}}},
+        "nodes": [
+            {{"id": "before", "node": "tetera.resize", "params": {{"width": 32, "height": 16}}, "inputs": {{"image": "image"}}}},
+            {{"id": "it", "node": "{node}", "params": {params}, "inputs": {{"image": "before.image"}}}},
+            {{"id": "after", "node": "tetera.resize", "params": {{"width": 16, "height": 8}}, "inputs": {{"image": "it.image"}}}}
+        ],
+        "outputs": {{"image": "after.image"}}
+    }}"#
+    )
+}
+
+/// `recipe` run with `input` on the CPU and on the GPU: both outputs, and the GPU's copies.
+#[cfg(feature = "cuda")]
+fn twin(
+    registry: &Registry,
+    recipe: &str,
+    input: &Value,
+) -> (
+    BTreeMap<String, Value>,
+    BTreeMap<String, Value>,
+    tetera_pipeline::Copies,
+) {
+    let inputs = || BTreeMap::from([("image".to_owned(), input.clone())]);
+    let gpu = Compute::from_probe(&tetera_compute::SystemProbe).unwrap();
+    let cpu = Compute::cpu_only().unwrap();
+    let recipe = Recipe::from_json(recipe).unwrap();
+    let mut on_cpu = Plan::new(&recipe, registry).unwrap();
+    let expected = on_cpu.run(&Context { compute: &cpu }, inputs()).unwrap();
+    let mut plan = Plan::new(&recipe, registry).unwrap();
+    let got = plan.run(&Context { compute: &gpu }, inputs()).unwrap();
+    (expected, got, plan.copies())
+}
+
 #[test]
 #[cfg(feature = "cuda")]
-fn between_gpu_nodes_an_extensions_node_gets_its_values_on_the_host_each_copy_counted() {
+fn between_gpu_nodes_a_node_on_the_cpu_gets_its_values_on_the_host_each_copy_counted() {
     let _gpu = tetera_compute::cuda_or_skip!();
     let scratch = Scratch::new();
     let (_, registry, _) = start(
+        &scratch,
+        &[("ext-fixture-echo", "org.example.echo", ECHO_NODES)],
+    );
+    let samples: Vec<u16> = (0..64 * 32).map(|i| (i % 4_096) as u16).collect();
+    let input = Value::U16(Image::new(64, 32, 1, samples).unwrap());
+    let (expected, got, copies) = twin(&registry, &between("echo.copy", "{}"), &input);
+    assert_eq!(got, expected, "the same on the GPU as on the CPU");
+    // Up for the first resize, down for the extension's node, up for the second, down out.
+    assert_eq!((copies.uploads, copies.downloads), (2, 2), "{copies:?}");
+}
+
+#[test]
+#[cfg(feature = "cuda")]
+fn on_the_gpu_ext_invert_equals_itself_on_the_cpu_with_no_copy_to_the_host() {
+    use crate::HostGpu;
+    use tetera_compute::budget::VramBudgets;
+    let backend = tetera_compute::cuda_or_skip!();
+    let scratch = Scratch::new();
+    let budget = VramBudgets::new(1 << 30)
+        .reserve("extensions", 64 << 20)
+        .unwrap();
+    let gpu = HostGpu::new(backend, budget);
+    let (_, registry, n) = start_lent(
         &scratch,
         &[(
             "ext-invert",
             "org.tetera.samples.invert",
             r#"["samples.invert"]"#,
         )],
+        r#"["gpu"]"#,
+        Ok(gpu.clone()),
     );
-    let recipe = r#"{
-        "name": "between",
-        "inputs": {"image": {"kind": "image", "channels": 1, "sample": "u16"}},
-        "nodes": [
-            {"id": "before", "node": "tetera.resize", "params": {"width": 32, "height": 16}, "inputs": {"image": "image"}},
-            {"id": "invert", "node": "samples.invert", "params": {"maximum": 4095}, "inputs": {"image": "before.image"}},
-            {"id": "after", "node": "tetera.resize", "params": {"width": 16, "height": 8}, "inputs": {"image": "invert.image"}}
-        ],
-        "outputs": {"image": "after.image"}
-    }"#;
+    assert_eq!(n, 1);
+    let invert = registry.find("samples.invert", None).unwrap();
+    let backends = invert.descriptor().backends;
+    assert!(backends.cpu && backends.cuda, "{backends:?}");
+
+    // Between two GPU nodes: up for the first resize, down out, and nothing else.
     let samples: Vec<u16> = (0..64 * 32).map(|i| (i % 4_096) as u16).collect();
-    let input = || {
-        BTreeMap::from([(
-            "image".to_owned(),
-            Value::U16(Image::new(64, 32, 1, samples.clone()).unwrap()),
-        )])
-    };
-    let gpu = Compute::from_probe(&tetera_compute::SystemProbe).unwrap();
-    let cpu = Compute::cpu_only().unwrap();
-    let mut on_cpu = Plan::new(&Recipe::from_json(recipe).unwrap(), &registry).unwrap();
-    let expected = on_cpu.run(&Context { compute: &cpu }, input()).unwrap();
-    let mut plan = Plan::new(&Recipe::from_json(recipe).unwrap(), &registry).unwrap();
-    let got = plan.run(&Context { compute: &gpu }, input()).unwrap();
+    let input = Value::U16(Image::new(64, 32, 1, samples).unwrap());
+    let recipe = between("samples.invert", r#"{"maximum": 4095}"#);
+    let (expected, got, copies) = twin(&registry, &recipe, &input);
     assert_eq!(got, expected, "the same on the GPU as on the CPU");
-    let copies = plan.copies();
-    // Up for the first resize, down for the extension's node, up for the second, down out.
-    assert_eq!((copies.uploads, copies.downloads), (2, 2), "{copies:?}");
+    assert_eq!((copies.uploads, copies.downloads), (1, 1), "{copies:?}");
+
+    // Each sample type, its own sizes and channels, exactly, odd sizes past a block's edge.
+    let (w, h) = (37, 11);
+    let n = |c: usize| w as usize * h as usize * c;
+    let cases = [
+        (
+            Value::U8(Image::new(w, h, 3, (0..n(3)).map(|i| (i % 256) as u8).collect()).unwrap()),
+            r#"{"kind": "image", "channels": 3, "sample": "u8"}"#,
+            r#"{"maximum": 200}"#,
+        ),
+        (
+            Value::U16(Image::new(w, h, 1, (0..n(1)).map(|i| (i * 37) as u16).collect()).unwrap()),
+            r#"{"kind": "image", "channels": 1, "sample": "u16"}"#,
+            "{}",
+        ),
+        (
+            Value::F32(
+                Image::new(w, h, 4, (0..n(4)).map(|i| i as f32 / 7.0 - 3.0).collect()).unwrap(),
+            ),
+            r#"{"kind": "image", "channels": 4, "sample": "f32"}"#,
+            r#"{"maximum": 2.5}"#,
+        ),
+    ];
+    for (input, ty, params) in cases {
+        let recipe = format!(
+            r#"{{"name": "alone", "inputs": {{"image": {ty}}},
+            "nodes": [{{"id": "it", "node": "samples.invert", "params": {params}, "inputs": {{"image": "image"}}}}],
+            "outputs": {{"image": "it.image"}}}}"#
+        );
+        let (expected, got, copies) = twin(&registry, &recipe, &input);
+        assert_eq!(got, expected, "{ty}");
+        assert_eq!(
+            (copies.uploads, copies.downloads),
+            (1, 1),
+            "{ty}: {copies:?}"
+        );
+    }
+    assert_eq!(
+        gpu.budget().used(),
+        0,
+        "its outputs are the pipeline's, not its budget's"
+    );
 }

@@ -37,10 +37,10 @@ pub mod values;
 use abi::{Ctx, HostTable, Status, Str};
 pub use gpu::{Arg, DeviceBuffer, Gpu, Kernel, Launch, Module};
 pub use memory::{InMemory, prepare_in_memory, run_in_memory};
-pub use node::{Node, NodeDescriptor, Nodes, Port, PortType, Sample};
+pub use node::{Backends, Node, NodeDescriptor, Nodes, Port, PortType, Sample};
 pub use owned::Data;
 use serde::{Deserialize, Serialize};
-pub use values::{Image, ImageMut, Input, Outputs, Raw, RawMut};
+pub use values::{DeviceValue, Format, Image, ImageMut, Input, Outputs, Raw, RawMut};
 
 /// What an extension gives, each by its id: the names must be exactly its manifest's
 /// `provides`.

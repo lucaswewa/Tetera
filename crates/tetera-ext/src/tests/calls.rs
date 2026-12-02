@@ -3,6 +3,7 @@
 
 use super::libraries::{library, workspace};
 use crate::calls::{Data, MAX_OUTPUTS};
+use crate::host::Made;
 use crate::loader::{Loaded, load_library};
 use crate::{Manifest, Step};
 use std::collections::BTreeMap;
@@ -415,12 +416,12 @@ fn the_hosts_output_refuses_what_abi_1_doesnt_ask() {
     assert_eq!(call.outputs.len(), 3);
     assert_eq!(
         call.outputs[2],
-        Some(Data::U8 {
+        Some(Made::Host(Data::U8 {
             width: 3,
             height: 1,
             channels: 3,
             samples: vec![0; 9]
-        })
+        }))
     );
 }
 

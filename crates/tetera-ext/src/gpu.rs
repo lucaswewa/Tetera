@@ -106,6 +106,11 @@ impl Access {
     }
 
     /// The host's GPU, if the extension may use it: or why not.
+    /// Whether its manifest names the `gpu` permission.
+    pub fn permitted(&self) -> bool {
+        self.permitted
+    }
+
     fn ready(&self) -> Result<&HostGpu, String> {
         if !self.permitted {
             return Err(format!(

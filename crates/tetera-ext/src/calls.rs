@@ -6,13 +6,16 @@
 //!   value says, filled by the extension, and kept by the host. A run's outputs must have no
 //!   gap.
 //! - **A step's failure, or its panic,** is the call's error, never the server's.
+//! - **A step the pipeline runs on the GPU** (P2.03c) is lent its frames and images there, and
+//!   its outputs are made there.
 
 use crate::gpu::Access;
-use crate::host::{Call, HOST};
+use crate::host::{Call, HOST, Made};
 use crate::loader::Loaded;
+use std::borrow::Cow;
 use std::ffi::c_void;
 use std::sync::Arc;
-use tetera_ext_sdk::abi::{ExtensionTable, Status, Str};
+use tetera_ext_sdk::abi::{ExtensionTable, Status, Str, Value};
 pub use tetera_ext_sdk::owned::{Data, MAX_OUTPUT, MAX_OUTPUTS};
 
 /// An extension's node, prepared: it runs on the host's values, and is released once, when it
@@ -85,22 +88,45 @@ impl Step {
         &self.node
     }
 
-    /// Runs on `inputs`, lent for the call: its outputs, in order, or why not.
+    /// Runs on `inputs`, on the host, lent for the call: its outputs, in order, or why not.
     pub fn run(&mut self, inputs: &[Data]) -> Result<Vec<Data>, String> {
+        let lends: Vec<Lend<'_>> = inputs
+            .iter()
+            .map(|d| Lend::Host(Cow::Borrowed(d)))
+            .collect();
+        self.call(&lends, |_| {})?
+            .into_iter()
+            .map(|made| match made {
+                Made::Host(data) => Ok(data),
+                #[cfg(feature = "cuda")]
+                Made::Device(_) => Err(format!("`{}` made an output on the GPU", self.node)),
+            })
+            .collect()
+    }
+
+    /// Runs on `inputs`, lent for the call, `on` readying the call first: its outputs, in
+    /// order, or why not.
+    pub(crate) fn call(
+        &mut self,
+        inputs: &[Lend<'_>],
+        on: impl FnOnce(&mut Call),
+    ) -> Result<Vec<Made>, String> {
         let node = self.node.clone();
         let mut texts = Vec::with_capacity(inputs.len());
         let mut lent = Vec::with_capacity(inputs.len());
         for (i, input) in inputs.iter().enumerate() {
-            lent.push(
-                input
+            lent.push(match input {
+                Lend::Host(data) => data
                     .lend(&mut texts)
                     .map_err(|e| format!("`{node}`: input {i}: {e}"))?,
-            );
+                Lend::Lent(value) => *value,
+            });
         }
         let mut call = Call::to(&self.id);
         call.running = true;
         call.panic_in = self.panic_in;
         call.gpu = Some(self.gpu.clone());
+        on(&mut call);
         // SAFETY: the host's table is static; the call, the inputs lent and their texts outlive
         // the call to `run`; the handle is the step's, not released, and taken mutably here.
         let status =
@@ -126,6 +152,20 @@ impl Step {
             })
             .collect()
     }
+}
+
+/// A step's input: a value on the host, lent as ABI 1's for the call, or one lent already, a
+/// frame or an image on the GPU (P2.03c).
+#[derive(Debug)]
+pub(crate) enum Lend<'a> {
+    /// On the host.
+    Host(Cow<'a, Data>),
+    /// Lent already: its buffer outlives the call.
+    #[cfg_attr(
+        not(feature = "cuda"),
+        expect(dead_code, reason = "only a value on the GPU is lent already")
+    )]
+    Lent(Value),
 }
 
 impl Drop for Step {

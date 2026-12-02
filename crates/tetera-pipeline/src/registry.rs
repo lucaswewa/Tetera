@@ -6,10 +6,11 @@ use std::fmt;
 use std::sync::Arc;
 use tetera_core::{Error, Result};
 
-/// Nodes by id, then version.
+/// Nodes by id, then version; and why there is no GPU, when the server has none.
 #[derive(Clone, Default)]
 pub struct Registry {
     nodes: BTreeMap<String, BTreeMap<u32, Arc<dyn Node>>>,
+    no_gpu: Option<String>,
 }
 
 impl fmt::Debug for Registry {
@@ -81,6 +82,23 @@ impl Registry {
         })
     }
 
+    /// The same, without a GPU, for `why` (P2.03c): each node on the GPU alone is unavailable,
+    /// the catalogue saying why, and a recipe naming one is refused.
+    pub fn without_gpu(&mut self, why: impl Into<String>) {
+        self.no_gpu = Some(why.into());
+    }
+
+    /// Why the node `descriptor` declares can't run here, if it can't: on the GPU alone, without
+    /// one.
+    pub fn unavailable(&self, descriptor: &Descriptor) -> Option<String> {
+        match &self.no_gpu {
+            Some(why) if !descriptor.backends.cpu => Some(format!(
+                "it runs on the GPU alone, and there is none: {why}"
+            )),
+            _ => None,
+        }
+    }
+
     /// Every node's descriptor, by id, then version.
     pub fn descriptors(&self) -> impl Iterator<Item = &Descriptor> {
         self.nodes
@@ -89,11 +107,17 @@ impl Registry {
             .map(|n| n.descriptor())
     }
 
-    /// The catalogue: every descriptor, as JSON.
+    /// The catalogue: every descriptor, as JSON, and why a node is `unavailable`, if it is.
     pub fn catalogue(&self) -> serde_json::Value {
         serde_json::Value::Array(
             self.descriptors()
-                .map(|d| serde_json::to_value(d).expect("a descriptor is JSON"))
+                .map(|d| {
+                    let mut json = serde_json::to_value(d).expect("a descriptor is JSON");
+                    if let Some(why) = self.unavailable(d) {
+                        json["unavailable"] = why.into();
+                    }
+                    json
+                })
                 .collect(),
         )
     }

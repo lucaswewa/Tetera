@@ -203,6 +203,16 @@ pub(crate) fn extensions_gpu(instrument: &Instrument, mib: u64) -> tetera_ext::L
     Ok(gpu)
 }
 
+/// The stock nodes' registry for `instrument`: without a GPU, it says why, so that a node on the
+/// GPU alone is unavailable, and the catalogue says why (P2.03c).
+fn stock_registry(instrument: &Instrument) -> tetera_pipeline::Registry {
+    let mut registry = tetera_pipeline::Registry::stock();
+    if instrument.previews.kind() == tetera_compute::BackendKind::Cpu {
+        registry.without_gpu(instrument.previews.why());
+    }
+    registry
+}
+
 /// No GPU is lent without CUDA.
 #[cfg(not(feature = "cuda"))]
 pub(crate) fn extensions_gpu(_: &Instrument, _: u64) -> tetera_ext::Lent {
@@ -253,7 +263,7 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
     extensions.load();
     // One registry, the stock nodes and the loaded extensions', for the `pipeline` Thing, its
     // batches and the previews (P2.03a).
-    let mut registry = tetera_pipeline::Registry::stock();
+    let mut registry = stock_registry(&instrument);
     extensions.register_nodes(&mut registry);
     let registry = Arc::new(registry);
     instrument.attach_registry(registry.clone());
@@ -357,6 +367,23 @@ mod tests {
         };
         assert_eq!(why, expected);
         assert!(!why.is_empty());
+    }
+
+    #[test]
+    fn without_a_gpu_a_node_on_the_gpu_alone_is_unavailable_saying_why() {
+        let instrument = instrument();
+        let mut gpu_alone = tetera_pipeline::Descriptor::new("test.gpu", 1, "on the GPU").on_cuda();
+        gpu_alone.backends.cpu = false;
+        let registry = stock_registry(&instrument);
+        assert_eq!(
+            registry.unavailable(&gpu_alone),
+            Some(format!(
+                "it runs on the GPU alone, and there is none: {}",
+                instrument.previews.why()
+            ))
+        );
+        let on_both = tetera_pipeline::Descriptor::new("test.both", 1, "on both").on_cuda();
+        assert_eq!(registry.unavailable(&on_both), None, "it runs on the CPU");
     }
 
     #[test]
