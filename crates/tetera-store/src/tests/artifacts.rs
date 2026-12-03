@@ -5,7 +5,7 @@ use super::{Scratch, bayer16, check_ngff_05, frames, read_json, spec};
 use crate::artifact::kinds::{
     CellType, Column, MAX_POINTS, MAX_REPORT, MAX_ROWS, MAX_SAMPLES, MAX_SHAPES, MAX_SIDE,
 };
-use crate::artifact::{ARTIFACTS, Contents, Kind, Maker, NewArtifact, Pixels};
+use crate::artifact::{ARTIFACTS, Contents, Kind, MadeArtifact, Maker, NewArtifact, Pixels};
 use crate::dataset::IMAGE;
 use crate::store::DATABASE;
 use crate::{ArtifactInfo, Derivation, Index, Samples, Store};
@@ -615,4 +615,35 @@ fn a_results_artifacts_have_its_key_and_are_written_while_it_is() {
     let files = store.files(&result.id).unwrap();
     assert!(files.contains(&info.files[0]));
     assert_eq!(result.bytes, files.iter().map(|f| f.bytes).sum::<u64>());
+}
+
+#[test]
+fn one_made_elsewhere_is_kept_under_its_own_id_and_checked() {
+    let scratch = Scratch::new();
+    let (store, id, dir) = store(&scratch);
+    let volume = json!({ "kind": "volume", "width": 2, "height": 1, "planes": 2, "sample": "u8" });
+    let made = |id: &str, parts: Vec<Pixels>| MadeArtifact {
+        id: id.to_owned(),
+        new: new(volume.clone()),
+        parts,
+        maker: maker(),
+    };
+    let planes = vec![Pixels::U8(vec![1, 2]), Pixels::U8(vec![3, 4])];
+    let key = Some("k".to_owned());
+    let kept = store.keep_artifact(&id, made("a1", planes), key).unwrap();
+    assert_eq!(
+        (kept.id.as_str(), kept.dataset.as_str()),
+        ("a1", id.as_str())
+    );
+    assert_eq!((&kept.maker, kept.key.as_deref()), (&maker(), Some("k")));
+    assert_eq!(store.artifacts(&id).unwrap(), std::slice::from_ref(&kept));
+    let array = array(&dir, &kept, 0);
+    let samples: Vec<u8> = array.retrieve_array_subset(&array.subset_all()).unwrap();
+    assert_eq!(samples, [1, 2, 3, 4], "each plane in its place");
+    // One that lacks a plane isn't kept, and leaves nothing.
+    let short = made("a2", vec![Pixels::U8(vec![1, 2])]);
+    let why = refused(store.keep_artifact(&id, short, None));
+    assert_eq!(why, "artifact \"a\" lacks 1 of its 2 parts");
+    assert!(!dir.join(ARTIFACTS).join("a2").exists());
+    assert_eq!(store.artifacts(&id).unwrap().len(), 1);
 }

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use tetera_compute::Compute;
 use tetera_core::{Error, Result};
+use tetera_store::MadeArtifact;
 
 /// The backends a node can run on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -228,6 +229,12 @@ pub trait Step: Send {
     /// image, or changes its size.
     fn reach(&self) -> Option<u32> {
         None
+    }
+
+    /// The artifacts its last run made, taken: none, the default, for a node that makes none
+    /// (P2.07a′).
+    fn artifacts(&mut self) -> Vec<MadeArtifact> {
+        Vec::new()
     }
 }
 

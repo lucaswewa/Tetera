@@ -8,15 +8,20 @@
 //! extension's access, its buffers the call's ([`crate::gpu`]). A step the pipeline runs on the
 //! GPU has its frames and images made there (P2.03c).
 //!
-//! The instrument's (P2.06a) is lent to a workflow's run, through [`Work`].
+//! The instrument's (P2.06a) is lent to a workflow's run, through [`Work`]. Artifacts (P2.07a′)
+//! are made by a node's run, and by a workflow's.
 
+use crate::artifacts::{Did, Making};
 use crate::gpu::{Access, Buffers};
 use crate::workflows::Work;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
+use tetera_core::{Error, ErrorKind, Result};
 use tetera_ext_sdk::__glue::message;
+use tetera_ext_sdk::Input;
 use tetera_ext_sdk::abi::{self, Arg, Ctx, HostTable, Launch, Status, Str, Value};
 use tetera_ext_sdk::owned::{Data, MAX_OUTPUTS};
+use tetera_store::Pixels;
 
 /// An output a step made: on the host, or on the GPU, the pipeline's own value (P2.03c).
 #[derive(Debug, PartialEq)]
@@ -52,6 +57,10 @@ pub(crate) struct Call<'a> {
     pub buffers: Buffers,
     /// The workflow's run it is, if it is one (P2.06a).
     pub work: Option<Work<'a>>,
+    /// The artifacts of a node's run (P2.07a′).
+    pub making: Option<Making>,
+    /// The last answer about an artifact, lent until the next.
+    pub reply: String,
 }
 
 impl Call<'_> {
@@ -95,6 +104,7 @@ pub(crate) static HOST: HostTable = HostTable {
     gpu_launch,
     instrument,
     result,
+    artifact,
 };
 
 /// Runs `body` on the call `ctx` is, as the host's function `function`, its panic caught and
@@ -450,5 +460,66 @@ unsafe extern "C" fn result(ctx: Ctx, json: Str) -> Status {
                 Status::FAILED
             }
         }
+    })
+}
+
+impl Call<'_> {
+    /// Answers an artifact's `request`: its id, or why not.
+    fn artifact(
+        &mut self,
+        request: Option<&str>,
+        pixels: Result<Option<Pixels>>,
+    ) -> Result<String> {
+        let request = request.ok_or_else(|| Error::invalid_argument("it isn't UTF-8"))?;
+        let request = serde_json::from_str(request);
+        match (&mut self.work, &mut self.making) {
+            (Some(work), _) => work.artifact(request, pixels?),
+            (None, Some(making)) => match making.ask(request, pixels?)? {
+                Did::To(id) => Ok(id),
+                Did::Finished(made) => {
+                    let id = made.id.clone();
+                    making.push(*made);
+                    Ok(id)
+                }
+            },
+            (None, None) => Err(Error::invalid_argument(
+                "artifacts are made by a node's `run` and a workflow's alone",
+            )),
+        }
+    }
+}
+
+unsafe extern "C" fn artifact(
+    ctx: Ctx,
+    request: Str,
+    pixels: *const Value,
+    reply: *mut Str,
+) -> Status {
+    guarded(ctx, "artifact", |call| {
+        if reply.is_null() {
+            call.failures
+                .push("artifact: no place for its answer".into());
+            return Status::FAILED;
+        }
+        // SAFETY: the extension lends the pixels, if it gives some, for the call.
+        let given = match unsafe { pixels.as_ref() } {
+            // SAFETY: the same, for the samples that the value says it has.
+            Some(value) => unsafe { Input::read(value) }
+                .map_err(Error::invalid_argument)
+                .and_then(|input| crate::artifacts::pixels(&input).map(Some)),
+            None => Ok(None),
+        };
+        // SAFETY: the extension lends the request for the call.
+        let answered = call.artifact(unsafe { request.as_str() }, given);
+        let status = match &answered {
+            Ok(_) => Status::OK,
+            Err(e) if e.kind() == ErrorKind::Cancelled => Status::CANCELLED,
+            Err(_) => Status::FAILED,
+        };
+        call.reply = answered.unwrap_or_else(|e| e.message().to_owned());
+        // SAFETY: checked non-null above; the extension lends it for the call. The text is the
+        // call's, which keeps it until the next.
+        unsafe { reply.write(Str::of(&call.reply)) };
+        status
     })
 }

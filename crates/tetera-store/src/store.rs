@@ -4,7 +4,7 @@
 //! (P1.19a) is a dataset in its source's folder's `results/`, listed with its source and
 //! deleted with it.
 
-use crate::artifact::{ARTIFACTS, ArtifactInfo, ArtifactWriter, Maker, NewArtifact};
+use crate::artifact::{ARTIFACTS, ArtifactInfo, ArtifactWriter, MadeArtifact, Maker, NewArtifact};
 use crate::dataset::{
     self, DatasetReader, DatasetSpec, Derivation, IMAGE, METADATA, Metadata, Samples, THUMBNAIL,
 };
@@ -268,6 +268,33 @@ impl Store {
         maker: Maker,
         key: Option<String>,
     ) -> Result<ArtifactWriter> {
+        let id = uuid::Uuid::now_v7().to_string();
+        self.writer_of(id, dataset, new, maker, key)
+    }
+
+    /// Keeps `made` with dataset `dataset`, or with a result, as
+    /// [`create_artifact`](Self::create_artifact) does.
+    pub fn keep_artifact(
+        &self,
+        dataset: &str,
+        made: MadeArtifact,
+        key: Option<String>,
+    ) -> Result<ArtifactInfo> {
+        let mut writer = self.writer_of(made.id, dataset, made.new, made.maker, key)?;
+        for (part, pixels) in (0..).zip(made.parts) {
+            writer.pixels(part, pixels)?;
+        }
+        writer.finish()
+    }
+
+    fn writer_of(
+        &self,
+        id: String,
+        dataset: &str,
+        new: NewArtifact,
+        maker: Maker,
+        key: Option<String>,
+    ) -> Result<ArtifactWriter> {
         let info = self.shared.index().dataset(dataset)?;
         if let Some(frame) = new.frame.filter(|f| info.complete && *f >= info.frames) {
             return Err(Error::invalid_argument(format!(
@@ -276,7 +303,7 @@ impl Store {
             )));
         }
         let folder = self.shared.root.join(&info.path);
-        ArtifactWriter::new(self.shared.clone(), &info.id, &folder, new, maker, key)
+        ArtifactWriter::new(self.shared.clone(), id, &info.id, &folder, new, maker, key)
     }
 
     /// Dataset `dataset`'s artifacts, the oldest first: those finished.

@@ -743,45 +743,46 @@ fn a_stage_moved_by_something_else_during_a_frame_fails_it() {
     );
 }
 
-/// The fixture's workflow, installed in `b`'s scratch folder.
-fn fixture(b: &Bench) -> ExtensionWorkflow {
-    let root = b.scratch.0.join("extensions");
+/// Fixture `name`, `ext-fixture-<name>`, loaded from `scratch`, as the manifest's `provides` says.
+pub(crate) fn fixture(scratch: &Path, name: &str, provides: &str) -> Extensions {
+    let root = scratch.join("extensions");
     let mut writer = Writer::new();
-    let manifest = r#"id = "org.example.workflow"
-name = "Workflow"
+    let file = format!("lib/libext_fixture_{name}.so");
+    let manifest = format!(
+        r#"id = "org.example.{name}"
+name = "Fixture"
 publisher = "Example"
 version = "0.1.0"
 license = "MIT"
-description = "A workflow that does as its parameters say."
+description = "Does as its parameters say."
 extension-api = "^1"
 kind = "rust"
 permissions = ["instrument"]
 
 [provides]
-workflows = ["fixture.does"]
+{provides}
 
 [rust]
-library = "lib/libext_fixture_workflow.so"
-"#;
-    let library = libraries::library("ext-fixture-workflow");
+library = "{file}"
+"#
+    );
+    let library = libraries::library(&format!("ext-fixture-{name}"));
     writer
         .file("manifest.toml", manifest.as_bytes())
         .unwrap()
-        .file(
-            "lib/libext_fixture_workflow.so",
-            &std::fs::read(Path::new(&library)).unwrap(),
-        )
+        .file(&file, &std::fs::read(library).unwrap())
         .unwrap();
     let package = std::io::Cursor::new(writer.finish().unwrap());
     Extensions::open(&root).unwrap().install(package).unwrap();
     let mut extensions = Extensions::open(&root).unwrap();
     extensions.load();
     extensions.register_workflows();
-    extensions.workflow("fixture.does").unwrap().clone()
+    extensions
 }
 
 fn run(b: &Bench, heard: &Heard, params: Json) -> Result<WorkflowResult> {
-    let workflow = fixture(b);
+    let extensions = fixture(&b.scratch.0, "workflow", "workflows = [\"fixture.does\"]");
+    let workflow = extensions.workflow("fixture.does").unwrap().clone();
     with(b, heard, |rig, control| {
         run_workflow(rig, &workflow, &params, control)
     })
@@ -853,5 +854,97 @@ fn after_a_run_that_fails_or_is_cancelled_the_camera_is_as_it_was() {
     assert_eq!(heard.overdue.load(Ordering::Relaxed), 0);
     assert_eq!(b.camera.config(), live);
     assert!(b.camera.is_streaming());
+    b.camera.stop().unwrap();
+}
+
+/// A table named `name`, for the artifacts' fixture to make.
+fn table(name: &str) -> Json {
+    json!({ "make": { "artifact": { "name": name, "contents": {
+        "kind": "table", "columns": [{ "name": "n", "type": "integer" }], "rows": [[1]],
+    }}}})
+}
+
+/// Runs the artifacts' fixture: what each of its `acts` says.
+fn acts(b: &Bench, heard: &Heard, acts: Json) -> Result<WorkflowResult> {
+    let provides = "nodes = [\"fixture.makes\"]\nworkflows = [\"fixture.keeps\"]";
+    let extensions = fixture(&b.scratch.0, "artifacts", provides);
+    let workflow = extensions.workflow("fixture.keeps").unwrap().clone();
+    with(b, heard, |rig, control| {
+        run_workflow(rig, &workflow, &json!({ "acts": acts }), control)
+    })
+}
+
+#[test]
+fn a_workflows_artifacts_are_kept_with_the_dataset_it_makes_or_the_last_it_made() {
+    let _cpu = alone();
+    let b = bench(FOCUS);
+    b.camera.start(b.bus.clone()).unwrap();
+    let heard = Heard::default();
+    let done = acts(
+        &b,
+        &heard,
+        json!([
+            { "dataset": "first" }, table("while it is open"), "frame", "finish",
+            table("after it"),
+            { "dataset": "second" }, table("while the second is open"), "frame", "finish",
+            table("after the second"),
+        ]),
+    )
+    .unwrap();
+    let [first, second] = &done.datasets[..] else {
+        panic!("{:?}", done.datasets)
+    };
+    let kept = |id: &str| b.store.artifacts(id).unwrap();
+    let names = |id: &str| -> Vec<String> { kept(id).into_iter().map(|a| a.name).collect() };
+    assert_eq!(names(&first.id), ["while it is open", "after it"]);
+    assert_eq!(
+        names(&second.id),
+        ["while the second is open", "after the second"]
+    );
+    // Its ids are those the workflow was given, and what made each is known.
+    let ids: Vec<String> = [first, second]
+        .iter()
+        .flat_map(|d| kept(&d.id))
+        .map(|a| a.id)
+        .collect();
+    assert_eq!(done.result, json!(ids));
+    let one = &kept(&first.id)[0];
+    assert_eq!(
+        one.maker.extension.as_deref(),
+        Some("org.example.artifacts")
+    );
+    assert_eq!(one.maker.id, "fixture.keeps");
+    assert_eq!((one.frame, one.key.as_deref()), (None, None));
+    b.camera.stop().unwrap();
+}
+
+#[test]
+fn a_workflows_artifact_without_a_dataset_is_refused_and_one_dropped_takes_its_own_with_it() {
+    let _cpu = alone();
+    let b = bench(FOCUS);
+    b.camera.start(b.bus.clone()).unwrap();
+    let heard = Heard::default();
+    let why = acts(&b, &heard, json!([table("early")])).unwrap_err();
+    assert!(
+        why.message()
+            .contains("the run has made no dataset to keep artifact \"early\" with"),
+        "{why}"
+    );
+    // A dataset left without a frame is cleared, and its artifact with it.
+    let why = acts(
+        &b,
+        &heard,
+        json!([{ "dataset": "empty" }, table("a"), "fail"]),
+    )
+    .unwrap_err();
+    assert!(why.message().contains("it is meant to fail"), "{why}");
+    assert_eq!(b.store.datasets("p").unwrap(), []);
+    // One that has a frame is kept by a run that fails, and so is its artifact.
+    let left = json!([{ "dataset": "kept" }, "frame", table("a"), "fail"]);
+    acts(&b, &heard, left).unwrap_err();
+    let [kept] = &b.store.datasets("p").unwrap()[..] else {
+        panic!("not one dataset")
+    };
+    assert_eq!(b.store.artifacts(&kept.id).unwrap().len(), 1);
     b.camera.stop().unwrap();
 }

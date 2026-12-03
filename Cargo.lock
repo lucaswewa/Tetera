@@ -608,6 +608,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ext-fixture-artifacts"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "tetera-ext-sdk",
+]
+
+[[package]]
 name = "ext-fixture-bare"
 version = "0.1.0"
 
@@ -2222,9 +2232,11 @@ dependencies = [
  "tetera-imaging",
  "tetera-pipeline",
  "tetera-shm",
+ "tetera-store",
  "toml",
  "tracing",
  "tracing-subscriber",
+ "uuid",
  "zip",
 ]
 
@@ -2299,6 +2311,7 @@ dependencies = [
  "tetera-compute",
  "tetera-core",
  "tetera-imaging",
+ "tetera-store",
 ]
 
 [[package]]

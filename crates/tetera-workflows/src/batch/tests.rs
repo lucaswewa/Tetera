@@ -996,3 +996,105 @@ fn a_check_says_what_a_batch_would_do_and_runs_nothing() {
     .unwrap_err();
     assert!(e.to_string().contains("is a result"), "{e}");
 }
+
+/// Colour from a raw frame, through the artifacts' fixture: each frame makes a table and the
+/// mask it is about. `fails_at` is the run that fails.
+fn made_by_an_extension(fails_at: Option<u64>) -> Recipe {
+    let table = json!({ "artifact": { "name": "cells", "contents": {
+        "kind": "table", "columns": [{ "name": "n", "type": "integer" }], "rows": [[1]],
+    }}});
+    let mask = json!({ "parts": [[0, "u8", 6]], "artifact": { "name": "mask", "frame": 90,
+        "contents": { "kind": "image", "width": 3, "height": 2, "channels": 1, "sample": "u8" },
+    }});
+    let params = json!({ "make": [table, mask], "fails_at": fails_at });
+    Recipe::from_json(
+        &json!({
+            "name": "made",
+            "inputs": { "raw": { "kind": "raw" } },
+            "nodes": [
+                { "id": "rgb", "node": "tetera.demosaic", "inputs": { "raw": "raw" } },
+                { "id": "makes", "node": "fixture.makes", "params": params,
+                  "inputs": { "image": "rgb.image" } }
+            ],
+            "outputs": { "plain": "rgb.image", "through": "makes.image" }
+        })
+        .to_string(),
+    )
+    .unwrap()
+}
+
+/// A bench with the artifacts' fixture's node, and what keeps it loaded.
+fn with_extension() -> (Bench, tetera_ext::Extensions) {
+    let mut b = Bench::new();
+    let provides = "nodes = [\"fixture.makes\"]\nworkflows = [\"fixture.keeps\"]";
+    let mut extensions = crate::instrument::tests::fixture(&b._scratch.0, "artifacts", provides);
+    assert_eq!(extensions.register_nodes(&mut b.registry), 1);
+    (b, extensions)
+}
+
+#[test]
+fn a_batchs_artifacts_are_kept_with_its_first_result_each_with_its_frame() {
+    let (b, _extensions) = with_extension();
+    let src = b.raw(None);
+    let recipe = made_by_an_extension(None);
+    // Asked for in tiles: an extension's node needs the whole frame, and makes its own once.
+    let r = batch(
+        &b.rig(),
+        &request(&src, recipe.clone(), Some([16, 16])),
+        &mut quiet(),
+    )
+    .unwrap();
+    assert_eq!(r.provenance.tiles, None);
+    let outputs: Vec<&str> = r.results.iter().map(|o| o.output.as_str()).collect();
+    assert_eq!(outputs, ["plain", "through"]);
+    let first = &r.results[0].dataset.id;
+    let kept = b.store.artifacts(first).unwrap();
+    assert_eq!(b.store.artifacts(&r.results[1].dataset.id).unwrap(), []);
+    assert_eq!(b.store.artifacts(&src).unwrap(), []);
+    let said: Vec<(&str, Option<u64>)> = kept.iter().map(|a| (a.name.as_str(), a.frame)).collect();
+    let mut want = Vec::new();
+    for t in 0..FRAMES {
+        want.extend([("cells", Some(t)), ("mask", Some(t))]);
+    }
+    assert_eq!(said, want);
+    for a in &kept {
+        assert_eq!(a.key.as_deref(), Some(r.provenance.key.as_str()));
+        assert_eq!(a.maker.extension.as_deref(), Some("org.example.artifacts"));
+        assert_eq!(a.maker.id, "fixture.makes");
+        assert_eq!(a.maker.parameters, recipe.nodes[1].params);
+    }
+    // Its samples are there to read.
+    let folder = b._scratch.0.join("data").join(&r.results[0].dataset.path);
+    assert!(
+        folder
+            .join("artifacts")
+            .join(&kept[1].id)
+            .join("image.ome.zarr")
+            .is_dir()
+    );
+    // Again: reused, with the same artifacts.
+    let again = batch(&b.rig(), &request(&src, recipe, None), &mut quiet()).unwrap();
+    assert!(again.reused);
+    assert_eq!(b.store.artifacts(first).unwrap(), kept);
+}
+
+#[test]
+fn a_batch_that_fails_leaves_no_artifact() {
+    let (b, _extensions) = with_extension();
+    let src = b.raw(None);
+    let why = batch(
+        &b.rig(),
+        &request(&src, made_by_an_extension(Some(1)), None),
+        &mut quiet(),
+    )
+    .unwrap_err();
+    assert!(why.to_string().contains("it is meant to fail"), "{why}");
+    assert_eq!(b.store.results(&src).unwrap(), []);
+    let results = b
+        ._scratch
+        .0
+        .join("data")
+        .join(b.store.dataset(&src).unwrap().path);
+    let left = std::fs::read_dir(results.join("results")).map_or(0, Iterator::count);
+    assert_eq!(left, 0);
+}

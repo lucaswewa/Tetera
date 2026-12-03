@@ -265,3 +265,13 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch.
 - [ ] `cargo run -p tetera-api --example artifacts -- --smoke` — expect the same, and `smoke: ok`.
 - [ ] `datasets/artifacts` at a running server's `/docs` (`cargo run --release -p tetera-server`), with a dataset's `id` — expect `[]` for a dataset with none.
 - **Result:** see the [notes](notes/P2.07a-artifacts.md#manual-test).
+
+## P2.07a′: Artifacts from Rust extensions
+
+- **Prerequisites:** the phase's branch. The microscope is the simulated one, and isn't used.
+- [ ] `cargo run --release -p tetera-api --example artifacts` — expect P2.07a's lines, then:
+  1. the test extension installed: *200*;
+  2. three artifacts, a table, annotations and a report, each of frame 0, by `fixture.makes` of `org.example.artifacts`;
+  3. the table's last row: *2,28.0,*.
+- [ ] `cargo run -p tetera-api --example artifacts -- --smoke` — expect the same, and `smoke: ok`.
+- **Result:** see the [notes](notes/P2.07a2-artifacts-from-rust-extensions.md#manual-test).

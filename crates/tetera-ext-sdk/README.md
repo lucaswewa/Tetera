@@ -175,6 +175,30 @@ tetera_ext_sdk::export!(workflows: [Row]);
 - **A frame is freed when it drops.** At most eight are lent at once.
 - **`check`** refuses bad parameters before the run is queued.
 
+## Making artifacts
+
+An artifact is something a node or a workflow found or made: an image, a pyramid, a volume, a table, annotations or a section of a report (P2.07a′, [ADR-0030](../../docs/adr/0030-artifacts-and-ui-panels-from-extensions.md)).
+
+```rust
+use tetera_ext_sdk::artifact::{Column, Contents, NewArtifact, Pixels, SampleType};
+
+let columns = vec![Column::number("area", "µm²")];
+let rows = vec![vec![31.5.into()], vec![28.0.into()]];
+let table = NewArtifact::new("cells", Contents::Table { columns, rows });
+host.artifacts().begin(&table)?.finish()?;
+
+let contents = Contents::Image { width, height, channels: 1, sample: SampleType::U8, pixel_size_um: None };
+host.artifacts().begin(&NewArtifact::new("mask", contents))?.part(0, Pixels::U8(&mask))?.finish()?;
+```
+
+- **Begin, give its pixels, finish.** Only images, pyramids and volumes have pixels.
+- **It is checked** when it is begun and when it is finished. A wrong one is refused, with why.
+- **It is kept only if it is finished.** One that is dropped before isn't.
+- **A node's** are kept with its batch's first result, if the run goes well. The live view keeps none.
+- **A workflow's** are kept at once, with the dataset it is making, or the last one it finished. It asks `instrument.artifacts()`.
+- **`finish` gives its id,** which a report names to show it.
+- **Limits:** 64 artifacts in a node's run, or begun at once by a workflow; and 2 GiB of pixels in memory at once.
+
 ## Testing a node without Tetera
 
 ```rust
@@ -183,6 +207,6 @@ use tetera_ext_sdk::{Data, run_in_memory};
 let inverted = run_in_memory(&Invert, Params { maximum: None }, &[Data::U8 { width: 1, height: 1, channels: 1, samples: vec![10] }])?;
 ```
 
-`run_in_memory` prepares a node and runs it once, and `prepare_in_memory` gives its step to run as often as a test likes, with what it logged. The step is called directly, but on an in-memory host with Tetera's host's rules: inputs lent and read through the same views; outputs each made once, their sizes checked; gaps refused; failures and panics given as Tetera would give them. `Data`, the host's values, is the SDK's, so an extension's tests need no Tetera.
+`run_in_memory` prepares a node and runs it once, and `prepare_in_memory` gives its step to run as often as a test likes, with what it logged and the artifacts it finished. The step is called directly, but on an in-memory host with Tetera's host's rules: inputs lent and read through the same views; outputs each made once, their sizes checked; gaps refused; failures and panics given as Tetera would give them. `Data`, the host's values, is the SDK's, so an extension's tests need no Tetera.
 
 The samples are [`ext-invert`](../../extensions/samples/rust/ext-invert/README.md), a node, and [`ext-hello`](../../extensions/samples/rust/ext-hello/README.md), an extension of its own.

@@ -181,6 +181,35 @@ fn a_recipe_naming_a_node_no_extension_gives_is_refused_naming_it() {
 }
 
 #[test]
+fn a_recipes_run_has_the_artifacts_its_extensions_node_made() {
+    let scratch = Scratch::new();
+    let node = "[\"fixture.makes\"]\nworkflows = [\"fixture.keeps\"]";
+    let (_extensions, registry, n) = start(
+        &scratch,
+        &[("ext-fixture-artifacts", "org.example.artifacts", node)],
+    );
+    assert_eq!(n, 1);
+    let recipe = r##"{
+        "name": "made",
+        "inputs": { "image": { "kind": "image", "channels": 1, "sample": "u8" } },
+        "nodes": [{ "id": "makes", "node": "fixture.makes", "inputs": { "image": "image" },
+                    "params": { "make": [{ "artifact": { "name": "a", "contents": {
+                        "kind": "report", "markdown": "# A" } } }] } }],
+        "outputs": { "image": "makes.image" }
+    }"##;
+    let mut plan = Plan::new(&Recipe::from_json(recipe).unwrap(), &registry).unwrap();
+    let compute = Compute::cpu_only().unwrap();
+    let context = Context { compute: &compute };
+    let image = Value::U8(Image::new(2, 1, 1, vec![1, 2]).unwrap());
+    let inputs = BTreeMap::from([("image".to_owned(), image)]);
+    plan.run(&context, inputs).unwrap();
+    let made = plan.take_artifacts();
+    assert_eq!(made.len(), 1);
+    assert_eq!(made[0].maker.id, "fixture.makes");
+    assert_eq!(made[0].new.name, "a");
+}
+
+#[test]
 fn a_step_that_fails_or_panics_fails_its_run_not_the_server() {
     let scratch = Scratch::new();
     let (_, registry, n) = start(

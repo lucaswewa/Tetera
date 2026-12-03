@@ -29,7 +29,7 @@ use tetera_hal::objective::Objective;
 use tetera_hal::stage::{Stage, StageReading};
 use tetera_imaging::Mosaic;
 use tetera_pipeline::{Context, Plan, PortType, Recipe, Registry, Value};
-use tetera_store::{DatasetInfo, DatasetSpec, DatasetWriter, Samples, Store};
+use tetera_store::{DatasetInfo, DatasetSpec, DatasetWriter, MadeArtifact, Samples, Store};
 
 /// How long a move may take to end.
 const MOVE: Duration = Duration::from_secs(60);
@@ -542,6 +542,20 @@ impl<'a> Driver<'a> {
         Ok(made)
     }
 
+    /// Keeps `made` with the dataset that is open, or with the last one finished.
+    fn keep_artifact(&self, made: MadeArtifact) -> Result<()> {
+        let open = self.writer.as_ref().map(DatasetWriter::id);
+        let last = || self.made.last().map(|info| info.id.as_str());
+        let dataset = open.or_else(last).ok_or_else(|| {
+            Error::invalid_argument(format!(
+                "the run has made no dataset to keep artifact {:?} with",
+                made.new.name
+            ))
+        })?;
+        self.rig.store.keep_artifact(dataset, made, None)?;
+        Ok(())
+    }
+
     /// The run's end: the dataset left open finished, the stage still, the camera as it was.
     /// Each is done, whatever becomes of the others; the first that fails is the error.
     fn end(&mut self) -> Result<()> {
@@ -577,6 +591,10 @@ fn camera(config: &CameraConfig) -> calls::Camera {
 }
 
 impl Instrument for Driver<'_> {
+    fn keep(&mut self, made: MadeArtifact) -> Result<()> {
+        self.keep_artifact(made)
+    }
+
     fn ask(&mut self, request: Request) -> Result<Answer> {
         match request {
             Request::Release { frame } => {
@@ -608,4 +626,4 @@ impl Instrument for Driver<'_> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

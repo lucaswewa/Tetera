@@ -511,7 +511,8 @@ fn a_call_that_isnt_abi_1s_is_refused() {
         ),
         (b"{\"call\":\"release\",\"frame\":5}", "there is no frame 5"),
     ] {
-        refused(Some(Work::new(Some(&mut lent), &never)), request, said);
+        let work = Work::new(Some(&mut lent), &never, super::artifacts::maker());
+        refused(Some(work), request, said);
     }
     assert_eq!(pretend.asked, []);
 

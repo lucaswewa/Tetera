@@ -1,5 +1,6 @@
 //! The manifest, the reader's guards and the writer.
 
+mod artifacts;
 mod calls;
 mod environment;
 mod gpu;

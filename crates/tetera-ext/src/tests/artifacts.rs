@@ -1,0 +1,555 @@
+//! P2.07a′: artifacts across the boundary. Each kind from a Rust node and a Rust workflow, as
+//! the store reads it; a wrong one refused; and what isn't finished dropped.
+
+use super::libraries::{library, workspace};
+use super::workflows::{Cancelling, Pretend};
+use crate::artifacts::{Did, Making};
+use crate::calls::Data;
+use crate::host::{Call, HOST};
+use crate::loader::{Loaded, load_library};
+use crate::workflows::{Answer, GRACE, Instrument, Run, Work};
+use crate::{Manifest, Step};
+use serde_json::{Value as Json, json};
+use std::sync::atomic::{AtomicBool, Ordering};
+use tetera_core::{ErrorKind, Result};
+use tetera_ext_sdk::abi::{Kind, Status, Str, Value};
+use tetera_ext_sdk::artifact::{MAX_ARTIFACTS, Request};
+use tetera_ext_sdk::instrument;
+use tetera_store::{Contents, MadeArtifact, Maker, NewArtifact, Pixels};
+
+const ID: &str = "fixture.keeps";
+
+pub(super) fn maker() -> Maker {
+    Maker {
+        extension: Some("org.example.x".into()),
+        version: "0.1.0".into(),
+        id: "x.make".into(),
+        parameters: json!({}),
+    }
+}
+
+fn loaded(permissions: &str) -> Loaded {
+    let manifest = std::fs::read_to_string(
+        workspace().join("extensions/samples/rust/ext-hello/manifest.toml"),
+    )
+    .unwrap()
+    .replace("org.tetera.samples.hello", "org.example.artifacts")
+    .replace(
+        "nodes = [\"hello.greet\"]",
+        "nodes = [\"fixture.makes\"]\nworkflows = [\"fixture.keeps\"]",
+    )
+    .replace(
+        "[provides]",
+        &format!("permissions = [{permissions}]\n[provides]"),
+    );
+    let manifest = Manifest::parse(&manifest).unwrap();
+    load_library(
+        &library("ext-fixture-artifacts"),
+        &manifest,
+        Err("none".into()),
+        None,
+    )
+    .unwrap()
+}
+
+fn step(params: &Json) -> Step {
+    let loaded = loaded("");
+    loaded
+        .prepare("fixture.makes", &params.to_string())
+        .unwrap()
+}
+
+fn image() -> [Data; 1] {
+    [Data::U8 {
+        width: 2,
+        height: 1,
+        channels: 1,
+        samples: vec![3, 4],
+    }]
+}
+
+/// The artifacts one run of the node makes.
+fn run(make: Json) -> std::result::Result<Vec<MadeArtifact>, String> {
+    let mut step = step(&json!({ "make": make }));
+    let out = step.run(&image())?;
+    assert_eq!(out, image(), "the image as it was");
+    Ok(step.artifacts())
+}
+
+fn table() -> Json {
+    json!({
+        "name": "cells", "summary": "What was counted.",
+        "contents": {
+            "kind": "table",
+            "columns": [
+                { "name": "cell", "type": "integer" },
+                { "name": "area", "type": "number", "unit": "µm²", "summary": "Its area." },
+                { "name": "class", "type": "text" },
+                { "name": "whole", "type": "boolean" },
+            ],
+            "rows": [[1, 31.5, "round", true], [2, null, null, false]],
+        },
+    })
+}
+
+/// One of each kind, its parts, and what their samples are.
+fn each() -> Vec<(Json, Json, Vec<Pixels>)> {
+    let u8s = |part: usize, n: usize| Pixels::U8((0..n).map(|i| (i * 7 + part) as u8).collect());
+    let u16s = |part: usize, n: usize| Pixels::U16((0..n).map(|i| (i * 7 + part) as u16).collect());
+    let f32s = |part: usize, n: usize| Pixels::F32((0..n).map(|i| (i * 7 + part) as f32).collect());
+    vec![
+        (
+            json!({ "name": "mask", "frame": 2, "contents": {
+                "kind": "image", "width": 3, "height": 2, "channels": 3, "sample": "u8",
+                "pixel_size_um": 0.5,
+            }}),
+            json!([[0, "u8", 18]]),
+            vec![u8s(0, 18)],
+        ),
+        (
+            json!({ "name": "overview", "contents": {
+                "kind": "pyramid", "levels": [[4, 2], [2, 1]], "channels": 1, "sample": "u16",
+            }}),
+            // The smaller level first: any order does.
+            json!([[1, "u16", 2], [0, "u16", 8]]),
+            vec![u16s(0, 8), u16s(1, 2)],
+        ),
+        (
+            json!({ "name": "depth", "contents": {
+                "kind": "volume", "width": 2, "height": 2, "planes": 2, "sample": "f32",
+                "z_step_um": 1.5,
+            }}),
+            json!([[0, "f32", 4], [1, "f32", 4]]),
+            vec![f32s(0, 4), f32s(1, 4)],
+        ),
+        (table(), json!([]), vec![]),
+        (
+            json!({ "name": "outlines", "contents": {
+                "kind": "annotations", "width": 64, "height": 48, "shapes": [
+                    { "at": { "shape": "point", "x": 1.5, "y": 2.0 }, "label": "a",
+                      "properties": { "score": 0.5, "kept": true } },
+                    { "at": { "shape": "line", "points": [[0.0, 0.0], [64.0, 48.0]] } },
+                    { "at": { "shape": "polygon", "points": [[0.0, 0.0], [4.0, 0.0], [4.0, 4.0]] } },
+                    { "at": { "shape": "box", "x": 0.0, "y": 0.0, "width": 8.0, "height": 4.0 } },
+                ],
+            }}),
+            json!([]),
+            vec![],
+        ),
+        (
+            json!({ "name": "summary", "contents": {
+                "kind": "report", "markdown": "# Cells\n", "shows": ["#3"],
+            }}),
+            json!([]),
+            vec![],
+        ),
+    ]
+}
+
+/// What the fixture is given to make each kind.
+fn make_each() -> Json {
+    let each = each();
+    let makes = each
+        .iter()
+        .map(|(artifact, parts, _)| json!({ "artifact": artifact, "parts": parts }));
+    Json::Array(makes.collect())
+}
+
+/// Whether `made` are [`each`], made by `id`.
+fn check_each(made: &[MadeArtifact], id: &str, params: &Json) {
+    let each = each();
+    assert_eq!(made.len(), each.len());
+    let table = &made[3].id;
+    for (made, (artifact, _, parts)) in made.iter().zip(&each) {
+        let mut want: NewArtifact = serde_json::from_value(artifact.clone()).unwrap();
+        // The report shows the table, by its id.
+        if let Contents::Report { shows, .. } = &mut want.contents {
+            *shows = vec![table.clone()];
+        }
+        assert_eq!(made.parts, *parts, "{}", want.name);
+        assert_eq!(made.new.name, want.name);
+        assert_eq!(
+            (&made.new.summary, made.new.frame),
+            (&want.summary, want.frame)
+        );
+        assert_eq!(made.new.contents, want.contents);
+        assert_eq!(
+            made.maker,
+            Maker {
+                extension: Some("org.example.artifacts".into()),
+                version: "0.1.0".into(),
+                id: id.into(),
+                parameters: params.clone(),
+            }
+        );
+    }
+    let ids: std::collections::BTreeSet<&str> = made.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(ids.len(), made.len(), "each its own id");
+}
+
+#[test]
+fn a_node_makes_each_kind_as_the_store_reads_it() {
+    let params = json!({ "make": make_each() });
+    let mut step = step(&params);
+    step.run(&image()).unwrap();
+    let made = step.artifacts();
+    check_each(&made, "fixture.makes", &params);
+    assert_eq!(step.artifacts(), [], "taken once");
+    // The next run's are its own.
+    step.run(&image()).unwrap();
+    let again = step.artifacts();
+    check_each(&again, "fixture.makes", &params);
+    assert_ne!(made[0].id, again[0].id);
+}
+
+#[test]
+fn one_that_is_wrong_is_refused_with_why() {
+    let image = |sample: &str| {
+        json!({ "name": "a", "contents": {
+            "kind": "image", "width": 2, "height": 1, "channels": 1, "sample": sample,
+        }})
+    };
+    let mut short = table();
+    short["contents"]["rows"][1] = json!([2]);
+    for (artifact, parts, said) in [
+        (
+            image("u8"),
+            json!([]),
+            "artifact \"a\" lacks 1 of its 1 parts",
+        ),
+        (
+            image("u8"),
+            json!([[0, "u8", 3]]),
+            "part 0 has 3 samples of type U8: it takes 2",
+        ),
+        (
+            image("u8"),
+            json!([[0, "u16", 2]]),
+            "2 samples of type U16: it takes 2 of type U8",
+        ),
+        (image("u8"), json!([[1, "u8", 2]]), "1"),
+        (
+            image("u8"),
+            json!([[0, "u8", 2], [0, "u8", 2]]),
+            "part 0 was given already",
+        ),
+        (short, json!([]), "row 1"),
+        (
+            json!({ "name": "", "contents": { "kind": "report", "markdown": "a" } }),
+            json!([]),
+            "1 to 64 characters",
+        ),
+    ] {
+        let why = run(json!([{ "artifact": artifact, "parts": parts }])).unwrap_err();
+        assert!(why.starts_with("`fixture.makes` failed: "), "{why}");
+        assert!(why.contains(said), "{why}, for {said}");
+    }
+}
+
+#[test]
+fn only_those_finished_by_a_run_that_goes_well_are_kept() {
+    // One left open, and one finished after it.
+    let left = json!({ "artifact": table(), "leave": true });
+    let made = run(json!([left, { "artifact": table() }])).unwrap();
+    assert_eq!(made.len(), 1);
+    // The second run fails, having made one: neither its own nor the first's are there.
+    let mut step = step(&json!({ "make": [{ "artifact": table() }], "fails_at": 1 }));
+    step.run(&image()).unwrap();
+    let why = step.run(&image()).unwrap_err();
+    assert_eq!(why, "`fixture.makes` failed: it is meant to fail");
+    assert_eq!(step.artifacts(), []);
+    // And the third goes well.
+    step.run(&image()).unwrap();
+    assert_eq!(step.artifacts().len(), 1);
+}
+
+#[test]
+fn a_run_makes_only_so_many() {
+    let many = vec![json!({ "artifact": table() }); MAX_ARTIFACTS];
+    assert_eq!(run(json!(many)).unwrap().len(), MAX_ARTIFACTS);
+    // Open ones count with those finished.
+    let mut more = vec![json!({ "artifact": table(), "leave": true })];
+    more.extend(many);
+    let why = run(json!(more)).unwrap_err();
+    assert!(why.ends_with("64 artifacts are made already"), "{why}");
+}
+
+/// The id of the artifact a call was about.
+fn to(did: Did) -> String {
+    match did {
+        Did::To(id) => id,
+        Did::Finished(made) => made.id,
+    }
+}
+
+#[test]
+fn a_run_holds_only_so_many_bytes_of_pixels() {
+    let begin = |making: &mut Making, sample: &str| {
+        let artifact = json!({ "name": "a", "contents": {
+            "kind": "image", "width": 3, "height": 1, "channels": 1, "sample": sample,
+        }});
+        to(making.ask(Ok(Request::Begin { artifact }), None).unwrap())
+    };
+    let give = |making: &mut Making, id: &str, pixels: &Pixels| {
+        let id = id.to_owned();
+        making.ask(Ok(Request::Part { id, part: 0 }), Some(pixels.clone()))
+    };
+    let u8s = Pixels::U8(vec![1; 3]);
+    let u16s = Pixels::U16(vec![1; 3]);
+    // Each type's three samples, at the limit and a byte over it.
+    for (sample, pixels, bytes) in [
+        ("u8", &u8s, 3),
+        ("u16", &u16s, 6),
+        ("f32", &Pixels::F32(vec![1.0; 3]), 12),
+    ] {
+        let mut making = Making::new(maker());
+        let id = begin(&mut making, sample);
+        making.most_bytes = bytes - 1;
+        let full = give(&mut making, &id, pixels).unwrap_err();
+        assert_eq!(full.kind(), ErrorKind::Busy);
+        let said = format!("more than {} bytes of pixels at once", bytes - 1);
+        assert_eq!(full.message(), said);
+        making.most_bytes = bytes;
+        give(&mut making, &id, pixels).unwrap();
+    }
+    // Two fit, and a third doesn't.
+    let mut making = Making::new(maker());
+    making.most_bytes = 12;
+    let [a, b, c] = [(); 3].map(|()| begin(&mut making, "u16"));
+    give(&mut making, &a, &u16s).unwrap();
+    give(&mut making, &b, &u16s).unwrap();
+    give(&mut making, &c, &u16s).unwrap_err();
+    // One dropped makes room; a node's, finished, doesn't, until it is taken.
+    making.ask(Ok(Request::Drop { id: b }), None).unwrap();
+    give(&mut making, &c, &u16s).unwrap();
+    let Did::Finished(made) = making.ask(Ok(Request::Finish { id: a }), None).unwrap() else {
+        panic!("not finished")
+    };
+    making.push(*made);
+    let d = begin(&mut making, "u8");
+    give(&mut making, &d, &u8s).unwrap_err();
+    assert_eq!(making.take().len(), 1);
+    give(&mut making, &d, &u8s).unwrap();
+}
+
+/// What the host's `artifact` says to `request`, with `pixels` if there are some.
+fn ask(call: &mut Call<'_>, request: &[u8], pixels: Option<&Value>) -> (Status, String) {
+    let request = Str {
+        ptr: request.as_ptr(),
+        len: request.len(),
+    };
+    let pixels = pixels.map_or(std::ptr::null(), std::ptr::from_ref);
+    let mut reply = Value::NONE.text;
+    // SAFETY: the call, the request, the pixels and the reply's place outlive the call.
+    let status = unsafe { (HOST.artifact)(call.ctx(), request, pixels, &raw mut reply) };
+    // SAFETY: the reply is lent until the next call.
+    (status, unsafe { reply.as_str() }.unwrap().to_owned())
+}
+
+#[test]
+fn a_call_that_isnt_abi_1s_is_refused() {
+    let mut call = Call::to("org.example.x");
+    let outside = ask(&mut call, b"{}", None);
+    assert_eq!(outside.0, Status::FAILED);
+    assert_eq!(
+        outside.1,
+        "artifacts are made by a node's `run` and a workflow's alone"
+    );
+    call.making = Some(Making::new(maker()));
+    let image = json!({ "call": "begin", "artifact": { "name": "a", "contents": {
+        "kind": "image", "width": 2, "height": 1, "channels": 1, "sample": "u8",
+    }}});
+    let (status, id) = ask(&mut call, image.to_string().as_bytes(), None);
+    assert_eq!(status, Status::OK);
+    let part = json!({ "call": "part", "id": id, "part": 0 }).to_string();
+    let mut samples = [1u16, 2];
+    let mosaic = Value {
+        kind: Kind::RAW,
+        channels: 1,
+        width: 2,
+        height: 1,
+        stride: 4,
+        bits: 12,
+        data: samples.as_mut_ptr().cast(),
+        len: 4,
+        ..Value::NONE
+    };
+    let short = Value {
+        kind: Kind::U16,
+        len: 3,
+        ..mosaic
+    };
+    for (request, pixels, said) in [
+        (&b"\xff"[..], None, "it isn't UTF-8"),
+        (b"{}", None, "a call there isn't: missing field `call`"),
+        (b"{\"call\":\"fly\"}", None, "unknown variant `fly`"),
+        (
+            b"{\"call\":\"begin\",\"artifact\":{\"name\":\"a\"}}",
+            None,
+            "an artifact: missing field `contents`",
+        ),
+        (
+            b"{\"call\":\"finish\",\"id\":\"b\"}",
+            None,
+            "there is no artifact \"b\"",
+        ),
+        (
+            b"{\"call\":\"drop\",\"id\":\"b\"}",
+            None,
+            "there is no artifact \"b\"",
+        ),
+        (part.as_bytes(), None, "a part without its pixels"),
+        (part.as_bytes(), Some(&mosaic), "a part that isn't an image"),
+        (part.as_bytes(), Some(&short), ""),
+    ] {
+        let (status, reply) = ask(&mut call, request, pixels);
+        assert_eq!(status, Status::FAILED, "{reply}");
+        assert!(reply.contains(said), "{reply}, for {said}");
+        assert!(!reply.is_empty());
+    }
+    let request = Str::of("{}");
+    // SAFETY: the call and the request outlive the call; a missing place is refused.
+    let status =
+        unsafe { (HOST.artifact)(call.ctx(), request, std::ptr::null(), std::ptr::null_mut()) };
+    assert_eq!(status, Status::FAILED);
+    assert_eq!(call.why(), "artifact: no place for its answer");
+}
+
+/// A pretend instrument that keeps artifacts, and may be cancelled.
+#[derive(Default)]
+struct Keeps {
+    kept: Vec<MadeArtifact>,
+    cancel: AtomicBool,
+    /// Cancels it once it has kept so many.
+    cancel_after: Option<usize>,
+}
+
+impl Instrument for Keeps {
+    fn ask(&mut self, _: instrument::Request) -> Result<Answer> {
+        Answer::of(&())
+    }
+
+    fn keep(&mut self, made: MadeArtifact) -> Result<()> {
+        self.kept.push(made);
+        if self.cancel_after.is_some_and(|n| self.kept.len() >= n) {
+            self.cancel.store(true, Ordering::Relaxed);
+        }
+        Ok(())
+    }
+}
+
+fn work(
+    permissions: &str,
+    params: &Json,
+    instrument: &mut dyn Instrument,
+    cancelled: &(dyn Fn() -> bool + Sync),
+) -> Result<Json> {
+    let run = Run {
+        instrument,
+        cancelled,
+        overdue: &|| {},
+        grace: GRACE,
+    };
+    loaded(permissions).run_workflow(ID, params, run)
+}
+
+#[test]
+fn a_workflow_makes_each_kind_each_kept_when_it_is_finished() {
+    let makes = make_each();
+    let mut acts: Vec<Json> = makes
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|make| json!({ "make": make }))
+        .collect();
+    acts.push(json!({ "make": { "artifact": table(), "leave": true } }));
+    let params = json!({ "acts": acts });
+    let mut keeps = Keeps::default();
+    let ids = work("\"instrument\"", &params, &mut keeps, &|| false).unwrap();
+    check_each(&keeps.kept, ID, &params);
+    let kept: Vec<&str> = keeps.kept.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(ids, json!(kept));
+    // One that fails keeps those it finished, as it keeps its datasets.
+    let acts = json!({ "acts": [{ "make": { "artifact": table() } }, "fail"] });
+    let mut keeps = Keeps::default();
+    let why = work("\"instrument\"", &acts, &mut keeps, &|| false).unwrap_err();
+    assert!(why.message().contains("it is meant to fail"), "{why}");
+    assert_eq!(keeps.kept.len(), 1);
+}
+
+#[test]
+fn a_workflows_artifacts_need_the_permission_a_run_and_somewhere_to_keep_them() {
+    let acts = json!({ "acts": [{ "make": { "artifact": table() } }] });
+    let mut keeps = Keeps::default();
+    let why = work("", &acts, &mut keeps, &|| false).unwrap_err();
+    assert!(why.message().contains("the instrument isn't lent"), "{why}");
+    assert_eq!(keeps.kept, []);
+    // Nowhere to keep it.
+    let cancel = AtomicBool::new(false);
+    let mut pretend = Pretend::default();
+    let mut lent = Cancelling(&mut pretend, &cancel);
+    let why = work("\"instrument\"", &acts, &mut lent, &|| false).unwrap_err();
+    assert!(
+        why.message()
+            .contains("there is nowhere to keep artifact \"cells\""),
+        "{why}"
+    );
+    // Cancelled.
+    let why = work("\"instrument\"", &acts, &mut keeps, &|| true).unwrap_err();
+    assert_eq!(why.kind(), ErrorKind::Cancelled);
+    assert_eq!(keeps.kept, []);
+}
+
+#[test]
+fn a_cancel_stops_a_workflow_at_its_next_artifact() {
+    let acts = vec![json!({ "make": { "artifact": table() } }); 3];
+    let params = json!({ "acts": acts });
+    let cancel = AtomicBool::new(false);
+    /// Sets the run's flag when the instrument cancels.
+    struct Shared<'a>(Keeps, &'a AtomicBool);
+    impl Instrument for Shared<'_> {
+        fn ask(&mut self, request: instrument::Request) -> Result<Answer> {
+            self.0.ask(request)
+        }
+
+        fn keep(&mut self, made: MadeArtifact) -> Result<()> {
+            self.0.keep(made)?;
+            self.1
+                .store(self.0.cancel.load(Ordering::Relaxed), Ordering::Relaxed);
+            Ok(())
+        }
+    }
+    let keeps = Keeps {
+        cancel_after: Some(2),
+        ..Keeps::default()
+    };
+    let mut lent = Shared(keeps, &cancel);
+    let cancelled = || cancel.load(Ordering::Relaxed);
+    let why = work("\"instrument\"", &params, &mut lent, &cancelled).unwrap_err();
+    assert_eq!(why.kind(), ErrorKind::Cancelled);
+    assert_eq!(lent.0.kept.len(), 2);
+}
+
+#[test]
+fn a_cancelled_workflow_can_still_drop_what_it_began() {
+    let cancel = AtomicBool::new(false);
+    let cancelled = || cancel.load(Ordering::Relaxed);
+    let mut keeps = Keeps::default();
+    let mut call = Call::to("org.example.x");
+    call.work = Some(Work::new(Some(&mut keeps), &cancelled, maker()));
+    let begin = json!({ "call": "begin", "artifact": table() }).to_string();
+    let (status, id) = ask(&mut call, begin.as_bytes(), None);
+    assert_eq!(status, Status::OK);
+    cancel.store(true, Ordering::Relaxed);
+    let finish = json!({ "call": "finish", "id": id }).to_string();
+    let (status, why) = ask(&mut call, finish.as_bytes(), None);
+    assert_eq!(
+        (status, why.as_str()),
+        (Status::CANCELLED, "the run was cancelled")
+    );
+    let drop = json!({ "call": "drop", "id": id }).to_string();
+    assert_eq!(ask(&mut call, drop.as_bytes(), None).0, Status::OK);
+    let (status, why) = ask(&mut call, drop.as_bytes(), None);
+    assert_eq!(status, Status::FAILED);
+    assert!(why.contains("there is no artifact"), "{why}");
+}
