@@ -8,6 +8,9 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+# Its tests run Python when `TETERA_PYTHON=1` (G1p, P2.04e).
+[package.metadata.tetera.python]
+
 [features]
 # The camera, the sample, the previews and batches on the GPU, when there is one.
 cuda = ["tetera-acquire/cuda", "tetera-compute/cuda", "tetera-ext/cuda", "tetera-sim/cuda", "tetera-workflows/cuda"]

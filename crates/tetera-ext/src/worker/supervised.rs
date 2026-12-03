@@ -1,0 +1,309 @@
+//! A worker looked after (P2.04e, ADR-0028): started when it is first needed, kept between
+//! calls, stopped when it isn't used, and stopped and started again when it goes wrong. A
+//! worker that crashes or hangs costs one call, never the server.
+//!
+//! A thread for each extension watches the clock. It stops a worker whose call takes too long,
+//! and one that nobody has called for a while.
+
+use super::process::{Process, Worker, with_tail};
+use super::{Failed, Python, PythonExtension};
+use std::collections::VecDeque;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+use tetera_ext_sdk::owned::Data;
+
+/// How far back failures count.
+const LATELY: Duration = Duration::from_secs(60);
+
+/// This many failures lately is too many.
+pub const TOO_MANY: usize = 3;
+
+/// How a worker is, for the status.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkerState {
+    /// Its extension's ID.
+    pub id: String,
+    /// Its process's number, if it is running.
+    pub pid: Option<u32>,
+    /// How often it failed in the last minute.
+    pub failures: usize,
+    /// Why it failed last.
+    pub last: Option<String>,
+}
+
+/// Why the watch stopped a worker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Expired {
+    /// Its call took too long.
+    Call,
+    /// Nobody called it for a while.
+    Idle,
+}
+
+/// What the watch sees.
+#[derive(Debug, Default)]
+struct Watch {
+    process: Option<Process>,
+    /// When to stop it, and why.
+    until: Option<(Instant, Expired)>,
+    expired: Option<Expired>,
+    closed: bool,
+    failures: VecDeque<Instant>,
+    last: Option<String>,
+}
+
+impl Watch {
+    /// Notes that the worker failed, and is gone.
+    fn note(&mut self, why: String) {
+        self.process = None;
+        self.until = None;
+        self.failures.push_back(Instant::now());
+        // Only as many as matter.
+        if self.failures.len() > TOO_MANY {
+            self.failures.pop_front();
+        }
+        self.last = Some(why);
+    }
+}
+
+type Shared = Arc<(Mutex<Watch>, Condvar)>;
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// An extension's worker, looked after.
+#[derive(Debug)]
+pub struct Supervised {
+    extension: PythonExtension,
+    python: Python,
+    /// The worker, taken for a whole call: it serves one at a time.
+    worker: Mutex<Option<Worker>>,
+    watch: Shared,
+    thread: Mutex<Option<JoinHandle<()>>>,
+}
+
+impl Supervised {
+    /// The worker of `extension`, not started yet.
+    pub fn new(extension: PythonExtension, python: Python) -> Self {
+        Self {
+            extension,
+            python,
+            worker: Mutex::new(None),
+            watch: Shared::default(),
+            thread: Mutex::new(None),
+        }
+    }
+
+    /// Its extension.
+    pub fn extension(&self) -> &PythonExtension {
+        &self.extension
+    }
+
+    /// Runs `node` once, on a worker started if there is none. It waits for the call before it,
+    /// if there is one.
+    pub fn run(
+        &self,
+        node: &str,
+        params: serde_json::Value,
+        inputs: &[Data],
+    ) -> Result<Vec<Data>, String> {
+        let mut slot = lock(&self.worker);
+        let limit = self.limit(node);
+        let mut worker = match slot.take() {
+            Some(worker) if self.begin(&worker, limit) => worker,
+            // None yet, or one that has ended.
+            _ => {
+                let worker = self.start()?;
+                if !self.begin(&worker, limit) {
+                    return Err("the server is stopping".into());
+                }
+                worker
+            }
+        };
+        let ran = worker.run(node, params, inputs);
+        let expired = self.end();
+        match ran {
+            Ok(made) => {
+                *slot = Some(worker);
+                Ok(made)
+            }
+            Err(Failed::Answer { message, .. }) => {
+                *slot = Some(worker);
+                Err(message)
+            }
+            // The worker is dropped, and so stopped: the next call starts another.
+            Err(Failed::Broken(_)) if lock(&self.watch.0).closed => {
+                Err("the server is stopping".into())
+            }
+            Err(Failed::Broken(_)) if expired == Some(Expired::Call) => {
+                let s = limit.as_secs_f64();
+                Err(self.failed(format!("`{node}` took longer than {s} s, and was stopped")))
+            }
+            Err(Failed::Broken(why)) => {
+                let why = format!("its worker failed during `{node}`: {why}");
+                Err(self.failed(with_tail(&self.extension.launch.log, &why)))
+            }
+        }
+    }
+
+    /// How long a call of `node` may take: its own limit, or the server's.
+    fn limit(&self, node: &str) -> Duration {
+        let described = &self.extension.description.nodes;
+        described
+            .iter()
+            .find(|item| item.id == node)
+            .and_then(|item| item.more.get("timeout_s")?.as_f64())
+            .and_then(|s| Duration::try_from_secs_f64(s).ok())
+            .unwrap_or(self.python.call_limit)
+    }
+
+    /// Starts a worker, seen by the watch from its first moment.
+    fn start(&self) -> Result<Worker, String> {
+        if lock(&self.watch.0).closed {
+            return Err("the server is stopping".into());
+        }
+        self.start_watch();
+        let launch = &self.extension.launch;
+        let seen = |process: &Process| {
+            let mut watch = lock(&self.watch.0);
+            // Closed since: it is stopped before it has done anything.
+            if watch.closed {
+                process.stop();
+                return;
+            }
+            watch.process = Some(process.clone());
+            watch.until = None;
+            watch.expired = None;
+        };
+        let started = launch.start_seen(self.python.start_limit, seen);
+        match &started {
+            Ok(worker) => {
+                tracing::info!(extension = %launch.id, "its worker started, {}", worker.pid());
+            }
+            Err(_) if lock(&self.watch.0).closed => {
+                return Err("the server is stopping".into());
+            }
+            Err(why) => {
+                self.failed(why.clone());
+            }
+        }
+        started
+    }
+
+    /// Starts a call's clock, if `worker` can still take one.
+    fn begin(&self, worker: &Worker, limit: Duration) -> bool {
+        let (watch, changed) = &*self.watch;
+        let mut watch = lock(watch);
+        if watch.closed || watch.expired.take().is_some() {
+            return false;
+        }
+        if worker.process().ended() {
+            let log = &self.extension.launch.log;
+            let why = with_tail(log, "its worker was found dead, and is started again");
+            tracing::warn!(extension = %self.extension.launch.id, "{why}");
+            watch.note(why);
+            return false;
+        }
+        watch.until = Some((Instant::now() + limit, Expired::Call));
+        changed.notify_all();
+        true
+    }
+
+    /// Stops a call's clock, and starts the idle one: whether the call had expired.
+    fn end(&self) -> Option<Expired> {
+        let (watch, changed) = &*self.watch;
+        let mut watch = lock(watch);
+        watch.until = Some((Instant::now() + self.python.idle_limit, Expired::Idle));
+        changed.notify_all();
+        watch.expired.take()
+    }
+
+    /// Counts a failure, and says it.
+    fn failed(&self, why: String) -> String {
+        tracing::warn!(extension = %self.extension.launch.id, "{why}");
+        lock(&self.watch.0).note(why.clone());
+        why
+    }
+
+    /// How it is.
+    pub fn state(&self) -> WorkerState {
+        let watch = lock(&self.watch.0);
+        WorkerState {
+            id: self.extension.launch.id.clone(),
+            pid: watch.process.as_ref().map(Process::pid),
+            failures: watch
+                .failures
+                .iter()
+                .filter(|at| at.elapsed() < LATELY)
+                .count(),
+            last: watch.last.clone(),
+        }
+    }
+
+    /// Stops it for good. A call it is in fails.
+    pub fn stop(&self) {
+        {
+            let (watch, changed) = &*self.watch;
+            let mut watch = lock(watch);
+            watch.closed = true;
+            if let Some(process) = watch.process.take() {
+                process.stop();
+            }
+            changed.notify_all();
+        }
+        if let Some(thread) = lock(&self.thread).take() {
+            let _ = thread.join();
+        }
+    }
+
+    /// Starts the watch, once.
+    fn start_watch(&self) {
+        let mut thread = lock(&self.thread);
+        if thread.is_none() {
+            let (watch, id) = (self.watch.clone(), self.extension.launch.id.clone());
+            let started = std::thread::Builder::new()
+                .name("worker-watch".into())
+                .spawn(move || keep_watch(&watch, &id));
+            match started {
+                Ok(started) => *thread = Some(started),
+                Err(e) => tracing::error!("a worker's watch can't start: {e}"),
+            }
+        }
+    }
+}
+
+impl Drop for Supervised {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// Stops the worker when its time is up, until it is closed.
+fn keep_watch(shared: &Shared, id: &str) {
+    let (watch, changed) = &**shared;
+    let mut watch = lock(watch);
+    while !watch.closed {
+        let Some((until, why)) = watch.until else {
+            watch = changed.wait(watch).unwrap_or_else(PoisonError::into_inner);
+            continue;
+        };
+        let now = Instant::now();
+        if now < until {
+            watch = changed
+                .wait_timeout(watch, until - now)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+            continue;
+        }
+        watch.until = None;
+        watch.expired = Some(why);
+        if let Some(process) = watch.process.take() {
+            process.stop();
+            if why == Expired::Idle {
+                tracing::info!(extension = id, "its worker wasn't used, and is stopped");
+            }
+        }
+    }
+}

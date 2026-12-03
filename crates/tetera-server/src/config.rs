@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::{Path, PathBuf};
-use tetera_api::{JobsOptions, ObjectivesConfig, PowerOptions, SimulatorConfig};
+use tetera_api::{JobsOptions, ObjectivesConfig, PowerOptions, PythonOptions, SimulatorConfig};
 use tetera_core::{Error, Result};
 use tetera_log::LogConfig;
 
@@ -76,6 +76,8 @@ pub struct Config {
     pub log: LogConfig,
     /// The power actions (P1.20c, ADR-0024).
     pub power: PowerOptions,
+    /// Python extensions (P2.04e).
+    pub python: PythonOptions,
     /// The settings folder, when a setting has moved the data root away from it (P1.20b):
     /// set at start, never from the file.
     #[serde(skip)]
@@ -114,6 +116,17 @@ impl Config {
                 "the configuration: the simulator's clock runs at 1 or more, not {}",
                 config.simulator.clock_rate
             )));
+        }
+        config
+            .python
+            .python()
+            .map_err(|why| Error::invalid_argument(format!("the configuration: python: {why}")))?;
+        for path in [&mut config.python.uv, &mut config.python.wheelhouse] {
+            if let Some(path) = path
+                && path.is_relative()
+            {
+                *path = folder.join(&*path);
+            }
         }
         Ok(config)
     }
@@ -292,6 +305,16 @@ mod tests {
     }
 
     #[test]
+    fn pythons_paths_are_from_the_files_folder() {
+        let text = "[python]\nuv = \"bin/uv\"\nwheelhouse = \"/wheels\"\ncall_s = 5";
+        let config = Config::from_toml(text, Path::new("/etc/tetera")).unwrap();
+        assert_eq!(config.python.uv, Some("/etc/tetera/bin/uv".into()));
+        assert_eq!(config.python.wheelhouse, Some("/wheels".into()));
+        assert_eq!(config.python.call_s, 5.0);
+        assert_eq!(config.python.idle_s, PythonOptions::default().idle_s);
+    }
+
+    #[test]
     fn a_bad_configuration_is_refused_with_what_is_wrong() {
         for (text, says) in [
             ("[server]\nprot = 8000", "prot"),
@@ -305,6 +328,9 @@ mod tests {
                 "[simulator]\nsample = { seed = 1, colour = \"red\" }",
                 "colour",
             ),
+            ("[python]\ncall_s = 0", "`call_s` is a time"),
+            ("[python]\nidle_s = -1", "`idle_s` is a time"),
+            ("[python]\ntimeout = 1", "timeout"),
             ("[stage]\nspeed = 1", "stage"),
             ("server = 3", "server"),
         ] {

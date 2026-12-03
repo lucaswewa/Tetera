@@ -156,6 +156,7 @@ fn it_installs_with_its_libraries_and_a_start_runs_it_without_python() {
     let [found] = extensions.python() else {
         panic!("{:?}", extensions.plan())
     };
+    let found = found.extension();
     assert_eq!(found.description.nodes[0].id, "samples.threshold");
     assert!(!log.exists(), "no worker was started");
 

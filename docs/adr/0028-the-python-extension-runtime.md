@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-02
-- Phase: P2.04a, shared memory; amended in P2.04b, the protocol, P2.04c, nodes and the worker, and P2.04d, environments. P2.04e adds supervision
+- Phase: P2.04a, shared memory; amended in P2.04b, the protocol, P2.04c, nodes and the worker, P2.04d, environments, and P2.04e, supervision
 
 ## Context
 
@@ -103,3 +103,16 @@
   - an install may take minutes, and no other change to the extensions can be made meanwhile;
   - an environment takes disk: about 54 MB for NumPy alone. uv shares files with its own store where it can;
   - building a library that has no wheel runs its author's code, as installing any Python library does. Extensions are trusted code (Q34).
+
+## Amendment, P2.04e: supervision
+
+- **A worker is started when it is first needed,** kept between calls, and stopped when nobody has called it for a while (five minutes by default). It answers one call at a time.
+- **A call has a limit:** its node's own (`timeout_s`), or the server's (two minutes by default). Past it, the worker is killed and the call fails.
+- **A worker that crashes, hangs or talks nonsense** costs the call it was in, whose error ends with the last lines it printed. The next call starts another worker. One found dead before a call is started again, and the call is served.
+- **A thread for each extension watches the clock,** and kills the process. So a limit holds whatever the worker does, or doesn't do.
+- **At the server's stop,** every worker is killed. A call that is running fails.
+- **A worker ends when its server does,** even in the middle of a node: a thread in it waits for the socket to close. Linux's own signal for a parent's death (`PR_SET_PDEATHSIG`) is sent when the *thread* that started the process ends, which would kill workers started from a pool's thread.
+- **Shared memory that killed processes left** is cleared at each start, by the process number in its name.
+- **The status** says which workers run. It is Degraded while one has failed three times in a minute, with why.
+- **The server's `[python]` settings:** uv's path, a folder of wheels, and the four limits.
+- **Costs:** a frame is lost with each failure; a worker's state, as it has none, isn't; and a thread for each Python extension in use.

@@ -162,6 +162,35 @@ impl Drop for Segment {
     }
 }
 
+/// Clears the segments that processes left when they were killed: how many. One whose process
+/// still runs is left alone.
+pub fn clear_dead() -> usize {
+    let Ok(entries) = std::fs::read_dir("/dev/shm") else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| left_by(name).is_some_and(|pid| !running(pid)))
+        .filter(|name| shm::unlink(path(name)).is_ok())
+        .count()
+}
+
+/// The number of the process that made the segment `name`, if it is a segment's name.
+fn left_by(name: &str) -> Option<u32> {
+    let (pid, n) = name.strip_prefix("tetera-")?.split_once('-')?;
+    let number = |text: &str| text.bytes().all(|b| b.is_ascii_digit());
+    if !number(pid) || !number(n) || n.is_empty() {
+        return None;
+    }
+    pid.parse().ok()
+}
+
+/// Whether process `pid` runs.
+fn running(pid: u32) -> bool {
+    std::path::Path::new(&format!("/proc/{pid}")).exists()
+}
+
 /// The path shared memory called `name` is opened by.
 fn path(name: &str) -> String {
     format!("/{name}")

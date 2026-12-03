@@ -2,6 +2,7 @@
 //! package's lock file when it is installed (P2.04d, ADR-0028).
 
 use super::process::with_tail;
+use serde::{Deserialize, Serialize};
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -22,6 +23,10 @@ pub struct Python {
     pub install_limit: Duration,
     /// How long a worker may take to start.
     pub start_limit: Duration,
+    /// How long a call may take, unless its node has a limit of its own.
+    pub call_limit: Duration,
+    /// How long a worker is kept that nobody calls.
+    pub idle_limit: Duration,
 }
 
 impl Default for Python {
@@ -31,7 +36,61 @@ impl Default for Python {
             wheelhouse: None,
             install_limit: Duration::from_secs(600),
             start_limit: Duration::from_secs(120),
+            call_limit: Duration::from_secs(120),
+            idle_limit: Duration::from_secs(300),
         }
+    }
+}
+
+/// The same as a configuration file says it, its times in seconds.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PythonOptions {
+    /// Where uv is. If not given, it is looked for.
+    pub uv: Option<PathBuf>,
+    /// A folder of wheels to install from, instead of the network.
+    pub wheelhouse: Option<PathBuf>,
+    /// How long an install may take to make an environment.
+    pub install_s: f64,
+    /// How long a worker may take to start.
+    pub start_s: f64,
+    /// How long a call may take, unless its node has a limit of its own.
+    pub call_s: f64,
+    /// How long a worker is kept that nobody calls.
+    pub idle_s: f64,
+}
+
+impl Default for PythonOptions {
+    fn default() -> Self {
+        let python = Python::default();
+        Self {
+            uv: None,
+            wheelhouse: None,
+            install_s: python.install_limit.as_secs_f64(),
+            start_s: python.start_limit.as_secs_f64(),
+            call_s: python.call_limit.as_secs_f64(),
+            idle_s: python.idle_limit.as_secs_f64(),
+        }
+    }
+}
+
+impl PythonOptions {
+    /// What they say: or which of their times isn't one.
+    pub fn python(&self) -> Result<Python, String> {
+        let limit = |name: &str, s: f64| {
+            Duration::try_from_secs_f64(s)
+                .ok()
+                .filter(|limit| !limit.is_zero())
+                .ok_or_else(|| format!("`{name}` is a time in seconds above 0, not {s}"))
+        };
+        Ok(Python {
+            uv: self.uv.clone(),
+            wheelhouse: self.wheelhouse.clone(),
+            install_limit: limit("install_s", self.install_s)?,
+            start_limit: limit("start_s", self.start_s)?,
+            call_limit: limit("call_s", self.call_s)?,
+            idle_limit: limit("idle_s", self.idle_s)?,
+        })
     }
 }
 

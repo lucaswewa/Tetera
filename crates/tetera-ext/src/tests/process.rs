@@ -25,7 +25,7 @@ fn interpreter() -> PathBuf {
 }
 
 /// A module `sample` holding `code`, in `scratch`, and how to start its worker.
-fn launch(scratch: &Scratch, code: &str) -> Launch {
+pub(super) fn launch(scratch: &Scratch, code: &str) -> Launch {
     let folder = scratch.0.join("package");
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("sample.py"), code).unwrap();
@@ -42,7 +42,7 @@ fn launch(scratch: &Scratch, code: &str) -> Launch {
 }
 
 /// A manifest of a Python extension that provides `nodes`.
-fn manifest(nodes: &str) -> Manifest {
+pub(super) fn manifest(nodes: &str) -> Manifest {
     Manifest::parse(&format!(
         r#"id = "org.example.python"
 name = "Python"

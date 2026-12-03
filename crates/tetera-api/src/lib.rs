@@ -55,6 +55,7 @@ pub use power::PowerOptions;
 pub use server::{
     EXTENSIONS_VRAM_MIB, Options, Roots, Service, build, build_from, build_with, shutdown_signal,
 };
+pub use tetera_ext::worker::PythonOptions;
 
 #[cfg(test)]
 mod tests;

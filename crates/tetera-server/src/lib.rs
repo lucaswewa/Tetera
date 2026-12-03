@@ -204,6 +204,7 @@ pub async fn serve(
         power,
         upload_limit: tetera_api::extensions::UPLOAD_LIMIT,
         extensions_vram_mib: tetera_api::EXTENSIONS_VRAM_MIB,
+        python: config.python.python().map_err(Error::invalid_argument)?,
     };
     let service = tetera_api::build_from(Arc::new(instrument), roots, options)?;
     service.serve(listener, shutdown).await

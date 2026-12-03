@@ -134,7 +134,7 @@ A library that fails is failed in the load plan, with why, and the status says s
 
 `Extensions::install` gives a Python extension its own environment (P2.04d), made by uv from its lock file, online or from a folder of wheels (`worker::Python`). Its worker is started once to describe its nodes, which are kept, so `Extensions::load` runs no Python. `Extensions::python` gives those found, each with its nodes and how to start its worker. An install that fails leaves nothing, and says why.
 
-Restarting workers comes in P2.04e.
+`Extensions::python` gives them as `Supervised` workers (P2.04e): started when first needed, kept, stopped when unused, and started again after they crash, hang or break the protocol. Each failure costs the call it was in. `Extensions::workers` says how each is, for the status.
 
 ## How to try it
 
@@ -180,4 +180,4 @@ It needs uv. It starts a Python worker, sends it a 20 MP raw frame, and checks t
 cargo run --release -p tetera-ext --example python-node
 ```
 
-It needs uv, and the network the first time. It packs the sample `ext-py-threshold`, installs it with its libraries, starts again without running Python, and thresholds an image with it. Then a parameter out of its range is refused, and so is a package whose code can't be imported, which leaves nothing. `-- --smoke` runs it only with `TETERA_PYTHON=1`.
+It needs uv, and the network the first time. It packs the sample `ext-py-threshold`, installs it with its libraries, starts again without running Python, and thresholds an image with it. Then a parameter out of its range is refused, and so is a package whose code can't be imported, which leaves nothing. `-- --smoke` runs it only with `TETERA_PYTHON=1`. `-- --crash` also runs a node that ends its own process and one that never ends: each costs its own call, and the next call is served by a new worker.

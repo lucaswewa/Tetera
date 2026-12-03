@@ -145,6 +145,34 @@ fn one_that_cant_be_made_says_why_and_leaves_no_name() {
 }
 
 #[test]
+fn what_ended_processes_left_is_cleared_and_nothing_else() {
+    let ours = Segment::create(4).unwrap();
+    let mut ended = std::process::Command::new("true").spawn().unwrap();
+    let pid = ended.id();
+    ended.wait().unwrap();
+    let make = |name: String| {
+        let path = PathBuf::from("/dev/shm").join(name);
+        std::fs::write(&path, b"x").unwrap();
+        path
+    };
+    let left = [0, 7].map(|n| make(format!("tetera-{pid}-{n}")));
+    let others = [
+        make(format!("tetera-{pid}-")),
+        make(format!("tetera-{pid}-7x")),
+        make(format!("tetera-{pid}")),
+        make(format!("tetera-x{pid}-1")),
+        make(format!("other-{pid}-1")),
+    ];
+    assert!(clear_dead() >= 2);
+    assert!(!left.iter().any(|path| path.exists()));
+    assert!(others.iter().all(|path| path.exists()));
+    assert!(file(&ours).exists(), "its process runs");
+    for path in others {
+        std::fs::remove_file(path).unwrap();
+    }
+}
+
+#[test]
 fn a_segment_goes_to_another_thread() {
     let mut segment = Segment::create(2).unwrap();
     let segment = std::thread::spawn(move || {

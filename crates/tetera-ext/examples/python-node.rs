@@ -4,6 +4,9 @@
 //! thresholds an image. Then a level out of its range is refused, and so is a package whose
 //! code can't be imported, which leaves nothing.
 //!
+//! With `--crash` (P2.04e), a node that ends its own process, and one that never ends, are run
+//! too: each costs its own call, and the next call is served by a new worker.
+//!
 //! Run it with `cargo run --release -p tetera-ext --example python-node`; it needs uv, and the
 //! network the first time. `-- --smoke` runs it the same, only with `TETERA_PYTHON=1`.
 
@@ -14,20 +17,15 @@ use std::time::{Duration, Instant};
 use tetera_core::{Error, Result};
 use tetera_ext::{Data, Extensions, Writer};
 
-/// The sample's package, its module's text edited.
-fn package(edit: impl Fn(String) -> String) -> Result<Vec<u8>> {
+/// The sample's package, each file's text edited.
+fn package(edit: impl Fn(&str, String) -> String) -> Result<Vec<u8>> {
     let sample = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../extensions/samples/python/ext-py-threshold");
     let mut writer = Writer::new();
     for name in ["manifest.toml", "pyproject.toml", "uv.lock", "threshold.py"] {
         let text = std::fs::read_to_string(sample.join(name))
             .map_err(|e| Error::internal(e.to_string()))?;
-        let text = if name == "threshold.py" {
-            edit(text)
-        } else {
-            text
-        };
-        writer.file(name, text.as_bytes())?;
+        writer.file(name, edit(name, text).as_bytes())?;
     }
     writer.finish()
 }
@@ -39,7 +37,10 @@ fn main() -> Result<()> {
         return Ok(());
     }
     let scratch = std::env::temp_dir().join(format!("tetera-python-node-{}", std::process::id()));
-    let result = run(&scratch.join("extensions"));
+    let mut result = run(&scratch.join("extensions"));
+    if result.is_ok() && std::env::args().any(|a| a == "--crash") {
+        result = crash(&scratch.join("crash"));
+    }
     let _ = std::fs::remove_dir_all(&scratch);
     result
 }
@@ -47,7 +48,7 @@ fn main() -> Result<()> {
 fn run(root: &Path) -> Result<()> {
     let extensions = Extensions::open(root)?;
     let start = Instant::now();
-    let done = extensions.install(Cursor::new(package(|text| text)?))?;
+    let done = extensions.install(Cursor::new(package(|_, text| text)?))?;
     println!(
         "Installed {} {}, with its Python and libraries, in {:.1} s",
         done.id,
@@ -63,7 +64,8 @@ fn run(root: &Path) -> Result<()> {
     let found = extensions
         .python()
         .first()
-        .ok_or_else(|| Error::internal("the next start didn't find it"))?;
+        .ok_or_else(|| Error::internal("the next start didn't find it"))?
+        .extension();
     println!("The next start read it in {ms:.1} ms, running no Python:");
     for node in &found.description.nodes {
         println!("  `{}`: {}", node.id, node.more["summary"]);
@@ -104,7 +106,7 @@ fn run(root: &Path) -> Result<()> {
     }
     drop(worker);
 
-    let broken = package(|text| text.replace("import numpy", "import no_such_library"))?;
+    let broken = package(|_, text| text.replace("import numpy", "import no_such_library"))?;
     let other = root.with_file_name("other");
     let extensions = Extensions::open(&other)?;
     match extensions.install(Cursor::new(broken)) {
@@ -118,5 +120,68 @@ fn run(root: &Path) -> Result<()> {
         return Err(Error::internal("the refused package left something"));
     }
     println!("  and it left nothing");
+    Ok(())
+}
+
+/// Nodes that go wrong, added to the sample's.
+const BAD: &str = r#"
+
+import os
+import time
+
+
+@node("samples.crashes", "Ends its own process.")
+def crashes() -> float:
+    print("goodbye", flush=True)
+    os._exit(1)
+
+
+@node("samples.hangs", "Never ends.", timeout_s=1)
+def hangs() -> float:
+    while True:
+        time.sleep(1)
+"#;
+
+fn crash(root: &Path) -> Result<()> {
+    let extensions = Extensions::open(root)?;
+    let nodes = r#"nodes = ["samples.threshold", "samples.crashes", "samples.hangs"]"#;
+    let bytes = package(|name, text| match name {
+        "manifest.toml" => text.replace(r#"nodes = ["samples.threshold"]"#, nodes),
+        "threshold.py" => text + BAD,
+        _ => text,
+    })?;
+    extensions.install(Cursor::new(bytes))?;
+    drop(extensions);
+    let mut extensions = Extensions::open(root)?;
+    extensions.load();
+    let worker = extensions
+        .python()
+        .first()
+        .ok_or_else(|| Error::internal("the next start didn't find it"))?;
+    let image = [Data::U8 {
+        width: 2,
+        height: 1,
+        channels: 1,
+        samples: vec![1, 200],
+    }];
+    println!("When a node goes wrong:");
+    for node in ["samples.crashes", "samples.hangs"] {
+        let before = worker.run("samples.threshold", json!({}), &image);
+        before.map_err(Error::internal)?;
+        let first = worker.state().pid;
+        match worker.run(node, json!({}), &[]) {
+            Ok(_) => return Err(Error::internal(format!("{node} gave an answer"))),
+            Err(why) => println!("  `{node}`: {}", why.replace('\n', " ")),
+        }
+        worker
+            .run("samples.threshold", json!({}), &image)
+            .map_err(Error::internal)?;
+        let next = worker.state().pid;
+        if next.is_none() || next == first {
+            return Err(Error::internal("the same worker served the next call"));
+        }
+        println!("    the next call was served by a new worker");
+    }
+    println!("  failures in the last minute: {}", worker.state().failures);
     Ok(())
 }

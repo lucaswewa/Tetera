@@ -1,11 +1,15 @@
 """Functions as nodes: what the host is told of one, what is refused, and how it is run."""
 
+import os
+import socket
+import subprocess
+import sys
 from typing import Annotated
 
 import numpy as np
 import pytest
 
-from tetera_ext import Between, Image, Raw, node, nodes, worker
+from tetera_ext import Between, Image, Raw, node, nodes, protocol, worker
 from tetera_ext.nodes import Node
 
 
@@ -214,6 +218,51 @@ def test_the_worker_describes_and_runs_the_nodes_it_found():
     assert more["value"] == 9.0
     with pytest.raises(LookupError, match="there is no node `a.thrice`"):
         run(message | {"node": "a.thrice"})
+
+
+def test_a_node_may_have_a_limit_of_its_own():
+    def f() -> float: ...
+
+    node("a.slow", "Slow.", timeout_s=90)(f)
+    assert nodes.declared()["a.slow"].describe()["timeout_s"] == 90
+    assert "timeout_s" not in described(f)
+    for bad in (0, -1, float("nan"), float("inf")):
+        with pytest.raises(TypeError, match="its limit is a time in seconds above 0"):
+            node("a.bad", "Bad.", timeout_s=bad)(f)
+
+
+def test_a_worker_ends_when_its_host_does_even_in_the_middle_of_a_node(tmp_path):
+    (tmp_path / "slow.py").write_text(
+        "import time\nfrom tetera_ext import node\n"
+        "@node('a.slow', 'Slow.')\ndef slow() -> float:\n    time.sleep(600)\n"
+    )
+    ours, theirs = socket.socketpair()
+    code = (
+        f"import os; os.dup2({theirs.fileno()}, 3)\n"
+        "import sys; sys.argv = ['worker', 'slow']\n"
+        "from tetera_ext import worker; worker.main()\n"
+    )
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+    process = subprocess.Popen(
+        [sys.executable, "-c", code], pass_fds=[theirs.fileno()], env=env, cwd=tmp_path
+    )
+    try:
+        theirs.close()
+        ours.settimeout(60)
+        host = protocol.Channel(ours)
+        hello = host.receive()
+        host.send(hello["id"], "done", value=None)
+        host.send(1, "run", node="a.slow", params={}, inputs=[])
+        # It takes the question, and is in the node: it says nothing more.
+        host.send(2, "ping")
+        ours.settimeout(0.5)
+        with pytest.raises(TimeoutError):
+            host.receive()
+        ours.close()
+        assert process.wait(timeout=30) == 0
+    finally:
+        process.kill()
+        process.wait()
 
 
 def test_a_numpy_function_is_a_node_too():

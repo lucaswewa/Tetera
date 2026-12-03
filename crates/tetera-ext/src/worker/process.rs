@@ -10,6 +10,7 @@ use crate::nodes::descriptor;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tetera_ext_sdk::Description;
 use tetera_ext_sdk::owned::Data;
@@ -38,6 +39,15 @@ pub struct Launch {
 impl Launch {
     /// Starts it, and waits for its first message, `limit` at most.
     pub fn start(&self, limit: Duration) -> Result<Worker, String> {
+        self.start_seen(limit, |_| {})
+    }
+
+    /// The same, its process shown to `seen` as soon as there is one.
+    pub(crate) fn start_seen(
+        &self,
+        limit: Duration,
+        seen: impl FnOnce(&Process),
+    ) -> Result<Worker, String> {
         let log = || File::create(&self.log).and_then(|f| Ok((f.try_clone()?, f)));
         let (out, err) = log().map_err(|e| {
             format!(
@@ -62,7 +72,8 @@ impl Launch {
         let (child, mut channel) = Channel::spawn(command)
             .map_err(|e| format!("its Python, {}, didn't start: {e}", self.python.display()))?;
         // Stopped if it isn't welcomed.
-        let child = Running(child);
+        let child = Running(Process(Arc::new(Mutex::new(child))));
+        seen(&child.0);
         channel
             .set_timeout(Some(limit))
             .map_err(|e| e.to_string())
@@ -77,15 +88,37 @@ impl Launch {
     }
 }
 
+/// A worker's process: it can be stopped while its worker is in the middle of a call.
+#[derive(Debug, Clone)]
+pub(crate) struct Process(Arc<Mutex<Child>>);
+
+impl Process {
+    /// Stops it. It may be in the middle of anything, and keeps nothing: killed, it just ends.
+    pub(crate) fn stop(&self) {
+        let mut child = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+
+    /// Whether it has ended.
+    pub(crate) fn ended(&self) -> bool {
+        let mut child = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        !matches!(child.try_wait(), Ok(None))
+    }
+
+    /// Its number.
+    pub(crate) fn pid(&self) -> u32 {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).id()
+    }
+}
+
 /// A process, stopped when this drops.
 #[derive(Debug)]
-struct Running(Child);
+struct Running(Process);
 
 impl Drop for Running {
     fn drop(&mut self) {
-        // It may be in the middle of anything, and keeps nothing: killed, it just ends.
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        self.0.stop();
     }
 }
 
@@ -106,7 +139,12 @@ impl Worker {
 
     /// Its process's number.
     pub fn pid(&self) -> u32 {
-        self.child.0.id()
+        self.child.0.pid()
+    }
+
+    /// Its process.
+    pub(crate) fn process(&self) -> &Process {
+        &self.child.0
     }
 
     /// How long one message may keep it waiting. No limit if `None`.

@@ -306,25 +306,56 @@ fn the_subsystem_counts_what_loaded_and_names_what_failed() {
         outcome,
     };
     let plan = |extensions| tetera_ext::Plan { extensions };
-    let health = crate::status::extensions(&plan(vec![
-        planned("org.a.one", Outcome::Load),
-        planned("org.a.two", Outcome::Disabled),
-        planned("org.a.three", Outcome::Load),
-    ]));
+    let health = crate::status::extensions(
+        &plan(vec![
+            planned("org.a.one", Outcome::Load),
+            planned("org.a.two", Outcome::Disabled),
+            planned("org.a.three", Outcome::Load),
+        ]),
+        &[],
+    );
     assert_eq!(health.name, "extensions");
     assert_eq!(health.level, crate::status::Level::Ok);
     assert_eq!(health.reasons, ["2 loaded"]);
-    let one = crate::status::extensions(&plan(vec![planned("org.a.one", Outcome::Load)]));
+    let one = crate::status::extensions(&plan(vec![planned("org.a.one", Outcome::Load)]), &[]);
     assert_eq!(one.reasons, ["1 loaded"]);
-    let failing = crate::status::extensions(&plan(vec![
-        planned("org.a.one", Outcome::Load),
-        planned("org.a.two", Outcome::Failed("its files are missing".into())),
-        planned("org.a.three", Outcome::Removed),
-    ]));
+    let failing = crate::status::extensions(
+        &plan(vec![
+            planned("org.a.one", Outcome::Load),
+            planned("org.a.two", Outcome::Failed("its files are missing".into())),
+            planned("org.a.three", Outcome::Removed),
+        ]),
+        &[],
+    );
     assert_eq!(failing.level, crate::status::Level::Degraded);
     assert_eq!(
         failing.reasons,
         ["`org.a.two` 1.0.0 failed to load: its files are missing"]
+    );
+
+    // The workers: which run, and which fail too often (P2.04e).
+    let worker = |id: &str, pid, failures| tetera_ext::worker::WorkerState {
+        id: id.into(),
+        pid,
+        failures,
+        last: Some("it crashed. The last it printed:\nTraceback".into()),
+    };
+    let loads = plan(vec![planned("org.a.one", Outcome::Load)]);
+    let health = |workers: &[_]| crate::status::extensions(&loads, workers);
+    let fine = health(&[
+        worker("org.a.one", Some(7), 2),
+        worker("org.a.two", None, 0),
+    ]);
+    assert_eq!(fine.level, crate::status::Level::Ok);
+    assert_eq!(
+        fine.reasons,
+        ["1 loaded", "`org.a.one`: its worker is running, process 7"]
+    );
+    let failing = health(&[worker("org.a.one", Some(7), 3)]);
+    assert_eq!(failing.level, crate::status::Level::Degraded);
+    assert_eq!(
+        failing.reasons[1],
+        "`org.a.one`: its worker failed 3 times in a minute, last as it crashed. The last it printed:"
     );
 }
 

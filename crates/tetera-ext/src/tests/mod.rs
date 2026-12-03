@@ -17,6 +17,7 @@ mod process;
 #[path = "../../../tetera-shm/src/tests/python.rs"]
 mod python;
 mod raw;
+mod supervised;
 mod worker;
 
 use crate::{Package, Refusal, Writer};
