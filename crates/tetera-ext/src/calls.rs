@@ -109,7 +109,7 @@ impl Step {
     pub(crate) fn call(
         &mut self,
         inputs: &[Lend<'_>],
-        on: impl FnOnce(&mut Call),
+        on: impl FnOnce(&mut Call<'_>),
     ) -> Result<Vec<Made>, String> {
         let node = self.node.clone();
         let mut texts = Vec::with_capacity(inputs.len());

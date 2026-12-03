@@ -19,6 +19,7 @@
 use crate::manifest::{Manifest, check_id};
 use crate::package::Package;
 use crate::worker::{self, Python, Supervised, WorkerState};
+use crate::workflows::ExtensionWorkflow;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
@@ -149,6 +150,7 @@ pub struct Extensions {
     pub(crate) loaded: Vec<crate::loader::Loaded>,
     pub(crate) gpu: crate::gpu::Lent,
     pub(crate) python: Vec<Arc<Supervised>>,
+    pub(crate) workflows: Vec<ExtensionWorkflow>,
     pub(crate) making: Python,
     changing: Mutex<()>,
     fail_at: Mutex<Option<String>>,
@@ -200,6 +202,7 @@ impl Extensions {
             loaded: Vec::new(),
             gpu: Err("the server lent none".into()),
             python: Vec::new(),
+            workflows: Vec::new(),
             making: Python::default(),
             changing: Mutex::new(()),
             fail_at: Mutex::new(None),

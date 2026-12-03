@@ -287,13 +287,29 @@ unsafe extern "C" fn fake_release(step: *mut std::ffi::c_void) {
     RELEASED.fetch_add(1, Ordering::SeqCst);
 }
 
-static FAKE: ExtensionTable = ExtensionTable {
+unsafe extern "C" fn fake_check(_: *const HostTable, _: Ctx, _: Str, _: Str) -> Status {
+    Status(8)
+}
+
+/// Ends well with no result, but for `fake.odd`, which answers 6.
+unsafe extern "C" fn fake_work(_: *const HostTable, _: Ctx, workflow: Str, _: Str) -> Status {
+    // SAFETY: the host lends the workflow's name for the call.
+    match unsafe { workflow.as_str() } {
+        Some("fake.odd") => Status(6),
+        _ => Status::OK,
+    }
+}
+
+/// The fake's table, and nothing it describes.
+pub(super) static FAKE: ExtensionTable = ExtensionTable {
     abi: abi::ABI,
     reserved: 0,
     describe: fake_describe,
     prepare: fake_prepare,
     run: fake_run,
     release: fake_release,
+    check: fake_check,
+    work: fake_work,
 };
 
 #[test]
@@ -334,7 +350,7 @@ fn a_step_is_released_once_when_it_drops_and_odd_answers_are_refused() {
 }
 
 /// Calls the host's `output` for a running call, `spec` its ask: its status, and the call.
-fn output(index: usize, spec: &Value, running: bool) -> (Status, crate::host::Call) {
+fn output(index: usize, spec: &Value, running: bool) -> (Status, crate::host::Call<'static>) {
     let mut call = crate::host::Call::to("org.example.x");
     call.running = running;
     let mut made = Value::NONE;

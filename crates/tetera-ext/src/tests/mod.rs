@@ -19,6 +19,7 @@ mod python;
 mod raw;
 mod supervised;
 mod worker;
+mod workflows;
 
 use crate::{Package, Refusal, Writer};
 use raw::Raw;

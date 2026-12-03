@@ -24,23 +24,29 @@
 //!   schema; `export!(nodes: [A, B])` (P2.02c).
 //! - [`memory`]: a node run without Tetera, for its author's tests (P2.02c).
 //! - [`owned`]: the host's values, which Tetera's host and the in-memory one both hold.
+//! - [`workflow`]: the safe workflow trait, and [`instrument`], what a workflow drives, for an
+//!   extension with the `instrument` permission (P2.06a).
 //! - [`gpu`]: the host's GPU, for an extension with the `gpu` permission: device buffers,
 //!   modules, kernels and launches, through the host's table (P2.03b).
 
 pub mod abi;
 pub mod gpu;
+pub mod instrument;
 pub mod memory;
 pub mod node;
 pub mod owned;
 pub mod values;
+pub mod workflow;
 
 use abi::{Ctx, HostTable, Status, Str};
 pub use gpu::{Arg, DeviceBuffer, Gpu, Kernel, Launch, Module};
+pub use instrument::{Instrument, Stop};
 pub use memory::{InMemory, prepare_in_memory, run_in_memory};
 pub use node::{Backends, Node, NodeDescriptor, Nodes, Port, PortType, Sample};
 pub use owned::Data;
 use serde::{Deserialize, Serialize};
 pub use values::{DeviceValue, Format, Image, ImageMut, Input, Outputs, Raw, RawMut};
+pub use workflow::{Workflow, WorkflowDescriptor};
 
 /// What an extension gives, each by its id: the names must be exactly its manifest's
 /// `provides`.
@@ -138,6 +144,11 @@ impl Host<'_> {
         // SAFETY: as for `log`.
         unsafe { (self.table.describe)(self.ctx, Str::of(json)) }
     }
+
+    fn result(&self, json: &str) -> Status {
+        // SAFETY: as for `log`.
+        unsafe { (self.table.result)(self.ctx, Str::of(json)) }
+    }
 }
 
 /// A Rust extension: what it gives, and its nodes' steps. One value of it is made, the first
@@ -151,6 +162,23 @@ pub trait Extension: Send + Sync + 'static {
     fn prepare(&self, node: &str, params: &str) -> Result<Box<dyn Step>, String> {
         let _ = params;
         Err(format!("this extension runs no node `{node}`"))
+    }
+
+    /// Whether workflow `workflow` can run with its parameters, `params`, JSON: or why not.
+    fn check(&self, workflow: &str, params: &str) -> Result<(), String> {
+        let _ = params;
+        Err(format!("this extension runs no workflow `{workflow}`"))
+    }
+
+    /// Runs workflow `workflow` on `instrument`: its result, as JSON, or why it stopped.
+    fn work(
+        &self,
+        workflow: &str,
+        params: &str,
+        instrument: &Instrument<'_>,
+    ) -> Result<serde_json::Value, Stop> {
+        let _ = (params, instrument);
+        Err(format!("this extension runs no workflow `{workflow}`").into())
     }
 }
 
@@ -170,11 +198,19 @@ pub trait Step: Send {
 /// `cdylib`; the crate needs no unsafe code of its own.
 ///
 /// - `export!(nodes: [A, B])`: an extension of [`Node`]s, its description their descriptors.
+/// - `export!(nodes: [A], workflows: [B])`, `export!(workflows: [B])`: the same, with
+///   [`Workflow`]s.
 /// - `export!(e)`: `e`, an expression making an [`Extension`] of one's own.
 #[macro_export]
 macro_rules! export {
     (nodes: [$($node:expr),+ $(,)?]) => {
         $crate::export!($crate::Nodes::new()$(.with($node))+);
+    };
+    (workflows: [$($workflow:expr),+ $(,)?]) => {
+        $crate::export!($crate::Nodes::new()$(.with_workflow($workflow))+);
+    };
+    (nodes: [$($node:expr),+ $(,)?], workflows: [$($workflow:expr),+ $(,)?]) => {
+        $crate::export!($crate::Nodes::new()$(.with($node))+$(.with_workflow($workflow))+);
     };
     ($extension:expr) => {
         /// The library's one symbol: its table (ADR-0026).
@@ -206,7 +242,7 @@ macro_rules! __export_abi {
 /// panic. Not for extensions to call.
 #[doc(hidden)]
 pub mod __glue {
-    use super::{Extension, Host, Input, Step};
+    use super::{Extension, Host, Input, Instrument, Step, Stop};
     use crate::abi::{self, Ctx, ExtensionTable, HostTable, Status, Str, Value};
     use std::any::Any;
     use std::ffi::c_void;
@@ -227,6 +263,8 @@ pub mod __glue {
             prepare,
             run,
             release,
+            check,
+            work,
         }
     }
 
@@ -382,6 +420,78 @@ pub mod __glue {
                 }
             }
         })
+    }
+
+    /// Calls `call` with the host, the extension, and workflow `workflow` and its parameters,
+    /// for the host's function `function`.
+    ///
+    /// # Safety
+    ///
+    /// The host must lend its table, and both texts, for this call.
+    unsafe fn on_workflow(
+        host_table: *const HostTable,
+        ctx: Ctx,
+        texts: [Str; 2],
+        function: &str,
+        call: impl FnOnce(&Host<'_>, &dyn Extension, &str, &str) -> Status,
+    ) -> Status {
+        // SAFETY: as the caller promises.
+        let (host, [workflow, params]) =
+            unsafe { (host(host_table, ctx), texts.map(|t| t.as_str())) };
+        let Some(host) = host else {
+            return Status::FAILED;
+        };
+        guarded(Some(&host), || {
+            let (Some(extension), Some(workflow), Some(params)) =
+                (EXTENSION.get(), workflow, params)
+            else {
+                host.fail(&format!(
+                    "the call to `{function}` isn't ABI 1's: no extension, workflow or parameters"
+                ));
+                return Status::FAILED;
+            };
+            call(&host, extension.as_ref(), workflow, params)
+        })
+    }
+
+    unsafe extern "C" fn check(
+        host_table: *const HostTable,
+        ctx: Ctx,
+        workflow: Str,
+        params: Str,
+    ) -> Status {
+        let check = |host: &Host<'_>, extension: &dyn Extension, workflow: &str, params: &str| {
+            extension
+                .check(workflow, params)
+                .map_or_else(|why| failed(host, &why), |()| Status::OK)
+        };
+        // SAFETY: the host lends its table and both texts for this call.
+        unsafe { on_workflow(host_table, ctx, [workflow, params], "check", check) }
+    }
+
+    unsafe extern "C" fn work(
+        host_table: *const HostTable,
+        ctx: Ctx,
+        workflow: Str,
+        params: Str,
+    ) -> Status {
+        let work = |host: &Host<'_>, extension: &dyn Extension, workflow: &str, params: &str| {
+            // SAFETY: the table and its context are the host's for this call, on this thread.
+            let instrument = unsafe { Instrument::new(host.table, ctx) };
+            match extension.work(workflow, params, &instrument) {
+                Ok(result) => host.result(&result.to_string()),
+                Err(Stop::Cancelled) => Status::CANCELLED,
+                Err(Stop::Failed(why)) => failed(host, &why),
+            }
+        };
+        // SAFETY: the host lends its table and both texts for this call.
+        unsafe { on_workflow(host_table, ctx, [workflow, params], "work", work) }
+    }
+
+    /// Says why the call failed.
+    fn failed(host: &Host<'_>, why: &str) -> Status {
+        host.fail(why);
+        Status::FAILED
     }
 
     unsafe extern "C" fn release(step: *mut c_void) {

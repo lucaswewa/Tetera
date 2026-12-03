@@ -7,8 +7,11 @@
 //! The GPU's functions (P2.03b) are lent to a node's `prepare` and `run`, each through the
 //! extension's access, its buffers the call's ([`crate::gpu`]). A step the pipeline runs on the
 //! GPU has its frames and images made there (P2.03c).
+//!
+//! The instrument's (P2.06a) is lent to a workflow's run, through [`Work`].
 
 use crate::gpu::{Access, Buffers};
+use crate::workflows::Work;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use tetera_ext_sdk::__glue::message;
@@ -27,7 +30,7 @@ pub(crate) enum Made {
 
 /// What one call to an extension told the host: its context, lent to the host's functions.
 #[derive(Debug, Default)]
-pub(crate) struct Call {
+pub(crate) struct Call<'a> {
     /// The extension's id, for its log records.
     pub id: String,
     /// Its description, given during `describe`.
@@ -47,9 +50,11 @@ pub(crate) struct Call {
     pub gpu: Option<Arc<Access>>,
     /// The device buffers the call allocated, freed when it ends.
     pub buffers: Buffers,
+    /// The workflow's run it is, if it is one (P2.06a).
+    pub work: Option<Work<'a>>,
 }
 
-impl Call {
+impl Call<'_> {
     /// A call to extension `id`.
     pub fn to(id: &str) -> Self {
         Self {
@@ -88,11 +93,13 @@ pub(crate) static HOST: HostTable = HostTable {
     gpu_module,
     gpu_kernel,
     gpu_launch,
+    instrument,
+    result,
 };
 
 /// Runs `body` on the call `ctx` is, as the host's function `function`, its panic caught and
 /// kept as one of the call's failures.
-fn guarded(ctx: Ctx, function: &'static str, body: impl FnOnce(&mut Call) -> Status) -> Status {
+fn guarded(ctx: Ctx, function: &'static str, body: impl FnOnce(&mut Call<'_>) -> Status) -> Status {
     // SAFETY: the host lends `ctx` as a `Call` it keeps alive for the length of the call, and
     // the extension calls the host's functions one at a time, from the thread the host called
     // it on (ADR-0026), so nothing else holds the call.
@@ -132,7 +139,7 @@ unsafe extern "C" fn describe(ctx: Ctx, json: Str) -> Status {
 
 unsafe extern "C" fn output(ctx: Ctx, index: usize, spec: *const Value, out: *mut Value) -> Status {
     guarded(ctx, "output", |call| {
-        let refuse = |call: &mut Call, why: String| {
+        let refuse = |call: &mut Call<'_>, why: String| {
             call.failures.push(format!("output {index}: {why}"));
             Status::FAILED
         };
@@ -185,7 +192,7 @@ fn on_host(spec: &Value) -> Result<(Value, Made), String> {
 
 /// A frame or an image on the GPU, made as `spec` asks for a step the pipeline runs there.
 #[cfg(feature = "cuda")]
-fn on_device(call: &Call, spec: &Value) -> Result<(Value, Made), String> {
+fn on_device(call: &Call<'_>, spec: &Value) -> Result<(Value, Made), String> {
     let gpu = call.device.as_ref().ok_or(NOT_ON_GPU)?;
     let (made, value) = crate::device::make(gpu, spec)?;
     Ok((value, Made::Device(made)))
@@ -193,7 +200,7 @@ fn on_device(call: &Call, spec: &Value) -> Result<(Value, Made), String> {
 
 /// None, without CUDA.
 #[cfg(not(feature = "cuda"))]
-fn on_device(_: &Call, _: &Value) -> Result<(Value, Made), String> {
+fn on_device(_: &Call<'_>, _: &Value) -> Result<(Value, Made), String> {
     Err(NOT_ON_GPU.into())
 }
 
@@ -391,5 +398,57 @@ unsafe extern "C" fn gpu_launch(
         // SAFETY: what the arguments mean is the extension's promise, trusted code (Q34):
         // the host has checked their count and their sizes, and nothing more can be checked.
         unsafe { access.launch(kernel, launch, &bytes) }
+    })
+}
+
+unsafe extern "C" fn instrument(
+    ctx: Ctx,
+    request: Str,
+    reply: *mut Str,
+    frame: *mut Value,
+) -> Status {
+    guarded(ctx, "instrument", |call| {
+        if reply.is_null() || frame.is_null() {
+            call.failures
+                .push("instrument: no place for its answer".into());
+            return Status::FAILED;
+        }
+        let (status, text, lent) = match &mut call.work {
+            // SAFETY: the extension lends the request for the call.
+            Some(work) => work.answer(unsafe { request.as_str() }),
+            None => (
+                Status::FAILED,
+                "the instrument is lent to a workflow's run alone",
+                Value::NONE,
+            ),
+        };
+        // SAFETY: checked non-null above; the extension lends both places for the call. The
+        // text and the frame are the run's, which keeps them as long as they are lent.
+        unsafe {
+            reply.write(Str::of(text));
+            frame.write(lent);
+        }
+        status
+    })
+}
+
+unsafe extern "C" fn result(ctx: Ctx, json: Str) -> Status {
+    guarded(ctx, "result", |call| {
+        // SAFETY: the extension lends the text for the call.
+        match (&mut call.work, unsafe { json.as_str() }) {
+            (Some(work), Some(json)) => {
+                work.result = Some(json.to_owned());
+                Status::OK
+            }
+            (None, _) => {
+                call.failures
+                    .push("a result given outside a workflow's run".into());
+                Status::FAILED
+            }
+            (_, None) => {
+                call.failures.push("its result isn't UTF-8".into());
+                Status::FAILED
+            }
+        }
     })
 }

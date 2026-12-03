@@ -121,6 +121,14 @@ A library that fails is failed in the load plan, with why, and the status says s
 - **What a kernel's arguments mean** can't be checked: an extension is trusted code (Q34).
 - **A node on the GPU** (P2.03c), its extension naming the permission, runs there when the backends have a GPU (`device`): each frame or image is lent where it is, by its device address and pitch, and its outputs are made there by `output`, as the pipeline's own device values, so nothing is copied to the host. Without the permission, a node on both runs on the CPU, and one on the GPU alone is refused.
 
+## Workflows
+
+An extension's workflow is checked, run on an `Instrument`, and cancelled (P2.06a, [ADR-0029](../../docs/adr/0029-workflow-extensions.md)):
+
+- **`Extensions::register_workflows`** lists the workflows of the extensions loaded. Call it before `register_nodes`.
+- **`ExtensionWorkflow::check`** says whether it can run with its parameters.
+- **`ExtensionWorkflow::run`** runs it. An `Instrument` answers each call; the real one is `tetera-workflows`' (P2.06a′).
+
 ## Python workers
 
 `worker` (P2.04b, [ADR-0028](../../docs/adr/0028-the-python-extension-runtime.md)) carries messages to and from a Python extension's worker, over a socket:
@@ -171,6 +179,19 @@ cargo run --release -p tetera-ext --features cuda --example gpu
 ```
 
 It builds `ext-fixture-gpu`, which links no CUDA, and installs it twice in a scratch data root: once with the `gpu` permission, once without. At a start it lends them the GPU, with a budget of 1 MiB. The fixture's own kernel, PTX written by hand, adds 0.5 to each sample of a 4 × 2 image on the GPU, and the example prints the result. A buffer of 2 MiB is refused, past the budget, and the extension without the permission is refused its first GPU call. Without the `cuda` feature, or without a GPU, it shows each refusal and why. `-- --smoke` runs it the same way.
+
+```bash
+cargo run -p tetera-ext --example workflow
+```
+
+It loads a workflow from a test extension, and runs it on a pretend instrument:
+
+1. Bad parameters are refused before the run.
+2. A run moves the stage and takes two frames.
+3. Without the `instrument` permission, no call reaches the instrument.
+4. A run that would never end is cancelled.
+
+`-- --smoke` runs it the same way.
 
 ```bash
 cargo run --release -p tetera-ext --example shm

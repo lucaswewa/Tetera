@@ -9,9 +9,11 @@
 //! - **Values,** [`Value`]: the pipeline's, each in one layout, its [`Kind`] saying which
 //!   fields it uses. A frame or an image on the GPU (P2.03c) is a device kind, its `data` a
 //!   device address and its `stride` its pitch.
-//! - **Statuses,** [`Status`]: OK, FAILED, PANICKED.
+//! - **Statuses,** [`Status`]: OK, FAILED, PANICKED, CANCELLED.
 //! - **The GPU,** for an extension with the `gpu` permission (P2.03b): device buffers, modules
 //!   from bytes, and launches, through the host's table; [`Launch`] and [`Arg`].
+//! - **The instrument,** for a workflow of an extension with the `instrument` permission
+//!   (P2.06a): one function, its requests and answers JSON ([`crate::instrument`]).
 //!
 //! **Ownership:** the host owns every buffer. Inputs are lent for a call; outputs are made by
 //! the host through `output`, filled by the extension, and kept by the host. Text, a [`Str`],
@@ -51,6 +53,8 @@ impl Status {
     pub const FAILED: Status = Status(1);
     /// It panicked; the panic was caught, and its message given through the host's `fail`.
     pub const PANICKED: Status = Status(2);
+    /// The run was cancelled (P2.06a).
+    pub const CANCELLED: Status = Status(3);
 }
 
 /// Text borrowed for a call: UTF-8, not nul-terminated.
@@ -280,6 +284,13 @@ pub struct HostTable {
         args: *const Arg,
         count: usize,
     ) -> Status,
+    /// Asks the instrument for `request`, JSON, during a workflow's run: `reply` is set to the
+    /// answer, JSON, lent until the next call of this, or to why it failed. `frame` is set to
+    /// the frame a snap took, lent until it is released, or to nothing (P2.06a, ADR-0029).
+    pub instrument:
+        unsafe extern "C" fn(ctx: Ctx, request: Str, reply: *mut Str, frame: *mut Value) -> Status,
+    /// Takes a workflow's result, as JSON, during its run.
+    pub result: unsafe extern "C" fn(ctx: Ctx, json: Str) -> Status,
 }
 
 /// A kernel's launch: its grid, its blocks, and its shared memory (P2.03b).
@@ -337,4 +348,20 @@ pub struct ExtensionTable {
     ) -> Status,
     /// Drops `step`, once.
     pub release: unsafe extern "C" fn(step: *mut c_void),
+    /// Checks workflow `workflow`'s parameters, `params` as JSON, without running it. It and
+    /// `work` are called only if the description has workflows (P2.06a).
+    pub check: unsafe extern "C" fn(
+        host: *const HostTable,
+        ctx: Ctx,
+        workflow: Str,
+        params: Str,
+    ) -> Status,
+    /// Runs workflow `workflow` with its parameters, on the instrument the host's
+    /// `instrument` reaches. Its result is given through the host's `result`.
+    pub work: unsafe extern "C" fn(
+        host: *const HostTable,
+        ctx: Ctx,
+        workflow: Str,
+        params: Str,
+    ) -> Status,
 }

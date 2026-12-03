@@ -24,7 +24,17 @@ pub(super) const REFUSING: HostTable = HostTable {
     gpu_module: refuse_module,
     gpu_kernel: refuse_kernel,
     gpu_launch: refuse_launch,
+    instrument: refuse_instrument,
+    result: refuse_result,
 };
+
+unsafe extern "C" fn refuse_instrument(_: Ctx, _: Str, _: *mut Str, _: *mut Value) -> Status {
+    Status::FAILED
+}
+
+unsafe extern "C" fn refuse_result(_: Ctx, _: Str) -> Status {
+    Status::FAILED
+}
 
 unsafe extern "C" fn refuse_describe(_: Ctx, _: Str) -> Status {
     Status::FAILED

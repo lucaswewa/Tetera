@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 mod device;
 mod gpu;
+mod workflow;
 
 /// Where the test host's frames and images on the GPU are said to be.
 const DEVICE_ADDRESS: u64 = 0x7f00_0000_0000;
@@ -36,8 +37,8 @@ fn abi_1s_layouts_are_pinned() {
         ],
         [0, 4, 8, 12, 16, 24, 28, 32, 40, 48, 56]
     );
-    // Grown in place by P2.03b: P2.02's fields where they were, the GPU's after them.
-    assert_eq!((size_of::<HostTable>(), align_of::<HostTable>()), (96, 8));
+    // Grown in place by P2.03b, the GPU's, and by P2.06a, a workflow's: each after the last.
+    assert_eq!((size_of::<HostTable>(), align_of::<HostTable>()), (112, 8));
     assert_eq!(
         [
             offset_of!(HostTable, abi),
@@ -53,8 +54,10 @@ fn abi_1s_layouts_are_pinned() {
             offset_of!(HostTable, gpu_module),
             offset_of!(HostTable, gpu_kernel),
             offset_of!(HostTable, gpu_launch),
+            offset_of!(HostTable, instrument),
+            offset_of!(HostTable, result),
         ],
-        [0, 4, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88]
+        [0, 4, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104]
     );
     assert_eq!((size_of::<Launch>(), align_of::<Launch>()), (32, 4));
     assert_eq!(
@@ -70,7 +73,7 @@ fn abi_1s_layouts_are_pinned() {
     assert_eq!((offset_of!(Arg, value), offset_of!(Arg, size)), (0, 8));
     assert_eq!(
         (size_of::<ExtensionTable>(), align_of::<ExtensionTable>()),
-        (40, 8)
+        (56, 8)
     );
     assert_eq!(
         [
@@ -80,13 +83,20 @@ fn abi_1s_layouts_are_pinned() {
             offset_of!(ExtensionTable, prepare),
             offset_of!(ExtensionTable, run),
             offset_of!(ExtensionTable, release),
+            offset_of!(ExtensionTable, check),
+            offset_of!(ExtensionTable, work),
         ],
-        [0, 4, 8, 16, 24, 32]
+        [0, 4, 8, 16, 24, 32, 40, 48]
     );
     // The numbers each side agrees on.
     assert_eq!(
-        [Status::OK.0, Status::FAILED.0, Status::PANICKED.0],
-        [0, 1, 2]
+        [
+            Status::OK.0,
+            Status::FAILED.0,
+            Status::PANICKED.0,
+            Status::CANCELLED.0
+        ],
+        [0, 1, 2, 3]
     );
     assert_eq!(
         [

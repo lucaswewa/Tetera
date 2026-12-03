@@ -17,6 +17,9 @@
 //! - [`calls`]: a node prepared into a step, run on the host's values, its outputs the host's,
 //!   released once (P2.02b).
 //!
+//! - [`workflows`]: an extension's workflow checked, run on the instrument and cancelled
+//!   (P2.06a).
+//!
 //! - [`worker`]: the messages to and from a Python extension's worker (P2.04b).
 //!
 //! The `extensions` Thing is `tetera-api`'s (P2.01c).
@@ -33,6 +36,7 @@ pub mod nodes;
 pub mod package;
 pub mod refusal;
 pub mod worker;
+pub mod workflows;
 pub mod writer;
 
 pub use calls::{Data, Step};
@@ -43,6 +47,7 @@ pub use manifest::{Code, EXTENSION_API, Kind, Manifest, Permission, Provides};
 pub use nodes::ExtensionNode;
 pub use package::{Entry, Limits, Package};
 pub use refusal::{Guard, Refusal};
+pub use workflows::{Answer, ExtensionWorkflow, Instrument, Run};
 pub use writer::Writer;
 
 #[cfg(test)]

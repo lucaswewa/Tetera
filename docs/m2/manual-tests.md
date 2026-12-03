@@ -204,3 +204,15 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch.
   4. While it shows, end the worker with `kill -9 <its number>` — expect the view to go on, and the status to say that the worker runs again, under another number.
 - [ ] After all of it, `ls /dev/shm`, and `ps -eo args | grep "[p]ython.* -m tetera_ext"` — expect no `tetera-…`, and no worker.
 - **Result:** see the [notes](notes/P2.05-python-nodes-in-recipes.md#manual-test).
+
+## P2.06a: Workflow extensions in Rust
+
+- **Prerequisites:** the phase's branch. No instrument is needed: this phase uses a pretend one.
+- [ ] `cargo run --release -p tetera-ext --example workflow` — expect five lines:
+  1. the workflow `fixture.does`, the extension it is from, and what it does;
+  2. bad parameters refused before a run, with why;
+  3. a run: where the stage ended, two frames taken, and the sum of each frame's samples;
+  4. without the `instrument` permission, refused, and *0 calls reached the instrument*;
+  5. cancelled part-way: *`fixture.does` was cancelled*.
+- [ ] `cargo run -p tetera-ext --example workflow -- --smoke` — expect the same lines.
+- **Result:** see the [notes](notes/P2.06a-workflow-extensions-in-rust.md#manual-test).

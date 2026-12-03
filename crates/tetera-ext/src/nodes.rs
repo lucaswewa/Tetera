@@ -17,7 +17,7 @@
 
 use crate::calls::{Lend, Step as ExtensionStep};
 use crate::host::Made;
-use crate::installed::{Extensions, Outcome};
+use crate::installed::Extensions;
 use crate::loader::Loaded;
 use crate::worker::Supervised;
 use std::borrow::Cow;
@@ -387,14 +387,7 @@ impl Extensions {
             });
             match added {
                 Ok(n) => registered += n,
-                Err(why) => {
-                    tracing::warn!("extension {id}: fails: {why}");
-                    if let Some(planned) = self.plan.extensions.iter_mut().find(|p| p.id == id) {
-                        planned.outcome = Outcome::Failed(why);
-                    }
-                    self.loaded.retain(|l| l.id != id);
-                    self.python.retain(|p| p.extension().manifest.id != id);
-                }
+                Err(why) => self.refuse(&id, why),
             }
         }
         registered
