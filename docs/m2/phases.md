@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Approved by the owner**, 2026-11-30, with every answer it assumed to Q53–Q62 |
-| Covers | Every phase of Milestone 2, extensions: P2.00 and P2.01a–P2.08b; P2.01c, P2.02b, P2.03c, P2.04b, P2.04d, P2.06a′, P2.06a″, P2.06b′, P2.07a′, P2.07a″ and P2.07b′ from the splits of P2.01b, P2.02a, P2.03b, P2.04a, P2.04c, P2.06a, P2.06a′, P2.06b, P2.07a and P2.07b, 2026-12-01 to 03 |
+| Covers | Every phase of Milestone 2, extensions: P2.00 and P2.01a–P2.08b; P2.01c, P2.02b, P2.03c, P2.04b, P2.04d, P2.06a′, P2.06a″, P2.06b′, P2.07a′, P2.07a″, P2.07b′ and P2.08a′ from the splits of P2.01b, P2.02a, P2.03b, P2.04a, P2.04c, P2.06a, P2.06a′, P2.06b, P2.07a, P2.07b and P2.08a, 2026-12-01 to 03 |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.12](../implementation-plan.md#612-extensions) gives the design, its [§9](../implementation-plan.md#milestone-2-extensions) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | M1 as merged (`d2f28f3`); [M1's retrospective](../m1/retrospective.md), what M2 inherits and how estimates went; OScope's documents on its packages, Rust ABI and Python runtime (its ADRs 0018–0020 and the notes of its P24–P27), read for their ideas under ADR-0002 |
 
@@ -59,10 +59,11 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | [P2.07a″](#p207a-artifacts-from-python-extensions) | Artifacts from Python extensions | P2.07a′ | 1,410 | 1,830 | G1, G1p |
 | [P2.07b](#p207b-ui-panels-as-data) | UI panels as data | P2.07a″ | 1,150 | 1,500 | G1, G1p |
 | [P2.07b′](#p207b-a-panels-actions) | A panel's actions, and `ext-regions` | P2.07b | 1,080 | 1,400 | G1, G1p, G2 |
-| [P2.08a](#p208a-the-developer-kit) | The developer kit | P2.07b′ | 1,450 | 1,890 | G1, G1p, G2 |
+| [P2.08a](#p208a-the-developer-kit) | The developer kit: new and pack | P2.07b′ | 1,310 | 1,700 | G1, G1p, G2 |
+| [P2.08a′](#p208a-the-developer-kits-install-and-the-guide) | The developer kit: install, and the guide | P2.08a | 700 | 910 | G1, G1p |
 | [P2.08b](#p208b-milestone-2-close) | Milestone 2 close | all | 900 | 1,170 | G3 |
 
-**In all:** 28 phases, about **30,700 lines** by first estimates, P2.01c, P2.02b, P2.03c, P2.04b, P2.04d, P2.06a′, P2.06a″, P2.06b′, P2.07a′, P2.07a″ and P2.07b′ from the splits of P2.01b, P2.02a, P2.03b, P2.04a, P2.04c, P2.06a, P2.06a′, P2.06b, P2.07a and P2.07b, about 39,900 at ×1.3. The plan's eight are split along their seams before they start (Q53): M1's 21 phases became 49, most split when their second estimates passed the cap. P2.00 is new: M1's retrospective found the status's false faults (Q54).
+**In all:** 29 phases, about **30,700 lines** by first estimates, P2.01c, P2.02b, P2.03c, P2.04b, P2.04d, P2.06a′, P2.06a″, P2.06b′, P2.07a′, P2.07a″, P2.07b′ and P2.08a′ from the splits of P2.01b, P2.02a, P2.03b, P2.04a, P2.04c, P2.06a, P2.06a′, P2.06b, P2.07a, P2.07b and P2.08a, about 39,900 at ×1.3. The plan's eight are split along their seams before they start (Q53): M1's 21 phases became 49, most split when their second estimates passed the cap. P2.00 is new: M1's retrospective found the status's false faults (Q54).
 
 - **Over 2,000 at ×1.3:** none.
 - **Over the 1,500 target, first estimate:** P2.06a, split before its code, 2026-12-03.
@@ -933,21 +934,50 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 
 | | |
 |---|---|
-| Crates | `xtask`, templates (new) |
+| Crates | `tetera-kit` (new, L6), with its templates; `xtask` |
 | Depends on | P2.07b′ |
-| ADRs | — |
-| Gates | G1, G1p; G2 (the gate's own code) |
-| First estimate | code 620 (`ext new` 150; `ext pack`, building and checking 280; `ext install`, over HTTP 110; the command line 80) · tests 440 · examples 230 (the Rust and Python templates) · docs-as-code 100 · glue 60 = **1,450** (1,890 at ×1.3) |
+| ADRs | 0005 (the layer table) |
+| Gates | G1, G1p; G2 (the gate's own code, and the lock file) |
+| First estimate | code 620 (`ext new` 150; `ext pack`, building and checking 280; `ext install`, over HTTP 110; the command line 80) · tests 440 · examples 230 (the Rust and Python templates) · docs-as-code 100 · glue 60 = **1,450** (1,890 at ×1.3), with P2.08a′'s |
+| Second estimate | code 520 (`ext new` 120; `ext pack`, building and checking 290; the command line 60; the gate's step 50) · tests 400 · examples 260 (the Rust and Python templates) · docs-as-code 60 · glue 70 = **1,310** (1,700 at ×1.3) |
 
-**Goal.** Make, pack and install an extension from a template, in minutes.
+**Goal.** Make an extension from a template, and pack it.
 
 **Scope.**
 
-- **`cargo xtask ext new <rust|python> <id>`:** a new extension from a template: a node, its tests, its manifest and README.
+- **`cargo xtask ext new <rust|python> <id>`:** a new extension from a template: a node, its tests, its manifest and README. It needs no network: the libraries' versions are Tetera's own.
 - **`cargo xtask ext pack <folder>`:** builds it (a Rust extension in release, with `panic = "unwind"` checked; a Python one's lock file checked), writes its `.tetx`, and reads it back through P2.01a's reader, so that a package that wouldn't install isn't made.
-- **`cargo xtask ext install <package> [--server <url>] [--restart]`:** uploads it to a server, and asks `power` to restart the service if told to.
-- **The extension guide,** `docs/extensions/guide.md`: the package, the ABI's promises, the SDKs, nodes, the GPU, workflows, artifacts and panels, with the samples as its examples.
+- **`tetera-kit`,** a program of its own, does the work, and `cargo xtask ext` starts it. So `xtask`, which runs the gates, doesn't depend on the code that they check.
 - **The samples** built and packed by the gate, so that the kit stays working.
+
+**Out of scope.** Installing over HTTP, and the guide (P2.08a′); publishing extensions anywhere; signing (Q34).
+
+**Try it.** `cargo xtask ext new rust org.example.mine`, its tests, and `cargo xtask ext pack mine`; the same for Python.
+
+**Done when.** A new extension of each language is made, tested and packed, and its package is taken.
+
+**Tests.** Each command on a scratch folder; a template's own tests pass as made; a package that `pack` must refuse. **Broken on purpose:** `pack`'s read-back.
+
+**Open questions.** None.
+
+---
+
+## P2.08a′: The developer kit's install, and the guide
+
+| | |
+|---|---|
+| Crates | `tetera-kit` |
+| Depends on | P2.08a |
+| ADRs | — |
+| Gates | G1, G1p |
+| First estimate | code 200 (an upload 90; a restart, waited for 110) · tests 230 · examples 190 (from a template to a live recipe) · docs-as-code 50 · glue 30 = **700** (910 at ×1.3) |
+
+**Goal.** Install a package on a server, and be told how to do all of it.
+
+**Scope.**
+
+- **`cargo xtask ext install <package> [--server <url>] [--restart]`:** uploads it to a server, and asks `power` to restart the service if told to. It says whether the server loaded it.
+- **The extension guide,** `docs/extensions/guide.md`: the package, the ABI's promises, the SDKs, nodes, the GPU, workflows, artifacts and panels, with the samples as its examples.
 
 **Out of scope.** Publishing extensions anywhere; signing (Q34).
 
@@ -955,7 +985,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 
 **Done when.** A new extension of each language goes from `ext new` to a live recipe on a fresh server, by the guide alone.
 
-**Tests.** Each command on a scratch folder; a template's own tests pass as made; a package that `pack` must refuse; `install` against a test server. **Broken on purpose:** `pack`'s read-back.
+**Tests.** `install` against a test server: taken, refused, and not there; a restart asked for, refused, and one that the server doesn't come back from. **Broken on purpose:** the wait for the server's return.
 
 **Open questions.** None.
 
