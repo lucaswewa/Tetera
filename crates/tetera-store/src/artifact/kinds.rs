@@ -252,17 +252,12 @@ pub enum Pixels {
 
 impl Pixels {
     /// How many there are.
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         match self {
             Self::U8(s) => s.len(),
             Self::U16(s) => s.len(),
             Self::F32(s) => s.len(),
         }
-    }
-
-    /// Whether there are none.
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
     }
 
     /// Their type.

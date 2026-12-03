@@ -2,10 +2,13 @@
 //! and what is left unfinished cleared.
 
 use super::{Scratch, bayer16, check_ngff_05, frames, read_json, spec};
-use crate::artifact::kinds::{MAX_POINTS, MAX_REPORT, MAX_SAMPLES, MAX_SHAPES, MAX_SIDE};
+use crate::artifact::kinds::{
+    CellType, Column, MAX_POINTS, MAX_REPORT, MAX_ROWS, MAX_SAMPLES, MAX_SHAPES, MAX_SIDE,
+};
 use crate::artifact::{ARTIFACTS, Contents, Kind, Maker, NewArtifact, Pixels};
 use crate::dataset::IMAGE;
-use crate::{ArtifactInfo, Derivation, Samples, Store};
+use crate::store::DATABASE;
+use crate::{ArtifactInfo, Derivation, Index, Samples, Store};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -333,6 +336,7 @@ fn what_isnt_an_artifact_is_refused_and_leaves_nothing() {
         ),
         (box_of(0.0, 0.0, 1.0), "a box of 0 × 1"),
         (box_of(0.0, 1.0, -1.0), "a box of 1 × -1"),
+        (box_of(0.0, 1.0, 0.0), "a box of 1 × 0"),
         (box_of(60.0, 5.0, 1.0), "isn't in a frame"),
         (
             annotations(json!([{
@@ -424,6 +428,38 @@ fn the_most_an_artifact_may_hold() {
     };
     assert!(check(image(side)).is_ok());
     assert!(check(image(side + 1)).is_err());
+    // Red, green and blue count three times.
+    let colour = |width: u32| -> Contents {
+        serde_json::from_value(json!({
+            "kind": "image", "width": width, "height": side, "channels": 3, "sample": "u8",
+        }))
+        .unwrap()
+    };
+    assert!(check(colour(side / 3)).is_ok());
+    assert!(check(colour(side / 3 + 1)).is_err());
+    // A level may be as wide, or as high, as the one before.
+    let levels = json!([[4, 4], [4, 2], [2, 2]]);
+    let pyramid = json!({ "kind": "pyramid", "levels": levels, "channels": 1, "sample": "u8" });
+    assert!(check(serde_json::from_value(pyramid).unwrap()).is_ok());
+    let rows = |n: usize| Contents::Table {
+        columns: vec![Column {
+            name: "a".into(),
+            ty: CellType::Number,
+            unit: None,
+            summary: String::new(),
+        }],
+        rows: vec![vec![Value::Null]; n],
+    };
+    assert!(check(rows(MAX_ROWS)).is_ok());
+    assert!(check(rows(MAX_ROWS + 1)).is_err());
+    let labelled = |n: usize| -> Contents {
+        let shape = json!({
+            "at": { "shape": "point", "x": 1.0, "y": 1.0 }, "label": "l".repeat(n),
+        });
+        serde_json::from_value(annotations(json!([shape]))).unwrap()
+    };
+    assert!(check(labelled(64)).is_ok());
+    assert!(check(labelled(65)).is_err());
     let text = |n: usize| Contents::Report {
         markdown: "x".repeat(n),
         shows: Vec::new(),
@@ -503,6 +539,8 @@ fn one_left_unfinished_is_cleared_and_the_finished_ones_stay() {
     );
     drop(w);
     assert!(!dropped.exists());
+    let index = Index::open(&scratch.0.join(DATABASE)).unwrap();
+    assert!(index.writing_artifacts().unwrap().is_empty());
     // A crash: the writer never dropped.
     let w = store
         .create_artifact(&id, new(image), maker(), None)
