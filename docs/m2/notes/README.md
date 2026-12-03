@@ -23,7 +23,7 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P2.06a | Workflow extensions in Rust | Done | [P2.06a](P2.06a-workflow-extensions-in-rust.md) |
 | P2.06a′ | The instrument for workflows | Done | [P2.06a′](P2.06a2-the-instrument-for-workflows.md) |
 | P2.06a″ | The `workflows` Thing, and `ext-spiral-scan` | Done | [P2.06a″](P2.06a3-the-workflows-thing.md) |
-| P2.06b | Workflow extensions in Python | Not started | — |
+| P2.06b | Workflow extensions in Python | In review | [P2.06b](P2.06b-workflow-extensions-in-python.md) |
 | P2.06b′ | Python workflows looked after | Not started | — |
 | P2.07a | Artifacts | Not started | — |
 | P2.07b | UI panels as data | Not started | — |

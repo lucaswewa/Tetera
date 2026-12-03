@@ -551,6 +551,29 @@ fn its_workflows_are_listed_and_refused_if_they_are_anothers() {
     assert_eq!(extensions.python().len(), 1, "the second is refused whole");
 }
 
+#[test]
+fn a_worker_that_doesnt_start_in_the_servers_time_fails_its_run() {
+    python_or_skip!();
+    let scratch = Scratch::new();
+    let worker = sample(&scratch, NAMED);
+    let code = format!("import time\ntime.sleep(60)\n{CODE}");
+    std::fs::write(scratch.0.join("package/sample.py"), code).unwrap();
+    let hurried = Python {
+        start_limit: Duration::from_millis(300),
+        ..Python::default()
+    };
+    let worker = Supervised::new(worker.extension().clone(), hurried);
+    let mut pretend = Pretend::default();
+    let why = fails(
+        run(&worker, json!({ "what": "nothing" }), &mut pretend),
+        ErrorKind::Internal,
+    );
+    assert!(
+        why.starts_with("its worker didn't start: it took too long"),
+        "{why}"
+    );
+}
+
 /// Where the sample is.
 fn spiral() -> PathBuf {
     workspace().join("extensions/samples/python/ext-py-spiral-scan")
