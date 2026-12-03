@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-02
-- Phase: P2.04a, shared memory; amended in P2.04b, the protocol, and P2.04c, nodes and the worker. P2.04d adds environments, P2.04e supervision
+- Phase: P2.04a, shared memory; amended in P2.04b, the protocol, P2.04c, nodes and the worker, and P2.04d, environments. P2.04e adds supervision
 
 ## Context
 
@@ -88,3 +88,18 @@
 - **What a worker prints goes to a file.** When it can't start, the error ends with that file's last 12 lines, so an author sees the Python error. A node's traceback goes to the server's log.
 - **A worker is stopped (killed) when the server lets it go.** It keeps nothing that needs saving.
 - **Costs:** the parameters are checked at each run, not once; and a node keeps no state between runs.
+
+## Amendment, P2.04d: environments
+
+- **Each Python extension has its own environment,** made by uv when it is installed, in `<version>/.tetera/venv`: a Python that its manifest allows, and exactly what its `uv.lock` says. The package's own code isn't installed there: the worker imports it from the package's folder.
+- **uv is found** where the server is told, or as `TETERA_UV` says, or on the path, or in `~/.local/bin`. One that is named must be there. Without uv, a Python extension isn't installed, saying so. Rust extensions are unaffected.
+- **Online, or from a folder of wheels** (a wheelhouse), for a machine without a network. A wheel must have the hash in the lock file.
+- **Its worker is started once, at install,** to describe its nodes. They are checked, and kept in `.tetera/nodes.json`. So code that can't run is refused at install, and a start runs no Python.
+- **If any step fails, the install fails and leaves nothing.** A newer version that fails leaves the one installed. The error ends with the last lines uv or Python printed.
+- **Making an environment has a limit,** ten minutes by default.
+- **A package may not bring a `.tetera` folder** of its own.
+- **At a start,** the SDK is written out afresh, and each Python extension's nodes are read and checked again. One whose environment or nodes are missing or wrong fails in the plan, and the server goes on.
+- **Costs:**
+  - an install may take minutes, and no other change to the extensions can be made meanwhile;
+  - an environment takes disk: about 54 MB for NumPy alone. uv shares files with its own store where it can;
+  - building a library that has no wheel runs its author's code, as installing any Python library does. Extensions are trusted code (Q34).

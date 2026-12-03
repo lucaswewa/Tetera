@@ -18,6 +18,7 @@ use crate::gpu::{Access, Lent};
 use crate::host::{Call, HOST};
 use crate::installed::{Extensions, Outcome};
 use crate::manifest::{Code, Manifest, Permission};
+use crate::worker;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -66,33 +67,50 @@ impl Loaded {
 }
 
 impl Extensions {
-    /// Loads each Rust extension this start's plan loads. Each that fails is failed in the
-    /// plan, with why, and logged. Python extensions are their workers' (P2.04c).
+    /// Loads each Rust extension this start's plan loads, and reads each Python one, which runs
+    /// no Python (P2.04d). Each that fails is failed in the plan, with why, and logged.
     pub fn load(&mut self) -> &[Loaded] {
         let root = self.root().to_owned();
         let wanted: Vec<(String, String, Manifest)> = self
             .plan()
             .loading()
             .filter_map(|p| {
-                let manifest = p.manifest.clone()?;
                 let version = p.state.as_ref()?.version.clone();
-                matches!(manifest.code, Code::Rust { .. })
-                    .then(|| (p.id.clone(), version, manifest))
+                Some((p.id.clone(), version, p.manifest.clone()?))
             })
             .collect();
+        let has_python = wanted
+            .iter()
+            .any(|(_, _, m)| matches!(m.code, Code::Python { .. }));
+        // This Tetera's own, over any an older one left.
+        let sdk = if has_python {
+            worker::write_sdk(&root)
+        } else {
+            Ok(())
+        };
         for (id, version, manifest) in wanted {
-            let Code::Rust { library } = &manifest.code else {
-                continue;
-            };
-            let path = root.join(&id).join(&version).join(library);
-            match load_library(&path, &manifest, self.gpu.clone(), None) {
-                Ok(loaded) => {
-                    tracing::info!(
-                        "extension {id} {version}: loaded, {} nodes",
-                        loaded.description.nodes.len()
-                    );
-                    self.loaded.push(loaded);
+            let folder = root.join(&id).join(&version);
+            let nodes = match &manifest.code {
+                Code::Rust { library } => {
+                    load_library(&folder.join(library), &manifest, self.gpu.clone(), None).map(
+                        |loaded| {
+                            let nodes = loaded.description.nodes.len();
+                            self.loaded.push(loaded);
+                            nodes
+                        },
+                    )
                 }
+                Code::Python { entry, .. } => sdk
+                    .clone()
+                    .and_then(|()| worker::read(&root, &folder, &manifest, entry))
+                    .map(|found| {
+                        let nodes = found.description.nodes.len();
+                        self.python.push(found);
+                        nodes
+                    }),
+            };
+            match nodes {
+                Ok(nodes) => tracing::info!("extension {id} {version}: loaded, {nodes} nodes"),
                 Err(why) => {
                     tracing::warn!("extension {id} {version}: fails: {why}");
                     self.fail(&id, why);

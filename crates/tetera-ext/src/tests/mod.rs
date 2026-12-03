@@ -1,6 +1,7 @@
 //! The manifest, the reader's guards and the writer.
 
 mod calls;
+mod environment;
 mod gpu;
 mod installed;
 mod libraries;

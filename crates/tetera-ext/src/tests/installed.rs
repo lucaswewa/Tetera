@@ -12,7 +12,7 @@ use tetera_core::ErrorKind;
 const ID: &str = "org.example.invert";
 
 /// The sound package at `version`, its README saying `readme`.
-fn package(version: &str, readme: &str) -> Vec<u8> {
+pub(super) fn package(version: &str, readme: &str) -> Vec<u8> {
     let manifest = with("version = \"1.2.3\"", &format!("version = \"{version}\""));
     let mut writer = Writer::new();
     writer
