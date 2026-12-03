@@ -8,9 +8,9 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
-# Its tests, and this example, run Python when `TETERA_PYTHON=1` (G1p, P2.04b).
+# Its tests, and these examples, run Python when `TETERA_PYTHON=1` (G1p, P2.04b).
 [package.metadata.tetera.python]
-examples = ["shm"]
+examples = ["python-node", "shm"]
 
 [features]
 # The pipeline's CUDA paths, for the tests of an extension node between GPU nodes (P2.03a).
@@ -31,6 +31,10 @@ tetera-shm.workspace = true
 toml.workspace = true
 tracing.workspace = true
 zip.workspace = true
+
+[dev-dependencies]
+# A node's traceback in the log (P2.04c).
+tracing-subscriber.workspace = true
 
 # Allowed unsafe code for the loader (P2.02a), so it sets its own lints (ADR-0005).
 [lints.rust]

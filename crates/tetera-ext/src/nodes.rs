@@ -38,17 +38,7 @@ pub struct ExtensionNode {
 impl ExtensionNode {
     /// The node `item` describes, given by `loaded`: or why it can't be one.
     pub fn new(loaded: Arc<Loaded>, item: &Item) -> std::result::Result<Self, String> {
-        let mut json = item.more.clone();
-        json.insert("id".into(), item.id.clone().into());
-        let mut descriptor: Descriptor = serde_json::from_value(json.into())
-            .map_err(|e| format!("node `{}`'s descriptor isn't the pipeline's: {e}", item.id))?;
-        descriptor.check().map_err(|e| e.message().to_owned())?;
-        if !descriptor.backends.cpu && !descriptor.backends.cuda {
-            return Err(format!(
-                "node `{}` runs neither on the CPU nor on the GPU",
-                item.id
-            ));
-        }
+        let mut descriptor = descriptor(item)?;
         if descriptor.backends.cuda && !loaded.gpu.permitted() {
             if !descriptor.backends.cpu {
                 return Err(format!(
@@ -65,28 +55,44 @@ impl ExtensionNode {
             );
             descriptor.backends.cuda = false;
         }
-        if descriptor.fusable {
-            return Err(format!(
-                "node `{}` says it is fusable: fusion is the stock nodes'",
-                item.id
-            ));
-        }
-        let ports = descriptor.inputs.iter().chain(&descriptor.outputs);
-        if let Some(port) = ports
-            .into_iter()
-            .find(|p| matches!(p.ty, PortType::Encoded { .. }))
-        {
-            return Err(format!(
-                "node `{}`'s port `{}` carries an encoded image, which ABI 1 doesn't",
-                item.id, port.name
-            ));
-        }
         descriptor.extension = Some(Origin {
             id: loaded.id.clone(),
             version: loaded.version.clone(),
         });
         Ok(Self { loaded, descriptor })
     }
+}
+
+/// The descriptor `item` gives, checked: a node the pipeline can take from an extension.
+pub(crate) fn descriptor(item: &Item) -> std::result::Result<Descriptor, String> {
+    let mut json = item.more.clone();
+    json.insert("id".into(), item.id.clone().into());
+    let descriptor: Descriptor = serde_json::from_value(json.into())
+        .map_err(|e| format!("node `{}`'s descriptor isn't the pipeline's: {e}", item.id))?;
+    descriptor.check().map_err(|e| e.message().to_owned())?;
+    if !descriptor.backends.cpu && !descriptor.backends.cuda {
+        return Err(format!(
+            "node `{}` runs neither on the CPU nor on the GPU",
+            item.id
+        ));
+    }
+    if descriptor.fusable {
+        return Err(format!(
+            "node `{}` says it is fusable: fusion is the stock nodes'",
+            item.id
+        ));
+    }
+    let ports = descriptor.inputs.iter().chain(&descriptor.outputs);
+    if let Some(port) = ports
+        .into_iter()
+        .find(|p| matches!(p.ty, PortType::Encoded { .. }))
+    {
+        return Err(format!(
+            "node `{}`'s port `{}` carries an encoded image, which ABI 1 doesn't",
+            item.id, port.name
+        ));
+    }
+    Ok(descriptor)
 }
 
 impl Node for ExtensionNode {

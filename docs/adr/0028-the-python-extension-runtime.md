@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-02
-- Phase: P2.04a, shared memory; amended in P2.04b, the protocol. P2.04c adds environments and the worker, P2.04d supervision
+- Phase: P2.04a, shared memory; amended in P2.04b, the protocol, and P2.04c, nodes and the worker. P2.04d adds environments, P2.04e supervision
 
 ## Context
 
@@ -27,7 +27,7 @@
    - only a segment's name is opened, never a path or a link;
    - a segment smaller than its array is refused before it is mapped.
 4. **A segment holds samples alone.** Their shape and format travel in the message (P2.04b), so a segment can be used again for another frame (P2.05).
-5. **The SDK's Python code is in `python/tetera-ext`,** its dependencies NumPy and, for its tests, pytest (Q58). `uv.lock` pins them, none newer than two weeks when it was made (`exclude-newer`). It is not built into a wheel: the host puts it in each extension's environment (P2.04c).
+5. **The SDK's Python code is in `python/tetera-ext`,** its dependencies NumPy and, for its tests, pytest (Q58). `uv.lock` pins them, none newer than two weeks when it was made (`exclude-newer`). It is not built into a wheel: the host puts it in each extension's environment (P2.04d).
 6. **The gate's Python step, G1p:**
    - it runs pytest through uv from the lock file, then, with `TETERA_PYTHON=1`, the tests and examples that run Python;
    - a package says that its tests run Python, and which examples do, in its `Cargo.toml`, under `[package.metadata.tetera.python]`;
@@ -46,7 +46,7 @@
   - a segment takes its memory for as long as it lives, used or not;
   - Python's tests need uv, and the network the first time.
 - **To watch:**
-  - **a server that is killed** leaves its segments' names, and so their memory, until the machine restarts. P2.04d clears those of dead processes when the server starts;
+  - **a server that is killed** leaves its segments' names, and so their memory, until the machine restarts. P2.04e clears those of dead processes when the server starts;
   - **a worker could cut a segment short** (`ftruncate`) and so crash the server with SIGBUS. Extensions are trusted code (Q34), and the SDK never does;
   - **shared memory is limited** by the size of `/dev/shm`: half of the machine's memory by default.
 
@@ -70,6 +70,21 @@
 - **JSON has no NaN and no infinity.** Those three numbers are sent as the texts `nan`, `inf` and `-inf`.
 - **Two kinds of failure:**
   - an error in the answer, such as a Python exception, with its traceback. The channel stays good;
-  - a broken channel: closed, too slow, or a message that isn't one or can't come now. The channel is of no more use, and P2.04d starts another worker.
+  - a broken channel: closed, too slow, or a message that isn't one or can't come now. The channel is of no more use, and P2.04e starts another worker.
 - **In Python,** a frame comes as a NumPy array, or as a `Raw` with its tile and bits. An output is copied into the memory asked for.
 - **Costs:** one copy of an output in Python, as a node makes its own array; and `rustix`, now used by `tetera-ext` too, to give the worker its descriptor between its fork and its start.
+
+## Amendment, P2.04c: nodes and the worker
+
+- **A node is a Python function** with `@node(id, summary)`:
+  - its positional parameters are its inputs: an `Image`, a `Raw` frame, a `float` or a `dict`;
+  - its keyword-only parameters are the node's parameters, their JSON Schema from type hints, and checked before the function is called;
+  - its return hint is its output, or a `dict` of outputs by name;
+  - the function itself isn't changed, so its author can call and test it.
+- **One worker runs one extension,** one call at a time: `python -P -m tetera_ext.worker <module>`, in the package's folder. It imports the module, says hello, and answers until the server closes the channel.
+- **The server carries the SDK** inside its own program, and writes it out for its workers. So both sides of the protocol always agree, and an extension's lock file doesn't pin it. The extension's own lock file must have NumPy.
+- **No module of the extension's can stand in for the SDK** (`-P`, and the SDK's folder first). Its folder comes before Python's own modules, as for any program.
+- **Its nodes must be exactly those its manifest provides,** each one the pipeline can take, and on the CPU (Q32).
+- **What a worker prints goes to a file.** When it can't start, the error ends with that file's last 12 lines, so an author sees the Python error. A node's traceback goes to the server's log.
+- **A worker is stopped (killed) when the server lets it go.** It keeps nothing that needs saving.
+- **Costs:** the parameters are checked at each run, not once; and a node keeps no state between runs.

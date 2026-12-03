@@ -1,5 +1,5 @@
 # Tetera's Python SDK, `tetera_ext` (P2.04a, ADR-0028). It isn't built into a package here: the
-# host puts it in each extension's environment (P2.04c).
+# host puts it in each extension's environment (P2.04d).
 [project]
 name = "tetera-ext"
 version = "0.1.0"

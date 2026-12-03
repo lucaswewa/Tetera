@@ -1,6 +1,7 @@
 //! The messages to and from a worker: what they look like, how they go over the socket, what
 //! is refused, frames in shared memory; and the whole of it with Python (`TETERA_PYTHON=1`).
 
+use super::{python, python_or_skip};
 use crate::Data;
 use crate::worker::{
     Body, Broken, Channel, Failed, Frame, MAX_MESSAGE, Message, Outputs, PROTOCOL, Sample, Sent,
@@ -14,13 +15,6 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 use tetera_ext_sdk::abi::bayer;
-
-#[allow(
-    dead_code,
-    reason = "the tests take what they need of tetera-shm's helper"
-)]
-#[path = "../../../tetera-shm/src/tests/python.rs"]
-mod python;
 
 /// So that a test that goes wrong fails, and doesn't hang.
 const LONG: Duration = Duration::from_secs(60);
@@ -607,16 +601,6 @@ fn outputs_that_arent_what_was_asked_for_are_refused() {
         Outputs::default().take(many).unwrap_err(),
         "a run makes at most 64 outputs"
     );
-}
-
-/// Python is run, or the test skipped.
-macro_rules! python_or_skip {
-    () => {
-        if !python::enabled() {
-            eprintln!("skipped: set TETERA_PYTHON=1 to run Python tests");
-            return;
-        }
-    };
 }
 
 /// A worker whose nodes copy their inputs, or go wrong as their names say.

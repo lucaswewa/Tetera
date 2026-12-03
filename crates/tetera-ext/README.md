@@ -130,7 +130,9 @@ A library that fails is failed in the load plan, with why, and the status says s
 - **`Channel::run`** runs one node: its inputs go through shared memory, and its outputs come back the same way. A Python exception is the run's error, with its traceback, and the channel stays good (`Failed::Answer`).
 - **A broken channel** (`Failed::Broken`) is one that closed, took too long, or carried something that isn't a message. It is of no more use.
 
-Starting workers in their own environments, and restarting them, come in P2.04c and P2.04d.
+`Launch::start` starts a worker (P2.04c) for one extension: its Python, its folder and its module, and the SDK this Tetera carries (`worker::sdk`). `Worker::describe` gives its nodes, which must be exactly those its manifest provides, and ones the pipeline takes on the CPU. `Worker::run` runs one; a Python error's traceback goes to the log. What it prints goes to a file, whose last lines are in the error when it can't start. Dropped, it is stopped.
+
+Their own environments come in P2.04d, and restarting them in P2.04e.
 
 ## How to try it
 
@@ -171,3 +173,9 @@ cargo run --release -p tetera-ext --example shm
 ```
 
 It needs uv. It starts a Python worker, sends it a 20 MP raw frame, and checks the inverted frame that comes back, with the time of each trip. Then it gives the node a number instead of a frame: that is refused, and the next frame is served. `-- --smoke` takes a small frame, and runs only with `TETERA_PYTHON=1`.
+
+```bash
+cargo run --release -p tetera-ext --example python-node
+```
+
+It needs uv. It starts a worker for a Python function with `@node`, prints what the function says of itself, and thresholds an image with it. Then a parameter out of its range is refused, and so is a manifest that names another node. `-- --smoke` runs it only with `TETERA_PYTHON=1`.

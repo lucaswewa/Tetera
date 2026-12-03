@@ -190,7 +190,7 @@ pub(crate) fn load_library(
 }
 
 /// The description names exactly what the manifest provides: no more, no less, each once.
-fn check_names(description: &Description, manifest: &Manifest) -> Result<(), String> {
+pub(crate) fn check_names(description: &Description, manifest: &Manifest) -> Result<(), String> {
     let provides = &manifest.provides;
     for (what, described, provided) in [
         ("nodes", &description.nodes, &provides.nodes),

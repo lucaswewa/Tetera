@@ -1,8 +1,16 @@
 """Tetera's Python SDK (ADR-0028).
 
-- `shm` maps the host's shared memory as NumPy arrays (P2.04a).
-- `protocol` is the messages to and from the host, and `values` a step's inputs and outputs in
-  them (P2.04b).
+- `node` makes a function a node of a Tetera pipeline; `Image`, `Raw`, `float` and `dict` say
+  what it takes and gives, and `Between` limits a parameter (P2.04c).
+- `shm` maps the host's shared memory as NumPy arrays (P2.04a); `protocol` is the messages to
+  and from the host, and `values` a step's inputs and outputs in them (P2.04b); `worker` is the
+  program the host runs. A node's author needs none of these.
 """
 
 __version__ = "0.1.0"
+
+from .nodes import Image, node
+from .schema import Between
+from .values import Raw
+
+__all__ = ["Between", "Image", "Raw", "node"]
