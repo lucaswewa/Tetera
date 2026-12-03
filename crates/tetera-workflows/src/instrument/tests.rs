@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::scan::tests::{Bench, FOCUS, bench};
-use crate::tests::shared;
+use crate::tests::{alone, shared};
 use serde_json::{Value as Json, json};
 use std::path::Path;
 use std::sync::Mutex;
@@ -213,7 +213,7 @@ fn a_move_ends_where_it_was_asked() {
 
 #[test]
 fn a_frame_is_the_whole_sensors_taken_once_the_stage_has_settled() {
-    let _cpu = shared();
+    let _cpu = alone();
     let b = bench(FOCUS);
     let live = b.camera.config();
     drive(&b, &Heard::default(), |d| {
@@ -250,7 +250,7 @@ fn a_frame_is_the_whole_sensors_taken_once_the_stage_has_settled() {
 
 #[test]
 fn a_settle_counts_from_when_the_stage_was_last_still() {
-    let _cpu = shared();
+    let _cpu = alone();
     let b = bench(FOCUS);
     drive(&b, &Heard::default(), |d| {
         ask(d, to(2_020.0, 2_000.0, FOCUS)).unwrap();
@@ -327,7 +327,7 @@ fn a_live_view_of_a_part_of_the_sensor_doesnt_make_its_frames_smaller() {
 
 #[test]
 fn many_frames_held_dont_stop_the_camera() {
-    let _cpu = shared();
+    let _cpu = alone();
     let b = bench(FOCUS);
     drive(&b, &Heard::default(), |d| {
         for n in 1..=8 {
@@ -340,7 +340,7 @@ fn many_frames_held_dont_stop_the_camera() {
 
 #[test]
 fn a_frame_through_a_recipe_is_its_image_and_its_numbers() {
-    let _cpu = shared();
+    let _cpu = alone();
     let b = bench(FOCUS);
     drive(&b, &Heard::default(), |d| {
         for n in 1..=2 {
@@ -365,7 +365,7 @@ fn a_frame_through_a_recipe_is_its_image_and_its_numbers() {
 
 #[test]
 fn a_frame_after_the_light_or_the_camera_is_set_shows_it() {
-    let _cpu = shared();
+    let _cpu = alone();
     let b = bench(FOCUS);
     drive(&b, &Heard::default(), |d| {
         let lit = mean(&snap(d, 0.0).unwrap().1);
@@ -433,7 +433,7 @@ fn a_frame_after_the_light_or_the_camera_is_set_shows_it() {
 
 #[test]
 fn autofocus_finds_the_focus_and_leaves_the_stage_there() {
-    let _cpu = crate::tests::alone();
+    let _cpu = alone();
     let b = bench(FOCUS + 5.0);
     // As autofocus's own tests expose it: at 10 ms, the live view is too dark to focus.
     b.camera
@@ -457,7 +457,7 @@ fn autofocus_finds_the_focus_and_leaves_the_stage_there() {
 
 #[test]
 fn a_dataset_has_the_cameras_frames_with_their_positions() {
-    let _cpu = shared();
+    let _cpu = alone();
     let b = bench(FOCUS);
     let heard = Heard::default();
     let made = drive(&b, &heard, |d| {
@@ -513,7 +513,7 @@ fn a_dataset_has_the_cameras_frames_with_their_positions() {
 
 #[test]
 fn a_dataset_left_open_is_finished_with_its_frames_or_cleared() {
-    let _cpu = shared();
+    let _cpu = alone();
     let b = bench(FOCUS);
     let heard = Heard::default();
     drive(&b, &heard, |d| {
@@ -554,6 +554,7 @@ fn cancelled_in(b: &Bench, request: Request, when: impl Fn() -> bool + Sync) -> 
 
 #[test]
 fn a_cancel_stops_a_move_within_a_second() {
+    let _cpu = shared();
     let b = bench(FOCUS);
     let far = 90_000.0;
     let moving = || b.here().x.um() > 2_100.0;
@@ -567,7 +568,7 @@ fn a_cancel_stops_a_move_within_a_second() {
 
 #[test]
 fn a_cancel_stops_a_snap_and_an_autofocus_within_a_second() {
-    let _cpu = crate::tests::alone();
+    let _cpu = alone();
     let b = bench(FOCUS + 5.0);
     let live = b.camera.config();
     let settling = calls::Snap {
@@ -599,7 +600,7 @@ impl FrameSink for Nowhere {
 
 #[test]
 fn a_cancel_stops_an_autofocus_that_waits_for_a_frame() {
-    let _cpu = shared();
+    let _cpu = alone();
     let b = bench(FOCUS + 5.0);
     let heard = Heard::default();
     let before = b.here().z;
@@ -630,7 +631,7 @@ fn a_cancel_stops_an_autofocus_that_waits_for_a_frame() {
 
 #[test]
 fn cancelled_no_call_is_answered_but_a_frame_is_freed() {
-    let _cpu = shared();
+    let _cpu = alone();
     let b = bench(FOCUS);
     let heard = Heard::default();
     drive(&b, &heard, |d| {
@@ -711,32 +712,35 @@ fn what_it_cant_do_is_refused_and_the_camera_isnt_touched() {
 
 #[test]
 fn a_stage_moved_by_something_else_during_a_frame_fails_it() {
-    let _cpu = shared();
+    let _cpu = alone();
     let b = bench(FOCUS);
-    let heard = Heard::default();
-    drive(&b, &heard, |d| {
-        // Streaming, so that the stage moves once the frame is waited for.
-        snap(d, 0.0).unwrap();
-        let from = b.bus.published();
-        let why = std::thread::scope(|s| {
-            s.spawn(|| {
-                let until = Instant::now() + Duration::from_secs(20);
-                while b.bus.published() < from + 2 && Instant::now() < until {
-                    std::thread::sleep(Duration::from_millis(1));
-                }
-                let here = b.here();
-                let away = StagePos::new(here.x + Um(5.0), here.y, here.z);
-                b.stage.move_to(away, None).unwrap();
-            });
-            snap(d, 1_500.0).unwrap_err()
-        });
-        assert_eq!(why.kind(), ErrorKind::Hardware);
-        assert!(
-            why.message().starts_with("the stage moved from"),
-            "{}",
-            why.message()
-        );
+    let moved = AtomicBool::new(false);
+    // The first look for a cancel once the camera streams is in the wait for the frame.
+    let moving = || {
+        if b.camera.is_streaming() && !moved.swap(true, Ordering::Relaxed) {
+            let here = b.here();
+            let away = StagePos::new(here.x + Um(5.0), here.y, here.z);
+            b.stage.move_to(away, None).unwrap();
+            b.stage.wait(MOVE).unwrap();
+        }
+        false
+    };
+    let why = with(&b, &Heard::default(), |rig, control| {
+        let control = WorkflowControl {
+            cancelled: &moving,
+            ..*control
+        };
+        let mut driver = Driver::new(rig, &control, json!(null));
+        let why = snap(&mut driver, 0.0).map(drop).unwrap_err();
+        driver.end().unwrap();
+        why
     });
+    assert_eq!(why.kind(), ErrorKind::Hardware);
+    assert!(
+        why.message().starts_with("the stage moved from"),
+        "{}",
+        why.message()
+    );
 }
 
 /// The fixture's workflow, installed in `b`'s scratch folder.
@@ -785,7 +789,7 @@ fn run(b: &Bench, heard: &Heard, params: Json) -> Result<WorkflowResult> {
 
 #[test]
 fn an_extensions_workflow_drives_it_through_every_call() {
-    let _cpu = crate::tests::alone();
+    let _cpu = alone();
     let b = bench(FOCUS);
     b.camera.start(b.bus.clone()).unwrap();
     let live = b.camera.config();
@@ -821,7 +825,7 @@ fn an_extensions_workflow_drives_it_through_every_call() {
 
 #[test]
 fn after_a_run_that_fails_or_is_cancelled_the_camera_is_as_it_was() {
-    let _cpu = shared();
+    let _cpu = alone();
     let b = bench(FOCUS);
     b.camera.start(b.bus.clone()).unwrap();
     let live = b.camera.config();
