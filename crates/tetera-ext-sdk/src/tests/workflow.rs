@@ -1,0 +1,360 @@
+//! Workflows: what the SDK asks of the host, how it reads each answer, a frame freed when it
+//! drops, and a workflow found by its ID.
+
+use super::gpu::REFUSING;
+use crate::abi::{self, Ctx, ExtensionTable, HostTable, Kind, Status, Str, Value};
+use crate::instrument::*;
+use crate::{__glue, Extension, Input, Nodes, Workflow, WorkflowDescriptor};
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::json;
+
+/// A host that gives each answer it has in turn, and keeps what it was asked.
+#[derive(Default)]
+struct Fake {
+    asked: Vec<String>,
+    answers: Vec<(Status, Vec<u8>)>,
+    reply: Vec<u8>,
+    samples: Vec<u16>,
+    failed: Vec<String>,
+}
+
+unsafe extern "C" fn fake_instrument(
+    ctx: Ctx,
+    request: Str,
+    reply: *mut Str,
+    frame: *mut Value,
+) -> Status {
+    // SAFETY: each test lends its `Fake`, and the SDK the request, for the call.
+    let (fake, request) = unsafe { (&mut *ctx.cast::<Fake>(), request.as_str()) };
+    let request = request.unwrap().to_owned();
+    let snaps = request.contains("\"snap\"");
+    fake.asked.push(request);
+    if fake.answers.is_empty() {
+        fake.answers.push((Status::OK, b"null".to_vec()));
+    }
+    let (status, text) = fake.answers.remove(0);
+    fake.reply = text;
+    let said = Str {
+        ptr: fake.reply.as_ptr(),
+        len: fake.reply.len(),
+    };
+    // SAFETY: the SDK lends both places for the call.
+    unsafe {
+        reply.write(said);
+        if snaps {
+            frame.write(Value {
+                kind: Kind::RAW,
+                channels: 1,
+                width: 2,
+                height: 1,
+                stride: 4,
+                bits: 12,
+                data: fake.samples.as_mut_ptr().cast(),
+                len: 4,
+                ..Value::NONE
+            });
+        }
+    }
+    status
+}
+
+unsafe extern "C" fn fake_fail(ctx: Ctx, why: Str) {
+    // SAFETY: as for `fake_instrument`.
+    let (fake, why) = unsafe { (&mut *ctx.cast::<Fake>(), why.as_str()) };
+    fake.failed.push(why.unwrap().to_owned());
+}
+
+static FAKE: HostTable = HostTable {
+    fail: fake_fail,
+    instrument: fake_instrument,
+    ..REFUSING
+};
+
+/// Runs `f` on an instrument whose host gives `answers`: what it was asked.
+fn asking(answers: &[(Status, &str)], f: impl FnOnce(&Instrument<'_>)) -> Vec<String> {
+    let mut fake = Fake {
+        answers: answers
+            .iter()
+            .map(|(s, t)| (*s, t.as_bytes().to_vec()))
+            .collect(),
+        samples: vec![7, 8],
+        ..Fake::default()
+    };
+    // SAFETY: the table is static, and the fake outlives the instrument, on this thread.
+    f(&unsafe { Instrument::new(&FAKE, (&raw mut fake).cast()) });
+    fake.asked
+}
+
+#[test]
+fn each_request_has_one_json() {
+    let at = Position {
+        x: 1.0,
+        y: 2.0,
+        z: 3.5,
+    };
+    let each = [
+        (Request::State, json!({ "call": "state" })),
+        (
+            Request::Move { to: at },
+            json!({ "call": "move", "to": { "x": 1.0, "y": 2.0, "z": 3.5 } }),
+        ),
+        (
+            Request::Light(Light {
+                channel: "white".into(),
+                on: true,
+                intensity: 0.5,
+                colour_temperature_k: Some(5000.0),
+            }),
+            json!({
+                "call": "light", "channel": "white", "on": true, "intensity": 0.5,
+                "colour_temperature_k": 5000.0,
+            }),
+        ),
+        (
+            Request::Camera(Camera {
+                exposure_ms: None,
+                gain: Some(2.0),
+            }),
+            json!({ "call": "camera", "gain": 2.0 }),
+        ),
+        (Request::Snap(Snap::default()), json!({ "call": "snap" })),
+        (
+            Request::Snap(Snap {
+                recipe: Some("view".into()),
+                settle_ms: Some(20.0),
+            }),
+            json!({ "call": "snap", "recipe": "view", "settle_ms": 20.0 }),
+        ),
+        (
+            Request::Release { frame: 4 },
+            json!({ "call": "release", "frame": 4 }),
+        ),
+        (Request::Autofocus, json!({ "call": "autofocus" })),
+        (
+            Request::Dataset(NewDataset {
+                project: "p".into(),
+                name: "d".into(),
+                frames: 9,
+            }),
+            json!({ "call": "dataset", "project": "p", "name": "d", "frames": 9 }),
+        ),
+        (
+            Request::Add { frame: 4 },
+            json!({ "call": "add", "frame": 4 }),
+        ),
+        (Request::Finish, json!({ "call": "finish" })),
+        (
+            Request::Progress {
+                done: 0.5,
+                message: "half".into(),
+            },
+            json!({ "call": "progress", "done": 0.5, "message": "half" }),
+        ),
+    ];
+    for (request, written) in each {
+        assert_eq!(serde_json::to_value(&request).unwrap(), written);
+        assert_eq!(serde_json::from_value::<Request>(written).unwrap(), request);
+    }
+}
+
+#[test]
+fn each_answer_is_read_as_the_host_gives_it() {
+    let said = |status, text: &str| {
+        let mut read = None;
+        asking(&[(status, text)], |i| read = Some(i.finish()));
+        read.unwrap()
+    };
+    let made = Made {
+        id: "d1".into(),
+        frames: 3,
+    };
+    assert_eq!(said(Status::OK, r#"{"id":"d1","frames":3}"#), Ok(made));
+    assert_eq!(said(Status::CANCELLED, ""), Err(Stop::Cancelled));
+    assert_eq!(
+        said(Status::FAILED, "no dataset is open"),
+        Err(Stop::Failed("no dataset is open".into()))
+    );
+    assert_eq!(
+        said(Status(9), "odd"),
+        Err(Stop::Failed("odd".into())),
+        "a status it doesn't know is a failure"
+    );
+    let Err(Stop::Failed(why)) = said(Status::OK, r#"{"id":5}"#) else {
+        panic!("it was read")
+    };
+    assert!(
+        why.starts_with("the instrument's answer can't be read: "),
+        "{why}"
+    );
+
+    let mut fake = Fake {
+        answers: vec![(Status::OK, vec![0xff])],
+        ..Fake::default()
+    };
+    // SAFETY: as in `asking`.
+    let instrument = unsafe { Instrument::new(&FAKE, (&raw mut fake).cast()) };
+    assert_eq!(
+        instrument.state().unwrap_err().to_string(),
+        "the instrument's answer isn't UTF-8"
+    );
+    assert_eq!(Stop::Cancelled.to_string(), "the run was cancelled");
+}
+
+#[test]
+fn a_frame_is_read_where_it_is_and_freed_when_it_drops() {
+    let snapped = r#"{"frame":6,"position":{"x":1,"y":2,"z":3},"numbers":{"mean":2.5}}"#;
+    let asked = asking(&[(Status::OK, snapped), (Status::OK, "1")], |instrument| {
+        let frame = instrument.snap(&Snap::default()).unwrap();
+        assert_eq!(frame.position().z, 3.0);
+        assert_eq!(frame.numbers()["mean"], 2.5);
+        let Ok(Input::Raw(raw)) = frame.image() else {
+            panic!("not raw")
+        };
+        assert_eq!(raw.sites.row(0), [7, 8]);
+        assert_eq!(instrument.add(&frame), Ok(1));
+    });
+    assert_eq!(
+        asked,
+        [
+            r#"{"call":"snap"}"#,
+            r#"{"call":"add","frame":6}"#,
+            r#"{"call":"release","frame":6}"#,
+        ]
+    );
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Steps {
+    /// How many.
+    steps: u32,
+}
+
+struct Walk;
+
+impl Workflow for Walk {
+    type Params = Steps;
+
+    fn descriptor(&self) -> WorkflowDescriptor {
+        WorkflowDescriptor::new("test.walk", "Walks.")
+    }
+
+    fn check(&self, params: &Steps) -> Result<(), String> {
+        match params.steps {
+            0 => Err("no steps".into()),
+            _ => Ok(()),
+        }
+    }
+
+    fn run(&self, instrument: &Instrument<'_>, p: Steps) -> Result<serde_json::Value, Stop> {
+        for i in 0..p.steps {
+            instrument.progress(f64::from(i), "walking")?;
+        }
+        Ok(json!(p.steps))
+    }
+}
+
+struct Plain;
+
+impl Workflow for Plain {
+    type Params = Steps;
+
+    fn descriptor(&self) -> WorkflowDescriptor {
+        WorkflowDescriptor::new("test.plain", "Does nothing.")
+    }
+
+    fn run(&self, _: &Instrument<'_>, _: Steps) -> Result<serde_json::Value, Stop> {
+        Ok(json!(null))
+    }
+}
+
+#[test]
+fn workflows_are_described_found_by_id_checked_and_run() {
+    let both = Nodes::new().with_workflow(Walk).with_workflow(Plain);
+    let described = both.describe();
+    let ids: Vec<&str> = described.workflows.iter().map(|w| w.id.as_str()).collect();
+    assert_eq!(ids, ["test.walk", "test.plain"]);
+    assert!(described.nodes.is_empty());
+    let more = &described.workflows[0].more;
+    assert_eq!(more["summary"], "Walks.");
+    assert_eq!(
+        more["parameters"]["properties"]["steps"]["description"],
+        "How many."
+    );
+
+    assert_eq!(both.check("test.walk", r#"{"steps":2}"#), Ok(()));
+    assert_eq!(
+        both.check("test.walk", r#"{"steps":0}"#),
+        Err("no steps".into())
+    );
+    assert_eq!(both.check("test.plain", r#"{"steps":0}"#), Ok(()));
+    let why = both.check("test.walk", "{}").unwrap_err();
+    assert!(
+        why.starts_with("its parameters don't parse: missing field `steps`"),
+        "{why}"
+    );
+    let none = "this extension has no workflow `test.run`";
+    assert_eq!(both.check("test.run", "{}"), Err(none.into()));
+
+    let asked = asking(&[], |i| {
+        assert_eq!(both.work("test.walk", r#"{"steps":2}"#, i), Ok(json!(2)));
+        assert_eq!(
+            both.work("test.walk", r#"{"steps":0}"#, i),
+            Err("no steps".into())
+        );
+        assert_eq!(both.work("test.run", "{}", i), Err(none.into()));
+    });
+    assert_eq!(asked.len(), 2);
+    asking(&[(Status::CANCELLED, "")], |i| {
+        let ran = both.work("test.walk", r#"{"steps":2}"#, i);
+        assert_eq!(ran, Err(Stop::Cancelled));
+    });
+}
+
+struct NoWorkflows;
+
+impl Extension for NoWorkflows {
+    fn describe(&self) -> crate::Description {
+        crate::Description::default()
+    }
+}
+
+#[test]
+fn an_extension_without_workflows_runs_none() {
+    let said = "this extension runs no workflow `a.b`";
+    assert_eq!(NoWorkflows.check("a.b", "{}"), Err(said.into()));
+    asking(&[], |i| {
+        assert_eq!(NoWorkflows.work("a.b", "{}", i), Err(said.into()));
+    });
+}
+
+#[test]
+fn a_call_to_a_workflow_that_isnt_abi_1s_fails() {
+    static TABLE: ExtensionTable = __glue::table_of(abi::ABI);
+    let bad = [0xff];
+    let not_utf8 = Str {
+        ptr: bad.as_ptr(),
+        len: 1,
+    };
+    let mut fake = Fake::default();
+    let ctx: Ctx = (&raw mut fake).cast();
+    // SAFETY: the table and the fake outlive each call, and so do the texts; a missing host is
+    // refused.
+    unsafe {
+        for (call, name) in [(TABLE.check, "check"), (TABLE.work, "work")] {
+            let said =
+                format!("the call to `{name}` isn't ABI 1's: no extension, workflow or parameters");
+            for texts in [[not_utf8, Str::of("{}")], [Str::of("a.b"), not_utf8]] {
+                assert_eq!(call(&FAKE, ctx, texts[0], texts[1]), Status::FAILED);
+                let fake = &mut *ctx.cast::<Fake>();
+                assert_eq!(std::mem::take(&mut fake.failed), [said.as_str()]);
+            }
+            let none = std::ptr::null();
+            assert_eq!(
+                call(none, ctx, Str::of("a.b"), Str::of("{}")),
+                Status::FAILED
+            );
+        }
+    }
+}

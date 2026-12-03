@@ -128,6 +128,53 @@ Input::DeviceValue(image) => {
 - **An output** is made by the host, zeroed, for the kernel to write; it becomes the pipeline's value, read by the next node without a copy.
 - **`Input` is non-exhaustive:** a match on it needs an arm for the rest, as ABI 1 may grow until Milestone 2's close.
 
+## Writing a workflow
+
+A workflow drives the instrument, as a job (P2.06a). Its manifest must name the `instrument` permission.
+
+```rust
+use tetera_ext_sdk::instrument::{NewDataset, Snap};
+use tetera_ext_sdk::{Instrument, Stop, Workflow, WorkflowDescriptor};
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Params {
+    /// How many frames.
+    frames: u64,
+    /// From one to the next, in x, µm.
+    step: f64,
+}
+
+struct Row;
+
+impl Workflow for Row {
+    type Params = Params;
+
+    fn descriptor(&self) -> WorkflowDescriptor {
+        WorkflowDescriptor::new("example.row", "Takes frames in a row.")
+    }
+
+    fn run(&self, instrument: &Instrument<'_>, p: Params) -> Result<serde_json::Value, Stop> {
+        let mut at = instrument.state()?.position;
+        instrument.dataset(NewDataset { project: "demo".into(), name: "row".into(), frames: p.frames })?;
+        for i in 0..p.frames {
+            instrument.progress(i as f64 / p.frames as f64, "taking a frame")?;
+            instrument.move_to(at)?;
+            let frame = instrument.snap(&Snap::default())?;
+            instrument.add(&frame)?;
+            at.x += p.step;
+        }
+        Ok(serde_json::to_value(instrument.finish()?).unwrap_or_default())
+    }
+}
+
+tetera_ext_sdk::export!(workflows: [Row]);
+```
+
+- **Use `?` on every call.** When the user cancels, each call gives `Stop::Cancelled`, and `?` ends the run.
+- **A frame is freed when it drops.** At most eight are lent at once.
+- **`check`** refuses bad parameters before the run is queued.
+
 ## Testing a node without Tetera
 
 ```rust

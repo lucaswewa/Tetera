@@ -124,7 +124,7 @@ fn a_start_lends_what_its_server_lends_to_the_extensions_it_loads() {
 }
 
 /// A call whose GPU is `access`.
-fn call(access: Option<Access>) -> Call {
+fn call(access: Option<Access>) -> Call<'static> {
     let mut call = Call::to("org.example.c");
     call.gpu = access.map(Arc::new);
     call
@@ -373,7 +373,7 @@ mod on_the_gpu {
     }
 
     /// A call to extension `org.example.c`, lent `gpu`.
-    fn lent(gpu: &HostGpu) -> Call {
+    fn lent(gpu: &HostGpu) -> Call<'static> {
         call(Some(Access::new("org.example.c", true, Ok(gpu.clone()))))
     }
 

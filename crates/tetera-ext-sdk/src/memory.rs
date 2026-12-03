@@ -33,6 +33,8 @@ static MEMORY: HostTable = HostTable {
     gpu_module,
     gpu_kernel,
     gpu_launch,
+    instrument,
+    result,
 };
 
 /// Why each GPU function is refused in memory.
@@ -79,6 +81,20 @@ unsafe extern "C" fn gpu_launch(
     _: usize,
 ) -> Status {
     no_gpu(ctx, "gpu_launch")
+}
+
+unsafe extern "C" fn instrument(ctx: Ctx, _: Str, _: *mut Str, _: *mut Value) -> Status {
+    // SAFETY: as for `output`.
+    if let Some(memory) = unsafe { memory(ctx) } {
+        memory
+            .failures
+            .push("in memory, there is no instrument".into());
+    }
+    Status::FAILED
+}
+
+unsafe extern "C" fn result(_: Ctx, _: Str) -> Status {
+    Status::FAILED
 }
 
 /// The run `ctx` is.

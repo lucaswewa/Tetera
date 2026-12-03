@@ -1,0 +1,354 @@
+//! The instrument, lent to a workflow for its run (P2.06a, ADR-0029).
+//!
+//! - **Each call is data:** a [`Request`], and its answer, as JSON. They are the same for a
+//!   Rust workflow and a Python one.
+//! - **Each needs the `instrument` permission.** Refused, the call's error says why.
+//! - **Once the run is cancelled, every call gives [`Stop::Cancelled`].** A workflow passes it
+//!   on with `?`, and so ends.
+//! - **A frame is the host's memory,** lent until its [`Frame`] drops. At most [`MAX_FRAMES`]
+//!   are lent at once.
+//!
+//! Positions are in µm, and times in ms.
+
+use crate::abi::{Ctx, HostTable, Status, Str, Value};
+use crate::{Host, Input, Level};
+use serde::de::{DeserializeOwned, IgnoredAny};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// The most frames lent to a run at once.
+pub const MAX_FRAMES: usize = 8;
+
+/// What a workflow asks of the instrument.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "call", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Request {
+    /// How it is: a [`State`].
+    State,
+    /// Moves the stage, and waits until it is still: where it is, a [`Position`].
+    Move {
+        /// Where to.
+        to: Position,
+    },
+    /// Sets a light: the [`Light`] as it is then.
+    Light(Light),
+    /// Sets the camera: the [`Camera`] as it is then.
+    Camera(Camera),
+    /// Takes a frame: a [`Snapped`], and the frame.
+    Snap(Snap),
+    /// Frees a frame.
+    Release {
+        /// Its number.
+        frame: u64,
+    },
+    /// Focuses, with the stock autofocus: a [`Focused`].
+    Autofocus,
+    /// Makes a dataset, for this run to add frames to.
+    Dataset(NewDataset),
+    /// Adds a frame to it, as the camera took it, with its position: how many it has.
+    Add {
+        /// The frame's number.
+        frame: u64,
+    },
+    /// Finishes it: a [`Made`].
+    Finish,
+    /// Says how far the run has got.
+    Progress {
+        /// From 0 to 1.
+        done: f64,
+        /// What it is doing.
+        message: String,
+    },
+}
+
+/// A position of the stage, µm.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Position {
+    /// Its x.
+    pub x: f64,
+    /// Its y.
+    pub y: f64,
+    /// Its z.
+    pub z: f64,
+}
+
+/// How the instrument is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct State {
+    /// Where the stage is.
+    pub position: Position,
+    /// The objective fitted.
+    pub objective: Option<Objective>,
+    /// Its lights.
+    pub lights: Vec<Light>,
+    /// The camera.
+    pub camera: Camera,
+    /// A frame's width and height at the sample, µm.
+    pub field: [f64; 2],
+}
+
+/// An objective.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Objective {
+    /// Its name.
+    pub name: String,
+    /// Its magnification.
+    pub magnification: f64,
+    /// Its numerical aperture.
+    pub numerical_aperture: f64,
+}
+
+/// A light.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Light {
+    /// Its name.
+    pub channel: String,
+    /// Whether it is on.
+    pub on: bool,
+    /// How bright, from 0 to 1.
+    pub intensity: f64,
+    /// Its colour temperature, K, if it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour_temperature_k: Option<f64>,
+}
+
+/// The camera, as a run's frames are taken. What is left out stays as it is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Camera {
+    /// The exposure, ms.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exposure_ms: Option<f64>,
+    /// The gain.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gain: Option<f64>,
+}
+
+/// How a frame is taken.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Snap {
+    /// The recipe it goes through: raw when not given. The recipe gives one frame or image,
+    /// and may give numbers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recipe: Option<String>,
+    /// How long the stage has been still when its exposure starts, ms: 50 when not given.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub settle_ms: Option<f64>,
+}
+
+/// A frame, as taken.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Snapped {
+    /// Its number.
+    pub frame: u64,
+    /// Where the stage was.
+    pub position: Position,
+    /// The numbers its recipe gave.
+    #[serde(default)]
+    pub numbers: BTreeMap<String, f64>,
+}
+
+/// What autofocus found.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Focused {
+    /// The focus's z, µm, where the stage is: none if it found none, and the stage is where it
+    /// was.
+    pub z: Option<f64>,
+    /// Why it found none.
+    pub why: Option<String>,
+}
+
+/// A dataset to make.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewDataset {
+    /// The project it goes into.
+    pub project: String,
+    /// Its name.
+    pub name: String,
+    /// How many frames it takes, at most.
+    pub frames: u64,
+}
+
+/// A dataset, finished.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Made {
+    /// Its ID.
+    pub id: String,
+    /// How many frames it has.
+    pub frames: u64,
+}
+
+/// Why a workflow stops before its end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Stop {
+    /// The run was cancelled.
+    Cancelled,
+    /// It failed, and why.
+    Failed(String),
+}
+
+impl From<String> for Stop {
+    fn from(why: String) -> Self {
+        Self::Failed(why)
+    }
+}
+
+impl From<&str> for Stop {
+    fn from(why: &str) -> Self {
+        Self::Failed(why.to_owned())
+    }
+}
+
+impl std::fmt::Display for Stop {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Cancelled => f.write_str("the run was cancelled"),
+            Self::Failed(why) => f.write_str(why),
+        }
+    }
+}
+
+impl std::error::Error for Stop {}
+
+/// The instrument, during a workflow's run.
+pub struct Instrument<'a> {
+    table: &'a HostTable,
+    ctx: Ctx,
+}
+
+impl<'a> Instrument<'a> {
+    /// The instrument that `table` and `ctx` reach.
+    ///
+    /// # Safety
+    ///
+    /// They must be the host's, for `'a`, and used from this thread alone.
+    pub unsafe fn new(table: &'a HostTable, ctx: Ctx) -> Self {
+        Self { table, ctx }
+    }
+
+    /// Asks for `request`: its answer, and the frame lent with it.
+    fn ask<T: DeserializeOwned>(&self, request: &Request) -> Result<(T, Value), Stop> {
+        let json = serde_json::to_string(request).map_err(|e| e.to_string())?;
+        let (mut reply, mut frame) = (Value::NONE.text, Value::NONE);
+        // SAFETY: the table and its context are the host's for this call (`new`); the request
+        // and both places outlive it.
+        let status = unsafe {
+            (self.table.instrument)(self.ctx, Str::of(&json), &raw mut reply, &raw mut frame)
+        };
+        // SAFETY: the host lends the reply until the next call, and it isn't kept.
+        let reply = unsafe { reply.as_str() }.ok_or("the instrument's answer isn't UTF-8")?;
+        match status {
+            Status::OK => serde_json::from_str(reply)
+                .map(|answer| (answer, frame))
+                .map_err(|e| format!("the instrument's answer can't be read: {e}").into()),
+            Status::CANCELLED => Err(Stop::Cancelled),
+            _ => Err(Stop::Failed(reply.to_owned())),
+        }
+    }
+
+    fn answer<T: DeserializeOwned>(&self, request: &Request) -> Result<T, Stop> {
+        self.ask(request).map(|(answer, _)| answer)
+    }
+
+    /// How it is.
+    pub fn state(&self) -> Result<State, Stop> {
+        self.answer(&Request::State)
+    }
+
+    /// Moves the stage, and waits until it is still: where it is.
+    pub fn move_to(&self, to: Position) -> Result<Position, Stop> {
+        self.answer(&Request::Move { to })
+    }
+
+    /// Sets a light: as it is then.
+    pub fn light(&self, light: Light) -> Result<Light, Stop> {
+        self.answer(&Request::Light(light))
+    }
+
+    /// Sets the camera: as it is then.
+    pub fn camera(&self, camera: Camera) -> Result<Camera, Stop> {
+        self.answer(&Request::Camera(camera))
+    }
+
+    /// Takes a frame.
+    pub fn snap(&self, how: &Snap) -> Result<Frame<'_>, Stop> {
+        let (snapped, value) = self.ask::<Snapped>(&Request::Snap(how.clone()))?;
+        Ok(Frame {
+            instrument: self,
+            value,
+            snapped,
+        })
+    }
+
+    /// Focuses, with the stock autofocus.
+    pub fn autofocus(&self) -> Result<Focused, Stop> {
+        self.answer(&Request::Autofocus)
+    }
+
+    /// Makes a dataset, for this run to add frames to. There is one at a time.
+    pub fn dataset(&self, new: NewDataset) -> Result<(), Stop> {
+        self.answer(&Request::Dataset(new))
+    }
+
+    /// Adds `frame` to the dataset, as the camera took it, with its position: how many it has.
+    pub fn add(&self, frame: &Frame<'_>) -> Result<u64, Stop> {
+        let frame = frame.snapped.frame;
+        self.answer(&Request::Add { frame })
+    }
+
+    /// Finishes the dataset. One left open is finished when the run ends, if it has frames.
+    pub fn finish(&self) -> Result<Made, Stop> {
+        self.answer(&Request::Finish)
+    }
+
+    /// Says how far the run has got: `done` from 0 to 1, and what it is doing.
+    pub fn progress(&self, done: f64, message: &str) -> Result<(), Stop> {
+        let message = message.to_owned();
+        self.answer(&Request::Progress { done, message })
+    }
+
+    /// Writes `message` into the server's log.
+    pub fn log(&self, level: Level, message: &str) {
+        let (table, ctx) = (self.table, self.ctx);
+        Host { table, ctx }.log(level, message);
+    }
+}
+
+/// A frame the instrument took, lent until this drops.
+pub struct Frame<'a> {
+    instrument: &'a Instrument<'a>,
+    value: Value,
+    snapped: Snapped,
+}
+
+impl Frame<'_> {
+    /// Its samples: raw, or as its recipe made them.
+    pub fn image(&self) -> Result<Input<'_>, Stop> {
+        // SAFETY: the host lends the frame until it is released, which is when this drops.
+        Ok(unsafe { Input::read(&self.value) }?)
+    }
+
+    /// Where the stage was.
+    pub fn position(&self) -> Position {
+        self.snapped.position
+    }
+
+    /// The numbers its recipe gave.
+    pub fn numbers(&self) -> &BTreeMap<String, f64> {
+        &self.snapped.numbers
+    }
+}
+
+impl Drop for Frame<'_> {
+    fn drop(&mut self) {
+        let frame = self.snapped.frame;
+        // The host frees what is left at the run's end.
+        let _ = self
+            .instrument
+            .answer::<IgnoredAny>(&Request::Release { frame });
+    }
+}

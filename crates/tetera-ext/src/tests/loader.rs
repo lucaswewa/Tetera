@@ -136,7 +136,10 @@ fn a_panic_in_the_hosts_describe_is_caught_and_the_load_fails() {
 
 /// Calls `f` with a call to `org.example.x` as the context, the host's function `panic_in`
 /// panicking: its status, and the call.
-fn hosted(panic_in: Option<&'static str>, f: impl FnOnce(abi::Ctx) -> Status) -> (Status, Call) {
+fn hosted(
+    panic_in: Option<&'static str>,
+    f: impl FnOnce(abi::Ctx) -> Status,
+) -> (Status, Call<'static>) {
     let mut call = Call::to("org.example.x");
     call.panic_in = panic_in;
     let status = f(call.ctx());

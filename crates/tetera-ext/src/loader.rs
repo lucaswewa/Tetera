@@ -39,6 +39,8 @@ pub struct Loaded {
     table: &'static ExtensionTable,
     /// Its access to the host's GPU (P2.03b).
     pub(crate) gpu: Arc<Access>,
+    /// Whether its manifest names the `instrument` permission (P2.06a).
+    pub(crate) instrument: bool,
 }
 
 impl Loaded {
@@ -62,6 +64,7 @@ impl Loaded {
                 false,
                 Err("none lent".into()),
             )),
+            instrument: false,
         }
     }
 }
@@ -130,6 +133,15 @@ impl Extensions {
     /// with the `gpu` permission may use it. Until it is called, none is lent.
     pub fn lend_gpu(&mut self, gpu: Lent) {
         self.gpu = gpu;
+    }
+
+    /// Refuses extension `id` whole, for `why`: it gives nothing at this start.
+    pub(crate) fn refuse(&mut self, id: &str, why: String) {
+        tracing::warn!("extension {id}: fails: {why}");
+        self.fail(id, why);
+        self.loaded.retain(|l| l.id != id);
+        self.python.retain(|p| p.extension().manifest.id != id);
+        self.workflows.retain(|w| w.extension() != id);
     }
 
     /// Fails extension `id` in this start's plan, for `why`.
@@ -205,6 +217,7 @@ pub(crate) fn load_library(
             manifest.permissions.contains(&Permission::Gpu),
             gpu,
         )),
+        instrument: manifest.permissions.contains(&Permission::Instrument),
     })
 }
 

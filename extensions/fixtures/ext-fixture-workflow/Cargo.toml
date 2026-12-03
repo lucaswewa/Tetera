@@ -1,0 +1,21 @@
+[package]
+name = "ext-fixture-workflow"
+description = "A fixture for the workflows' tests: an extension whose workflows use each of the instrument's calls, and misbehave on purpose."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tetera-ext-sdk.workspace = true
+
+[lints]
+workspace = true

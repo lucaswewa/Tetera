@@ -1,0 +1,382 @@
+//! Workflows across the boundary (P2.06a, ADR-0029): an extension's workflow, its parameters
+//! checked, run on an instrument, and cancelled.
+//!
+//! - **The instrument** is whatever answers the calls, an [`Instrument`]: the real one is
+//!   `tetera-workflows`'. It is lent only to an extension with the permission.
+//! - **Frames** it takes are the run's memory, lent to the workflow until it releases them, or
+//!   the run ends.
+//! - **Cancelled,** every call says so. A workflow that still runs after a while is reported:
+//!   its code can't be stopped.
+//! - **A workflow's failure, or its panic,** is its run's error, never the server's.
+
+use crate::host::{Call, HOST};
+use crate::installed::Extensions;
+use crate::loader::Loaded;
+use std::collections::BTreeMap;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::time::Duration;
+use tetera_core::{Error, ErrorKind, Result};
+use tetera_ext_sdk::Item;
+use tetera_ext_sdk::abi::{Kind, Status, Str, Value};
+use tetera_ext_sdk::instrument::{MAX_FRAMES, Request};
+use tetera_ext_sdk::owned::Data;
+
+/// How long a cancelled workflow has to stop before it is reported.
+pub const GRACE: Duration = Duration::from_secs(10);
+
+/// How often a run looks whether it is cancelled, for the grace.
+const LOOK: Duration = Duration::from_millis(20);
+
+/// What answers a workflow's calls.
+pub trait Instrument {
+    /// Answers `request`. It is told of each frame released.
+    fn ask(&mut self, request: Request) -> Result<Answer>;
+}
+
+/// An answer: what it says, as the SDK reads it, and the frame a snap took.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Answer {
+    /// What it says.
+    pub json: serde_json::Value,
+    /// The frame, its number the answer's `frame`.
+    pub frame: Option<Data>,
+}
+
+impl Answer {
+    /// An answer of `what`, without a frame.
+    pub fn of(what: &impl serde::Serialize) -> Result<Self> {
+        let json = serde_json::to_value(what)
+            .map_err(|e| Error::internal(format!("an answer that isn't JSON: {e}")))?;
+        Ok(Self { json, frame: None })
+    }
+}
+
+/// What a run is given.
+pub struct Run<'a> {
+    /// What answers its calls.
+    pub instrument: &'a mut dyn Instrument,
+    /// Whether it is cancelled.
+    pub cancelled: &'a (dyn Fn() -> bool + Sync),
+    /// Called once, if it still runs `grace` after it was cancelled.
+    pub overdue: &'a (dyn Fn() + Sync),
+    /// How long it has to stop: [`GRACE`].
+    pub grace: Duration,
+}
+
+/// A workflow's run, as the host's functions see it.
+pub(crate) struct Work<'a> {
+    /// What answers its calls: none without the permission.
+    instrument: Option<&'a mut dyn Instrument>,
+    cancelled: &'a (dyn Fn() -> bool + Sync),
+    /// Whether the workflow was told that it is cancelled.
+    told: bool,
+    /// The last answer, lent until the next call.
+    reply: String,
+    /// The frames lent.
+    frames: BTreeMap<u64, Data>,
+    /// Its result, as it gave it.
+    pub(crate) result: Option<String>,
+}
+
+impl std::fmt::Debug for Work<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Work")
+            .field("told", &self.told)
+            .field("frames", &self.frames.keys())
+            .finish_non_exhaustive()
+    }
+}
+
+impl<'a> Work<'a> {
+    pub(crate) fn new(
+        instrument: Option<&'a mut dyn Instrument>,
+        cancelled: &'a (dyn Fn() -> bool + Sync),
+    ) -> Self {
+        Self {
+            instrument,
+            cancelled,
+            told: false,
+            reply: String::new(),
+            frames: BTreeMap::new(),
+            result: None,
+        }
+    }
+
+    /// Answers `request`: how it went, what is said, kept until the next, and the frame lent.
+    pub(crate) fn answer(&mut self, request: Option<&str>) -> (Status, &str, Value) {
+        let answered = request
+            .ok_or_else(|| Error::invalid_argument("a request that isn't UTF-8"))
+            .and_then(|request| self.ask(request));
+        match answered {
+            Ok((json, frame)) => {
+                self.reply = json.to_string();
+                (Status::OK, &self.reply, frame)
+            }
+            Err(e) if e.kind() == ErrorKind::Cancelled => {
+                self.told = true;
+                self.reply.clear();
+                (Status::CANCELLED, "", Value::NONE)
+            }
+            Err(e) => {
+                self.reply = e.message().to_owned();
+                (Status::FAILED, &self.reply, Value::NONE)
+            }
+        }
+    }
+
+    fn ask(&mut self, request: &str) -> Result<(serde_json::Value, Value)> {
+        let request: Request = serde_json::from_str(request).map_err(|e| {
+            Error::invalid_argument(format!("a call the instrument doesn't have: {e}"))
+        })?;
+        let instrument = self.instrument.as_mut().ok_or_else(|| {
+            Error::invalid_argument(
+                "the instrument isn't lent: the manifest doesn't name the `instrument` permission",
+            )
+        })?;
+        if let Request::Release { frame } = request {
+            self.frames
+                .remove(&frame)
+                .ok_or_else(|| Error::not_found(format!("there is no frame {frame}")))?;
+            // Freed even when it is cancelled.
+            return Ok((instrument.ask(request)?.json, Value::NONE));
+        }
+        if (self.cancelled)() {
+            return Err(Error::cancelled("the run was cancelled"));
+        }
+        let snaps = matches!(request, Request::Snap(_));
+        if snaps && self.frames.len() >= MAX_FRAMES {
+            return Err(Error::busy(format!(
+                "{MAX_FRAMES} frames are lent already: drop one before taking another"
+            )));
+        }
+        let Answer { json, frame } = instrument.ask(request)?;
+        if !snaps {
+            return Ok((json, Value::NONE));
+        }
+        let no_frame = || Error::internal("the instrument took no frame");
+        let frame = frame.ok_or_else(no_frame)?;
+        let number = json["frame"].as_u64().ok_or_else(no_frame)?;
+        let lent = frame.lend(&mut Vec::new()).map_err(Error::internal)?;
+        if matches!(lent.kind, Kind::SCALAR | Kind::TABLE) {
+            return Err(no_frame());
+        }
+        // Its samples stay where `lent` points: moving their owner doesn't move them.
+        self.frames.insert(number, frame);
+        Ok((json, lent))
+    }
+}
+
+impl Loaded {
+    /// Whether workflow `workflow` can run with its parameters: or why not.
+    pub fn check_workflow(&self, workflow: &str, params: &serde_json::Value) -> Result<()> {
+        self.has(workflow)?;
+        let mut call = Call::to(&self.id);
+        let params = params.to_string();
+        // SAFETY: the host's table is static, and the call and the texts outlive the call to
+        // `check`.
+        let status =
+            unsafe { (self.table().check)(&HOST, call.ctx(), Str::of(workflow), Str::of(&params)) };
+        match status {
+            Status::OK => Ok(()),
+            Status::FAILED => Err(Error::invalid_argument(format!(
+                "`{workflow}`: {}",
+                call.why()
+            ))),
+            _ => Err(self.wrong(workflow, "check", status, &call)),
+        }
+    }
+
+    /// Runs workflow `workflow` with its parameters: its result. Cancelled, the error's kind
+    /// says so.
+    pub fn run_workflow(
+        &self,
+        workflow: &str,
+        params: &serde_json::Value,
+        run: Run<'_>,
+    ) -> Result<serde_json::Value> {
+        self.has(workflow)?;
+        let Run {
+            instrument,
+            cancelled,
+            overdue,
+            grace,
+        } = run;
+        let lent: Option<&mut dyn Instrument> = if self.instrument {
+            Some(instrument)
+        } else {
+            None
+        };
+        let mut call = Call::to(&self.id);
+        call.work = Some(Work::new(lent, cancelled));
+        let params = params.to_string();
+        let status = std::thread::scope(|s| {
+            let (ends, ended) = channel::<()>();
+            let watch = std::thread::Builder::new().name("workflow-watch".into());
+            let watched = watch.spawn_scoped(s, move || {
+                if still_runs(&ended, cancelled, grace) {
+                    overdue();
+                }
+            });
+            if let Err(e) = watched {
+                tracing::error!("a workflow's watch can't start: {e}");
+            }
+            // SAFETY: the host's table is static, and the call and the texts outlive the call
+            // to `work`.
+            let status = unsafe {
+                (self.table().work)(&HOST, call.ctx(), Str::of(workflow), Str::of(&params))
+            };
+            drop(ends);
+            status
+        });
+        let work = call.work.take().expect("given above");
+        match status {
+            Status::OK if work.told => Err(stopped(workflow)),
+            Status::OK => {
+                let json = work.result.ok_or_else(|| {
+                    Error::internal(format!("`{workflow}` ended without a result"))
+                })?;
+                serde_json::from_str(&json)
+                    .map_err(|e| Error::internal(format!("`{workflow}`: its result: {e}")))
+            }
+            Status::CANCELLED if work.told => Err(stopped(workflow)),
+            Status::CANCELLED => Err(Error::internal(format!(
+                "`{workflow}` says it was cancelled, and it wasn't"
+            ))),
+            Status::FAILED => Err(Error::internal(format!(
+                "`{workflow}` failed: {}",
+                call.why()
+            ))),
+            _ => Err(self.wrong(workflow, "work", status, &call)),
+        }
+    }
+
+    fn has(&self, workflow: &str) -> Result<()> {
+        // Asked first: an older library's table has no `check` and no `work`.
+        if self.description.workflows.iter().any(|w| w.id == workflow) {
+            return Ok(());
+        }
+        let id = &self.id;
+        Err(Error::not_found(format!(
+            "{id} gives no workflow `{workflow}`"
+        )))
+    }
+
+    /// Why `function` ended as it shouldn't.
+    fn wrong(&self, workflow: &str, function: &str, status: Status, call: &Call<'_>) -> Error {
+        Error::internal(match status {
+            Status::PANICKED => format!("`{workflow}` panicked: {}", call.why()),
+            Status(other) => {
+                format!(
+                    "`{workflow}`: its `{function}` answered {other}, which ABI 1 doesn't give it"
+                )
+            }
+        })
+    }
+}
+
+fn stopped(workflow: &str) -> Error {
+    Error::cancelled(format!("`{workflow}` was cancelled"))
+}
+
+/// Waits for the run to end, which `ended` hears: whether it still runs `grace` after it was
+/// cancelled.
+fn still_runs(ended: &Receiver<()>, cancelled: &dyn Fn() -> bool, grace: Duration) -> bool {
+    let timed_out = |wait| ended.recv_timeout(wait) == Err(RecvTimeoutError::Timeout);
+    while timed_out(LOOK) {
+        if cancelled() {
+            return timed_out(grace);
+        }
+    }
+    false
+}
+
+/// An extension's workflow, as the catalogue says it.
+#[derive(Debug, Clone)]
+pub struct ExtensionWorkflow {
+    /// Its ID.
+    pub id: String,
+    /// What it does.
+    pub summary: String,
+    /// Its parameters' JSON Schema.
+    pub parameters: serde_json::Value,
+    loaded: Loaded,
+}
+
+impl ExtensionWorkflow {
+    /// The workflow `item` describes: or why it can't be one.
+    fn new(loaded: &Loaded, item: &Item) -> std::result::Result<Self, String> {
+        let id = &item.id;
+        let summary = item.more.get("summary").and_then(|s| s.as_str());
+        let parameters = item.more.get("parameters").filter(|p| p.is_object());
+        match (summary.filter(|s| !s.trim().is_empty()), parameters) {
+            (Some(summary), Some(parameters)) => Ok(Self {
+                id: id.clone(),
+                summary: summary.to_owned(),
+                parameters: parameters.clone(),
+                loaded: loaded.clone(),
+            }),
+            (None, _) => Err(format!("workflow `{id}` has no summary")),
+            (_, None) => Err(format!("workflow `{id}` has no schema for its parameters")),
+        }
+    }
+
+    /// The extension it is from.
+    pub fn extension(&self) -> &str {
+        &self.loaded.id
+    }
+
+    /// That extension's version.
+    pub fn version(&self) -> &str {
+        &self.loaded.version
+    }
+
+    /// Whether it can run with `params`: or why not.
+    pub fn check(&self, params: &serde_json::Value) -> Result<()> {
+        self.loaded.check_workflow(&self.id, params)
+    }
+
+    /// Runs it with `params`: its result.
+    pub fn run(&self, params: &serde_json::Value, run: Run<'_>) -> Result<serde_json::Value> {
+        self.loaded.run_workflow(&self.id, params, run)
+    }
+}
+
+impl Extensions {
+    /// Finds each loaded extension's workflows. An extension whose workflow isn't sound, or has
+    /// another's ID, is refused whole. It goes before `register_nodes`, so that a refused
+    /// extension's nodes aren't registered.
+    pub fn register_workflows(&mut self) -> &[ExtensionWorkflow] {
+        for loaded in self.loaded.clone() {
+            let workflows = &loaded.description.workflows;
+            let found = workflows
+                .iter()
+                .map(|item| match self.workflow(&item.id) {
+                    Ok(other) => Err(format!(
+                        "workflow `{}` is {}'s already",
+                        item.id,
+                        other.extension()
+                    )),
+                    Err(_) => ExtensionWorkflow::new(&loaded, item),
+                })
+                .collect::<std::result::Result<Vec<_>, String>>();
+            match found {
+                Ok(found) => self.workflows.extend(found),
+                Err(why) => self.refuse(&loaded.id, why),
+            }
+        }
+        &self.workflows
+    }
+
+    /// The extensions' workflows.
+    pub fn workflows(&self) -> &[ExtensionWorkflow] {
+        &self.workflows
+    }
+
+    /// Workflow `id`.
+    pub fn workflow(&self, id: &str) -> Result<&ExtensionWorkflow> {
+        self.workflows
+            .iter()
+            .find(|w| w.id == id)
+            .ok_or_else(|| Error::not_found(format!("there is no workflow `{id}`")))
+    }
+}

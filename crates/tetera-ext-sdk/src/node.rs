@@ -5,6 +5,8 @@
 //! extension, its description from the nodes' descriptors, and each step from its node's
 //! parameters.
 
+use crate::instrument::{Instrument, Stop};
+use crate::workflow::{self, Workflow};
 use crate::{Description, Extension, Item, Step};
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -208,42 +210,68 @@ impl<N: Node> Erased for N {
     }
 }
 
-/// An extension made of nodes, as `export!(nodes: […])` makes it.
-pub struct Nodes(Vec<Box<dyn Erased>>);
+/// An extension made of nodes and workflows, as `export!(nodes: […], workflows: […])` makes it.
+#[derive(Default)]
+pub struct Nodes {
+    nodes: Vec<Box<dyn Erased>>,
+    workflows: Vec<Box<dyn workflow::Erased>>,
+}
 
 impl Nodes {
-    /// No nodes yet.
+    /// None yet.
     pub fn new() -> Self {
-        Self(Vec::new())
+        Self::default()
     }
 
     /// The same, with `node`.
     pub fn with<N: Node>(mut self, node: N) -> Self {
-        self.0.push(Box::new(node));
+        self.nodes.push(Box::new(node));
         self
     }
-}
 
-impl Default for Nodes {
-    fn default() -> Self {
-        Self::new()
+    /// The same, with `workflow`.
+    pub fn with_workflow<W: Workflow>(mut self, workflow: W) -> Self {
+        self.workflows.push(Box::new(workflow));
+        self
+    }
+
+    fn workflow(&self, id: &str) -> Result<&dyn workflow::Erased, String> {
+        self.workflows
+            .iter()
+            .find(|w| w.item().id == id)
+            .map(AsRef::as_ref)
+            .ok_or_else(|| format!("this extension has no workflow `{id}`"))
     }
 }
 
 impl Extension for Nodes {
     fn describe(&self) -> Description {
         Description {
-            nodes: self.0.iter().map(|n| n.item()).collect(),
+            nodes: self.nodes.iter().map(|n| n.item()).collect(),
+            workflows: self.workflows.iter().map(|w| w.item()).collect(),
             ..Description::default()
         }
     }
 
     fn prepare(&self, node: &str, params: &str) -> Result<Box<dyn Step>, String> {
-        self.0
+        self.nodes
             .iter()
             .find(|n| n.id() == node)
             .ok_or_else(|| format!("this extension has no node `{node}`"))?
             .prepare_json(params)
+    }
+
+    fn check(&self, workflow: &str, params: &str) -> Result<(), String> {
+        self.workflow(workflow)?.check_json(params)
+    }
+
+    fn work(
+        &self,
+        workflow: &str,
+        params: &str,
+        instrument: &Instrument<'_>,
+    ) -> Result<serde_json::Value, Stop> {
+        self.workflow(workflow)?.run_json(instrument, params)
     }
 }
 
