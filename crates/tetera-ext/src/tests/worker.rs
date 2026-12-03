@@ -99,6 +99,27 @@ fn each_message_is_the_json_it_should_be() {
             json!({ "id": 7, "type": "check", "node": "a.b", "params": { "x": 1 } }),
         ),
         (
+            Body::Work {
+                workflow: "a.b".into(),
+                params: json!({ "n": 1 }),
+            },
+            json!({ "id": 7, "type": "work", "workflow": "a.b", "params": { "n": 1 } }),
+        ),
+        (
+            Body::CheckWorkflow {
+                workflow: "a.b".into(),
+                params: json!({}),
+            },
+            json!({ "id": 7, "type": "check_workflow", "workflow": "a.b", "params": {} }),
+        ),
+        (
+            Body::Instrument {
+                request: json!({ "call": "state" }),
+            },
+            json!({ "id": 7, "type": "instrument", "request": { "call": "state" } }),
+        ),
+        (Body::Cancelled, json!({ "id": 7, "type": "cancelled" })),
+        (
             Body::Done { value: json!([1]) },
             json!({ "id": 7, "type": "done", "value": [1] }),
         ),
@@ -298,7 +319,7 @@ fn asked(sends: &[&str]) -> (Vec<Body>, Result<serde_json::Value, Failed>, Vec<M
         questions.push(q.clone());
         match q {
             Body::Describe => Ok(json!("yes")),
-            other => Err(format!("no `{}`", other.name())),
+            other => Err(format!("no `{}`", other.name()).into()),
         }
     });
     drop(channel);
@@ -367,6 +388,7 @@ fn an_answer_to_another_question_breaks_the_protocol() {
     for wrong in [
         r#"{"id":2,"type":"done"}"#,
         r#"{"id":0,"type":"error","message":"x"}"#,
+        r#"{"id":2,"type":"cancelled"}"#,
     ] {
         let (_, answer, _) = asked(&[wrong]);
         let Err(Failed::Broken(why)) = answer else {

@@ -1,4 +1,5 @@
-//! A worker: a Python process that runs one extension's nodes, one call at a time.
+//! A worker: a Python process that runs one extension's nodes, one call at a time, or one of its
+//! workflows.
 //!
 //! What it prints goes to a file of its own. If it can't start, the error ends with that
 //! file's last lines, so that its author sees the Python error.
@@ -12,8 +13,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
-use tetera_ext_sdk::Description;
 use tetera_ext_sdk::owned::Data;
+use tetera_ext_sdk::{Description, Stop};
 
 /// The most of its output shown in an error, in lines and in bytes.
 const TAIL_LINES: usize = 12;
@@ -152,8 +153,8 @@ impl Worker {
         self.channel.set_timeout(limit)
     }
 
-    /// Its nodes, which must be just those that `manifest` provides, and nodes the pipeline can
-    /// take.
+    /// Its nodes and workflows, which must be just those that `manifest` provides, its nodes
+    /// ones the pipeline can take.
     pub fn describe(&mut self, manifest: &Manifest) -> Result<Description, String> {
         let answer = self
             .channel
@@ -194,12 +195,38 @@ impl Worker {
         inputs: &[Data],
     ) -> Result<Vec<Data>, Failed> {
         let ran = self.channel.run(node, params, inputs);
+        self.log("node", node, ran)
+    }
+
+    /// Checks `params` for `workflow`, without running it.
+    pub fn check_workflow(
+        &mut self,
+        workflow: &str,
+        params: serde_json::Value,
+    ) -> Result<(), Failed> {
+        self.channel.check_workflow(workflow, params)
+    }
+
+    /// Runs `workflow`: its result. Each call it makes of the instrument is `theirs` to answer.
+    /// A Python error's traceback goes to the log.
+    pub fn work(
+        &mut self,
+        workflow: &str,
+        params: serde_json::Value,
+        theirs: impl FnMut(serde_json::Value) -> Result<serde_json::Value, Stop>,
+    ) -> Result<serde_json::Value, Failed> {
+        let ran = self.channel.work(workflow, params, theirs);
+        self.log("workflow", workflow, ran)
+    }
+
+    /// `ran`, its traceback logged if it has one.
+    fn log<T>(&self, what: &str, id: &str, ran: Result<T, Failed>) -> Result<T, Failed> {
         if let Err(Failed::Answer { message, trace }) = &ran
             && !trace.is_empty()
         {
             tracing::warn!(
                 extension = %self.launch.id,
-                "node `{node}` failed: {message}\n{trace}"
+                "{what} `{id}` failed: {message}\n{trace}"
             );
         }
         ran

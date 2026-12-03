@@ -724,7 +724,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 
 **Out of scope.** Pings, and stopping a run that goes on after a cancel (P2.06b′); Python workflows that use the GPU (Q32).
 
-**Try it.** `python-workflow` (`tetera-ext`): `ext-py-spiral-scan` installed, run on a pretend instrument, and cancelled.
+**Try it.** `workflow --python` (`tetera-ext`): `ext-py-spiral-scan` installed, run on a pretend instrument, and cancelled.
 
 **Done when.** The Python spiral scan makes the same positions as the Rust one, and a cancel ends it.
 

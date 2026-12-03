@@ -237,3 +237,15 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch.
   4. the same cancelled half-way: its frames kept well within a second, then *cancelled*, with the camera put back.
 - [ ] `cargo run -p tetera-api --example workflows -- --smoke` — expect the same, with 6 frames, and `smoke: ok`.
 - **Result:** see the [notes](notes/P2.06a3-the-workflows-thing.md#manual-test).
+
+## P2.06b: Workflow extensions in Python
+
+- **Prerequisites:** the phase's branch; uv, and the network the first time. The microscope is a pretend one.
+- [ ] `cargo run --release -p tetera-ext --example workflow -- --python` — expect P2.06a's five lines, then:
+  1. the workflow `samples.py_spiral_scan`, the extension it is from, and what it does;
+  2. a run of 0 frames refused, with why;
+  3. a run of 5 frames, and the six positions the stage went to, the last one 0, 0;
+  4. cancelled part-way: *`samples.py_spiral_scan` was cancelled*.
+- [ ] `TETERA_PYTHON=1 cargo run -p tetera-ext --example workflow -- --smoke` — expect the same lines.
+- [ ] After both, `ls /dev/shm`, and `ps -eo args | grep "[p]ython.* -m tetera_ext"` — expect no `tetera-…`, and no worker.
+- **Result:** see the [notes](notes/P2.06b-workflow-extensions-in-python.md#manual-test).

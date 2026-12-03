@@ -204,7 +204,7 @@ def test_the_worker_describes_and_runs_the_nodes_it_found():
         return 2 * a + more
 
     channel = Served()
-    worker.serve(channel, nodes.declared())
+    worker.serve(channel, nodes.declared(), {})
     (only,) = channel.answers["describe"]({})["nodes"]
     assert only["id"] == "a.twice"
     run = channel.answers["run"]

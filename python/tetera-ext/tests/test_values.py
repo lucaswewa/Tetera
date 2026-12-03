@@ -201,7 +201,7 @@ def test_a_worker_maps_memory_used_again_only_once(once, monkeypatch, given, fra
     real = shm._map
     monkeypatch.setattr(shm, "_map", lambda n, *rest: mapped.append(n) or real(n, *rest))
     node = nodes.Node.of("a.copy", "Copies it.", 1, _copy(frame["format"]))
-    worker.serve(once, {"a.copy": node})
+    worker.serve(once, {"a.copy": node}, {})
     out = once.ask("output", index=0, frame=frame)
     name = once.memory(given.tobytes())
     inputs = [{"kind": "frame", "segment": name, "frame": frame}]
@@ -228,6 +228,6 @@ def test_a_call_says_how_long_the_node_took_in_milliseconds(once, monkeypatch):
     def one() -> float:
         return 1.0
 
-    worker.serve(once, {"a.one": nodes.Node.of("a.one", "One.", 1, one)})
+    worker.serve(once, {"a.one": nodes.Node.of("a.one", "One.", 1, one)}, {})
     ran = once.answers["run"]({"node": "a.one", "params": {}, "inputs": []})
     assert ran["work_ms"] == 250.0

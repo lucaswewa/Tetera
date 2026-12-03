@@ -1,0 +1,16 @@
+id = "org.tetera.samples.py-spiral-scan"
+name = "Spiral scan, in Python"
+publisher = "Tetera"
+version = "0.1.0"
+license = "MIT"
+description = "Takes frames along a spiral, into a dataset."
+extension-api = "^1"
+kind = "python"
+permissions = ["instrument"]
+
+[provides]
+workflows = ["samples.py_spiral_scan"]
+
+[python]
+requires-python = ">=3.12"
+entry = "spiral_scan"

@@ -125,3 +125,8 @@
 - **The memory is freed** when its worker is stopped, for good or as unused.
 - **So an input is only good during its call.** What a node keeps of a frame must be a copy.
 - **The crossing is timed:** the whole call, less the node's own work by the worker's clock.
+
+## Amendment, P2.06b: workflows
+
+- **A workflow's run has a worker of its own,** beside the nodes' one ([ADR-0029](0029-workflow-extensions.md)). So an extension can have two processes while a workflow runs.
+- **New messages:** `work` and `check_workflow` from the server, `instrument` from the worker, and `cancelled` as an answer, both ways.

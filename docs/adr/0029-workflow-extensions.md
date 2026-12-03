@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-03
-- Phase: P2.06a (P2.06a′ adds the real instrument, P2.06a″ the `workflows` Thing, P2.06b Python)
+- Phase: P2.06a (P2.06a′ adds the real instrument, P2.06a″ the `workflows` Thing, P2.06b Python, P2.06b′ its looking after)
 
 ## Context
 
@@ -72,3 +72,13 @@ The calls drive the real instrument now, in `tetera-workflows`' `run_workflow`.
 4. **A cancel is looked for every 50 ms** in each wait, an autofocus's too. A cancelled move stops the stage. Putting the camera back then takes as long as the camera takes to stop.
 5. **A recipe for a frame** takes one raw frame, and gives one image and any numbers. Others are refused before the camera is touched.
 6. **The camera's settings are for the run only.** The lights stay as the workflow leaves them, and so does the stage.
+
+## Amendment: P2.06b, Python
+
+1. **The same calls, checked by the same code.** The worker sends each call as a message, and waits for the answer. Only the way a frame is handed over differs.
+2. **Each run has a worker of its own,** started for it and ended with it. With one worker for both, a run's frame that goes through a recipe of the same extension's nodes would wait for itself for ever, and a live view through those nodes would stop during every run. The cost is the start of a Python process for each run.
+3. **A frame comes in shared memory of its own.** It isn't used again for another frame. So an array that the workflow keeps stays as it was, even after the frame is freed.
+4. **A frame is freed** at the end of its `with`, by `release()`, or when nothing refers to it. That last is told to the host with the next call, as Python may notice it in the middle of another one.
+5. **`Cancelled` isn't an `Exception`.** A workflow's `except Exception` doesn't swallow it.
+6. **A worker that dies** fails its own run, and the error has the last lines it printed.
+7. **A run has no time limit.** P2.06b′ adds the pings, and stops a run that goes on after a cancel.

@@ -4,12 +4,12 @@
 use super::environment::{FOLDER, Python, interpreter};
 use super::process::{Launch, check};
 use super::sdk;
-use crate::manifest::{Code, Manifest};
+use crate::manifest::{Code, Manifest, Permission};
 use std::path::Path;
 use tetera_core::{Error, Result};
 use tetera_ext_sdk::Description;
 
-/// Its nodes, as its worker described them when it was installed.
+/// Its nodes and workflows, as its worker described them when it was installed.
 const NODES: &str = "nodes.json";
 
 /// The SDK written out for the workers, in the extensions' folder.
@@ -20,10 +20,17 @@ const SDK: &str = ".sdk";
 pub struct PythonExtension {
     /// Its manifest.
     pub manifest: Manifest,
-    /// Its nodes, as it described them when it was installed.
+    /// Its nodes and workflows, as it described them when it was installed.
     pub description: Description,
     /// How to start its worker.
     pub launch: Launch,
+}
+
+impl PythonExtension {
+    /// Whether its manifest names the `instrument` permission.
+    pub fn instrument(&self) -> bool {
+        self.manifest.permissions.contains(&Permission::Instrument)
+    }
 }
 
 /// Writes the SDK out for the workers of the extensions in `root`.

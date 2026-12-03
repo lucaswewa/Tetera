@@ -5,6 +5,8 @@
 //!   `tetera-workflows`'. It is lent only to an extension with the permission.
 //! - **Frames** it takes are the run's memory, lent to the workflow until it releases them, or
 //!   the run ends.
+//! - **In Rust or in Python:** [`Calls`] checks and answers each call the same way. A Rust
+//!   workflow runs in the server; a Python one in a worker of its own (`worker/work.rs`).
 //! - **Cancelled,** every call says so. A workflow that still runs after a while is reported:
 //!   its code can't be stopped.
 //! - **A workflow's failure, or its panic,** is its run's error, never the server's.
@@ -12,12 +14,14 @@
 use crate::host::{Call, HOST};
 use crate::installed::Extensions;
 use crate::loader::Loaded;
+use crate::worker::Supervised;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::Duration;
 use tetera_core::{Error, ErrorKind, Result};
 use tetera_ext_sdk::Item;
-use tetera_ext_sdk::abi::{Kind, Status, Str, Value};
+use tetera_ext_sdk::abi::{Status, Str, Value};
 use tetera_ext_sdk::instrument::{MAX_FRAMES, Request};
 use tetera_ext_sdk::owned::Data;
 
@@ -69,31 +73,27 @@ pub struct Run<'a> {
     pub grace: Duration,
 }
 
-/// A workflow's run, as the host's functions see it.
-pub(crate) struct Work<'a> {
-    /// What answers its calls: none without the permission.
+/// A run's calls, as every workflow makes them: allowed or refused, answered, and their frames
+/// lent, each as an `F`, until it is released or the run ends.
+pub(crate) struct Calls<'a, F> {
+    /// What answers them: none without the permission.
     instrument: Option<&'a mut dyn Instrument>,
     cancelled: &'a (dyn Fn() -> bool + Sync),
     /// Whether the workflow was told that it is cancelled.
-    told: bool,
-    /// The last answer, lent until the next call.
-    reply: String,
-    /// The frames lent.
-    frames: BTreeMap<u64, Data>,
-    /// Its result, as it gave it.
-    pub(crate) result: Option<String>,
+    pub(crate) told: bool,
+    frames: BTreeMap<u64, F>,
 }
 
-impl std::fmt::Debug for Work<'_> {
+impl<F> std::fmt::Debug for Calls<'_, F> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Work")
+        f.debug_struct("Calls")
             .field("told", &self.told)
             .field("frames", &self.frames.keys())
             .finish_non_exhaustive()
     }
 }
 
-impl<'a> Work<'a> {
+impl<'a, F> Calls<'a, F> {
     pub(crate) fn new(
         instrument: Option<&'a mut dyn Instrument>,
         cancelled: &'a (dyn Fn() -> bool + Sync),
@@ -102,38 +102,30 @@ impl<'a> Work<'a> {
             instrument,
             cancelled,
             told: false,
-            reply: String::new(),
             frames: BTreeMap::new(),
-            result: None,
         }
     }
 
-    /// Answers `request`: how it went, what is said, kept until the next, and the frame lent.
-    pub(crate) fn answer(&mut self, request: Option<&str>) -> (Status, &str, Value) {
-        let answered = request
-            .ok_or_else(|| Error::invalid_argument("a request that isn't UTF-8"))
-            .and_then(|request| self.ask(request));
-        match answered {
-            Ok((json, frame)) => {
-                self.reply = json.to_string();
-                (Status::OK, &self.reply, frame)
-            }
-            Err(e) if e.kind() == ErrorKind::Cancelled => {
-                self.told = true;
-                self.reply.clear();
-                (Status::CANCELLED, "", Value::NONE)
-            }
-            Err(e) => {
-                self.reply = e.message().to_owned();
-                (Status::FAILED, &self.reply, Value::NONE)
-            }
-        }
-    }
-
-    fn ask(&mut self, request: &str) -> Result<(serde_json::Value, Value)> {
-        let request: Request = serde_json::from_str(request).map_err(|e| {
+    /// Answers `request`: what is said, and a snap's frame, which `lend` makes one to keep, and
+    /// one to give to the workflow.
+    pub(crate) fn ask<L>(
+        &mut self,
+        request: serde_json::Result<Request>,
+        lend: impl FnOnce(Data) -> std::result::Result<(F, L), String>,
+    ) -> Result<(serde_json::Value, Option<L>)> {
+        let request = request.map_err(|e| {
             Error::invalid_argument(format!("a call the instrument doesn't have: {e}"))
         })?;
+        let answered = self.answer(request, lend);
+        self.told |= matches!(&answered, Err(e) if e.kind() == ErrorKind::Cancelled);
+        answered
+    }
+
+    fn answer<L>(
+        &mut self,
+        request: Request,
+        lend: impl FnOnce(Data) -> std::result::Result<(F, L), String>,
+    ) -> Result<(serde_json::Value, Option<L>)> {
         let instrument = self.instrument.as_mut().ok_or_else(|| {
             Error::invalid_argument(
                 "the instrument isn't lent: the manifest doesn't name the `instrument` permission",
@@ -144,7 +136,7 @@ impl<'a> Work<'a> {
                 .remove(&frame)
                 .ok_or_else(|| Error::not_found(format!("there is no frame {frame}")))?;
             // Freed even when it is cancelled.
-            return Ok((instrument.ask(request)?.json, Value::NONE));
+            return Ok((instrument.ask(request)?.json, None));
         }
         if (self.cancelled)() {
             return Err(Error::cancelled("the run was cancelled"));
@@ -157,18 +149,68 @@ impl<'a> Work<'a> {
         }
         let Answer { json, frame } = instrument.ask(request)?;
         if !snaps {
-            return Ok((json, Value::NONE));
+            return Ok((json, None));
         }
         let no_frame = || Error::internal("the instrument took no frame");
         let frame = frame.ok_or_else(no_frame)?;
         let number = json["frame"].as_u64().ok_or_else(no_frame)?;
-        let lent = frame.lend(&mut Vec::new()).map_err(Error::internal)?;
-        if matches!(lent.kind, Kind::SCALAR | Kind::TABLE) {
+        if matches!(frame, Data::Scalar(_) | Data::Table(_)) {
             return Err(no_frame());
         }
-        // Its samples stay where `lent` points: moving their owner doesn't move them.
-        self.frames.insert(number, frame);
-        Ok((json, lent))
+        let (kept, lent) = lend(frame).map_err(Error::internal)?;
+        self.frames.insert(number, kept);
+        Ok((json, Some(lent)))
+    }
+}
+
+/// A Rust workflow's run, as the host's functions see it.
+#[derive(Debug)]
+pub(crate) struct Work<'a> {
+    calls: Calls<'a, Data>,
+    /// The last answer, lent until the next call.
+    reply: String,
+    /// Its result, as it gave it.
+    pub(crate) result: Option<String>,
+}
+
+impl<'a> Work<'a> {
+    pub(crate) fn new(
+        instrument: Option<&'a mut dyn Instrument>,
+        cancelled: &'a (dyn Fn() -> bool + Sync),
+    ) -> Self {
+        Self {
+            calls: Calls::new(instrument, cancelled),
+            reply: String::new(),
+            result: None,
+        }
+    }
+
+    /// Answers `request`: how it went, what is said, kept until the next, and the frame lent.
+    pub(crate) fn answer(&mut self, request: Option<&str>) -> (Status, &str, Value) {
+        let answered = request
+            .ok_or_else(|| Error::invalid_argument("a request that isn't UTF-8"))
+            .and_then(|request| {
+                self.calls.ask(serde_json::from_str(request), |frame| {
+                    let lent = frame.lend(&mut Vec::new())?;
+                    // Its samples stay where `lent` points: moving their owner doesn't move
+                    // them.
+                    Ok((frame, lent))
+                })
+            });
+        match answered {
+            Ok((json, frame)) => {
+                self.reply = json.to_string();
+                (Status::OK, &self.reply, frame.unwrap_or(Value::NONE))
+            }
+            Err(e) if e.kind() == ErrorKind::Cancelled => {
+                self.reply.clear();
+                (Status::CANCELLED, "", Value::NONE)
+            }
+            Err(e) => {
+                self.reply = e.message().to_owned();
+                (Status::FAILED, &self.reply, Value::NONE)
+            }
+        }
     }
 }
 
@@ -215,28 +257,14 @@ impl Loaded {
         let mut call = Call::to(&self.id);
         call.work = Some(Work::new(lent, cancelled));
         let params = params.to_string();
-        let status = std::thread::scope(|s| {
-            let (ends, ended) = channel::<()>();
-            let watch = std::thread::Builder::new().name("workflow-watch".into());
-            let watched = watch.spawn_scoped(s, move || {
-                if still_runs(&ended, cancelled, grace) {
-                    overdue();
-                }
-            });
-            if let Err(e) = watched {
-                tracing::error!("a workflow's watch can't start: {e}");
-            }
+        let status = watched(cancelled, overdue, grace, || {
             // SAFETY: the host's table is static, and the call and the texts outlive the call
             // to `work`.
-            let status = unsafe {
-                (self.table().work)(&HOST, call.ctx(), Str::of(workflow), Str::of(&params))
-            };
-            drop(ends);
-            status
+            unsafe { (self.table().work)(&HOST, call.ctx(), Str::of(workflow), Str::of(&params)) }
         });
         let work = call.work.take().expect("given above");
         match status {
-            Status::OK if work.told => Err(stopped(workflow)),
+            Status::OK if work.calls.told => Err(stopped(workflow)),
             Status::OK => {
                 let json = work.result.ok_or_else(|| {
                     Error::internal(format!("`{workflow}` ended without a result"))
@@ -244,10 +272,8 @@ impl Loaded {
                 serde_json::from_str(&json)
                     .map_err(|e| Error::internal(format!("`{workflow}`: its result: {e}")))
             }
-            Status::CANCELLED if work.told => Err(stopped(workflow)),
-            Status::CANCELLED => Err(Error::internal(format!(
-                "`{workflow}` says it was cancelled, and it wasn't"
-            ))),
+            Status::CANCELLED if work.calls.told => Err(stopped(workflow)),
+            Status::CANCELLED => Err(fibbed(workflow)),
             Status::FAILED => Err(Error::internal(format!(
                 "`{workflow}` failed: {}",
                 call.why()
@@ -280,8 +306,38 @@ impl Loaded {
     }
 }
 
-fn stopped(workflow: &str) -> Error {
+/// The error of a run that was cancelled.
+pub(crate) fn stopped(workflow: &str) -> Error {
     Error::cancelled(format!("`{workflow}` was cancelled"))
+}
+
+/// The error of a run that says it was cancelled, when it wasn't.
+pub(crate) fn fibbed(workflow: &str) -> Error {
+    Error::internal(format!("`{workflow}` says it was cancelled, and it wasn't"))
+}
+
+/// Does `work`, a run's. If it still goes on `grace` after it was cancelled, `overdue` is called.
+pub(crate) fn watched<T>(
+    cancelled: &(dyn Fn() -> bool + Sync),
+    overdue: &(dyn Fn() + Sync),
+    grace: Duration,
+    work: impl FnOnce() -> T,
+) -> T {
+    std::thread::scope(|s| {
+        let (ends, ended) = channel::<()>();
+        let watch = std::thread::Builder::new().name("workflow-watch".into());
+        let watched = watch.spawn_scoped(s, move || {
+            if still_runs(&ended, cancelled, grace) {
+                overdue();
+            }
+        });
+        if let Err(e) = watched {
+            tracing::error!("a workflow's watch can't start: {e}");
+        }
+        let done = work();
+        drop(ends);
+        done
+    })
 }
 
 /// Waits for the run to end, which `ended` hears: whether it still runs `grace` after it was
@@ -305,12 +361,35 @@ pub struct ExtensionWorkflow {
     pub summary: String,
     /// Its parameters' JSON Schema.
     pub parameters: serde_json::Value,
-    loaded: Loaded,
+    from: Source,
+}
+
+/// The extension a workflow is from.
+#[derive(Debug, Clone)]
+enum Source {
+    Rust(Loaded),
+    Python(Arc<Supervised>),
+}
+
+impl Source {
+    fn id(&self) -> &str {
+        match self {
+            Self::Rust(loaded) => &loaded.id,
+            Self::Python(worker) => &worker.extension().manifest.id,
+        }
+    }
+
+    fn workflows(&self) -> &[Item] {
+        match self {
+            Self::Rust(loaded) => &loaded.description.workflows,
+            Self::Python(worker) => &worker.extension().description.workflows,
+        }
+    }
 }
 
 impl ExtensionWorkflow {
     /// The workflow `item` describes: or why it can't be one.
-    fn new(loaded: &Loaded, item: &Item) -> std::result::Result<Self, String> {
+    fn new(from: &Source, item: &Item) -> std::result::Result<Self, String> {
         let id = &item.id;
         let summary = item.more.get("summary").and_then(|s| s.as_str());
         let parameters = item.more.get("parameters").filter(|p| p.is_object());
@@ -319,7 +398,7 @@ impl ExtensionWorkflow {
                 id: id.clone(),
                 summary: summary.to_owned(),
                 parameters: parameters.clone(),
-                loaded: loaded.clone(),
+                from: from.clone(),
             }),
             (None, _) => Err(format!("workflow `{id}` has no summary")),
             (_, None) => Err(format!("workflow `{id}` has no schema for its parameters")),
@@ -328,33 +407,46 @@ impl ExtensionWorkflow {
 
     /// The extension it is from.
     pub fn extension(&self) -> &str {
-        &self.loaded.id
+        self.from.id()
     }
 
     /// That extension's version.
-    pub fn version(&self) -> &str {
-        &self.loaded.version
+    pub fn version(&self) -> String {
+        match &self.from {
+            Source::Rust(loaded) => loaded.version.clone(),
+            Source::Python(worker) => worker.extension().manifest.version.to_string(),
+        }
     }
 
     /// Whether it can run with `params`: or why not.
     pub fn check(&self, params: &serde_json::Value) -> Result<()> {
-        self.loaded.check_workflow(&self.id, params)
+        match &self.from {
+            Source::Rust(loaded) => loaded.check_workflow(&self.id, params),
+            Source::Python(worker) => worker
+                .check_workflow(&self.id, params.clone())
+                .map_err(|why| Error::invalid_argument(format!("`{}`: {why}", self.id))),
+        }
     }
 
     /// Runs it with `params`: its result.
     pub fn run(&self, params: &serde_json::Value, run: Run<'_>) -> Result<serde_json::Value> {
-        self.loaded.run_workflow(&self.id, params, run)
+        match &self.from {
+            Source::Rust(loaded) => loaded.run_workflow(&self.id, params, run),
+            Source::Python(worker) => worker.work(&self.id, params, run),
+        }
     }
 }
 
 impl Extensions {
-    /// Finds each loaded extension's workflows. An extension whose workflow isn't sound, or has
-    /// another's ID, is refused whole. It goes before `register_nodes`, so that a refused
-    /// extension's nodes aren't registered.
+    /// Finds each loaded extension's workflows, Rust's and then Python's. An extension whose
+    /// workflow isn't sound, or has another's ID, is refused whole. It goes before
+    /// `register_nodes`, so that a refused extension's nodes aren't registered.
     pub fn register_workflows(&mut self) -> &[ExtensionWorkflow] {
-        for loaded in self.loaded.clone() {
-            let workflows = &loaded.description.workflows;
-            let found = workflows
+        let rust = self.loaded.iter().cloned().map(Source::Rust);
+        let python = self.python.iter().cloned().map(Source::Python);
+        for from in rust.chain(python).collect::<Vec<_>>() {
+            let found = from
+                .workflows()
                 .iter()
                 .map(|item| match self.workflow(&item.id) {
                     Ok(other) => Err(format!(
@@ -362,12 +454,12 @@ impl Extensions {
                         item.id,
                         other.extension()
                     )),
-                    Err(_) => ExtensionWorkflow::new(&loaded, item),
+                    Err(_) => ExtensionWorkflow::new(&from, item),
                 })
                 .collect::<std::result::Result<Vec<_>, String>>();
             match found {
                 Ok(found) => self.workflows.extend(found),
-                Err(why) => self.refuse(&loaded.id, why),
+                Err(why) => self.refuse(from.id(), why),
             }
         }
         &self.workflows

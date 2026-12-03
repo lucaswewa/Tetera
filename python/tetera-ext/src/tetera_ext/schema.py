@@ -1,5 +1,5 @@
-"""A node's parameters: their JSON Schema, from the function's type hints, and a message's
-parameters checked against them (P2.04c, ADR-0028).
+"""A node's or a workflow's parameters: their JSON Schema, from the function's type hints, and a
+message's parameters checked against them (P2.04c, ADR-0028).
 
 A parameter is a `bool`, an `int`, a `float`, a `str`, one of some values (`Literal`), or any of
 these or nothing (`float | None`). `Annotated` adds what it is for, and a `Between`:
@@ -7,6 +7,7 @@ these or nothing (`float | None`). `Annotated` adds what it is for, and a `Betwe
     level: Annotated[int, Between(0, 255), "Samples above it are kept."] = 128
 """
 
+import inspect
 import math
 import types
 import typing
@@ -20,7 +21,7 @@ REQUIRED = object()
 
 
 class ParameterError(ValueError):
-    """Parameters that a node can't take, saying why."""
+    """Parameters that a node or a workflow can't take, saying why."""
 
 
 @dataclass(frozen=True)
@@ -33,7 +34,7 @@ class Between:
 
 @dataclass(frozen=True)
 class Parameter:
-    """A parameter of a node."""
+    """A parameter of a node or a workflow."""
 
     name: str
     type: type | None
@@ -84,6 +85,13 @@ class Parameter:
             except ParameterError as e:
                 raise TypeError(f"its default won't do: {e}") from e
         return made
+
+    @classmethod
+    def of_function(cls, p: inspect.Parameter) -> "Parameter":
+        """A function's keyword-only parameter `p`."""
+        if p.annotation is p.empty:
+            raise TypeError(f"`{p.name}` has no type hint")
+        return cls.of(p.name, p.annotation, REQUIRED if p.default is p.empty else p.default)
 
     def schema(self) -> dict[str, Any]:
         """Its JSON Schema."""

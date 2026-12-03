@@ -2,9 +2,16 @@
 //! bad parameters are refused; it runs, moving the stage and reading frames; it is refused
 //! without the `instrument` permission; and it is cancelled half-way.
 //!
-//! Run it with `cargo run -p tetera-ext --example workflow`. `-- --smoke` is the same.
+//! With `--python` (P2.06b), the Python sample `ext-py-spiral-scan` too: it is installed with its
+//! own Python and libraries, run, and cancelled half-way. That needs uv, and the network the
+//! first time.
+//!
+//! Run it with `cargo run -p tetera-ext --example workflow`. `-- --smoke` is the same, and runs
+//! Python too with `TETERA_PYTHON=1`.
 
 use serde_json::json;
+use std::io::Cursor;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tetera_core::{ErrorKind, Result};
 use tetera_ext::workflows::GRACE;
@@ -24,6 +31,7 @@ type Fallible<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 #[derive(Default)]
 struct Pretend {
     at: Position,
+    went: Vec<Position>,
     frames: u64,
     calls: usize,
     /// Cancels the run at this call.
@@ -50,6 +58,7 @@ impl Instrument for Pretend {
             }),
             Request::Move { to } => {
                 self.at = to;
+                self.went.push(to);
                 Answer::of(&to)
             }
             Request::Light(light) => Answer::of(&light),
@@ -79,7 +88,7 @@ impl Instrument for Pretend {
             }),
             Request::Finish => Answer::of(&Made {
                 id: "pretend".into(),
-                frames: 1,
+                frames: self.frames,
             }),
             Request::Add { .. } => Answer::of(&1),
             Request::Release { .. } | Request::Dataset(_) | Request::Progress { .. } => {
@@ -90,7 +99,7 @@ impl Instrument for Pretend {
 }
 
 /// Installs the fixture under `root`, and loads it.
-fn loaded(root: &std::path::Path, permissions: &str) -> Fallible<Extensions> {
+fn loaded(root: &Path, permissions: &str) -> Fallible<Extensions> {
     let manifest = format!(
         r#"id = "org.example.workflow"
 name = "Workflow"
@@ -114,8 +123,12 @@ library = "lib/libext_fixture_workflow.so"
         "lib/libext_fixture_workflow.so",
         &std::fs::read(libraries::library("ext-fixture-workflow"))?,
     )?;
-    let package = std::io::Cursor::new(writer.finish()?);
-    Extensions::open(root)?.install(package)?;
+    installed(root, writer)
+}
+
+/// Installs a package under `root`, and loads it.
+fn installed(root: &Path, writer: Writer) -> Fallible<Extensions> {
+    Extensions::open(root)?.install(Cursor::new(writer.finish()?))?;
     let mut extensions = Extensions::open(root)?;
     extensions.load();
     extensions.register_workflows();
@@ -140,12 +153,69 @@ fn run(
 
 fn main() -> Fallible<()> {
     let root = std::env::temp_dir().join(format!("tetera-workflow-{}", std::process::id()));
-    let result = show(&root);
+    let mut result = show(&root);
+    let asked = |option| std::env::args().any(|a| a == option);
+    let with_python = std::env::var("TETERA_PYTHON").is_ok_and(|v| v == "1");
+    if result.is_ok() && (asked("--python") || asked("--smoke") && with_python) {
+        result = python(&root.join("python"));
+    }
     let _ = std::fs::remove_dir_all(&root);
     result
 }
 
-fn show(root: &std::path::Path) -> Fallible<()> {
+/// The Python sample: installed, run, and cancelled half-way.
+fn python(root: &Path) -> Fallible<()> {
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../extensions/samples/python/ext-py-spiral-scan");
+    let mut writer = Writer::new();
+    for name in [
+        "manifest.toml",
+        "pyproject.toml",
+        "uv.lock",
+        "spiral_scan.py",
+    ] {
+        writer.file(name, &std::fs::read(sample.join(name))?)?;
+    }
+    let extensions = installed(root, writer)?;
+    let [workflow] = extensions.workflows() else {
+        return Err("the Python sample gives no workflow".into());
+    };
+    println!(
+        "`{}`, from {}: {}",
+        workflow.id,
+        workflow.extension(),
+        workflow.summary
+    );
+    let params = |frames| json!({ "project": "p", "name": "spiral", "frames": frames });
+    let Err(why) = workflow.check(&params(0)) else {
+        return Err("bad parameters were taken".into());
+    };
+    println!("Bad parameters are refused: {}", why.message());
+
+    let mut pretend = Pretend::default();
+    let result = run(workflow, &params(5), &mut pretend)?;
+    println!("A run: {result}. The stage went to, µm:");
+    for to in &pretend.went {
+        println!("  {:8.1}, {:8.1}", to.x, to.y);
+    }
+    if (pretend.frames, pretend.went.len()) != (5, 6) {
+        return Err(format!("it took {} frames", pretend.frames).into());
+    }
+
+    let mut pretend = Pretend {
+        cancel_at: Some(1000),
+        ..Pretend::default()
+    };
+    match run(workflow, &params(10_000), &mut pretend) {
+        Err(e) if e.kind() == ErrorKind::Cancelled => {
+            println!("Cancelled at its call {}: {}", pretend.calls, e.message());
+            Ok(())
+        }
+        other => Err(format!("it wasn't cancelled: {other:?}").into()),
+    }
+}
+
+fn show(root: &Path) -> Fallible<()> {
     let extensions = loaded(&root.join("with"), "permissions = [\"instrument\"]")?;
     let workflow = extensions.workflow("fixture.does")?;
     println!(

@@ -128,6 +128,7 @@ An extension's workflow is checked, run on an `Instrument`, and cancelled (P2.06
 - **`Extensions::register_workflows`** lists the workflows of the extensions loaded. Call it before `register_nodes`.
 - **`ExtensionWorkflow::check`** says whether it can run with its parameters.
 - **`ExtensionWorkflow::run`** runs it. An `Instrument` answers each call; the real one is `tetera-workflows`' (P2.06a′).
+- **A Python workflow** (P2.06b) runs in a worker of its own, started for the run and ended with it. The same checks answer its calls. A worker that dies fails its own run.
 
 ## Python workers
 
@@ -191,7 +192,7 @@ It loads a workflow from a test extension, and runs it on a pretend instrument:
 3. Without the `instrument` permission, no call reaches the instrument.
 4. A run that would never end is cancelled.
 
-`-- --smoke` runs it the same way.
+`-- --python` then installs the Python sample `ext-py-spiral-scan`, prints where its spiral goes, and cancels a longer run. That needs uv, and the network the first time. `-- --smoke` runs it all the same way, the Python part only with `TETERA_PYTHON=1`.
 
 ```bash
 cargo run --release -p tetera-ext --example shm
