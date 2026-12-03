@@ -172,6 +172,20 @@ It is a file in the package, `panels/<id>.json`, and the manifest names it under
 - **It is checked when its package is installed,** and again at each start. A wrong one is refused, with why.
 - **Its limits:** 64 KiB, and 32 fields, buttons or results.
 
+A press of a button is `extensions/act` (P2.07b′, [`tetera-api`](../tetera-api/README.md)). The form's values become the parameters.
+
+| The button runs | What it runs on | Its job |
+|---|---|---|
+| A node | Every frame of the dataset in view | A batch, with the other compute jobs |
+| A workflow | The microscope | A hardware job |
+
+**A node that a button runs** must:
+
+- have **one input**, which takes the dataset's frames. Raw frames are turned into RGB first, if the node takes an image;
+- give **an image**, in 8 or 16 bits. A batch keeps images, and needs one to keep.
+
+Values that the app leaves out aren't sent, so the node's own defaults hold. The form's `default` is only what the app shows first.
+
 ## Python workers
 
 `worker` (P2.04b, [ADR-0028](../../docs/adr/0028-the-python-extension-runtime.md)) carries messages to and from a Python extension's worker, over a socket:

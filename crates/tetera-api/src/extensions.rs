@@ -6,19 +6,21 @@
 //!   enable, disable and remove. Each change takes effect at the next start (Q55), which is
 //!   `power`'s `restart_service` (P1.20c).
 //! - **Its `panels`** are those of the extensions that this start loaded (P2.07b), for the app
-//!   to draw. A panel's picture has a route of its own.
+//!   to draw. A panel's picture has a route of its own. `act` is a press of one of its buttons
+//!   (P2.07b′).
 //! - **`POST /extensions/packages`** takes a package's bytes, streams them into the incoming
 //!   folder under a limit, and installs the package. A refused package is the client's error,
 //!   with why.
 
 use crate::error;
-use crate::workflows::Giver;
+use crate::pipeline::PipelineThing;
+use crate::workflows::{Giver, WorkflowsThing};
 use anyhow::Context;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::path::Path;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, Weak};
 use teta_wot::http::axum::Router;
 use teta_wot::http::axum::body::Body;
 use teta_wot::http::axum::extract::{Path as At, State};
@@ -27,8 +29,9 @@ use teta_wot::http::axum::response::{IntoResponse, Json, Response};
 use teta_wot::http::axum::routing::{get, post};
 use teta_wot::prelude::*;
 use tetera_core::{Error, ErrorKind, Result};
-use tetera_ext::panels::{Action, Tab, View, picture_type};
+use tetera_ext::panels::{Action, Tab, Target, View, picture_type};
 use tetera_ext::{Extensions, Manifest, Outcome, Panel, Planned};
+use tetera_jobs::Job;
 use tokio::io::AsyncWriteExt;
 
 /// The route a package is uploaded to.
@@ -319,10 +322,18 @@ pub struct Uploaded {
     pub changed: bool,
 }
 
+/// What a button that was pressed runs.
+enum Pressed {
+    Node(String),
+    Workflow(String),
+}
+
 /// The installed extensions.
 #[derive(Thing)]
 pub struct ExtensionsThing {
     extensions: OnceLock<Arc<Extensions>>,
+    /// Where a panel's nodes and workflows are run.
+    runners: OnceLock<(Weak<PipelineThing>, Weak<WorkflowsThing>)>,
 }
 
 impl ExtensionsThing {
@@ -331,6 +342,36 @@ impl ExtensionsThing {
             .get()
             .cloned()
             .ok_or_else(|| Error::busy("the extensions haven't started"))
+    }
+
+    /// What button `action` of panel `panel` of extension `extension` runs, if `values` can be
+    /// its form's: the panel's title and the button's label, and the target.
+    fn pressed(
+        &self,
+        (extension, panel, action): (&str, &str, &str),
+        values: &serde_json::Map<String, serde_json::Value>,
+    ) -> Result<(String, Pressed)> {
+        let extensions = self.extensions()?;
+        let (_, found) = extensions
+            .panels()
+            .find(|(m, p)| m.id == extension && p.id == panel)
+            .ok_or_else(|| {
+                Error::not_found(format!("no extension `{extension}` has a panel `{panel}`"))
+            })?;
+        let button = found
+            .actions
+            .iter()
+            .find(|a| a.id == action)
+            .ok_or_else(|| Error::not_found(format!("panel `{panel}` has no action `{action}`")))?;
+        found
+            .check_values(values)
+            .map_err(|why| Error::invalid_argument(format!("panel `{panel}`: {why}")))?;
+        let runs = match button.target() {
+            Some(Target::Node(node)) => Pressed::Node(node.to_owned()),
+            Some(Target::Workflow(workflow)) => Pressed::Workflow(workflow.to_owned()),
+            None => return Err(Error::internal(format!("`{action}` runs nothing"))),
+        };
+        Ok((format!("{}: {}", found.title, button.label), runs))
     }
 
     fn change(
@@ -346,7 +387,7 @@ impl ExtensionsThing {
 
 #[thing_impl]
 impl ExtensionsThing {
-    /// Finds the installed extensions.
+    /// Finds the installed extensions, and the Things that run what their panels ask for.
     #[on_start]
     async fn find_extensions(&self, ctx: ThingCtx) -> anyhow::Result<()> {
         let extensions = ctx
@@ -354,6 +395,18 @@ impl ExtensionsThing {
             .service::<Extensions>()
             .context("the server has no extensions")?;
         let _ = self.extensions.set(extensions);
+        let pipeline = ctx
+            .server()
+            .thing_ref::<PipelineThing>("pipeline")
+            .context("the pipeline Thing isn't on the server")?;
+        let workflows = ctx
+            .server()
+            .thing_ref::<WorkflowsThing>("workflows")
+            .context("the workflows Thing isn't on the server")?;
+        let _ = self.runners.set((
+            Arc::downgrade(ThingRef::thing(&pipeline)),
+            Arc::downgrade(ThingRef::thing(&workflows)),
+        ));
         Ok(())
     }
 
@@ -424,6 +477,45 @@ impl ExtensionsThing {
             .panels()
             .map(|(extension, panel)| PanelInfo::of(extension, panel))
             .collect())
+    }
+
+    /// Presses button `action` of panel `panel` of extension `extension`, its form filled with
+    /// `values`: the job. A node runs over dataset `dataset`, the one in view, as a compute job:
+    /// its result is a batch's, and its artifacts are with the first of its results. A workflow
+    /// takes no dataset, and runs as a hardware job. Refused at once with a panel or a button
+    /// that isn't there, values that the form can't hold, or what it runs can't run with.
+    #[action(global_lock = false)]
+    async fn act(
+        &self,
+        extension: String,
+        panel: String,
+        action: String,
+        #[param(default)] values: Option<serde_json::Map<String, serde_json::Value>>,
+        #[param(default)] dataset: Option<String>,
+    ) -> std::result::Result<Job, ActionError> {
+        let values = values.unwrap_or_default();
+        let (name, runs) = self
+            .pressed((&extension, &panel, &action), &values)
+            .map_err(error::action)?;
+        let stopped = || ActionError::handled("the server is stopping");
+        let (pipeline, workflows) = self.runners.get().ok_or_else(stopped)?;
+        let refuse = |why| Err(error::action(Error::invalid_argument(why)));
+        match (runs, dataset) {
+            (Pressed::Node(node), Some(dataset)) => {
+                let pipeline = pipeline.upgrade().ok_or_else(stopped)?;
+                pipeline.run_node(name, node, values.into(), dataset).await
+            }
+            (Pressed::Node(node), None) => {
+                refuse(format!("node `{node}` runs on a dataset: say which"))
+            }
+            (Pressed::Workflow(workflow), None) => {
+                let workflows = workflows.upgrade().ok_or_else(stopped)?;
+                workflows.submit(workflow, values.into()).await
+            }
+            (Pressed::Workflow(workflow), Some(_)) => {
+                refuse(format!("workflow `{workflow}` takes no dataset"))
+            }
+        }
     }
 
     /// Enables extension `id` from the next start, and withdraws a removal asked: its state.

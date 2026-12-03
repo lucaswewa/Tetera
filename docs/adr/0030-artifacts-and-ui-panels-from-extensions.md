@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-03
-- Phase: P2.07a (P2.07a′ adds Rust extensions, P2.07a″ Python, P2.07b panels)
+- Phase: P2.07a (P2.07a′ adds Rust extensions, P2.07a″ Python, P2.07b panels, P2.07b′ their buttons)
 
 ## Context
 
@@ -80,3 +80,15 @@
 8. **The description that an extension gives of itself doesn't name its panels.** The field stays in ABI 1, and isn't read.
 
 **Not done:** panels declared in the SDKs' code. Those of a Rust extension could only be read by running it, so a wrong one would be found at the next start, not at install.
+
+## Amendment: P2.07b′, a panel's buttons
+
+1. **The app never runs a node itself.** It sends the extension, the panel, the button and the form's values. The server looks up what that button runs. So a request can't run anything that isn't a button.
+2. **The values are checked against the form,** then by the node or the workflow. A wrong one is refused before there is a job.
+3. **A node runs as a batch,** through a recipe of its own that the server writes. So it has everything a batch has: a job, progress, a cancel, provenance, and results that are kept and reused.
+4. **The recipe isn't saved** among the user's. It is in the results' provenance.
+5. **A raw frame is demosaiced** for a node that takes an image, because the camera's frames are raw. Nothing else is done to a frame for a node.
+6. **A workflow runs as it does from `workflows/run`,** and takes no dataset.
+7. **The answer is the job.** The app follows it, then shows the artifacts that the panel names.
+
+**Not done:** a node of several inputs, and one that gives no image. Both are refused, with why.

@@ -490,7 +490,7 @@ fn kept_outputs(plan: &Plan, recipe: &str) -> Result<BTreeSet<String>> {
 }
 
 /// The type a dataset of `spec`'s frames are given as.
-fn frame_type(spec: &DatasetSpec) -> PortType {
+pub fn frame_type(spec: &DatasetSpec) -> PortType {
     let sample = if spec.format.bytes_per_sample() == 1 {
         SampleType::U8
     } else {
