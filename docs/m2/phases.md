@@ -511,6 +511,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | ADRs | 0028 (environments) |
 | Gates | G1, G1p |
 | First estimate | from P2.04c's split: code 410 (finding uv 60; an environment made, online or from a wheelhouse, within a limit 190; its nodes kept, and read at a start 160) · tests 420 · examples 200 (with the sample) · docs-as-code 40 · glue 40 = **1,110** (1,440 at ×1.3); its own second estimate comes before its code |
+| Second estimate | code 400 · tests 400 · examples 160 · docs-as-code 50 · glue 60 = **1,070** (1,390 at ×1.3) |
 
 **Goal.** A Python extension installs with its own libraries.
 
