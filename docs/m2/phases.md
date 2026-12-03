@@ -60,7 +60,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | [P2.07b](#p207b-ui-panels-as-data) | UI panels as data | P2.07a″ | 1,150 | 1,500 | G1, G1p |
 | [P2.07b′](#p207b-a-panels-actions) | A panel's actions, and `ext-regions` | P2.07b | 1,080 | 1,400 | G1, G1p, G2 |
 | [P2.08a](#p208a-the-developer-kit) | The developer kit: new and pack | P2.07b′ | 1,310 | 1,700 | G1, G1p, G2 |
-| [P2.08a′](#p208a-the-developer-kits-install-and-the-guide) | The developer kit: install, and the guide | P2.08a | 700 | 910 | G1, G1p |
+| [P2.08a′](#p208a-the-developer-kits-install-and-the-guide) | The developer kit: install, and the guide | P2.08a | 720 | 940 | G1, G1p, G2 |
 | [P2.08b](#p208b-milestone-2-close) | Milestone 2 close | all | 900 | 1,170 | G3 |
 
 **In all:** 29 phases, about **30,700 lines** by first estimates, P2.01c, P2.02b, P2.03c, P2.04b, P2.04d, P2.06a′, P2.06a″, P2.06b′, P2.07a′, P2.07a″, P2.07b′ and P2.08a′ from the splits of P2.01b, P2.02a, P2.03b, P2.04a, P2.04c, P2.06a, P2.06a′, P2.06b, P2.07a, P2.07b and P2.08a, about 39,900 at ×1.3. The plan's eight are split along their seams before they start (Q53): M1's 21 phases became 49, most split when their second estimates passed the cap. P2.00 is new: M1's retrospective found the status's false faults (Q54).
@@ -969,8 +969,9 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | Crates | `tetera-kit` |
 | Depends on | P2.08a |
 | ADRs | — |
-| Gates | G1, G1p |
+| Gates | G1, G1p; G2 (the lock file) |
 | First estimate | code 200 (an upload 90; a restart, waited for 110) · tests 230 · examples 190 (from a template to a live recipe) · docs-as-code 50 · glue 30 = **700** (910 at ×1.3) |
+| Second estimate | code 240 (HTTP 90; an upload, and what it says 50; a restart, waited for 70; the command line 30) · tests 260 · examples 170 (from a template to a live recipe) · docs-as-code 30 · glue 20 = **720** (940 at ×1.3) |
 
 **Goal.** Install a package on a server, and be told how to do all of it.
 
