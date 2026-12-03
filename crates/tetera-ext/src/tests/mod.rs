@@ -17,6 +17,7 @@ mod process;
 )]
 #[path = "../../../tetera-shm/src/tests/python.rs"]
 mod python;
+mod python_artifacts;
 mod python_workflows;
 mod raw;
 mod supervised;

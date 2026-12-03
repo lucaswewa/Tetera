@@ -133,6 +133,15 @@ impl<'a, F> Calls<'a, F> {
         answered
     }
 
+    /// Whether the run goes on: not, once it is cancelled.
+    pub(crate) fn goes_on(&mut self) -> Result<()> {
+        if (self.cancelled)() {
+            self.told = true;
+            return Err(Error::cancelled("the run was cancelled"));
+        }
+        Ok(())
+    }
+
     /// Does an artifact's `request` on `making`: its id. One finished is kept at once.
     pub(crate) fn artifact(
         &mut self,
@@ -140,13 +149,11 @@ impl<'a, F> Calls<'a, F> {
         request: serde_json::Result<artifact::Request>,
         pixels: Option<Pixels>,
     ) -> Result<String> {
-        let instrument = self.instrument.as_mut().ok_or_else(not_lent)?;
         // One is dropped even when it is cancelled.
-        let drops = matches!(request, Ok(artifact::Request::Drop { .. }));
-        if !drops && (self.cancelled)() {
-            self.told = true;
-            return Err(Error::cancelled("the run was cancelled"));
+        if !matches!(request, Ok(artifact::Request::Drop { .. })) {
+            self.goes_on()?;
         }
+        let instrument = self.instrument.as_mut().ok_or_else(not_lent)?;
         match making.ask(request, pixels)? {
             Did::To(id) => Ok(id),
             Did::Finished(made) => {

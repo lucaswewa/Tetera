@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tetera_ext_sdk::owned::Data;
 use tetera_ext_sdk::{Description, Stop};
+use tetera_store::{MadeArtifact, Maker};
 
 /// The most of its output shown in an error, in lines and in bytes.
 const TAIL_LINES: usize = 12;
@@ -203,6 +204,18 @@ impl Worker {
         self.log("node", node, ran)
     }
 
+    /// The same, with the artifacts it finished, made by `maker`.
+    pub(crate) fn run_making(
+        &mut self,
+        node: &str,
+        params: serde_json::Value,
+        inputs: &[Data],
+        maker: Maker,
+    ) -> Result<(Vec<Data>, Vec<MadeArtifact>), Failed> {
+        let ran = self.channel.run_making(node, params, inputs, maker);
+        self.log("node", node, ran)
+    }
+
     /// Checks `params` for `workflow`, without running it.
     pub fn check_workflow(
         &mut self,
@@ -212,13 +225,13 @@ impl Worker {
         self.channel.check_workflow(workflow, params)
     }
 
-    /// Runs `workflow`: its result. Each call it makes of the instrument is `theirs` to answer.
-    /// A Python error's traceback goes to the log.
+    /// Runs `workflow`: its result. Each call it makes of the instrument, or about an artifact,
+    /// is `theirs` to answer. A Python error's traceback goes to the log.
     pub fn work(
         &mut self,
         workflow: &str,
         params: serde_json::Value,
-        theirs: impl FnMut(serde_json::Value) -> Result<serde_json::Value, Stop>,
+        theirs: impl FnMut(Body) -> Result<serde_json::Value, Stop>,
     ) -> Result<serde_json::Value, Failed> {
         let ran = self.channel.work(workflow, params, theirs);
         self.log("workflow", workflow, ran)

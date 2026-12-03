@@ -69,6 +69,36 @@ def stack(
 - **What it returns** is the run's result: anything JSON can hold.
 - **What it prints** goes to `workflow.log`, in the extension's `.tetera` folder.
 
+## Artifacts
+
+An artifact is something a node or a workflow found or made ([ADR-0030](../../docs/adr/0030-artifacts-and-ui-panels-from-extensions.md)). Tetera keeps it with the result:
+
+```python
+from tetera_ext import artifacts
+
+columns = [artifacts.Column("area", unit="px"), artifacts.Column("note", "text")]
+cells = artifacts.table("cells", columns, [[31.5, "round"], [28.0, None]])
+artifacts.annotations("outlines", [artifacts.box(4, 4, 9, 8, "1")], size=(64, 48))
+artifacts.image("mask", mask)
+artifacts.report("summary", "# Cells\n\nTwo were found.", shows=[cells])
+```
+
+| Function | What it keeps |
+|---|---|
+| `image(name, pixels)` | An image, grey or of 3 channels |
+| `pyramid(name, levels)` | An image in levels, the largest first |
+| `volume(name, planes)` | Grey planes, from the lowest |
+| `table(name, columns, rows)` | A table. `None` and NaN are no value |
+| `annotations(name, shapes, size=…)` | Shapes on a frame: `point`, `line`, `polygon` and `box` |
+| `report(name, markdown, shows=…)` | A text, and the artifacts it shows |
+
+- **Each gives the artifact's id.** Each also takes a `summary` and a `frame`.
+- **One that is wrong** raises `ArtifactError`, saying why.
+- **A node's** are kept if its run goes well, in a batch. The live view keeps none.
+- **A workflow's** are kept at once, with the dataset it is making, or the last one it finished.
+- **Only in the run's own thread.**
+- **In a test,** `with artifacts.collected() as made:` gives what was made. Tetera's checks don't run there.
+
 ## Shared memory
 
 What is underneath maps the host's shared memory as NumPy arrays:
@@ -114,6 +144,8 @@ channel.serve({"run": run})   # until the host closes the channel
 
 - **An input** shares the host's memory and is read-only. **An output** is copied into memory the host makes for it.
 - **A function that raises** answers with the error and its traceback, and the next question is served.
+
+During a run, a worker also asks for an artifact (`artifact`), and for memory to write its pixels to (`memory`).
 
 `python -P -m tetera_ext.worker <module>` does this for a module's nodes and workflows, so an extension's author needn't write it.
 

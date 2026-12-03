@@ -81,6 +81,18 @@ pub enum Body {
         /// The call, as the SDK's `Request` is sent.
         request: serde_json::Value,
     },
+    /// The worker, during a run, asks something about an artifact (P2.07a″).
+    Artifact {
+        /// What, as the SDK's `artifact::Request` is sent.
+        request: serde_json::Value,
+    },
+    /// The worker, during a run, asks for memory to write an artifact's part to.
+    Memory {
+        /// The artifact's ID.
+        artifact: String,
+        /// Which part.
+        part: u32,
+    },
     /// The answer.
     Done {
         /// What was asked for; null if nothing was.
@@ -112,6 +124,8 @@ impl Body {
             Self::Work { .. } => "work",
             Self::CheckWorkflow { .. } => "check_workflow",
             Self::Instrument { .. } => "instrument",
+            Self::Artifact { .. } => "artifact",
+            Self::Memory { .. } => "memory",
             Self::Done { .. } => "done",
             Self::Error { .. } => "error",
             Self::Cancelled => "cancelled",

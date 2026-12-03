@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-02
-- Phase: P2.04a, shared memory; amended in P2.04b, the protocol, P2.04c, nodes and the worker, P2.04d, environments, P2.04e, supervision, and P2.05, recipes
+- Phase: P2.04a, shared memory; amended in P2.04b, the protocol, P2.04c, nodes and the worker, P2.04d, environments, P2.04e, supervision, P2.05, recipes, P2.06b, workflows, and P2.07a″, artifacts
 
 ## Context
 
@@ -130,3 +130,8 @@
 
 - **A workflow's run has a worker of its own,** beside the nodes' one ([ADR-0029](0029-workflow-extensions.md)). So an extension can have two processes while a workflow runs.
 - **New messages:** `work` and `check_workflow` from the server, `instrument` from the worker, and `cancelled` as an answer, both ways.
+
+## Amendment, P2.07a″: artifacts
+
+- **Two new messages from the worker,** during a run: `artifact` asks something about an artifact, and `memory` asks for memory for one of its parts ([ADR-0030](0030-artifacts-and-ui-panels-from-extensions.md)).
+- **The protocol's version stays 1.** The server carries the SDK that its workers use, so the two always match.

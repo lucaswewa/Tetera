@@ -7,7 +7,7 @@
 //! keeps of it doesn't change.
 
 use super::process::{Launch, Process, Worker, with_tail};
-use super::{Failed, Pool, Sent, Supervised};
+use super::{Body, Drafts, Failed, Pool, Sent, Supervised};
 use crate::workflows::{Calls, Instrument, Run, fibbed, stopped, watched};
 use serde_json::{Value as Json, json};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -84,10 +84,11 @@ impl Supervised {
         };
         let watch = Watched::default();
         let mut calls = Calls::<Segment>::new(lent, cancelled);
+        let mut drafts = Drafts::new(self.maker(workflow, params));
         let ran = watched(cancelled, &|| watch.stop(), grace, || {
             let mut worker = self.begin_run(workflow, &launch, &watch)?;
             Ok::<_, String>(worker.work(workflow, params.clone(), |request| {
-                answer(&mut calls, request).map_err(|e| match e.kind() {
+                answer(&mut calls, &mut drafts, request).map_err(|e| match e.kind() {
                     ErrorKind::Cancelled => Stop::Cancelled,
                     _ => Stop::Failed(e.message().to_owned()),
                 })
@@ -144,9 +145,26 @@ fn late(workflow: &str, grace: Duration) -> Error {
     ))
 }
 
-/// Answers `request`: what is said, and the frame lent.
-fn answer(calls: &mut Calls<'_, Segment>, request: Json) -> Result<Json> {
-    let request = serde_json::from_value(request);
+/// Answers what it asked: what is said, and the frame lent.
+fn answer(calls: &mut Calls<'_, Segment>, drafts: &mut Drafts, asked: Body) -> Result<Json> {
+    // Not used again: an artifact's memory is made for it, as a frame's is.
+    let pool = &mut Pool::default();
+    let request = match asked {
+        Body::Memory { artifact, part } => {
+            calls.goes_on()?;
+            return Ok(drafts.make(artifact, part, pool)?.into());
+        }
+        Body::Artifact { request } => {
+            let request = serde_json::from_value(request);
+            let pixels = drafts.pixels(&request, pool)?;
+            return Ok(calls.artifact(&mut drafts.making, request, pixels)?.into());
+        }
+        Body::Instrument { request } => serde_json::from_value(request),
+        other => {
+            let why = format!("a workflow can't ask `{}`", other.name());
+            return Err(Error::invalid_argument(why));
+        }
+    };
     let (answer, frame) = calls.ask(request, |frame| {
         let sent = Sent::new(&frame, &mut Pool::default())?;
         let segment = sent.segment.ok_or("it isn't a frame")?;

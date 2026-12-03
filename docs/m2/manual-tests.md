@@ -275,3 +275,14 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch.
   3. the table's last row: *2,28.0,*.
 - [ ] `cargo run -p tetera-api --example artifacts -- --smoke` — expect the same, and `smoke: ok`.
 - **Result:** see the [notes](notes/P2.07a2-artifacts-from-rust-extensions.md#manual-test).
+
+## P2.07a″: Artifacts from Python extensions
+
+- **Prerequisites:** the phase's branch; uv, and the network the first time. The microscope is the simulated one, and isn't used.
+- [ ] `cargo run --release -p tetera-api --example artifacts -- --python` — expect P2.07a′'s lines, then:
+  1. `org.tetera.samples.py-regions` installed: *200*;
+  2. four artifacts, a table, annotations, an image and a report, each of frame 0, by `samples.py_regions`;
+  3. the table: *1,72,8.0,7.5,200.0* and *2,30,42.5,32.0,200.0*.
+- [ ] `TETERA_PYTHON=1 cargo run -p tetera-api --example artifacts -- --smoke` — expect the same, and `smoke: ok`.
+- [ ] After both, `ls /dev/shm`, and `ps -eo args | grep "[p]ython.* -m tetera_ext"` — expect no `tetera-…`, and no worker.
+- **Result:** see the [notes](notes/P2.07a3-artifacts-from-python-extensions.md#manual-test).

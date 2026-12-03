@@ -19,6 +19,7 @@ macro_rules! file {
 /// `tetera_ext`'s files: each one's name, and its text.
 pub const FILES: &[(&str, &str)] = &[
     file!("__init__.py"),
+    file!("artifacts.py"),
     file!("instrument.py"),
     file!("nodes.py"),
     file!("protocol.py"),

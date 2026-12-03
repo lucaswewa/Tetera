@@ -10,6 +10,7 @@ use crate::loader::{Loaded, load_library};
 use crate::workflows::{Answer, GRACE, Instrument, Run, Work};
 use crate::{Manifest, Step};
 use serde_json::{Value as Json, json};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tetera_core::{ErrorKind, Result};
 use tetera_ext_sdk::abi::{Kind, Status, Str, Value};
@@ -26,6 +27,11 @@ pub(super) fn maker() -> Maker {
         id: "x.make".into(),
         parameters: json!({}),
     }
+}
+
+/// The fixtures' extension.
+pub(super) fn loaded_id() -> &'static str {
+    "org.example.artifacts"
 }
 
 fn loaded(permissions: &str) -> Loaded {
@@ -76,7 +82,7 @@ fn run(make: Json) -> std::result::Result<Vec<MadeArtifact>, String> {
     Ok(step.artifacts())
 }
 
-fn table() -> Json {
+pub(super) fn table() -> Json {
     json!({
         "name": "cells", "summary": "What was counted.",
         "contents": {
@@ -93,7 +99,7 @@ fn table() -> Json {
 }
 
 /// One of each kind, its parts, and what their samples are.
-fn each() -> Vec<(Json, Json, Vec<Pixels>)> {
+pub(super) fn each() -> Vec<(Json, Json, Vec<Pixels>)> {
     let u8s = |part: usize, n: usize| Pixels::U8((0..n).map(|i| (i * 7 + part) as u8).collect());
     let u16s = |part: usize, n: usize| Pixels::U16((0..n).map(|i| (i * 7 + part) as u16).collect());
     let f32s = |part: usize, n: usize| Pixels::F32((0..n).map(|i| (i * 7 + part) as f32).collect());
@@ -147,7 +153,7 @@ fn each() -> Vec<(Json, Json, Vec<Pixels>)> {
 }
 
 /// What the fixture is given to make each kind.
-fn make_each() -> Json {
+pub(super) fn make_each() -> Json {
     let each = each();
     let makes = each
         .iter()
@@ -156,7 +162,7 @@ fn make_each() -> Json {
 }
 
 /// Whether `made` are [`each`], made by `id`.
-fn check_each(made: &[MadeArtifact], id: &str, params: &Json) {
+pub(super) fn check_each(made: &[MadeArtifact], id: &str, params: &Json) {
     let each = each();
     assert_eq!(made.len(), each.len());
     let table = &made[3].id;
@@ -176,7 +182,7 @@ fn check_each(made: &[MadeArtifact], id: &str, params: &Json) {
         assert_eq!(
             made.maker,
             Maker {
-                extension: Some("org.example.artifacts".into()),
+                extension: Some(loaded_id().into()),
                 version: "0.1.0".into(),
                 id: id.into(),
                 parameters: params.clone(),
@@ -309,8 +315,13 @@ fn a_run_holds_only_so_many_bytes_of_pixels() {
         assert_eq!(full.kind(), ErrorKind::Busy);
         let said = format!("more than {} bytes of pixels at once", bytes - 1);
         assert_eq!(full.message(), said);
+        // Nor is there room to write them to, for a worker (P2.07a″).
+        assert_eq!(making.room(&id, 0).unwrap_err().message(), said);
         making.most_bytes = bytes;
+        let room = making.room(&id, 0).unwrap();
+        assert_eq!(room, (pixels.sample(), 3, bytes));
         give(&mut making, &id, pixels).unwrap();
+        assert_eq!(making.room(&id, 0).unwrap_err().kind(), ErrorKind::Busy);
     }
     // Two fit, and a third doesn't.
     let mut making = Making::new(maker());
@@ -417,11 +428,11 @@ fn a_call_that_isnt_abi_1s_is_refused() {
 
 /// A pretend instrument that keeps artifacts, and may be cancelled.
 #[derive(Default)]
-struct Keeps {
-    kept: Vec<MadeArtifact>,
-    cancel: AtomicBool,
+pub(super) struct Keeps {
+    pub(super) kept: Vec<MadeArtifact>,
+    pub(super) cancel: Arc<AtomicBool>,
     /// Cancels it once it has kept so many.
-    cancel_after: Option<usize>,
+    pub(super) cancel_after: Option<usize>,
 }
 
 impl Instrument for Keeps {
@@ -504,30 +515,15 @@ fn a_workflows_artifacts_need_the_permission_a_run_and_somewhere_to_keep_them() 
 fn a_cancel_stops_a_workflow_at_its_next_artifact() {
     let acts = vec![json!({ "make": { "artifact": table() } }); 3];
     let params = json!({ "acts": acts });
-    let cancel = AtomicBool::new(false);
-    /// Sets the run's flag when the instrument cancels.
-    struct Shared<'a>(Keeps, &'a AtomicBool);
-    impl Instrument for Shared<'_> {
-        fn ask(&mut self, request: instrument::Request) -> Result<Answer> {
-            self.0.ask(request)
-        }
-
-        fn keep(&mut self, made: MadeArtifact) -> Result<()> {
-            self.0.keep(made)?;
-            self.1
-                .store(self.0.cancel.load(Ordering::Relaxed), Ordering::Relaxed);
-            Ok(())
-        }
-    }
-    let keeps = Keeps {
+    let mut keeps = Keeps {
         cancel_after: Some(2),
         ..Keeps::default()
     };
-    let mut lent = Shared(keeps, &cancel);
+    let cancel = keeps.cancel.clone();
     let cancelled = || cancel.load(Ordering::Relaxed);
-    let why = work("\"instrument\"", &params, &mut lent, &cancelled).unwrap_err();
+    let why = work("\"instrument\"", &params, &mut keeps, &cancelled).unwrap_err();
     assert_eq!(why.kind(), ErrorKind::Cancelled);
-    assert_eq!(lent.0.kept.len(), 2);
+    assert_eq!(keeps.kept.len(), 2);
 }
 
 #[test]
