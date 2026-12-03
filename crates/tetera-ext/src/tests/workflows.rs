@@ -73,6 +73,10 @@ impl Pretend {
 impl Instrument for &mut Pretend {
     fn ask(&mut self, request: Request) -> Result<Answer> {
         self.asked.push(request.clone());
+        // A workflow that a cancel doesn't reach would go on for good: its test fails instead.
+        if self.asked.len() > 1_000 {
+            return Err(Error::internal("asked far too often"));
+        }
         if self.cancel_at.is_some_and(|n| self.asked.len() >= n) {
             self.cancel.store(true, Ordering::Relaxed);
         }
@@ -592,7 +596,10 @@ fn an_extension_whose_workflow_is_anothers_is_refused_whole() {
     let scratch = Scratch::new();
     let extensions = installed(&scratch, &["org.example.one", "org.example.two"]);
     assert_eq!(extensions.workflows().len(), 1);
-    assert_eq!(extensions.loaded().len(), 1);
+    let [kept] = extensions.loaded() else {
+        panic!("{:?}", extensions.loaded())
+    };
+    assert_eq!(kept.id, "org.example.one");
     let outcome = |id: &str| {
         let plan = &extensions.plan().extensions;
         plan.iter().find(|p| p.id == id).unwrap().outcome.clone()

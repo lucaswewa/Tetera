@@ -17,6 +17,7 @@ struct Fake {
     reply: Vec<u8>,
     samples: Vec<u16>,
     failed: Vec<String>,
+    logged: Vec<(u32, String)>,
 }
 
 unsafe extern "C" fn fake_instrument(
@@ -65,7 +66,14 @@ unsafe extern "C" fn fake_fail(ctx: Ctx, why: Str) {
     fake.failed.push(why.unwrap().to_owned());
 }
 
+unsafe extern "C" fn fake_log(ctx: Ctx, level: u32, message: Str) {
+    // SAFETY: as for `fake_instrument`.
+    let (fake, message) = unsafe { (&mut *ctx.cast::<Fake>(), message.as_str()) };
+    fake.logged.push((level, message.unwrap().to_owned()));
+}
+
 static FAKE: HostTable = HostTable {
+    log: fake_log,
     fail: fake_fail,
     instrument: fake_instrument,
     ..REFUSING
@@ -199,6 +207,69 @@ fn each_answer_is_read_as_the_host_gives_it() {
         "the instrument's answer isn't UTF-8"
     );
     assert_eq!(Stop::Cancelled.to_string(), "the run was cancelled");
+}
+
+#[test]
+fn each_call_asks_for_its_own_and_gives_the_hosts_answer() {
+    let answers = [
+        r#"{"x":1,"y":2,"z":3.5}"#,
+        r#"{"channel":"white","on":true,"intensity":0.5}"#,
+        r#"{"exposure_ms":12,"gain":2}"#,
+        r#"{"z":7.5,"why":null}"#,
+        "null",
+    ]
+    .map(|text| (Status::OK, text));
+    let at = Position {
+        x: 1.0,
+        y: 2.0,
+        z: 3.5,
+    };
+    let light = Light {
+        channel: "white".into(),
+        on: true,
+        intensity: 0.5,
+        colour_temperature_k: None,
+    };
+    let camera = Camera {
+        exposure_ms: Some(12.0),
+        gain: Some(2.0),
+    };
+    let new = NewDataset {
+        project: "p".into(),
+        name: "d".into(),
+        frames: 9,
+    };
+    let asked = asking(&answers, |i| {
+        assert_eq!(i.move_to(Position::default()), Ok(at));
+        assert_eq!(i.light(Light::default()), Ok(light));
+        assert_eq!(i.camera(Camera::default()), Ok(camera));
+        let z = Some(7.5);
+        assert_eq!(i.autofocus(), Ok(Focused { z, why: None }));
+        assert_eq!(i.dataset(new.clone()), Ok(()));
+    });
+    let wanted = [
+        Request::Move {
+            to: Position::default(),
+        },
+        Request::Light(Light::default()),
+        Request::Camera(Camera::default()),
+        Request::Autofocus,
+        Request::Dataset(new.clone()),
+    ];
+    let asked: Vec<Request> = asked
+        .iter()
+        .map(|json| serde_json::from_str(json).unwrap())
+        .collect();
+    assert_eq!(asked, wanted);
+}
+
+#[test]
+fn its_log_is_the_hosts() {
+    let mut fake = Fake::default();
+    // SAFETY: as in `asking`.
+    let instrument = unsafe { Instrument::new(&FAKE, (&raw mut fake).cast()) };
+    instrument.log(crate::Level::Warn, "the light is off");
+    assert_eq!(fake.logged, [(abi::level::WARN, "the light is off".into())]);
 }
 
 #[test]
