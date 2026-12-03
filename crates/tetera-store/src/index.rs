@@ -4,6 +4,7 @@
 //! from another, its source: listed with it, not in its project, and found by its
 //! provenance's key.
 
+use crate::artifact::ArtifactInfo;
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -13,6 +14,29 @@ use tetera_core::{Error, Result, UtcTime};
 
 fn sql(e: rusqlite::Error) -> Error {
     Error::internal(format!("the datasets' index: {e}"))
+}
+
+fn json(artifact: &ArtifactInfo) -> Result<String> {
+    serde_json::to_string(artifact).map_err(|e| Error::internal(format!("an artifact: {e}")))
+}
+
+/// Adds `files` to dataset `id`'s, or replaces those at their paths. The dataset's bytes are its
+/// files' again.
+fn put_files(db: &Connection, id: &str, files: &[FileInfo]) -> Result<()> {
+    for f in files {
+        db.execute(
+            "INSERT OR REPLACE INTO files (dataset, path, kind, bytes) VALUES (?1, ?2, ?3, ?4)",
+            params![id, f.path, f.kind, f.bytes as i64],
+        )
+        .map_err(sql)?;
+    }
+    db.execute(
+        "UPDATE datasets SET bytes = (SELECT COALESCE(SUM(bytes), 0) FROM files WHERE dataset = ?1)
+         WHERE id = ?1",
+        [id],
+    )
+    .map_err(sql)?;
+    Ok(())
 }
 
 /// A project: a named folder of datasets.
@@ -57,7 +81,8 @@ pub struct DatasetInfo {
 pub struct FileInfo {
     /// Its path, in the dataset's folder.
     pub path: String,
-    /// What it is: `ome-zarr`, `metadata` or `thumbnail`.
+    /// What it is: `ome-zarr`, a folder; `metadata`, `thumbnail` or `export`; or an artifact's,
+    /// `artifact`, `table`, `annotations` or `report`.
     pub kind: String,
     /// The bytes it takes, a folder's files in all.
     pub bytes: u64,
@@ -138,7 +163,16 @@ impl Index {
                  key TEXT NOT NULL,
                  output TEXT NOT NULL
              );
-             CREATE INDEX IF NOT EXISTS results_by_key ON results (source, key);",
+             CREATE INDEX IF NOT EXISTS results_by_key ON results (source, key);
+             CREATE TABLE IF NOT EXISTS artifacts (
+                 id TEXT PRIMARY KEY,
+                 dataset TEXT NOT NULL REFERENCES datasets (id) ON DELETE CASCADE,
+                 kind TEXT NOT NULL,
+                 key TEXT,
+                 state TEXT NOT NULL,
+                 info TEXT NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS artifacts_of ON artifacts (dataset);",
         )
         .map_err(sql)?;
         Ok(Self { db })
@@ -221,23 +255,17 @@ impl Index {
     /// Marks dataset `id` complete, with its frames and files.
     pub fn complete(&mut self, id: &str, frames: u64, files: &[FileInfo]) -> Result<()> {
         let t = self.db.transaction().map_err(sql)?;
-        let bytes: u64 = files.iter().map(|f| f.bytes).sum();
         let changed = t
             .execute(
-                "UPDATE datasets SET state = 'complete', frames = ?2, bytes = ?3 WHERE id = ?1",
-                params![id, frames as i64, bytes as i64],
+                "UPDATE datasets SET state = 'complete', frames = ?2 WHERE id = ?1",
+                params![id, frames as i64],
             )
             .map_err(sql)?;
         if changed != 1 {
             return Err(Error::not_found(format!("no dataset {id} being written")));
         }
-        for f in files {
-            t.execute(
-                "INSERT INTO files (dataset, path, kind, bytes) VALUES (?1, ?2, ?3, ?4)",
-                params![id, f.path, f.kind, f.bytes as i64],
-            )
-            .map_err(sql)?;
-        }
+        // Its artifacts' files may be there already.
+        put_files(&t, id, files)?;
         t.commit().map_err(sql)
     }
 
@@ -245,18 +273,88 @@ impl Index {
     /// (P1.19c). The dataset's bytes are its files' again.
     pub fn add_file(&mut self, id: &str, file: &FileInfo) -> Result<()> {
         let t = self.db.transaction().map_err(sql)?;
-        t.execute(
-            "INSERT OR REPLACE INTO files (dataset, path, kind, bytes) VALUES (?1, ?2, ?3, ?4)",
-            params![id, file.path, file.kind, file.bytes as i64],
-        )
-        .map_err(sql)?;
-        t.execute(
-            "UPDATE datasets SET bytes = (SELECT COALESCE(SUM(bytes), 0) FROM files WHERE dataset = ?1)
-             WHERE id = ?1",
-            [id],
-        )
-        .map_err(sql)?;
+        put_files(&t, id, std::slice::from_ref(file))?;
         t.commit().map_err(sql)
+    }
+
+    /// Adds `artifact`, being written.
+    pub fn add_artifact(&self, artifact: &ArtifactInfo) -> Result<()> {
+        self.db
+            .execute(
+                "INSERT INTO artifacts (id, dataset, kind, key, state, info)
+                 VALUES (?1, ?2, ?3, ?4, 'writing', ?5)",
+                params![
+                    artifact.id,
+                    artifact.dataset,
+                    serde_json::json!(artifact.kind).as_str(),
+                    artifact.key,
+                    json(artifact)?
+                ],
+            )
+            .map_err(sql)?;
+        Ok(())
+    }
+
+    /// Marks `artifact` finished, its files among its dataset's.
+    pub fn complete_artifact(&mut self, artifact: &ArtifactInfo) -> Result<()> {
+        let t = self.db.transaction().map_err(sql)?;
+        let changed = t
+            .execute(
+                "UPDATE artifacts SET state = 'complete', info = ?2 WHERE id = ?1",
+                params![artifact.id, json(artifact)?],
+            )
+            .map_err(sql)?;
+        if changed != 1 {
+            return Err(Error::not_found(format!(
+                "no artifact {} being written",
+                artifact.id
+            )));
+        }
+        put_files(&t, &artifact.dataset, &artifact.files)?;
+        t.commit().map_err(sql)
+    }
+
+    /// Removes artifact `id`, unfinished, from the index.
+    pub fn remove_artifact(&self, id: &str) -> Result<()> {
+        self.db
+            .execute("DELETE FROM artifacts WHERE id = ?1", [id])
+            .map_err(sql)?;
+        Ok(())
+    }
+
+    /// Dataset `dataset`'s finished artifacts, the oldest first, by id as in
+    /// [`Index::datasets`].
+    pub fn artifacts(&self, dataset: &str) -> Result<Vec<ArtifactInfo>> {
+        let mut q = self
+            .db
+            .prepare(
+                "SELECT info FROM artifacts WHERE dataset = ?1 AND state = 'complete' ORDER BY id",
+            )
+            .map_err(sql)?;
+        let rows = q
+            .query_map([dataset], |r| r.get::<_, String>(0))
+            .map_err(sql)?;
+        rows.map(|r| {
+            serde_json::from_str(&r.map_err(sql)?)
+                .map_err(|e| Error::internal(format!("an artifact in the index: {e}")))
+        })
+        .collect()
+    }
+
+    /// The artifacts still being written: each one's id, and its dataset's folder in the data
+    /// root.
+    pub fn writing_artifacts(&self) -> Result<Vec<(String, PathBuf)>> {
+        let mut q = self
+            .db
+            .prepare(
+                "SELECT a.id, d.path FROM artifacts a JOIN datasets d ON d.id = a.dataset
+                 WHERE a.state = 'writing'",
+            )
+            .map_err(sql)?;
+        let rows = q
+            .query_map([], |r| Ok((r.get(0)?, r.get::<_, String>(1)?.into())))
+            .map_err(sql)?;
+        rows.map(|r| r.map_err(sql)).collect()
     }
 
     /// Removes dataset `id` and its files from the index.

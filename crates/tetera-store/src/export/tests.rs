@@ -518,9 +518,28 @@ fn a_file_is_served_only_as_the_dataset_lists_it() {
     let path = store.file_path(&id, &png.path).unwrap();
     assert_eq!(std::fs::metadata(&path).unwrap().len(), png.bytes);
     assert!(store.file_path(&id, "metadata.json").unwrap().is_file());
+    // And what is in a folder of OME-Zarr that it lists (P2.07a).
+    for inside in ["image.ome.zarr/zarr.json", "image.ome.zarr/0/zarr.json"] {
+        assert!(store.file_path(&id, inside).unwrap().is_file(), "{inside}");
+    }
+    // Files that are there, and that it doesn't list.
+    let folder = scratch.0.join(store.dataset(&id).unwrap().path);
+    std::fs::write(folder.join("private.txt"), "private").unwrap();
+    std::fs::create_dir(folder.join("image.ome.zarr-other")).unwrap();
+    std::fs::write(folder.join("image.ome.zarr-other/zarr.json"), "{}").unwrap();
+    std::fs::create_dir_all(folder.join("exports/more")).unwrap();
+    std::fs::write(folder.join("exports/more/private.txt"), "private").unwrap();
     for (asked, kind) in [
+        ("private.txt", ErrorKind::NotFound),
+        ("exports/more/private.txt", ErrorKind::NotFound),
+        ("image.ome.zarr/../private.txt", ErrorKind::NotFound),
         ("image.ome.zarr", ErrorKind::NotFound),
-        ("image.ome.zarr/zarr.json", ErrorKind::NotFound),
+        ("image.ome.zarr/0", ErrorKind::NotFound),
+        ("image.ome.zarr/nothing", ErrorKind::NotFound),
+        ("image.ome.zarr/../metadata.json", ErrorKind::NotFound),
+        ("image.ome.zarr/../../../../tetera.db", ErrorKind::NotFound),
+        ("image.ome.zarr-other/zarr.json", ErrorKind::NotFound),
+        ("/etc/hostname", ErrorKind::NotFound),
         ("exports/nothing.png", ErrorKind::NotFound),
         ("../../tetera.db", ErrorKind::NotFound),
     ] {
@@ -529,6 +548,13 @@ fn a_file_is_served_only_as_the_dataset_lists_it() {
             kind,
             "{asked}"
         );
+    }
+    for (asked, why) in [
+        ("image.ome.zarr/0", "is a folder, not a file"),
+        ("image.ome.zarr/nothing", "has no file"),
+    ] {
+        let said = store.file_path(&id, asked).unwrap_err();
+        assert!(said.message().contains(why), "{said}");
     }
     assert_eq!(
         store

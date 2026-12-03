@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Approved by the owner**, 2026-11-30, with every answer it assumed to Q53–Q62 |
-| Covers | Every phase of Milestone 2, extensions: P2.00 and P2.01a–P2.08b; P2.01c, P2.02b, P2.03c, P2.04b, P2.04d, P2.06a′, P2.06a″ and P2.06b′ from the splits of P2.01b, P2.02a, P2.03b, P2.04a, P2.04c, P2.06a, P2.06a′ and P2.06b, 2026-12-01 to 03 |
+| Covers | Every phase of Milestone 2, extensions: P2.00 and P2.01a–P2.08b; P2.01c, P2.02b, P2.03c, P2.04b, P2.04d, P2.06a′, P2.06a″, P2.06b′, P2.07a′ and P2.07a″ from the splits of P2.01b, P2.02a, P2.03b, P2.04a, P2.04c, P2.06a, P2.06a′, P2.06b and P2.07a, 2026-12-01 to 03 |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.12](../implementation-plan.md#612-extensions) gives the design, its [§9](../implementation-plan.md#milestone-2-extensions) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | M1 as merged (`d2f28f3`); [M1's retrospective](../m1/retrospective.md), what M2 inherits and how estimates went; OScope's documents on its packages, Rust ABI and Python runtime (its ADRs 0018–0020 and the notes of its P24–P27), read for their ideas under ADR-0002 |
 
@@ -54,12 +54,14 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | [P2.06a″](#p206a-the-workflows-thing-and-ext-spiral-scan) | The `workflows` Thing, and `ext-spiral-scan` | P2.06a′ | 1,180 | 1,530 | G1, G2 |
 | [P2.06b](#p206b-workflow-extensions-in-python) | Workflow extensions in Python | P2.06a″ | 1,460 | 1,900 | G1, G1p |
 | [P2.06b′](#p206b-python-workflows-looked-after) | Python workflows looked after | P2.06b | 810 | 1,050 | G1, G1p |
-| [P2.07a](#p207a-artifacts) | Artifacts | P2.06b′ | 1,450 | 1,890 | G1, G1p |
-| [P2.07b](#p207b-ui-panels-as-data) | UI panels as data | P2.07a | 920 | 1,200 | G1, G1p |
+| [P2.07a](#p207a-artifacts) | Artifacts | P2.06b′ | 1,520 | 1,980 | G1 |
+| [P2.07a′](#p207a-artifacts-from-rust-extensions) | Artifacts from Rust extensions | P2.07a | 1,260 | 1,640 | G1 |
+| [P2.07a″](#p207a-artifacts-from-python-extensions) | Artifacts from Python extensions | P2.07a′ | 770 | 1,000 | G1, G1p |
+| [P2.07b](#p207b-ui-panels-as-data) | UI panels as data | P2.07a″ | 920 | 1,200 | G1, G1p |
 | [P2.08a](#p208a-the-developer-kit) | The developer kit | P2.07b | 1,450 | 1,890 | G1, G1p, G2 |
 | [P2.08b](#p208b-milestone-2-close) | Milestone 2 close | all | 900 | 1,170 | G3 |
 
-**In all:** 25 phases, about **28,600 lines** by first estimates, P2.01c, P2.02b, P2.03c, P2.04b, P2.04d, P2.06a′, P2.06a″ and P2.06b′ from the splits of P2.01b, P2.02a, P2.03b, P2.04a, P2.04c, P2.06a, P2.06a′ and P2.06b, about 37,200 at ×1.3. The plan's eight are split along their seams before they start (Q53): M1's 21 phases became 49, most split when their second estimates passed the cap. P2.00 is new: M1's retrospective found the status's false faults (Q54).
+**In all:** 27 phases, about **30,700 lines** by first estimates, P2.01c, P2.02b, P2.03c, P2.04b, P2.04d, P2.06a′, P2.06a″, P2.06b′, P2.07a′ and P2.07a″ from the splits of P2.01b, P2.02a, P2.03b, P2.04a, P2.04c, P2.06a, P2.06a′, P2.06b and P2.07a, about 39,900 at ×1.3. The plan's eight are split along their seams before they start (Q53): M1's 21 phases became 49, most split when their second estimates passed the cap. P2.00 is new: M1's retrospective found the status's false faults (Q54).
 
 - **Over 2,000 at ×1.3:** none.
 - **Over the 1,500 target, first estimate:** P2.06a, split before its code, 2026-12-03.
@@ -770,13 +772,14 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 
 | | |
 |---|---|
-| Crates | `tetera-store`, `tetera-ext-sdk`, `tetera-ext`, `python/tetera-ext`, `tetera-api` |
+| Crates | `tetera-store`, `tetera-api` |
 | Depends on | P2.06b′ |
 | ADRs | 0030 artifacts and UI panels from extensions |
-| Gates | G1, G1p |
-| First estimate | code 660 (the kinds and their checks 200; stored with a result or a dataset, indexed, 180; written from the SDKs, Rust and Python, 180; served, 100) · tests 540 · examples 160 · docs-as-code 50 · glue 40 = **1,450** (1,890 at ×1.3) |
+| Gates | G1 |
+| First estimate | code 660 (the kinds and their checks 200; stored with a result or a dataset, indexed, 180; written from the SDKs, Rust and Python, 180; served, 100) · tests 540 · examples 160 · docs-as-code 50 · glue 40 = **1,450** (1,890 at ×1.3), with P2.07a′'s and P2.07a″'s |
+| Second estimate | code 800 (the kinds and their checks 340; stored 260; indexed 110; served 90) · tests 560 · examples 120 · docs-as-code 20 · glue 20 = **1,520** (1,980 at ×1.3) |
 
-**Goal.** Extensions give outputs of known kinds, which the host stores and serves.
+**Goal.** Outputs of known kinds, which the host checks, stores with a dataset and serves.
 
 **Scope.**
 
@@ -787,17 +790,76 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
   - **table:** columns with names, units and types, kept as CSV with a JSON description;
   - **annotations:** shapes (points, lines, polygons, boxes) with labels and properties, in image coordinates, as JSON;
   - **report section:** Markdown with the artifacts it shows, for M4's reports.
-- **Stored** with the result or dataset that made it, in `artifacts/<id>/`, indexed with its kind, its maker (the extension, its version, the node or workflow, the parameters) and its provenance key (P1.19a).
-- **Written from the SDKs:** a node or workflow makes an artifact through the host, in Rust through the host's table, in Python through messages and segments; checked when it is finished.
+- **Stored** with the result or dataset that made it, in `artifacts/<id>/`, indexed with its kind, its maker (the extension, its version, the node or workflow, the parameters) and its provenance key (P1.19a). Checked when it is finished; one left unfinished leaves nothing.
 - **Served:** listed by a dataset's or a result's artifacts in the `datasets` Thing, and their files through the files route, as P1.19c serves exports.
 
-**Out of scope.** Viewers (M4); making pyramids (P3.03); volumes' bricks for VTK.js (P3.07); reports themselves (P4.10).
+**Out of scope.** Written by extensions (P2.07a′, P2.07a″); viewers (M4); making pyramids (P3.03); volumes' bricks for VTK.js (P3.07); reports themselves (P4.10).
 
-**Try it.** `artifacts` (`tetera-api`): a sample node that measures a frame's regions and writes a table and annotations; both listed, and the table downloaded.
+**Try it.** `artifacts` (`tetera-api`): an artifact of each kind written beside a dataset, listed, and the table downloaded.
 
-**Done when.** Each kind can be written from Rust and Python, is checked, stored with its maker, and served.
+**Done when.** Each kind is checked, stored with its maker, and served.
 
-**Tests.** Each kind, valid and not; an artifact left unfinished by a failing node; from Python (`TETERA_PYTHON=1`); listing and serving; provenance kept. **Broken on purpose:** the table's check of its columns against its description.
+**Tests.** Each kind, valid and not; one left unfinished; a crash while one is written; listing and serving; a path that leads out of the folder refused; provenance kept. **Broken on purpose:** the table's check of its columns against its description.
+
+**Open questions.** None.
+
+---
+
+## P2.07a′: Artifacts from Rust extensions
+
+| | |
+|---|---|
+| Crates | `tetera-ext-sdk`, `tetera-ext`, `tetera-pipeline`, `tetera-workflows`, `tetera-api`, `extensions/samples/rust/ext-regions` (new) |
+| Depends on | P2.07a |
+| ADRs | 0030 |
+| Gates | G1 |
+| First estimate | code 520 (the SDK 220; the host's function and its checks 140; batches and workflows that keep them 160) · tests 480 · examples 200 · docs-as-code 40 · glue 20 = **1,260** (1,640 at ×1.3) |
+
+**Goal.** A Rust node or workflow makes artifacts, and the host keeps them with what it made.
+
+**Scope.**
+
+- **Written through the host's table:** begun with its description, its pixels given plane by plane, and finished.
+- **A node's** are kept with its batch's result; where there is no result to keep them with, as in the live view, they are checked and dropped.
+- **A workflow's** are kept with the dataset it made.
+- **`ext-regions`:** a sample node that measures a frame's regions and writes a table and annotations.
+
+**Out of scope.** Python (P2.07a″); panels (P2.07b).
+
+**Try it.** `artifacts` (`tetera-api`): `ext-regions` run over a dataset; its table and annotations listed, and the table downloaded.
+
+**Done when.** Each kind can be written from a Rust node and a Rust workflow.
+
+**Tests.** Each kind from Rust; a wrong one refused; one left unfinished by a failing node; with no result to keep it with; a batch run again reuses them. **Broken on purpose:** the check when it is finished.
+
+**Open questions.** None.
+
+---
+
+## P2.07a″: Artifacts from Python extensions
+
+| | |
+|---|---|
+| Crates | `tetera-ext`, `python/tetera-ext`, `tetera-api` |
+| Depends on | P2.07a′ |
+| ADRs | 0030, 0028 |
+| Gates | G1, G1p |
+| First estimate | code 330 (the SDK 210; the messages 120) · tests 360 · examples 40 · docs-as-code 30 · glue 10 = **770** (1,000 at ×1.3) |
+
+**Goal.** The same from Python, through messages and shared memory.
+
+**Scope.**
+
+- **From Python:** the same kinds, from a node or a workflow, pixels in shared memory.
+- **The same checks** as Rust's, by the same code.
+
+**Out of scope.** Panels (P2.07b).
+
+**Try it.** `artifacts --python` (`tetera-api`): the regions measured by a Python node.
+
+**Done when.** Each kind can be written from Python, and is checked as Rust's is.
+
+**Tests** (`TETERA_PYTHON=1`)**.** Each kind from Python; a wrong one; one left unfinished; a worker that dies while it writes one. **Broken on purpose:** an unfinished one dropped when its worker dies.
 
 **Open questions.** None.
 
@@ -808,7 +870,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | | |
 |---|---|
 | Crates | `tetera-ext`, `tetera-ext-sdk`, `python/tetera-ext`, `tetera-api`, `extensions/samples/rust/ext-regions` (new) |
-| Depends on | P2.07a |
+| Depends on | P2.07a″ |
 | ADRs | 0030 (panels) |
 | Gates | G1, G1p |
 | First estimate | code 360 (a panel's description and its checks 180; served by the `extensions` Thing 80; declared from the SDKs 100) · tests 340 · examples 160 · docs-as-code 40 · glue 20 = **920** (1,200 at ×1.3) |
@@ -820,7 +882,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 - **A panel:** a title, where it goes (a tab of the app, M4), a form from its JSON Schema, actions (run a node on the frame in view, run a workflow, both with the form's values), and result views that show artifacts by kind.
 - **Checked at install,** against the manifest's `provides.panels` and the nodes and workflows it names. Panels never ship code (Q35).
 - **Served** by the `extensions` Thing, with their assets.
-- **`ext-regions`:** P2.07a's measuring node, packed with a panel that runs it and shows its table and annotations.
+- **`ext-regions`:** P2.07a′'s measuring node, packed with a panel that runs it and shows its table and annotations.
 
 **Out of scope.** Rendering panels (M4).
 

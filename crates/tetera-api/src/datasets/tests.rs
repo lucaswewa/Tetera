@@ -1,6 +1,7 @@
 //! Exports over HTTP: an OME-TIFF and a PNG as compute jobs, listed with the dataset's files
 //! and downloaded whole; what can't be exported or downloaded refused; a queued export
-//! cancelled through the `jobs` Thing, leaving nothing.
+//! cancelled through the `jobs` Thing, leaving nothing. And artifacts (P2.07a), listed and
+//! downloaded.
 
 use crate::JobsOptions;
 use crate::instrument::tests::instrument;
@@ -13,7 +14,7 @@ use tetera_core::PixelFormat;
 use tetera_core::frame::meta::FrameMeta;
 use tetera_jobs::{JobKind, JobService};
 use tetera_store::export::{png, tiff};
-use tetera_store::{DatasetSpec, Samples, Store};
+use tetera_store::{DatasetSpec, Maker, NewArtifact, Pixels, Samples, Store};
 
 /// The server on the test's own roots, one compute job at a time: its client, its store and
 /// its job service.
@@ -214,4 +215,116 @@ async fn a_queued_export_is_cancelled_through_the_jobs_thing_leaving_nothing() {
     assert_eq!(ended(&client, &blocker).await["state"], "succeeded");
     let files = store.files(&id).unwrap();
     assert!(files.iter().all(|f| f.kind != "export"), "{files:?}");
+}
+
+/// Keeps an artifact with dataset `id`, its `contents` as JSON and its `parts`.
+fn keep(
+    store: &Store,
+    id: &str,
+    name: &str,
+    contents: Value,
+    parts: Vec<Pixels>,
+) -> tetera_store::ArtifactInfo {
+    let new = json!({ "name": name, "summary": "As a test made it.", "contents": contents });
+    let new: NewArtifact = serde_json::from_value(new).unwrap();
+    let maker = Maker {
+        extension: Some("org.example.cells".into()),
+        version: "1.2.0".into(),
+        id: "cells.count".into(),
+        parameters: json!({ "least": 3 }),
+    };
+    let mut w = store.create_artifact(id, new, maker, None).unwrap();
+    for (n, part) in parts.into_iter().enumerate() {
+        w.pixels(n as u32, part).unwrap();
+    }
+    w.finish().unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_datasets_artifacts_are_listed_with_their_makers_and_downloaded() {
+    let scratch = Scratch::new();
+    let (client, store, _) = bench(&scratch).await;
+    let id = rgb(&store);
+    let none = invoke(&client, "/datasets/artifacts", json!({ "id": id })).await;
+    assert_eq!(none["output"], json!([]), "{none}");
+    let table = json!({
+        "kind": "table",
+        "columns": [{ "name": "area", "type": "number", "unit": "µm²" }],
+        "rows": [[1.5], [2]],
+    });
+    let shapes = json!({ "kind": "annotations", "width": 64, "height": 48, "shapes": [] });
+    let report = json!({ "kind": "report", "markdown": "# Cells\n" });
+    let image = json!({
+        "kind": "image", "width": 4, "height": 1, "channels": 1, "sample": "u8",
+    });
+    keep(&store, &id, "cells", table, vec![]);
+    keep(&store, &id, "outlines", shapes, vec![]);
+    keep(&store, &id, "text", report, vec![]);
+    let pixels = vec![Pixels::U8(vec![1, 2, 3, 4])];
+    let image = keep(&store, &id, "map", image, pixels);
+
+    let listed = invoke(&client, "/datasets/artifacts", json!({ "id": id })).await;
+    let listed = listed["output"].as_array().unwrap().clone();
+    let of = |key: &str| {
+        listed
+            .iter()
+            .map(|a| a["info"][key].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        json!(of("name")),
+        json!(["cells", "outlines", "text", "map"])
+    );
+    assert_eq!(
+        json!(of("kind")),
+        json!(["table", "annotations", "report", "image"])
+    );
+    assert_eq!(listed[0]["info"]["maker"]["extension"], "org.example.cells");
+    assert_eq!(listed[0]["info"]["maker"]["parameters"]["least"], 3);
+    assert_eq!(listed[0]["info"]["about"]["columns"][0]["unit"], "µm²");
+    let mut bodies = Vec::new();
+    for (n, kind) in [
+        (0, "text/csv; charset=utf-8"),
+        (1, "application/json"),
+        (2, "text/markdown; charset=utf-8"),
+    ] {
+        let path = listed[n]["downloads"][0].as_str().unwrap();
+        let answer = client.get(path).await;
+        assert_eq!(answer.status, 200, "{path}");
+        assert_eq!(answer.header("content-type"), Some(kind));
+        bodies.push(String::from_utf8(answer.body.to_vec()).unwrap());
+    }
+    assert_eq!(bodies[0], "area\r\n1.5\r\n2\r\n");
+    let shapes: Value = serde_json::from_str(&bodies[1]).unwrap();
+    assert_eq!(shapes, json!({ "width": 64, "height": 48, "shapes": [] }));
+    assert_eq!(bodies[2], "# Cells\n");
+    // An image's files, from its folder's path.
+    let folder = listed[3]["downloads"][0].as_str().unwrap();
+    assert_eq!(client.get(folder).await.status, 404, "a folder");
+    let array = client.get(&format!("{folder}/0/zarr.json")).await;
+    assert_eq!(array.status, 200);
+    let array: Value = serde_json::from_slice(&array.body).unwrap();
+    assert_eq!(array["shape"], json!([1, 1, 4]));
+    let chunk = client.get(&format!("{folder}/0/c/0/0/0")).await;
+    assert_eq!(chunk.status, 200);
+    let on_disk = store.file_path(&id, &format!("{}/0/c/0/0/0", image.files[0].path));
+    assert_eq!(
+        &chunk.body[..],
+        &std::fs::read(on_disk.unwrap()).unwrap()[..]
+    );
+    for odd in [
+        "/../artifact.json",
+        "/%2e%2e/artifact.json",
+        "/0/c/9/9/9",
+        "/../../../../../../tetera.db",
+    ] {
+        assert_eq!(
+            client.get(&format!("{folder}{odd}")).await.status,
+            404,
+            "{odd}"
+        );
+    }
+    // Those of a dataset that isn't there.
+    let refused = invoke(&client, "/datasets/artifacts", json!({ "id": "nothing" })).await;
+    assert_eq!(refused["status"], "error", "{refused}");
 }
