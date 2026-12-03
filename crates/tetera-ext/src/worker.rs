@@ -6,17 +6,24 @@
 //! - [`channel`]: the socket the messages go over, and a question with its answer.
 //! - [`process`]: a worker started, its nodes described and run (P2.04c); [`sdk`]: the Python
 //!   SDK it runs with.
+//! - [`environment`]: its own Python and libraries, made at install; [`installed`]: an installed
+//!   Python extension (P2.04d).
 //!
-//! Its environment comes in P2.04d, and looking after it in P2.04e.
+//! Looking after it comes in P2.04e.
 
 pub mod channel;
+pub mod environment;
 pub mod frames;
+pub mod installed;
 pub mod message;
 pub mod process;
 pub mod sdk;
 
 pub use channel::{Broken, Channel, Failed, MAX_MESSAGE};
+pub use environment::Python;
 pub use frames::{Outputs, Sent};
+pub use installed::PythonExtension;
+pub(crate) use installed::{prepare, read, write_sdk};
 pub use message::{Body, Frame, Message, PROTOCOL, Sample, Value};
 pub use process::{Launch, Worker};
 

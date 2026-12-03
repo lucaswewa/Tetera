@@ -67,21 +67,13 @@ impl Launch {
             .set_timeout(Some(limit))
             .map_err(|e| e.to_string())
             .and_then(|()| channel.welcome().map_err(|e| e.to_string()))
-            .map_err(|why| self.with_tail(&format!("its worker didn't start: {why}")))
+            .map_err(|why| with_tail(&self.log, &format!("its worker didn't start: {why}")))
             .map(|hello| Worker {
                 launch: self.clone(),
                 child,
                 channel,
                 hello,
             })
-    }
-
-    /// `why`, and the last lines of what it printed.
-    fn with_tail(&self, why: &str) -> String {
-        match tail(&self.log) {
-            Some(tail) => format!("{why}. The last it printed:\n{tail}"),
-            None => why.to_owned(),
-        }
     }
 }
 
@@ -128,19 +120,10 @@ impl Worker {
         let answer = self
             .channel
             .ask(Body::Describe, |_| Err("not while it describes".into()))
-            .map_err(|why| self.launch.with_tail(&why.to_string()))?;
+            .map_err(|why| with_tail(&self.launch.log, &why.to_string()))?;
         let description: Description = serde_json::from_value(answer)
             .map_err(|e| format!("its description can't be read: {e}"))?;
-        check_names(&description, manifest)?;
-        for item in &description.nodes {
-            let descriptor = descriptor(item)?;
-            if descriptor.backends.cuda {
-                return Err(format!(
-                    "node `{}` runs on the GPU: a Python node runs on the CPU",
-                    item.id
-                ));
-            }
-        }
+        check(&description, manifest)?;
         Ok(description)
     }
 
@@ -161,6 +144,29 @@ impl Worker {
             );
         }
         ran
+    }
+}
+
+/// Whether `description` is what `manifest` provides, its nodes ones the pipeline takes from a
+/// Python extension.
+pub(crate) fn check(description: &Description, manifest: &Manifest) -> Result<(), String> {
+    check_names(description, manifest)?;
+    for item in &description.nodes {
+        if descriptor(item)?.backends.cuda {
+            return Err(format!(
+                "node `{}` runs on the GPU: a Python node runs on the CPU",
+                item.id
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// `why`, and the last lines of the file `log`.
+pub(crate) fn with_tail(log: &Path, why: &str) -> String {
+    match tail(log) {
+        Some(tail) => format!("{why}. The last it printed:\n{tail}"),
+        None => why.to_owned(),
     }
 }
 

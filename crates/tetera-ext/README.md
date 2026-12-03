@@ -132,7 +132,9 @@ A library that fails is failed in the load plan, with why, and the status says s
 
 `Launch::start` starts a worker (P2.04c) for one extension: its Python, its folder and its module, and the SDK this Tetera carries (`worker::sdk`). `Worker::describe` gives its nodes, which must be exactly those its manifest provides, and ones the pipeline takes on the CPU. `Worker::run` runs one; a Python error's traceback goes to the log. What it prints goes to a file, whose last lines are in the error when it can't start. Dropped, it is stopped.
 
-Their own environments come in P2.04d, and restarting them in P2.04e.
+`Extensions::install` gives a Python extension its own environment (P2.04d), made by uv from its lock file, online or from a folder of wheels (`worker::Python`). Its worker is started once to describe its nodes, which are kept, so `Extensions::load` runs no Python. `Extensions::python` gives those found, each with its nodes and how to start its worker. An install that fails leaves nothing, and says why.
+
+Restarting workers comes in P2.04e.
 
 ## How to try it
 
@@ -178,4 +180,4 @@ It needs uv. It starts a Python worker, sends it a 20 MP raw frame, and checks t
 cargo run --release -p tetera-ext --example python-node
 ```
 
-It needs uv. It starts a worker for a Python function with `@node`, prints what the function says of itself, and thresholds an image with it. Then a parameter out of its range is refused, and so is a manifest that names another node. `-- --smoke` runs it only with `TETERA_PYTHON=1`.
+It needs uv, and the network the first time. It packs the sample `ext-py-threshold`, installs it with its libraries, starts again without running Python, and thresholds an image with it. Then a parameter out of its range is refused, and so is a package whose code can't be imported, which leaves nothing. `-- --smoke` runs it only with `TETERA_PYTHON=1`.

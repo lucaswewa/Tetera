@@ -8,7 +8,9 @@
 //!   it is enabled, and whether its removal is asked. It is written beside itself, then
 //!   renamed over itself, so it is never read half-written;
 //! - **`extensions/<id>/<version>/`:** the package, unpacked into a fresh folder, then renamed
-//!   into place.
+//!   into place. A Python extension's has a `.tetera` folder too: its environment, and its
+//!   nodes (P2.04d);
+//! - **`extensions/.sdk/`:** the Python SDK, written out for the workers.
 //!
 //! **A start** carries out the removals asked, clears whatever a failure or a crash left (a
 //! folder half-unpacked, an older version, a state half-written), and reads each extension's
@@ -16,6 +18,7 @@
 
 use crate::manifest::{Manifest, check_id};
 use crate::package::Package;
+use crate::worker::{self, Python, PythonExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
@@ -145,6 +148,8 @@ pub struct Extensions {
     pub(crate) plan: Plan,
     pub(crate) loaded: Vec<crate::loader::Loaded>,
     pub(crate) gpu: crate::gpu::Lent,
+    pub(crate) python: Vec<PythonExtension>,
+    making: Python,
     changing: Mutex<()>,
     fail_at: Mutex<Option<String>>,
 }
@@ -191,6 +196,8 @@ impl Extensions {
             plan,
             loaded: Vec::new(),
             gpu: Err("the server lent none".into()),
+            python: Vec::new(),
+            making: Python::default(),
             changing: Mutex::new(()),
             fail_at: Mutex::new(None),
         })
@@ -199,6 +206,16 @@ impl Extensions {
     /// The folder they are in.
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// Sets how environments are made and workers started, from now on.
+    pub fn set_python(&mut self, making: Python) {
+        self.making = making;
+    }
+
+    /// The Python extensions found at this start.
+    pub fn python(&self) -> &[PythonExtension] {
+        &self.python
     }
 
     /// The folder packages arrive in, emptied at each start.
@@ -242,7 +259,8 @@ impl Extensions {
     }
 
     /// Installs a package, read from `source`: checked (ADR-0025), then unpacked into a fresh
-    /// folder of its version, and its state written. A new extension is enabled; a new version
+    /// folder of its version, and its state written. A Python extension's environment is made,
+    /// and its nodes described and kept. A new extension is enabled; a new version
     /// of one installed keeps its being enabled or not, and withdraws a removal asked. The same
     /// package again changes nothing; the same id and version from another package is refused.
     /// Each takes effect at the next start.
@@ -285,6 +303,7 @@ impl Extensions {
             .unpack_with(&mut source, &partial, &mut |entry| {
                 self.fault(&format!("unpack {}", entry.name))
             })
+            .and_then(|()| worker::prepare(&self.making, &self.root, &partial, manifest))
             .and_then(|()| self.fault("rename"))
             .and_then(|()| {
                 fs::rename(&partial, &target).map_err(|e| failed(&target, "renamed into place", e))
