@@ -9,6 +9,7 @@
 //! - **A step the pipeline runs on the GPU** (P2.03c) is lent its frames and images there, and
 //!   its outputs are made there.
 
+use crate::artifacts::Making;
 use crate::gpu::Access;
 use crate::host::{Call, HOST, Made};
 use crate::loader::Loaded;
@@ -17,6 +18,7 @@ use std::ffi::c_void;
 use std::sync::Arc;
 use tetera_ext_sdk::abi::{ExtensionTable, Status, Str, Value};
 pub use tetera_ext_sdk::owned::{Data, MAX_OUTPUT, MAX_OUTPUTS};
+use tetera_store::{MadeArtifact, Maker};
 
 /// An extension's node, prepared: it runs on the host's values, and is released once, when it
 /// drops.
@@ -29,6 +31,9 @@ pub struct Step {
     gpu: Arc<Access>,
     /// The host's function to panic in during a run, for the tests of its guard.
     pub(crate) panic_in: Option<&'static str>,
+    /// What made its artifacts, and those its last run finished (P2.07a′).
+    maker: Maker,
+    artifacts: Vec<MadeArtifact>,
 }
 
 // SAFETY: a step's handle is the extension's, which ABI 1 lets the host use from any thread,
@@ -64,6 +69,13 @@ impl Loaded {
                 handle,
                 gpu: self.gpu.clone(),
                 panic_in: None,
+                maker: Maker {
+                    extension: Some(self.id.clone()),
+                    version: self.version.clone(),
+                    id: node.to_owned(),
+                    parameters: serde_json::from_str(params).unwrap_or_default(),
+                },
+                artifacts: Vec::new(),
             });
         }
         if !handle.is_null() {
@@ -86,6 +98,11 @@ impl Step {
     /// The node it runs.
     pub fn node(&self) -> &str {
         &self.node
+    }
+
+    /// The artifacts its last run finished, taken.
+    pub fn artifacts(&mut self) -> Vec<MadeArtifact> {
+        std::mem::take(&mut self.artifacts)
     }
 
     /// Runs on `inputs`, on the host, lent for the call: its outputs, in order, or why not.
@@ -126,6 +143,8 @@ impl Step {
         call.running = true;
         call.panic_in = self.panic_in;
         call.gpu = Some(self.gpu.clone());
+        call.making = Some(Making::new(self.maker.clone()));
+        self.artifacts.clear();
         on(&mut call);
         // SAFETY: the host's table is static; the call, the inputs lent and their texts outlive
         // the call to `run`; the handle is the step's, not released, and taken mutably here.
@@ -142,7 +161,8 @@ impl Step {
             }
         }
         let count = call.outputs.len();
-        call.outputs
+        let made = call
+            .outputs
             .into_iter()
             .enumerate()
             .map(|(i, made)| {
@@ -150,7 +170,10 @@ impl Step {
                     format!("`{node}` made no output {i}, though it made {count} outputs")
                 })
             })
-            .collect()
+            .collect::<Result<Vec<_>, _>>()?;
+        // Only a run that went well keeps its artifacts.
+        self.artifacts = call.making.map(|mut m| m.take()).unwrap_or_default();
+        Ok(made)
     }
 }
 

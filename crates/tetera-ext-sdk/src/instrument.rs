@@ -191,6 +191,12 @@ pub enum Stop {
     Failed(String),
 }
 
+impl From<Stop> for String {
+    fn from(why: Stop) -> Self {
+        why.to_string()
+    }
+}
+
 impl From<String> for Stop {
     fn from(why: String) -> Self {
         Self::Failed(why)
@@ -309,6 +315,11 @@ impl<'a> Instrument<'a> {
     pub fn progress(&self, done: f64, message: &str) -> Result<(), Stop> {
         let message = message.to_owned();
         self.answer(&Request::Progress { done, message })
+    }
+
+    /// The artifacts that this run makes, kept with its datasets (P2.07a′).
+    pub fn artifacts(&self) -> crate::artifact::Artifacts<'_> {
+        crate::artifact::Artifacts::new(self.table, self.ctx)
     }
 
     /// Writes `message` into the server's log.

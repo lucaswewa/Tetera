@@ -1,0 +1,176 @@
+//! Artifacts across the boundary (P2.07a′, ADR-0030): begun, given their pixels, finished or
+//! dropped by a node's run or a workflow's.
+//!
+//! - **Each is checked twice,** by the store's own checks: what it holds when it is begun, and
+//!   that every part was given when it is finished.
+//! - **It stays in memory** until it is finished, and only then is it kept. What is left open at
+//!   the end of a run is dropped.
+
+use std::collections::BTreeMap;
+use tetera_core::{Error, Result};
+use tetera_ext_sdk::Input;
+use tetera_ext_sdk::artifact::{MAX_ARTIFACTS, Request};
+use tetera_store::artifact::Pixels;
+use tetera_store::{MadeArtifact, Maker, NewArtifact};
+
+/// The most bytes of pixels that a run holds at once.
+const MAX_BYTES: usize = 2 << 30;
+
+/// An artifact begun.
+#[derive(Debug)]
+struct Open {
+    new: NewArtifact,
+    parts: Vec<Option<Pixels>>,
+}
+
+/// A run's artifacts.
+#[derive(Debug)]
+pub(crate) struct Making {
+    maker: Maker,
+    open: BTreeMap<String, Open>,
+    /// A node's, until its run ends.
+    finished: Vec<MadeArtifact>,
+    /// What their pixels take, and the most that they may.
+    bytes: usize,
+    pub(crate) most_bytes: usize,
+}
+
+/// What a call did.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Did {
+    /// Something to artifact `id`.
+    To(String),
+    /// Finished one.
+    Finished(Box<MadeArtifact>),
+}
+
+fn bytes(pixels: &Pixels) -> usize {
+    match pixels {
+        Pixels::U8(s) => s.len(),
+        Pixels::U16(s) => s.len() * 2,
+        Pixels::F32(s) => s.len() * 4,
+    }
+}
+
+fn held(made: &MadeArtifact) -> usize {
+    made.parts.iter().map(bytes).sum()
+}
+
+/// A part's pixels, as the extension lent them.
+pub(crate) fn pixels(input: &Input<'_>) -> Result<Pixels> {
+    Ok(match input {
+        Input::U8(i) => Pixels::U8(i.rows().flatten().copied().collect()),
+        Input::U16(i) => Pixels::U16(i.rows().flatten().copied().collect()),
+        Input::F32(i) => Pixels::F32(i.rows().flatten().copied().collect()),
+        _ => return Err(Error::invalid_argument("a part that isn't an image")),
+    })
+}
+
+impl Making {
+    /// Those of a run of `maker`.
+    pub(crate) fn new(maker: Maker) -> Self {
+        Self {
+            maker,
+            open: BTreeMap::new(),
+            finished: Vec::new(),
+            bytes: 0,
+            most_bytes: MAX_BYTES,
+        }
+    }
+
+    /// What was finished, taken, the first first.
+    pub(crate) fn take(&mut self) -> Vec<MadeArtifact> {
+        let finished = std::mem::take(&mut self.finished);
+        self.bytes -= finished.iter().map(held).sum::<usize>();
+        finished
+    }
+
+    /// Keeps `made` until it is taken: a node's.
+    pub(crate) fn push(&mut self, made: MadeArtifact) {
+        self.bytes += held(&made);
+        self.finished.push(made);
+    }
+
+    /// Does `request`, a part's with its pixels.
+    pub(crate) fn ask(
+        &mut self,
+        request: serde_json::Result<Request>,
+        pixels: Option<Pixels>,
+    ) -> Result<Did> {
+        let request =
+            request.map_err(|e| Error::invalid_argument(format!("a call there isn't: {e}")))?;
+        match request {
+            Request::Begin { artifact } => {
+                if self.open.len() + self.finished.len() >= MAX_ARTIFACTS {
+                    return Err(Error::busy(format!(
+                        "{MAX_ARTIFACTS} artifacts are made already"
+                    )));
+                }
+                let new: NewArtifact = serde_json::from_value(artifact)
+                    .map_err(|e| Error::invalid_argument(format!("an artifact: {e}")))?;
+                new.check()?;
+                let id = uuid::Uuid::now_v7().to_string();
+                let parts = vec![None; new.contents.parts() as usize];
+                self.open.insert(id.clone(), Open { new, parts });
+                Ok(Did::To(id))
+            }
+            Request::Part { id, part } => {
+                let open = find(&mut self.open, &id)?;
+                let pixels =
+                    pixels.ok_or_else(|| Error::invalid_argument("a part without its pixels"))?;
+                open.new.contents.check_part(part, &pixels)?;
+                let place = &mut open.parts[part as usize];
+                if place.is_some() {
+                    return Err(Error::invalid_argument(format!(
+                        "part {part} was given already"
+                    )));
+                }
+                if self.bytes + bytes(&pixels) > self.most_bytes {
+                    let most = self.most_bytes;
+                    return Err(Error::busy(format!(
+                        "more than {most} bytes of pixels at once"
+                    )));
+                }
+                self.bytes += bytes(&pixels);
+                *place = Some(pixels);
+                Ok(Did::To(id))
+            }
+            Request::Finish { id } => {
+                let open = find(&mut self.open, &id)?;
+                let missing = open.parts.iter().filter(|p| p.is_none()).count();
+                if missing > 0 {
+                    return Err(Error::invalid_argument(format!(
+                        "artifact {:?} lacks {missing} of its {} parts",
+                        open.new.name,
+                        open.parts.len()
+                    )));
+                }
+                let open = self.drop_one(&id)?;
+                Ok(Did::Finished(Box::new(MadeArtifact {
+                    id,
+                    new: open.new,
+                    parts: open.parts.into_iter().flatten().collect(),
+                    maker: self.maker.clone(),
+                })))
+            }
+            Request::Drop { id } => {
+                self.drop_one(&id)?;
+                Ok(Did::To(id))
+            }
+        }
+    }
+
+    fn drop_one(&mut self, id: &str) -> Result<Open> {
+        let open = self.open.remove(id).ok_or_else(|| none(id))?;
+        self.bytes -= open.parts.iter().flatten().map(bytes).sum::<usize>();
+        Ok(open)
+    }
+}
+
+fn find<'a>(open: &'a mut BTreeMap<String, Open>, id: &str) -> Result<&'a mut Open> {
+    open.get_mut(id).ok_or_else(|| none(id))
+}
+
+fn none(id: &str) -> Error {
+    Error::not_found(format!("there is no artifact {id:?}"))
+}

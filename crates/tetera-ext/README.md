@@ -130,6 +130,15 @@ An extension's workflow is checked, run on an `Instrument`, and cancelled (P2.06
 - **`ExtensionWorkflow::run`** runs it. An `Instrument` answers each call; the real one is `tetera-workflows`' (P2.06a′).
 - **A Python workflow** (P2.06b) runs in a worker of its own, started for the run and ended with it. The same checks answer its calls. A worker that dies fails its own run.
 
+## Artifacts
+
+A Rust extension's node or workflow makes artifacts through the host's `artifact` function (P2.07a′, [ADR-0030](../../docs/adr/0030-artifacts-and-ui-panels-from-extensions.md)):
+
+- **The store's own checks** are used. A wrong one is refused, with why.
+- **Pixels stay in memory** until the artifact is finished.
+- **`Step::artifacts`** gives those that a node's last run finished, if it went well.
+- **`Instrument::keep`** is given each one that a workflow finishes, at once.
+
 ## Python workers
 
 `worker` (P2.04b, [ADR-0028](../../docs/adr/0028-the-python-extension-runtime.md)) carries messages to and from a Python extension's worker, over a socket:

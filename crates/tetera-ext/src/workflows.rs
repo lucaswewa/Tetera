@@ -11,6 +11,7 @@
 //!   reported, as its code can't be stopped; a Python one is stopped with its worker.
 //! - **A workflow's failure, or its panic,** is its run's error, never the server's.
 
+use crate::artifacts::{Did, Making};
 use crate::host::{Call, HOST};
 use crate::installed::Extensions;
 use crate::loader::Loaded;
@@ -22,8 +23,10 @@ use std::time::Duration;
 use tetera_core::{Error, ErrorKind, Result};
 use tetera_ext_sdk::Item;
 use tetera_ext_sdk::abi::{Status, Str, Value};
+use tetera_ext_sdk::artifact;
 use tetera_ext_sdk::instrument::{MAX_FRAMES, Request};
 use tetera_ext_sdk::owned::Data;
+use tetera_store::{MadeArtifact, Maker, Pixels};
 
 /// How long a cancelled workflow has to stop before it is reported, or stopped.
 pub const GRACE: Duration = Duration::from_secs(10);
@@ -35,6 +38,14 @@ const LOOK: Duration = Duration::from_millis(20);
 pub trait Instrument {
     /// Answers `request`. It is told of each frame released.
     fn ask(&mut self, request: Request) -> Result<Answer>;
+
+    /// Keeps `made` with the dataset being made, or the last one finished (P2.07a′).
+    fn keep(&mut self, made: MadeArtifact) -> Result<()> {
+        let name = made.new.name;
+        Err(Error::invalid_argument(format!(
+            "there is nowhere to keep artifact {name:?}"
+        )))
+    }
 }
 
 /// An answer: what it says, as the SDK reads it, and the frame a snap took.
@@ -122,16 +133,35 @@ impl<'a, F> Calls<'a, F> {
         answered
     }
 
+    /// Does an artifact's `request` on `making`: its id. One finished is kept at once.
+    pub(crate) fn artifact(
+        &mut self,
+        making: &mut Making,
+        request: serde_json::Result<artifact::Request>,
+        pixels: Option<Pixels>,
+    ) -> Result<String> {
+        let instrument = self.instrument.as_mut().ok_or_else(not_lent)?;
+        // One is dropped even when it is cancelled.
+        let drops = matches!(request, Ok(artifact::Request::Drop { .. }));
+        if !drops && (self.cancelled)() {
+            self.told = true;
+            return Err(Error::cancelled("the run was cancelled"));
+        }
+        match making.ask(request, pixels)? {
+            Did::To(id) => Ok(id),
+            Did::Finished(made) => {
+                let id = made.id.clone();
+                instrument.keep(*made).map(|()| id)
+            }
+        }
+    }
+
     fn answer<L>(
         &mut self,
         request: Request,
         lend: impl FnOnce(Data) -> std::result::Result<(F, L), String>,
     ) -> Result<(serde_json::Value, Option<L>)> {
-        let instrument = self.instrument.as_mut().ok_or_else(|| {
-            Error::invalid_argument(
-                "the instrument isn't lent: the manifest doesn't name the `instrument` permission",
-            )
-        })?;
+        let instrument = self.instrument.as_mut().ok_or_else(not_lent)?;
         if let Request::Release { frame } = request {
             self.frames
                 .remove(&frame)
@@ -164,10 +194,17 @@ impl<'a, F> Calls<'a, F> {
     }
 }
 
+fn not_lent() -> Error {
+    Error::invalid_argument(
+        "the instrument isn't lent: the manifest doesn't name the `instrument` permission",
+    )
+}
+
 /// A Rust workflow's run, as the host's functions see it.
 #[derive(Debug)]
 pub(crate) struct Work<'a> {
     calls: Calls<'a, Data>,
+    making: Making,
     /// The last answer, lent until the next call.
     reply: String,
     /// Its result, as it gave it.
@@ -178,12 +215,23 @@ impl<'a> Work<'a> {
     pub(crate) fn new(
         instrument: Option<&'a mut dyn Instrument>,
         cancelled: &'a (dyn Fn() -> bool + Sync),
+        maker: Maker,
     ) -> Self {
         Self {
             calls: Calls::new(instrument, cancelled),
+            making: Making::new(maker),
             reply: String::new(),
             result: None,
         }
+    }
+
+    /// Does an artifact's `request`: its id. One finished is kept at once.
+    pub(crate) fn artifact(
+        &mut self,
+        request: serde_json::Result<artifact::Request>,
+        pixels: Option<Pixels>,
+    ) -> Result<String> {
+        self.calls.artifact(&mut self.making, request, pixels)
     }
 
     /// Answers `request`: how it went, what is said, kept until the next, and the frame lent.
@@ -256,7 +304,13 @@ impl Loaded {
             None
         };
         let mut call = Call::to(&self.id);
-        call.work = Some(Work::new(lent, cancelled));
+        let maker = Maker {
+            extension: Some(self.id.clone()),
+            version: self.version.clone(),
+            id: workflow.to_owned(),
+            parameters: params.clone(),
+        };
+        call.work = Some(Work::new(lent, cancelled, maker));
         let params = params.to_string();
         let status = watched(cancelled, overdue, grace, || {
             // SAFETY: the host's table is static, and the call and the texts outlive the call

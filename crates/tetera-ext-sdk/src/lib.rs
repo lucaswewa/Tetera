@@ -26,10 +26,13 @@
 //! - [`owned`]: the host's values, which Tetera's host and the in-memory one both hold.
 //! - [`workflow`]: the safe workflow trait, and [`instrument`], what a workflow drives, for an
 //!   extension with the `instrument` permission (P2.06a).
+//! - [`artifact`]: tables, annotations, images and other outputs that a node or a workflow makes,
+//!   and the host keeps (P2.07a′).
 //! - [`gpu`]: the host's GPU, for an extension with the `gpu` permission: device buffers,
 //!   modules, kernels and launches, through the host's table (P2.03b).
 
 pub mod abi;
+pub mod artifact;
 pub mod gpu;
 pub mod instrument;
 pub mod memory;
@@ -132,6 +135,11 @@ impl Host<'_> {
     /// permission, and a server with a GPU, or is refused with why.
     pub fn gpu(&self) -> gpu::Gpu<'_> {
         gpu::Gpu::new(self.table, self.ctx)
+    }
+
+    /// The artifacts that this run of a node makes (P2.07a′).
+    pub fn artifacts(&self) -> artifact::Artifacts<'_> {
+        artifact::Artifacts::new(self.table, self.ctx)
     }
 
     /// Tells the host why the call failed.

@@ -6,6 +6,7 @@
 //! Tetera's host does: each index once, its size checked, the gaps refused.
 
 use crate::abi::{self, Ctx, HostTable, Status, Str, Value};
+use crate::artifact::{NewArtifact, Request};
 use crate::node::Node;
 use crate::owned::{Data, MAX_OUTPUTS};
 use crate::{__glue, Host, Input, Outputs, Step};
@@ -17,6 +18,34 @@ struct Memory {
     outputs: Vec<Option<Data>>,
     failures: Vec<String>,
     logged: Vec<(u32, String)>,
+    /// Those begun, and those finished.
+    begun: Vec<Option<NewArtifact>>,
+    artifacts: Vec<NewArtifact>,
+    reply: String,
+}
+
+impl Memory {
+    /// Answers an artifact's `request`: its id, its place among those begun.
+    fn artifact(&mut self, request: Option<&str>) -> Result<String, String> {
+        let request = request.ok_or("a request that isn't UTF-8")?;
+        let request = serde_json::from_str(request).map_err(|e| e.to_string())?;
+        let (id, finish) = match request {
+            Request::Begin { artifact } => {
+                let artifact = serde_json::from_value(artifact).map_err(|e| e.to_string())?;
+                self.begun.push(Some(artifact));
+                return Ok((self.begun.len() - 1).to_string());
+            }
+            Request::Part { id, .. } => return Ok(id),
+            Request::Finish { id } => (id, true),
+            Request::Drop { id } => (id, false),
+        };
+        let place = id.parse().ok().and_then(|n: usize| self.begun.get_mut(n));
+        let artifact = place.and_then(Option::take).ok_or("it wasn't begun")?;
+        if finish {
+            self.artifacts.push(artifact);
+        }
+        Ok(id)
+    }
 }
 
 static MEMORY: HostTable = HostTable {
@@ -35,6 +64,7 @@ static MEMORY: HostTable = HostTable {
     gpu_launch,
     instrument,
     result,
+    artifact,
 };
 
 /// Why each GPU function is refused in memory.
@@ -95,6 +125,24 @@ unsafe extern "C" fn instrument(ctx: Ctx, _: Str, _: *mut Str, _: *mut Value) ->
 
 unsafe extern "C" fn result(_: Ctx, _: Str) -> Status {
     Status::FAILED
+}
+
+unsafe extern "C" fn artifact(ctx: Ctx, request: Str, _: *const Value, reply: *mut Str) -> Status {
+    // SAFETY: as for `output`.
+    let (Some(memory), false) = (unsafe { memory(ctx) }, reply.is_null()) else {
+        return Status::FAILED;
+    };
+    // SAFETY: the step lends the request for the call.
+    let answered = memory.artifact(unsafe { request.as_str() });
+    let status = if answered.is_ok() {
+        Status::OK
+    } else {
+        Status::FAILED
+    };
+    memory.reply = answered.unwrap_or_else(|why| why);
+    // SAFETY: checked non-null above; the step lends it for the call.
+    unsafe { reply.write(Str::of(&memory.reply)) };
+    status
 }
 
 /// The run `ctx` is.
@@ -176,6 +224,7 @@ pub struct InMemory {
     node: String,
     step: Box<dyn Step>,
     logged: Vec<(u32, String)>,
+    artifacts: Vec<NewArtifact>,
 }
 
 /// Prepares `node` with `params` in memory: its step, to run as often as a test likes.
@@ -186,6 +235,7 @@ pub fn prepare_in_memory<N: Node>(node: &N, params: N::Params) -> Result<InMemor
         node: id,
         step,
         logged: Vec::new(),
+        artifacts: Vec::new(),
     })
 }
 
@@ -246,7 +296,7 @@ impl InMemory {
             }
         }
         let count = memory.outputs.len();
-        memory
+        let made = memory
             .outputs
             .into_iter()
             .enumerate()
@@ -255,7 +305,16 @@ impl InMemory {
                     format!("`{node}` made no output {i}, though it made {count} outputs")
                 })
             })
-            .collect()
+            .collect::<Result<Vec<_>, _>>()?;
+        // Only a run that went well keeps its artifacts.
+        self.artifacts.append(&mut memory.artifacts);
+        Ok(made)
+    }
+
+    /// The artifacts its runs finished so far, as they were begun. Their contents and pixels are
+    /// checked on Tetera's host alone.
+    pub fn artifacts(&self) -> &[NewArtifact] {
+        &self.artifacts
     }
 
     /// What its runs logged so far, each with its level, one of [`abi::level`]'s.

@@ -19,6 +19,7 @@ serde_json.workspace = true
 tetera-compute.workspace = true
 tetera-core.workspace = true
 tetera-imaging.workspace = true
+tetera-store.workspace = true
 
 [lints]
 workspace = true

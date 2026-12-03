@@ -9,6 +9,7 @@ use crate::plan::{Plan, Source};
 use crate::port::{PortType, Value};
 use std::collections::BTreeMap;
 use tetera_core::{Error, Result};
+use tetera_store::MadeArtifact;
 
 /// The copies a run made between the host and the GPU.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -198,6 +199,12 @@ impl Plan {
         &self.ran
     }
 
+    /// The artifacts the last run's steps made, in the order they made them, taken: the next run
+    /// drops those that are left.
+    pub fn take_artifacts(&mut self) -> Vec<MadeArtifact> {
+        std::mem::take(&mut self.artifacts)
+    }
+
     /// The recipe run on `inputs`, one for each of its inputs not held, by name: its outputs,
     /// by name, on the host.
     pub fn run(
@@ -294,6 +301,9 @@ impl Plan {
         let mut copies = Copies::default();
         let names: Vec<String> = self.steps.iter().map(|s| s.id.clone()).collect();
         let mut ran = Vec::new();
+        let mut artifacts = Vec::new();
+        // What an earlier run made, and nobody took, is dropped.
+        self.artifacts.clear();
         let Plan {
             steps,
             held,
@@ -347,6 +357,7 @@ impl Plan {
                 .map(|&s| values.slot(s).get(on_device))
                 .collect();
             let out = step.run(context, &args)?;
+            artifacts.append(&mut step.artifacts());
             let types: Vec<PortType> = out.iter().map(Value::port_type).collect();
             if types != planned.outputs {
                 return Err(Error::internal(format!(
@@ -383,6 +394,7 @@ impl Plan {
         }
         self.copies = copies;
         self.ran = ran;
+        self.artifacts = artifacts;
         Ok(result)
     }
 }
@@ -409,7 +421,8 @@ mod tests {
         name: String,
     }
 
-    struct AddStep(String, Log);
+    /// The last is what its last run made.
+    struct AddStep(String, Log, Vec<MadeArtifact>);
 
     impl Node for Add {
         fn descriptor(&self) -> &Descriptor {
@@ -418,7 +431,7 @@ mod tests {
 
         fn prepare(&self, params: &serde_json::Value) -> Result<Box<dyn Step>> {
             let p: Name = parameters(params)?;
-            Ok(Box::new(AddStep(p.name, self.1.clone())))
+            Ok(Box::new(AddStep(p.name, self.1.clone(), Vec::new())))
         }
     }
 
@@ -428,7 +441,32 @@ mod tests {
                 return Err(Error::internal("add takes two scalars"));
             };
             self.1.lock().unwrap().push((self.0.clone(), a + b));
+            if a + b < 0.0 {
+                return Err(Error::internal("a sum under zero"));
+            }
+            self.2 = vec![report(&format!("{} {}", self.0, a + b))];
             Ok(vec![Value::Scalar(a + b)])
+        }
+
+        fn artifacts(&mut self) -> Vec<MadeArtifact> {
+            std::mem::take(&mut self.2)
+        }
+    }
+
+    fn report(name: &str) -> MadeArtifact {
+        let new = serde_json::json!({
+            "name": name, "contents": { "kind": "report", "markdown": "a" },
+        });
+        MadeArtifact {
+            id: name.to_owned(),
+            new: serde_json::from_value(new).unwrap(),
+            parts: Vec::new(),
+            maker: tetera_store::Maker {
+                extension: None,
+                version: "1".into(),
+                id: "test.add".into(),
+                parameters: serde_json::Value::Null,
+            },
         }
     }
 
@@ -569,6 +607,36 @@ mod tests {
                 .to_string()
                 .contains("takes input `x`, which wasn't given")
         );
+    }
+
+    #[test]
+    fn a_runs_artifacts_are_its_steps_in_order_taken_once_and_dropped_by_the_next() {
+        let (registry, _) = registry();
+        let mut plan = Plan::new(&Recipe::from_json(RECIPE).unwrap(), &registry).unwrap();
+        let compute = Compute::cpu_only().unwrap();
+        let context = Context { compute: &compute };
+        let y = |v: f64| BTreeMap::from([("y".to_string(), Value::Scalar(v))]);
+        let names = |plan: &mut Plan| -> Vec<String> {
+            plan.take_artifacts().into_iter().map(|a| a.id).collect()
+        };
+        plan.hold("x", Value::Scalar(1.0)).unwrap();
+        plan.run(&context, y(10.0)).unwrap();
+        assert_eq!(
+            names(&mut plan),
+            ["twice 2", "held_too 4", "count 4", "sum 14"]
+        );
+        assert_eq!(names(&mut plan), [""; 0], "taken once");
+        // Those of this run are left, and the next drops them: only the steps that ran make any.
+        plan.run(&context, y(20.0)).unwrap();
+        plan.run(&context, y(30.0)).unwrap();
+        assert_eq!(names(&mut plan), ["count 4", "sum 34"]);
+        // A run that fails has none, whether of its own or of one before it.
+        plan.run(&context, y(20.0)).unwrap();
+        plan.run(&context, y(-20.0)).unwrap_err();
+        assert_eq!(names(&mut plan), [""; 0]);
+        // Nor does the next have those of the run that failed.
+        plan.run(&context, y(1.0)).unwrap();
+        assert_eq!(names(&mut plan), ["count 4", "sum 5"]);
     }
 
     #[test]

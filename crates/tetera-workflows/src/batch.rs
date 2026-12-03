@@ -13,8 +13,9 @@
 //!   stateful node carries its state from one to the next.
 //! - **What it keeps.** Each output that is an image or a frame becomes a result: a dataset in
 //!   the source's `results/`, its frames those of the source, its pixel scaled with its size.
-//!   Scalars and tables go, each frame's, in the results' metadata. A cancel or an error
-//!   leaves none.
+//!   Scalars and tables go, each frame's, in the results' metadata. Artifacts that its nodes
+//!   make (P2.07a′) are kept with the first result, by output, each with its frame. A cancel or
+//!   an error leaves none.
 //! - **Its provenance** is the recipe as it ran, every node's version given and its colour
 //!   filled in, on the dataset and its calibration set's version. Its key finds a run's
 //!   results; when every output is there, they are reused.
@@ -314,6 +315,16 @@ pub fn batch(
             }
         }
         values.push(serde_json::Value::Object(numbers));
+        for mut made in plan.take_artifacts() {
+            let (_, first) = writers
+                .first_key_value()
+                .ok_or_else(|| Error::internal("a batch without a result"))?;
+            made.new.frame = Some(t);
+            let key = Some(provenance.key.clone());
+            rig.store
+                .keep_artifact(first.id(), made, key)
+                .map_err(|e| e.context(format!("frame {t} of dataset {}", source.id)))?;
+        }
     }
     step(1.0, "keeping the results")?;
     let numbers = values

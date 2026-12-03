@@ -39,6 +39,19 @@ pub struct Maker {
     pub parameters: serde_json::Value,
 }
 
+/// An artifact made, its pixels with it, and not kept yet: an extension's (P2.07a′).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MadeArtifact {
+    /// Its id.
+    pub id: String,
+    /// What it is.
+    pub new: NewArtifact,
+    /// Its parts' pixels, in order.
+    pub parts: Vec<Pixels>,
+    /// What made it.
+    pub maker: Maker,
+}
+
 /// An artifact, as the index has it, and as its `artifact.json` says.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ArtifactInfo {

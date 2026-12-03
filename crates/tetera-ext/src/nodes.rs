@@ -29,6 +29,7 @@ use tetera_ext_sdk::{Data, Item, abi};
 use tetera_imaging::{Image, Mosaic};
 use tetera_pipeline::node::Origin;
 use tetera_pipeline::{Context, Descriptor, Node, PortType, Registry, Step, Value};
+use tetera_store::MadeArtifact;
 
 /// An extension's node, as a pipeline node.
 pub struct ExtensionNode {
@@ -157,6 +158,10 @@ impl Step for Running {
                 Made::Device(value) => Ok(value),
             })
             .collect()
+    }
+
+    fn artifacts(&mut self) -> Vec<MadeArtifact> {
+        self.step.artifacts()
     }
 }
 

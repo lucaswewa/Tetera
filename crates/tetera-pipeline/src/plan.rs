@@ -10,6 +10,7 @@ use crate::run::{Copies, Slot};
 use std::collections::BTreeMap;
 use std::fmt;
 use tetera_core::{Error, Result};
+use tetera_store::MadeArtifact;
 
 /// One thing wrong with a recipe: where, and what.
 #[derive(
@@ -67,6 +68,8 @@ pub struct Plan {
     /// Whether the last run had the GPU.
     pub(crate) last_backend: Option<bool>,
     pub(crate) copies: Copies,
+    /// What the last run's steps made, until it is taken.
+    pub(crate) artifacts: Vec<MadeArtifact>,
     /// The nodes the last run ran.
     pub(crate) ran: Vec<String>,
 }
@@ -388,6 +391,7 @@ impl Plan {
             fusion_on: true,
             last_backend: None,
             copies: Copies::default(),
+            artifacts: Vec::new(),
             ran: Vec::new(),
             inputs,
             steps,

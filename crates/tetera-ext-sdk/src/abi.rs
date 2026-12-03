@@ -291,6 +291,16 @@ pub struct HostTable {
         unsafe extern "C" fn(ctx: Ctx, request: Str, reply: *mut Str, frame: *mut Value) -> Status,
     /// Takes a workflow's result, as JSON, during its run.
     pub result: unsafe extern "C" fn(ctx: Ctx, json: Str) -> Status,
+    /// Begins, gives a part of, finishes or drops an artifact, as `request`, JSON, says, during
+    /// a node's run or a workflow's. `pixels` is a part's samples, lent for the call, or null.
+    /// `reply` is set to the artifact's id, lent until the next call of this, or to why it
+    /// failed (P2.07a′, ADR-0030).
+    pub artifact: unsafe extern "C" fn(
+        ctx: Ctx,
+        request: Str,
+        pixels: *const Value,
+        reply: *mut Str,
+    ) -> Status,
 }
 
 /// A kernel's launch: its grid, its blocks, and its shared memory (P2.03b).

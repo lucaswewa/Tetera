@@ -45,3 +45,15 @@
 - **Artifacts as datasets.** A dataset is frames with one shape and format. A table or a text isn't.
 - **Parquet for tables.** It is smaller and typed, but it needs a large new dependency. CSV opens anywhere, and its types are in the description.
 - **DZI files for pyramids.** OME-Zarr holds the same levels, and Tetera writes it already. P3.03's route can serve DZI tiles from it.
+
+## Amendment: P2.07a′, from Rust extensions
+
+1. **One new function in the host's table,** `artifact`. It takes a request as JSON (begin, part, finish or drop), and a part's pixels. It answers with the artifact's id, or why not.
+2. **The SDK has its own types for the six kinds.** An extension needs nothing else of Tetera's. The store's checks are the only checks.
+3. **An artifact stays in memory until it is finished.** Only then does the host keep it, so a failed run leaves nothing half-written.
+4. **A node doesn't know its dataset.** So its artifacts travel with the run's outputs, and the batch keeps them, with the first result by name, the frame's number and the provenance key.
+5. **A node's are kept only if its run goes well.** In the live view, and in a workflow's snap, they are checked and dropped: there is no result to keep them with.
+6. **A workflow's are kept as soon as each is finished,** with the dataset it is making, or the last one it finished. Without one, it is refused. They stay if the run fails later, as its datasets do.
+7. **A workflow needs the `instrument` permission** for its artifacts too, and a cancel stops it at its next one.
+8. **A batch that is reused** reuses its artifacts: they are kept with its result.
+9. **Limits:** 64 artifacts in a node's run, or begun at once by a workflow; and 2 GiB of pixels in memory at once.

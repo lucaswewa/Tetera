@@ -44,10 +44,11 @@ impl std::fmt::Debug for ArtifactWriter {
 }
 
 impl ArtifactWriter {
-    /// A new one of dataset `dataset`, whose folder is `folder`: noted in the index, and its
+    /// A new one, `id`, of dataset `dataset`, whose folder is `folder`: noted in the index, and its
     /// folder made.
     pub(crate) fn new(
         shared: Arc<Shared>,
+        id: String,
         dataset: &str,
         folder: &Path,
         new: NewArtifact,
@@ -55,7 +56,6 @@ impl ArtifactWriter {
         key: Option<String>,
     ) -> Result<Self> {
         new.check()?;
-        let id = uuid::Uuid::now_v7().to_string();
         let info = ArtifactInfo {
             dataset: dataset.to_owned(),
             kind: new.contents.kind(),

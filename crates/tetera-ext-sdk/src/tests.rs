@@ -5,6 +5,7 @@ use crate::{__glue, Description, Extension, Host, Input, Item, Level, Outputs, S
 use std::mem::{align_of, offset_of, size_of};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+mod artifact;
 mod device;
 mod gpu;
 mod workflow;
@@ -37,8 +38,9 @@ fn abi_1s_layouts_are_pinned() {
         ],
         [0, 4, 8, 12, 16, 24, 28, 32, 40, 48, 56]
     );
-    // Grown in place by P2.03b, the GPU's, and by P2.06a, a workflow's: each after the last.
-    assert_eq!((size_of::<HostTable>(), align_of::<HostTable>()), (112, 8));
+    // Grown in place by P2.03b, the GPU's, by P2.06a, a workflow's, and by P2.07a′, an
+    // artifact's: each after the last.
+    assert_eq!((size_of::<HostTable>(), align_of::<HostTable>()), (120, 8));
     assert_eq!(
         [
             offset_of!(HostTable, abi),
@@ -56,8 +58,11 @@ fn abi_1s_layouts_are_pinned() {
             offset_of!(HostTable, gpu_launch),
             offset_of!(HostTable, instrument),
             offset_of!(HostTable, result),
+            offset_of!(HostTable, artifact),
         ],
-        [0, 4, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104]
+        [
+            0, 4, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112
+        ]
     );
     assert_eq!((size_of::<Launch>(), align_of::<Launch>()), (32, 4));
     assert_eq!(
