@@ -1,4 +1,5 @@
-"""A worker: imports an extension's module, and runs its nodes for the host (P2.04c, ADR-0028).
+"""A worker: imports an extension's module, and runs its nodes for the host (P2.04c, ADR-0028),
+or one of its workflows (P2.06b, ADR-0029).
 
 The host starts it in the extension's folder, with its end of the socket as descriptor 3:
 
@@ -13,15 +14,24 @@ import threading
 import time
 from typing import Any
 
-from . import nodes, schema, shm, values
+from . import nodes, schema, shm, values, workflows
+from .instrument import Instrument
 from .protocol import WORKERS_END, Channel, Message
 
 
-def serve(channel: Channel, found: dict[str, nodes.Node]) -> None:
-    """Serves the host's questions with the nodes `found`, until it closes the channel."""
+def serve(
+    channel: Channel,
+    found: dict[str, nodes.Node],
+    flows: dict[str, workflows.Workflow],
+) -> None:
+    """Serves the host's questions with the nodes `found` and the workflows `flows`, until it
+    closes the channel."""
 
     def describe(_: Message) -> Any:
-        return {"nodes": [node.describe() for node in found.values()]}
+        return {
+            "nodes": [node.describe() for node in found.values()],
+            "workflows": [flow.describe() for flow in flows.values()],
+        }
 
     def named(message: Message) -> nodes.Node:
         node = found.get(message["node"])
@@ -41,8 +51,28 @@ def serve(channel: Channel, found: dict[str, nodes.Node]) -> None:
         outputs = [values.write(channel, i, m, maps) for i, m in enumerate(made)]
         return {"outputs": outputs, "work_ms": work_ms}
 
+    def flow(message: Message) -> workflows.Workflow:
+        named = flows.get(message["workflow"])
+        if named is None:
+            raise LookupError(f"there is no workflow `{message['workflow']}`")
+        return named
+
+    def check_workflow(message: Message) -> None:
+        flow(message).check(message["params"])
+
+    def work(message: Message) -> Any:
+        return flow(message).run(Instrument(channel), message["params"])
+
     maps = shm.Maps()
-    channel.serve({"describe": describe, "check": check, "run": run})
+    channel.serve(
+        {
+            "describe": describe,
+            "check": check,
+            "run": run,
+            "check_workflow": check_workflow,
+            "work": work,
+        }
+    )
 
 
 def end_with_host() -> None:
@@ -68,7 +98,7 @@ def main() -> None:
     sys.path.insert(1, os.getcwd())
     importlib.import_module(sys.argv[1])
     channel.hello()
-    serve(channel, nodes.declared())
+    serve(channel, nodes.declared(), workflows.declared())
 
 
 if __name__ == "__main__":

@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 const LONG: Duration = Duration::from_secs(60);
 
 /// The Python of the SDK's environment, which has NumPy.
-fn interpreter() -> PathBuf {
+pub(super) fn interpreter() -> PathBuf {
     static FOUND: OnceLock<PathBuf> = OnceLock::new();
     let find = || {
         let mut asked = python::python(["-c", "import sys; print(sys.executable)"]);
@@ -98,7 +98,7 @@ fn image(samples: &[u8]) -> Data {
 }
 
 /// What `work` logs, on this thread.
-fn logged(work: impl FnOnce()) -> String {
+pub(super) fn logged(work: impl FnOnce()) -> String {
     #[derive(Clone, Default)]
     struct Kept(Arc<Mutex<Vec<u8>>>);
     impl Write for Kept {

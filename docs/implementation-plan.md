@@ -445,7 +445,7 @@ GPU-first, with a bit-exact CPU reference on each backend, and the two backends 
   | Point | What it adds | Phase |
   |---|---|---|
   | Processing node | A node in the registry, usable in any recipe, live or batch | P2.03a, P2.03b, P2.03c, P2.05 |
-  | Workflow | A workflow in the catalogue, run as a job | P2.06a, P2.06a′, P2.06a″, P2.06b |
+  | Workflow | A workflow in the catalogue, run as a job | P2.06a, P2.06a′, P2.06a″, P2.06b, P2.06b′ |
   | Artifact | An output of a known kind (image, pyramid, volume, table, annotations, report section), which the host stores and serves | P2.07a |
   | UI panel | A panel described as data (JSON Schema forms, actions, results), which the app renders | P2.07b |
 
@@ -677,7 +677,8 @@ Split along their seams before they start (Q53), each under 2,000 lines at ×1.3
 | P2.06a | Workflow extensions in Rust | The instrument's calls, as data; the SDK's workflow trait; checked, run and cancelled | A workflow on a pretend instrument | — |
 | P2.06a′ | The instrument for workflows | The calls on the real instrument; a cancel heard mid-move and mid-snap; the camera put back | The test workflow on the simulator | — |
 | P2.06a″ | The `workflows` Thing, and `ext-spiral-scan` | Workflows as hardware jobs; the `workflows` Thing | `ext-spiral-scan`, run and cancelled | — |
-| P2.06b | Workflow extensions in Python | The worker's instrument calls; `@workflow`; cancel | `ext-py-spiral-scan` | — |
+| P2.06b | Workflow extensions in Python | The worker's instrument calls; `@workflow`; cancel | `ext-py-spiral-scan`, on a pretend instrument | — |
+| P2.06b′ | Python workflows looked after | Pings; a run that goes on stopped with its worker | `ext-py-spiral-scan`, over the web | — |
 | P2.07a | Artifacts | Image, pyramid, volume, table, annotations, report section: written, stored, served | A table and annotations from a node | 0030 |
 | P2.07b | UI panels as data | Panels as JSON Schema forms, actions and result views, checked and served, for M4 | `ext-regions`'s panel | — |
 | P2.08a | The developer kit | `cargo xtask ext new / pack / install`; Rust and Python templates; the extension guide | Make, pack and install an extension from the template | — |
@@ -733,7 +734,7 @@ Each driver phase is *Done* only after the owner has run its manual test on the 
 | P5.06 | Performance | The raw path at the camera's rate to scratch; preview latency and rate; GPU tuning; memory; several clients; H.264 only if needed | — |
 | P5.07 | Packaging and release 1.0 | A `.deb` and the systemd unit for WSL; a Windows bootstrap (`.wslconfig`, the task, usbipd); a 24-hour soak; the user's guide; the release; the retrospective | 0042 |
 
-**In all:** 102 phases, plus the spike: M1 49, as delivered; M2 24, as specified and split; M3 10, M4 12, M5 7.
+**In all:** 103 phases, plus the spike: M1 49, as delivered; M2 25, as specified and split; M3 10, M4 12, M5 7.
 
 **Each phase's status** is in its milestone's notes' index, [`m1/notes/README.md`](m1/notes/README.md) and [`m2/notes/README.md`](m2/notes/README.md): *Not started*, *In review* or *Done*.
 
@@ -1299,3 +1300,5 @@ Asked with Milestone 2's specs on 2026-11-30, each explained in [`m2/phases.md`]
 | 2026-12-03 | **P2.06a′ measured 1,853 lines against its second estimate of 1,240 (×1.49):** code 697, tests 887, examples 243, docs-as-code 24, glue 2. A workflow's calls drive the instrument's real code; a cancel is looked for every 0.05 s, in the middle of a move, a snap or an autofocus; held frames are copies; the camera is put back as it was. ADR-0029 amended ([notes](m2/notes/P2.06a2-the-instrument-for-workflows.md#size)) |
 | 2026-12-03 | **P2.06a″'s second estimate,** before its code: code 430 (the Thing 130; running as a job 90; wiring 30; the sample `ext-spiral-scan` 180) · tests 440 (over HTTP 340; the sample's 100) · examples 200 · docs-as-code 60 · glue 50 = **1,180** (1,530 at ×1.3), against 1,000 first: the sample is counted as code, and has tests of its own. Under the cap, so it isn't split. P2.06a′ is done |
 | 2026-12-03 | **P2.06a″ measured 1,142 lines against its second estimate of 1,180 (×0.97):** code 358, tests 505, examples 203, docs-as-code 40, glue 36. The `workflows` Thing lists the extensions' workflows and runs one as a hardware job; parameters are refused before the job; a run that goes on after a cancel is reported in its job's log. `ext-spiral-scan` takes frames along a spiral ([notes](m2/notes/P2.06a3-the-workflows-thing.md#size)) |
+| 2026-12-03 | **P2.06b's second estimate, and its split:** P2.06b whole came to 2,130 (2,770 at ×1.3), against 1,120 first: the first counted neither the frames and answers in Python, nor the sample as code, nor the tests in both languages. The agent split it, under the owner's standing approval, which covers both halves: **P2.06b, workflow extensions in Python:** code 710 (the messages and the run in the host 240; its calls shared with Rust's 50; `@workflow` 100; the instrument in Python 210; the worker's loop 30; the sample 80) · tests 560 · examples 110 · docs-as-code 50 · glue 30 = **1,460** (1,900 at ×1.3); **P2.06b′, Python workflows looked after:** **670** (870). A run gets a worker of its own: with one worker for both, a run's frame that goes through a recipe of the same extension's nodes would wait for itself for ever. P2.06a″ is done. 103 phases |
+| 2026-12-03 | **P2.06b measured 2,082 lines against its second estimate of 1,460 (×1.43), 82 over the 2,000-line cap:** code 858, tests 1,046, examples 77, docs-as-code 72, glue 29. A Python function is a workflow: it runs in a worker of its own, its calls are checked by the same code as Rust's, and `Cancelled` is raised at the next call after a cancel. The tests, in both languages, took it past the cap after the code was done. ADR-0029 and ADR-0028 amended ([notes](m2/notes/P2.06b-workflow-extensions-in-python.md#size)) |

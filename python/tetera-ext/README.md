@@ -25,6 +25,50 @@ def threshold(
 
 The package's lock file must have NumPy. Tetera brings `tetera_ext` itself.
 
+## Workflows
+
+A workflow drives the microscope ([ADR-0029](../../docs/adr/0029-workflow-extensions.md)). It is a function too:
+
+```python
+from typing import Annotated
+from tetera_ext import Between, Instrument, workflow
+
+@workflow("example.stack", "Takes frames at some heights, into a dataset.")
+def stack(
+    instrument: Instrument,
+    *,
+    project: str,
+    frames: Annotated[int, Between(1, 100)] = 5,
+    step_um: float = 2.0,
+):
+    start = instrument.state().position
+    instrument.dataset(project, "stack", frames=frames)
+    for n in range(frames):
+        instrument.progress(n / frames, f"frame {n + 1} of {frames}")
+        instrument.move_to(start.x, start.y, start.z + n * step_um)
+        with instrument.snap() as frame:
+            instrument.add(frame)
+    instrument.move_to(*start)
+    return {"dataset": instrument.finish().id}
+```
+
+| Call | What it does |
+|---|---|
+| `state()` | Says where the stage is, the objective, the lights, the camera, and the size of the view |
+| `move_to(x, y, z)` | Moves the stage, and waits until it is still |
+| `light(channel, on=…, intensity=…)`, `camera(exposure_ms=…, gain=…)` | Sets a light, or the camera |
+| `snap(recipe)` | Takes a frame: raw, or through a recipe. It has an `image`, a `position` and `numbers` |
+| `autofocus()` | Finds the focus |
+| `dataset(project, name, frames=…)`, `add(frame)`, `finish()` | Makes a dataset, adds a frame to it, finishes it |
+| `progress(done, message)` | Says how far the run has got |
+
+- **The manifest** must name the permission: `permissions = ["instrument"]`.
+- **A call that fails** raises `InstrumentError`, saying why.
+- **Once the run is cancelled,** every call raises `Cancelled`, which ends the workflow. `except Exception` doesn't catch it.
+- **At most 8 frames are held at once.** A frame is freed at the end of its `with`, by `release()`, or when nothing refers to it. An array kept of it stays as it was.
+- **What it returns** is the run's result: anything JSON can hold.
+- **What it prints** goes to `workflow.log`, in the extension's `.tetera` folder.
+
 ## Shared memory
 
 What is underneath maps the host's shared memory as NumPy arrays:
@@ -71,7 +115,7 @@ channel.serve({"run": run})   # until the host closes the channel
 - **An input** shares the host's memory and is read-only. **An output** is copied into memory the host makes for it.
 - **A function that raises** answers with the error and its traceback, and the next question is served.
 
-`python -P -m tetera_ext.worker <module>` does this for a module's nodes, so an extension's author needn't write it.
+`python -P -m tetera_ext.worker <module>` does this for a module's nodes and workflows, so an extension's author needn't write it.
 
 ## How to try it
 

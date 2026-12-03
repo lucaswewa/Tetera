@@ -15,6 +15,7 @@ use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command};
 use std::time::Duration;
+use tetera_ext_sdk::Stop;
 
 /// The most bytes in a message: 16 MiB. Frames go through shared memory, so one is far
 /// smaller.
@@ -66,6 +67,8 @@ pub enum Failed {
         /// Where in its code, for a log.
         trace: String,
     },
+    /// The other side says that the run was cancelled. The channel is still good.
+    Cancelled,
     /// The channel broke, and can't be used any more.
     Broken(Broken),
 }
@@ -74,6 +77,7 @@ impl fmt::Display for Failed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Answer { message, .. } => f.write_str(message),
+            Self::Cancelled => Stop::Cancelled.fmt(f),
             Self::Broken(why) => why.fmt(f),
         }
     }
@@ -191,11 +195,12 @@ impl Channel {
     pub fn answer(
         &mut self,
         id: u64,
-        answer: Result<serde_json::Value, String>,
+        answer: Result<serde_json::Value, Stop>,
     ) -> Result<(), Broken> {
         let body = match answer {
             Ok(value) => Body::Done { value },
-            Err(message) => Body::Error {
+            Err(Stop::Cancelled) => Body::Cancelled,
+            Err(Stop::Failed(message)) => Body::Error {
                 message,
                 trace: String::new(),
             },
@@ -208,7 +213,7 @@ impl Channel {
     pub fn ask(
         &mut self,
         question: Body,
-        mut theirs: impl FnMut(Body) -> Result<serde_json::Value, String>,
+        mut theirs: impl FnMut(Body) -> Result<serde_json::Value, Stop>,
     ) -> Result<serde_json::Value, Failed> {
         let id = self.next;
         self.next += 1;
@@ -226,7 +231,8 @@ impl Channel {
                         trace,
                     });
                 }
-                Body::Done { .. } | Body::Error { .. } => {
+                Body::Cancelled if message.id == id => return Err(Failed::Cancelled),
+                Body::Done { .. } | Body::Error { .. } | Body::Cancelled => {
                     return Err(Failed::Broken(Broken::Protocol(format!(
                         "an answer to question {}, when {id} was asked",
                         message.id

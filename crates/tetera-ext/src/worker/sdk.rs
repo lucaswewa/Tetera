@@ -19,12 +19,14 @@ macro_rules! file {
 /// `tetera_ext`'s files: each one's name, and its text.
 pub const FILES: &[(&str, &str)] = &[
     file!("__init__.py"),
+    file!("instrument.py"),
     file!("nodes.py"),
     file!("protocol.py"),
     file!("schema.py"),
     file!("shm.py"),
     file!("values.py"),
     file!("worker.py"),
+    file!("workflows.py"),
 ];
 
 /// Writes it into `folder`, as the package `tetera_ext`.

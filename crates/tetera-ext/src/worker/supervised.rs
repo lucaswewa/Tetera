@@ -107,6 +107,11 @@ impl Supervised {
         &self.extension
     }
 
+    /// How its workers are started.
+    pub(crate) fn python(&self) -> &Python {
+        &self.python
+    }
+
     /// Runs `node` once, on a worker started if there is none. It waits for the call before it,
     /// if there is one.
     pub fn run(
@@ -125,6 +130,13 @@ impl Supervised {
     /// Checks `params` for `node`, without running it.
     pub fn check(&self, node: &str, params: serde_json::Value) -> Result<(), String> {
         self.call(node, |worker| worker.check(node, params.clone()))
+    }
+
+    /// Checks `params` for `workflow`, without running it.
+    pub fn check_workflow(&self, workflow: &str, params: serde_json::Value) -> Result<(), String> {
+        self.call(workflow, |worker| {
+            worker.check_workflow(workflow, params.clone())
+        })
     }
 
     /// Makes a call of `node`, on a worker started if there is none.
@@ -153,9 +165,9 @@ impl Supervised {
                 *slot = Some(worker);
                 Ok(answer)
             }
-            Err(Failed::Answer { message, .. }) => {
+            Err(why @ (Failed::Answer { .. } | Failed::Cancelled)) => {
                 *slot = Some(worker);
-                Err(message)
+                Err(why.to_string())
             }
             // The worker is dropped, and so stopped: the next call starts another.
             Err(Failed::Broken(_)) if lock(&self.watch.0).closed => {

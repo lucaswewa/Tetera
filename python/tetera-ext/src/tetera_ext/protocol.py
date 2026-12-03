@@ -1,9 +1,9 @@
 """The messages between a worker and the host (P2.04b, ADR-0028).
 
 A message is its length, a little-endian 32-bit number, then that many bytes of JSON. It has an
-ID and a type. A question's answer, `done` or `error`, has the question's ID; each side counts
-its own questions. The worker's end of the socket is its file descriptor 3, so whatever it
-prints can't break a message.
+ID and a type. A question's answer, `done`, `error` or `cancelled`, has the question's ID; each
+side counts its own questions. The worker's end of the socket is its file descriptor 3, so
+whatever it prints can't break a message.
 """
 
 import json
@@ -28,6 +28,8 @@ WORKERS_END = 3
 
 _LENGTH = struct.Struct("<I")
 
+_ANSWERS = ("done", "error", "cancelled")
+
 Message = dict[str, Any]
 
 
@@ -41,6 +43,11 @@ class ProtocolError(Exception):
 
 class HostError(Exception):
     """The host answered a question with an error."""
+
+
+class Cancelled(BaseException):
+    """The run was cancelled. It isn't an `Exception`, so that a workflow's `except Exception`
+    doesn't stop it."""
 
 
 class Channel:
@@ -109,8 +116,10 @@ class Channel:
             message = self.receive()
             if message["type"] == "ping":
                 self.send(message["id"], "done", value=None)
-            elif message["type"] not in ("done", "error") or message["id"] != id:
+            elif message["type"] not in _ANSWERS or message["id"] != id:
                 raise ProtocolError(f"`{message['type']}` came, when question {id} was asked")
+            elif message["type"] == "cancelled":
+                raise Cancelled
             elif message["type"] == "error":
                 raise HostError(message.get("message", "it said nothing of why"))
             else:
@@ -136,6 +145,8 @@ class Channel:
             try:
                 value = answer(message)
                 self.send(message["id"], "done", value=value)
+            except Cancelled:
+                self.send(message["id"], "cancelled")
             except (Closed, ProtocolError, OSError):
                 # The channel is of no more use.
                 raise

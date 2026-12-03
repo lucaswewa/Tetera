@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Approved by the owner**, 2026-11-30, with every answer it assumed to Q53–Q62 |
-| Covers | Every phase of Milestone 2, extensions: P2.00 and P2.01a–P2.08b; P2.01c, P2.02b, P2.03c, P2.04b, P2.04d, P2.06a′ and P2.06a″ from the splits of P2.01b, P2.02a, P2.03b, P2.04a, P2.04c, P2.06a and P2.06a′, 2026-12-01 to 03 |
+| Covers | Every phase of Milestone 2, extensions: P2.00 and P2.01a–P2.08b; P2.01c, P2.02b, P2.03c, P2.04b, P2.04d, P2.06a′, P2.06a″ and P2.06b′ from the splits of P2.01b, P2.02a, P2.03b, P2.04a, P2.04c, P2.06a, P2.06a′ and P2.06b, 2026-12-01 to 03 |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.12](../implementation-plan.md#612-extensions) gives the design, its [§9](../implementation-plan.md#milestone-2-extensions) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | M1 as merged (`d2f28f3`); [M1's retrospective](../m1/retrospective.md), what M2 inherits and how estimates went; OScope's documents on its packages, Rust ABI and Python runtime (its ADRs 0018–0020 and the notes of its P24–P27), read for their ideas under ADR-0002 |
 
@@ -52,13 +52,14 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | [P2.06a](#p206a-workflow-extensions-in-rust) | Workflow extensions in Rust | P2.05 | 1,510 | 1,960 | G1 |
 | [P2.06a′](#p206a-the-instrument-for-workflows) | The instrument for workflows | P2.06a | 1,240 | 1,610 | G1, G2 |
 | [P2.06a″](#p206a-the-workflows-thing-and-ext-spiral-scan) | The `workflows` Thing, and `ext-spiral-scan` | P2.06a′ | 1,180 | 1,530 | G1, G2 |
-| [P2.06b](#p206b-workflow-extensions-in-python) | Workflow extensions in Python | P2.06a″ | 1,120 | 1,460 | G1, G1p |
-| [P2.07a](#p207a-artifacts) | Artifacts | P2.06b | 1,450 | 1,890 | G1, G1p |
+| [P2.06b](#p206b-workflow-extensions-in-python) | Workflow extensions in Python | P2.06a″ | 1,460 | 1,900 | G1, G1p |
+| [P2.06b′](#p206b-python-workflows-looked-after) | Python workflows looked after | P2.06b | 670 | 870 | G1, G1p |
+| [P2.07a](#p207a-artifacts) | Artifacts | P2.06b′ | 1,450 | 1,890 | G1, G1p |
 | [P2.07b](#p207b-ui-panels-as-data) | UI panels as data | P2.07a | 920 | 1,200 | G1, G1p |
 | [P2.08a](#p208a-the-developer-kit) | The developer kit | P2.07b | 1,450 | 1,890 | G1, G1p, G2 |
 | [P2.08b](#p208b-milestone-2-close) | Milestone 2 close | all | 900 | 1,170 | G3 |
 
-**In all:** 24 phases, about **28,100 lines** by first estimates, P2.01c, P2.02b, P2.03c, P2.04b, P2.04d, P2.06a′ and P2.06a″ from the splits of P2.01b, P2.02a, P2.03b, P2.04a, P2.04c, P2.06a and P2.06a′, about 36,500 at ×1.3. The plan's eight are split along their seams before they start (Q53): M1's 21 phases became 49, most split when their second estimates passed the cap. P2.00 is new: M1's retrospective found the status's false faults (Q54).
+**In all:** 25 phases, about **28,600 lines** by first estimates, P2.01c, P2.02b, P2.03c, P2.04b, P2.04d, P2.06a′, P2.06a″ and P2.06b′ from the splits of P2.01b, P2.02a, P2.03b, P2.04a, P2.04c, P2.06a, P2.06a′ and P2.06b, about 37,200 at ×1.3. The plan's eight are split along their seams before they start (Q53): M1's 21 phases became 49, most split when their second estimates passed the cap. P2.00 is new: M1's retrospective found the status's false faults (Q54).
 
 - **Over 2,000 at ×1.3:** none.
 - **Over the 1,500 target, first estimate:** P2.06a, split before its code, 2026-12-03.
@@ -708,25 +709,57 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | Depends on | P2.06a″ |
 | ADRs | 0029 (Python) |
 | Gates | G1, G1p |
-| First estimate | code 470 (the host answering a worker's instrument calls 200; `@workflow` and the instrument in Python 200; cancelling across 70) · tests 440 · examples 150 · docs-as-code 30 · glue 30 = **1,120** (1,460 at ×1.3) |
+| First estimate | code 470 (the host answering a worker's instrument calls 200; `@workflow` and the instrument in Python 200; cancelling across 70) · tests 440 · examples 150 · docs-as-code 30 · glue 30 = **1,120** (1,460 at ×1.3), with P2.06b′'s |
+| Second estimate | code 710 (the messages and the run in the host 240; its calls shared with Rust's 50; `@workflow` 100; the instrument in Python 210; the worker's loop 30; the sample 80) · tests 560 · examples 110 · docs-as-code 50 · glue 30 = **1,460** (1,900 at ×1.3) |
 
 **Goal.** The same workflows, written in Python.
 
 **Scope.**
 
+- **A worker of its own for each run,** ended with the run. The nodes' worker stays free, so a run's frame can go through a recipe of the same extension's nodes.
 - **The worker asks, the host answers:** a running workflow's instrument calls go to the host as messages with their IDs, frames coming back in segments.
 - **`@workflow(id, …)`** in `tetera_ext`, its parameters as `@node`'s; `instrument` as an object of the same calls as Rust's.
-- **Cancelling:** the next instrument call raises `Cancelled`; a workflow that goes on is stopped with its worker after the grace.
-- **Time-outs:** a workflow's run has no call time-out, but its worker must answer pings.
+- **Cancelling:** the next instrument call raises `Cancelled`.
 - **`ext-py-spiral-scan`:** `ext-spiral-scan` in Python, making the same positions.
+
+**Out of scope.** Pings, and stopping a run that goes on after a cancel (P2.06b′); Python workflows that use the GPU (Q32).
+
+**Try it.** `workflow --python` (`tetera-ext`): `ext-py-spiral-scan` installed, run on a pretend instrument, and cancelled.
+
+**Done when.** The Python spiral scan makes the same positions as the Rust one, and a cancel ends it.
+
+**Tests** (`TETERA_PYTHON=1`)**.** Each instrument call from Python; frames lent and freed; the permission; a cancel; a worker that dies mid-run; the two spirals' positions equal. **Broken on purpose:** `Cancelled` raised on the next call.
+
+**Open questions.** None.
+
+---
+
+## P2.06b′: Python workflows looked after
+
+| | |
+|---|---|
+| Crates | `tetera-ext`, `python/tetera-ext`, `tetera-api` |
+| Depends on | P2.06b |
+| ADRs | 0029 (Python) |
+| Gates | G1, G1p |
+| First estimate | code 200 (pings 90; a run stopped after the grace, and with the server, 110) · tests 330 · examples 90 · docs-as-code 30 · glue 20 = **670** (870 at ×1.3) |
+
+**Goal.** A Python workflow that hangs, or won't stop, costs its own run and nothing else.
+
+**Scope.**
+
+- **Cancelling:** a workflow that goes on is stopped with its worker after the grace.
+- **Time-outs:** a workflow's run has no call time-out, but its worker must answer pings.
+- **The server's stop** stops a run's worker too.
+- **`workflows --python`:** the web example, with `ext-py-spiral-scan`.
 
 **Out of scope.** Python workflows that use the GPU (Q32).
 
-**Try it.** `workflows --python`: `ext-py-spiral-scan` run and cancelled, as in P2.06a″.
+**Try it.** `workflows --python` (`tetera-api`): `ext-py-spiral-scan` run and cancelled, as in P2.06a″.
 
-**Done when.** The Python spiral scan makes the same positions as the Rust one, and a cancel stops it.
+**Done when.** A cancel stops any Python workflow within the grace, and a hung worker fails its run.
 
-**Tests** (`TETERA_PYTHON=1`)**.** Each instrument call from Python; a cancel; a workflow that ignores it; a worker that dies mid-run; the two spirals' positions equal. **Broken on purpose:** `Cancelled` raised on the next call.
+**Tests** (`TETERA_PYTHON=1`)**.** A workflow that ignores a cancel; a worker that answers no pings; one that computes for long and does; the server's stop mid-run; the web. **Broken on purpose:** the stop after the grace, and the ping.
 
 **Open questions.** None.
 
@@ -737,7 +770,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | | |
 |---|---|
 | Crates | `tetera-store`, `tetera-ext-sdk`, `tetera-ext`, `python/tetera-ext`, `tetera-api` |
-| Depends on | P2.06b |
+| Depends on | P2.06b′ |
 | ADRs | 0030 artifacts and UI panels from extensions |
 | Gates | G1, G1p |
 | First estimate | code 660 (the kinds and their checks 200; stored with a result or a dataset, indexed, 180; written from the SDKs, Rust and Python, 180; served, 100) · tests 540 · examples 160 · docs-as-code 50 · glue 40 = **1,450** (1,890 at ×1.3) |

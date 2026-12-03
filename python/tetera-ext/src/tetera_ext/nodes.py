@@ -102,8 +102,7 @@ class Node:
             if p.annotation is p.empty:
                 raise TypeError(f"`{p.name}` has no type hint")
             if p.kind is p.KEYWORD_ONLY:
-                default = schema.REQUIRED if p.default is p.empty else p.default
-                parameters.append(Parameter.of(p.name, p.annotation, default))
+                parameters.append(Parameter.of_function(p))
             elif p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
                 raise TypeError(f"`{p}` takes any number of them: a node's are named")
             elif p.default is not p.empty:

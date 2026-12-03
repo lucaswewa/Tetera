@@ -170,6 +170,7 @@ def test_the_hosts_error_is_raised(ends):
     [
         {"id": 2, "type": "done"},
         {"id": 2, "type": "error", "message": "x"},
+        {"id": 2, "type": "cancelled"},
         {"id": 1, "type": "run"},
     ],
 )
@@ -212,6 +213,25 @@ def test_an_answer_that_cant_be_sent_is_an_error_and_the_next_is_served(ends):
     error, pong = host.said()
     assert error["type"] == "error" and "not JSON serializable" in error["message"]
     assert pong["type"] == "done"
+
+
+def test_cancelled_goes_both_ways_and_the_next_is_served(ends):
+    channel, host = ends
+
+    def work(message):
+        return channel.ask("instrument", request=message["request"])
+
+    host.send(id=1, type="work", request="move")
+    # The answer to its question, and the next of the host's.
+    host.send(id=1, type="cancelled")
+    host.send(id=2, type="ping")
+    host.end.shutdown(socket.SHUT_WR)
+    channel.serve({"work": work})
+    assert host.said() == [
+        {"id": 1, "type": "instrument", "request": "move"},
+        {"id": 1, "type": "cancelled"},
+        {"id": 2, "type": "done", "value": None},
+    ]
 
 
 @pytest.mark.parametrize("error", [Closed, ProtocolError, BrokenPipeError])

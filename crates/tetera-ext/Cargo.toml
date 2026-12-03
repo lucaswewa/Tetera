@@ -10,7 +10,7 @@ publish.workspace = true
 
 # Its tests, and these examples, run Python when `TETERA_PYTHON=1` (G1p, P2.04b).
 [package.metadata.tetera.python]
-examples = ["python-node", "shm"]
+examples = ["python-node", "shm", "workflow"]
 
 [features]
 # The pipeline's CUDA paths, for the tests of an extension node between GPU nodes (P2.03a).

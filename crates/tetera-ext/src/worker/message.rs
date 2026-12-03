@@ -1,7 +1,7 @@
 //! What the server and a worker say to each other, as JSON.
 //!
 //! Every message has an ID. A question's ID is picked by the side that asks; its answer,
-//! [`Body::Done`] or [`Body::Error`], has the same one. Each side counts its own questions, so
+//! [`Body::Done`], [`Body::Error`] or [`Body::Cancelled`], has the same one. Each side counts its own questions, so
 //! the two sides' IDs don't have to differ.
 
 use serde::{Deserialize, Serialize};
@@ -37,7 +37,7 @@ pub enum Body {
     },
     /// The server asks whether the worker is well.
     Ping,
-    /// The server asks what nodes the worker has.
+    /// The server asks what nodes and workflows the worker has.
     Describe,
     /// The server asks the worker to run a node once.
     Run {
@@ -62,6 +62,25 @@ pub enum Body {
         /// The frame it will hold.
         frame: Frame,
     },
+    /// The server asks the worker to run a workflow.
+    Work {
+        /// The workflow's ID.
+        workflow: String,
+        /// Its parameters.
+        params: serde_json::Value,
+    },
+    /// The server asks whether a workflow takes some parameters, without running it.
+    CheckWorkflow {
+        /// The workflow's ID.
+        workflow: String,
+        /// Its parameters.
+        params: serde_json::Value,
+    },
+    /// The worker, during a workflow, makes one of the instrument's calls.
+    Instrument {
+        /// The call, as the SDK's `Request` is sent.
+        request: serde_json::Value,
+    },
     /// The answer.
     Done {
         /// What was asked for; null if nothing was.
@@ -76,6 +95,8 @@ pub enum Body {
         #[serde(default)]
         trace: String,
     },
+    /// There is no answer, as the run was cancelled.
+    Cancelled,
 }
 
 impl Body {
@@ -88,8 +109,12 @@ impl Body {
             Self::Run { .. } => "run",
             Self::Check { .. } => "check",
             Self::Output { .. } => "output",
+            Self::Work { .. } => "work",
+            Self::CheckWorkflow { .. } => "check_workflow",
+            Self::Instrument { .. } => "instrument",
             Self::Done { .. } => "done",
             Self::Error { .. } => "error",
+            Self::Cancelled => "cancelled",
         }
     }
 }

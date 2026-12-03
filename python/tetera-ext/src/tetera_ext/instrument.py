@@ -1,0 +1,232 @@
+"""The instrument, lent to a workflow for its run (P2.06b, ADR-0029): the same calls as a Rust
+workflow's.
+
+- **Each call needs the `instrument` permission** in the manifest. A call that is refused, or
+  fails, raises `InstrumentError`.
+- **Once the run is cancelled, every call raises `Cancelled`,** which ends the workflow. It
+  isn't an `Exception`, so `except Exception` doesn't stop it.
+- **At most 8 frames are held at once.** A frame is freed when nothing refers to it, at the end
+  of its `with`, or by `release()`.
+
+Positions are in µm, and times in ms.
+"""
+
+import math
+import weakref
+from collections import deque
+from dataclasses import dataclass
+from typing import Any, NamedTuple
+
+import numpy as np
+
+from . import values
+from .protocol import Channel, HostError
+from .values import Raw
+
+
+class InstrumentError(Exception):
+    """A call that the instrument refused, or that failed: why."""
+
+
+class Position(NamedTuple):
+    """A position of the stage, µm. `instrument.move_to(*position)` goes there."""
+
+    x: float
+    y: float
+    z: float
+
+
+@dataclass(frozen=True)
+class Objective:
+    """An objective."""
+
+    name: str
+    magnification: float
+    numerical_aperture: float
+
+
+@dataclass(frozen=True)
+class Light:
+    """A light."""
+
+    channel: str
+    """Its name."""
+    on: bool
+    intensity: float
+    """How bright, from 0 to 1."""
+    colour_temperature_k: float | None = None
+    """Its colour temperature, K, if it has one."""
+
+
+@dataclass(frozen=True)
+class Camera:
+    """The camera, as a run's frames are taken."""
+
+    exposure_ms: float | None = None
+    gain: float | None = None
+
+
+@dataclass(frozen=True)
+class State:
+    """How the instrument is."""
+
+    position: Position
+    objective: Objective | None
+    """The one fitted."""
+    lights: list[Light]
+    camera: Camera
+    field: tuple[float, float]
+    """A frame's width and height at the sample, µm."""
+
+
+@dataclass(frozen=True)
+class Focused:
+    """What autofocus found."""
+
+    z: float | None
+    """The focus's z, µm, where the stage is: none if it found none, and the stage is where it
+    was."""
+    why: str | None
+    """Why it found none."""
+
+
+@dataclass(frozen=True)
+class Made:
+    """A dataset, finished."""
+
+    id: str
+    frames: int
+
+
+class Frame:
+    """A frame the instrument took."""
+
+    image: np.ndarray | Raw
+    """Its samples: a `Raw`, or the array its recipe made. They are read-only, and stay as they
+    are after the frame is freed."""
+    position: Position
+    """Where the stage was."""
+    numbers: dict[str, float]
+    """The numbers its recipe gave."""
+
+    def __init__(self, instrument: "Instrument", reply: dict[str, Any]) -> None:
+        answer = reply["answer"]
+        self._instrument = instrument
+        self._number = answer["frame"]
+        # Only noted when the frame goes, which may be in the middle of another call.
+        self._free = weakref.finalize(self, instrument._dropped.append, self._number)
+        self._free.atexit = False
+        self.image = values.read(reply["frame"])
+        self.position = Position(**answer["position"])
+        # JSON has no NaN: such a number comes as nothing.
+        numbers = answer.get("numbers", {})
+        self.numbers = {name: math.nan if n is None else n for name, n in numbers.items()}
+
+    def release(self) -> None:
+        """Frees it, now. A frame that is free can't be added to a dataset."""
+        self._free()
+        self._instrument._free_dropped()
+
+    def __enter__(self) -> "Frame":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.release()
+
+
+class Instrument:
+    """The instrument, during a workflow's run."""
+
+    def __init__(self, channel: Channel) -> None:
+        self._channel = channel
+        # The numbers of the frames that went, and that the host isn't told of yet.
+        self._dropped: deque[int] = deque()
+
+    def _reply(self, call: str, **fields: Any) -> dict[str, Any]:
+        try:
+            return self._channel.ask("instrument", request={"call": call, **fields})
+        except HostError as e:
+            raise InstrumentError(str(e)) from None
+
+    def _free_dropped(self) -> None:
+        while self._dropped:
+            self._reply("release", frame=self._dropped.popleft())
+
+    def _ask(self, call: str, **fields: Any) -> Any:
+        self._free_dropped()
+        return self._reply(call, **fields)["answer"]
+
+    def state(self) -> State:
+        """How it is."""
+        answer = self._ask("state")
+        fitted = answer["objective"]
+        return State(
+            position=Position(**answer["position"]),
+            objective=None if fitted is None else Objective(**fitted),
+            lights=[Light(**light) for light in answer["lights"]],
+            camera=Camera(**answer["camera"]),
+            field=tuple(answer["field"]),
+        )
+
+    def move_to(self, x: float, y: float, z: float) -> Position:
+        """Moves the stage, and waits until it is still: where it is."""
+        to = {"x": float(x), "y": float(y), "z": float(z)}
+        return Position(**self._ask("move", to=to))
+
+    def light(
+        self,
+        channel: str,
+        *,
+        on: bool,
+        intensity: float,
+        colour_temperature_k: float | None = None,
+    ) -> Light:
+        """Sets a light: as it is then."""
+        answer = self._ask(
+            "light",
+            channel=channel,
+            on=bool(on),
+            intensity=float(intensity),
+            colour_temperature_k=_number(colour_temperature_k),
+        )
+        return Light(**answer)
+
+    def camera(self, *, exposure_ms: float | None = None, gain: float | None = None) -> Camera:
+        """Sets the camera, for this run: as it is then. What is left out stays as it is."""
+        answer = self._ask("camera", exposure_ms=_number(exposure_ms), gain=_number(gain))
+        return Camera(**answer)
+
+    def snap(self, recipe: str | None = None, *, settle_ms: float | None = None) -> Frame:
+        """Takes a frame: raw, or through `recipe`, which gives one frame or image, and may give
+        numbers. Its exposure starts once the stage has been still for `settle_ms`, 50 when not
+        given."""
+        self._free_dropped()
+        return Frame(self, self._reply("snap", recipe=recipe, settle_ms=_number(settle_ms)))
+
+    def autofocus(self) -> Focused:
+        """Focuses, with the stock autofocus."""
+        return Focused(**self._ask("autofocus"))
+
+    def dataset(self, project: str, name: str, *, frames: int) -> None:
+        """Makes dataset `name` in `project`, for this run to add `frames` frames to, at most.
+        There is one at a time."""
+        self._ask("dataset", project=project, name=name, frames=int(frames))
+
+    def add(self, frame: Frame) -> int:
+        """Adds `frame` to the dataset, as the camera took it, with its position: how many it
+        has."""
+        return self._ask("add", frame=frame._number)
+
+    def finish(self) -> Made:
+        """Finishes the dataset. One left open is finished when the run ends, if it has
+        frames."""
+        return Made(**self._ask("finish"))
+
+    def progress(self, done: float, message: str) -> None:
+        """Says how far the run has got: `done` from 0 to 1, and what it is doing."""
+        self._ask("progress", done=float(done), message=message)
+
+
+def _number(given: float | None) -> float | None:
+    """`given`, as a plain number if it is one: NumPy's aren't all JSON's."""
+    return None if given is None else float(given)

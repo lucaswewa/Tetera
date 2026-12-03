@@ -9,6 +9,7 @@
 //! - [`environment`]: its own Python and libraries, made at install; [`installed`]: an installed
 //!   Python extension (P2.04d).
 //! - [`supervised`]: a worker looked after (P2.04e).
+//! - `work`: a workflow's run, on a worker of its own (P2.06b).
 
 pub mod channel;
 pub mod environment;
@@ -18,6 +19,7 @@ pub mod message;
 pub mod process;
 pub mod sdk;
 pub mod supervised;
+mod work;
 
 pub use channel::{Broken, Channel, Failed, MAX_MESSAGE};
 pub use environment::{Python, PythonOptions};
@@ -30,6 +32,7 @@ pub use supervised::{Supervised, TOO_MANY, WorkerState};
 
 use serde::Deserialize;
 use std::time::{Duration, Instant};
+use tetera_ext_sdk::Stop;
 use tetera_ext_sdk::owned::Data;
 
 /// What a worker said of itself when it started.
@@ -68,7 +71,7 @@ impl Channel {
         };
         if protocol != PROTOCOL {
             let why = format!("it speaks version {protocol}, and this Tetera {PROTOCOL}");
-            self.answer(id, Err(why.clone()))?;
+            self.answer(id, Err(why.clone().into()))?;
             return Err(Broken::Protocol(why));
         }
         self.answer(id, Ok(serde_json::Value::Null))?;
@@ -124,8 +127,8 @@ impl Channel {
             inputs: sent.iter().map(|s| s.value.clone()).collect(),
         };
         let answer = self.ask(question, |theirs| match theirs {
-            Body::Output { index, frame } => outputs.make(index, frame, pool).map(Into::into),
-            other => Err(format!("a run can't ask `{}`", other.name())),
+            Body::Output { index, frame } => Ok(outputs.make(index, frame, pool)?.into()),
+            other => Err(format!("a run can't ask `{}`", other.name()).into()),
         })?;
         let ran: Ran = serde_json::from_value(answer)
             .map_err(|e| failed(format!("its outputs can't be read: {e}")))?;
@@ -138,6 +141,32 @@ impl Channel {
         let node = node.to_owned();
         let none = |_| Err("not while it checks parameters".into());
         self.ask(Body::Check { node, params }, none).map(|_| ())
+    }
+
+    /// Checks `params` for `workflow`, without running it.
+    pub fn check_workflow(
+        &mut self,
+        workflow: &str,
+        params: serde_json::Value,
+    ) -> Result<(), Failed> {
+        let workflow = workflow.to_owned();
+        let none = |_| Err("not while it checks parameters".into());
+        let question = Body::CheckWorkflow { workflow, params };
+        self.ask(question, none).map(|_| ())
+    }
+
+    /// Runs `workflow`: its result. Each call it makes of the instrument is `theirs` to answer.
+    pub fn work(
+        &mut self,
+        workflow: &str,
+        params: serde_json::Value,
+        mut theirs: impl FnMut(serde_json::Value) -> Result<serde_json::Value, Stop>,
+    ) -> Result<serde_json::Value, Failed> {
+        let workflow = workflow.to_owned();
+        self.ask(Body::Work { workflow, params }, |asked| match asked {
+            Body::Instrument { request } => theirs(request),
+            other => Err(format!("a workflow can't ask `{}`", other.name()).into()),
+        })
     }
 
     /// What the last run that succeeded took.

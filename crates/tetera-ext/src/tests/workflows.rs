@@ -40,19 +40,19 @@ fn loaded(permissions: &str) -> Loaded {
 /// A pretend instrument: what it was asked, the frames that aren't released, and a cancel it
 /// sets once it was asked so often.
 #[derive(Default)]
-struct Pretend {
-    asked: Vec<Request>,
+pub(super) struct Pretend {
+    pub(super) asked: Vec<Request>,
     taken: u64,
-    out: Vec<u64>,
-    most_out: usize,
+    pub(super) out: Vec<u64>,
+    pub(super) most_out: usize,
     cancel_at: Option<usize>,
     /// What says that a frame is taken, with none.
     frameless: bool,
-    cancel: AtomicBool,
+    pub(super) cancel: AtomicBool,
 }
 
 impl Pretend {
-    fn cancelling(at: usize) -> Self {
+    pub(super) fn cancelling(at: usize) -> Self {
         Self {
             cancel_at: Some(at),
             ..Self::default()
@@ -172,7 +172,7 @@ fn run_for(
 }
 
 /// A pretend instrument whose cancel is the run's.
-struct Cancelling<'a>(&'a mut Pretend, &'a AtomicBool);
+pub(super) struct Cancelling<'a>(pub(super) &'a mut Pretend, pub(super) &'a AtomicBool);
 
 impl Instrument for Cancelling<'_> {
     fn ask(&mut self, request: Request) -> Result<Answer> {
@@ -566,7 +566,7 @@ fn the_workflows_loaded_are_listed_and_found() {
         panic!("{:?}", extensions.workflows())
     };
     assert_eq!(
-        (only.id.as_str(), only.extension(), only.version()),
+        (only.id.as_str(), only.extension(), &only.version()[..]),
         (ID, "org.example.one", "0.1.0")
     );
     assert_eq!(only.summary, "Does as its parameters say.");
