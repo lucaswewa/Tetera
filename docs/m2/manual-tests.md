@@ -180,3 +180,14 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch.
   3. Stop it with Ctrl-C and start it again — expect "extension org.tetera.samples.threshold 0.1.0: loaded, 1 nodes".
   4. Start it with `TETERA_UV=/no/such/uv` on another data root, and upload `good.tetx` — expect "uv isn't where TETERA_UV says".
 - **Result:** see the [notes](notes/P2.04d-environments-at-install.md#manual-test).
+
+## P2.04e: The worker's supervision
+
+- **Prerequisites:** the phase's branch; uv; Python 3 for its `zipfile`; `curl`.
+- [ ] `cargo run --release -p tetera-ext --example python-node -- --crash` — expect, after the rest, a node that ends its process and one that never ends: each fails its own call, and a new worker serves the next.
+- [ ] Copy `configs/` to a folder of your own, set `call_s = 0` in its `tetera.toml`, and run `cargo run --release -p tetera-server -- --config <folder>/tetera.toml --check` — expect it refused, naming `call_s`. With `call_s = 33`, expect it shown.
+- [ ] **On a server.**
+  1. Write a file `/dev/shm/tetera-<number>-0`, where `<number>` is that of a process that has ended. Start `cargo run --release -p tetera-server -- --port 8311 --data-root /tmp/p204e` — expect the file gone.
+  2. Upload the sample as P2.04d's entry does, stop the server with Ctrl-C, and start it again — expect `curl -s http://127.0.0.1:8311/status/status` to say `1 loaded` under `extensions`.
+- [ ] After all of it, `ls /dev/shm`, and `ps -eo args | grep "[p]ython.* -m tetera_ext"` — expect no `tetera-…`, and no worker.
+- **Result:** see the [notes](notes/P2.04e-the-workers-supervision.md#manual-test).

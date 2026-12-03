@@ -82,6 +82,7 @@ pub struct Service {
     server: ThingServer,
     jobs: Arc<JobService>,
     store: Arc<Store>,
+    extensions: Arc<Extensions>,
 }
 
 impl std::fmt::Debug for Service {
@@ -155,6 +156,8 @@ pub struct Options {
     pub upload_limit: u64,
     /// The VRAM the extensions share, MiB, on the GPU (P2.03b).
     pub extensions_vram_mib: u64,
+    /// How Python extensions are installed and run (P2.04e).
+    pub python: tetera_ext::worker::Python,
 }
 
 /// The VRAM the extensions share by default, MiB (P2.03b).
@@ -172,6 +175,7 @@ impl Default for Options {
             power: Power::new(PowerOptions::default(), Arc::new(Refuse)),
             upload_limit: crate::extensions::UPLOAD_LIMIT,
             extensions_vram_mib: EXTENSIONS_VRAM_MIB,
+            python: tetera_ext::worker::Python::default(),
         }
     }
 }
@@ -229,6 +233,7 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
         power,
         upload_limit,
         extensions_vram_mib,
+        python,
     } = options;
     let jobs = &jobs;
     let budget = instrument.budgets.as_ref().and_then(|b| {
@@ -247,6 +252,7 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
     let recipes = Arc::new(tetera_store::Recipes::open(&roots.data.join(DATABASE))?);
     instrument.attach_recipes(recipes.clone());
     let mut extensions = Extensions::open(&roots.data.join(tetera_ext::installed::FOLDER))?;
+    extensions.set_python(python);
     // The GPU, for those with the `gpu` permission, under a budget of their own (P2.03b).
     match extensions_gpu(&instrument, extensions_vram_mib) {
         Ok(gpu) => {
@@ -288,7 +294,7 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
         .service(recipes)
         .service(Arc::new(logs))
         .service(Arc::new(power))
-        .service(extensions)
+        .service(extensions.clone())
         .service(registry)
         .thing(THINGS[0], System::default())
         .thing(THINGS[1], Simulation::default())
@@ -317,6 +323,7 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
         server,
         jobs: service,
         store,
+        extensions,
     })
 }
 
@@ -338,10 +345,15 @@ impl Service {
         listener: TcpListener,
         shutdown: impl Future<Output = ()> + Send + 'static,
     ) -> Result<()> {
-        self.server
+        let served = self
+            .server
             .serve_with(listener, shutdown)
             .await
-            .map_err(|e| Error::internal(format!("the server failed: {e}")))
+            .map_err(|e| Error::internal(format!("the server failed: {e}")));
+        // However it stopped, no worker is left (P2.04e).
+        let extensions = self.extensions;
+        let _ = tokio::task::spawn_blocking(move || extensions.stop_workers()).await;
+        served
     }
 
     /// The server itself, for teta-wot's in-process test client.
@@ -355,6 +367,59 @@ impl Service {
 mod tests {
     use super::*;
     use crate::instrument::tests::instrument;
+
+    /// The sample Python extension's package.
+    fn sample() -> Vec<u8> {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../extensions/samples/python/ext-py-threshold");
+        let mut writer = tetera_ext::Writer::new();
+        for name in ["manifest.toml", "pyproject.toml", "uv.lock", "threshold.py"] {
+            let bytes = std::fs::read(folder.join(name)).unwrap();
+            writer.file(name, &bytes).unwrap();
+        }
+        writer.finish().unwrap()
+    }
+
+    #[test]
+    fn no_worker_is_left_when_the_server_stops() {
+        if std::env::var("TETERA_PYTHON").is_ok_and(|v| v == "1") {
+            let scratch = crate::tests::Scratch::new();
+            let roots = || Roots::make(scratch.0.join("data"), scratch.0.join("scratch")).unwrap();
+            let folder = roots().data.join(tetera_ext::installed::FOLDER);
+            let package = std::io::Cursor::new(sample());
+            Extensions::open(&folder).unwrap().install(package).unwrap();
+
+            let options = Options {
+                python: tetera_ext::worker::Python {
+                    call_limit: std::time::Duration::from_secs(7),
+                    ..tetera_ext::worker::Python::default()
+                },
+                ..Options::default()
+            };
+            let service = build_from(Arc::new(instrument()), roots(), options).unwrap();
+            let image = tetera_ext::Data::U8 {
+                width: 2,
+                height: 1,
+                channels: 1,
+                samples: vec![1, 200],
+            };
+            let worker = service.extensions.python()[0].clone();
+            let made = worker.run("samples.threshold", serde_json::json!({}), &[image]);
+            assert_eq!(made.unwrap().len(), 2);
+            let pid = service.extensions.workers()[0].pid.unwrap();
+            let process = std::path::Path::new("/proc").join(pid.to_string());
+            assert!(process.exists());
+
+            let runtime = tokio::runtime::Runtime::new().unwrap();
+            runtime.block_on(async {
+                let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+                service.serve(listener, async {}).await.unwrap();
+            });
+            assert!(!process.exists(), "{pid} still runs");
+        } else {
+            eprintln!("skipped: set TETERA_PYTHON=1 to run Python tests");
+        }
+    }
 
     #[test]
     fn without_a_gpu_the_extensions_are_lent_none_and_told_why() {

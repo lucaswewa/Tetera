@@ -18,13 +18,13 @@
 
 use crate::manifest::{Manifest, check_id};
 use crate::package::Package;
-use crate::worker::{self, Python, PythonExtension};
+use crate::worker::{self, Python, Supervised, WorkerState};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use tetera_core::{Error, Result};
 
 /// The extensions' folder, in the data root.
@@ -148,8 +148,8 @@ pub struct Extensions {
     pub(crate) plan: Plan,
     pub(crate) loaded: Vec<crate::loader::Loaded>,
     pub(crate) gpu: crate::gpu::Lent,
-    pub(crate) python: Vec<PythonExtension>,
-    making: Python,
+    pub(crate) python: Vec<Arc<Supervised>>,
+    pub(crate) making: Python,
     changing: Mutex<()>,
     fail_at: Mutex<Option<String>>,
 }
@@ -177,6 +177,9 @@ impl Extensions {
             fs::remove_dir_all(&incoming).map_err(|e| failed(&incoming, "emptied", e))?;
         }
         fs::create_dir(&incoming).map_err(|e| failed(&incoming, "made", e))?;
+        // Shared memory that a killed server, or anything else of Tetera's, left.
+        let cleared = tetera_shm::clear_dead();
+        tracing::debug!("{cleared} pieces of shared memory left by ended processes cleared");
         let plan = plan(root, true)?;
         for planned in &plan.extensions {
             match &planned.outcome {
@@ -213,9 +216,22 @@ impl Extensions {
         self.making = making;
     }
 
-    /// The Python extensions found at this start.
-    pub fn python(&self) -> &[PythonExtension] {
+    /// The Python extensions found at this start, each with its worker, started when it is
+    /// first needed.
+    pub fn python(&self) -> &[Arc<Supervised>] {
         &self.python
+    }
+
+    /// How each one's worker is.
+    pub fn workers(&self) -> Vec<WorkerState> {
+        self.python.iter().map(|p| p.state()).collect()
+    }
+
+    /// Stops every worker for good, as the server stops.
+    pub fn stop_workers(&self) {
+        for python in &self.python {
+            python.stop();
+        }
     }
 
     /// The folder packages arrive in, emptied at each start.

@@ -332,8 +332,12 @@ pub fn jobs(active: usize, failed: &[Job], stuck: &[(String, Duration)]) -> Subs
 }
 
 /// The extensions' health, from this start's load plan (P2.01c): Degraded by each extension
-/// that failed to load, with why; OK otherwise, saying how many loaded.
-pub fn extensions(plan: &tetera_ext::Plan) -> Subsystem {
+/// that failed to load, and by each worker that failed too often in the last minute (P2.04e),
+/// with why; OK otherwise, saying how many loaded, and which workers are running.
+pub fn extensions(
+    plan: &tetera_ext::Plan,
+    workers: &[tetera_ext::worker::WorkerState],
+) -> Subsystem {
     let mut s = Subsystem::new("extensions");
     for p in &plan.extensions {
         if let tetera_ext::Outcome::Failed(why) = &p.outcome {
@@ -349,6 +353,22 @@ pub fn extensions(plan: &tetera_ext::Plan) -> Subsystem {
             1 => "1 loaded".to_owned(),
             n => format!("{n} loaded"),
         });
+    }
+    for worker in workers {
+        let id = &worker.id;
+        if worker.failures >= tetera_ext::worker::TOO_MANY {
+            // The first line says what happened; the rest is what Python printed.
+            let last = worker.last.as_deref().unwrap_or_default();
+            let why = last.lines().next().unwrap_or_default();
+            let n = worker.failures;
+            s.says(
+                Level::Degraded,
+                format!("`{id}`: its worker failed {n} times in a minute, last as {why}"),
+            );
+        } else if let Some(pid) = worker.pid {
+            s.reasons
+                .push(format!("`{id}`: its worker is running, process {pid}"));
+        }
     }
     s
 }
@@ -513,7 +533,7 @@ fn read(parts: &Parts, watch: &mut Watch, clock: &SystemClock, gpu_now: Option<G
             disks(&found),
             jobs(active.len(), &failed, &stuck),
             wsl(host::memory(), clock.drift()),
-            extensions(parts.extensions.plan()),
+            extensions(parts.extensions.plan(), &parts.extensions.workers()),
         ],
         UtcTime::now(),
     )

@@ -18,7 +18,7 @@ use crate::gpu::{Access, Lent};
 use crate::host::{Call, HOST};
 use crate::installed::{Extensions, Outcome};
 use crate::manifest::{Code, Manifest, Permission};
-use crate::worker;
+use crate::worker::{self, Supervised};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -105,7 +105,8 @@ impl Extensions {
                     .and_then(|()| worker::read(&root, &folder, &manifest, entry))
                     .map(|found| {
                         let nodes = found.description.nodes.len();
-                        self.python.push(found);
+                        let making = self.making.clone();
+                        self.python.push(Arc::new(Supervised::new(found, making)));
                         nodes
                     }),
             };

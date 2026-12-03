@@ -7,11 +7,13 @@ The host starts it in the extension's folder, with its end of the socket as desc
 
 import importlib
 import os
+import select
 import sys
+import threading
 from typing import Any
 
 from . import nodes, values
-from .protocol import Channel, Message
+from .protocol import WORKERS_END, Channel, Message
 
 
 def serve(channel: Channel, found: dict[str, nodes.Node]) -> None:
@@ -31,9 +33,24 @@ def serve(channel: Channel, found: dict[str, nodes.Node]) -> None:
     channel.serve({"describe": describe, "run": run})
 
 
+def end_with_host() -> None:
+    """Ends this process when the host's end of the socket closes, even in the middle of a
+    node: a host that is killed can't stop its workers."""
+    closed = select.poll()
+    # No event is asked for, as a hang-up is always told.
+    closed.register(WORKERS_END, 0)
+
+    def wait() -> None:
+        closed.poll()
+        os._exit(0)
+
+    threading.Thread(target=wait, name="end-with-host", daemon=True).start()
+
+
 def main() -> None:
     """Imports the module named, and serves."""
     channel = Channel.to_host()
+    end_with_host()
     # After the SDK, so that no module of the extension's can stand in for it; before Python's
     # own, as for any program.
     sys.path.insert(1, os.getcwd())

@@ -156,6 +156,7 @@ fn it_installs_with_its_libraries_and_a_start_runs_it_without_python() {
     let [found] = extensions.python() else {
         panic!("{:?}", extensions.plan())
     };
+    let found = found.extension();
     assert_eq!(found.description.nodes[0].id, "samples.threshold");
     assert!(!log.exists(), "no worker was started");
 
@@ -396,6 +397,46 @@ fn what_is_missing_or_wrong_at_a_start_fails_its_plan_and_not_the_server() {
     let mut extensions = open(&installed);
     extensions.load();
     assert_eq!(extensions.python().len(), 1);
+}
+
+#[test]
+fn every_worker_is_listed_and_stopped_together() {
+    python_or_skip!();
+    let scratch = Scratch::new();
+    let extensions = open(&scratch);
+    extensions
+        .install(Cursor::new(package(as_it_is, &[])))
+        .unwrap();
+    drop(extensions);
+    let mut extensions = open(&scratch);
+    extensions.load();
+    let image = Data::U8 {
+        width: 1,
+        height: 1,
+        channels: 1,
+        samples: vec![200],
+    };
+    let run =
+        || extensions.python()[0].run("samples.threshold", json!({}), std::slice::from_ref(&image));
+    run().unwrap();
+    let workers = extensions.workers();
+    assert_eq!(workers.len(), 1);
+    assert_eq!(workers[0].id, ID);
+    let process = Path::new("/proc").join(workers[0].pid.unwrap().to_string());
+    assert!(process.exists());
+    extensions.stop_workers();
+    assert!(!process.exists());
+    assert_eq!(run().unwrap_err(), "the server is stopping");
+}
+
+#[test]
+fn a_start_clears_the_shared_memory_of_ended_processes() {
+    let mut ended = std::process::Command::new("true").spawn().unwrap();
+    let left = Path::new("/dev/shm").join(format!("tetera-{}-1", ended.id()));
+    ended.wait().unwrap();
+    std::fs::write(&left, b"left").unwrap();
+    open(&Scratch::new());
+    assert!(!left.exists());
 }
 
 #[test]

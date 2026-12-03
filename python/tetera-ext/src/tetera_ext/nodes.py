@@ -14,6 +14,7 @@
 """
 
 import inspect
+import math
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -80,10 +81,21 @@ class Node:
     inputs: list[dict[str, Any]]
     outputs: list[dict[str, Any]]
     parameters: list[Parameter] = field(default_factory=list)
+    timeout_s: float | None = None
+    """How long a run may take, if it has a limit of its own."""
 
     @classmethod
-    def of(cls, id: str, summary: str, version: int, function: Callable[..., Any]) -> "Node":
+    def of(
+        cls,
+        id: str,
+        summary: str,
+        version: int,
+        function: Callable[..., Any],
+        timeout_s: float | None = None,
+    ) -> "Node":
         """The node `id`, from the function's signature."""
+        if timeout_s is not None and not (math.isfinite(timeout_s) and timeout_s > 0):
+            raise TypeError(f"its limit is a time in seconds above 0, not {timeout_s!r}")
         signature = inspect.signature(function, eval_str=True)
         inputs, parameters = [], []
         for p in signature.parameters.values():
@@ -119,11 +131,11 @@ class Node:
         for port in inputs + outputs:
             if _WORD.fullmatch(port["name"]) is None:
                 raise TypeError(f"`{port['name']}` isn't a lower-case word")
-        return cls(id, summary, version, function, inputs, outputs, parameters)
+        return cls(id, summary, version, function, inputs, outputs, parameters, timeout_s)
 
     def describe(self) -> dict[str, Any]:
         """What the host is told of it."""
-        return {
+        told = {
             "id": self.id,
             "version": self.version,
             "summary": self.summary,
@@ -134,6 +146,9 @@ class Node:
             "fusable": False,
             "stateful": False,
         }
+        if self.timeout_s is not None:
+            told["timeout_s"] = self.timeout_s
+        return told
 
     def run(self, inputs: list[Any], given: Any) -> list[Any]:
         """Its outputs, from its inputs and the parameters given."""
@@ -153,15 +168,18 @@ class Node:
 _NODES: dict[str, Node] = {}
 
 
-def node(id: str, summary: str, *, version: int = 1) -> Callable[[Any], Any]:
-    """Declares a function as node `id`. The function itself isn't changed, so it can be called
-    and tested as any other."""
+def node(
+    id: str, summary: str, *, version: int = 1, timeout_s: float | None = None
+) -> Callable[[Any], Any]:
+    """Declares a function as node `id`. A run that takes longer than `timeout_s`, or than the
+    server's limit if there is none, is stopped. The function itself isn't changed, so it can be
+    called and tested as any other."""
 
     def declare(function: Callable[..., Any]) -> Callable[..., Any]:
         if id in _NODES:
             raise ValueError(f"node `{id}` is declared twice")
         try:
-            _NODES[id] = Node.of(id, summary, version, function)
+            _NODES[id] = Node.of(id, summary, version, function, timeout_s)
         except TypeError as e:
             raise TypeError(f"node `{id}`: {e}") from e
         return function

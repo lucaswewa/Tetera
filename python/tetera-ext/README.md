@@ -20,6 +20,7 @@ def threshold(
 - **Its inputs** come first: an `Image`, a `Raw` frame, a `float` (a number) or a `dict` (named numbers). An image's channels and samples, left out, are any. An input can't be written.
 - **Its parameters** come after `*`: a `bool`, `int`, `float` or `str`, a choice (`Literal["a", "b"]`), or any of these or nothing (`int | None`). `Between` limits a number, and a text says what it is for. Each is checked before the function is called.
 - **Its outputs** are the return hint: one, or a `dict` of them by name for a function that returns a tuple. `Image(like="image")` is an image like that input.
+- **`@node(…, timeout_s=30)`** gives a node a time limit of its own. Past it, the worker is stopped and the call fails. Without one, the server's limit holds.
 - **The function isn't changed,** so it can be called and tested as any other.
 
 The package's lock file must have NumPy. Tetera brings `tetera_ext` itself.

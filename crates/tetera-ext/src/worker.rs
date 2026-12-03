@@ -8,8 +8,7 @@
 //!   SDK it runs with.
 //! - [`environment`]: its own Python and libraries, made at install; [`installed`]: an installed
 //!   Python extension (P2.04d).
-//!
-//! Looking after it comes in P2.04e.
+//! - [`supervised`]: a worker looked after (P2.04e).
 
 pub mod channel;
 pub mod environment;
@@ -18,14 +17,16 @@ pub mod installed;
 pub mod message;
 pub mod process;
 pub mod sdk;
+pub mod supervised;
 
 pub use channel::{Broken, Channel, Failed, MAX_MESSAGE};
-pub use environment::Python;
+pub use environment::{Python, PythonOptions};
 pub use frames::{Outputs, Sent};
 pub use installed::PythonExtension;
 pub(crate) use installed::{prepare, read, write_sdk};
 pub use message::{Body, Frame, Message, PROTOCOL, Sample, Value};
 pub use process::{Launch, Worker};
+pub use supervised::{Supervised, TOO_MANY, WorkerState};
 
 use serde::Deserialize;
 use tetera_ext_sdk::owned::Data;

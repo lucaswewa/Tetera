@@ -543,6 +543,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | ADRs | 0028 (supervision) |
 | Gates | G1, G1p |
 | First estimate | code 420 (start and ping time-outs, warm workers, idle stops 150; call time-outs and kills 100; restarts and a death mid-call 100; stderr into errors and the log, and the status 70) · tests 480 · examples 60 · docs-as-code 30 · glue 50 (the server's `[python]` settings) = **1,040** (1,350 at ×1.3) |
+| Second estimate | code 510 · tests 620 · examples 90 · docs-as-code 50 · glue 25 = **1,295** (1,680 at ×1.3) |
 
 **Goal.** A worker that crashes, hangs or misbehaves costs a call, never the server.
 

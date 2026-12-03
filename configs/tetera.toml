@@ -85,3 +85,17 @@ user_unit = false
 windows = "/mnt/c/Windows/System32"
 wsl_task = "Tetera restart WSL"
 delay_s = 5
+
+[python]
+# Python extensions. uv is looked for in TETERA_UV, the path and ~/.local/bin when not set.
+# uv = "/usr/local/bin/uv"
+# A folder of wheels to install libraries from, instead of the network.
+# wheelhouse = "wheels"
+# How long, in seconds, an install may take to make an environment.
+install_s = 600.0
+# How long a worker may take to start.
+start_s = 120.0
+# How long a call may take, unless its node has a limit of its own.
+call_s = 120.0
+# How long a worker is kept that nobody calls.
+idle_s = 300.0
