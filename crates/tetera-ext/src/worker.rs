@@ -9,7 +9,7 @@
 //! - [`environment`]: its own Python and libraries, made at install; [`installed`]: an installed
 //!   Python extension (P2.04d).
 //! - [`supervised`]: a worker looked after (P2.04e).
-//! - [`work`]: a workflow's run, on a worker of its own (P2.06b).
+//! - `work`: a workflow's run, on a worker of its own (P2.06b).
 
 pub mod channel;
 pub mod environment;

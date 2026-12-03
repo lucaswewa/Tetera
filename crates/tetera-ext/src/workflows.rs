@@ -5,7 +5,7 @@
 //!   `tetera-workflows`'. It is lent only to an extension with the permission.
 //! - **Frames** it takes are the run's memory, lent to the workflow until it releases them, or
 //!   the run ends.
-//! - **In Rust or in Python:** [`Calls`] checks and answers each call the same way. A Rust
+//! - **In Rust or in Python:** `Calls` checks and answers each call the same way. A Rust
 //!   workflow runs in the server; a Python one in a worker of its own (`worker/work.rs`).
 //! - **Cancelled,** every call says so. A workflow that still runs after a while is reported:
 //!   its code can't be stopped.
