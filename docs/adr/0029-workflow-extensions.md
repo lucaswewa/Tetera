@@ -50,7 +50,7 @@
   - Python gets the same calls with the same checks.
 - **Costs:**
   - JSON for each call, which takes microseconds, against milliseconds for a move or a frame;
-  - a raw frame is copied once into the memory lent.
+  - a raw frame is copied twice, once for the workflow and once for a dataset (P2.06a′), as the camera has only a few buffers.
 - **To watch:**
   - a Rust workflow that never makes a call can't be cancelled, and blocks the jobs after it until the server restarts;
   - a library built before this phase has a shorter table.
@@ -61,3 +61,14 @@
 - **The drivers themselves, lent to the extension:** nothing would limit what it does, and no cancel would reach it.
 - **Rust workflows in a process of their own:** they could be stopped, but frames would need shared memory, and a second way to load extensions. Python's already run that way.
 - **A workflow that can add any image to a dataset:** a dataset would no longer be what the camera saw.
+
+## Amendment: P2.06a′, the real instrument
+
+The calls drive the real instrument now, in `tetera-workflows`' `run_workflow`.
+
+1. **The camera is switched at the first frame,** to full resolution at 12 bits. It stays there until the run ends, and is then put back as it was, whatever happened.
+2. **A frame is fresh.** Its exposure starts after the stage has been still for the settle, and after the last change of the light or the camera.
+3. **A frame is refused** if the stage moved while it was taken.
+4. **A cancel is looked for every 50 ms** in each wait. A cancelled move stops the stage.
+5. **A recipe for a frame** takes one raw frame, and gives one image and any numbers. Others are refused before the camera is touched.
+6. **The camera's settings are for the run only.** The lights stay as the workflow leaves them, and so does the stage.

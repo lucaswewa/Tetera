@@ -29,6 +29,18 @@ The `capture` Thing (`tetera-api`) runs it as a hardware job, its step the job's
   - **`master_flat`:** on the blank field, the focus 3 depths of field up, N frames less their dark, a `FlatField`; refused below 10 % of full scale or above 90 %; judged on a new frame in focus, each colour's worst 32 × 32 cell against its mean, with it and without;
   - **`pixel_size`:** on a sample with texture, the stage moved a quarter of the field's shorter side along +x, −x, +y and −y, back to the start between, each frame taken a settle after the stage is still; each pair's green images registered, and the similarity fitted: the pixel at the sample, the camera's angle and the camera-to-stage affine. A registration whose peak is under twice the next is refused, as a scene without texture;
   - **`colour`:** on a chart, centred, its layout and references given: the stage at each patch in turn, its middle 100 µm's colours less the dark and divided by the flat; white balance from the brightest grey; the CCM and the root-polynomial fit; ΔE00 over the chart for each, and for white balance alone.
+- **`run_workflow(rig, workflow, params, control)`** (P2.06a′, [ADR-0029](../../docs/adr/0029-workflow-extensions.md)) runs an extension's workflow on the instrument:
+
+  | Part | What it does |
+  |---|---|
+  | Moving | Waits until the stage is still |
+  | Taking a frame | Full resolution, 12 bits, once the stage has been still for 50 ms (or what the workflow asks) |
+  | A recipe | Takes one raw frame. Gives one image, and numbers: a table's are named `output.name` |
+  | A frame held | A copy, so eight held frames don't use up the camera's buffers |
+  | A dataset | One at a time. One left open is finished with its frames, or cleared if it has none |
+  | A cancel | Looked for every 50 ms. It stops the stage |
+  | At the end | The camera is put back as it was, whatever happened |
+
 - **`batch(rig, request, step)`** (P1.19a, plan §6.11) runs a recipe over a dataset's frames, a compute job's work, and keeps what it gives beside the dataset:
   - **what the recipe is given:** its input named `frames`, or else its one input that is neither `dark` nor `flat`, takes each frame, raw, grey or colour as the dataset holds it; `dark` the master dark of the calibration set the dataset names that matches the frame's mode, binning, gain and exposure; `flat` the set's flat. With `ColourFrom::Calibration`, the default, each `tetera.colour` node takes the set's white balance and CCM;
   - **how it runs:** in tiles of `tile` when every step reaches a bounded way, whole frames otherwise, on the GPU when the backends have one; frames in order;
@@ -49,6 +61,18 @@ The example lives in `tetera-api`, as it goes through the `capture`, `jobs` and 
 ```bash
 cargo run --release -p tetera-workflows --example focus-search
 ```
+
+```bash
+cargo run --release -p tetera-workflows --example instrument
+```
+
+It runs a test extension's workflow on the simulated microscope:
+
+1. The workflow moves the stage, sets the light and the camera, takes frames and makes a dataset.
+2. A run that would move for ever is cancelled in the middle of a move.
+3. After each run, it checks that the camera is as it was.
+
+`-- --smoke` takes smaller frames.
 
 `tetera-api`'s example `autofocus` runs it on the virtual instrument, 100 times at 5× and at 50×, and its example `scan` takes a 5 × 5 snake at 10×, its time against the plan's estimate, and a 21-plane z-stack.
 

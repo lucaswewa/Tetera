@@ -240,4 +240,4 @@ pub fn estimate(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
