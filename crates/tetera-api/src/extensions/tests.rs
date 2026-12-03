@@ -365,7 +365,7 @@ fn the_subsystem_counts_what_loaded_and_names_what_failed() {
     reason = "the tests take what they need of the loader's library builder"
 )]
 #[path = "../../../tetera-ext/src/tests/libraries.rs"]
-mod libraries;
+pub(crate) mod libraries;
 
 /// A package of crate `name`'s library as extension `id`, providing `hello.greet`.
 fn library_package(name: &str, id: &str) -> Vec<u8> {

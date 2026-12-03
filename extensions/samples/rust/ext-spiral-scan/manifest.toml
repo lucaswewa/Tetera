@@ -1,0 +1,15 @@
+id = "org.tetera.samples.spiral-scan"
+name = "Spiral scan"
+publisher = "Tetera"
+version = "0.1.0"
+license = "MIT"
+description = "Frames taken along a spiral from where the stage is."
+extension-api = "^1"
+kind = "rust"
+permissions = ["instrument"]
+
+[provides]
+workflows = ["samples.spiral_scan"]
+
+[rust]
+library = "lib/libext_spiral_scan.so"

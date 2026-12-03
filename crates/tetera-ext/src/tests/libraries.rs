@@ -7,9 +7,10 @@ use std::process::Command;
 use std::sync::OnceLock;
 
 /// The crates built: the sample, and the fixtures the loader's tests need.
-pub const CRATES: [&str; 8] = [
+pub const CRATES: [&str; 9] = [
     "ext-hello",
     "ext-invert",
+    "ext-spiral-scan",
     "ext-fixture-abi2",
     "ext-fixture-bare",
     "ext-fixture-echo",

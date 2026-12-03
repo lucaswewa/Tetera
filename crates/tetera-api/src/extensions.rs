@@ -417,4 +417,4 @@ async fn receive(file: &Path, body: Body, limit: u64) -> std::result::Result<(),
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

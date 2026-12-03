@@ -95,7 +95,7 @@ impl std::fmt::Debug for Service {
 pub const CAMERA: &str = "camera";
 
 /// The names the Things are served under.
-pub const THINGS: [&str; 19] = [
+pub const THINGS: [&str; 20] = [
     "system",
     "simulation",
     CAMERA,
@@ -115,6 +115,7 @@ pub const THINGS: [&str; 19] = [
     "settings",
     "power",
     "extensions",
+    "workflows",
 ];
 
 /// The server for `instrument`, its settings under `roots`, its jobs as `JobsOptions`' defaults.
@@ -158,6 +159,9 @@ pub struct Options {
     pub extensions_vram_mib: u64,
     /// How Python extensions are installed and run (P2.04e).
     pub python: tetera_ext::worker::Python,
+    /// How long a cancelled workflow has to stop before its job's log says that it goes on
+    /// (P2.06a″).
+    pub workflow_grace: Duration,
 }
 
 /// The VRAM the extensions share by default, MiB (P2.03b).
@@ -176,6 +180,7 @@ impl Default for Options {
             upload_limit: crate::extensions::UPLOAD_LIMIT,
             extensions_vram_mib: EXTENSIONS_VRAM_MIB,
             python: tetera_ext::worker::Python::default(),
+            workflow_grace: tetera_ext::workflows::GRACE,
         }
     }
 }
@@ -234,6 +239,7 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
         upload_limit,
         extensions_vram_mib,
         python,
+        workflow_grace,
     } = options;
     let jobs = &jobs;
     let budget = instrument.budgets.as_ref().and_then(|b| {
@@ -267,6 +273,8 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
     // Each Rust extension the plan loads, its library checked; those that fail are failed in
     // the plan, and the status says so (P2.02a).
     extensions.load();
+    // Their workflows, before their nodes: one refused for a workflow gives no node (P2.06a″).
+    extensions.register_workflows();
     // One registry, the stock nodes and the loaded extensions', for the `pipeline` Thing, its
     // batches and the previews (P2.03a).
     let mut registry = stock_registry(&instrument);
@@ -315,6 +323,10 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
         .thing(THINGS[16], crate::settings::SettingsThing::default())
         .thing(THINGS[17], crate::power::PowerThing::default())
         .thing(THINGS[18], crate::extensions::ExtensionsThing::default())
+        .thing(
+            THINGS[19],
+            crate::workflows::WorkflowsThing::new(workflow_grace),
+        )
         .merge(media)
         .merge(uploads)
         .build()
