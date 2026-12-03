@@ -3,8 +3,11 @@
 //! followed, into a dataset; then a run cancelled half-way, its frames kept. What it asks is
 //! shown as `curl` would ask it.
 //!
+//! With `--python` (P2.06b′), the same again with `ext-py-spiral-scan`, written in Python. That
+//! needs uv, and the network the first time.
+//!
 //! Run it with `cargo run --release -p tetera-api --example workflows`; `-- --smoke` runs it on
-//! a tiny sensor, with fewer frames.
+//! a tiny sensor, with fewer frames, and runs Python too with `TETERA_PYTHON=1`.
 
 use serde_json::{Value, json};
 use std::net::SocketAddr;
@@ -29,10 +32,17 @@ mod libraries;
 mod http;
 use http::{Fallible, Server, get, invoke, upload, wait_job};
 
-const WORKFLOW: &str = "samples.spiral_scan";
+/// A sample: its workflow, and its package.
+type Sample = (&'static str, fn() -> Fallible<Vec<u8>>);
+
+const RUST: Sample = ("samples.spiral_scan", package);
+const PYTHON: Sample = ("samples.py_spiral_scan", python_package);
 
 fn main() -> Fallible<()> {
-    let smoke = std::env::args().any(|a| a == "--smoke");
+    let asked = |option| std::env::args().any(|a| a == option);
+    let smoke = asked("--smoke");
+    let with_python = std::env::var("TETERA_PYTHON").is_ok_and(|v| v == "1");
+    let python = asked("--python") || smoke && with_python;
     let simulator = SimulatorConfig {
         gpu: !smoke,
         sensor: if smoke {
@@ -46,7 +56,12 @@ fn main() -> Fallible<()> {
     let root = std::env::temp_dir().join(format!("tetera-workflows-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let runtime = tokio::runtime::Runtime::new()?;
-    let result = run(&runtime, &instrument, &root, if smoke { 6 } else { 25 });
+    let frames = if smoke { 6 } else { 25 };
+    let mut result = run(&runtime, &instrument, &root.join("rust"), RUST, frames);
+    if result.is_ok() && python {
+        println!("In Python:");
+        result = run(&runtime, &instrument, &root.join("python"), PYTHON, frames);
+    }
     let _ = std::fs::remove_dir_all(&root);
     result?;
     if smoke {
@@ -59,8 +74,11 @@ fn run(
     runtime: &tokio::runtime::Runtime,
     instrument: &Arc<Instrument>,
     root: &Path,
+    (workflow, package): Sample,
     frames: u64,
 ) -> Fallible<()> {
+    let body = |name: &str, frames: u64| body(workflow, name, frames);
+    let start = |addr, name: &str, frames| start(addr, body(name, frames));
     let server = Server::start(runtime, instrument, root)?;
     let (status, done) = upload(server.addr, &package()?)?;
     println!("Installed {} {}: {status}", done["id"], done["version"]);
@@ -139,16 +157,16 @@ fn run(
 }
 
 /// The request for a spiral of `frames` frames.
-fn body(name: &str, frames: u64) -> Value {
+fn body(workflow: &str, name: &str, frames: u64) -> Value {
     json!({
-        "workflow": WORKFLOW,
+        "workflow": workflow,
         "parameters": { "project": "spirals", "name": name, "frames": frames }
     })
 }
 
 /// Starts a spiral: its job's ID.
-fn start(addr: SocketAddr, name: &str, frames: u64) -> Fallible<String> {
-    let job = invoke(addr, "/workflows/run", body(name, frames))?;
+fn start(addr: SocketAddr, body: Value) -> Fallible<String> {
+    let job = invoke(addr, "/workflows/run", body)?;
     Ok(job["id"].as_str().ok_or("no job")?.to_owned())
 }
 
@@ -187,6 +205,21 @@ fn follow(addr: SocketAddr, id: &str) -> Fallible<Value> {
         }
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// `ext-py-spiral-scan`'s package.
+fn python_package() -> Fallible<Vec<u8>> {
+    let sample = libraries::workspace().join("extensions/samples/python/ext-py-spiral-scan");
+    let mut writer = Writer::new();
+    for name in [
+        "manifest.toml",
+        "pyproject.toml",
+        "uv.lock",
+        "spiral_scan.py",
+    ] {
+        writer.file(name, &std::fs::read(sample.join(name))?)?;
+    }
+    Ok(writer.finish()?)
 }
 
 /// `ext-spiral-scan`'s package, built by cargo the first time.

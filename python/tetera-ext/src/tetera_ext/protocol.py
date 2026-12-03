@@ -9,8 +9,10 @@ whatever it prints can't break a message.
 import json
 import os
 import platform
+import queue
 import socket
 import struct
+import threading
 import traceback
 from collections.abc import Callable
 from typing import Any
@@ -56,6 +58,9 @@ class Channel:
     def __init__(self, end: socket.socket) -> None:
         self._end = end
         self._next = 1
+        self._sending = threading.Lock()
+        # What was heard, if a thread listens.
+        self._heard: queue.SimpleQueue[Message | Exception] | None = None
 
     @classmethod
     def to_host(cls) -> "Channel":
@@ -71,7 +76,8 @@ class Channel:
         data = text.encode()
         if len(data) > MAX_MESSAGE:
             raise ValueError(f"a message of {len(data)} bytes is longer than {MAX_MESSAGE}")
-        self._end.sendall(_LENGTH.pack(len(data)) + data)
+        with self._sending:
+            self._end.sendall(_LENGTH.pack(len(data)) + data)
 
     def receive(self) -> Message:
         """Waits for the next message."""
@@ -103,6 +109,35 @@ class Channel:
             data += more
         return bytes(data)
 
+    def listen(self) -> None:
+        """From now on a thread receives. It answers pings, whatever this one is doing, and keeps
+        the rest for `ask` and `serve`."""
+        self._heard = heard = queue.SimpleQueue()
+
+        def listen() -> None:
+            try:
+                while True:
+                    message = self.receive()
+                    if message["type"] == "ping":
+                        self.send(message["id"], "done", value=None)
+                    else:
+                        heard.put(message)
+            except Exception as e:
+                heard.put(e)
+
+        threading.Thread(target=listen, name="listen", daemon=True).start()
+
+    def _hear(self) -> Message:
+        """The next message."""
+        if self._heard is None:
+            return self.receive()
+        heard = self._heard.get()
+        if isinstance(heard, Exception):
+            # For the next question, too.
+            self._heard.put(heard)
+            raise heard
+        return heard
+
     def hello(self) -> None:
         """Tells the host that this worker has started."""
         self.ask("hello", protocol=PROTOCOL, sdk=__version__, python=platform.python_version())
@@ -113,7 +148,7 @@ class Channel:
         self._next += 1
         self.send(id, type, **fields)
         while True:
-            message = self.receive()
+            message = self._hear()
             if message["type"] == "ping":
                 self.send(message["id"], "done", value=None)
             elif message["type"] not in _ANSWERS or message["id"] != id:
@@ -130,7 +165,7 @@ class Channel:
         channel. A function that raises answers with the error, and the next is served."""
         while True:
             try:
-                message = self.receive()
+                message = self._hear()
             except Closed:
                 return
             if message["type"] == "ping":

@@ -185,7 +185,8 @@ impl WorkflowsThing {
     /// workflow's, the datasets made and the time taken. Refused at once with a workflow that
     /// isn't there, or with parameters it can't run with. The camera is put back as it was at
     /// the end, whatever happens; the stage and the light stay where the workflow leaves them.
-    /// A run that goes on ten seconds after it is cancelled is reported in the job's log.
+    /// A run that goes on ten seconds after it is cancelled is reported in the job's log if it
+    /// is Rust's; a Python one is stopped, and its job's error says so.
     #[action(global_lock = false)]
     async fn run(
         &self,

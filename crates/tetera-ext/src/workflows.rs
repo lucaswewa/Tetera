@@ -7,8 +7,8 @@
 //!   the run ends.
 //! - **In Rust or in Python:** `Calls` checks and answers each call the same way. A Rust
 //!   workflow runs in the server; a Python one in a worker of its own (`worker/work.rs`).
-//! - **Cancelled,** every call says so. A workflow that still runs after a while is reported:
-//!   its code can't be stopped.
+//! - **Cancelled,** every call says so. A Rust workflow that still runs after a while is
+//!   reported, as its code can't be stopped; a Python one is stopped with its worker.
 //! - **A workflow's failure, or its panic,** is its run's error, never the server's.
 
 use crate::host::{Call, HOST};
@@ -25,7 +25,7 @@ use tetera_ext_sdk::abi::{Status, Str, Value};
 use tetera_ext_sdk::instrument::{MAX_FRAMES, Request};
 use tetera_ext_sdk::owned::Data;
 
-/// How long a cancelled workflow has to stop before it is reported.
+/// How long a cancelled workflow has to stop before it is reported, or stopped.
 pub const GRACE: Duration = Duration::from_secs(10);
 
 /// How often a run looks whether it is cancelled, for the grace.
@@ -67,7 +67,8 @@ pub struct Run<'a> {
     pub instrument: &'a mut dyn Instrument,
     /// Whether it is cancelled.
     pub cancelled: &'a (dyn Fn() -> bool + Sync),
-    /// Called once, if it still runs `grace` after it was cancelled.
+    /// Called once, if it still runs `grace` after it was cancelled and can't be stopped. A
+    /// Python workflow is stopped then, and its error says so.
     pub overdue: &'a (dyn Fn() + Sync),
     /// How long it has to stop: [`GRACE`].
     pub grace: Duration,

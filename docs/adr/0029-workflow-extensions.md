@@ -82,3 +82,12 @@ The calls drive the real instrument now, in `tetera-workflows`' `run_workflow`.
 5. **`Cancelled` isn't an `Exception`.** A workflow's `except Exception` doesn't swallow it.
 6. **A worker that dies** fails its own run, and the error has the last lines it printed.
 7. **A run has no time limit.** P2.06b′ adds the pings, and stops a run that goes on after a cancel.
+
+## Amendment: P2.06b′, Python workflows looked after
+
+1. **A Python workflow that goes on after a cancel is stopped with its worker,** ten seconds after it. Its job ends as cancelled, and its error says that it was stopped. Only a Rust workflow, which can't be stopped, is still reported as going on.
+2. **The grace counts from the cancel,** also while the worker is starting.
+3. **A run has no time limit, but its worker must answer pings.** One is sent when the worker has said nothing for five seconds. It has as long to answer as a node's call may take (two minutes by default). Past it, the worker is stopped and the run fails.
+4. **A thread in the worker answers the pings,** so a workflow may compute for as long as it likes. Code that holds Python's lock for longer than the limit, or a process that is stuck, doesn't answer.
+5. **The server's stop** stops the runs' workers too.
+6. **Cost:** a second thread in a run's worker, and one more step for each answer.

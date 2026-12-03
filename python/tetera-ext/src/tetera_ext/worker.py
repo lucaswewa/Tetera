@@ -61,6 +61,8 @@ def serve(
         flow(message).check(message["params"])
 
     def work(message: Message) -> Any:
+        # The run may compute for long, and must answer pings meanwhile.
+        channel.listen()
         return flow(message).run(Instrument(channel), message["params"])
 
     maps = shm.Maps()

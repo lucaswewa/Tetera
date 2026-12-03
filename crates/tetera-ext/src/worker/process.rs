@@ -153,6 +153,11 @@ impl Worker {
         self.channel.set_timeout(limit)
     }
 
+    /// From now on it is pinged, as [`Channel::set_pings`] says.
+    pub fn set_pings(&mut self, quiet: Duration, limit: Duration) -> std::io::Result<()> {
+        self.channel.set_pings(quiet, limit)
+    }
+
     /// Its nodes and workflows, which must be just those that `manifest` provides, its nodes
     /// ones the pipeline can take.
     pub fn describe(&mut self, manifest: &Manifest) -> Result<Description, String> {

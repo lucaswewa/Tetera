@@ -1,6 +1,6 @@
 //! Workflows over HTTP, on a tiny instrument on the CPU: the catalogue; a run as a job, queued
-//! with the others, into a dataset; what is refused before a job; a cancel, heard or not; and
-//! a run that goes wrong.
+//! with the others, into a dataset; what is refused before a job; a cancel, heard or not; a
+//! run that goes wrong; and Python's (`TETERA_PYTHON=1`).
 
 use super::*;
 use crate::extensions::tests::libraries;
@@ -53,6 +53,11 @@ struct Bench {
 }
 
 async fn bench(scratch: &Scratch, grace: Duration) -> Bench {
+    bench_with(scratch, grace, &[]).await
+}
+
+/// The same, with more `packages`.
+async fn bench_with(scratch: &Scratch, grace: Duration, packages: &[Vec<u8>]) -> Bench {
     let roots = Roots::make(scratch.0.join("data"), scratch.0.join("scratch")).unwrap();
     let folder = roots.data.join(tetera_ext::installed::FOLDER);
     let spiral = std::fs::read_to_string(
@@ -64,6 +69,10 @@ async fn bench(scratch: &Scratch, grace: Duration) -> Bench {
         (&spiral, "ext-spiral-scan"),
     ] {
         let package = std::io::Cursor::new(package(manifest, name));
+        Extensions::open(&folder).unwrap().install(package).unwrap();
+    }
+    for package in packages {
+        let package = std::io::Cursor::new(package.clone());
         Extensions::open(&folder).unwrap().install(package).unwrap();
     }
     let instrument = Instrument::new(
@@ -392,5 +401,86 @@ async fn a_run_that_goes_wrong_fails_its_job_and_the_next_runs() {
     }
     let id = b.does(json!({ "does": "nothing" })).await;
     assert_eq!(ended(&b.client, &id).await["state"], "succeeded");
+    b.client.stop().await;
+}
+
+/// The Python sample's package, each file's text edited.
+fn python(edit: impl Fn(&str, String) -> String) -> Vec<u8> {
+    let folder = libraries::workspace().join("extensions/samples/python/ext-py-spiral-scan");
+    let mut writer = Writer::new();
+    for name in [
+        "manifest.toml",
+        "pyproject.toml",
+        "uv.lock",
+        "spiral_scan.py",
+    ] {
+        let text = std::fs::read_to_string(folder.join(name)).unwrap();
+        writer.file(name, edit(name, text).as_bytes()).unwrap();
+    }
+    writer.finish().unwrap()
+}
+
+/// A workflow that takes no notice of a cancel.
+const STUBBORN: &str = r#"
+import time
+from tetera_ext import workflow
+
+@workflow("samples.py_stubborn", "Never ends.")
+def stubborn(instrument):
+    instrument.progress(0.5, "begun")
+    time.sleep(60)
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_python_workflow_is_a_job_and_one_that_wont_stop_is_stopped() {
+    if !std::env::var("TETERA_PYTHON").is_ok_and(|v| v == "1") {
+        eprintln!("skipped: set TETERA_PYTHON=1 to run Python tests");
+        return;
+    }
+    let _cpu = CPU.write().await;
+    let scratch = Scratch::new();
+    let stubborn = python(|name, text| match name {
+        "manifest.toml" => text
+            .replace("py-spiral-scan", "py-stubborn")
+            .replace("samples.py_spiral_scan", "samples.py_stubborn"),
+        "spiral_scan.py" => STUBBORN.to_owned(),
+        _ => text,
+    });
+    let packages = [python(|_, text| text), stubborn];
+    let b = bench_with(&scratch, Duration::from_millis(100), &packages).await;
+    let catalogue = b.client.get("/workflows/catalogue").await.json();
+    let last = &catalogue.as_array().unwrap()[2..];
+    let ids: Vec<_> = last.iter().map(|w| w["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["samples.py_spiral_scan", "samples.py_stubborn"]);
+
+    let spiral = |frames: i64| json!({ "project": "p", "name": "a spiral", "frames": frames });
+    let answer = b.run("samples.py_spiral_scan", spiral(0)).await;
+    let why = answer["error"].to_string();
+    assert!(
+        why.contains("invalid_argument") && why.contains("`frames` is between 1 and 10000"),
+        "{why}"
+    );
+    let answer = b.run("samples.py_spiral_scan", spiral(3)).await;
+    let job = ended(&b.client, answer["output"]["id"].as_str().unwrap()).await;
+    assert_eq!(job["state"], "succeeded", "{job}");
+    let dataset = job["result"]["datasets"][0]["id"].as_str().unwrap();
+    let frames = b.store.read(dataset).unwrap().metadata().frames.len();
+    assert_eq!(frames, 3);
+
+    let answer = b.run("samples.py_stubborn", json!({})).await;
+    let id = answer["output"]["id"].as_str().unwrap();
+    b.until(id, |job| job.message == "begun").await;
+    invoke(&b.client, "/jobs/cancel", json!({ "id": id })).await;
+    let job = ended(&b.client, id).await;
+    assert_eq!(job["state"], "cancelled", "{job}");
+    let why = job["error"].as_str().unwrap();
+    assert!(
+        why.ends_with("was cancelled, and was stopped: it still ran 0.1 s later"),
+        "{why}"
+    );
+    assert_eq!(log(&job), [""; 0], "it isn't said to go on");
+    // The instrument is free for the next.
+    let next = b.does(json!({ "does": "nothing" })).await;
+    assert_eq!(ended(&b.client, &next).await["state"], "succeeded");
     b.client.stop().await;
 }

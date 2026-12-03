@@ -7,6 +7,7 @@ import socket
 import struct
 import subprocess
 import sys
+import threading
 
 import pytest
 
@@ -232,6 +233,68 @@ def test_cancelled_goes_both_ways_and_the_next_is_served(ends):
         {"id": 1, "type": "cancelled"},
         {"id": 2, "type": "done", "value": None},
     ]
+
+
+def answers(host, count):
+    """The next `count` messages, waited for."""
+    channel = Channel(host.end)
+    return [channel.receive() for _ in range(count)]
+
+
+def test_a_channel_that_listens_answers_pings_whatever_its_owner_does(ends):
+    channel, host = ends
+    channel.listen()
+    host.send(id=7, type="ping")
+    assert answers(host, 1) == [{"id": 7, "type": "done", "value": None}]
+    # What else comes is kept for a question, and for the questions served.
+    host.send(id=1, type="done", value="one")
+    host.send(id=8, type="ping")
+    assert answers(host, 1) == [{"id": 8, "type": "done", "value": None}]
+    assert channel.ask("instrument") == "one"
+    host.send(id=2, type="run")
+    host.end.shutdown(socket.SHUT_WR)
+    channel.serve({"run": lambda message: "ran"})
+    assert answers(host, 2) == [
+        {"id": 1, "type": "instrument"},
+        {"id": 2, "type": "done", "value": "ran"},
+    ]
+
+
+def test_a_channel_that_listens_says_why_it_broke_to_each_question(ends):
+    channel, host = ends
+    channel.listen()
+    host.raw(b"{")
+    said = []
+
+    def asks():
+        for _ in range(2):
+            try:
+                channel.ask("instrument")
+            except ProtocolError as e:
+                said.append(str(e).split(":")[0])
+
+    # A question that nothing answers would be waited for, for good.
+    thread = threading.Thread(target=asks, daemon=True)
+    thread.start()
+    thread.join(60)
+    assert said == ["what came isn't JSON"] * 2
+
+
+def test_two_threads_messages_dont_mix(ends):
+    channel, host = ends
+    # Too long to be sent in one piece.
+    text = "x" * 400_000
+
+    def sends(n):
+        for _ in range(20):
+            channel.send(n, "done", value=text)
+
+    threads = [threading.Thread(target=sends, args=(n,)) for n in (1, 2)]
+    for thread in threads:
+        thread.start()
+    assert {m["value"] == text for m in answers(host, 40)} == {True}
+    for thread in threads:
+        thread.join()
 
 
 @pytest.mark.parametrize("error", [Closed, ProtocolError, BrokenPipeError])

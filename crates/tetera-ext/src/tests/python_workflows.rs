@@ -6,6 +6,7 @@ use super::process::{interpreter, logged};
 use super::workflows::{Cancelling, Pretend};
 use super::{Scratch, python, python_or_skip};
 use crate::loader::load_library;
+use crate::worker::work::Watched;
 use crate::worker::{Launch, Python, PythonExtension, Supervised, sdk};
 use crate::workflows::{Answer, GRACE, Instrument, Run};
 use crate::{Data, ExtensionWorkflow, Extensions, Manifest};
@@ -24,7 +25,7 @@ const ID: &str = "sample.does";
 
 /// A workflow that does as its parameters say, and a node.
 const CODE: &str = r#"
-import os, sys, time
+import ctypes, os, sys, time
 from typing import Annotated
 from tetera_ext import Between, Cancelled, Instrument, InstrumentError, node, workflow
 
@@ -118,6 +119,26 @@ def does(
             "format": "image", "width": 1, "height": 1, "channels": 1, "sample": "u8"})
     if what == "flies":
         instrument._ask("fly")
+    if what == "frozen":
+        # With Python's lock held, so that no thread of it runs.
+        ctypes.PyDLL(None).sleep(60)
+        return "thawed"
+    if what == "computes":
+        end = time.monotonic() + x
+        while time.monotonic() < end:
+            pass
+        return {"computed": True}
+    if what == "sleeps":
+        instrument.progress(0.5, str(os.getpid()))
+        time.sleep(60)
+        return "woken"
+    if what == "deaf":
+        for _ in range(6_000):
+            try:
+                instrument.progress(0.5, str(os.getpid()))
+            except Cancelled:
+                time.sleep(0.01)
+        return "ended"
     if what == "late":
         # Goes on for a while after it was told.
         try:
@@ -369,19 +390,164 @@ fn log(scratch: &Scratch) -> PathBuf {
     scratch.0.join("workflow.log")
 }
 
+/// The process that a run's `progress` named.
+fn named_pid(pretend: &Pretend) -> u64 {
+    match pretend.asked.first() {
+        Some(Request::Progress { message, .. }) => message.parse().unwrap(),
+        other => panic!("{other:?}"),
+    }
+}
+
+fn runs(pid: u64) -> bool {
+    Path::new("/proc").join(pid.to_string()).exists()
+}
+
 #[test]
-fn one_that_goes_on_after_a_cancel_is_reported_once() {
+fn one_that_goes_on_after_a_cancel_is_stopped_with_its_worker() {
     python_or_skip!();
     let scratch = Scratch::new();
     let worker = sample(&scratch, NAMED);
-    let late = |grace| {
-        let params = json!({ "what": "late" });
-        let (result, overdue) = run_for(&worker, ID, params, &mut Pretend::cancelling(1), grace);
-        fails(result, ErrorKind::Cancelled);
-        overdue
+    let [Data::Scalar(nodes)] = worker.run("sample.pid", json!({}), &[]).unwrap()[..] else {
+        panic!()
     };
-    assert_eq!(late(Duration::from_millis(50)), 1);
-    assert_eq!(late(LONG), 0);
+    // One that makes no more calls, and one whose calls are in vain.
+    for what in ["sleeps", "deaf"] {
+        let mut pretend = Pretend::cancelling(1);
+        let params = json!({ "what": what });
+        let grace = Duration::from_millis(60);
+        let (result, overdue) = run_for(&worker, ID, params, &mut pretend, grace);
+        assert_eq!(
+            fails(result, ErrorKind::Cancelled),
+            "`sample.does` was cancelled, and was stopped: it still ran 0.1 s later"
+        );
+        assert_eq!(overdue, 0, "it doesn't go on");
+        assert!(!runs(named_pid(&pretend)));
+    }
+    // The nodes' worker was none of it, and the next run is a run like any other.
+    assert!(runs(nodes as u64));
+    let nothing = json!({ "what": "nothing" });
+    run(&worker, nothing, &mut Pretend::default()).unwrap();
+    // One that is slow to end isn't stopped in its time.
+    let late = json!({ "what": "late" });
+    let (result, _) = run_for(&worker, ID, late, &mut Pretend::cancelling(1), LONG);
+    assert_eq!(
+        fails(result, ErrorKind::Cancelled),
+        "`sample.does` was cancelled"
+    );
+}
+
+#[test]
+fn cancelled_while_its_worker_starts_it_is_stopped() {
+    python_or_skip!();
+    let scratch = Scratch::new();
+    let worker = sample(&scratch, NAMED);
+    let code = format!("import time\ntime.sleep(60)\n{CODE}");
+    std::fs::write(scratch.0.join("package/sample.py"), code).unwrap();
+    let mut pretend = Pretend::default();
+    pretend.cancel = true.into();
+    let params = json!({ "what": "nothing" });
+    let (result, _) = run_for(&worker, ID, params, &mut pretend, Duration::ZERO);
+    assert_eq!(
+        fails(result, ErrorKind::Cancelled),
+        "`sample.does` was cancelled, and was stopped: it still ran 0.0 s later"
+    );
+}
+
+#[test]
+fn a_worker_that_starts_after_its_run_was_stopped_is_stopped_too() {
+    python_or_skip!();
+    let scratch = Scratch::new();
+    let launch = sample(&scratch, NAMED).extension().launch.clone();
+    let [mut early, late] = [(); 2].map(|()| launch.start(LONG).unwrap());
+    let watch = Watched::default();
+    watch.seen(early.process());
+    early
+        .check_workflow(ID, json!({ "what": "nothing" }))
+        .unwrap();
+    watch.stop();
+    assert!(early.process().ended());
+    assert!(!late.process().ended());
+    watch.seen(late.process());
+    assert!(late.process().ended());
+}
+
+#[test]
+fn it_may_compute_for_long_but_must_answer_pings() {
+    python_or_skip!();
+    let scratch = Scratch::new();
+    let worker = sample(&scratch, NAMED);
+    let hurried = |call_limit| {
+        let python = Python {
+            call_limit,
+            ..Python::default()
+        };
+        Supervised::new(worker.extension().clone(), python)
+    };
+    // For much longer than it may take to answer a ping.
+    let computes = json!({ "what": "computes", "x": 5 });
+    let patient = hurried(Duration::from_millis(1500));
+    let result = run(&patient, computes, &mut Pretend::default());
+    assert_eq!(result.unwrap(), json!({ "computed": true }));
+    let frozen = json!({ "what": "frozen" });
+    let hasty = hurried(Duration::from_millis(400));
+    let why = fails(
+        run(&hasty, frozen, &mut Pretend::default()),
+        ErrorKind::Internal,
+    );
+    assert_eq!(
+        why,
+        "its worker failed during `sample.does`: it didn't answer a ping within 0.4 s"
+    );
+    let nothing = json!({ "what": "nothing" });
+    run(&hasty, nothing, &mut Pretend::default()).unwrap();
+}
+
+#[test]
+fn the_servers_stop_stops_a_runs_worker() {
+    python_or_skip!();
+    let scratch = Scratch::new();
+    let worker = sample(&scratch, NAMED);
+    let mut pretend = Pretend::default();
+    let (tells, told) = std::sync::mpsc::channel();
+    let mut instrument = Told(&mut pretend, tells);
+    let result = std::thread::scope(|s| {
+        let worker = &worker;
+        s.spawn(move || {
+            told.recv_timeout(LONG).unwrap();
+            // A run that ends is forgotten, and no other.
+            let before = worker.run_pids();
+            let nothing = json!({ "what": "nothing" });
+            let result = run(worker, nothing, &mut Pretend::default());
+            let after = worker.run_pids();
+            worker.stop();
+            assert!(result.is_ok(), "{result:?}");
+            assert_eq!(before.len(), 1);
+            assert_eq!(after, before);
+        });
+        let run = Run {
+            instrument: &mut instrument,
+            cancelled: &|| false,
+            overdue: &|| {},
+            grace: GRACE,
+        };
+        worker.work(ID, &json!({ "what": "sleeps" }), run)
+    });
+    assert_eq!(fails(result, ErrorKind::Internal), "the server is stopping");
+    assert!(!runs(named_pid(&pretend)));
+    // Nor does another start.
+    let sleeps = json!({ "what": "sleeps" });
+    let result = run(&worker, sleeps, &mut Pretend::default());
+    assert_eq!(fails(result, ErrorKind::Internal), "the server is stopping");
+}
+
+/// An instrument that tells of each call.
+struct Told<'a>(&'a mut Pretend, std::sync::mpsc::Sender<()>);
+
+impl Instrument for Told<'_> {
+    fn ask(&mut self, request: Request) -> Result<Answer> {
+        let _ = self.1.send(());
+        (&mut *self.0).ask(request)
+    }
 }
 
 #[test]
@@ -494,7 +660,6 @@ fn a_run_has_a_worker_of_its_own_which_ends_with_it() {
     let Recipe(_, _, nodes) = instrument;
     let nodes = nodes[0] as u64;
     assert_ne!(nodes, pid);
-    let runs = |pid: u64| Path::new("/proc").join(pid.to_string()).exists();
     assert!(runs(nodes), "the nodes' worker is kept");
     assert!(!runs(pid), "the run's isn't");
 }

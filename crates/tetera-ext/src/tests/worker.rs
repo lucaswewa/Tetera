@@ -308,6 +308,61 @@ fn a_side_that_says_nothing_takes_too_long() {
     );
 }
 
+#[test]
+fn a_side_that_says_nothing_is_pinged_and_may_take_its_time() {
+    let (mut channel, theirs) = pair();
+    let mut other = Channel::new(theirs);
+    channel.set_pings(Duration::from_millis(10), LONG).unwrap();
+    let side = std::thread::spawn(move || {
+        let Message { id, body } = other.receive().unwrap();
+        assert_eq!(body, Body::Describe);
+        for n in 1..=3 {
+            let ping = other.receive().unwrap();
+            assert_eq!((ping.id, ping.body), (id + n, Body::Ping));
+            // A question of its own, under the ping's number, with the ping not answered yet.
+            other
+                .send(&Message {
+                    id: ping.id,
+                    body: Body::Ping,
+                })
+                .unwrap();
+            let answer = other.receive().unwrap();
+            assert_eq!(answer.id, ping.id);
+            other.answer(ping.id, Ok(json!(null))).unwrap();
+        }
+        other.answer(id, Ok(json!("at last"))).unwrap();
+        other
+    });
+    let mut asked = 0;
+    let answer = channel.ask(Body::Describe, |_| {
+        asked += 1;
+        Ok(json!(null))
+    });
+    assert_eq!((answer.unwrap(), asked), (json!("at last"), 3));
+    drop(side.join().unwrap());
+    // One that closed is seen at once.
+    let answer = channel.ask(Body::Describe, |_| Ok(json!(null)));
+    assert!(
+        matches!(answer, Err(Failed::Broken(Broken::Closed))),
+        "{answer:?}"
+    );
+}
+
+#[test]
+fn a_side_that_answers_no_ping_breaks_the_channel() {
+    let (mut channel, mut theirs) = pair();
+    let limit = Duration::from_millis(50);
+    channel.set_pings(Duration::ZERO, limit).unwrap();
+    let why = |channel: &mut Channel| {
+        let answer = channel.ask(Body::Describe, |_| Ok(json!(null)));
+        answer.unwrap_err().to_string()
+    };
+    assert_eq!(why(&mut channel), "it didn't answer a ping within 0.05 s");
+    // Nor one that stops in the middle of a message.
+    theirs.write_all(&[9, 0, 0, 0, b'{']).unwrap();
+    assert_eq!(why(&mut channel), "it took too long");
+}
+
 /// Asks a ping, the other side sending `sends`; its questions, and the answer.
 fn asked(sends: &[&str]) -> (Vec<Body>, Result<serde_json::Value, Failed>, Vec<Message>) {
     let (mut channel, mut theirs) = pair();
