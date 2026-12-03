@@ -447,7 +447,7 @@ GPU-first, with a bit-exact CPU reference on each backend, and the two backends 
   | Processing node | A node in the registry, usable in any recipe, live or batch | P2.03a, P2.03b, P2.03c, P2.05 |
   | Workflow | A workflow in the catalogue, run as a job | P2.06a, P2.06a′, P2.06a″, P2.06b, P2.06b′ |
   | Artifact | An output of a known kind (image, pyramid, volume, table, annotations, report section), which the host stores and serves | P2.07a, P2.07a′, P2.07a″ |
-  | UI panel | A panel described as data (JSON Schema forms, actions, results), which the app renders | P2.07b |
+  | UI panel | A panel described as data (JSON Schema forms, actions, results), which the app renders | P2.07b, P2.07b′ |
 
 - **First-party extensions** (M3) live in `extensions/`. They are built and packed like a third party's, using only the public SDK.
 
@@ -682,7 +682,8 @@ Split along their seams before they start (Q53), each under 2,000 lines at ×1.3
 | P2.07a | Artifacts | Image, pyramid, volume, table, annotations, report section: checked, stored, served | Each kind beside a dataset | 0030 |
 | P2.07a′ | Artifacts from Rust extensions | Written by a node or a workflow, and kept with what it made | A test extension's table and annotations | — |
 | P2.07a″ | Artifacts from Python extensions | The same from Python, through messages and shared memory | The regions from a Python node | — |
-| P2.07b | UI panels as data | Panels as JSON Schema forms, actions and result views, checked and served, for M4 | `ext-regions`'s panel | — |
+| P2.07b | UI panels as data | Panels as JSON Schema forms, actions and result views, checked and served, for M4 | A sample's panel | — |
+| P2.07b′ | A panel's actions | Run by the server, with the form's values; `ext-regions` | `ext-regions`'s panel | — |
 | P2.08a | The developer kit | `cargo xtask ext new / pack / install`; Rust and Python templates; the extension guide | Make, pack and install an extension from the template | — |
 | P2.08b | Milestone 2 close | The extension paths' budgets; the soak with extensions; ABI 1 frozen; G3; the retrospective; the milestone's demo | The milestone's demo | — |
 
@@ -736,7 +737,7 @@ Each driver phase is *Done* only after the owner has run its manual test on the 
 | P5.06 | Performance | The raw path at the camera's rate to scratch; preview latency and rate; GPU tuning; memory; several clients; H.264 only if needed | — |
 | P5.07 | Packaging and release 1.0 | A `.deb` and the systemd unit for WSL; a Windows bootstrap (`.wslconfig`, the task, usbipd); a 24-hour soak; the user's guide; the release; the retrospective | 0042 |
 
-**In all:** 105 phases, plus the spike: M1 49, as delivered; M2 27, as specified and split; M3 10, M4 12, M5 7.
+**In all:** 106 phases, plus the spike: M1 49, as delivered; M2 28, as specified and split; M3 10, M4 12, M5 7.
 
 **Each phase's status** is in its milestone's notes' index, [`m1/notes/README.md`](m1/notes/README.md) and [`m2/notes/README.md`](m2/notes/README.md): *Not started*, *In review* or *Done*.
 
@@ -1312,3 +1313,4 @@ Asked with Milestone 2's specs on 2026-11-30, each explained in [`m2/phases.md`]
 | 2026-12-03 | **P2.07a′ measured 2,424 lines against its second estimate of 1,415 (×1.71), 424 over the 2,000-line cap:** code 1,130, tests 1,145, examples 90, docs-as-code 35, glue 24. A Rust node or workflow makes artifacts, and Tetera keeps them with the batch's result or the workflow's dataset. The test extension (204 lines) wasn't counted, and the tests, in five crates, came to twice their estimate; P2.07a″'s second estimate counts both. ADR-0030 amended ([notes](m2/notes/P2.07a2-artifacts-from-rust-extensions.md#size)) |
 | 2026-12-03 | **P2.07a″'s second estimate,** before its code: code 590 (the Python SDK 260; the messages and the memory for pixels 120; the host's side for nodes and workflows 120; the sample `ext-py-regions` 90) · tests 640 · examples 70 · docs-as-code 60 · glue 50 = **1,410** (1,830 at ×1.3), against 770 first. The first counted neither the sample that its example runs, nor the tests in both languages at P2.07a′'s rate. Under the cap, so it isn't split. P2.07a′ is done |
 | 2026-12-03 | **P2.07a″ measured 1,628 lines against its second estimate of 1,410 (×1.15):** code 729, tests 740, examples 71, docs-as-code 60, glue 28. A Python node or workflow makes all six kinds of artifact, through two new messages and memory that the server makes. The same code checks them as checks Rust's. The sample `ext-py-regions` finds an image's bright regions. ADR-0030 and ADR-0028 amended ([notes](m2/notes/P2.07a3-artifacts-from-python-extensions.md#size)) |
+| 2026-12-03 | **P2.07b's second estimate, and its split:** P2.07b whole came to 2,080 (2,700 at ×1.3), against 1,180 first: the first counted neither the panels' pictures, nor an action run by the server, nor `ext-regions` at a sample's real size. The agent split it in two, under the owner's standing approval: P2.07b (checked and served), code 470 (a panel's description and its checks 270; at install and at start 60; served, with its files, 140) · tests 480 · examples 120 · docs-as-code 60 · glue 20 = **1,150** (1,500 at ×1.3); P2.07b′ (a panel's actions, and `ext-regions`), first estimate 1,010 (1,310). A panel is a file of the package, so that nothing is run to read it. P2.07a″ is done |
