@@ -37,20 +37,23 @@ class Raw:
     """How many of the 16 bits count."""
 
 
-def read(value: dict[str, Any]) -> Any:
-    """An input, as Python. A frame shares the host's memory and is read-only."""
+def read(value: dict[str, Any], maps: shm.Maps | None = None) -> Any:
+    """An input, as Python. A frame shares the host's memory and is read-only. The host uses the
+    memory again, so what a step keeps of a frame after its call must be a copy."""
     match value["kind"]:
         case "scalar":
             return _number(value["value"])
         case "table":
             return {name: _number(n) for name, n in value["values"].items()}
         case "frame":
-            return _frame(value["segment"], value["frame"], writable=False)
+            return _frame(value["segment"], value["frame"], writable=False, maps=maps)
         case other:
             raise ValueError(f"an input of kind {other!r}")
 
 
-def write(channel: Channel, index: int, made: Any) -> dict[str, Any]:
+def write(
+    channel: Channel, index: int, made: Any, maps: shm.Maps | None = None
+) -> dict[str, Any]:
     """Output `index`, as the message says it. A frame is copied into memory asked of the
     host."""
     if isinstance(made, numbers.Real):
@@ -59,20 +62,22 @@ def write(channel: Channel, index: int, made: Any) -> dict[str, Any]:
         return {"kind": "table", "values": {str(k): _sent(n) for k, n in made.items()}}
     frame, samples = _described(made)
     segment = channel.ask("output", index=index, frame=frame)
-    memory = _frame(segment, frame, writable=True)
+    memory = _frame(segment, frame, writable=True, maps=maps)
     np.copyto(memory.sites if isinstance(memory, Raw) else memory, samples)
     return {"kind": "frame", "segment": segment, "frame": frame}
 
 
-def _frame(segment: str, frame: dict[str, Any], *, writable: bool) -> Any:
+def _frame(
+    segment: str, frame: dict[str, Any], *, writable: bool, maps: shm.Maps | None
+) -> Any:
     """The frame in `segment`, sharing its memory."""
     shape = (frame["height"], frame["width"])
     if frame["format"] == "raw":
-        sites = shm.array(segment, _SAMPLES["u16"], shape, writable=writable)
+        sites = shm.array(segment, _SAMPLES["u16"], shape, writable=writable, maps=maps)
         return Raw(sites, frame["tile"], frame["bits"])
     if frame["channels"] != 1:
         shape = (*shape, frame["channels"])
-    return shm.array(segment, _SAMPLES[frame["sample"]], shape, writable=writable)
+    return shm.array(segment, _SAMPLES[frame["sample"]], shape, writable=writable, maps=maps)
 
 
 def _described(made: Any) -> tuple[dict[str, Any], np.ndarray]:

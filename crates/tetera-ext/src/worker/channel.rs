@@ -5,6 +5,7 @@
 //! a stray `print` can't break a message (Q59).
 
 use super::message::{Body, Message};
+use super::{Cost, Pool};
 use rustix::io::{FdFlags, dup2, fcntl_setfd};
 use std::fmt;
 use std::io::{Read, Write};
@@ -100,12 +101,21 @@ fn give(end: &OwnedFd) -> std::io::Result<()> {
 pub struct Channel {
     stream: UnixStream,
     next: u64,
+    /// The segments kept from one run to the next.
+    pub(super) pool: Pool,
+    /// What the last run took.
+    pub(super) cost: Option<Cost>,
 }
 
 impl Channel {
     /// The channel over `stream`.
     pub fn new(stream: UnixStream) -> Self {
-        Self { stream, next: 1 }
+        Self {
+            stream,
+            next: 1,
+            pool: Pool::default(),
+            cost: None,
+        }
     }
 
     /// Starts `command` with the other end of a new channel as its file descriptor 3.

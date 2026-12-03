@@ -148,3 +148,40 @@ def test_a_link_isnt_followed(segment, tmp_path):
 def test_what_a_segment_cant_hold_is_refused(segment, dtype, shape, offset, why):
     with pytest.raises(shm.SegmentError, match=why):
         shm.array(segment(bytes(16)), dtype, shape, offset=offset)
+
+
+def test_a_map_is_kept_and_used_again(segment):
+    maps = shm.Maps(kept=2)
+    name = segment(bytes(8))
+    first = maps.get(name, 8, False)
+    assert maps.get(name, 4, False) is first
+    assert maps.get(name, 8, True) is not first, "one to write is another"
+    assert not shm.array(name, "uint8", (8,), maps=maps).flags.writeable
+    out = shm.array(name, "uint8", (8,), writable=True, maps=maps)
+    out[3] = 9
+    assert shm.array(name, "uint8", (8,), maps=maps)[3] == 9
+    with pytest.raises(shm.SegmentError, match="holds 8 bytes, fewer than 9"):
+        shm.array(name, "uint8", (9,), maps=maps)
+
+
+def test_the_map_used_longest_ago_goes_and_its_arrays_stay(segment):
+    maps = shm.Maps(kept=2)
+    one, two, three = (segment(bytes([n])) for n in (1, 2, 3))
+    array = shm.array(one, "uint8", (1,), maps=maps)
+    kept = {n: maps.get(n, 1, False) for n in (one, two)}
+    maps.get(one, 1, False)
+    maps.get(three, 1, False)
+    assert maps.get(one, 1, False) is kept[one]
+    assert maps.get(two, 1, False) is not kept[two]
+    del kept
+    maps.get(three, 1, False)
+    assert array.tolist() == [1]
+
+
+def test_a_map_that_cant_be_made_isnt_kept(segment):
+    maps = shm.Maps()
+    name = segment(b"")
+    with pytest.raises(shm.SegmentError):
+        maps.get(name, 1, False)
+    (Path("/dev/shm") / name).write_bytes(b"x")
+    assert maps.get(name, 1, False)[:] == b"x"

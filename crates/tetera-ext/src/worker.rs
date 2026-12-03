@@ -21,7 +21,7 @@ pub mod supervised;
 
 pub use channel::{Broken, Channel, Failed, MAX_MESSAGE};
 pub use environment::{Python, PythonOptions};
-pub use frames::{Outputs, Sent};
+pub use frames::{Outputs, Pool, Sent};
 pub use installed::PythonExtension;
 pub(crate) use installed::{prepare, read, write_sdk};
 pub use message::{Body, Frame, Message, PROTOCOL, Sample, Value};
@@ -29,6 +29,7 @@ pub use process::{Launch, Worker};
 pub use supervised::{Supervised, TOO_MANY, WorkerState};
 
 use serde::Deserialize;
+use std::time::{Duration, Instant};
 use tetera_ext_sdk::owned::Data;
 
 /// What a worker said of itself when it started.
@@ -44,6 +45,9 @@ pub struct Hello {
 #[derive(Deserialize)]
 struct Ran {
     outputs: Vec<Value>,
+    /// How long the node itself took.
+    #[serde(default)]
+    work_ms: f64,
 }
 
 impl Channel {
@@ -72,34 +76,99 @@ impl Channel {
     }
 
     /// Runs `node` once on `inputs`: its outputs, in order. The frames of both go through
-    /// shared memory, which is gone when this returns.
+    /// shared memory, which is kept for the next run.
     pub fn run(
         &mut self,
         node: &str,
         params: serde_json::Value,
         inputs: &[Data],
     ) -> Result<Vec<Data>, Failed> {
+        let start = Instant::now();
+        let mut pool = std::mem::take(&mut self.pool);
+        let mut sent = Vec::with_capacity(inputs.len());
+        let mut outputs = Outputs::default();
+        let ran = self.run_with(&mut pool, &mut sent, &mut outputs, node, params, inputs);
+        for segment in sent.into_iter().filter_map(|s| s.segment) {
+            pool.give(segment);
+        }
+        outputs.give(&mut pool);
+        self.pool = pool;
+        let (made, work) = ran?;
+        self.cost = Some(Cost {
+            whole: start.elapsed(),
+            work,
+        });
+        Ok(made)
+    }
+
+    fn run_with(
+        &mut self,
+        pool: &mut Pool,
+        sent: &mut Vec<Sent>,
+        outputs: &mut Outputs,
+        node: &str,
+        params: serde_json::Value,
+        inputs: &[Data],
+    ) -> Result<(Vec<Data>, Duration), Failed> {
         let failed = |message: String| Failed::Answer {
             message,
             trace: String::new(),
         };
-        let sent = inputs
-            .iter()
-            .enumerate()
-            .map(|(i, data)| Sent::new(data).map_err(|why| failed(format!("input {i}: {why}"))))
-            .collect::<Result<Vec<_>, _>>()?;
+        for (i, data) in inputs.iter().enumerate() {
+            let one = Sent::new(data, pool).map_err(|why| failed(format!("input {i}: {why}")))?;
+            sent.push(one);
+        }
         let question = Body::Run {
             node: node.to_owned(),
             params,
             inputs: sent.iter().map(|s| s.value.clone()).collect(),
         };
-        let mut outputs = Outputs::default();
         let answer = self.ask(question, |theirs| match theirs {
-            Body::Output { index, frame } => outputs.make(index, frame).map(Into::into),
+            Body::Output { index, frame } => outputs.make(index, frame, pool).map(Into::into),
             other => Err(format!("a run can't ask `{}`", other.name())),
         })?;
         let ran: Ran = serde_json::from_value(answer)
             .map_err(|e| failed(format!("its outputs can't be read: {e}")))?;
-        outputs.take(ran.outputs).map_err(failed)
+        let work = Duration::try_from_secs_f64(ran.work_ms / 1e3).unwrap_or_default();
+        Ok((outputs.take(ran.outputs).map_err(failed)?, work))
+    }
+
+    /// Checks `params` for `node`, without running it.
+    pub fn check(&mut self, node: &str, params: serde_json::Value) -> Result<(), Failed> {
+        let node = node.to_owned();
+        let none = |_| Err("not while it checks parameters".into());
+        self.ask(Body::Check { node, params }, none).map(|_| ())
+    }
+
+    /// What the last run that succeeded took.
+    pub fn cost(&self) -> Option<Cost> {
+        self.cost
+    }
+
+    /// The segments it keeps.
+    #[cfg(test)]
+    pub(crate) fn memory(&self) -> Vec<std::path::PathBuf> {
+        self.pool.paths()
+    }
+
+    /// How many segments it has made.
+    pub fn segments_made(&self) -> u64 {
+        self.pool.made()
+    }
+}
+
+/// What a run took.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cost {
+    /// All of it.
+    pub whole: Duration,
+    /// The node's own work, by the worker's clock.
+    pub work: Duration,
+}
+
+impl Cost {
+    /// What it took to cross to Python and back.
+    pub fn crossing(&self) -> Duration {
+        self.whole.saturating_sub(self.work)
     }
 }

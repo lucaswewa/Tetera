@@ -213,7 +213,15 @@ def test_the_worker_describes_and_runs_the_nodes_it_found():
         "params": {},
         "inputs": [{"kind": "scalar", "value": 4.0}],
     }
-    assert run(message) == {"outputs": [{"kind": "scalar", "value": 8.0}]}
+    made = run(message)
+    assert made["outputs"] == [{"kind": "scalar", "value": 8.0}]
+    assert 0 <= made["work_ms"] < 60_000
+    check = channel.answers["check"]
+    assert check({"node": "a.twice", "params": {"more": 1}}) is None
+    with pytest.raises(ValueError, match="no parameter `less`"):
+        check({"node": "a.twice", "params": {"less": 1}})
+    with pytest.raises(LookupError, match="there is no node `a.thrice`"):
+        check({"node": "a.thrice", "params": {}})
     (more,) = run(message | {"params": {"more": 1}})["outputs"]
     assert more["value"] == 9.0
     with pytest.raises(LookupError, match="there is no node `a.thrice`"):

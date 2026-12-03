@@ -3,7 +3,7 @@
 //! What it prints goes to a file of its own. If it can't start, the error ends with that
 //! file's last lines, so that its author sees the Python error.
 
-use super::{Body, Channel, Failed, Hello};
+use super::{Body, Channel, Cost, Failed, Hello};
 use crate::loader::check_names;
 use crate::manifest::Manifest;
 use crate::nodes::descriptor;
@@ -163,6 +163,27 @@ impl Worker {
             .map_err(|e| format!("its description can't be read: {e}"))?;
         check(&description, manifest)?;
         Ok(description)
+    }
+
+    /// Checks `params` for `node`, without running it.
+    pub fn check(&mut self, node: &str, params: serde_json::Value) -> Result<(), Failed> {
+        self.channel.check(node, params)
+    }
+
+    /// What the last run that succeeded took.
+    pub fn cost(&self) -> Option<Cost> {
+        self.channel.cost()
+    }
+
+    /// How many pieces of shared memory it has made.
+    pub fn segments_made(&self) -> u64 {
+        self.channel.segments_made()
+    }
+
+    /// The shared memory it keeps.
+    #[cfg(test)]
+    pub(crate) fn memory(&self) -> Vec<PathBuf> {
+        self.channel.memory()
     }
 
     /// Runs `node` once. A Python error's traceback goes to the log.

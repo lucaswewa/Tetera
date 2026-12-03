@@ -12,6 +12,7 @@ import math
 import mmap
 import os
 import re
+from collections import OrderedDict
 from typing import Any
 
 import numpy as np
@@ -37,11 +38,13 @@ def array(
     *,
     offset: int = 0,
     writable: bool = False,
+    maps: "Maps | None" = None,
 ) -> np.ndarray:
     """The samples of segment `name` from byte `offset`, sharing its memory.
 
     Read-only unless `writable`: a step's inputs are the host's to change. The memory stays
-    mapped for as long as the array, or a view of it, is held.
+    mapped for as long as the array, or a view of it, is held; and for longer, if it is one
+    of `maps`'.
     """
     if _NAME.fullmatch(name) is None:
         raise SegmentError(f"{name!r} isn't a segment's name")
@@ -56,8 +59,32 @@ def array(
     count = math.prod(int(n) for n in shape)
     end = offset + count * sample.itemsize
 
-    mapped = _map(name, end, writable)
+    mapped = _map(name, end, writable) if maps is None else maps.get(name, end, writable)
     return np.frombuffer(mapped, sample, count, offset).reshape(shape)
+
+
+class Maps:
+    """Segments kept mapped from one call to the next, as the host uses them again: mapping
+    40 MB takes longer than copying it. The last few used are kept (P2.05)."""
+
+    def __init__(self, kept: int = 8) -> None:
+        self._kept = kept
+        self._maps: OrderedDict[tuple[str, bool], mmap.mmap] = OrderedDict()
+
+    def get(self, name: str, needed: int, writable: bool) -> mmap.mmap:
+        """Segment `name`, mapped, if it holds the bytes `needed`."""
+        key = (name, writable)
+        mapped = self._maps.get(key)
+        if mapped is None:
+            mapped = _map(name, needed, writable)
+            self._maps[key] = mapped
+            if len(self._maps) > self._kept:
+                # An array that still uses it keeps it.
+                self._maps.popitem(last=False)
+        elif len(mapped) < needed:
+            raise SegmentError(f"segment {name} holds {len(mapped)} bytes, fewer than {needed}")
+        self._maps.move_to_end(key)
+        return mapped
 
 
 def _map(name: str, needed: int, writable: bool) -> mmap.mmap:

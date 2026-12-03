@@ -1,0 +1,165 @@
+//! What the examples that talk to a server over HTTP share.
+
+use serde_json::{Value, json};
+use std::io::{Read, Write};
+use std::net::SocketAddr;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+use tetera_api::extensions::PACKAGES;
+use tetera_api::instrument::Instrument;
+use tetera_api::server::{Options, Roots, build_from};
+
+/// An example's result.
+pub type Fallible<T> = Result<T, Box<dyn std::error::Error>>;
+
+/// A server on `root`'s roots, on a loopback port the system picks.
+pub struct Server {
+    /// Where it listens.
+    pub addr: SocketAddr,
+    stop: tokio::sync::oneshot::Sender<()>,
+    serving: tokio::task::JoinHandle<tetera_core::Result<()>>,
+}
+
+impl Server {
+    /// Starts one.
+    pub fn start(
+        runtime: &tokio::runtime::Runtime,
+        instrument: &Arc<Instrument>,
+        root: &Path,
+    ) -> Fallible<Self> {
+        let service = build_from(
+            instrument.clone(),
+            Roots::make(root.join("data"), root.join("scratch"))?,
+            Options::default(),
+        )?;
+        let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))?;
+        let addr = listener.local_addr()?;
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let serving = runtime.spawn(service.serve(listener, async {
+            let _ = stopped.await;
+        }));
+        Ok(Self {
+            addr,
+            stop,
+            serving,
+        })
+    }
+
+    /// Stops it, and waits for it.
+    pub fn stop(self, runtime: &tokio::runtime::Runtime) -> Fallible<()> {
+        let _ = self.stop.send(());
+        runtime.block_on(self.serving)??;
+        Ok(())
+    }
+}
+
+/// The first JPEG of the MJPEG stream at `path`.
+pub fn mjpeg_frame(addr: SocketAddr, path: &str) -> Fallible<Vec<u8>> {
+    let mut s = std::net::TcpStream::connect(addr)?;
+    s.set_read_timeout(Some(Duration::from_secs(30)))?;
+    write!(s, "GET {path} HTTP/1.1\r\nHost: {addr}\r\n\r\n")?;
+    let mut got = Vec::new();
+    let mut buffer = [0_u8; 1 << 16];
+    loop {
+        let n = match s.read(&mut buffer) {
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(format!("{path}: {e}").into()),
+        };
+        if n == 0 {
+            return Err(format!("{path}: the stream ended before a frame").into());
+        }
+        got.extend_from_slice(&buffer[..n]);
+        let text = String::from_utf8_lossy(&got);
+        if let Some(at) = text.find("Content-Length: ")
+            && let Some(end) = text[at..].find("\r\n\r\n")
+        {
+            let length: usize = text[at + 16..at + end].trim().parse()?;
+            let start = at + end + 4;
+            if got.len() >= start + length {
+                return Ok(got[start..start + length].to_vec());
+            }
+        }
+    }
+}
+
+/// A JPEG's mean sample.
+pub fn mean(jpeg: &[u8]) -> Fallible<f64> {
+    let image = tetera_imaging::jpeg::decode_rgb(jpeg)?;
+    Ok(image.data().iter().map(|&v| f64::from(v)).sum::<f64>() / image.data().len() as f64)
+}
+
+/// `POST /extensions/packages`: the status and the answer.
+pub fn upload(addr: SocketAddr, package: &[u8]) -> Fallible<(u16, Value)> {
+    let head = format!(
+        "POST {PACKAGES} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        package.len()
+    );
+    exchange(addr, &[head.as_bytes(), package].concat())
+}
+
+/// `GET path`: its JSON.
+pub fn get(addr: SocketAddr, path: &str) -> Fallible<Value> {
+    let head = format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
+    Ok(exchange(addr, head.as_bytes())?.1)
+}
+
+/// Invokes `path` with `body`, waiting for it to end: its output.
+pub fn invoke(addr: SocketAddr, path: &str, body: Value) -> Fallible<Value> {
+    let body = body.to_string();
+    let head = format!(
+        "POST {path} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let (_, started) = exchange(addr, head.as_bytes())?;
+    let href = started["href"]
+        .as_str()
+        .unwrap_or_default()
+        .replace(&format!("http://{addr}"), "");
+    loop {
+        let now = get(addr, &href)?;
+        match now["status"].as_str() {
+            Some("pending" | "running") => std::thread::sleep(Duration::from_millis(10)),
+            Some("completed") => return Ok(now["output"].clone()),
+            _ => return Err(format!("{path}: {now}").into()),
+        }
+    }
+}
+
+/// Job `id`, once it has ended, within two minutes.
+pub fn wait_job(addr: SocketAddr, id: &str) -> Fallible<Value> {
+    for _ in 0..12_000 {
+        let job = invoke(addr, "/jobs/get", json!({ "id": id }))?;
+        if matches!(
+            job["state"].as_str(),
+            Some("succeeded" | "failed" | "cancelled")
+        ) {
+            return Ok(job);
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    Err(format!("job {id} never ended").into())
+}
+
+/// Sends `request`: the answer's status and JSON.
+pub fn exchange(addr: SocketAddr, request: &[u8]) -> Fallible<(u16, Value)> {
+    let mut s = std::net::TcpStream::connect(addr)?;
+    s.write_all(request)?;
+    let mut answer = Vec::new();
+    s.read_to_end(&mut answer)?;
+    let end = answer
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .map_or(answer.len(), |at| at + 4);
+    let head = String::from_utf8_lossy(&answer[..end]);
+    let status = head
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    Ok((
+        status,
+        serde_json::from_slice(&answer[end..]).unwrap_or(Value::Null),
+    ))
+}

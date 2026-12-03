@@ -1,8 +1,8 @@
 //! Extension nodes in the pipeline: registered beside the stock nodes, run in recipes, and
 //! refused, whole, when they can't be pipeline nodes.
 
-use super::Scratch;
 use super::libraries::{library, workspace};
+use super::{Scratch, python, python_or_skip};
 use crate::loader::Loaded;
 use crate::nodes::{from_data, to_data};
 use crate::{Extensions, Outcome, Writer};
@@ -650,4 +650,209 @@ fn on_the_gpu_ext_invert_equals_itself_on_the_cpu_with_no_copy_to_the_host() {
         0,
         "its outputs are the pipeline's, not its budget's"
     );
+}
+
+/// A start with `ext-invert`, and a Python extension of two nodes, installed: `code` added to
+/// the sample's. The Python one's worker, and the registry.
+fn with_python(
+    scratch: &Scratch,
+    nodes: &str,
+    code: &str,
+) -> (
+    Extensions,
+    Registry,
+    std::sync::Arc<crate::worker::Supervised>,
+) {
+    let sample = workspace().join("extensions/samples/python/ext-py-threshold");
+    let mut writer = Writer::new();
+    for name in ["manifest.toml", "pyproject.toml", "uv.lock", "threshold.py"] {
+        let text = std::fs::read_to_string(sample.join(name)).unwrap();
+        let text = match name {
+            "manifest.toml" => text.replace(r#"["samples.threshold"]"#, nodes),
+            "threshold.py" => text + code,
+            _ => text,
+        };
+        writer.file(name, text.as_bytes()).unwrap();
+    }
+    let root = scratch.0.join("extensions");
+    let extensions = Extensions::open(&root).unwrap();
+    let invert = package(
+        "ext-invert",
+        "org.tetera.samples.invert",
+        r#"["samples.invert"]"#,
+        "[]",
+    );
+    for bytes in [invert, writer.finish().unwrap()] {
+        extensions.install(Cursor::new(bytes)).unwrap();
+    }
+    drop(extensions);
+    let mut extensions = Extensions::open(&root).unwrap();
+    extensions.load();
+    let mut registry = Registry::stock();
+    extensions.register_nodes(&mut registry);
+    let worker = extensions.python()[0].clone();
+    (extensions, registry, worker)
+}
+
+const CRASHES: &str = r#"
+
+
+@node("samples.crashes", "Ends its process when the first sample is 13.")
+def crashes(image: Image(channels=1, sample="u8")) -> Image(like="image"):
+    if image[0, 0] == 13:
+        import os
+
+        os._exit(1)
+    return image + 0
+"#;
+
+const BOTH: &str = r#"["samples.threshold", "samples.crashes"]"#;
+
+const MIXED: &str = r#"{
+    "name": "mixed",
+    "inputs": {"image": {"kind": "image", "channels": 1, "sample": "u8"}},
+    "nodes": [
+        {"id": "invert", "node": "samples.invert", "inputs": {"image": "image"}},
+        {"id": "keep", "node": "samples.threshold", "params": {"level": 100}, "inputs": {"image": "invert.image"}},
+        {"id": "back", "node": "samples.invert", "inputs": {"image": "keep.image"}}
+    ],
+    "outputs": {"image": "back.image", "kept": "keep.kept"}
+}"#;
+
+fn grey(samples: &[u8]) -> Value {
+    Value::U8(Image::new(samples.len() as u32, 1, 1, samples.to_vec()).unwrap())
+}
+
+#[test]
+fn a_recipe_runs_stock_rust_and_python_nodes_together() {
+    python_or_skip!();
+    let scratch = Scratch::new();
+    let (_extensions, registry, worker) = with_python(&scratch, BOTH, CRASHES);
+    let found = registry.find("samples.threshold", None).unwrap();
+    let origin = found.descriptor().extension.clone().unwrap();
+    assert_eq!(origin.id, "org.tetera.samples.threshold");
+    assert_eq!(origin.version, "0.1.0");
+    assert!(found.descriptor().backends.cpu && !found.descriptor().backends.cuda);
+
+    let made = run(&registry, MIXED, grey(&[0, 100, 155, 255])).unwrap();
+    // 255 − each, those above 100 kept, and 255 − each again.
+    assert_eq!(made["image"], grey(&[0, 100, 255, 255]));
+    assert_eq!(made["kept"], Value::Scalar(2.0));
+    let cost = worker.state().cost.unwrap();
+    assert!(cost.whole >= cost.work);
+}
+
+#[test]
+fn a_recipes_bad_parameters_are_refused_when_it_is_made() {
+    python_or_skip!();
+    let scratch = Scratch::new();
+    let (_extensions, registry, _) = with_python(&scratch, BOTH, CRASHES);
+    for (params, why) in [
+        (r#"{"level": 999}"#, "`level` is between 0 and 255, not 999"),
+        (r#"{"depth": 1}"#, "there is no parameter `depth`"),
+    ] {
+        let recipe = MIXED.replace(r#"{"level": 100}"#, params);
+        let error = Plan::new(&Recipe::from_json(&recipe).unwrap(), &registry).unwrap_err();
+        assert!(error.message().contains(why), "{error}");
+        assert!(
+            error.message().contains("org.tetera.samples.threshold"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn a_live_recipe_uses_its_memory_again_for_each_frame() {
+    python_or_skip!();
+    let scratch = Scratch::new();
+    let (_extensions, registry, worker) = with_python(&scratch, BOTH, CRASHES);
+    let mut plan = Plan::new(&Recipe::from_json(MIXED).unwrap(), &registry).unwrap();
+    let compute = Compute::cpu_only().unwrap();
+    let context = Context { compute: &compute };
+    for n in 0..50 {
+        let frame = BTreeMap::from([("image".to_owned(), grey(&[n, 200]))]);
+        let made = plan.run(&context, frame).unwrap();
+        assert_eq!(
+            made["image"],
+            grey(&[n, 255]),
+            "its own frame, and no other's"
+        );
+    }
+    assert_eq!(
+        worker.segments_made(),
+        2,
+        "one in, and one out, for fifty frames"
+    );
+    // Larger frames: grown once.
+    for _ in 0..10 {
+        let frame = BTreeMap::from([("image".to_owned(), grey(&[9; 5000]))]);
+        plan.run(&context, frame).unwrap();
+    }
+    assert_eq!(worker.segments_made(), 4);
+}
+
+#[test]
+fn a_worker_that_dies_under_a_live_recipe_costs_one_frame() {
+    python_or_skip!();
+    let scratch = Scratch::new();
+    let (_extensions, registry, worker) = with_python(&scratch, BOTH, CRASHES);
+    let recipe = r#"{
+        "name": "crashes",
+        "inputs": {"image": {"kind": "image", "channels": 1, "sample": "u8"}},
+        "nodes": [{"id": "it", "node": "samples.crashes", "inputs": {"image": "image"}}],
+        "outputs": {"image": "it.image"}
+    }"#;
+    let mut plan = Plan::new(&Recipe::from_json(recipe).unwrap(), &registry).unwrap();
+    let compute = Compute::cpu_only().unwrap();
+    let context = Context { compute: &compute };
+    let mut run = |n: u8| plan.run(&context, BTreeMap::from([("image".to_owned(), grey(&[n]))]));
+    for n in [1, 13, 2, 13, 3] {
+        let made = run(n);
+        if n == 13 {
+            let error = made.unwrap_err();
+            let why = "extension org.tetera.samples.threshold: its worker failed during";
+            assert!(error.message().starts_with(why), "{error}");
+        } else {
+            assert_eq!(made.unwrap()["image"], grey(&[n]));
+        }
+    }
+    assert_eq!(worker.state().failures, 2);
+}
+
+#[test]
+fn a_python_extension_that_clashes_is_refused_whole() {
+    python_or_skip!();
+    let scratch = Scratch::new();
+    let code = CRASHES.replace("samples.crashes", "tetera.crop");
+    let nodes = r#"["samples.threshold", "tetera.crop"]"#;
+    let sample = workspace().join("extensions/samples/python/ext-py-threshold");
+    let mut writer = Writer::new();
+    for name in ["manifest.toml", "pyproject.toml", "uv.lock", "threshold.py"] {
+        let text = std::fs::read_to_string(sample.join(name)).unwrap();
+        let text = match name {
+            "manifest.toml" => text.replace(r#"["samples.threshold"]"#, nodes),
+            "threshold.py" => text + &code,
+            _ => text,
+        };
+        writer.file(name, text.as_bytes()).unwrap();
+    }
+    let root = scratch.0.join("extensions");
+    let extensions = Extensions::open(&root).unwrap();
+    extensions
+        .install(Cursor::new(writer.finish().unwrap()))
+        .unwrap();
+    drop(extensions);
+    let mut extensions = Extensions::open(&root).unwrap();
+    extensions.load();
+    let mut registry = Registry::stock();
+    assert_eq!(extensions.register_nodes(&mut registry), 0);
+    assert!(extensions.python().is_empty());
+    assert!(registry.find("samples.threshold", None).is_err());
+    let outcome = &extensions
+        .plan()
+        .get("org.tetera.samples.threshold")
+        .unwrap()
+        .outcome;
+    let why = "node `tetera.crop` is registered already, by Tetera or another extension";
+    assert_eq!(*outcome, Outcome::Failed(why.into()));
 }

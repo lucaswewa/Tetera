@@ -136,6 +136,8 @@ A library that fails is failed in the load plan, with why, and the status says s
 
 `Extensions::python` gives them as `Supervised` workers (P2.04e): started when first needed, kept, stopped when unused, and started again after they crash, hang or break the protocol. Each failure costs the call it was in. `Extensions::workers` says how each is, for the status.
 
+`Extensions::register_nodes` registers Python nodes beside Rust's (P2.05), so a recipe can mix them with the stock nodes. A recipe's bad parameters are refused when it is made. Shared memory is kept from call to call, and each call's crossing is timed (`Cost`).
+
 ## How to try it
 
 ```bash

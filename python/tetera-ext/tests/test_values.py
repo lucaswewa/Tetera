@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tetera_ext import values
+from tetera_ext import nodes, shm, values, worker
 from tetera_ext.values import Raw
 
 NUMBERS = itertools.count(2_000_000)
@@ -164,3 +164,70 @@ def test_an_input_it_doesnt_know_is_refused():
         values.read({"kind": "video"})
     with pytest.raises(ValueError, match="'NaN' isn't a number"):
         values.read({"kind": "scalar", "value": "NaN"})
+
+
+class Once(Host):
+    """A host that uses each output's memory again, and answers to a worker's calls."""
+
+    def ask(self, type: str, *, index: int, frame: dict) -> str:
+        if len(self.made) <= index:
+            super().ask(type, index=index, frame=frame)
+        return self.made[index].name
+
+    def serve(self, answers: dict) -> None:
+        self.answers = answers
+
+
+@pytest.fixture
+def once():
+    host = Once()
+    yield host
+    for path in host.made:
+        path.unlink(missing_ok=True)
+
+
+@pytest.mark.parametrize(
+    ("given", "frame"),
+    [
+        (np.arange(6, dtype="u1").reshape(2, 3), image(3, 2, 1, "u8")),
+        (
+            np.arange(6, dtype="u2").reshape(2, 3),
+            {"format": "raw", "width": 3, "height": 2, "tile": "rggb", "bits": 12},
+        ),
+    ],
+)
+def test_a_worker_maps_memory_used_again_only_once(once, monkeypatch, given, frame):
+    mapped = []
+    real = shm._map
+    monkeypatch.setattr(shm, "_map", lambda n, *rest: mapped.append(n) or real(n, *rest))
+    node = nodes.Node.of("a.copy", "Copies it.", 1, _copy(frame["format"]))
+    worker.serve(once, {"a.copy": node})
+    out = once.ask("output", index=0, frame=frame)
+    name = once.memory(given.tobytes())
+    inputs = [{"kind": "frame", "segment": name, "frame": frame}]
+    for _ in range(3):
+        once.answers["run"]({"node": "a.copy", "params": {}, "inputs": inputs})
+    assert mapped == [name, out]
+    assert once.made[0].read_bytes() == given.tobytes()
+
+
+def _copy(format: str):
+    def image(a: nodes.Image) -> nodes.Image:
+        return a
+
+    def raw(a: Raw) -> Raw:
+        return a
+
+    return raw if format == "raw" else image
+
+
+def test_a_call_says_how_long_the_node_took_in_milliseconds(once, monkeypatch):
+    clock = iter([10.0, 10.25])
+    monkeypatch.setattr(worker.time, "perf_counter", lambda: next(clock))
+
+    def one() -> float:
+        return 1.0
+
+    worker.serve(once, {"a.one": nodes.Node.of("a.one", "One.", 1, one)})
+    ran = once.answers["run"]({"node": "a.one", "params": {}, "inputs": []})
+    assert ran["work_ms"] == 250.0

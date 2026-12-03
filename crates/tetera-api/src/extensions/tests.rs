@@ -339,6 +339,7 @@ fn the_subsystem_counts_what_loaded_and_names_what_failed() {
         pid,
         failures,
         last: Some("it crashed. The last it printed:\nTraceback".into()),
+        cost: None,
     };
     let loads = plan(vec![planned("org.a.one", Outcome::Load)]);
     let health = |workers: &[_]| crate::status::extensions(&loads, workers);

@@ -4,8 +4,8 @@
 use super::{python, python_or_skip};
 use crate::Data;
 use crate::worker::{
-    Body, Broken, Channel, Failed, Frame, MAX_MESSAGE, Message, Outputs, PROTOCOL, Sample, Sent,
-    Value,
+    Body, Broken, Channel, Failed, Frame, MAX_MESSAGE, Message, Outputs, PROTOCOL, Pool, Sample,
+    Sent, Value,
 };
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -90,6 +90,13 @@ fn each_message_is_the_json_it_should_be() {
             },
             json!({ "id": 7, "type": "output", "index": 1, "frame": {
                 "format": "raw", "width": 2, "height": 2, "tile": "grbg", "bits": 12 } }),
+        ),
+        (
+            Body::Check {
+                node: "a.b".into(),
+                params: json!({ "x": 1 }),
+            },
+            json!({ "id": 7, "type": "check", "node": "a.b", "params": { "x": 1 } }),
         ),
         (
             Body::Done { value: json!([1]) },
@@ -486,7 +493,7 @@ fn all() -> Vec<Data> {
 #[test]
 fn each_kind_of_value_goes_into_a_message_and_out_of_one() {
     for data in all() {
-        let sent = Sent::new(&data).unwrap();
+        let sent = Sent::new(&data, &mut Pool::default()).unwrap();
         let value = sent.value.clone();
         // Taken as if a worker had asked for that memory, and written the same into it.
         let mut outputs = Outputs::default();
@@ -496,7 +503,9 @@ fn each_kind_of_value_goes_into_a_message_and_out_of_one() {
                 (segment.as_str(), Ok(input.bytes())),
                 (input.name(), frame.bytes())
             );
-            let made = outputs.make(0, frame.clone()).unwrap();
+            let made = outputs
+                .make(0, frame.clone(), &mut Pool::default())
+                .unwrap();
             let from = Path::new("/dev/shm").join(segment);
             let to = Path::new("/dev/shm").join(&made);
             std::fs::write(to, std::fs::read(from).unwrap()).unwrap();
@@ -518,7 +527,8 @@ fn each_kind_of_value_goes_into_a_message_and_out_of_one() {
             bits: 16,
             sites: vec![0; 4],
         };
-        let json = serde_json::to_value(Sent::new(&raw).unwrap().value).unwrap();
+        let json =
+            serde_json::to_value(Sent::new(&raw, &mut Pool::default()).unwrap().value).unwrap();
         assert_eq!(json["frame"]["tile"], name);
     }
     let short = Data::U8 {
@@ -527,40 +537,90 @@ fn each_kind_of_value_goes_into_a_message_and_out_of_one() {
         channels: 1,
         samples: vec![0; 3],
     };
-    assert!(Sent::new(&short).unwrap_err().contains("3 samples"));
+    assert!(
+        Sent::new(&short, &mut Pool::default())
+            .unwrap_err()
+            .contains("3 samples")
+    );
 }
 
 #[test]
 fn an_inputs_memory_goes_with_it_and_an_outputs_with_the_run() {
     let exists = |name: &str| Path::new("/dev/shm").join(name).exists();
-    let sent = Sent::new(&all()[1]).unwrap();
+    let sent = Sent::new(&all()[1], &mut Pool::default()).unwrap();
     let name = sent.segment.as_ref().unwrap().name().to_owned();
     assert!(exists(&name));
     drop(sent);
     assert!(!exists(&name));
     let mut outputs = Outputs::default();
-    let names = [0, 2].map(|i| outputs.make(i, image(1, 1, 1, Sample::U8)).unwrap());
+    let names = [0, 2].map(|i| {
+        outputs
+            .make(i, image(1, 1, 1, Sample::U8), &mut Pool::default())
+            .unwrap()
+    });
     assert!(names.iter().all(|n| exists(n)));
     assert!(outputs.take(Vec::new()).is_err());
+    drop(outputs);
     assert!(!names.iter().any(|n| exists(n)));
+}
+
+#[test]
+fn memory_is_used_again_and_grown_when_a_frame_needs_more() {
+    let mut pool = Pool::default();
+    let one = pool.take(100).unwrap();
+    let name = one.name().to_owned();
+    pool.give(one);
+    // As large, or smaller: the same.
+    for bytes in [100, 1, 60] {
+        let again = pool.take(bytes).unwrap();
+        assert_eq!(again.name(), name);
+        pool.give(again);
+    }
+    assert_eq!(pool.made(), 1);
+    // Larger: a new one, and the smaller one goes.
+    let larger = pool.take(101).unwrap();
+    assert!((larger.name() != name, larger.bytes()) == (true, 101));
+    assert!(!Path::new("/dev/shm").join(&name).exists());
+    pool.give(larger);
+    // Two at once; then the smallest that will do.
+    let (a, b) = (pool.take(101).unwrap(), pool.take(500).unwrap());
+    let small = a.name().to_owned();
+    pool.give(b);
+    pool.give(a);
+    assert_eq!(pool.made(), 3);
+    assert_eq!(pool.take(50).unwrap().name(), small);
+    assert!(pool.take(0).is_ok(), "the one left");
+    assert!(pool.take(0).unwrap_err().contains("no bytes"));
+    // No more than eight are kept.
+    let many: Vec<_> = (0..10).map(|_| pool.take(1).unwrap()).collect();
+    let names: Vec<_> = many.iter().map(|s| s.name().to_owned()).collect();
+    many.into_iter().for_each(|s| pool.give(s));
+    let kept = |n: &&String| Path::new("/dev/shm").join(n).exists();
+    assert_eq!(names.iter().filter(kept).count(), 8);
 }
 
 #[test]
 fn memory_is_made_once_for_each_output_and_only_for_a_frame() {
     let mut outputs = Outputs::default();
     let one = image(2, 2, 1, Sample::U8);
-    outputs.make(1, one.clone()).unwrap();
+    outputs.make(1, one.clone(), &mut Pool::default()).unwrap();
     assert_eq!(
-        outputs.make(1, one.clone()).unwrap_err(),
+        outputs
+            .make(1, one.clone(), &mut Pool::default())
+            .unwrap_err(),
         "output 1 has its memory already"
     );
     assert_eq!(
-        outputs.make(64, one.clone()).unwrap_err(),
+        outputs
+            .make(64, one.clone(), &mut Pool::default())
+            .unwrap_err(),
         "a run makes at most 64 outputs"
     );
-    outputs.make(63, one).unwrap();
+    outputs.make(63, one, &mut Pool::default()).unwrap();
     assert_eq!(
-        outputs.make(2, image(2, 2, 2, Sample::U8)).unwrap_err(),
+        outputs
+            .make(2, image(2, 2, 2, Sample::U8), &mut Pool::default())
+            .unwrap_err(),
         "output 2: it has 2 channels"
     );
 }
@@ -575,7 +635,7 @@ fn outputs_that_arent_what_was_asked_for_are_refused() {
     // Output 0's memory is made; `gives` is the answer, from its name.
     let refused = |gives: &dyn Fn(&str) -> Vec<Value>| {
         let mut outputs = Outputs::default();
-        let name = outputs.make(0, one.clone()).unwrap();
+        let name = outputs.make(0, one.clone(), &mut Pool::default()).unwrap();
         outputs.take(gives(&name)).unwrap_err()
     };
     assert_eq!(
@@ -674,6 +734,38 @@ fn each_kind_of_value_goes_to_python_and_back() {
         child.wait().unwrap().success(),
         "it ends when the channel closes"
     );
+}
+
+#[test]
+fn its_memory_is_used_again_from_run_to_run_whatever_they_hold() {
+    python_or_skip!();
+    let (mut child, mut channel) = worker();
+    assert_eq!((channel.segments_made(), channel.cost()), (0, None));
+    let image = |n: u8, size: u32| Data::U8 {
+        width: size,
+        height: 1,
+        channels: 1,
+        samples: vec![n; size as usize],
+    };
+    for n in 0..20 {
+        // Each frame is its own, though its memory was another's.
+        let frame = [image(n, 4000)];
+        assert_eq!(channel.run("copy", json!({}), &frame).unwrap(), frame);
+        let smaller = [image(100 + n, 10)];
+        assert_eq!(channel.run("copy", json!({}), &smaller).unwrap(), smaller);
+    }
+    assert_eq!(channel.segments_made(), 2, "one in, and one out");
+    let larger = [image(7, 9000)];
+    assert_eq!(channel.run("copy", json!({}), &larger).unwrap(), larger);
+    assert_eq!(channel.segments_made(), 4, "grown");
+    // A run that fails gives its memory back too.
+    for _ in 0..5 {
+        channel.run("fail", json!({}), &larger).unwrap_err();
+    }
+    assert_eq!(channel.run("copy", json!({}), &larger).unwrap(), larger);
+    assert_eq!(channel.segments_made(), 4);
+    drop(channel);
+    child.wait().unwrap();
 }
 
 #[test]
