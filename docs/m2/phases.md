@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Approved by the owner**, 2026-11-30, with every answer it assumed to Q53–Q62 |
-| Covers | Every phase of Milestone 2, extensions: P2.00 and P2.01a–P2.08b; P2.01c, P2.02b, P2.03c, P2.04b, P2.04d, P2.06a′, P2.06a″, P2.06b′, P2.07a′ and P2.07a″ from the splits of P2.01b, P2.02a, P2.03b, P2.04a, P2.04c, P2.06a, P2.06a′, P2.06b and P2.07a, 2026-12-01 to 03 |
+| Covers | Every phase of Milestone 2, extensions: P2.00 and P2.01a–P2.08b; P2.01c, P2.02b, P2.03c, P2.04b, P2.04d, P2.06a′, P2.06a″, P2.06b′, P2.07a′, P2.07a″ and P2.07b′ from the splits of P2.01b, P2.02a, P2.03b, P2.04a, P2.04c, P2.06a, P2.06a′, P2.06b, P2.07a and P2.07b, 2026-12-01 to 03 |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.12](../implementation-plan.md#612-extensions) gives the design, its [§9](../implementation-plan.md#milestone-2-extensions) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | M1 as merged (`d2f28f3`); [M1's retrospective](../m1/retrospective.md), what M2 inherits and how estimates went; OScope's documents on its packages, Rust ABI and Python runtime (its ADRs 0018–0020 and the notes of its P24–P27), read for their ideas under ADR-0002 |
 
@@ -57,11 +57,12 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | [P2.07a](#p207a-artifacts) | Artifacts | P2.06b′ | 1,520 | 1,980 | G1 |
 | [P2.07a′](#p207a-artifacts-from-rust-extensions) | Artifacts from Rust extensions | P2.07a | 1,415 | 1,840 | G1, G2 |
 | [P2.07a″](#p207a-artifacts-from-python-extensions) | Artifacts from Python extensions | P2.07a′ | 1,410 | 1,830 | G1, G1p |
-| [P2.07b](#p207b-ui-panels-as-data) | UI panels as data | P2.07a″ | 1,180 | 1,530 | G1, G1p |
-| [P2.08a](#p208a-the-developer-kit) | The developer kit | P2.07b | 1,450 | 1,890 | G1, G1p, G2 |
+| [P2.07b](#p207b-ui-panels-as-data) | UI panels as data | P2.07a″ | 1,150 | 1,500 | G1, G1p |
+| [P2.07b′](#p207b-a-panels-actions) | A panel's actions, and `ext-regions` | P2.07b | 1,010 | 1,310 | G1, G1p, G2 |
+| [P2.08a](#p208a-the-developer-kit) | The developer kit | P2.07b′ | 1,450 | 1,890 | G1, G1p, G2 |
 | [P2.08b](#p208b-milestone-2-close) | Milestone 2 close | all | 900 | 1,170 | G3 |
 
-**In all:** 27 phases, about **30,700 lines** by first estimates, P2.01c, P2.02b, P2.03c, P2.04b, P2.04d, P2.06a′, P2.06a″, P2.06b′, P2.07a′ and P2.07a″ from the splits of P2.01b, P2.02a, P2.03b, P2.04a, P2.04c, P2.06a, P2.06a′, P2.06b and P2.07a, about 39,900 at ×1.3. The plan's eight are split along their seams before they start (Q53): M1's 21 phases became 49, most split when their second estimates passed the cap. P2.00 is new: M1's retrospective found the status's false faults (Q54).
+**In all:** 28 phases, about **30,700 lines** by first estimates, P2.01c, P2.02b, P2.03c, P2.04b, P2.04d, P2.06a′, P2.06a″, P2.06b′, P2.07a′, P2.07a″ and P2.07b′ from the splits of P2.01b, P2.02a, P2.03b, P2.04a, P2.04c, P2.06a, P2.06a′, P2.06b, P2.07a and P2.07b, about 39,900 at ×1.3. The plan's eight are split along their seams before they start (Q53): M1's 21 phases became 49, most split when their second estimates passed the cap. P2.00 is new: M1's retrospective found the status's false faults (Q54).
 
 - **Over 2,000 at ×1.3:** none.
 - **Over the 1,500 target, first estimate:** P2.06a, split before its code, 2026-12-03.
@@ -824,7 +825,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 - **A node's** are kept with its batch's result; where there is no result to keep them with, as in the live view, they are checked and dropped.
 - **A workflow's** are kept with the dataset it made.
 
-**Out of scope.** Python (P2.07a″); `ext-regions` and panels (P2.07b); a node's artifacts in a workflow's snap, which are checked and dropped.
+**Out of scope.** Python (P2.07a″); panels (P2.07b) and `ext-regions` (P2.07b′); a node's artifacts in a workflow's snap, which are checked and dropped.
 
 **Try it.** `artifacts` (`tetera-api`): a test extension's node run over a dataset; its artifacts listed, and the table downloaded.
 
@@ -870,30 +871,60 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 
 | | |
 |---|---|
-| Crates | `tetera-ext`, `tetera-ext-sdk`, `python/tetera-ext`, `tetera-api`, `extensions/samples/rust/ext-regions` (new) |
+| Crates | `tetera-ext`, `tetera-api`, `extensions/samples/python/ext-py-regions` |
 | Depends on | P2.07a″ |
 | ADRs | 0030 (panels) |
 | Gates | G1, G1p |
-| First estimate | code 360 (a panel's description and its checks 180; served by the `extensions` Thing 80; declared from the SDKs 100) · tests 340 · examples 160 · docs-as-code 40 · glue 20 = **920** (1,200 at ×1.3); with `ext-regions`, from P2.07a′, **1,180** (1,530) |
+| First estimate | code 360 (a panel's description and its checks 180; served by the `extensions` Thing 80; declared from the SDKs 100) · tests 340 · examples 160 · docs-as-code 40 · glue 20 = **920** (1,200 at ×1.3); with `ext-regions`, from P2.07a′, **1,180** (1,530), with P2.07b′'s |
+| Second estimate | code 470 (a panel's description and its checks 270; at install and at start 60; served, with its files, 140) · tests 480 · examples 120 · docs-as-code 60 · glue 20 = **1,150** (1,500 at ×1.3) |
 
 **Goal.** An extension describes a panel, as data, for M4 to render.
 
 **Scope.**
 
 - **A panel:** a title, where it goes (a tab of the app, M4), a form from its JSON Schema, actions (run a node on the frame in view, run a workflow, both with the form's values), and result views that show artifacts by kind.
-- **Checked at install,** against the manifest's `provides.panels` and the nodes and workflows it names. Panels never ship code (Q35).
-- **Served** by the `extensions` Thing, with their assets.
+- **A file in the package,** `panels/<id>.json`. So both languages have the same panels, and nothing is run to read one.
+- **Checked at install,** against the manifest's `provides.panels` and the nodes and workflows it names; and again at each start. Panels never ship code (Q35).
+- **Served** by the `extensions` Thing, with their pictures.
+
+**Out of scope.** Running an action (P2.07b′); rendering panels (M4).
+
+**Try it.** `panels` (`tetera-api`): an extension with a panel installed, and its panel and picture served.
+
+**Done when.** A panel is checked at install, and served.
+
+**Tests.** A panel valid and not (an action naming a node its extension lacks, a result view of an unknown kind); served over HTTP. **Broken on purpose:** the check that an action names a node or workflow of its own extension.
+
+**Open questions.** Q35 (answered: data only).
+
+---
+
+## P2.07b′: A panel's actions
+
+| | |
+|---|---|
+| Crates | `tetera-api`, `extensions/samples/rust/ext-regions` (new) |
+| Depends on | P2.07b |
+| ADRs | 0030 (panels) |
+| Gates | G1, G1p, G2 (the lock file has `ext-regions`) |
+| First estimate | code 400 (actions run 190; `ext-regions` 210) · tests 380 · examples 120 · docs-as-code 50 · glue 60 = **1,010** (1,310 at ×1.3) |
+
+**Goal.** What a panel's button does, done by the server; and a sample that shows it all.
+
+**Scope.**
+
+- **An action is run by the server:** a node over the dataset in view, as a batch; or a workflow. Both with the form's values. It answers with the job.
 - **`ext-regions`:** a sample node that measures a frame's regions and writes a table and annotations, packed with a panel that runs it and shows its table and annotations.
 
 **Out of scope.** Rendering panels (M4).
 
 **Try it.** `panels` (`tetera-api`): `ext-regions` installed, its panel served, and its action run with `curl` as M4 would.
 
-**Done when.** A panel is checked at install, served, and its action runs what it names.
+**Done when.** A panel's action runs what it names.
 
-**Tests.** A panel valid and not (an action naming a node its extension lacks, a result view of an unknown kind); served over HTTP; the action run. **Broken on purpose:** the check that an action names a node or workflow of its own extension.
+**Tests.** The action run, for a node and a workflow; with wrong values, a panel or an action that isn't there, and a node that can't take the frame. **Broken on purpose:** the check that an action is its panel's.
 
-**Open questions.** Q35 (answered: data only).
+**Open questions.** None.
 
 ---
 
@@ -902,7 +933,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | | |
 |---|---|
 | Crates | `xtask`, templates (new) |
-| Depends on | P2.07b |
+| Depends on | P2.07b′ |
 | ADRs | — |
 | Gates | G1, G1p; G2 (the gate's own code) |
 | First estimate | code 620 (`ext new` 150; `ext pack`, building and checking 280; `ext install`, over HTTP 110; the command line 80) · tests 440 · examples 230 (the Rust and Python templates) · docs-as-code 100 · glue 60 = **1,450** (1,890 at ×1.3) |

@@ -28,6 +28,7 @@ use tetera_ext::Writer;
 #[path = "../../tetera-ext/src/tests/libraries.rs"]
 mod libraries;
 
+#[allow(dead_code, reason = "each example takes what it needs of the helpers")]
 #[path = "http/mod.rs"]
 mod http;
 use http::{Fallible, Server, get, invoke, mean, mjpeg_frame, upload, wait_job};

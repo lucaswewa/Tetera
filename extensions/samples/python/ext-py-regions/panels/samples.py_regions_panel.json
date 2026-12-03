@@ -1,0 +1,34 @@
+{
+  "id": "samples.py_regions_panel",
+  "title": "Regions",
+  "summary": "Finds the regions of the frame in view that are brighter than a level, and measures them.",
+  "tab": "workspace",
+  "icon": "panels/regions.png",
+  "form": {
+    "type": "object",
+    "properties": {
+      "level": {
+        "type": "number",
+        "title": "Level",
+        "description": "Pixels above it are in a region.",
+        "default": 128
+      },
+      "smallest": {
+        "type": "integer",
+        "title": "Smallest",
+        "description": "The fewest pixels in a region.",
+        "default": 4,
+        "minimum": 1,
+        "maximum": 1000000
+      }
+    }
+  },
+  "actions": [
+    { "id": "find", "label": "Find regions", "node": "samples.py_regions" }
+  ],
+  "results": [
+    { "title": "The regions", "kind": "table", "artifact": "regions" },
+    { "title": "Where they are", "kind": "annotations", "artifact": "outlines" },
+    { "title": "Their mask", "kind": "image", "artifact": "mask" }
+  ]
+}

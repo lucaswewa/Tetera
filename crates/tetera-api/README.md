@@ -32,7 +32,7 @@ Tetera's HTTP interface, L5 (plan §6.2, [ADR-0017](../../docs/adr/0017-control-
   | `logs` | `ring` (its capacity, the records it holds and has dropped, the newest's number); `filter`, the log filter in force; `files`, the log's files, the current one first, each with its size and time; the `record` event, each new record as it comes, the live tail | `search` (`level` and above, `target` or a module inside it, `since`, `until`, `text` in the message or a field whatever its case, `limit`, 200 when not given): the newest records that match, oldest first |
   | `settings` | `settings`, what `settings.toml` keeps, where, and what is in force: the log filter, the data and scratch roots, and whether a restart is needed to take the roots kept | `set_log_filter` (`filter`, as `RUST_LOG` takes it: in force at once, and kept; one that isn't a filter refused); `set_roots` (`data`, `scratch`, absolute, or left out for the configuration's: kept for the next start) |
   | `power` | `actions`: each action, what it does and the commands it runs; whether the server makes every request a dry run; and how long a request waits for its confirmation, 30 s | `request` (`action`: `restart_service`, `restart_wsl`, `reboot` or `shutdown`; `dry_run`): its token, its commands and when it expires; `confirm` (`token`, within 30 s, once): runs the commands, or for a dry run logs them, and answers with each one's output |
-  | `extensions` | `installed`: each extension as the next start will find it, its state (version, SHA-256, enabled, removal asked), what its manifest says, and what the next start will do with it; `plan`: this start's, each extension's version and whether it loads, is disabled, was removed or failed, and why; `pending`: each extension whose next start differs from this one's | `enable`, `disable`, `remove` (`id`), each from the next start: its state. `POST /extensions/packages` takes a package's bytes (ADR-0025) |
+  | `extensions` | `installed`: each extension as the next start will find it, its state (version, SHA-256, enabled, removal asked), what its manifest says, and what the next start will do with it; `plan`: this start's, each extension's version and whether it loads, is disabled, was removed or failed, and why; `pending`: each extension whose next start differs from this one's; `panels`: the loaded extensions' panels, each with its form, its buttons, what it shows and its picture's path (P2.07b) | `enable`, `disable`, `remove` (`id`), each from the next start: its state. `POST /extensions/packages` takes a package's bytes (ADR-0025) |
   | `workflows` | `catalogue`: the loaded extensions' workflows, each with what it does, its parameters' schema and its extension (ADR-0029) | `run` (`workflow`, `parameters`): queued as a hardware job, which it answers with. Bad parameters are refused at once |
   | `preview` | `defaults`, what a client's preview starts from (the viewport, region, quality and rate), a setting; `sessions`, the previews open; `statistics`, the live statistics of the camera's latest frame, up to 10 a second | —; its `stream` is the live preview's WebSocket |
 
@@ -235,6 +235,20 @@ It keeps one artifact of each kind with a dataset: a table, annotations, an imag
 `-- --python` also runs a Python node, `ext-py-regions`'s (P2.07a″). It finds the frame's two bright cells, and makes a table, boxes, a mask and a report of them. It needs uv, and the network the first time.
 
 `-- --smoke` does the same on a tiny sensor, without the GPU, and runs Python only with `TETERA_PYTHON=1`.
+
+## Panels
+
+```bash
+cargo run --release -p tetera-api --example panels
+```
+
+An extension's panel, as data (P2.07b), over HTTP on a loopback port:
+
+1. A package whose panel runs another extension's node is refused with a 422 and why.
+2. One with a sound panel is installed. After a restart, `extensions/panels` gives its panel: its tab, form, buttons and results.
+3. The panel's picture is downloaded.
+
+`-- --smoke` does the same on a tiny sensor, without the GPU.
 
 ## The system
 

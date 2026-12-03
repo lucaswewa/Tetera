@@ -8,7 +8,6 @@
 //! `TETERA_PYTHON=1`.
 
 use serde_json::{Value, json};
-use std::io::{Read, Write};
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
@@ -211,7 +210,14 @@ fn batch(addr: SocketAddr, id: &str, node: &str, params: Value, n: usize) -> Fal
 fn python_package() -> Fallible<Vec<u8>> {
     let sample = libraries::workspace().join("extensions/samples/python/ext-py-regions");
     let mut writer = Writer::new();
-    for name in ["manifest.toml", "pyproject.toml", "uv.lock", "regions.py"] {
+    for name in [
+        "manifest.toml",
+        "pyproject.toml",
+        "uv.lock",
+        "regions.py",
+        "panels/samples.py_regions_panel.json",
+        "panels/regions.png",
+    ] {
         writer.file(name, &std::fs::read(sample.join(name))?)?;
     }
     Ok(writer.finish()?)
@@ -344,17 +350,5 @@ fn text(v: &Value) -> &str {
 
 /// `GET path`: its text.
 fn download(addr: SocketAddr, path: &str) -> Fallible<String> {
-    let mut s = std::net::TcpStream::connect(addr)?;
-    write!(
-        s,
-        "GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n"
-    )?;
-    let mut answer = String::new();
-    s.read_to_string(&mut answer)?;
-    let (head, body) = answer.split_once("\r\n\r\n").ok_or("an answer")?;
-    if head.starts_with("HTTP/1.1 200") {
-        Ok(body.to_owned())
-    } else {
-        Err(head.to_owned().into())
-    }
+    Ok(String::from_utf8(http::download(addr, path)?)?)
 }

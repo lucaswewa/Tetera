@@ -105,6 +105,23 @@ pub fn get(addr: SocketAddr, path: &str) -> Fallible<Value> {
     Ok(exchange(addr, head.as_bytes())?.1)
 }
 
+/// `GET path`: its bytes.
+pub fn download(addr: SocketAddr, path: &str) -> Fallible<Vec<u8>> {
+    let mut s = std::net::TcpStream::connect(addr)?;
+    write!(
+        s,
+        "GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n"
+    )?;
+    let mut answer = Vec::new();
+    s.read_to_end(&mut answer)?;
+    let end = answer.windows(4).position(|w| w == b"\r\n\r\n");
+    let end = end.ok_or("an answer")?;
+    if !answer.starts_with(b"HTTP/1.1 200") {
+        return Err(String::from_utf8_lossy(&answer[..end]).into());
+    }
+    Ok(answer[end + 4..].to_vec())
+}
+
 /// Invokes `path` with `body`, waiting for it to end: its output.
 pub fn invoke(addr: SocketAddr, path: &str, body: Value) -> Fallible<Value> {
     let body = body.to_string();

@@ -38,7 +38,7 @@ fn state(root: &Path) -> State {
     serde_json::from_slice(&fs::read(root.join(ID).join(STATE)).unwrap()).unwrap()
 }
 
-fn outcome(plan: &crate::Plan) -> Option<(String, Outcome)> {
+pub(super) fn outcome(plan: &crate::Plan) -> Option<(String, Outcome)> {
     plan.get(ID).map(|p| {
         (
             p.state

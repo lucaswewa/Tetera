@@ -286,3 +286,14 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch.
 - [ ] `TETERA_PYTHON=1 cargo run -p tetera-api --example artifacts -- --smoke` — expect the same, and `smoke: ok`.
 - [ ] After both, `ls /dev/shm`, and `ps -eo args | grep "[p]ython.* -m tetera_ext"` — expect no `tetera-…`, and no worker.
 - **Result:** see the [notes](notes/P2.07a3-artifacts-from-python-extensions.md#manual-test).
+
+## P2.07b: UI panels as data
+
+- **Prerequisites:** the phase's branch. The microscope is the simulated one, and isn't used.
+- [ ] `cargo run --release -p tetera-api --example panels` — expect:
+  1. a panel that runs `tetera.crop` refused: *422*, and *its node `tetera.crop` isn't this extension's*;
+  2. `org.tetera.samples.hello` installed: *200*;
+  3. its panel `hello.panel` in the workspace tab, with the field `times`, the button *Greet* and a table;
+  4. its picture: 182 bytes.
+- [ ] `cargo run -p tetera-api --example panels -- --smoke` — expect the same, and `smoke: ok`.
+- **Result:** see the [notes](notes/P2.07b-ui-panels-as-data.md#manual-test).

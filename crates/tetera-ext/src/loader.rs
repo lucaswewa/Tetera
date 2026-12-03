@@ -221,13 +221,13 @@ pub(crate) fn load_library(
     })
 }
 
-/// The description names exactly what the manifest provides: no more, no less, each once.
+/// The description names exactly the nodes and workflows that the manifest provides: no more, no
+/// less, each once. Its panels are files of its package (P2.07b), so it needn't name them.
 pub(crate) fn check_names(description: &Description, manifest: &Manifest) -> Result<(), String> {
     let provides = &manifest.provides;
     for (what, described, provided) in [
         ("nodes", &description.nodes, &provides.nodes),
         ("workflows", &description.workflows, &provides.workflows),
-        ("panels", &description.panels, &provides.panels),
     ] {
         let ids: Vec<&str> = described.iter().map(|i| i.id.as_str()).collect();
         let unique: BTreeSet<&str> = ids.iter().copied().collect();

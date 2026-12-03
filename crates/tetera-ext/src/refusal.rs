@@ -35,6 +35,8 @@ pub enum Guard {
     Api,
     /// A path the manifest needs that isn't in the package.
     Missing,
+    /// A panel that isn't sound (P2.07b).
+    Panel,
     /// A Rust library that isn't built for this platform: Linux on x86-64 (ADR-0003).
     Platform,
     /// The package couldn't be read.
