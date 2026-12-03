@@ -580,6 +580,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | ADRs | — |
 | Gates | G1, G1p |
 | First estimate | code 460 (the Python node adapter 180; a worker's segments, reused 120; the registry and catalogue at the start 60; the costs measured 50; wiring 50) · tests 420 · examples 200 · docs-as-code 30 · glue 40 = **1,150** (1,500 at ×1.3) |
+| Second estimate | code 355 · tests 430 · examples 200 · docs-as-code 35 · glue 15 = **1,035** (1,345 at ×1.3) |
 
 **Goal.** Python and Rust nodes in one recipe, live and batch, with the cost of crossing known.
 
