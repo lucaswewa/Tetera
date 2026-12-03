@@ -6,7 +6,7 @@ use super::{Scratch, python, python_or_skip};
 use crate::Data;
 use crate::worker::{Python, PythonExtension, Supervised};
 use serde_json::json;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -16,7 +16,7 @@ const LONG: Duration = Duration::from_secs(60);
 /// Nodes that go wrong as their names say.
 const NODES: &str = r#"
 import os, sys, time
-from tetera_ext import node
+from tetera_ext import Image, node
 
 @node("bad.pid", "Its process's number.")
 def pid() -> float:
@@ -52,12 +52,16 @@ def prints() -> float:
     print("a lot " * 20000)
     return 1.0
 
+@node("bad.image", "Copies an image.")
+def image(a: Image) -> Image(like="a"):
+    return a
+
 @node("bad.raises", "Raises.")
 def raises() -> float:
     raise ValueError("no good")
 "#;
 
-const IDS: &str = r#"["bad.pid", "bad.sleeps", "bad.patient", "bad.hurried", "bad.exits", "bad.nonsense", "bad.prints", "bad.raises"]"#;
+const IDS: &str = r#"["bad.pid", "bad.sleeps", "bad.patient", "bad.hurried", "bad.exits", "bad.nonsense", "bad.prints", "bad.image", "bad.raises"]"#;
 
 /// Limits no test should cross by chance.
 fn patient() -> Python {
@@ -100,6 +104,27 @@ fn pid(worker: &Supervised) -> u32 {
 
 fn runs(pid: u32) -> bool {
     Path::new("/proc").join(pid.to_string()).exists()
+}
+
+/// The shared memory it keeps after a call with an image: one piece in, and one out.
+fn memory(worker: &Supervised) -> Vec<PathBuf> {
+    let image = Data::U8 {
+        width: 4,
+        height: 2,
+        channels: 1,
+        samples: vec![7; 8],
+    };
+    let start = Instant::now();
+    loop {
+        let made = worker.run("bad.image", json!({}), std::slice::from_ref(&image));
+        assert_eq!(made.unwrap(), std::slice::from_ref(&image));
+        let kept = worker.memory();
+        // Fewer if it was stopped as unused before this looked.
+        if kept.len() == 2 {
+            return kept;
+        }
+        assert!(start.elapsed() < LONG, "it kept {kept:?}");
+    }
 }
 
 /// Waits for `done`.
@@ -245,6 +270,9 @@ fn one_that_isnt_used_is_stopped_and_that_is_no_failure() {
     let first = pid(&worker);
     until(|| worker.state().pid.is_none());
     assert!(!runs(first));
+    // It kept shared memory until then.
+    let kept = memory(&worker);
+    until(|| !kept.iter().any(|path| path.exists()));
     assert_ne!(pid(&worker), first);
     let state = worker.state();
     assert_eq!((state.failures, state.last), (0, None));
@@ -305,6 +333,28 @@ fn stopped_for_good_it_fails_the_call_it_is_in_and_takes_no_more() {
     assert_eq!(worker.state().pid, None);
     assert_eq!(worker.state().failures, 0);
     worker.stop();
+}
+
+#[test]
+fn stopped_for_good_it_frees_its_shared_memory() {
+    python_or_skip!();
+    let scratch = Scratch::new();
+    let worker = supervised(&scratch, patient());
+    let kept = memory(&worker);
+    worker.stop();
+    assert!(!kept.iter().any(|path| path.exists()));
+}
+
+#[test]
+fn one_started_since_the_last_was_stopped_isnt_freed() {
+    python_or_skip!();
+    let scratch = Scratch::new();
+    let worker = supervised(&scratch, patient());
+    let first = pid(&worker);
+    let kept = memory(&worker);
+    worker.free();
+    assert!(kept.iter().all(|path| path.exists()));
+    assert_eq!(pid(&worker), first);
 }
 
 #[test]

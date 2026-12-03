@@ -44,6 +44,13 @@ impl Pool {
         }
     }
 
+    /// Where those kept are.
+    #[cfg(test)]
+    pub(crate) fn paths(&self) -> Vec<std::path::PathBuf> {
+        let path = |s: &Segment| std::path::Path::new("/dev/shm").join(s.name());
+        self.free.iter().map(path).collect()
+    }
+
     /// How many it has made.
     pub fn made(&self) -> u64 {
         self.made

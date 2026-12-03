@@ -8,7 +8,7 @@
 use super::process::{Process, Worker, with_tail};
 use super::{Cost, Failed, Python, PythonExtension};
 use std::collections::VecDeque;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use tetera_ext_sdk::owned::Data;
@@ -72,6 +72,9 @@ impl Watch {
 
 type Shared = Arc<(Mutex<Watch>, Condvar)>;
 
+/// The worker, and the shared memory it keeps.
+type Slot = Arc<Mutex<Option<Worker>>>;
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -82,7 +85,7 @@ pub struct Supervised {
     extension: PythonExtension,
     python: Python,
     /// The worker, taken for a whole call: it serves one at a time.
-    worker: Mutex<Option<Worker>>,
+    worker: Slot,
     watch: Shared,
     thread: Mutex<Option<JoinHandle<()>>>,
 }
@@ -93,7 +96,7 @@ impl Supervised {
         Self {
             extension,
             python,
-            worker: Mutex::new(None),
+            worker: Slot::default(),
             watch: Shared::default(),
             thread: Mutex::new(None),
         }
@@ -269,7 +272,7 @@ impl Supervised {
         }
     }
 
-    /// Stops it for good. A call it is in fails.
+    /// Stops it for good, and frees its shared memory. A call it is in fails.
     pub fn stop(&self) {
         {
             let (watch, changed) = &*self.watch;
@@ -283,6 +286,22 @@ impl Supervised {
         if let Some(thread) = lock(&self.thread).take() {
             let _ = thread.join();
         }
+        // Its call, if it was in one, has failed by now.
+        drop(lock(&self.worker).take());
+    }
+
+    /// The shared memory it keeps.
+    #[cfg(test)]
+    pub(crate) fn memory(&self) -> Vec<std::path::PathBuf> {
+        lock(&self.worker)
+            .as_ref()
+            .map_or_else(Vec::new, Worker::memory)
+    }
+
+    /// What the watch does after it stopped a worker.
+    #[cfg(test)]
+    pub(crate) fn free(&self) {
+        free(&self.worker);
     }
 
     /// Whether the watch is kept: it isn't once nothing holds it.
@@ -295,10 +314,11 @@ impl Supervised {
     fn start_watch(&self) {
         let mut thread = lock(&self.thread);
         if thread.is_none() {
-            let (watch, id) = (self.watch.clone(), self.extension.launch.id.clone());
+            let (watch, slot) = (self.watch.clone(), self.worker.clone());
+            let id = self.extension.launch.id.clone();
             let started = std::thread::Builder::new()
                 .name("worker-watch".into())
-                .spawn(move || keep_watch(&watch, &id));
+                .spawn(move || keep_watch(&watch, &slot, &id));
             match started {
                 Ok(started) => *thread = Some(started),
                 Err(e) => tracing::error!("a worker's watch can't start: {e}"),
@@ -314,7 +334,7 @@ impl Drop for Supervised {
 }
 
 /// Stops the worker when its time is up, until it is closed.
-fn keep_watch(shared: &Shared, id: &str) {
+fn keep_watch(shared: &Shared, slot: &Slot, id: &str) {
     let (watch, changed) = &**shared;
     let mut watch = lock(watch);
     while !watch.closed {
@@ -336,5 +356,21 @@ fn keep_watch(shared: &Shared, id: &str) {
             process.stop();
             tracing::info!(extension = id, ?why, "its worker is stopped");
         }
+        // Its shared memory is freed, unless a call has the worker: that call will free it.
+        drop(watch);
+        free(slot);
+        watch = lock(&shared.0);
+    }
+}
+
+/// Frees the worker, if it has ended and no call has it.
+fn free(slot: &Slot) {
+    let mut slot = match slot.try_lock() {
+        Ok(slot) => slot,
+        Err(TryLockError::Poisoned(slot)) => slot.into_inner(),
+        Err(TryLockError::WouldBlock) => return,
+    };
+    if slot.as_ref().is_some_and(|w| w.process().ended()) {
+        *slot = None;
     }
 }

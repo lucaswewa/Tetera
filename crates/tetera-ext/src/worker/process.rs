@@ -180,6 +180,12 @@ impl Worker {
         self.channel.segments_made()
     }
 
+    /// The shared memory it keeps.
+    #[cfg(test)]
+    pub(crate) fn memory(&self) -> Vec<PathBuf> {
+        self.channel.memory()
+    }
+
     /// Runs `node` once. A Python error's traceback goes to the log.
     pub fn run(
         &mut self,

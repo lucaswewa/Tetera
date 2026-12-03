@@ -145,6 +145,12 @@ impl Channel {
         self.cost
     }
 
+    /// The segments it keeps.
+    #[cfg(test)]
+    pub(crate) fn memory(&self) -> Vec<std::path::PathBuf> {
+        self.pool.paths()
+    }
+
     /// How many segments it has made.
     pub fn segments_made(&self) -> u64 {
         self.pool.made()

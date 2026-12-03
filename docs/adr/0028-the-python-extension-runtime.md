@@ -122,5 +122,6 @@
 - **A Python node is a pipeline node,** on the CPU, beside the stock nodes and Rust's, in the same registry. An extension whose node clashes is refused whole, as a Rust one is.
 - **Its parameters are checked by its worker when a recipe is made** (`check`), so a bad one is refused when the recipe is saved.
 - **Shared memory is kept from call to call,** at most eight pieces for each worker, and grown when a frame needs more. The worker keeps its side mapped too.
+- **The memory is freed** when its worker is stopped, for good or as unused.
 - **So an input is only good during its call.** What a node keeps of a frame must be a copy.
 - **The crossing is timed:** the whole call, less the node's own work by the worker's clock.

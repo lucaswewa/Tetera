@@ -191,3 +191,16 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch.
   2. Upload the sample as P2.04d's entry does, stop the server with Ctrl-C, and start it again — expect `curl -s http://127.0.0.1:8311/status/status` to say `1 loaded` under `extensions`.
 - [ ] After all of it, `ls /dev/shm`, and `ps -eo args | grep "[p]ython.* -m tetera_ext"` — expect no `tetera-…`, and no worker.
 - **Result:** see the [notes](notes/P2.04e-the-workers-supervision.md#manual-test).
+
+## P2.05: Python nodes in recipes
+
+- **Prerequisites:** the phase's branch; an NVIDIA GPU; uv; Python 3 for its `zipfile`; `curl`.
+- [ ] `cargo run --release -p tetera-api --features cuda --example mixed-recipe` — expect both samples installed and in the catalogue; a recipe with a level of 999 refused when it is saved; the live view read plain and through `mixed_view`, with their means; the batch succeeded; and the time a frame takes to Python and back, at 1920 × 1280 and 5472 × 3648.
+- [ ] `cargo run -p tetera-api --example mixed-recipe -- --smoke` — expect it to say that Python is skipped. With `TETERA_PYTHON=1`, expect the same steps with a tiny image.
+- [ ] **On a server.**
+  1. Pack `ext-invert` as P2.03c's entry does, and `ext-py-threshold` as P2.04d's. Start `cargo run --release -p tetera-server -- --port 8311 --data-root /tmp/p205`, upload both, stop it with Ctrl-C, and start it again — expect both loaded.
+  2. `curl -s http://127.0.0.1:8311/pipeline/catalogue` — expect `samples.threshold`, from `org.tetera.samples.threshold`, with `"backends":{"cpu":true,"cuda":false}`.
+  3. Save a recipe with `samples.invert` and `samples.threshold`, and view it in a browser — expect a live picture.
+  4. While it shows, end the worker with `kill -9 <its number>` — expect the view to go on, and the status to say that the worker runs again, under another number.
+- [ ] After all of it, `ls /dev/shm`, and `ps -eo args | grep "[p]ython.* -m tetera_ext"` — expect no `tetera-…`, and no worker.
+- **Result:** see the [notes](notes/P2.05-python-nodes-in-recipes.md#manual-test).
