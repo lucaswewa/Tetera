@@ -514,7 +514,15 @@ fn the_servers_stop_stops_a_runs_worker() {
         let worker = &worker;
         s.spawn(move || {
             told.recv_timeout(LONG).unwrap();
+            // A run that ends is forgotten, and no other.
+            let before = worker.run_pids();
+            let nothing = json!({ "what": "nothing" });
+            let result = run(worker, nothing, &mut Pretend::default());
+            let after = worker.run_pids();
             worker.stop();
+            assert!(result.is_ok(), "{result:?}");
+            assert_eq!(before.len(), 1);
+            assert_eq!(after, before);
         });
         let run = Run {
             instrument: &mut instrument,

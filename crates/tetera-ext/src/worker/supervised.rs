@@ -326,6 +326,12 @@ impl Supervised {
         drop(lock(&self.worker).take());
     }
 
+    /// The numbers of the runs' workers.
+    #[cfg(test)]
+    pub(crate) fn run_pids(&self) -> Vec<u32> {
+        lock(&self.watch.0).runs.iter().map(Process::pid).collect()
+    }
+
     /// The shared memory it keeps.
     #[cfg(test)]
     pub(crate) fn memory(&self) -> Vec<std::path::PathBuf> {
