@@ -56,7 +56,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | [P2.06b′](#p206b-python-workflows-looked-after) | Python workflows looked after | P2.06b | 810 | 1,050 | G1, G1p |
 | [P2.07a](#p207a-artifacts) | Artifacts | P2.06b′ | 1,520 | 1,980 | G1 |
 | [P2.07a′](#p207a-artifacts-from-rust-extensions) | Artifacts from Rust extensions | P2.07a | 1,415 | 1,840 | G1, G2 |
-| [P2.07a″](#p207a-artifacts-from-python-extensions) | Artifacts from Python extensions | P2.07a′ | 770 | 1,000 | G1, G1p |
+| [P2.07a″](#p207a-artifacts-from-python-extensions) | Artifacts from Python extensions | P2.07a′ | 1,410 | 1,830 | G1, G1p |
 | [P2.07b](#p207b-ui-panels-as-data) | UI panels as data | P2.07a″ | 1,180 | 1,530 | G1, G1p |
 | [P2.08a](#p208a-the-developer-kit) | The developer kit | P2.07b | 1,450 | 1,890 | G1, G1p, G2 |
 | [P2.08b](#p208b-milestone-2-close) | Milestone 2 close | all | 900 | 1,170 | G3 |
@@ -845,6 +845,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | ADRs | 0030, 0028 |
 | Gates | G1, G1p |
 | First estimate | code 330 (the SDK 210; the messages 120) · tests 360 · examples 40 · docs-as-code 30 · glue 10 = **770** (1,000 at ×1.3) |
+| Second estimate | code 590 (the Python SDK 260; the messages and the memory for pixels 120; the host's side for nodes and workflows 120; the sample `ext-py-regions` 90) · tests 640 · examples 70 · docs-as-code 60 · glue 50 = **1,410** (1,830 at ×1.3) |
 
 **Goal.** The same from Python, through messages and shared memory.
 
