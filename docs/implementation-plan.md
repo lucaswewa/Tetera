@@ -285,7 +285,7 @@ Tetera/
 | `power` | Restart the service or WSL; reboot or shut down the host | P1.20 |
 | `settings` | System, display defaults, data and scratch locations | P1.20 |
 | `extensions` | Installed packages; install, enable, disable, remove | P2.01c |
-| `workflows` | The workflow catalogue and runs: extension workflows in M2 (Q62) | P2.06a |
+| `workflows` | The workflow catalogue and runs: extension workflows in M2 (Q62) | P2.06a′ |
 | `workspace` | Measurements, annotations, analysis results, reports | P4.10 |
 
 **The media plane** is Tetera's own axum routes, mounted beside the Things through teta-wot's router composition, so they share its security and shutdown:
@@ -445,7 +445,7 @@ GPU-first, with a bit-exact CPU reference on each backend, and the two backends 
   | Point | What it adds | Phase |
   |---|---|---|
   | Processing node | A node in the registry, usable in any recipe, live or batch | P2.03a, P2.03b, P2.03c, P2.05 |
-  | Workflow | A workflow in the catalogue, run as a job | P2.06a, P2.06b |
+  | Workflow | A workflow in the catalogue, run as a job | P2.06a, P2.06a′, P2.06b |
   | Artifact | An output of a known kind (image, pyramid, volume, table, annotations, report section), which the host stores and serves | P2.07a |
   | UI panel | A panel described as data (JSON Schema forms, actions, results), which the app renders | P2.07b |
 
@@ -674,7 +674,8 @@ Split along their seams before they start (Q53), each under 2,000 lines at ×1.3
 | P2.04d | Environments at install | uv environments at install; its nodes kept | `ext-py-threshold`, a Python node | — |
 | P2.04e | The worker's supervision | Start, ping and call time-outs; restarts; idle stops; the status | A worker that crashes mid-call | — |
 | P2.05 | Python nodes in recipes | Python nodes in live and batch recipes, mixed with Rust; segments reused; transfer costs measured | A mixed recipe, live | — |
-| P2.06a | Workflow extensions in Rust, and the `workflows` Thing | The limited instrument API; workflows as hardware jobs; cancel; the `workflows` Thing | `ext-spiral-scan` | 0029 |
+| P2.06a | Workflow extensions in Rust | The instrument's calls, as data; the SDK's workflow trait; checked, run and cancelled | A workflow on a pretend instrument | — |
+| P2.06a′ | The instrument for workflows, and the `workflows` Thing | The calls on the real instrument; workflows as hardware jobs; the `workflows` Thing | `ext-spiral-scan`, run and cancelled | — |
 | P2.06b | Workflow extensions in Python | The worker's instrument calls; `@workflow`; cancel | `ext-py-spiral-scan` | — |
 | P2.07a | Artifacts | Image, pyramid, volume, table, annotations, report section: written, stored, served | A table and annotations from a node | 0030 |
 | P2.07b | UI panels as data | Panels as JSON Schema forms, actions and result views, checked and served, for M4 | `ext-regions`'s panel | — |
@@ -731,7 +732,7 @@ Each driver phase is *Done* only after the owner has run its manual test on the 
 | P5.06 | Performance | The raw path at the camera's rate to scratch; preview latency and rate; GPU tuning; memory; several clients; H.264 only if needed | — |
 | P5.07 | Packaging and release 1.0 | A `.deb` and the systemd unit for WSL; a Windows bootstrap (`.wslconfig`, the task, usbipd); a 24-hour soak; the user's guide; the release; the retrospective | 0042 |
 
-**In all:** 100 phases, plus the spike: M1 49, as delivered; M2 22, as specified and split; M3 10, M4 12, M5 7.
+**In all:** 101 phases, plus the spike: M1 49, as delivered; M2 23, as specified and split; M3 10, M4 12, M5 7.
 
 **Each phase's status** is in its milestone's notes' index, [`m1/notes/README.md`](m1/notes/README.md) and [`m2/notes/README.md`](m2/notes/README.md): *Not started*, *In review* or *Done*.
 
@@ -1291,3 +1292,4 @@ Asked with Milestone 2's specs on 2026-11-30, each explained in [`m2/phases.md`]
 | 2026-12-03 | **P2.04e measured 1,263 lines against its second estimate of 1,295 (×0.98):** code 571, tests 609. A worker started when it is needed, kept, stopped when unused, and started again after it crashes, hangs or sends nonsense, each costing one call; a call's limit, kept by killing the process; a worker that ends with its server; shared memory of ended processes cleared at a start; the status and the `[python]` settings. ADR-0028 amended ([notes](m2/notes/P2.04e-the-workers-supervision.md#size)) |
 | 2026-12-03 | **P2.05's second estimate,** before its code: code 355 (the Python node adapter and its registration 110; parameters checked when a recipe is made 45; segments used again, on both sides 145; the crossing timed 45; wiring 10) · tests 430 · examples 200 · docs-as-code 35 · glue 15 = **1,035** (1,345 at ×1.3), against 1,150 first. Not split |
 | 2026-12-03 | **P2.05 measured 1,379 lines against its second estimate of 1,035 (×1.33):** code 446, tests 527, examples 385, of which 165 moved out of another example. Python nodes in recipes, live and in a batch, beside Rust's; a recipe's bad parameters refused when it is saved; shared memory kept from frame to frame, and freed when its worker stops; a full frame to Python and back in about 5 ms. ADR-0028 amended ([notes](m2/notes/P2.05-python-nodes-in-recipes.md#size)) |
+| 2026-12-03 | **P2.06a's second estimate, and its split:** P2.06a whole came to 2,910 (3,780 at ×1.3), against 1,530 first: the first counted neither the SDK's side of the calls, nor the frames lent across the boundary, nor the workflows' parameters checked before a run. The agent split it, under the owner's standing approval, which covers both halves, along another seam than the ready split's, so that each half is under the cap: **P2.06a, workflow extensions in Rust,** the calls across the boundary: code 840 (the calls and their answers, as data, 130; the SDK's instrument and its frames 170; the workflow trait and `export!` 120; the ABI and its glue 110; the host's function, its frames and the permission 110; checked, run, cancelled and timed 130; workflows registered 70) · tests 480 · examples 110 · docs-as-code 40 · glue 40 = **1,510** (1,960 at ×1.3); **P2.06a′, the instrument for workflows, and the `workflows` Thing,** **1,400** (1,820). 101 phases |

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Approved by the owner**, 2026-11-30, with every answer it assumed to Q53–Q62 |
-| Covers | Every phase of Milestone 2, extensions: P2.00 and P2.01a–P2.08b; P2.01c, P2.02b, P2.03c, P2.04b and P2.04d from the splits of P2.01b, P2.02a, P2.03b, P2.04a and P2.04c, 2026-12-01 and 02 |
+| Covers | Every phase of Milestone 2, extensions: P2.00 and P2.01a–P2.08b; P2.01c, P2.02b, P2.03c, P2.04b, P2.04d and P2.06a′ from the splits of P2.01b, P2.02a, P2.03b, P2.04a, P2.04c and P2.06a, 2026-12-01 to 03 |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.12](../implementation-plan.md#612-extensions) gives the design, its [§9](../implementation-plan.md#milestone-2-extensions) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | M1 as merged (`d2f28f3`); [M1's retrospective](../m1/retrospective.md), what M2 inherits and how estimates went; OScope's documents on its packages, Rust ABI and Python runtime (its ADRs 0018–0020 and the notes of its P24–P27), read for their ideas under ADR-0002 |
 
@@ -49,17 +49,18 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | [P2.04d](#p204d-environments-at-install) | Environments at install | P2.04c | 1,110 | 1,440 | G1, G1p |
 | [P2.04e](#p204e-the-workers-supervision) | The worker's supervision | P2.04d | 1,040 | 1,350 | G1, G1p |
 | [P2.05](#p205-python-nodes-in-recipes) | Python nodes in recipes | P2.04e | 1,150 | 1,500 | G1, G1p |
-| [P2.06a](#p206a-workflow-extensions-in-rust-and-the-workflows-thing) | Workflow extensions in Rust, and the `workflows` Thing | P2.05 | 1,530 | 1,990 | G1 |
-| [P2.06b](#p206b-workflow-extensions-in-python) | Workflow extensions in Python | P2.06a | 1,120 | 1,460 | G1, G1p |
+| [P2.06a](#p206a-workflow-extensions-in-rust) | Workflow extensions in Rust | P2.05 | 1,510 | 1,960 | G1 |
+| [P2.06a′](#p206a-the-instrument-for-workflows-and-the-workflows-thing) | The instrument for workflows, and the `workflows` Thing | P2.06a | 1,400 | 1,820 | G1 |
+| [P2.06b](#p206b-workflow-extensions-in-python) | Workflow extensions in Python | P2.06a′ | 1,120 | 1,460 | G1, G1p |
 | [P2.07a](#p207a-artifacts) | Artifacts | P2.06b | 1,450 | 1,890 | G1, G1p |
 | [P2.07b](#p207b-ui-panels-as-data) | UI panels as data | P2.07a | 920 | 1,200 | G1, G1p |
 | [P2.08a](#p208a-the-developer-kit) | The developer kit | P2.07b | 1,450 | 1,890 | G1, G1p, G2 |
 | [P2.08b](#p208b-milestone-2-close) | Milestone 2 close | all | 900 | 1,170 | G3 |
 
-**In all:** 22 phases, about **25,900 lines** by first estimates, P2.01c, P2.02b, P2.03c, P2.04b and P2.04d from the splits of P2.01b, P2.02a, P2.03b, P2.04a and P2.04c, about 33,700 at ×1.3. The plan's eight are split along their seams before they start (Q53): M1's 21 phases became 49, most split when their second estimates passed the cap. P2.00 is new: M1's retrospective found the status's false faults (Q54).
+**In all:** 23 phases, about **27,300 lines** by first estimates, P2.01c, P2.02b, P2.03c, P2.04b, P2.04d and P2.06a′ from the splits of P2.01b, P2.02a, P2.03b, P2.04a, P2.04c and P2.06a, about 35,500 at ×1.3. The plan's eight are split along their seams before they start (Q53): M1's 21 phases became 49, most split when their second estimates passed the cap. P2.00 is new: M1's retrospective found the status's false faults (Q54).
 
 - **Over 2,000 at ×1.3:** none.
-- **Over the 1,500 target, first estimate:** P2.06a, with a split ready.
+- **Over the 1,500 target, first estimate:** P2.06a, split before its code, 2026-12-03.
 - **ADRs:** 0025 (P2.01a), 0026 (P2.02a), 0027 (P2.03b), 0028 (P2.04a), 0029 (P2.06a), 0030 (P2.07a).
 - **No checkpoint** is planned in M2. Its close has the milestone's demo, which the owner runs (P2.08b).
 
@@ -604,36 +605,67 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 
 ---
 
-## P2.06a: Workflow extensions in Rust, and the `workflows` Thing
+## P2.06a: Workflow extensions in Rust
 
 | | |
 |---|---|
-| Crates | `tetera-ext-sdk`, `tetera-ext`, `tetera-workflows`, `tetera-api`, `extensions/samples/rust/ext-spiral-scan` (new) |
+| Crates | `tetera-ext-sdk`, `tetera-ext` |
 | Depends on | P2.05 |
 | ADRs | 0029 workflow extensions |
 | Gates | G1 |
-| First estimate | code 720 (the instrument API, a trait in `tetera-ext` implemented in `tetera-workflows` over the HAL, the bus and the store, 260; its functions on the host's table 180; the SDK's workflow trait and `export!` 130; running as a job and cancelling 60; the `workflows` Thing 90) · tests 550 · examples 180 · docs-as-code 40 · glue 40 = **1,530** (1,990 at ×1.3) |
-| Ready split | P2.06a (the instrument API and running as a job, 1,000) and P2.06a′ (the `workflows` Thing and `ext-spiral-scan`, 530) |
+| First estimate | as P2.06a whole, with P2.06a′: code 720 (the instrument API, a trait in `tetera-ext` implemented in `tetera-workflows` over the HAL, the bus and the store, 260; its functions on the host's table 180; the SDK's workflow trait and `export!` 130; running as a job and cancelling 60; the `workflows` Thing 90) · tests 550 · examples 180 · docs-as-code 40 · glue 40 = **1,530** (1,990 at ×1.3) |
+| Second estimate | code 840 (the calls and their answers, as data, 130; the SDK's instrument and its frames 170; the workflow trait and `export!` 120; the ABI and its glue 110; the host's function, its frames and the permission 110; checked, run, cancelled and timed 130; workflows registered 70) · tests 480 · examples 110 · docs-as-code 40 · glue 40 = **1,510** (1,960 at ×1.3) |
 
-**Goal.** An extension adds a workflow that drives the instrument, run as a job and cancelled like any other.
+**Goal.** A Rust extension adds a workflow, and Tetera runs it, with the instrument lent to it by calls.
 
 **Scope.**
 
-- **The instrument API,** limited, for an extension with the `instrument` permission: the stage's position, a move and its wait; the objective and the light; the camera's settings and a frame snapped (raw, or through a recipe); autofocus, the stock one; a dataset made, frames added with their positions, and finished; progress; and whether the job is cancelled.
-- **The SDK's `Workflow`:** a descriptor (an ID, a summary, a parameter type with its schema) and `run(instrument, parameters)`, exported with the nodes.
-- **As a job:** a hardware job (P1.15a), one at a time with the other instrument jobs. **Cancelling** makes every instrument call return *cancelled*, and the workflow must return; one that doesn't within ten seconds after a cancel is reported as such in the job's log.
+- **The instrument's calls,** as data, the same for Rust and Python: the stage's position, a move and its wait; the objective and the light; the camera's settings and a frame snapped (raw, or through a recipe); autofocus, the stock one; a dataset made, frames added with their positions, and finished; progress; and whether the run is cancelled. In this phase they go to a trait that the tests implement.
+- **Only for an extension with the `instrument` permission.**
+- **The SDK's `Workflow`:** a descriptor (an ID, a summary, a parameter type with its schema) and `run(instrument, parameters)`, exported with the nodes. Parameters are checked before a run.
+- **Cancelling** makes every instrument call return *cancelled*, and the workflow must return. One that doesn't within ten seconds is reported.
+
+**Out of scope.** The real instrument, the job and the `workflows` Thing (P2.06a′); Python workflows (P2.06b); extension workflows that add Things.
+
+**Try it.** `workflow` (`tetera-ext`): a workflow described, its bad parameters refused, run on a pretend instrument, and cancelled.
+
+**Done when.** A Rust extension's workflow runs, moves a pretend stage, reads a frame, and is cancelled.
+
+**Tests.** Each instrument call through the ABI; a workflow without the permission; bad parameters; a workflow that ignores a cancel; a panic in a workflow, as its run's error; frames freed. **Broken on purpose:** the cancel's reach into the instrument calls, and the permission check.
+
+**Open questions.** Q60, Q62 (answered: extension workflows only).
+
+---
+
+## P2.06a′: The instrument for workflows, and the `workflows` Thing
+
+| | |
+|---|---|
+| Crates | `tetera-workflows`, `tetera-api`, `extensions/samples/rust/ext-spiral-scan` (new) |
+| Depends on | P2.06a |
+| ADRs | 0029 (the instrument) |
+| Gates | G1 |
+| First estimate | from P2.06a's split: code 570 (the instrument's calls over the HAL, the bus, the store and the recipes 400; the `workflows` Thing 110; running as a job 60) · tests 480 · examples 270 (with the sample) · docs-as-code 40 · glue 40 = **1,400** (1,820 at ×1.3) |
+
+**Goal.** An extension's workflow drives the real instrument, run as a job and cancelled like any other.
+
+**Scope.**
+
+- **The instrument's calls,** over the HAL, the frame bus, the store and the recipes. The camera is switched for the first frame, and put back at the end.
+- **As a job:** a hardware job (P1.15a), one at a time with the other instrument jobs. A run that doesn't stop within ten seconds after a cancel is reported in the job's log.
+- **A dataset that a run leaves open** is finished with the frames it has.
 - **The `workflows` Thing:** the extension workflows loaded, with their schemas, and `run(workflow, parameters)`, giving the job's ID. The stock workflows keep their own Things (Q62).
 - **`ext-spiral-scan`:** frames captured along an Archimedean spiral from the stage's position, into a dataset.
 
-**Out of scope.** Python workflows (P2.06b); a stock workflow's catalogue entry; extension workflows that add Things.
+**Out of scope.** Python workflows (P2.06b); a stock workflow's catalogue entry.
 
 **Try it.** `workflows` (`tetera-api`): `ext-spiral-scan` run with `curl`, its progress followed, a dataset made; then a run cancelled half-way.
 
 **Done when.** `ext-spiral-scan` makes its dataset, queued with the other hardware jobs, and a cancel stops it within a second.
 
-**Tests.** Each instrument call through the ABI; a workflow without the permission; a cancel mid-move and mid-snap; a workflow that ignores a cancel; a panic in a workflow, as the job's error; the Thing over HTTP. **Broken on purpose:** the cancel's reach into the instrument calls, and the permission check.
+**Tests.** Each call on the simulator; a cancel mid-move and mid-snap; the camera put back after a run that fails; the Thing over HTTP. **Broken on purpose:** the cancel of a move, and the camera put back.
 
-**Open questions.** Q60, Q62 (answered: extension workflows only).
+**Open questions.** None.
 
 ---
 
@@ -642,7 +674,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | | |
 |---|---|
 | Crates | `tetera-ext`, `python/tetera-ext`, `extensions/samples/python/ext-py-spiral-scan` (new) |
-| Depends on | P2.06a |
+| Depends on | P2.06a′ |
 | ADRs | 0029 (Python) |
 | Gates | G1, G1p |
 | First estimate | code 470 (the host answering a worker's instrument calls 200; `@workflow` and the instrument in Python 200; cancelling across 70) · tests 440 · examples 150 · docs-as-code 30 · glue 30 = **1,120** (1,460 at ×1.3) |
@@ -659,7 +691,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 
 **Out of scope.** Python workflows that use the GPU (Q32).
 
-**Try it.** `workflows --python`: `ext-py-spiral-scan` run and cancelled, as in P2.06a.
+**Try it.** `workflows --python`: `ext-py-spiral-scan` run and cancelled, as in P2.06a′.
 
 **Done when.** The Python spiral scan makes the same positions as the Rust one, and a cancel stops it.
 
