@@ -279,6 +279,7 @@ fn register(fakes: Vec<Loaded>) -> (Registry, usize, Vec<String>, usize) {
             id: loaded.id.clone(),
             state: None,
             manifest: None,
+            panels: Vec::new(),
             outcome: Outcome::Load,
         });
         extensions.loaded.push(loaded);

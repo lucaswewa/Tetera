@@ -18,6 +18,7 @@
 //! - **the platform:** a Rust package's library an ELF shared object for x86-64 (ADR-0003).
 
 use crate::manifest::{Code, Manifest};
+use crate::panels::{self, Panel};
 use crate::refusal::{Guard, Refusal};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
@@ -93,6 +94,9 @@ impl Package {
                     format!("the manifest needs `{path}`, which isn't in the package"),
                 ));
             }
+        }
+        for id in &manifest.provides.panels {
+            panel(&mut zip, &entries, &manifest, id)?;
         }
         let library = match &manifest.code {
             Code::Rust { library } => Some(library.as_str()),
@@ -351,12 +355,45 @@ fn directory<R: Read + Seek>(zip: &ZipArchive<R>, limits: Limits) -> Result<Vec<
     Ok(entries)
 }
 
+/// The file named `name` among the entries: where it is.
+fn file(entries: &[Entry], name: &str) -> Option<usize> {
+    entries.iter().position(|e| e.name == name && !e.folder)
+}
+
+/// Panel `id`, unpacked through its limit and checked, and its picture there.
+fn panel<R: Read + Seek>(
+    zip: &mut ZipArchive<R>,
+    entries: &[Entry],
+    manifest: &Manifest,
+    id: &str,
+) -> Result<(), Refusal> {
+    let refuse = |guard, why: String| Refusal::new(guard, format!("panel `{id}`: {why}"));
+    let missing = |name: &str| refuse(Guard::Missing, format!("`{name}` isn't in the package"));
+    let path = panels::path(id);
+    let index = file(entries, &path).ok_or_else(|| missing(&path))?;
+    let limited = |index: usize, most: u64| match &entries[index] {
+        entry if entry.size > most => {
+            let why = format!("`{}` is {} bytes, more than {most}", entry.name, entry.size);
+            Err(refuse(Guard::Panel, why))
+        }
+        entry => Ok(entry),
+    };
+    let mut bytes = Vec::new();
+    unpack(zip, index, limited(index, panels::MAX_PANEL)?, &mut bytes)?;
+    let panel = Panel::read(id, &bytes, manifest).map_err(|why| refuse(Guard::Panel, why))?;
+    if let Some(icon) = &panel.icon {
+        let index = file(entries, icon).ok_or_else(|| missing(icon))?;
+        limited(index, panels::MAX_PICTURE)?;
+    }
+    Ok(())
+}
+
 /// The manifest, unpacked through its limit and read.
 fn manifest<R: Read + Seek>(
     zip: &mut ZipArchive<R>,
     entries: &[Entry],
 ) -> Result<Manifest, Refusal> {
-    let Some(index) = entries.iter().position(|e| e.name == MANIFEST && !e.folder) else {
+    let Some(index) = file(entries, MANIFEST) else {
         return Err(Refusal::new(
             Guard::Manifest,
             format!("the package has no `{MANIFEST}` at its root"),

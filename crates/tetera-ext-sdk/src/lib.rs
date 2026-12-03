@@ -62,7 +62,7 @@ pub struct Description {
     /// Its workflows.
     #[serde(default)]
     pub workflows: Vec<Item>,
-    /// Its UI panels.
+    /// Not read: its UI panels are files of its package, `panels/<id>.json` (P2.07b).
     #[serde(default)]
     pub panels: Vec<Item>,
 }

@@ -10,6 +10,7 @@ mod loader;
 mod manifest;
 mod nodes;
 mod package;
+mod panels;
 mod process;
 #[allow(
     dead_code,

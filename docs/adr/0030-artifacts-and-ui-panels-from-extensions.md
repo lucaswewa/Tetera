@@ -67,3 +67,16 @@
 5. **Python has a function for each kind,** for nodes and workflows alike. They work in the run's own thread, because only that thread may use the channel.
 6. **What isn't finished goes when the run ends,** also when the worker dies. So does the memory that it was given.
 7. **A table, shapes or a text must fit in one message,** 16 MiB. Rust has no such limit, as nothing is sent.
+
+## Amendment: P2.07b, panels
+
+1. **A panel is a file in the package,** `panels/<id>.json`. So Rust and Python have the same panels, and nothing is run to read one.
+2. **It holds four things:** a form, buttons, the artifacts to show, and where it goes in the app.
+3. **The form is a JSON Schema,** but only a small part of it: an object whose fields are numbers, integers, strings and booleans, with their limits, choices and defaults. The app must be able to draw every field.
+4. **A button runs a node or a workflow of its own extension,** never of another. The panel's form gives the parameters.
+5. **What it shows is named by artifact kind,** so the app knows how to show it.
+6. **It is checked at install, and again at each start,** because a newer Tetera may take less, or a file may have changed.
+7. **A panel never holds code** (Q35). Its picture is a PNG, a JPEG or a WebP file, not an SVG, which can hold a script. It is served so that a browser takes it for nothing else.
+8. **The description that an extension gives of itself doesn't name its panels.** The field stays in ABI 1, and isn't read.
+
+**Not done:** panels declared in the SDKs' code. Those of a Rust extension could only be read by running it, so a wrong one would be found at the next start, not at install.

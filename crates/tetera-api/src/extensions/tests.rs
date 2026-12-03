@@ -303,6 +303,7 @@ fn the_subsystem_counts_what_loaded_and_names_what_failed() {
             remove: false,
         }),
         manifest: None,
+        panels: Vec::new(),
         outcome,
     };
     let plan = |extensions| tetera_ext::Plan { extensions };
@@ -575,4 +576,97 @@ async fn ext_invert_runs_in_the_catalogue_a_batch_and_the_live_preview() {
     plain.stop();
     inverted.stop();
     invoke(&client, "/camera/stop_streaming", json!({})).await;
+}
+
+/// `ext-hello`'s package, with a panel and its picture; `node` is what the panel's button runs.
+fn panel_package(node: &str) -> Vec<u8> {
+    let manifest = std::fs::read_to_string(
+        libraries::workspace().join("extensions/samples/rust/ext-hello/manifest.toml"),
+    )
+    .unwrap()
+    .replace("[provides]", "[provides]\npanels = [\"hello.panel\"]");
+    // As text, so that its fields are in this order.
+    let panel = r#"{
+        "id": "hello.panel", "title": "Hello", "tab": "live", "icon": "panels/hello.png",
+        "form": { "type": "object", "properties": {
+            "times": { "type": "integer", "default": 1 },
+            "again": { "type": "boolean" },
+            "name": { "type": "string" }
+        }, "required": ["name"] },
+        "actions": [{ "id": "greet", "label": "Greet", "node": "NODE" }],
+        "results": [{ "title": "Greetings", "kind": "table" }]
+    }"#
+    .replace("NODE", node);
+    let library = std::fs::read(libraries::library("ext-hello")).unwrap();
+    let mut writer = Writer::new();
+    for (name, bytes) in [
+        ("manifest.toml", manifest.as_bytes()),
+        ("lib/libext_hello.so", &library),
+        ("panels/hello.panel.json", panel.as_bytes()),
+        ("panels/hello.png", b"a picture"),
+    ] {
+        writer.file(name, bytes).unwrap();
+    }
+    writer.finish().unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_panel_is_checked_at_install_and_served_from_the_next_start() {
+    const HELLO: &str = "org.tetera.samples.hello";
+    let scratch = Scratch::new();
+    let client = start(&scratch, UPLOAD_LIMIT).await;
+    let (status, refused) = upload(&client, panel_package("tetera.crop")).await;
+    assert_eq!(status, 422, "{refused}");
+    let why = refused["error"].as_str().unwrap();
+    let said = "panel `hello.panel`: action `greet`: its node `tetera.crop` isn't this extension's";
+    assert!(why.contains(said), "{why}");
+    assert_eq!(upload(&client, panel_package("hello.greet")).await.0, 200);
+    let picture = format!("/api/v1/extensions/{HELLO}/pictures/panels/hello.png");
+    assert_eq!(client.get("/extensions/panels").await.json(), json!([]));
+    assert_eq!(client.get(&picture).await.status, 404);
+    drop(client);
+
+    let client = start(&scratch, UPLOAD_LIMIT).await;
+    let panels = client.get("/extensions/panels").await.json();
+    assert_eq!(
+        panels,
+        json!([{
+            "extension": { "id": HELLO, "version": "0.1.0" },
+            "id": "hello.panel", "title": "Hello", "summary": "", "tab": "live",
+            "icon": picture,
+            "form": { "type": "object", "properties": {
+                "times": { "type": "integer", "default": 1 },
+                "again": { "type": "boolean" },
+                "name": { "type": "string" },
+            }, "required": ["name"] },
+            "actions": [{ "id": "greet", "label": "Greet", "summary": "",
+                          "node": "hello.greet", "workflow": null }],
+            "results": [{ "title": "Greetings", "kind": "table", "artifact": null }],
+        }])
+    );
+    let fields = panels[0]["form"]["properties"].as_object().unwrap();
+    let fields: Vec<_> = fields.keys().collect();
+    assert_eq!(fields, ["times", "again", "name"], "in the panel's order");
+    let served = client.get(&picture).await;
+    assert_eq!(
+        (served.status.as_u16(), &served.body[..]),
+        (200, &b"a picture"[..])
+    );
+    assert_eq!(served.headers["content-type"], "image/png");
+    assert_eq!(served.headers["x-content-type-options"], "nosniff");
+    for other in [
+        "manifest.toml",
+        "panels/hello.panel.json",
+        "panels/..%2Fmanifest.toml",
+    ] {
+        let path = format!("/api/v1/extensions/{HELLO}/pictures/{other}");
+        assert_eq!(client.get(&path).await.status, 404, "{other}");
+    }
+    invoke(&client, "/extensions/disable", json!({ "id": HELLO })).await;
+    let panels = client.get("/extensions/panels").await.json();
+    assert_eq!(panels.as_array().unwrap().len(), 1, "until the next start");
+    drop(client);
+    let client = start(&scratch, UPLOAD_LIMIT).await;
+    assert_eq!(client.get("/extensions/panels").await.json(), json!([]));
+    assert_eq!(client.get(&picture).await.status, 404);
 }

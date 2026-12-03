@@ -139,6 +139,39 @@ A Rust extension's node or workflow makes artifacts through the host's `artifact
 - **`Step::artifacts`** gives those that a node's last run finished, if it went well.
 - **`Instrument::keep`** is given each one that a workflow finishes, at once.
 
+## Panels
+
+A panel is a part of the app that an extension describes as data (P2.07b, [ADR-0030](../../docs/adr/0030-artifacts-and-ui-panels-from-extensions.md)). It holds a form, buttons, and the artifacts to show. The app draws it (M4). None of the extension's code runs for it.
+
+It is a file in the package, `panels/<id>.json`, and the manifest names it under `panels`:
+
+```json
+{
+  "id": "example.regions",
+  "title": "Regions",
+  "tab": "workspace",
+  "icon": "panels/regions.png",
+  "form": {
+    "type": "object",
+    "properties": { "level": { "type": "number", "title": "Level", "default": 128 } }
+  },
+  "actions": [{ "id": "find", "label": "Find regions", "node": "example.find" }],
+  "results": [{ "title": "The regions", "kind": "table", "artifact": "regions" }]
+}
+```
+
+| Part | What it may be |
+|---|---|
+| `tab` | `live`, `scan`, `gallery` or `workspace` |
+| `icon` | A PNG, JPEG or WebP file in `panels/`, up to 1 MiB. Not an SVG, as it can hold code |
+| `form` | A JSON Schema: fields of type `number`, `integer`, `string` or `boolean`, shown in this order |
+| `actions` | Buttons. Each runs one node or one workflow **of this extension** |
+| `results` | The artifacts to show, by kind, and by name if one is given |
+
+- **A field** may have a `title`, a `description` and a `default`. A number may have a `minimum` and a `maximum`; a string, an `enum` and a `maxLength`.
+- **It is checked when its package is installed,** and again at each start. A wrong one is refused, with why.
+- **Its limits:** 64 KiB, and 32 fields, buttons or results.
+
 ## Python workers
 
 `worker` (P2.04b, [ADR-0028](../../docs/adr/0028-the-python-extension-runtime.md)) carries messages to and from a Python extension's worker, over a socket:

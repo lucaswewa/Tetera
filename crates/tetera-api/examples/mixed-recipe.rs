@@ -16,6 +16,7 @@ use tetera_api::instrument::{Instrument, ObjectivesConfig, SensorSize, Simulator
 use tetera_api::media::MJPEG;
 use tetera_ext::{Data, Extensions, Writer};
 
+#[allow(dead_code, reason = "each example takes what it needs of the helpers")]
 #[path = "http/mod.rs"]
 mod http;
 use http::{Fallible, Server, get, invoke, mean, mjpeg_frame, upload, wait_job};

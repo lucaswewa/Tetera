@@ -11,7 +11,9 @@ It gives the image as it was and how many regions there are. It also makes four 
 | `mask`, an image | 255 in a region, 0 elsewhere |
 | `summary`, a report | How many there are, showing the table and the boxes |
 
-A package is four files, zipped: `regions.py`, `manifest.toml`, `pyproject.toml` and `uv.lock`.
+It has a panel too, as data (P2.07b): a form for `level` and `smallest`, a button that runs the node, and the artifacts to show. The app will draw it (M4).
+
+A package is these files, zipped: `regions.py`, `manifest.toml`, `pyproject.toml`, `uv.lock`, and the two in `panels/`.
 
 ## How to try it
 

@@ -28,7 +28,7 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P2.07a | Artifacts | Done | [P2.07a](P2.07a-artifacts.md) |
 | P2.07a′ | Artifacts from Rust extensions | Done | [P2.07a′](P2.07a2-artifacts-from-rust-extensions.md) |
 | P2.07a″ | Artifacts from Python extensions | Done | [P2.07a″](P2.07a3-artifacts-from-python-extensions.md) |
-| P2.07b | UI panels as data | Not started | — |
+| P2.07b | UI panels as data | In review | [P2.07b](P2.07b-ui-panels-as-data.md) |
 | P2.07b′ | A panel's actions | Not started | — |
 | P2.08a | The developer kit | Not started | — |
 | P2.08b | Milestone 2 close | Not started | — |

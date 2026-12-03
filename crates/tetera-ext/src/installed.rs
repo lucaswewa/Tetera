@@ -18,6 +18,7 @@
 
 use crate::manifest::{Manifest, check_id};
 use crate::package::Package;
+use crate::panels::{self, Panel};
 use crate::worker::{self, Python, Supervised, WorkerState};
 use crate::workflows::ExtensionWorkflow;
 use serde::{Deserialize, Serialize};
@@ -91,6 +92,8 @@ pub struct Planned {
     pub state: Option<State>,
     /// Its manifest, as unpacked, if it could be read.
     pub manifest: Option<Manifest>,
+    /// Its panels, if its manifest and each of them could be read (P2.07b).
+    pub panels: Vec<Panel>,
     /// What the start does with it.
     pub outcome: Outcome,
 }
@@ -245,6 +248,22 @@ impl Extensions {
     /// This start's load plan.
     pub fn plan(&self) -> &Plan {
         &self.plan
+    }
+
+    /// The panels of the extensions that this start loaded (P2.07b), each with its extension.
+    pub fn panels(&self) -> impl Iterator<Item = (&Manifest, &Panel)> {
+        self.plan.loading().flat_map(|p| {
+            let manifest = p.manifest.iter();
+            manifest.flat_map(|m| p.panels.iter().map(move |panel| (m, panel)))
+        })
+    }
+
+    /// The file at `path` in extension `id`, the picture of one of its panels.
+    pub fn picture(&self, id: &str, path: &str) -> Result<PathBuf> {
+        self.panels()
+            .find(|(m, panel)| m.id == id && panel.icon.as_deref() == Some(path))
+            .map(|(m, _)| self.root.join(id).join(m.version.to_string()).join(path))
+            .ok_or_else(|| Error::not_found(format!("no panel of `{id}` has a picture `{path}`")))
     }
 
     /// The load plan the next start will make, as things stand: nothing is changed.
@@ -506,6 +525,7 @@ fn plan_one(root: &Path, id: &str, act: bool) -> Result<Option<Planned>> {
                 id: id.to_owned(),
                 state: None,
                 manifest: None,
+                panels: Vec::new(),
                 outcome: Outcome::Failed(e.message().to_owned()),
             }));
         }
@@ -514,6 +534,7 @@ fn plan_one(root: &Path, id: &str, act: bool) -> Result<Option<Planned>> {
         id: id.to_owned(),
         state: Some(state.clone()),
         manifest: None,
+        panels: Vec::new(),
         outcome: Outcome::Load,
     };
     if state.remove {
@@ -541,14 +562,28 @@ fn plan_one(root: &Path, id: &str, act: bool) -> Result<Option<Planned>> {
             ));
         }
         Ok(manifest) => {
-            planned.manifest = Some(manifest);
             if !state.enabled {
                 planned.outcome = Outcome::Disabled;
             }
+            match panels(&version, &manifest) {
+                Ok(panels) => planned.panels = panels,
+                Err(why) => planned.outcome = Outcome::Failed(why),
+            }
+            planned.manifest = Some(manifest);
         }
         Err(refusal) => planned.outcome = Outcome::Failed(refusal.reason),
     }
     Ok(Some(planned))
+}
+
+/// The panels of the extension whose files are in `version`, read and checked: or why not.
+fn panels(version: &Path, manifest: &Manifest) -> std::result::Result<Vec<Panel>, String> {
+    let read = |id: &String| {
+        let why = |why: String| format!("panel `{id}`: {why}");
+        let bytes = fs::read(version.join(panels::path(id))).map_err(|e| why(e.to_string()))?;
+        Panel::read(id, &bytes, manifest).map_err(why)
+    };
+    manifest.provides.panels.iter().map(read).collect()
 }
 
 /// Everything in an extension's folder but its state and its version's folder: older

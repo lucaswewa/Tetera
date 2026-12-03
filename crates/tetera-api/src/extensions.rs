@@ -5,11 +5,14 @@
 //!   extension, this start's load plan, and what waits for the next start; its actions
 //!   enable, disable and remove. Each change takes effect at the next start (Q55), which is
 //!   `power`'s `restart_service` (P1.20c).
+//! - **Its `panels`** are those of the extensions that this start loaded (P2.07b), for the app
+//!   to draw. A panel's picture has a route of its own.
 //! - **`POST /extensions/packages`** takes a package's bytes, streams them into the incoming
 //!   folder under a limit, and installs the package. A refused package is the client's error,
 //!   with why.
 
 use crate::error;
+use crate::workflows::Giver;
 use anyhow::Context;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -18,17 +21,21 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock};
 use teta_wot::http::axum::Router;
 use teta_wot::http::axum::body::Body;
-use teta_wot::http::axum::extract::State;
-use teta_wot::http::axum::http::StatusCode;
+use teta_wot::http::axum::extract::{Path as At, State};
+use teta_wot::http::axum::http::{StatusCode, header};
 use teta_wot::http::axum::response::{IntoResponse, Json, Response};
-use teta_wot::http::axum::routing::post;
+use teta_wot::http::axum::routing::{get, post};
 use teta_wot::prelude::*;
 use tetera_core::{Error, ErrorKind, Result};
-use tetera_ext::{Extensions, Manifest, Outcome, Planned};
+use tetera_ext::panels::{Action, Tab, View, picture_type};
+use tetera_ext::{Extensions, Manifest, Outcome, Panel, Planned};
 use tokio::io::AsyncWriteExt;
 
 /// The route a package is uploaded to.
 pub const PACKAGES: &str = "/extensions/packages";
+
+/// A panel's picture's route, by its path in its extension.
+pub const PICTURE: &str = "/api/v1/extensions/{id}/pictures/{*path}";
 
 /// The largest package an upload takes, by default: 2 GiB.
 pub const UPLOAD_LIMIT: u64 = 2 << 30;
@@ -185,6 +192,120 @@ impl From<tetera_ext::State> for StateView {
     }
 }
 
+/// The tab of the app that a panel goes in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PanelTab {
+    /// Control and Live View.
+    Live,
+    /// Scan workflow.
+    Scan,
+    /// Gallery.
+    Gallery,
+    /// Workspace.
+    Workspace,
+}
+
+/// A panel's button.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PanelAction {
+    /// Its id, the panel's own.
+    pub id: String,
+    /// What is on it.
+    pub label: String,
+    /// What it does.
+    pub summary: String,
+    /// The node it runs on the frame in view, if it runs one.
+    pub node: Option<String>,
+    /// The workflow it runs, if it runs one.
+    pub workflow: Option<String>,
+}
+
+impl From<&Action> for PanelAction {
+    fn from(a: &Action) -> Self {
+        Self {
+            id: a.id.clone(),
+            label: a.label.clone(),
+            summary: a.summary.clone(),
+            node: a.node.clone(),
+            workflow: a.workflow.clone(),
+        }
+    }
+}
+
+/// Where a panel shows artifacts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PanelView {
+    /// What is above it.
+    pub title: String,
+    /// The kind of artifact it shows.
+    pub kind: tetera_store::Kind,
+    /// The artifact's name; none for each of that kind.
+    pub artifact: Option<String>,
+}
+
+impl From<&View> for PanelView {
+    fn from(v: &View) -> Self {
+        Self {
+            title: v.title.clone(),
+            kind: v.kind,
+            artifact: v.artifact.clone(),
+        }
+    }
+}
+
+/// A panel of an extension.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PanelInfo {
+    /// The extension it is from.
+    pub extension: Giver,
+    /// Its id.
+    pub id: String,
+    /// What is above it.
+    pub title: String,
+    /// What it is for.
+    pub summary: String,
+    /// The tab it goes in.
+    pub tab: PanelTab,
+    /// Its picture's path on the server, if it has one.
+    pub icon: Option<String>,
+    /// Its form, as a JSON Schema: an object, its fields in the order they are shown.
+    pub form: serde_json::Value,
+    /// Its buttons.
+    pub actions: Vec<PanelAction>,
+    /// What it shows of what its actions make.
+    pub results: Vec<PanelView>,
+}
+
+impl PanelInfo {
+    fn of(extension: &Manifest, panel: &Panel) -> Self {
+        let picture = |path: &String| {
+            PICTURE
+                .replace("{id}", &extension.id)
+                .replace("{*path}", path)
+        };
+        Self {
+            extension: Giver {
+                id: extension.id.clone(),
+                version: extension.version.to_string(),
+            },
+            id: panel.id.clone(),
+            title: panel.title.clone(),
+            summary: panel.summary.clone(),
+            tab: match panel.tab {
+                Tab::Live => PanelTab::Live,
+                Tab::Scan => PanelTab::Scan,
+                Tab::Gallery => PanelTab::Gallery,
+                Tab::Workspace => PanelTab::Workspace,
+            },
+            icon: panel.icon.as_ref().map(picture),
+            form: panel.form.clone(),
+            actions: panel.actions.iter().map(Into::into).collect(),
+            results: panel.results.iter().map(Into::into).collect(),
+        }
+    }
+}
+
 /// What an upload installed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Uploaded {
@@ -294,6 +415,17 @@ impl ExtensionsThing {
             .collect())
     }
 
+    /// The panels of the extensions that this start loaded: each one's extension, where it goes,
+    /// its form, its buttons, and the artifacts it shows.
+    #[property]
+    async fn panels(&self) -> std::result::Result<Vec<PanelInfo>, PropertyError> {
+        let extensions = self.extensions().map_err(|e| error::property(e, None))?;
+        Ok(extensions
+            .panels()
+            .map(|(extension, panel)| PanelInfo::of(extension, panel))
+            .collect())
+    }
+
     /// Enables extension `id` from the next start, and withdraws a removal asked: its state.
     #[action(global_lock = false)]
     async fn enable(&self, id: String) -> std::result::Result<StateView, ActionError> {
@@ -324,7 +456,29 @@ struct Uploads {
 pub(crate) fn routes(extensions: Arc<Extensions>, limit: u64) -> Router {
     Router::new()
         .route(PACKAGES, post(upload))
+        .route(PICTURE, get(picture))
         .with_state(Uploads { extensions, limit })
+}
+
+/// The picture at `path` of a panel of extension `id`: a 404 for any other file.
+async fn picture(State(at): State<Uploads>, At((id, path)): At<(String, String)>) -> Response {
+    let found = match at.extensions.picture(&id, &path) {
+        Ok(found) => found,
+        Err(e) => return (StatusCode::NOT_FOUND, e.to_string()).into_response(),
+    };
+    match tokio::fs::read(&found).await {
+        Ok(bytes) => {
+            let kind = picture_type(&path).unwrap_or("application/octet-stream");
+            let headers = [
+                (header::CONTENT_TYPE, kind),
+                // A browser never takes it for anything else.
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+                (header::CACHE_CONTROL, "max-age=3600"),
+            ];
+            (headers, bytes).into_response()
+        }
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
 }
 
 /// Why an upload failed.

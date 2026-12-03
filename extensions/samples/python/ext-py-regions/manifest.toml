@@ -9,6 +9,7 @@ kind = "python"
 
 [provides]
 nodes = ["samples.py_regions"]
+panels = ["samples.py_regions_panel"]
 
 [python]
 requires-python = ">=3.12"
