@@ -58,7 +58,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | [P2.07a′](#p207a-artifacts-from-rust-extensions) | Artifacts from Rust extensions | P2.07a | 1,415 | 1,840 | G1, G2 |
 | [P2.07a″](#p207a-artifacts-from-python-extensions) | Artifacts from Python extensions | P2.07a′ | 1,410 | 1,830 | G1, G1p |
 | [P2.07b](#p207b-ui-panels-as-data) | UI panels as data | P2.07a″ | 1,150 | 1,500 | G1, G1p |
-| [P2.07b′](#p207b-a-panels-actions) | A panel's actions, and `ext-regions` | P2.07b | 1,010 | 1,310 | G1, G1p, G2 |
+| [P2.07b′](#p207b-a-panels-actions) | A panel's actions, and `ext-regions` | P2.07b | 1,080 | 1,400 | G1, G1p, G2 |
 | [P2.08a](#p208a-the-developer-kit) | The developer kit | P2.07b′ | 1,450 | 1,890 | G1, G1p, G2 |
 | [P2.08b](#p208b-milestone-2-close) | Milestone 2 close | all | 900 | 1,170 | G3 |
 
@@ -908,6 +908,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | ADRs | 0030 (panels) |
 | Gates | G1, G1p, G2 (the lock file has `ext-regions`) |
 | First estimate | code 400 (actions run 190; `ext-regions` 210) · tests 380 · examples 120 · docs-as-code 50 · glue 60 = **1,010** (1,310 at ×1.3) |
+| Second estimate | code 420 (a button pressed 130; its node's recipe 110; `ext-regions` 180) · tests 430 · examples 110 · docs-as-code 60 · glue 60 = **1,080** (1,400 at ×1.3) |
 
 **Goal.** What a panel's button does, done by the server; and a sample that shows it all.
 
