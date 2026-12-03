@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Approved by the owner**, 2026-11-30, with every answer it assumed to Q53–Q62 |
-| Covers | Every phase of Milestone 2, extensions: P2.00 and P2.01a–P2.08b; P2.01c, P2.02b, P2.03c, P2.04b, P2.04d and P2.06a′ from the splits of P2.01b, P2.02a, P2.03b, P2.04a, P2.04c and P2.06a, 2026-12-01 to 03 |
+| Covers | Every phase of Milestone 2, extensions: P2.00 and P2.01a–P2.08b; P2.01c, P2.02b, P2.03c, P2.04b, P2.04d, P2.06a′ and P2.06a″ from the splits of P2.01b, P2.02a, P2.03b, P2.04a, P2.04c, P2.06a and P2.06a′, 2026-12-01 to 03 |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.12](../implementation-plan.md#612-extensions) gives the design, its [§9](../implementation-plan.md#milestone-2-extensions) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | M1 as merged (`d2f28f3`); [M1's retrospective](../m1/retrospective.md), what M2 inherits and how estimates went; OScope's documents on its packages, Rust ABI and Python runtime (its ADRs 0018–0020 and the notes of its P24–P27), read for their ideas under ADR-0002 |
 
@@ -50,14 +50,15 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | [P2.04e](#p204e-the-workers-supervision) | The worker's supervision | P2.04d | 1,040 | 1,350 | G1, G1p |
 | [P2.05](#p205-python-nodes-in-recipes) | Python nodes in recipes | P2.04e | 1,150 | 1,500 | G1, G1p |
 | [P2.06a](#p206a-workflow-extensions-in-rust) | Workflow extensions in Rust | P2.05 | 1,510 | 1,960 | G1 |
-| [P2.06a′](#p206a-the-instrument-for-workflows-and-the-workflows-thing) | The instrument for workflows, and the `workflows` Thing | P2.06a | 1,400 | 1,820 | G1 |
-| [P2.06b](#p206b-workflow-extensions-in-python) | Workflow extensions in Python | P2.06a′ | 1,120 | 1,460 | G1, G1p |
+| [P2.06a′](#p206a-the-instrument-for-workflows) | The instrument for workflows | P2.06a | 1,240 | 1,610 | G1, G2 |
+| [P2.06a″](#p206a-the-workflows-thing-and-ext-spiral-scan) | The `workflows` Thing, and `ext-spiral-scan` | P2.06a′ | 1,000 | 1,300 | G1, G2 |
+| [P2.06b](#p206b-workflow-extensions-in-python) | Workflow extensions in Python | P2.06a″ | 1,120 | 1,460 | G1, G1p |
 | [P2.07a](#p207a-artifacts) | Artifacts | P2.06b | 1,450 | 1,890 | G1, G1p |
 | [P2.07b](#p207b-ui-panels-as-data) | UI panels as data | P2.07a | 920 | 1,200 | G1, G1p |
 | [P2.08a](#p208a-the-developer-kit) | The developer kit | P2.07b | 1,450 | 1,890 | G1, G1p, G2 |
 | [P2.08b](#p208b-milestone-2-close) | Milestone 2 close | all | 900 | 1,170 | G3 |
 
-**In all:** 23 phases, about **27,300 lines** by first estimates, P2.01c, P2.02b, P2.03c, P2.04b, P2.04d and P2.06a′ from the splits of P2.01b, P2.02a, P2.03b, P2.04a, P2.04c and P2.06a, about 35,500 at ×1.3. The plan's eight are split along their seams before they start (Q53): M1's 21 phases became 49, most split when their second estimates passed the cap. P2.00 is new: M1's retrospective found the status's false faults (Q54).
+**In all:** 24 phases, about **28,100 lines** by first estimates, P2.01c, P2.02b, P2.03c, P2.04b, P2.04d, P2.06a′ and P2.06a″ from the splits of P2.01b, P2.02a, P2.03b, P2.04a, P2.04c, P2.06a and P2.06a′, about 36,500 at ×1.3. The plan's eight are split along their seams before they start (Q53): M1's 21 phases became 49, most split when their second estimates passed the cap. P2.00 is new: M1's retrospective found the status's false faults (Q54).
 
 - **Over 2,000 at ×1.3:** none.
 - **Over the 1,500 target, first estimate:** P2.06a, split before its code, 2026-12-03.
@@ -625,7 +626,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 - **The SDK's `Workflow`:** a descriptor (an ID, a summary, a parameter type with its schema) and `run(instrument, parameters)`, exported with the nodes. Parameters are checked before a run.
 - **Cancelling** makes every instrument call return *cancelled*, and the workflow must return. One that doesn't within ten seconds is reported.
 
-**Out of scope.** The real instrument, the job and the `workflows` Thing (P2.06a′); Python workflows (P2.06b); extension workflows that add Things.
+**Out of scope.** The real instrument (P2.06a′); the job and the `workflows` Thing (P2.06a″); Python workflows (P2.06b); extension workflows that add Things.
 
 **Try it.** `workflow` (`tetera-ext`): a workflow described, its bad parameters refused, run on a pretend instrument, and cancelled.
 
@@ -637,23 +638,52 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 
 ---
 
-## P2.06a′: The instrument for workflows, and the `workflows` Thing
+## P2.06a′: The instrument for workflows
 
 | | |
 |---|---|
-| Crates | `tetera-workflows`, `tetera-api`, `extensions/samples/rust/ext-spiral-scan` (new) |
+| Crates | `tetera-workflows` |
 | Depends on | P2.06a |
 | ADRs | 0029 (the instrument) |
-| Gates | G1 |
-| First estimate | from P2.06a's split: code 570 (the instrument's calls over the HAL, the bus, the store and the recipes 400; the `workflows` Thing 110; running as a job 60) · tests 480 · examples 270 (with the sample) · docs-as-code 40 · glue 40 = **1,400** (1,820 at ×1.3) |
+| Gates | G1, G2 (the lock file) |
+| First estimate | with P2.06a″, from P2.06a's split: code 570 · tests 480 · examples 270 · docs-as-code 40 · glue 40 = **1,400** (1,820 at ×1.3) |
+| Second estimate | code 510 (the calls 330; the camera switched and put back 60; the dataset 60; the run 60) · tests 520 · examples 170 · docs-as-code 35 · glue 5 = **1,240** (1,610 at ×1.3) |
 
-**Goal.** An extension's workflow drives the real instrument, run as a job and cancelled like any other.
+**Goal.** A workflow's calls drive the real instrument.
 
 **Scope.**
 
 - **The instrument's calls,** over the HAL, the frame bus, the store and the recipes. The camera is switched for the first frame, and put back at the end.
-- **As a job:** a hardware job (P1.15a), one at a time with the other instrument jobs. A run that doesn't stop within ten seconds after a cancel is reported in the job's log.
+- **A cancel** is heard in the middle of a move, a snap or an autofocus, and stops the stage.
 - **A dataset that a run leaves open** is finished with the frames it has.
+
+**Out of scope.** The job and the `workflows` Thing (P2.06a″); Python workflows (P2.06b).
+
+**Try it.** `instrument` (`tetera-workflows`): the test extension's workflow, run and cancelled on the simulated instrument.
+
+**Done when.** Each call works on the simulator, and a cancel stops a move and a snap within a second.
+
+**Tests.** Each call on the simulator; a cancel mid-move and mid-snap; the camera put back after a run that fails. **Broken on purpose:** the cancel of a move, and the camera put back.
+
+**Open questions.** None.
+
+---
+
+## P2.06a″: The `workflows` Thing, and `ext-spiral-scan`
+
+| | |
+|---|---|
+| Crates | `tetera-api`, `extensions/samples/rust/ext-spiral-scan` (new) |
+| Depends on | P2.06a′ |
+| ADRs | — |
+| Gates | G1, G2 (the lock file) |
+| First estimate | code 240 (the Thing 140; running as a job 70; wiring 30) · tests 300 · examples 380 (with the sample) · docs-as-code 45 · glue 35 = **1,000** (1,300 at ×1.3) |
+
+**Goal.** An extension's workflow is started over the web, and runs as a job.
+
+**Scope.**
+
+- **As a job:** a hardware job (P1.15a), one at a time with the other instrument jobs. A run that doesn't stop within ten seconds after a cancel is reported in the job's log.
 - **The `workflows` Thing:** the extension workflows loaded, with their schemas, and `run(workflow, parameters)`, giving the job's ID. The stock workflows keep their own Things (Q62).
 - **`ext-spiral-scan`:** frames captured along an Archimedean spiral from the stage's position, into a dataset.
 
@@ -663,7 +693,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 
 **Done when.** `ext-spiral-scan` makes its dataset, queued with the other hardware jobs, and a cancel stops it within a second.
 
-**Tests.** Each call on the simulator; a cancel mid-move and mid-snap; the camera put back after a run that fails; the Thing over HTTP. **Broken on purpose:** the cancel of a move, and the camera put back.
+**Tests.** The Thing over HTTP; a run queued after another job; bad parameters refused before the job; a run that ignores a cancel, in the job's log. **Broken on purpose:** the report of a run that ignores a cancel.
 
 **Open questions.** None.
 
@@ -674,7 +704,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | | |
 |---|---|
 | Crates | `tetera-ext`, `python/tetera-ext`, `extensions/samples/python/ext-py-spiral-scan` (new) |
-| Depends on | P2.06a′ |
+| Depends on | P2.06a″ |
 | ADRs | 0029 (Python) |
 | Gates | G1, G1p |
 | First estimate | code 470 (the host answering a worker's instrument calls 200; `@workflow` and the instrument in Python 200; cancelling across 70) · tests 440 · examples 150 · docs-as-code 30 · glue 30 = **1,120** (1,460 at ×1.3) |
@@ -691,7 +721,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 
 **Out of scope.** Python workflows that use the GPU (Q32).
 
-**Try it.** `workflows --python`: `ext-py-spiral-scan` run and cancelled, as in P2.06a′.
+**Try it.** `workflows --python`: `ext-py-spiral-scan` run and cancelled, as in P2.06a″.
 
 **Done when.** The Python spiral scan makes the same positions as the Rust one, and a cancel stops it.
 

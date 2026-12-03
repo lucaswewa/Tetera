@@ -20,8 +20,9 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P2.04d | Environments at install | Done | [P2.04d](P2.04d-environments-at-install.md) |
 | P2.04e | The worker's supervision | Done | [P2.04e](P2.04e-the-workers-supervision.md) |
 | P2.05 | Python nodes in recipes | Done | [P2.05](P2.05-python-nodes-in-recipes.md) |
-| P2.06a | Workflow extensions in Rust | In review | [P2.06a](P2.06a-workflow-extensions-in-rust.md) |
-| P2.06a′ | The instrument for workflows, and the `workflows` Thing | Not started | — |
+| P2.06a | Workflow extensions in Rust | Done | [P2.06a](P2.06a-workflow-extensions-in-rust.md) |
+| P2.06a′ | The instrument for workflows | Not started | — |
+| P2.06a″ | The `workflows` Thing, and `ext-spiral-scan` | Not started | — |
 | P2.06b | Workflow extensions in Python | Not started | — |
 | P2.07a | Artifacts | Not started | — |
 | P2.07b | UI panels as data | Not started | — |

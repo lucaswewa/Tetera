@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-03
-- Phase: P2.06a (P2.06a′ adds the real instrument and the `workflows` Thing, P2.06b Python)
+- Phase: P2.06a (P2.06a′ adds the real instrument, P2.06a″ the `workflows` Thing, P2.06b Python)
 
 ## Context
 
