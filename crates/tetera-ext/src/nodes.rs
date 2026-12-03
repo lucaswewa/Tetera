@@ -205,6 +205,7 @@ impl Node for PythonNode {
             worker: self.worker.clone(),
             node: self.descriptor.id.to_string(),
             parameters: parameters.clone(),
+            artifacts: Vec::new(),
         }))
     }
 }
@@ -214,10 +215,13 @@ struct RunningPython {
     worker: Arc<Supervised>,
     node: String,
     parameters: serde_json::Value,
+    /// Those that its last run finished.
+    artifacts: Vec<MadeArtifact>,
 }
 
 impl Step for RunningPython {
     fn run(&mut self, _: &Context, inputs: &[&Value]) -> Result<Vec<Value>> {
+        self.artifacts.clear();
         let id = &self.worker.extension().manifest.id;
         let failed = |why: String| Error::internal(format!("extension {id}: {why}"));
         let data = inputs
@@ -225,12 +229,16 @@ impl Step for RunningPython {
             .enumerate()
             .map(|(i, v)| to_data(v).map_err(|why| failed(format!("input {i}: {why}"))))
             .collect::<Result<Vec<_>>>()?;
-        self.worker
-            .run(&self.node, self.parameters.clone(), &data)
-            .map_err(failed)?
-            .into_iter()
-            .map(from_data)
-            .collect()
+        let (made, artifacts) = self
+            .worker
+            .run_making(&self.node, self.parameters.clone(), &data)
+            .map_err(failed)?;
+        self.artifacts = artifacts;
+        made.into_iter().map(from_data).collect()
+    }
+
+    fn artifacts(&mut self) -> Vec<MadeArtifact> {
+        std::mem::take(&mut self.artifacts)
     }
 }
 

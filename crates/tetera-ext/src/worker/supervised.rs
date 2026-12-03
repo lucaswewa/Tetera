@@ -12,6 +12,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use tetera_ext_sdk::owned::Data;
+use tetera_store::{MadeArtifact, Maker};
 
 /// How far back failures count.
 const LATELY: Duration = Duration::from_secs(60);
@@ -142,11 +143,33 @@ impl Supervised {
         params: serde_json::Value,
         inputs: &[Data],
     ) -> Result<Vec<Data>, String> {
+        Ok(self.run_making(node, params, inputs)?.0)
+    }
+
+    /// The same, with the artifacts it finished.
+    pub(crate) fn run_making(
+        &self,
+        node: &str,
+        params: serde_json::Value,
+        inputs: &[Data],
+    ) -> Result<(Vec<Data>, Vec<MadeArtifact>), String> {
         self.call(node, |worker| {
-            let made = worker.run(node, params.clone(), inputs)?;
+            let maker = self.maker(node, &params);
+            let made = worker.run_making(node, params.clone(), inputs, maker)?;
             lock(&self.watch.0).cost = worker.cost();
             Ok(made)
         })
+    }
+
+    /// What makes artifacts in a run of node or workflow `id`.
+    pub(super) fn maker(&self, id: &str, params: &serde_json::Value) -> Maker {
+        let manifest = &self.extension.manifest;
+        Maker {
+            extension: Some(manifest.id.clone()),
+            version: manifest.version.to_string(),
+            id: id.to_owned(),
+            parameters: params.clone(),
+        }
     }
 
     /// Checks `params` for `node`, without running it.

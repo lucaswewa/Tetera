@@ -10,8 +10,10 @@
 //!   Python extension (P2.04d).
 //! - [`supervised`]: a worker looked after (P2.04e).
 //! - `work`: a workflow's run, on a worker of its own (P2.06b).
+//! - `drafts`: a worker's artifacts (P2.07a″).
 
 pub mod channel;
+pub(crate) mod drafts;
 pub mod environment;
 pub mod frames;
 pub mod installed;
@@ -22,6 +24,7 @@ pub mod supervised;
 pub(crate) mod work;
 
 pub use channel::{Broken, Channel, Failed, MAX_MESSAGE};
+pub(crate) use drafts::Drafts;
 pub use environment::{Python, PythonOptions};
 pub use frames::{Outputs, Pool, Sent};
 pub use installed::PythonExtension;
@@ -34,6 +37,7 @@ use serde::Deserialize;
 use std::time::{Duration, Instant};
 use tetera_ext_sdk::Stop;
 use tetera_ext_sdk::owned::Data;
+use tetera_store::{MadeArtifact, Maker};
 
 /// What a worker said of itself when it started.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,36 +83,55 @@ impl Channel {
     }
 
     /// Runs `node` once on `inputs`: its outputs, in order. The frames of both go through
-    /// shared memory, which is kept for the next run.
+    /// shared memory, which is kept for the next run. Its artifacts are checked, and dropped.
     pub fn run(
         &mut self,
         node: &str,
         params: serde_json::Value,
         inputs: &[Data],
     ) -> Result<Vec<Data>, Failed> {
+        let nobody = Maker {
+            extension: None,
+            version: String::new(),
+            id: node.to_owned(),
+            parameters: serde_json::Value::Null,
+        };
+        Ok(self.run_making(node, params, inputs, nobody)?.0)
+    }
+
+    /// The same, with the artifacts it finished, made by `maker`.
+    pub(crate) fn run_making(
+        &mut self,
+        node: &str,
+        params: serde_json::Value,
+        inputs: &[Data],
+        maker: Maker,
+    ) -> Result<(Vec<Data>, Vec<MadeArtifact>), Failed> {
         let start = Instant::now();
         let mut pool = std::mem::take(&mut self.pool);
         let mut sent = Vec::with_capacity(inputs.len());
         let mut outputs = Outputs::default();
-        let ran = self.run_with(&mut pool, &mut sent, &mut outputs, node, params, inputs);
+        let mut drafts = Drafts::new(maker);
+        let kept = (&mut sent, &mut outputs, &mut drafts);
+        let ran = self.run_with(&mut pool, kept, node, params, inputs);
         for segment in sent.into_iter().filter_map(|s| s.segment) {
             pool.give(segment);
         }
         outputs.give(&mut pool);
+        let artifacts = drafts.end(&mut pool);
         self.pool = pool;
         let (made, work) = ran?;
         self.cost = Some(Cost {
             whole: start.elapsed(),
             work,
         });
-        Ok(made)
+        Ok((made, artifacts))
     }
 
     fn run_with(
         &mut self,
         pool: &mut Pool,
-        sent: &mut Vec<Sent>,
-        outputs: &mut Outputs,
+        (sent, outputs, drafts): (&mut Vec<Sent>, &mut Outputs, &mut Drafts),
         node: &str,
         params: serde_json::Value,
         inputs: &[Data],
@@ -128,6 +151,10 @@ impl Channel {
         };
         let answer = self.ask(question, |theirs| match theirs {
             Body::Output { index, frame } => Ok(outputs.make(index, frame, pool)?.into()),
+            Body::Memory { artifact, part } => {
+                Ok(drafts.make(artifact, part, pool).map_err(said)?.into())
+            }
+            Body::Artifact { request } => Ok(drafts.ask(request, pool).map_err(said)?.into()),
             other => Err(format!("a run can't ask `{}`", other.name()).into()),
         })?;
         let ran: Ran = serde_json::from_value(answer)
@@ -155,16 +182,17 @@ impl Channel {
         self.ask(question, none).map(|_| ())
     }
 
-    /// Runs `workflow`: its result. Each call it makes of the instrument is `theirs` to answer.
+    /// Runs `workflow`: its result. Each call it makes of the instrument, or about an artifact,
+    /// is `theirs` to answer.
     pub fn work(
         &mut self,
         workflow: &str,
         params: serde_json::Value,
-        mut theirs: impl FnMut(serde_json::Value) -> Result<serde_json::Value, Stop>,
+        mut theirs: impl FnMut(Body) -> Result<serde_json::Value, Stop>,
     ) -> Result<serde_json::Value, Failed> {
         let workflow = workflow.to_owned();
         self.ask(Body::Work { workflow, params }, |asked| match asked {
-            Body::Instrument { request } => theirs(request),
+            Body::Instrument { .. } | Body::Artifact { .. } | Body::Memory { .. } => theirs(asked),
             other => Err(format!("a workflow can't ask `{}`", other.name()).into()),
         })
     }
@@ -200,4 +228,9 @@ impl Cost {
     pub fn crossing(&self) -> Duration {
         self.whole.saturating_sub(self.work)
     }
+}
+
+/// A refusal, as it is answered.
+fn said(why: tetera_core::Error) -> Stop {
+    Stop::Failed(why.message().to_owned())
 }

@@ -230,7 +230,11 @@ Batches (P1.19a and P1.19b) on the virtual instrument at 10×: the master darks 
 cargo run --release -p tetera-api --example artifacts
 ```
 
-It keeps one artifact of each kind with a dataset: a table, annotations, an image, a pyramid, a volume and a report (P2.07a). A wrong table is refused. Then it lists them through `datasets/artifacts`, and downloads the table. Last, it installs the test extension, whose node makes three more in a batch; they are kept with the batch's result (P2.07a′). `-- --smoke` does the same on a tiny sensor, without the GPU.
+It keeps one artifact of each kind with a dataset: a table, annotations, an image, a pyramid, a volume and a report (P2.07a). A wrong table is refused. Then it lists them through `datasets/artifacts`, and downloads the table. Last, it installs the test extension, whose node makes three more in a batch; they are kept with the batch's result (P2.07a′).
+
+`-- --python` also runs a Python node, `ext-py-regions`'s (P2.07a″). It finds the frame's two bright cells, and makes a table, boxes, a mask and a report of them. It needs uv, and the network the first time.
+
+`-- --smoke` does the same on a tiny sensor, without the GPU, and runs Python only with `TETERA_PYTHON=1`.
 
 ## The system
 

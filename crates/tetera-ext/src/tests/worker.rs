@@ -118,6 +118,19 @@ fn each_message_is_the_json_it_should_be() {
             },
             json!({ "id": 7, "type": "instrument", "request": { "call": "state" } }),
         ),
+        (
+            Body::Artifact {
+                request: json!({ "call": "finish", "id": "a" }),
+            },
+            json!({ "id": 7, "type": "artifact", "request": { "call": "finish", "id": "a" } }),
+        ),
+        (
+            Body::Memory {
+                artifact: "a".into(),
+                part: 2,
+            },
+            json!({ "id": 7, "type": "memory", "artifact": "a", "part": 2 }),
+        ),
         (Body::Cancelled, json!({ "id": 7, "type": "cancelled" })),
         (
             Body::Done { value: json!([1]) },

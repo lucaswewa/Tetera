@@ -14,7 +14,7 @@ import threading
 import time
 from typing import Any
 
-from . import nodes, schema, shm, values, workflows
+from . import artifacts, nodes, schema, shm, values, workflows
 from .instrument import Instrument
 from .protocol import WORKERS_END, Channel, Message
 
@@ -46,7 +46,8 @@ def serve(
         node = named(message)
         inputs = [values.read(v, maps) for v in message["inputs"]]
         start = time.perf_counter()
-        made = node.run(inputs, message["params"])
+        with artifacts.during(channel, maps):
+            made = node.run(inputs, message["params"])
         work_ms = (time.perf_counter() - start) * 1e3
         outputs = [values.write(channel, i, m, maps) for i, m in enumerate(made)]
         return {"outputs": outputs, "work_ms": work_ms}
@@ -63,7 +64,8 @@ def serve(
     def work(message: Message) -> Any:
         # The run may compute for long, and must answer pings meanwhile.
         channel.listen()
-        return flow(message).run(Instrument(channel), message["params"])
+        with artifacts.during(channel):
+            return flow(message).run(Instrument(channel), message["params"])
 
     maps = shm.Maps()
     channel.serve(

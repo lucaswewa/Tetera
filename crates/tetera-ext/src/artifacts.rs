@@ -11,6 +11,7 @@ use tetera_core::{Error, Result};
 use tetera_ext_sdk::Input;
 use tetera_ext_sdk::artifact::{MAX_ARTIFACTS, Request};
 use tetera_store::artifact::Pixels;
+use tetera_store::artifact::kinds::SampleType;
 use tetera_store::{MadeArtifact, Maker, NewArtifact};
 
 /// The most bytes of pixels that a run holds at once.
@@ -91,6 +92,31 @@ impl Making {
         self.finished.push(made);
     }
 
+    /// Part `part` of artifact `id`, if there is room for it: its samples' type, how many it
+    /// takes, and their bytes.
+    pub(crate) fn room(&mut self, id: &str, part: u32) -> Result<(SampleType, usize, usize)> {
+        let ([w, h], channels, sample) = find(&mut self.open, id)?.new.contents.part(part)?;
+        let count = w as usize * h as usize * usize::from(channels);
+        let size = match sample {
+            SampleType::U8 => 1,
+            SampleType::U16 => 2,
+            SampleType::F32 => 4,
+        };
+        self.fits(count * size)?;
+        Ok((sample, count, count * size))
+    }
+
+    /// Whether `more` bytes of pixels fit.
+    fn fits(&self, more: usize) -> Result<()> {
+        let most = self.most_bytes;
+        if self.bytes + more > most {
+            return Err(Error::busy(format!(
+                "more than {most} bytes of pixels at once"
+            )));
+        }
+        Ok(())
+    }
+
     /// Does `request`, a part's with its pixels.
     pub(crate) fn ask(
         &mut self,
@@ -115,9 +141,10 @@ impl Making {
                 Ok(Did::To(id))
             }
             Request::Part { id, part } => {
-                let open = find(&mut self.open, &id)?;
                 let pixels =
                     pixels.ok_or_else(|| Error::invalid_argument("a part without its pixels"))?;
+                let fits = self.fits(bytes(&pixels));
+                let open = find(&mut self.open, &id)?;
                 open.new.contents.check_part(part, &pixels)?;
                 let place = &mut open.parts[part as usize];
                 if place.is_some() {
@@ -125,12 +152,7 @@ impl Making {
                         "part {part} was given already"
                     )));
                 }
-                if self.bytes + bytes(&pixels) > self.most_bytes {
-                    let most = self.most_bytes;
-                    return Err(Error::busy(format!(
-                        "more than {most} bytes of pixels at once"
-                    )));
-                }
+                fits?;
                 self.bytes += bytes(&pixels);
                 *place = Some(pixels);
                 Ok(Did::To(id))

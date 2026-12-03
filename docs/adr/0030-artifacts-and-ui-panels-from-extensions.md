@@ -57,3 +57,13 @@
 7. **A workflow needs the `instrument` permission** for its artifacts too, and a cancel stops it at its next one.
 8. **A batch that is reused** reuses its artifacts: they are kept with its result.
 9. **Limits:** 64 artifacts in a node's run, or begun at once by a workflow; and 2 GiB of pixels in memory at once.
+
+## Amendment: P2.07a″, from Python extensions
+
+1. **A worker asks in messages,** with the same requests as Rust's `artifact` function. The same code checks them and keeps them.
+2. **Pixels go through shared memory.** For each part, the worker asks for memory, fills it, and says that the part is there.
+3. **The host makes that memory,** as large as the part that it checked when the artifact was begun. So a worker can't make the host read memory it chose itself.
+4. **The host copies the part out at once.** What the worker does to the memory later changes nothing.
+5. **Python has a function for each kind,** for nodes and workflows alike. They work in the run's own thread, because only that thread may use the channel.
+6. **What isn't finished goes when the run ends,** also when the worker dies. So does the memory that it was given.
+7. **A table, shapes or a text must fit in one message,** 16 MiB. Rust has no such limit, as nothing is sent.

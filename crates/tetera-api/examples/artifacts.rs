@@ -2,8 +2,10 @@
 //! downloaded over HTTP, on a loopback port. Then an extension's node makes some (P2.07a′): the
 //! test extension is installed, and its node runs over the dataset in a batch.
 //!
-//! Run it with `cargo run --release -p tetera-api --example artifacts`; `-- --smoke` runs it on
-//! a tiny sensor, without the GPU.
+//! Run it with `cargo run --release -p tetera-api --example artifacts`. `-- --python` also runs
+//! the sample `ext-py-regions`' node (P2.07a″); it needs uv, and the network the first time.
+//! `-- --smoke` runs it on a tiny sensor, without the GPU, and Python's only with
+//! `TETERA_PYTHON=1`.
 
 use serde_json::{Value, json};
 use std::io::{Read, Write};
@@ -30,7 +32,10 @@ use http::{Fallible, Server, invoke, upload, wait_job};
 mod libraries;
 
 fn main() -> Fallible<()> {
-    let smoke = std::env::args().any(|a| a == "--smoke");
+    let asked = |option| std::env::args().any(|a| a == option);
+    let smoke = asked("--smoke");
+    let with_python = std::env::var("TETERA_PYTHON").is_ok_and(|v| v == "1");
+    let python = asked("--python") || smoke && with_python;
     let simulator = SimulatorConfig {
         gpu: !smoke,
         sensor: if smoke {
@@ -44,7 +49,7 @@ fn main() -> Fallible<()> {
     let root = std::env::temp_dir().join(format!("tetera-artifacts-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let runtime = tokio::runtime::Runtime::new()?;
-    let result = run(&runtime, &instrument, &root);
+    let result = run(&runtime, &instrument, &root, python);
     let _ = std::fs::remove_dir_all(&root);
     result?;
     if smoke {
@@ -57,6 +62,7 @@ fn run(
     runtime: &tokio::runtime::Runtime,
     instrument: &Arc<Instrument>,
     root: &Path,
+    python: bool,
 ) -> Fallible<()> {
     let id = {
         let store = Store::open(&root.join("data"))?;
@@ -116,31 +122,64 @@ fn run(
     if csv.lines().count() != 3 {
         return Err("the table has a line for its names, and two rows".into());
     }
-    let (status, done) = upload(server.addr, &package()?)?;
-    println!("Installed {}: {status}", text(&done["id"]));
+    install(server.addr, &package()?)?;
+    if python {
+        install(server.addr, &python_package()?)?;
+    }
     server.stop(runtime)?;
 
     let server = Server::start(runtime, instrument, root)?;
     from_a_node(server.addr, &id)?;
+    if python {
+        from_python(server.addr, &id)?;
+    }
     server.stop(runtime)
 }
 
-/// Runs the extension's node over dataset `id`, in a batch, and lists what it made.
+fn install(addr: SocketAddr, package: &[u8]) -> Fallible<()> {
+    let (status, done) = upload(addr, package)?;
+    println!("Installed {}: {status}", text(&done["id"]));
+    Ok(())
+}
+
+/// Runs the test extension's node over dataset `id`.
 fn from_a_node(addr: SocketAddr, id: &str) -> Fallible<()> {
     let make = json!([
         { "artifact": { "name": "cells", "contents": table() } },
         { "artifact": { "name": "outlines", "contents": outlines() } },
         { "artifact": { "name": "what was found", "contents": report("#0") } },
     ]);
+    let csv = batch(addr, id, "fixture.makes", json!({ "make": make }), 3)?;
+    println!("Its table's last row: {}", csv.lines().last().unwrap_or(""));
+    Ok(())
+}
+
+/// Runs `ext-py-regions`' node over dataset `id`: it finds the frame's two cells.
+fn from_python(addr: SocketAddr, id: &str) -> Fallible<()> {
+    let csv = batch(addr, id, "samples.py_regions", json!({ "level": 128.0 }), 4)?;
+    println!("Its table:");
+    for line in csv.lines() {
+        println!("  {line}");
+    }
+    let measured: Vec<_> = csv.lines().skip(1).collect();
+    if measured != ["1,72,8.0,7.5,200.0", "2,30,42.5,32.0,200.0"] {
+        return Err("the frame has two cells, of 72 and 30 pixels".into());
+    }
+    Ok(())
+}
+
+/// Runs extension node `node` over dataset `id`, in a batch, and lists the `n` artifacts it made;
+/// the first one's CSV.
+fn batch(addr: SocketAddr, id: &str, node: &str, params: Value, n: usize) -> Fallible<String> {
     let recipe = json!({
-        "name": "find cells",
+        "name": node,
         "inputs": { "image": { "kind": "image", "channels": 1, "sample": "u8" } },
-        "nodes": [{ "id": "find", "node": "fixture.makes", "params": { "make": make },
+        "nodes": [{ "id": "find", "node": node, "params": params,
                     "inputs": { "image": "image" } }],
         "outputs": { "image": "find.image" }
     });
     invoke(addr, "/pipeline/save_recipe", json!({ "recipe": recipe }))?;
-    let run = json!({ "dataset": id, "recipe": "find cells" });
+    let run = json!({ "dataset": id, "recipe": node });
     let job = invoke(addr, "/pipeline/run", run)?;
     let job = wait_job(addr, text(&job["id"]))?;
     if job["state"] != "succeeded" {
@@ -149,7 +188,7 @@ fn from_a_node(addr: SocketAddr, id: &str) -> Fallible<()> {
     let result = &job["result"]["results"][0]["dataset"]["id"];
     let listed = invoke(addr, "/datasets/artifacts", json!({ "id": result }))?;
     let listed = listed.as_array().ok_or("a list")?;
-    println!("What its node made, kept with the batch's result:");
+    println!("What {node} made, kept with the batch's result:");
     for a in listed {
         let (info, maker) = (&a["info"], &a["info"]["maker"]);
         println!(
@@ -162,11 +201,20 @@ fn from_a_node(addr: SocketAddr, id: &str) -> Fallible<()> {
         );
     }
     let csv = download(addr, text(&listed[0]["downloads"][0]))?;
-    if listed.len() != 3 || csv.lines().count() != 3 {
-        return Err("its node makes three, and its table has two rows".into());
+    if listed.len() != n || csv.lines().count() != 3 {
+        return Err(format!("it makes {n}, and its table has two rows").into());
     }
-    println!("Its table's last row: {}", csv.lines().last().unwrap_or(""));
-    Ok(())
+    Ok(csv)
+}
+
+/// `ext-py-regions`' package.
+fn python_package() -> Fallible<Vec<u8>> {
+    let sample = libraries::workspace().join("extensions/samples/python/ext-py-regions");
+    let mut writer = Writer::new();
+    for name in ["manifest.toml", "pyproject.toml", "uv.lock", "regions.py"] {
+        writer.file(name, &std::fs::read(sample.join(name))?)?;
+    }
+    Ok(writer.finish()?)
 }
 
 /// The test extension's package, built by cargo the first time.
@@ -198,7 +246,7 @@ library = "{file}"
     Ok(writer.finish()?)
 }
 
-/// A dataset of one grey frame: its id.
+/// A dataset of one grey frame with two bright cells: its id.
 fn dataset(store: &Store) -> Fallible<String> {
     store.create_project("Example")?;
     let spec = DatasetSpec {
@@ -214,7 +262,13 @@ fn dataset(store: &Store) -> Fallible<String> {
         instrument: json!({}),
     };
     let mut w = store.create_dataset("Example", spec)?;
-    w.append_samples(Samples::U8(vec![128; 64 * 48]), FrameMeta::default())?;
+    let mut pixels = vec![40; 64 * 48];
+    for (left, top, width, height) in [(4, 4, 9, 8), (40, 30, 6, 5)] {
+        for y in top..top + height {
+            pixels[y * 64 + left..][..width].fill(200);
+        }
+    }
+    w.append_samples(Samples::U8(pixels), FrameMeta::default())?;
     Ok(w.finish()?.id)
 }
 

@@ -132,7 +132,7 @@ An extension's workflow is checked, run on an `Instrument`, and cancelled (P2.06
 
 ## Artifacts
 
-A Rust extension's node or workflow makes artifacts through the host's `artifact` function (P2.07a′, [ADR-0030](../../docs/adr/0030-artifacts-and-ui-panels-from-extensions.md)):
+A Rust extension's node or workflow makes artifacts through the host's `artifact` function (P2.07a′, [ADR-0030](../../docs/adr/0030-artifacts-and-ui-panels-from-extensions.md)). A Python one asks in messages, and writes pixels to memory that the host made (P2.07a″). For both:
 
 - **The store's own checks** are used. A wrong one is refused, with why.
 - **Pixels stay in memory** until the artifact is finished.

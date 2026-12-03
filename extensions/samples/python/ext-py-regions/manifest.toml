@@ -1,0 +1,15 @@
+id = "org.tetera.samples.py-regions"
+name = "Regions"
+publisher = "Tetera"
+version = "0.1.0"
+license = "MIT"
+description = "Finds an image's bright regions, and measures them."
+extension-api = "^1"
+kind = "python"
+
+[provides]
+nodes = ["samples.py_regions"]
+
+[python]
+requires-python = ">=3.12"
+entry = "regions"

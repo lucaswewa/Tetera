@@ -1,0 +1,12 @@
+[project]
+name = "ext-py-regions"
+version = "0.1.0"
+description = "A sample Python extension of Tetera: an image's bright regions, as artifacts (P2.07a″)."
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = ["numpy>=2.3"]
+
+[tool.uv]
+package = false
+# Versions at least two weeks old (plan §5.2).
+exclude-newer = "2026-11-18T00:00:00Z"

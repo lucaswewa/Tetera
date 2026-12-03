@@ -26,8 +26,8 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P2.06b | Workflow extensions in Python | Done | [P2.06b](P2.06b-workflow-extensions-in-python.md) |
 | P2.06b′ | Python workflows looked after | Done | [P2.06b′](P2.06b2-python-workflows-looked-after.md) |
 | P2.07a | Artifacts | Done | [P2.07a](P2.07a-artifacts.md) |
-| P2.07a′ | Artifacts from Rust extensions | In review | [P2.07a′](P2.07a2-artifacts-from-rust-extensions.md) |
-| P2.07a″ | Artifacts from Python extensions | Not started | — |
+| P2.07a′ | Artifacts from Rust extensions | Done | [P2.07a′](P2.07a2-artifacts-from-rust-extensions.md) |
+| P2.07a″ | Artifacts from Python extensions | In review | [P2.07a″](P2.07a3-artifacts-from-python-extensions.md) |
 | P2.07b | UI panels as data | Not started | — |
 | P2.08a | The developer kit | Not started | — |
 | P2.08b | Milestone 2 close | Not started | — |
