@@ -53,7 +53,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | [P2.06a′](#p206a-the-instrument-for-workflows) | The instrument for workflows | P2.06a | 1,240 | 1,610 | G1, G2 |
 | [P2.06a″](#p206a-the-workflows-thing-and-ext-spiral-scan) | The `workflows` Thing, and `ext-spiral-scan` | P2.06a′ | 1,180 | 1,530 | G1, G2 |
 | [P2.06b](#p206b-workflow-extensions-in-python) | Workflow extensions in Python | P2.06a″ | 1,460 | 1,900 | G1, G1p |
-| [P2.06b′](#p206b-python-workflows-looked-after) | Python workflows looked after | P2.06b | 670 | 870 | G1, G1p |
+| [P2.06b′](#p206b-python-workflows-looked-after) | Python workflows looked after | P2.06b | 810 | 1,050 | G1, G1p |
 | [P2.07a](#p207a-artifacts) | Artifacts | P2.06b′ | 1,450 | 1,890 | G1, G1p |
 | [P2.07b](#p207b-ui-panels-as-data) | UI panels as data | P2.07a | 920 | 1,200 | G1, G1p |
 | [P2.08a](#p208a-the-developer-kit) | The developer kit | P2.07b | 1,450 | 1,890 | G1, G1p, G2 |
@@ -743,6 +743,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | ADRs | 0029 (Python) |
 | Gates | G1, G1p |
 | First estimate | code 200 (pings 90; a run stopped after the grace, and with the server, 110) · tests 330 · examples 90 · docs-as-code 30 · glue 20 = **670** (870 at ×1.3) |
+| Second estimate | code 260 (pings in the host 70, in Python 50; a run stopped after the grace 60, and with the server 40; what its job's log says 40) · tests 430 · examples 80 · docs-as-code 25 · glue 15 = **810** (1,050 at ×1.3) |
 
 **Goal.** A Python workflow that hangs, or won't stop, costs its own run and nothing else.
 
