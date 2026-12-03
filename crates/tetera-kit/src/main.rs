@@ -1,11 +1,15 @@
-//! `tetera-kit`: makes and packs extensions. Run it as `cargo xtask ext`.
+//! `tetera-kit`: makes, packs and installs extensions. Run it as `cargo xtask ext`.
 
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use std::process::ExitCode;
-use tetera_kit::{Language, Packed, Tools, create, pack};
+use std::time::Duration;
+use tetera_kit::{Installed, Language, Packed, Server, Start, Tools, create, pack};
 
-/// Makes and packs extensions of Tetera.
+/// How long a server may take to be back.
+const BACK: Duration = Duration::from_secs(90);
+
+/// Makes, packs and installs extensions of Tetera.
 #[derive(Parser)]
 #[command(name = "tetera-kit", bin_name = "cargo xtask ext", version)]
 struct Cli {
@@ -33,6 +37,17 @@ enum Task {
         /// The folder to write the packages to: by default, each extension's own `dist`
         #[arg(long)]
         into: Option<PathBuf>,
+    },
+    /// Installs a package on a server
+    Install {
+        /// The package, a `.tetx`
+        package: PathBuf,
+        /// The server
+        #[arg(long, default_value = "http://127.0.0.1:8310")]
+        server: String,
+        /// Restart the server's service, and wait until it is back
+        #[arg(long)]
+        restart: bool,
     },
 }
 
@@ -63,6 +78,27 @@ fn run(task: Task) -> Result<(), String> {
                 let packed = pack(&folder, into.as_deref(), &Tools::default())
                     .map_err(|why| format!("{}: {why}", folder.display()))?;
                 show(&packed);
+            }
+        }
+        Task::Install {
+            package,
+            server,
+            restart,
+        } => {
+            let server = Server::at(&server)?;
+            let installed = server.install(&package)?;
+            let Installed { id, version, .. } = &installed;
+            let there = if installed.changed { "" } else { ", as it was" };
+            println!("Installed {id} {version}{there}");
+            let mut start = server.start_of(&installed)?;
+            if start == Start::Before && restart {
+                println!("Restarting the server...");
+                start = server.restart(&installed, BACK)?;
+            }
+            match start {
+                Start::Before => println!("It is used from the server's next start"),
+                Start::Loaded => println!("The server has loaded it"),
+                Start::Not(why) => return Err(format!("the server hasn't loaded it: {why}")),
             }
         }
     }
