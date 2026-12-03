@@ -446,7 +446,7 @@ GPU-first, with a bit-exact CPU reference on each backend, and the two backends 
   |---|---|---|
   | Processing node | A node in the registry, usable in any recipe, live or batch | P2.03a, P2.03b, P2.03c, P2.05 |
   | Workflow | A workflow in the catalogue, run as a job | P2.06a, P2.06a′, P2.06a″, P2.06b, P2.06b′ |
-  | Artifact | An output of a known kind (image, pyramid, volume, table, annotations, report section), which the host stores and serves | P2.07a |
+  | Artifact | An output of a known kind (image, pyramid, volume, table, annotations, report section), which the host stores and serves | P2.07a, P2.07a′, P2.07a″ |
   | UI panel | A panel described as data (JSON Schema forms, actions, results), which the app renders | P2.07b |
 
 - **First-party extensions** (M3) live in `extensions/`. They are built and packed like a third party's, using only the public SDK.
@@ -679,7 +679,9 @@ Split along their seams before they start (Q53), each under 2,000 lines at ×1.3
 | P2.06a″ | The `workflows` Thing, and `ext-spiral-scan` | Workflows as hardware jobs; the `workflows` Thing | `ext-spiral-scan`, run and cancelled | — |
 | P2.06b | Workflow extensions in Python | The worker's instrument calls; `@workflow`; cancel | `ext-py-spiral-scan`, on a pretend instrument | — |
 | P2.06b′ | Python workflows looked after | Pings; a run that goes on stopped with its worker | `ext-py-spiral-scan`, over the web | — |
-| P2.07a | Artifacts | Image, pyramid, volume, table, annotations, report section: written, stored, served | A table and annotations from a node | 0030 |
+| P2.07a | Artifacts | Image, pyramid, volume, table, annotations, report section: checked, stored, served | Each kind beside a dataset | 0030 |
+| P2.07a′ | Artifacts from Rust extensions | Written by a node or a workflow, and kept with what it made | `ext-regions`: a table and annotations from a node | — |
+| P2.07a″ | Artifacts from Python extensions | The same from Python, through messages and shared memory | The regions from a Python node | — |
 | P2.07b | UI panels as data | Panels as JSON Schema forms, actions and result views, checked and served, for M4 | `ext-regions`'s panel | — |
 | P2.08a | The developer kit | `cargo xtask ext new / pack / install`; Rust and Python templates; the extension guide | Make, pack and install an extension from the template | — |
 | P2.08b | Milestone 2 close | The extension paths' budgets; the soak with extensions; ABI 1 frozen; G3; the retrospective; the milestone's demo | The milestone's demo | — |
@@ -734,7 +736,7 @@ Each driver phase is *Done* only after the owner has run its manual test on the 
 | P5.06 | Performance | The raw path at the camera's rate to scratch; preview latency and rate; GPU tuning; memory; several clients; H.264 only if needed | — |
 | P5.07 | Packaging and release 1.0 | A `.deb` and the systemd unit for WSL; a Windows bootstrap (`.wslconfig`, the task, usbipd); a 24-hour soak; the user's guide; the release; the retrospective | 0042 |
 
-**In all:** 103 phases, plus the spike: M1 49, as delivered; M2 25, as specified and split; M3 10, M4 12, M5 7.
+**In all:** 105 phases, plus the spike: M1 49, as delivered; M2 27, as specified and split; M3 10, M4 12, M5 7.
 
 **Each phase's status** is in its milestone's notes' index, [`m1/notes/README.md`](m1/notes/README.md) and [`m2/notes/README.md`](m2/notes/README.md): *Not started*, *In review* or *Done*.
 
@@ -1304,3 +1306,4 @@ Asked with Milestone 2's specs on 2026-11-30, each explained in [`m2/phases.md`]
 | 2026-12-03 | **P2.06b measured 2,082 lines against its second estimate of 1,460 (×1.43), 82 over the 2,000-line cap:** code 858, tests 1,046, examples 77, docs-as-code 72, glue 29. A Python function is a workflow: it runs in a worker of its own, its calls are checked by the same code as Rust's, and `Cancelled` is raised at the next call after a cancel. The tests, in both languages, took it past the cap after the code was done. ADR-0029 and ADR-0028 amended ([notes](m2/notes/P2.06b-workflow-extensions-in-python.md#size)) |
 | 2026-12-03 | **P2.06b′'s second estimate,** before its code: code 260 (pings in the host 70, in Python 50; a run stopped after the grace 60, and with the server 40; what its job's log says 40) · tests 430 · examples 80 · docs-as-code 25 · glue 15 = **810** (1,050 at ×1.3), against 670 first: the tests are at P2.06b's rate, and a job's log must say that a run was stopped, not that it goes on. Under the cap, so it isn't split. P2.06b is done |
 | 2026-12-03 | **P2.06b′ measured 691 lines against its second estimate of 810 (×0.85):** code 247, tests 399, examples 41, docs-as-code 2, glue 2. A Python workflow that goes on after a cancel is stopped with its process after ten seconds; a process that answers no ping is stopped too; and the server's stop stops the runs. ADR-0029 amended ([notes](m2/notes/P2.06b2-python-workflows-looked-after.md#size)) |
+| 2026-12-03 | **P2.07a's second estimate, and its split:** P2.07a whole came to 3,550 (4,620 at ×1.3), against 1,450 first: the first counted neither the index's and the writer's care for what is left unfinished, nor the sample as code, nor the tests in both languages. The agent split it in three, under the owner's standing approval: P2.07a (checked, stored, served), code 800 (the kinds and their checks 340; stored 260; indexed 110; served 90) · tests 560 · examples 120 · docs-as-code 20 · glue 20 = **1,520** (1,980 at ×1.3); P2.07a′ (from Rust extensions), first estimate 1,260 (1,640); P2.07a″ (from Python), first estimate 770 (1,000). P2.06b′ is done |
