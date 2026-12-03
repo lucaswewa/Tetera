@@ -5,11 +5,12 @@
 //!   at the end, whatever happens.
 //! - **A frame** is the first exposed once the stage has been still for its settle. Its original
 //!   is a copy, kept until the workflow frees it, as the camera has few buffers.
-//! - **A cancel** is heard in every wait, within [`SLICE`]. It stops the stage.
+//! - **A cancel** is heard in every wait, within 50 ms. It stops the stage.
 //! - **A dataset** left open at the end is finished with the frames it has.
 
-use crate::autofocus::{AutofocusRequest, FocusRig, autofocus};
+use crate::autofocus::{AutofocusRequest, FocusRig, autofocus_while};
 use crate::capture::restore;
+use crate::wait;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -18,7 +19,7 @@ use std::time::{Duration, Instant};
 use tetera_acquire::FrameBus;
 use tetera_compute::Compute;
 use tetera_core::frame::meta::{FrameMeta, LightState};
-use tetera_core::{Error, ErrorKind, Frame, Result, StagePos, Timestamp, Um};
+use tetera_core::{Error, Result, StagePos, Timestamp, Um};
 use tetera_ext::{Answer, ExtensionWorkflow, Instrument, Run};
 use tetera_ext_sdk::instrument as calls;
 use tetera_ext_sdk::instrument::Request;
@@ -29,9 +30,6 @@ use tetera_hal::stage::{Stage, StageReading};
 use tetera_imaging::Mosaic;
 use tetera_pipeline::{Context, Plan, PortType, Recipe, Registry, Value};
 use tetera_store::{DatasetInfo, DatasetSpec, DatasetWriter, Samples, Store};
-
-/// How long a wait goes on before it looks for a cancel.
-pub const SLICE: Duration = Duration::from_millis(50);
 
 /// How long a move may take to end.
 const MOVE: Duration = Duration::from_secs(60);
@@ -353,25 +351,9 @@ impl<'a> Driver<'a> {
 
     /// Waits until the stage is still. A cancel, or a move that takes too long, stops it.
     fn wait(&mut self) -> Result<StageReading> {
-        let stage = self.rig.stage;
-        let until = Instant::now() + MOVE;
-        loop {
-            let waited = stage.wait(SLICE);
-            let gone_on = matches!(&waited, Err(e) if e.kind() == ErrorKind::Timeout);
-            if let Err(cancelled) = self.check() {
-                stage.stop()?;
-                return Err(cancelled);
-            }
-            if gone_on && Instant::now() < until {
-                continue;
-            }
-            if gone_on {
-                stage.stop()?;
-            }
-            let reading = waited?;
-            self.still = Some((reading.position, reading.at));
-            return Ok(reading);
-        }
+        let reading = wait::still(self.rig.stage, MOVE, &|| self.check())?;
+        self.still = Some((reading.position, reading.at));
+        Ok(reading)
     }
 
     fn move_to(&mut self, to: calls::Position) -> Result<calls::Position> {
@@ -379,21 +361,6 @@ impl<'a> Driver<'a> {
         let to = StagePos::new(Um(to.x), Um(to.y), Um(to.z));
         self.rig.stage.move_to(to, None)?;
         Ok(position(self.wait()?.position))
-    }
-
-    /// The first frame exposed at `from` or later, waiting until `until`.
-    fn frame(&self, from: Timestamp, until: Instant) -> Result<Frame> {
-        let mailbox = self.rig.bus.latest();
-        loop {
-            self.check()?;
-            match mailbox.recv(SLICE) {
-                Some(frame) if frame.meta().exposure_start >= from => return Ok(frame),
-                _ if Instant::now() >= until => {
-                    return Err(Error::timeout("the camera gave no frame in time"));
-                }
-                _ => {}
-            }
-        }
     }
 
     fn snap(&mut self, how: calls::Snap) -> Result<Answer> {
@@ -427,8 +394,8 @@ impl<'a> Driver<'a> {
         let settle = Duration::from_secs_f64(settle_ms / 1e3);
         let from = since.saturating_add(settle);
         let from = self.lit.map_or(from, |lit| from.max(lit));
-        let until = Instant::now() + patience(settle, exposure);
-        let frame = self.frame(from, until)?;
+        let most = patience(settle, exposure);
+        let frame = wait::frame(self.rig.bus, from, most, &|| self.check())?;
         let after = self.rig.stage.reading()?.position;
         if after != here.position {
             return Err(Error::hardware(format!(
@@ -514,7 +481,8 @@ impl<'a> Driver<'a> {
             sensor_pixel_um: rig.sensor_pixel_um,
         };
         let step = &mut |_: f64, _: &str| self.check();
-        let found = autofocus(&focusing, &AutofocusRequest::default(), step)?.focus;
+        let check = &|| self.check();
+        let found = autofocus_while(&focusing, &AutofocusRequest::default(), step, check)?.focus;
         self.wait()?;
         Ok(calls::Focused {
             z: found.z,

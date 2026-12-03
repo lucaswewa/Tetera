@@ -69,6 +69,6 @@ The calls drive the real instrument now, in `tetera-workflows`' `run_workflow`.
 1. **The camera is switched at the first frame,** to full resolution at 12 bits. It stays there until the run ends, and is then put back as it was, whatever happened.
 2. **A frame is fresh.** Its exposure starts after the stage has been still for the settle, and after the last change of the light or the camera.
 3. **A frame is refused** if the stage moved while it was taken.
-4. **A cancel is looked for every 50 ms** in each wait. A cancelled move stops the stage.
+4. **A cancel is looked for every 50 ms** in each wait, an autofocus's too. A cancelled move stops the stage. Putting the camera back then takes as long as the camera takes to stop.
 5. **A recipe for a frame** takes one raw frame, and gives one image and any numbers. Others are refused before the camera is touched.
 6. **The camera's settings are for the run only.** The lights stay as the workflow leaves them, and so does the stage.

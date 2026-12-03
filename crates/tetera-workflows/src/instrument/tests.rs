@@ -9,6 +9,7 @@ use serde_json::{Value as Json, json};
 use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use tetera_core::{ErrorKind, Frame};
 use tetera_ext::{Data, Extensions, Writer};
 use tetera_hal::objective::ObjectiveMount;
 use tetera_sim::light::CHANNEL;
@@ -294,7 +295,7 @@ fn a_frame_is_waited_for_only_so_long() {
                     heard.cancel.store(true, Ordering::Relaxed);
                 }
             });
-            let e = d.frame(Timestamp::default(), Instant::now() + SLICE);
+            let e = wait::frame(&b.bus, Timestamp::default(), wait::SLICE, &|| d.check());
             let _ = ends.send(());
             e.map(drop).unwrap_err()
         })
@@ -527,12 +528,13 @@ fn a_dataset_left_open_is_finished_with_its_frames_or_cleared() {
     assert_eq!(b.store.datasets("p").unwrap().len(), 1, "the empty one");
 }
 
-/// Asks for `request`, cancelled once `when` says so: how long after that it ended. The bound
-/// is for a test that fails, not the measure.
+/// Asks for `request`, cancelled once `when` says so: how long after that it was answered. The
+/// camera put back after it isn't counted: the virtual one finishes the frame it renders, which
+/// takes a busy CPU a second.
 fn cancelled_in(b: &Bench, request: Request, when: impl Fn() -> bool + Sync) -> (Duration, Error) {
     let heard = Heard::default();
     let told = Mutex::new(None);
-    let e = drive(b, &heard, |d| {
+    let (answered, e) = drive(b, &heard, |d| {
         std::thread::scope(|s| {
             s.spawn(|| {
                 let until = Instant::now() + Duration::from_secs(20);
@@ -542,11 +544,12 @@ fn cancelled_in(b: &Bench, request: Request, when: impl Fn() -> bool + Sync) -> 
                 *told.lock().unwrap() = Some(Instant::now());
                 heard.cancel.store(true, Ordering::Relaxed);
             });
-            ask(d, request).unwrap_err()
+            let e = ask(d, request).unwrap_err();
+            (Instant::now(), e)
         })
     });
     let told = told.into_inner().unwrap().unwrap();
-    (told.elapsed(), e)
+    (answered.saturating_duration_since(told), e)
 }
 
 #[test]
@@ -576,12 +579,53 @@ fn a_cancel_stops_a_snap_and_an_autofocus_within_a_second() {
     assert_eq!(e.kind(), ErrorKind::Cancelled);
     assert!(after < Duration::from_secs(1), "{after:?}");
     assert_eq!(b.camera.config(), live);
+    // Streaming already, so that autofocus doesn't stop the camera itself.
+    b.camera.start(b.bus.clone()).unwrap();
     let before = b.here().z;
     let focusing = || b.here().z != before;
     let (after, e) = cancelled_in(&b, Request::Autofocus, focusing);
     assert_eq!(e.kind(), ErrorKind::Cancelled);
     assert!(after < Duration::from_secs(1), "{after:?}");
-    assert!(!b.camera.is_streaming());
+    assert!(b.camera.is_streaming());
+    b.camera.stop().unwrap();
+}
+
+/// Where frames are lost.
+struct Nowhere;
+
+impl FrameSink for Nowhere {
+    fn deliver(&self, _: Frame) {}
+}
+
+#[test]
+fn a_cancel_stops_an_autofocus_that_waits_for_a_frame() {
+    let _cpu = shared();
+    let b = bench(FOCUS + 5.0);
+    let heard = Heard::default();
+    let before = b.here().z;
+    with(&b, &heard, |rig, control| {
+        // No frame comes: it waits for ten seconds, then fails for want of one.
+        let rig = WorkflowRig {
+            live: Some(Arc::new(Nowhere)),
+            instrument: json!(null),
+            objective: rig.objective.clone(),
+            ..*rig
+        };
+        let mut driver = Driver::new(&rig, control, json!(null));
+        let e = std::thread::scope(|s| {
+            s.spawn(|| {
+                let until = Instant::now() + Duration::from_secs(20);
+                let waiting = || b.here().z != before && b.stage.wait(wait::SLICE).is_ok();
+                while !waiting() && Instant::now() < until {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                heard.cancel.store(true, Ordering::Relaxed);
+            });
+            ask(&mut driver, Request::Autofocus).unwrap_err()
+        });
+        assert_eq!(e.kind(), ErrorKind::Cancelled, "{e}");
+        driver.end().unwrap();
+    });
 }
 
 #[test]

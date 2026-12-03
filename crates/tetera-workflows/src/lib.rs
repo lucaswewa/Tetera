@@ -20,6 +20,7 @@ pub mod capture;
 pub mod focus;
 pub mod instrument;
 pub mod scan;
+mod wait;
 
 pub use autofocus::{AutofocusRequest, AutofocusResult, FocusRig, autofocus, depth_of_field};
 pub use batch::{BatchRequest, BatchResult, BatchRig, batch};
