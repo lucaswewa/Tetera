@@ -319,3 +319,15 @@ It takes the place of P2.07b's test, as its example has changed.
   4. Press *Find regions* with `curl`, with `level` 1000, `smallest` 50 and the capture's dataset. Expect an answer with `"error":null`, and its job.
   5. `datasets/artifacts` of the job's first result: expect the table `regions`, with some hundreds of rows, and the annotations `outlines`.
 - **Result:** see the [notes](notes/P2.07b2-a-panels-actions.md#manual-test).
+
+## P2.08a: The developer kit
+
+- **Prerequisites:** the phase's branch; uv for the Python half. The commands are run in Tetera's folder.
+- [ ] `cargo xtask ext new rust org.example.mine --into <a new folder>` — expect *Made org.example.mine in …/ext-mine*, and how to test and pack it.
+- [ ] In `ext-mine`, `cargo test` — expect two tests passed.
+- [ ] `cargo xtask ext pack <the folder>/ext-mine` — expect *Packed org.example.mine 0.1.0*, its three files (the README, the library and the manifest), its SHA-256, and its path in `dist/`.
+- [ ] The same with `new python org.example.my-other`; in `ext-my-other`, `uv run pytest` — expect one test passed, and a package of five files.
+- [ ] `cargo xtask ext new rust Mine` — expect it refused: *isn't reverse DNS in lower case*. `new rust org.example.mine` into the same folder again — expect *File exists*.
+- [ ] In `ext-mine/Cargo.toml`, `panic = "abort"` in place of `panic = "unwind"`, and pack it again — expect it refused: *its panics don't unwind*.
+- [ ] `cargo run --release -p tetera-kit --example kit -- --python` — expect both templates made, tested and packed; a package without its panel refused; and the seven samples packed.
+- **Result:** see the [notes](notes/P2.08a-the-developer-kit.md#manual-test).

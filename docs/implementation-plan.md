@@ -238,6 +238,7 @@ A crate depends only on crates in lower layers, plus the few edges within a laye
 | | `tetera-workflows` | Capture, autofocus, scans, calibration, batch processing; the workflow trait that extensions implement | P1.15d |
 | L5 Interface | `tetera-api` | teta-wot Things and the media-plane routes. **The only crate that depends on `teta-wot`** | P1.13a |
 | L6 Applications | `tetera-server` | The binary: configuration, systemd integration, the web app's static files | P1.13a |
+| | `tetera-kit` | The extension kit: new extensions from templates, and their packages. `cargo xtask ext` runs it | P2.08a |
 
 Beside the layers: `xtask/` (gates, the layering check, `doctor`, licences), `python/tetera-ext/` (the Python SDK, M2), `extensions/` (first-party extensions, M3) and `web/` (the app, M4).
 
@@ -684,7 +685,8 @@ Split along their seams before they start (Q53), each under 2,000 lines at ×1.3
 | P2.07a″ | Artifacts from Python extensions | The same from Python, through messages and shared memory | The regions from a Python node | — |
 | P2.07b | UI panels as data | Panels as JSON Schema forms, actions and result views, checked and served, for M4 | A sample's panel | — |
 | P2.07b′ | A panel's actions | Run by the server, with the form's values; `ext-regions` | `ext-regions`'s panel | — |
-| P2.08a | The developer kit | `cargo xtask ext new / pack / install`; Rust and Python templates; the extension guide | Make, pack and install an extension from the template | — |
+| P2.08a | The developer kit | `cargo xtask ext new / pack`; Rust and Python templates | Make and pack an extension from the template | — |
+| P2.08a′ | The developer kit's install, and the guide | `cargo xtask ext install`; the extension guide | Install an extension, and run its node live | — |
 | P2.08b | Milestone 2 close | The extension paths' budgets; the soak with extensions; ABI 1 frozen; G3; the retrospective; the milestone's demo | The milestone's demo | — |
 
 ### Milestone 3: extension nodes and workflows
@@ -737,7 +739,7 @@ Each driver phase is *Done* only after the owner has run its manual test on the 
 | P5.06 | Performance | The raw path at the camera's rate to scratch; preview latency and rate; GPU tuning; memory; several clients; H.264 only if needed | — |
 | P5.07 | Packaging and release 1.0 | A `.deb` and the systemd unit for WSL; a Windows bootstrap (`.wslconfig`, the task, usbipd); a 24-hour soak; the user's guide; the release; the retrospective | 0042 |
 
-**In all:** 106 phases, plus the spike: M1 49, as delivered; M2 28, as specified and split; M3 10, M4 12, M5 7.
+**In all:** 107 phases, plus the spike: M1 49, as delivered; M2 29, as specified and split; M3 10, M4 12, M5 7.
 
 **Each phase's status** is in its milestone's notes' index, [`m1/notes/README.md`](m1/notes/README.md) and [`m2/notes/README.md`](m2/notes/README.md): *Not started*, *In review* or *Done*.
 
@@ -1317,3 +1319,5 @@ Asked with Milestone 2's specs on 2026-11-30, each explained in [`m2/phases.md`]
 | 2026-12-03 | **P2.07b measured 1,486 lines against its second estimate of 1,150 (×1.29):** code 632, tests 593, examples 175, docs-as-code 51, glue 35. An extension describes a panel in a file of its package: a form, buttons, and the artifacts to show. It is checked at install and at each start, and served with its picture. ADR-0030 amended ([notes](m2/notes/P2.07b-ui-panels-as-data.md#size)) |
 | 2026-12-03 | **P2.07b′'s second estimate,** before its code: code 420 (a button pressed 130; its node's recipe 110; `ext-regions` 180) · tests 430 · examples 110 · docs-as-code 60 · glue 60 = **1,080** (1,400 at ×1.3), against 1,010 first. The camera's frames are raw, so a button that runs a node on an image puts the stock demosaic before it. Under the cap, so it isn't split. P2.07b is done |
 | 2026-12-03 | **P2.07b′ measured 1,220 lines against its second estimate of 1,080 (×1.13):** code 436, tests 557, examples 108, docs-as-code 48, glue 71. A panel's buttons work: the server runs the node, as a batch on the dataset in view, or the workflow, and answers with the job. ADR-0030 amended ([notes](m2/notes/P2.07b2-a-panels-actions.md#size)) |
+| 2026-12-03 | **P2.08a's second estimate, and its split:** P2.08a whole came to 1,780 (2,300 at ×1.3), against 1,450 first: the first counted neither the kit as a program of its own, nor the restart waited for, nor the run from a template to a live recipe. The agent split it in two, under the owner's standing approval: P2.08a (`ext new` and `ext pack`), code 520 (`ext new` 120; `ext pack`, building and checking 290; the command line 60; the gate's step 50) · tests 400 · examples 260 · docs-as-code 60 · glue 70 = **1,310** (1,700 at ×1.3); P2.08a′ (`ext install`, and the guide), first estimate 700 (910). A new crate, `tetera-kit` (L6), does the work, so that `xtask` doesn't depend on the code that its gates check. P2.07b′ is done |
+| 2026-12-03 | **P2.08a measured 1,399 lines against its second estimate of 1,310 (×1.07):** code 529, tests 451, examples 348, docs-as-code 50, glue 21. `cargo xtask ext new` makes an extension of either language from a template, and `ext pack` builds, checks and packs one. A package that wouldn't install isn't made ([notes](m2/notes/P2.08a-the-developer-kit.md#size)) |

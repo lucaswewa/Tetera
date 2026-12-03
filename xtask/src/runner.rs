@@ -190,7 +190,7 @@ fn work_out_reach(
     let dependents = opts.level == Level::Phase;
     Ok((
         Some(merge_base),
-        reach::compute(&changed, &dirs, &meta.member_edges(), dependents),
+        reach::compute(&changed, &dirs, &meta.reach_edges(), dependents),
     ))
 }
 

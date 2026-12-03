@@ -28,6 +28,7 @@ pub const LAYERS: &[(&str, u8)] = &[
     ("tetera-acquire", 4),
     ("tetera-workflows", 4),
     ("tetera-api", 5),
+    ("tetera-kit", 6),
     ("tetera-server", 6),
 ];
 

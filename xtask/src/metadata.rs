@@ -141,6 +141,19 @@ impl Metadata {
         edges
     }
 
+    /// The edges that a change reaches along: [`Self::member_edges`], and the kit's to the Rust
+    /// samples, which its example packs (P2.08a).
+    pub fn reach_edges(&self) -> Vec<(String, String)> {
+        let samples = self.workspace_root.join("extensions/samples/rust");
+        let mut edges = self.member_edges();
+        for p in &self.packages {
+            if p.dir().starts_with(&samples) {
+                edges.push(("tetera-kit".to_string(), p.name.clone()));
+            }
+        }
+        edges
+    }
+
     /// The member with Cargo's identifier `id`.
     pub fn package_by_id(&self, id: &str) -> Option<&Package> {
         self.packages.iter().find(|p| p.id == id)
@@ -247,5 +260,27 @@ mod tests {
             Some("app")
         );
         assert!(meta.package_by_id("id-none").is_none());
+    }
+
+    #[test]
+    fn a_change_reaches_the_kit_from_a_rust_sample() {
+        let at = |name: &str, dir: &str| Package {
+            manifest_path: format!("/ws/{dir}/Cargo.toml").into(),
+            ..package(name, vec![], vec![])
+        };
+        let meta = Metadata {
+            packages: vec![
+                at("core", "crates/core"),
+                at("ext-a", "extensions/samples/rust/ext-a"),
+                at("ext-fixture", "extensions/fixtures/ext-fixture"),
+                at("ext-b", "other/extensions/samples/rust/ext-b"),
+            ],
+            workspace_root: "/ws".into(),
+            target_directory: "/ws/target".into(),
+        };
+        assert_eq!(
+            meta.reach_edges(),
+            [("tetera-kit".to_string(), "ext-a".to_string())]
+        );
     }
 }

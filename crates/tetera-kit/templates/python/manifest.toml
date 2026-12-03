@@ -1,0 +1,15 @@
+id = "{id}"
+name = "{name}"
+publisher = "{publisher}"
+version = "0.1.0"
+license = "MIT"
+description = "Makes an image brighter or darker."
+extension-api = "^1"
+kind = "python"
+
+[provides]
+nodes = ["{node}"]
+
+[python]
+requires-python = ">=3.12"
+entry = "{module}"
