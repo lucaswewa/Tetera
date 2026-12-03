@@ -55,9 +55,9 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | [P2.06b](#p206b-workflow-extensions-in-python) | Workflow extensions in Python | P2.06a″ | 1,460 | 1,900 | G1, G1p |
 | [P2.06b′](#p206b-python-workflows-looked-after) | Python workflows looked after | P2.06b | 810 | 1,050 | G1, G1p |
 | [P2.07a](#p207a-artifacts) | Artifacts | P2.06b′ | 1,520 | 1,980 | G1 |
-| [P2.07a′](#p207a-artifacts-from-rust-extensions) | Artifacts from Rust extensions | P2.07a | 1,260 | 1,640 | G1 |
+| [P2.07a′](#p207a-artifacts-from-rust-extensions) | Artifacts from Rust extensions | P2.07a | 1,415 | 1,840 | G1, G2 |
 | [P2.07a″](#p207a-artifacts-from-python-extensions) | Artifacts from Python extensions | P2.07a′ | 770 | 1,000 | G1, G1p |
-| [P2.07b](#p207b-ui-panels-as-data) | UI panels as data | P2.07a″ | 920 | 1,200 | G1, G1p |
+| [P2.07b](#p207b-ui-panels-as-data) | UI panels as data | P2.07a″ | 1,180 | 1,530 | G1, G1p |
 | [P2.08a](#p208a-the-developer-kit) | The developer kit | P2.07b | 1,450 | 1,890 | G1, G1p, G2 |
 | [P2.08b](#p208b-milestone-2-close) | Milestone 2 close | all | 900 | 1,170 | G3 |
 
@@ -809,11 +809,12 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 
 | | |
 |---|---|
-| Crates | `tetera-ext-sdk`, `tetera-ext`, `tetera-pipeline`, `tetera-workflows`, `tetera-api`, `extensions/samples/rust/ext-regions` (new) |
+| Crates | `tetera-ext-sdk`, `tetera-ext`, `tetera-pipeline`, `tetera-store`, `tetera-workflows`, `tetera-api`, a test extension (new) |
 | Depends on | P2.07a |
 | ADRs | 0030 |
-| Gates | G1 |
-| First estimate | code 520 (the SDK 220; the host's function and its checks 140; batches and workflows that keep them 160) · tests 480 · examples 200 · docs-as-code 40 · glue 20 = **1,260** (1,640 at ×1.3) |
+| Gates | G1, G2 |
+| First estimate | code 520 (the SDK 220; the host's function and its checks 140; batches and workflows that keep them 160) · tests 480 · examples 200 · docs-as-code 40 · glue 20 = **1,260** (1,640 at ×1.3), with `ext-regions` |
+| Second estimate | code 730 (the SDK 330; the host's function and its checks 230; what a plan's steps made 40; batches, workflows and the store 130) · tests 560 · examples 60 · docs-as-code 40 · glue 25 = **1,415** (1,840 at ×1.3) |
 
 **Goal.** A Rust node or workflow makes artifacts, and the host keeps them with what it made.
 
@@ -822,11 +823,10 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 - **Written through the host's table:** begun with its description, its pixels given plane by plane, and finished.
 - **A node's** are kept with its batch's result; where there is no result to keep them with, as in the live view, they are checked and dropped.
 - **A workflow's** are kept with the dataset it made.
-- **`ext-regions`:** a sample node that measures a frame's regions and writes a table and annotations.
 
-**Out of scope.** Python (P2.07a″); panels (P2.07b).
+**Out of scope.** Python (P2.07a″); `ext-regions` and panels (P2.07b); a node's artifacts in a workflow's snap, which are checked and dropped.
 
-**Try it.** `artifacts` (`tetera-api`): `ext-regions` run over a dataset; its table and annotations listed, and the table downloaded.
+**Try it.** `artifacts` (`tetera-api`): a test extension's node run over a dataset; its artifacts listed, and the table downloaded.
 
 **Done when.** Each kind can be written from a Rust node and a Rust workflow.
 
@@ -873,7 +873,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | Depends on | P2.07a″ |
 | ADRs | 0030 (panels) |
 | Gates | G1, G1p |
-| First estimate | code 360 (a panel's description and its checks 180; served by the `extensions` Thing 80; declared from the SDKs 100) · tests 340 · examples 160 · docs-as-code 40 · glue 20 = **920** (1,200 at ×1.3) |
+| First estimate | code 360 (a panel's description and its checks 180; served by the `extensions` Thing 80; declared from the SDKs 100) · tests 340 · examples 160 · docs-as-code 40 · glue 20 = **920** (1,200 at ×1.3); with `ext-regions`, from P2.07a′, **1,180** (1,530) |
 
 **Goal.** An extension describes a panel, as data, for M4 to render.
 
@@ -882,7 +882,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 - **A panel:** a title, where it goes (a tab of the app, M4), a form from its JSON Schema, actions (run a node on the frame in view, run a workflow, both with the form's values), and result views that show artifacts by kind.
 - **Checked at install,** against the manifest's `provides.panels` and the nodes and workflows it names. Panels never ship code (Q35).
 - **Served** by the `extensions` Thing, with their assets.
-- **`ext-regions`:** P2.07a′'s measuring node, packed with a panel that runs it and shows its table and annotations.
+- **`ext-regions`:** a sample node that measures a frame's regions and writes a table and annotations, packed with a panel that runs it and shows its table and annotations.
 
 **Out of scope.** Rendering panels (M4).
 
