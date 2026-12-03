@@ -17,8 +17,8 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P2.04a | Shared memory, and the gate's Python step | Done | [P2.04a](P2.04a-shared-memory-and-the-gates-python-step.md) |
 | P2.04b | The worker's protocol | Done | [P2.04b](P2.04b-the-workers-protocol.md) |
 | P2.04c | Python nodes and the worker | Done | [P2.04c](P2.04c-python-nodes-and-the-worker.md) |
-| P2.04d | Environments at install | In review | [P2.04d](P2.04d-environments-at-install.md) |
-| P2.04e | The worker's supervision | Not started | — |
+| P2.04d | Environments at install | Done | [P2.04d](P2.04d-environments-at-install.md) |
+| P2.04e | The worker's supervision | In review | [P2.04e](P2.04e-the-workers-supervision.md) |
 | P2.05 | Python nodes in recipes | Not started | — |
 | P2.06a | Workflow extensions in Rust, and the `workflows` Thing | Not started | — |
 | P2.06b | Workflow extensions in Python | Not started | — |

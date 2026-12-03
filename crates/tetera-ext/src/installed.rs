@@ -179,9 +179,7 @@ impl Extensions {
         fs::create_dir(&incoming).map_err(|e| failed(&incoming, "made", e))?;
         // Shared memory that a killed server, or anything else of Tetera's, left.
         let cleared = tetera_shm::clear_dead();
-        if cleared > 0 {
-            tracing::info!("{cleared} pieces of shared memory left by ended processes cleared");
-        }
+        tracing::debug!("{cleared} pieces of shared memory left by ended processes cleared");
         let plan = plan(root, true)?;
         for planned in &plan.extensions {
             match &planned.outcome {

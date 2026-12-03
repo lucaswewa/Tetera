@@ -131,8 +131,10 @@ fn it_starts_when_it_is_first_needed_and_is_kept() {
     call(&worker, "bad.prints").unwrap();
     assert_eq!(pid(&worker), first);
     assert_eq!(worker.state().failures, 0);
+    let watched = worker.watched();
     drop(worker);
     assert!(!runs(first));
+    assert_eq!(watched.strong_count(), 0, "its watch ended with it");
 }
 
 #[test]

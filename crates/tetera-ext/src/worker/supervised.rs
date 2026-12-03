@@ -258,6 +258,12 @@ impl Supervised {
         }
     }
 
+    /// Whether the watch is kept: it isn't once nothing holds it.
+    #[cfg(test)]
+    pub(crate) fn watched(&self) -> std::sync::Weak<impl Sized + use<>> {
+        Arc::downgrade(&self.watch)
+    }
+
     /// Starts the watch, once.
     fn start_watch(&self) {
         let mut thread = lock(&self.thread);
@@ -301,9 +307,7 @@ fn keep_watch(shared: &Shared, id: &str) {
         watch.expired = Some(why);
         if let Some(process) = watch.process.take() {
             process.stop();
-            if why == Expired::Idle {
-                tracing::info!(extension = id, "its worker wasn't used, and is stopped");
-            }
+            tracing::info!(extension = id, ?why, "its worker is stopped");
         }
     }
 }
