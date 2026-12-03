@@ -18,6 +18,7 @@
 //! - [`scan`]: the `scan` Thing: a scan's plan, and the scan as a job, paused and resumed.
 //! - [`extensions`]: the `extensions` Thing, and the route a package is uploaded to
 //!   (ADR-0025).
+//! - [`workflows`]: the `workflows` Thing: the extensions' workflows, run as jobs (ADR-0029).
 //! - [`error`]: Tetera's errors as teta-wot's.
 //! - [`server`]: the Things served, and shut down gracefully.
 //!
@@ -48,6 +49,7 @@ pub mod simulation;
 pub mod stage;
 pub mod status;
 pub mod system;
+pub mod workflows;
 
 pub use instrument::{Instrument, ObjectivesConfig, Sample, SensorSize, SimulatorConfig};
 pub use jobs::JobsOptions;

@@ -33,6 +33,7 @@ Tetera's HTTP interface, L5 (plan §6.2, [ADR-0017](../../docs/adr/0017-control-
   | `settings` | `settings`, what `settings.toml` keeps, where, and what is in force: the log filter, the data and scratch roots, and whether a restart is needed to take the roots kept | `set_log_filter` (`filter`, as `RUST_LOG` takes it: in force at once, and kept; one that isn't a filter refused); `set_roots` (`data`, `scratch`, absolute, or left out for the configuration's: kept for the next start) |
   | `power` | `actions`: each action, what it does and the commands it runs; whether the server makes every request a dry run; and how long a request waits for its confirmation, 30 s | `request` (`action`: `restart_service`, `restart_wsl`, `reboot` or `shutdown`; `dry_run`): its token, its commands and when it expires; `confirm` (`token`, within 30 s, once): runs the commands, or for a dry run logs them, and answers with each one's output |
   | `extensions` | `installed`: each extension as the next start will find it, its state (version, SHA-256, enabled, removal asked), what its manifest says, and what the next start will do with it; `plan`: this start's, each extension's version and whether it loads, is disabled, was removed or failed, and why; `pending`: each extension whose next start differs from this one's | `enable`, `disable`, `remove` (`id`), each from the next start: its state. `POST /extensions/packages` takes a package's bytes (ADR-0025) |
+  | `workflows` | `catalogue`: the loaded extensions' workflows, each with what it does, its parameters' schema and its extension (ADR-0029) | `run` (`workflow`, `parameters`): queued as a hardware job, which it answers with. Bad parameters are refused at once |
   | `preview` | `defaults`, what a client's preview starts from (the viewport, region, quality and rate), a setting; `sessions`, the previews open; `statistics`, the live statistics of the camera's latest frame, up to 10 a second | —; its `stream` is the live preview's WebSocket |
 
   teta-wot takes a `null` body as a missing one, as FastAPI does, so a property can't be written to `null`: an action does that, as `remove` does for the objective.
@@ -50,6 +51,7 @@ Tetera's HTTP interface, L5 (plan §6.2, [ADR-0017](../../docs/adr/0017-control-
   - **a refused package** is a 422 with why, led by its guard's words; a version still in use until the next start is a 409; each answer's body is JSON, `kind` and `error`;
   - **each change takes effect at the next start** (Q55): `power`'s `restart_service`;
   - **the GPU** (P2.03b): the extensions with the `gpu` permission are lent the GPU the previews have, with a VRAM budget of their own, `Options::extensions_vram_mib` (512 MiB), reserved from the GPU's budgets at the instrument's first server and kept for its next. Without a GPU, none is lent, and the log says why.
+- **`workflows`** (P2.06a″, [ADR-0029](../../docs/adr/0029-workflow-extensions.md)) runs an extension's workflow as a hardware job, through `tetera-workflows`' `run_workflow`. A run that goes on after it is cancelled is reported in its job's log, after `Options::workflow_grace` (10 s).
 - **`power`** (P1.20c, [ADR-0024](../../docs/adr/0024-power-actions-under-wsl2.md)): the four actions' commands, from `PowerOptions`, the server's `[power]`: `systemctl restart --no-block tetera.service`; `schtasks.exe /Run /TN "Tetera restart WSL"`, a Windows task that restarts WSL; and `shutdown.exe /r` or `/s`, 5 s later. The Windows programs run through WSL's interop. Each is confirmed in two steps, a request and its token given back within 30 s, once. Each step is logged: a request at `info`, a command at `warn` before it runs, a dry run's at `info`, a failure at `error`. A dry run runs nothing. A server `build` makes has `Refuse` as its runner, which refuses every command: only `tetera-server` acts, with `Spawn`.
 - **`settings`** (P1.20b) reads and writes `settings.toml`, in the settings folder beside the Things' own settings: TOML with a `version`, now 1, `[data]`'s `root` and `scratch` and `[log]`'s `filter`. An older file, version 0's flat `data_root`, `scratch_root` and `log_filter`, is migrated and written back, the old one kept as `settings.toml.v0`; one from a newer Tetera is refused. The display defaults are the preview's `defaults`, a setting teta-wot keeps in the same folder.
 - **`jobs`** is the `jobs` Thing over the job service (`tetera-jobs`, ADR-0020), and `JobsOptions`, the server's `[jobs]`.
@@ -279,6 +281,21 @@ Tetera's own steps, a Rust extension's and a Python extension's in one recipe (P
 4. The time a frame takes to cross to Python and back is printed, at 1920 × 1280 and at the full frame.
 
 `-- --smoke` takes a tiny sensor on the CPU, and runs only with `TETERA_PYTHON=1`.
+
+## Workflows
+
+```bash
+cargo run --release -p tetera-api --example workflows
+```
+
+An extension's workflow, run over HTTP (P2.06a″):
+
+1. `ext-spiral-scan` is installed, and loads at the next start. Its workflow is in the catalogue.
+2. A run of 0 frames is refused.
+3. A spiral of 25 frames is run as a job. Its progress is followed, and its dataset is made.
+4. The same is cancelled half-way. The frames taken so far are kept.
+
+The request is printed as a `curl` command. `-- --smoke` takes a tiny sensor and 6 frames.
 
 ## The live view
 

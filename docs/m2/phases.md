@@ -51,7 +51,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | [P2.05](#p205-python-nodes-in-recipes) | Python nodes in recipes | P2.04e | 1,150 | 1,500 | G1, G1p |
 | [P2.06a](#p206a-workflow-extensions-in-rust) | Workflow extensions in Rust | P2.05 | 1,510 | 1,960 | G1 |
 | [P2.06a′](#p206a-the-instrument-for-workflows) | The instrument for workflows | P2.06a | 1,240 | 1,610 | G1, G2 |
-| [P2.06a″](#p206a-the-workflows-thing-and-ext-spiral-scan) | The `workflows` Thing, and `ext-spiral-scan` | P2.06a′ | 1,000 | 1,300 | G1, G2 |
+| [P2.06a″](#p206a-the-workflows-thing-and-ext-spiral-scan) | The `workflows` Thing, and `ext-spiral-scan` | P2.06a′ | 1,180 | 1,530 | G1, G2 |
 | [P2.06b](#p206b-workflow-extensions-in-python) | Workflow extensions in Python | P2.06a″ | 1,120 | 1,460 | G1, G1p |
 | [P2.07a](#p207a-artifacts) | Artifacts | P2.06b | 1,450 | 1,890 | G1, G1p |
 | [P2.07b](#p207b-ui-panels-as-data) | UI panels as data | P2.07a | 920 | 1,200 | G1, G1p |
@@ -678,6 +678,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | ADRs | — |
 | Gates | G1, G2 (the lock file) |
 | First estimate | code 240 (the Thing 140; running as a job 70; wiring 30) · tests 300 · examples 380 (with the sample) · docs-as-code 45 · glue 35 = **1,000** (1,300 at ×1.3) |
+| Second estimate | code 430 (the Thing 130; running as a job 90; wiring 30; the sample 180) · tests 440 (over HTTP 340; the sample's 100) · examples 200 · docs-as-code 60 · glue 50 = **1,180** (1,530 at ×1.3) |
 
 **Goal.** An extension's workflow is started over the web, and runs as a job.
 

@@ -1,0 +1,396 @@
+//! Workflows over HTTP, on a tiny instrument on the CPU: the catalogue; a run as a job, queued
+//! with the others, into a dataset; what is refused before a job; a cancel, heard or not; and
+//! a run that goes wrong.
+
+use super::*;
+use crate::extensions::tests::libraries;
+use crate::instrument::{ObjectivesConfig, SensorSize, SimulatorConfig};
+use crate::server::{Options, Roots, build_from};
+use crate::tests::{CPU, Scratch, ended, invoke};
+use serde_json::{Value, json};
+use std::time::Instant;
+use teta_wot::testing::TestClient;
+use tetera_ext::Writer;
+use tetera_hal::camera::Camera;
+use tetera_hal::stage::Stage;
+
+/// `ext-fixture-workflow`'s manifest.
+const FIXTURE: &str = r#"id = "org.example.workflow"
+name = "Workflow"
+publisher = "Example"
+version = "0.1.0"
+license = "MIT"
+description = "A workflow that does as its parameters say."
+extension-api = "^1"
+kind = "rust"
+permissions = ["instrument"]
+
+[provides]
+workflows = ["fixture.does"]
+
+[rust]
+library = "lib/libext_fixture_workflow.so"
+"#;
+
+fn package(manifest: &str, name: &str) -> Vec<u8> {
+    let library = libraries::library(name);
+    let file = library.file_name().unwrap().to_string_lossy().into_owned();
+    let mut writer = Writer::new();
+    writer
+        .file("manifest.toml", manifest.as_bytes())
+        .unwrap()
+        .file(&format!("lib/{file}"), &std::fs::read(&library).unwrap())
+        .unwrap();
+    writer.finish().unwrap()
+}
+
+/// A server with both extensions, a project `p`, and its live view streaming.
+struct Bench {
+    client: TestClient,
+    instrument: Arc<Instrument>,
+    jobs: Arc<JobService>,
+    store: Arc<Store>,
+}
+
+async fn bench(scratch: &Scratch, grace: Duration) -> Bench {
+    let roots = Roots::make(scratch.0.join("data"), scratch.0.join("scratch")).unwrap();
+    let folder = roots.data.join(tetera_ext::installed::FOLDER);
+    let spiral = std::fs::read_to_string(
+        libraries::workspace().join("extensions/samples/rust/ext-spiral-scan/manifest.toml"),
+    )
+    .unwrap();
+    for (manifest, name) in [
+        (FIXTURE, "ext-fixture-workflow"),
+        (&spiral, "ext-spiral-scan"),
+    ] {
+        let package = std::io::Cursor::new(package(manifest, name));
+        Extensions::open(&folder).unwrap().install(package).unwrap();
+    }
+    let instrument = Instrument::new(
+        &SimulatorConfig {
+            gpu: false,
+            sensor: SensorSize::Tiny,
+            ..SimulatorConfig::default()
+        },
+        &ObjectivesConfig::default(),
+    );
+    let instrument = Arc::new(instrument.unwrap());
+    let options = Options {
+        workflow_grace: grace,
+        ..Options::default()
+    };
+    let service = build_from(instrument.clone(), roots, options).unwrap();
+    let (jobs, store) = (service.jobs().clone(), service.store().clone());
+    store.create_project("p").unwrap();
+    let client = TestClient::start(service.into_inner()).await.unwrap();
+    Bench {
+        client,
+        instrument,
+        jobs,
+        store,
+    }
+}
+
+impl Bench {
+    /// How a run of `workflow` is answered.
+    async fn run(&self, workflow: &str, parameters: Value) -> Value {
+        let body = json!({ "workflow": workflow, "parameters": parameters });
+        invoke(&self.client, "/workflows/run", body).await
+    }
+
+    /// The job of a run of `fixture.does`, doing `what`: its ID.
+    async fn does(&self, what: Value) -> String {
+        let answer = self.run("fixture.does", what).await;
+        answer["output"]["id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{answer}"))
+            .to_owned()
+    }
+
+    /// Waits, for up to a minute, until job `id` is as `is` says: it.
+    async fn until(&self, id: &str, is: impl Fn(&Job) -> bool) -> Job {
+        for _ in 0..6_000 {
+            let job = self.jobs.get(id).unwrap();
+            if is(&job) {
+                return job;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("{:?}", self.jobs.get(id));
+    }
+}
+
+fn log(job: &Value) -> Vec<&str> {
+    let lines = job["log"].as_array().unwrap();
+    lines.iter().map(|l| l["text"].as_str().unwrap()).collect()
+}
+
+fn running(job: &Job) -> bool {
+    job.state == tetera_jobs::JobState::Running
+}
+
+const LONG: Duration = Duration::from_secs(60);
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_catalogue_says_each_workflow_its_parameters_and_its_extension() {
+    let scratch = Scratch::new();
+    let b = bench(&scratch, LONG).await;
+    let catalogue = b.client.get("/workflows/catalogue").await.json();
+    let found = catalogue.as_array().unwrap();
+    let ids: Vec<_> = found.iter().map(|w| w["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["fixture.does", "samples.spiral_scan"], "{catalogue}");
+    let spiral = &found[1];
+    assert_eq!(
+        spiral["summary"],
+        "Takes frames along a spiral from where the stage is, into a dataset."
+    );
+    assert_eq!(
+        spiral["extension"],
+        json!({ "id": "org.tetera.samples.spiral-scan", "version": "0.1.0" })
+    );
+    let required = &spiral["parameters"]["required"];
+    assert_eq!(required, &json!(["project", "name", "frames"]));
+    b.client.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_it_cant_run_is_refused_before_a_job() {
+    let scratch = Scratch::new();
+    let b = bench(&scratch, LONG).await;
+    let spiral = |frames: i64| json!({ "project": "p", "name": "n", "frames": frames });
+    for (workflow, parameters, kind, said) in [
+        (
+            "none.such",
+            json!({}),
+            "not_found",
+            "there is no workflow `none.such`",
+        ),
+        (
+            "samples.spiral_scan",
+            spiral(0),
+            "invalid_argument",
+            "its frames are from 1 to 10000, not 0",
+        ),
+        (
+            "samples.spiral_scan",
+            spiral(-1),
+            "invalid_argument",
+            "its parameters don't parse",
+        ),
+        (
+            "samples.spiral_scan",
+            json!({}),
+            "invalid_argument",
+            "missing field `project`",
+        ),
+        (
+            "fixture.does",
+            json!({ "does": "tour", "x": -1.0 }),
+            "invalid_argument",
+            "x is 0 or more, not -1",
+        ),
+    ] {
+        let answer = b.run(workflow, parameters).await;
+        assert_eq!(answer["status"], "error", "{answer}");
+        let why = answer["error"].to_string();
+        assert!(why.contains(kind) && why.contains(said), "{why}: {said}");
+    }
+    // Without any parameters, as with none.
+    let body = json!({ "workflow": "samples.spiral_scan" });
+    let answer = invoke(&b.client, "/workflows/run", body).await;
+    let why = answer["error"].to_string();
+    assert!(why.contains("missing field `project`"), "{why}");
+    assert_eq!(b.jobs.recent(10).unwrap(), [], "no job was made");
+    b.client.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_spiral_is_a_job_into_a_dataset_and_the_live_view_goes_on() {
+    let _cpu = CPU.write().await;
+    let scratch = Scratch::new();
+    let b = bench(&scratch, LONG).await;
+    invoke(&b.client, "/camera/start_streaming", json!({})).await;
+    let live = b.instrument.camera.config();
+    let here = b.client.get("/stage/position").await.json();
+    let spiral = json!({ "project": "p", "name": "a spiral", "frames": 5, "spacing_um": 8.0 });
+    let answer = b.run("samples.spiral_scan", spiral.clone()).await;
+    let job = &answer["output"];
+    assert_eq!(
+        (&job["name"], &job["kind"]),
+        (&json!("workflow samples.spiral_scan"), &json!("hardware")),
+        "{answer}"
+    );
+    let job = ended(&b.client, job["id"].as_str().unwrap()).await;
+    assert_eq!(job["state"], "succeeded", "{job}");
+    assert_eq!(
+        (&job["progress"], &job["message"]),
+        (&json!(1.0), &json!("back to the middle"))
+    );
+    let dataset = &job["result"]["datasets"][0];
+    let id = dataset["id"].as_str().unwrap();
+    assert_eq!(
+        job["result"]["result"],
+        json!({ "dataset": id, "frames": 5, "spacing_um": 8.0 })
+    );
+    assert!(job["result"]["seconds"].as_f64().unwrap() > 0.0);
+    assert_eq!(log(&job)[0], format!("dataset {id} in p: 5 frames"));
+    assert!(
+        log(&job)[1].starts_with("`samples.spiral_scan` ended in "),
+        "{job}"
+    );
+    // Each frame where the spiral goes, from the middle out; the stage back in it.
+    let read = b.store.read(id).unwrap();
+    let metadata = read.metadata();
+    assert!(dataset["complete"].as_bool().unwrap());
+    let instrument = &metadata.spec.instrument;
+    assert!(
+        instrument
+            .to_string()
+            .contains("org.tetera.samples.spiral-scan"),
+        "{instrument}"
+    );
+    let at: Vec<[f64; 2]> = metadata
+        .frames
+        .iter()
+        .map(|f| f.position.unwrap())
+        .map(|p| [p.x.um(), p.y.um()])
+        .collect();
+    let centre = ["x", "y"].map(|axis| here[axis].as_f64().unwrap());
+    let due = [
+        [0.0, 0.0],
+        [-4.06, -0.21],
+        [0.11, -6.02],
+        [6.94, -2.85],
+        [7.30, 4.81],
+    ];
+    assert_eq!(at.len(), due.len());
+    for (at, due) in at.iter().zip(due) {
+        let off = [0, 1].map(|axis| at[axis] - centre[axis] - due[axis]);
+        assert!(
+            off[0].hypot(off[1]) < 0.5,
+            "{at:?}, from {centre:?}: {due:?}"
+        );
+    }
+    let now = b.client.get("/stage/position").await.json();
+    for axis in ["x", "y", "z"] {
+        let off = now[axis].as_f64().unwrap() - here[axis].as_f64().unwrap();
+        assert!(off.abs() < 0.5, "{here} and {now}");
+    }
+    assert!(b.instrument.camera.is_streaming());
+    assert_eq!(b.instrument.camera.config(), live);
+    // The live view's frames still reach the camera Thing.
+    // Spaced, when it isn't said, by the frame's shorter side: 72 of the 2.4 µm pixels at 20×.
+    let one = json!({ "project": "p", "name": "one", "frames": 1 });
+    let one = b.run("samples.spiral_scan", one).await;
+    let one = ended(&b.client, one["output"]["id"].as_str().unwrap()).await;
+    let spacing = one["result"]["result"]["spacing_um"].as_f64().unwrap();
+    assert!((spacing - 0.9 * 8.64).abs() < 1e-9, "{one}");
+    let frames = async || {
+        let frames = b.client.get("/camera/frames").await.json();
+        frames["delivered"].as_u64().unwrap()
+    };
+    let before = frames().await;
+    let until = Instant::now() + LONG;
+    while frames().await <= before && Instant::now() < until {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(frames().await > before);
+    b.client.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_waits_for_the_hardware_jobs_before_it() {
+    let scratch = Scratch::new();
+    let b = bench(&scratch, LONG).await;
+    let (go, gone) = std::sync::mpsc::channel::<()>();
+    let first = b.jobs.submit(JobKind::Hardware, "first", 0, move |_| {
+        let _ = gone.recv_timeout(LONG);
+        Ok(json!(null))
+    });
+    let first = first.unwrap();
+    b.until(&first, running).await;
+    let second = b.does(json!({ "does": "nothing" })).await;
+    let queued = b.jobs.get(&second).unwrap();
+    assert_eq!(queued.state, tetera_jobs::JobState::Queued);
+    go.send(()).unwrap();
+    let second = ended(&b.client, &second).await;
+    assert_eq!(second["state"], "succeeded", "{second}");
+    assert_eq!(second["result"]["result"], json!({ "did": "nothing" }));
+    let (first, second) = (b.jobs.get(&first).unwrap(), second["started"].clone());
+    assert!(serde_json::to_value(first.finished).unwrap().as_str() <= second.as_str());
+    b.client.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancel_stops_a_spiral_and_its_frames_are_kept() {
+    let _cpu = CPU.write().await;
+    let scratch = Scratch::new();
+    let b = bench(&scratch, LONG).await;
+    let spiral = json!({ "project": "p", "name": "a long spiral", "frames": 5_000 });
+    let answer = b.run("samples.spiral_scan", spiral).await;
+    let id = answer["output"]["id"].as_str().unwrap();
+    let job = b.until(id, |job| job.message == "frame 4 of 5000").await;
+    assert_eq!(job.progress, 3.0 / 5_000.0);
+    let told = Instant::now();
+    invoke(&b.client, "/jobs/cancel", json!({ "id": id })).await;
+    // Timed until its frames are kept. The camera is put back after, once it has finished its
+    // frame, which a busy CPU draws slowly.
+    b.until(id, |job| !job.log.is_empty()).await;
+    let took = told.elapsed();
+    assert!(took < Duration::from_secs(1), "{took:?}");
+    let job = ended(&b.client, id).await;
+    assert_eq!(job["state"], "cancelled", "{job}");
+    assert!(b.instrument.stage.reading().unwrap().state.is_still());
+    assert!(!b.instrument.camera.is_streaming());
+    // It says what it kept, and nothing of going on.
+    let [kept] = log(&job)[..] else {
+        panic!("{job}")
+    };
+    let dataset = kept.split(' ').nth(1).unwrap();
+    let frames = b.store.read(dataset).unwrap().metadata().frames.len();
+    assert!((3..10).contains(&frames), "{frames}");
+    b.client.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_that_ignores_a_cancel_is_reported_in_its_jobs_log() {
+    let scratch = Scratch::new();
+    let b = bench(&scratch, Duration::from_millis(20)).await;
+    let id = b.does(json!({ "does": "lingers", "ms": 3_000 })).await;
+    b.until(&id, running).await;
+    invoke(&b.client, "/jobs/cancel", json!({ "id": id })).await;
+    // Said while it goes on.
+    let job = b.until(&id, |job| !job.log.is_empty()).await;
+    assert!(running(&job), "{job:?}");
+    let job = ended(&b.client, &id).await;
+    assert_eq!(job["state"], "cancelled", "{job}");
+    assert_eq!(
+        log(&job),
+        [
+            "`fixture.does` still runs, 0.0 s after it was cancelled; the instrument's next jobs wait for it"
+        ]
+    );
+    b.client.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_that_goes_wrong_fails_its_job_and_the_next_runs() {
+    let scratch = Scratch::new();
+    let b = bench(&scratch, LONG).await;
+    for (does, said) in [
+        ("fails", "`fixture.does` failed: it is meant to fail"),
+        ("panics", "panicked: a fixture's workflow panics"),
+        (
+            "fibs",
+            "`fixture.does` says it was cancelled, and it wasn't",
+        ),
+    ] {
+        let id = b.does(json!({ "does": does })).await;
+        let job = ended(&b.client, &id).await;
+        assert_eq!(job["state"], "failed", "{job}");
+        assert!(job["error"].as_str().unwrap().contains(said), "{job}");
+    }
+    let id = b.does(json!({ "does": "nothing" })).await;
+    assert_eq!(ended(&b.client, &id).await["state"], "succeeded");
+    b.client.stop().await;
+}

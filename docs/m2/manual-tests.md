@@ -226,3 +226,14 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch.
   3. a run cancelled in the middle of a move, ended well within a second; the stage still, and not at x = 0; *The camera is as it was* again.
 - [ ] `cargo run -p tetera-workflows --example instrument -- --smoke` — expect the same, with smaller frames, and `smoke: ok`.
 - **Result:** see the [notes](notes/P2.06a2-the-instrument-for-workflows.md#manual-test).
+
+## P2.06a″: The `workflows` Thing, and `ext-spiral-scan`
+
+- **Prerequisites:** the phase's branch. The microscope is the simulated one.
+- [ ] `cargo run --release -p tetera-api --example workflows` — expect:
+  1. the workflow `samples.spiral_scan` in the catalogue, with its extension;
+  2. a run of 0 frames refused, with why;
+  3. a spiral of 25 frames: its progress, then *succeeded* and its dataset;
+  4. the same cancelled half-way: its frames kept well within a second, then *cancelled*, with the camera put back.
+- [ ] `cargo run -p tetera-api --example workflows -- --smoke` — expect the same, with 6 frames, and `smoke: ok`.
+- **Result:** see the [notes](notes/P2.06a3-the-workflows-thing.md#manual-test).
