@@ -107,8 +107,13 @@ class Served:
     """A channel that keeps the answers it is given to serve with, and answers its own
     questions."""
 
+    listens = 0
+
     def serve(self, answers):
         self.answers = answers
+
+    def listen(self):
+        self.listens += 1
 
     def ask(self, type, request):
         return {"answer": [type, request]}
@@ -127,7 +132,10 @@ def test_the_worker_describes_checks_and_runs_the_workflows_it_found():
     check, work = channel.answers["check_workflow"], channel.answers["work"]
     message = {"workflow": "a.adds", "params": {"frame": 4}}
     assert check(message) is None
+    assert channel.listens == 0
     assert work(message) == ["instrument", {"call": "add", "frame": 4}]
+    # A run answers pings meanwhile.
+    assert channel.listens == 1
     for act in (check, work):
         with pytest.raises(ValueError, match="no parameter `frames`"):
             act({"workflow": "a.adds", "params": {"frames": 4}})

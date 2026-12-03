@@ -98,7 +98,13 @@ fn image(samples: &[u8]) -> Data {
 }
 
 /// What `work` logs, on this thread.
+///
+/// Two more subscribers are kept. While there is only one, tracing asks just the thread that
+/// logs at a place first whether anybody listens there, and keeps its answer for every thread:
+/// another test's thread would answer no.
 pub(super) fn logged(work: impl FnOnce()) -> String {
+    static MORE: OnceLock<[tracing::Dispatch; 2]> = OnceLock::new();
+    MORE.get_or_init(|| [(); 2].map(|()| tracing::Dispatch::new(tracing_subscriber::registry())));
     #[derive(Clone, Default)]
     struct Kept(Arc<Mutex<Vec<u8>>>);
     impl Write for Kept {

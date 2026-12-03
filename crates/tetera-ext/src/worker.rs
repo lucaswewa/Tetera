@@ -19,7 +19,7 @@ pub mod message;
 pub mod process;
 pub mod sdk;
 pub mod supervised;
-mod work;
+pub(crate) mod work;
 
 pub use channel::{Broken, Channel, Failed, MAX_MESSAGE};
 pub use environment::{Python, PythonOptions};

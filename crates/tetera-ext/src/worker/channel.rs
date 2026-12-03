@@ -6,7 +6,8 @@
 
 use super::message::{Body, Message};
 use super::{Cost, Pool};
-use rustix::io::{FdFlags, dup2, fcntl_setfd};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::io::{FdFlags, dup2, fcntl_setfd, retry_on_intr};
 use std::fmt;
 use std::io::{Read, Write};
 use std::mem::ManuallyDrop;
@@ -31,6 +32,8 @@ pub enum Broken {
     Closed,
     /// The other side sent something that isn't a message it may send now.
     Protocol(String),
+    /// The other side didn't answer a ping in this time.
+    Silent(Duration),
     /// The system couldn't send or receive, or it took too long.
     Io(std::io::Error),
 }
@@ -40,6 +43,10 @@ impl fmt::Display for Broken {
         match self {
             Self::Closed => f.write_str("it closed the channel"),
             Self::Protocol(why) => write!(f, "it broke the protocol: {why}"),
+            Self::Silent(limit) => {
+                let s = limit.as_secs_f64();
+                write!(f, "it didn't answer a ping within {s} s")
+            }
             Self::Io(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 f.write_str("it took too long")
             }
@@ -105,6 +112,10 @@ fn give(end: &OwnedFd) -> std::io::Result<()> {
 pub struct Channel {
     stream: UnixStream,
     next: u64,
+    /// If the other side is pinged: after how long, and how long it may take to answer.
+    pings: Option<(Duration, Duration)>,
+    /// The ping it hasn't answered yet.
+    pinged: Option<u64>,
     /// The segments kept from one run to the next.
     pub(super) pool: Pool,
     /// What the last run took.
@@ -117,6 +128,8 @@ impl Channel {
         Self {
             stream,
             next: 1,
+            pings: None,
+            pinged: None,
             pool: Pool::default(),
             cost: None,
         }
@@ -140,6 +153,51 @@ impl Channel {
     pub fn set_timeout(&self, limit: Option<Duration>) -> std::io::Result<()> {
         self.stream.set_read_timeout(limit)?;
         self.stream.set_write_timeout(limit)
+    }
+
+    /// From now on, the other side is pinged when it says nothing for `quiet` while its answer is
+    /// waited for. It may take as long as it likes to answer the question, but a ping only
+    /// `limit`, and no longer for a message it has begun.
+    pub fn set_pings(&mut self, quiet: Duration, limit: Duration) -> std::io::Result<()> {
+        self.pings = Some((quiet, limit));
+        self.set_timeout(Some(limit))
+    }
+
+    /// The next message but a ping's answer, the other side pinged while it says nothing.
+    fn hear(&mut self) -> Result<Message, Broken> {
+        let Some((quiet, limit)) = self.pings else {
+            return self.receive();
+        };
+        loop {
+            let wait = if self.pinged.is_some() { limit } else { quiet };
+            if self.readable(wait)? {
+                let message = self.receive()?;
+                let Body::Done { .. } = message.body else {
+                    return Ok(message);
+                };
+                if self.pinged != Some(message.id) {
+                    return Ok(message);
+                }
+                self.pinged = None;
+            } else if self.pinged.is_some() {
+                return Err(Broken::Silent(limit));
+            } else {
+                let id = self.next;
+                self.next += 1;
+                self.send(&Message {
+                    id,
+                    body: Body::Ping,
+                })?;
+                self.pinged = Some(id);
+            }
+        }
+    }
+
+    /// Whether there is something to receive, or the socket has closed, within `limit`.
+    fn readable(&self, limit: Duration) -> std::io::Result<bool> {
+        let limit = Timespec::try_from(limit).map_err(std::io::Error::other)?;
+        let ends = &mut [PollFd::new(&self.stream, PollFlags::IN)];
+        Ok(retry_on_intr(|| poll(ends, Some(&limit)))? > 0)
     }
 
     /// Sends a message.
@@ -219,7 +277,7 @@ impl Channel {
         self.next += 1;
         self.send(&Message { id, body: question })?;
         loop {
-            let message = self.receive()?;
+            let message = self.hear()?;
             match message.body {
                 Body::Done { value } if message.id == id => return Ok(value),
                 Body::Error {

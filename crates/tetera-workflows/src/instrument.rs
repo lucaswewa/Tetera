@@ -90,7 +90,7 @@ pub struct WorkflowControl<'a> {
     pub progress: &'a dyn Fn(f64, &str),
     /// Told each dataset it finishes.
     pub made: &'a dyn Fn(&DatasetInfo),
-    /// Told once, if it still runs `grace` after it was cancelled.
+    /// Told once, if it still runs `grace` after it was cancelled and can't be stopped.
     pub overdue: &'a (dyn Fn() + Sync),
     /// How long it has to stop.
     pub grace: Duration,

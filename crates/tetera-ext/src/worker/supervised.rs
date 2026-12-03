@@ -47,6 +47,8 @@ enum Expired {
 #[derive(Debug, Default)]
 struct Watch {
     process: Option<Process>,
+    /// The workers of its workflows' runs.
+    runs: Vec<Process>,
     /// When to stop it, and why.
     until: Option<(Instant, Expired)>,
     expired: Option<Expired>,
@@ -108,8 +110,28 @@ impl Supervised {
     }
 
     /// How its workers are started.
-    pub(crate) fn python(&self) -> &Python {
+    pub(super) fn python(&self) -> &Python {
         &self.python
+    }
+
+    /// Notes a run's worker, for the server's stop. Stopped since, it is stopped at once.
+    pub(super) fn run_began(&self, process: &Process) {
+        let mut watch = lock(&self.watch.0);
+        if watch.closed {
+            process.stop();
+        } else {
+            watch.runs.push(process.clone());
+        }
+    }
+
+    /// Forgets the run's worker numbered `pid`, if it had one.
+    pub(super) fn run_ended(&self, pid: Option<u32>) {
+        lock(&self.watch.0).runs.retain(|p| Some(p.pid()) != pid);
+    }
+
+    /// Whether the server is stopping.
+    pub(super) fn closed(&self) -> bool {
+        lock(&self.watch.0).closed
     }
 
     /// Runs `node` once, on a worker started if there is none. It waits for the call before it,
@@ -284,13 +306,15 @@ impl Supervised {
         }
     }
 
-    /// Stops it for good, and frees its shared memory. A call it is in fails.
+    /// Stops it for good, and its runs' workers, and frees its shared memory. A call it is in
+    /// fails, and so does a run.
     pub fn stop(&self) {
         {
             let (watch, changed) = &*self.watch;
             let mut watch = lock(watch);
             watch.closed = true;
-            if let Some(process) = watch.process.take() {
+            let runs = std::mem::take(&mut watch.runs);
+            for process in runs.into_iter().chain(watch.process.take()) {
                 process.stop();
             }
             changed.notify_all();

@@ -249,3 +249,11 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch.
 - [ ] `TETERA_PYTHON=1 cargo run -p tetera-ext --example workflow -- --smoke` — expect the same lines.
 - [ ] After both, `ls /dev/shm`, and `ps -eo args | grep "[p]ython.* -m tetera_ext"` — expect no `tetera-…`, and no worker.
 - **Result:** see the [notes](notes/P2.06b-workflow-extensions-in-python.md#manual-test).
+
+## P2.06b′: Python workflows looked after
+
+- **Prerequisites:** the phase's branch; uv, and the network the first time. The microscope is the simulated one.
+- [ ] `cargo run --release -p tetera-api --example workflows -- --python` — expect P2.06a″'s lines, then *In Python:* and the same again for `samples.py_spiral_scan`: in the catalogue, 0 frames refused, 25 frames taken, and a cancel heard well within a second.
+- [ ] `TETERA_PYTHON=1 cargo run -p tetera-api --example workflows -- --smoke` — expect the same, with 6 frames, and `smoke: ok`.
+- [ ] After both, `ls /dev/shm`, and `ps -eo args | grep "[p]ython.* -m tetera_ext"` — expect no `tetera-…`, and no worker.
+- **Result:** see the [notes](notes/P2.06b2-python-workflows-looked-after.md#manual-test).
