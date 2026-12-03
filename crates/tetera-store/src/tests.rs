@@ -167,7 +167,8 @@ fn check_ngff_05(attrs: &Value) {
                     assert!(["micrometer", "millimeter", "nanometer"].contains(&u));
                 }
                 (Some("time"), Some(u)) => assert!(["second", "millisecond"].contains(&u)),
-                (Some("channel"), None) => {}
+                // A length that isn't known has no unit.
+                (Some("channel" | "space"), None) => {}
                 other => panic!("an axis {a}: {other:?}"),
             }
         }
@@ -1019,4 +1020,5 @@ fn ingest_writes_a_log_into_a_dataset_and_a_stopped_one_leaves_none() {
     assert!(w.append_packed(frames[0].meta().clone(), &[0; 10]).is_err());
 }
 
+mod artifacts;
 mod results;

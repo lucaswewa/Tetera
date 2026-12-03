@@ -131,8 +131,8 @@ async fn thumbnail(State(media): State<Media>, Path(id): Path<String>) -> Respon
     }
 }
 
-/// Dataset `id`'s file `path`, as its files list it, streamed a mebibyte at a time: a 404 for
-/// one it doesn't list or a folder, a 409 for a dataset being written.
+/// Dataset `id`'s file `path`, as its files list it, or one in an OME-Zarr folder that they
+/// list, streamed a mebibyte at a time: a 404 for any other or a folder, a 409 for a dataset being written.
 async fn file(State(media): State<Media>, Path((id, path)): Path<(String, String)>) -> Response {
     let store = media.store.clone();
     match tokio::task::spawn_blocking(move || store.file_path(&id, &path)).await {
@@ -170,6 +170,8 @@ fn kind_of(path: &std::path::Path) -> &'static str {
         Some("png") => "image/png",
         Some("jpg") => "image/jpeg",
         Some("json") => "application/json",
+        Some("csv") => "text/csv; charset=utf-8",
+        Some("md") => "text/markdown; charset=utf-8",
         _ => "application/octet-stream",
     }
 }

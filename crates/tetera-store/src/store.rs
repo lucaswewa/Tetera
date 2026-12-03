@@ -4,11 +4,12 @@
 //! (P1.19a) is a dataset in its source's folder's `results/`, listed with its source and
 //! deleted with it.
 
+use crate::artifact::{ARTIFACTS, ArtifactInfo, ArtifactWriter, Maker, NewArtifact};
 use crate::dataset::{
     self, DatasetReader, DatasetSpec, Derivation, IMAGE, METADATA, Metadata, Samples, THUMBNAIL,
 };
 use crate::index::{DatasetInfo, FileInfo, Index, Project, ResultOf};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tetera_core::{Error, Frame, Result, UtcTime};
 use zarrs::array::Array;
@@ -21,13 +22,13 @@ pub const PROJECTS: &str = "projects";
 /// The results' folder in a dataset's.
 pub const RESULTS: &str = "results";
 
-struct Shared {
+pub(crate) struct Shared {
     root: PathBuf,
     index: Mutex<Index>,
 }
 
 impl Shared {
-    fn index(&self) -> MutexGuard<'_, Index> {
+    pub(crate) fn index(&self) -> MutexGuard<'_, Index> {
         self.index.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -45,6 +46,19 @@ impl Shared {
                 .map_err(|e| Error::internal(format!("{}: {e}", dir.display())))?;
         }
         self.index().remove_dataset(&info.id)
+    }
+
+    /// Removes artifact `id`'s folder, `dir`, and its place in the index.
+    pub(crate) fn remove_artifact(&self, id: &str, dir: &Path) -> Result<()> {
+        if dir.exists() {
+            std::fs::remove_dir_all(dir)
+                .map_err(|e| Error::internal(format!("{}: {e}", dir.display())))?;
+        }
+        // The artifacts' folder too, if it was the only one.
+        if let Some(parent) = dir.parent() {
+            let _ = std::fs::remove_dir(parent);
+        }
+        self.index().remove_artifact(id)
     }
 }
 
@@ -97,6 +111,11 @@ impl Store {
             abandoned = abandoned.len(),
             "datasets left unfinished removed"
         );
+        let left = shared.index().writing_artifacts()?;
+        for (id, dataset) in left {
+            let dir = root.join(dataset).join(ARTIFACTS).join(&id);
+            shared.remove_artifact(&id, &dir)?;
+        }
         Ok(Self { shared })
     }
 
@@ -196,18 +215,30 @@ impl Store {
         Ok(file)
     }
 
-    /// The path on disk of dataset `id`'s file `path`, as its files list it: refused for a
-    /// path it doesn't list, and for a folder.
+    /// The path on disk of dataset `id`'s file `path`, as its files list it, or a file in an
+    /// OME-Zarr folder that they list: refused for any other path, and for a folder.
     pub fn file_path(&self, id: &str, path: &str) -> Result<PathBuf> {
         let info = self.dataset(id)?;
         let listed = self.shared.index().files(id)?;
-        if !listed.iter().any(|f| f.path == path) {
+        let within = |folder: &FileInfo| {
+            let rest = path.strip_prefix(&folder.path);
+            folder.kind == "ome-zarr" && rest.is_some_and(|r| r.starts_with('/'))
+        };
+        let plain = |c| matches!(c, Component::Normal(_));
+        if !Path::new(path).components().all(plain)
+            || !listed.iter().any(|f| f.path == path || within(f))
+        {
             return Err(Error::not_found(format!(
                 "dataset {id} has no file {path:?}"
             )));
         }
         let full = self.shared.root.join(&info.path).join(path);
         if !full.is_file() {
+            if !full.exists() {
+                return Err(Error::not_found(format!(
+                    "dataset {id} has no file {path:?}"
+                )));
+            }
             return Err(Error::not_found(format!(
                 "dataset {id}'s {path:?} is a folder, not a file"
             )));
@@ -226,6 +257,32 @@ impl Store {
     pub fn find_results(&self, source: &str, key: &str) -> Result<Vec<(String, DatasetInfo)>> {
         self.dataset(source)?;
         self.shared.index().results_by_key(source, key)
+    }
+
+    /// A new artifact of dataset `dataset`, or of a result, made by `maker`; by a run of a
+    /// recipe, with its provenance's `key`. The dataset may still be being written.
+    pub fn create_artifact(
+        &self,
+        dataset: &str,
+        new: NewArtifact,
+        maker: Maker,
+        key: Option<String>,
+    ) -> Result<ArtifactWriter> {
+        let info = self.shared.index().dataset(dataset)?;
+        if let Some(frame) = new.frame.filter(|f| info.complete && *f >= info.frames) {
+            return Err(Error::invalid_argument(format!(
+                "an artifact of frame {frame} of a dataset of {}",
+                info.frames
+            )));
+        }
+        let folder = self.shared.root.join(&info.path);
+        ArtifactWriter::new(self.shared.clone(), &info.id, &folder, new, maker, key)
+    }
+
+    /// Dataset `dataset`'s artifacts, the oldest first: those finished.
+    pub fn artifacts(&self, dataset: &str) -> Result<Vec<ArtifactInfo>> {
+        self.dataset(dataset)?;
+        self.shared.index().artifacts(dataset)
     }
 
     /// A new dataset in project `project`, as `spec` says, to be written frame by frame.

@@ -25,7 +25,7 @@ Tetera's HTTP interface, L5 (plan §6.2, [ADR-0017](../../docs/adr/0017-control-
   | `jobs` | `active`, the jobs queued and running; the `changed` event, each change to a job | `get` (`id`), `list` (`limit`, the newest first), `cancel` (`id`) |
   | `capture` | `last`, the last capture's result: its dataset, the mode switch's times there and back, and the frames a burst lost | `capture` (`project`, `name`, `kind`, and `mode`, `bit_depth`, `exposure_ms` if not the defaults): queued as a hardware job, which it answers with |
   | `autofocus` | `last`, the last search's result: the focus or why there is none, the measure, and the curve | `autofocus` (`measure`, `options`, each optional): queued as a hardware job, which it answers with; a blank field fails it, the stage back where it was |
-  | `datasets` | `projects` | `create_project` (`name`), `list` (`project`, the complete datasets, the newest first), `get` (`id`: the dataset, its files, its metadata and its thumbnail's path), `delete` (`id`); `export` (`id`, `format`: `ome_tiff`, `tiff` or `png`, and `frame` for the last two): queued as a compute job, which it answers with, its result the file and the path to download it |
+  | `datasets` | `projects` | `create_project` (`name`), `list` (`project`, the complete datasets, the newest first), `get` (`id`: the dataset, its files, its metadata and its thumbnail's path), `delete` (`id`); `export` (`id`, `format`: `ome_tiff`, `tiff` or `png`, and `frame` for the last two): queued as a compute job, which it answers with, its result the file and the path to download it; `artifacts` (`id`): the dataset's artifacts, each with what made it, what it holds and the paths to download its files (P2.07a) |
   | `calibration` | `sets`, every objective's versions; `current`, the fitted objective's current set; `steps`, the steps a wizard follows, each with what to load first, its action, and whether the current set has its part | `dark` (`frames`), `flat` (`frames`, `defocus`), `pixel_size` (`distance_um`), `colour` (`measured_um`), each queued as a hardware job making the fitted objective's next version; `choose` (`objective`, `version`, the newest when not given) |
   | `pipeline` | `catalogue`, every node's descriptor; `recipes`, Tetera's own, read only, then those saved, each with its summary | `get_recipe` (`name`), `check` (`recipe`: its problems, none for one that runs), `save_recipe` (`recipe`, under its name, refused with its problems or under a stock name), `delete_recipe` (`name`); `run` (`dataset`, `recipe` by name, and `tile`, 1,024 × 1,024 when not given, or `whole`; `frames`; `colour`): checked, then queued as a compute job, which it answers with; `results` (`dataset`: each result, its output and its provenance) |
   | `status` | `status`, each subsystem's health with its reasons, `camera`, `stage`, `gpu`, `disks`, `jobs`, `wsl` and `extensions`, and the roll-up, the worst: `ok`, `degraded` or `fault`, read each second; the `changed` event, each time a level changes | — |
@@ -44,7 +44,7 @@ Tetera's HTTP interface, L5 (plan §6.2, [ADR-0017](../../docs/adr/0017-control-
   - `/api/v1/preview/mjpeg`, the preview as MJPEG, for an `<img>` or any tool that plays it, a session for each viewer: `?width=&height=&quality=&max_rate=&recipe=`, the rest from `preview/defaults`;
   - `/live-view`, a plain page: the live image over the stream, its rate and its time from exposure to paint, a histogram, the camera's start and stop, and buttons that jog the stage;
   - `/api/v1/datasets/{id}/thumbnail.jpg`, a dataset's thumbnail: a 404 for one that isn't there, a 409 for one being written;
-  - `/api/v1/datasets/{id}/files/{path}`, a dataset's file, its exports among them, streamed to download: only a file its files list, a 404 otherwise;
+  - `/api/v1/datasets/{id}/files/{path}`, a dataset's file, its exports among them, streamed to download: only a file its files list, or one in an OME-Zarr folder they list, a 404 otherwise;
   - `/api/v1/logs/files/{name}`, one of the log's files, streamed to download: only one `logs/files` lists, a 404 otherwise.
 - **`extensions`** (P2.01c, [ADR-0025](../../docs/adr/0025-extension-packages.md)): the `extensions` Thing over `tetera-ext`'s installed extensions, opened from the data root's `extensions/` when the server is built, and `POST /extensions/packages`:
   - **the upload** streams the body into the incoming folder, refusing it past `Options::upload_limit` (2 GiB) with a 413, then installs it for the next start: 200 with its id, version, SHA-256 and whether it changed anything;
@@ -223,6 +223,14 @@ cargo run --release -p tetera-api --features cuda --example batch
 ```
 
 Batches (P1.19a and P1.19b) on the virtual instrument at 10×: the master darks and the colour on the chart make 10×'s calibration set, then a 5 × 5 scan of H&E names it. Then, over HTTP on a loopback port, a recipe saved through the `pipeline` Thing from [`recipes/denoise-and-colour.json`](../tetera-pipeline/recipes/denoise-and-colour.json), its bilateral filter a little stronger, runs over the scan's dataset as compute jobs, given the set's dark, white balance and CCM: whole frames, then tiles of 1,024, checked the same sample for sample, then again, reused; and the scan's results as `pipeline/results` lists them. Last, the result is exported through the `datasets` Thing as an OME-TIFF and its first frame as a TIFF and a PNG, each downloaded and read back, into `target/batch/`: `result.ome.tif` opens in Fiji. It prints the provenance and where the result is, and writes its first frame to `target/batch/first.jpg`. `-- --smoke` takes a small sensor on the CPU and a 2 × 2 scan.
+
+## Artifacts
+
+```bash
+cargo run --release -p tetera-api --example artifacts
+```
+
+It keeps one artifact of each kind with a dataset: a table, annotations, an image, a pyramid, a volume and a report (P2.07a). A wrong table is refused. Then it lists them through `datasets/artifacts`, and downloads the table. `-- --smoke` does the same on a tiny sensor, without the GPU.
 
 ## The system
 

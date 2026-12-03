@@ -518,9 +518,18 @@ fn a_file_is_served_only_as_the_dataset_lists_it() {
     let path = store.file_path(&id, &png.path).unwrap();
     assert_eq!(std::fs::metadata(&path).unwrap().len(), png.bytes);
     assert!(store.file_path(&id, "metadata.json").unwrap().is_file());
+    // And what is in a folder of OME-Zarr that it lists (P2.07a).
+    for inside in ["image.ome.zarr/zarr.json", "image.ome.zarr/0/zarr.json"] {
+        assert!(store.file_path(&id, inside).unwrap().is_file(), "{inside}");
+    }
     for (asked, kind) in [
         ("image.ome.zarr", ErrorKind::NotFound),
-        ("image.ome.zarr/zarr.json", ErrorKind::NotFound),
+        ("image.ome.zarr/0", ErrorKind::NotFound),
+        ("image.ome.zarr/nothing", ErrorKind::NotFound),
+        ("image.ome.zarr/../metadata.json", ErrorKind::NotFound),
+        ("image.ome.zarr/../../../../tetera.db", ErrorKind::NotFound),
+        ("image.ome.zarr-other/zarr.json", ErrorKind::NotFound),
+        ("/etc/hostname", ErrorKind::NotFound),
         ("exports/nothing.png", ErrorKind::NotFound),
         ("../../tetera.db", ErrorKind::NotFound),
     ] {

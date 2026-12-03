@@ -1,6 +1,6 @@
 //! The `datasets` Thing (P1.15d, ADR-0021): the projects, their datasets, a dataset's files
-//! and metadata, and delete; and exports, as compute jobs (P1.19c). A dataset's thumbnail and
-//! its files are media routes (`media`).
+//! and metadata, and delete; its artifacts (P2.07a); and exports, as compute jobs (P1.19c). A
+//! dataset's thumbnail and its files are media routes (`media`).
 
 use crate::error;
 use anyhow::Context;
@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::{Arc, OnceLock};
 use teta_wot::prelude::*;
 use tetera_jobs::{Job, JobKind, JobService};
-use tetera_store::{DatasetInfo, ExportFormat, FileInfo, Metadata, Project, Store};
+use tetera_store::{ArtifactInfo, DatasetInfo, ExportFormat, FileInfo, Metadata, Project, Store};
 
 /// A dataset, all of it but its frames.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -22,6 +22,16 @@ pub struct Dataset {
     pub metadata: Metadata,
     /// Its thumbnail's path on the server.
     pub thumbnail: String,
+}
+
+/// An artifact, with the paths to download its files.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Artifact {
+    /// It, as the index has it.
+    pub info: ArtifactInfo,
+    /// Each of its files' path on the server, in the order it lists them. A folder's is where
+    /// its own files' paths begin.
+    pub downloads: Vec<String>,
 }
 
 /// An export, as its job gives it.
@@ -114,6 +124,23 @@ impl DatasetsThing {
                 metadata: s.read(&id)?.metadata().clone(),
                 thumbnail: crate::media::thumbnail_path(&id),
             })
+        })
+        .await
+    }
+
+    /// Dataset `id`'s artifacts, or a result's, the oldest first: each with what made it, what it
+    /// holds, and the paths to download its files.
+    #[action(global_lock = false)]
+    async fn artifacts(&self, id: String) -> Result<Vec<Artifact>, ActionError> {
+        self.with(move |s| {
+            let with_paths = |info: ArtifactInfo| {
+                let path = |f: &FileInfo| crate::media::file_path(&id, &f.path);
+                Artifact {
+                    downloads: info.files.iter().map(path).collect(),
+                    info,
+                }
+            };
+            Ok(s.artifacts(&id)?.into_iter().map(with_paths).collect())
         })
         .await
     }

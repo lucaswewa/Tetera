@@ -25,9 +25,9 @@ pub const THUMBNAIL: &str = "thumbnail.jpg";
 /// The thumbnail's longest side, pixels.
 pub const THUMBNAIL_SIZE: u32 = 256;
 /// zstd's level for the frames: fast, and still a good ratio on raw frames.
-const ZSTD_LEVEL: i32 = 3;
+pub(crate) const ZSTD_LEVEL: i32 = 3;
 
-fn zarr(e: impl std::fmt::Display) -> Error {
+pub(crate) fn zarr(e: impl std::fmt::Display) -> Error {
     Error::internal(format!("OME-Zarr: {e}"))
 }
 

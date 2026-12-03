@@ -12,9 +12,11 @@
 //!   camera makes them.
 //! - [`ingest`](mod@ingest): a frame log into a dataset, step by step, stopped when told.
 //! - [`recipes`]: recipes saved by name, as JSON, in `tetera.db` (P1.19b).
+//! - [`artifact`]: artifacts, the outputs of known kinds kept with a dataset (P2.07a).
 //! - [`export`](mod@export): a dataset as an OME-TIFF, or a frame as a TIFF or PNG, in its
 //!   `exports/` (P1.19c); [`export::tiff`] and [`export::png`] read them back.
 
+pub mod artifact;
 pub mod calibration;
 pub mod dataset;
 pub mod export;
@@ -24,6 +26,7 @@ pub mod ingest;
 pub mod recipes;
 pub mod store;
 
+pub use artifact::{ArtifactInfo, ArtifactWriter, Contents, Kind, Maker, NewArtifact, Pixels};
 pub use dataset::{DatasetReader, DatasetSpec, Derivation, Metadata, Samples, Stack};
 pub use export::ExportFormat;
 pub use framelog::{FrameLog, FrameLogWriter, LogEntry, LogHeader};

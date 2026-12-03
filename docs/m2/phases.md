@@ -772,7 +772,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 
 | | |
 |---|---|
-| Crates | `tetera-core`, `tetera-store`, `tetera-api` |
+| Crates | `tetera-store`, `tetera-api` |
 | Depends on | P2.06b′ |
 | ADRs | 0030 artifacts and UI panels from extensions |
 | Gates | G1 |
