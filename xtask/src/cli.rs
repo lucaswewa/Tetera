@@ -1,8 +1,10 @@
 //! The command line: `cargo xtask <task> [options]`.
 
 use crate::gate::{Level, Options};
+use crate::metadata::Metadata;
 use crate::{doctor, layering, mutants, perf, runner, soak};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
 /// What `cargo xtask help` prints.
 pub const USAGE: &str = "\
@@ -24,6 +26,8 @@ tasks:
   mutants [options]         cargo mutants, each mutant's package built from clean: WSL's clock
                             steps (R11) can leave a mutant untested; the options are its own,
                             for example: -p <crate> -f <file>, or --in-diff <diff>
+  ext <new|pack> [options]  make an extension of Tetera from a template, or pack one (P2.08a);
+                            `ext help` says more
   doctor                    check this machine's tools, disk and memory
   perf                      run the budget examples, and write docs/performance/m1-baseline.md
   soak [options]            the release server under load, watched for growth:
@@ -50,6 +54,7 @@ pub fn run(args: &[String]) -> Result<bool, String> {
         Some("gate") => runner::run(&parse_gate(&args[1..])?),
         Some("mutants") => mutants::run(&cwd, &args[1..]),
         Some("doctor") => doctor::run(&cwd),
+        Some("ext") => ext("cargo", &cwd, &args[1..]),
         Some("perf") => perf::run(&cwd),
         Some("soak") => soak::run(&cwd, &soak::parse(&args[1..])?),
         Some("help" | "--help" | "-h") => {
@@ -62,6 +67,27 @@ pub fn run(args: &[String]) -> Result<bool, String> {
         }
         Some(other) => Err(format!("unknown task `{other}`\n\n{USAGE}")),
     }
+}
+
+/// Runs the extension kit with `args` through `cargo`, in `cwd`, so that its paths are the
+/// caller's: whether it did as asked.
+fn ext(cargo: &str, cwd: &Path, args: &[String]) -> Result<bool, String> {
+    let root = Metadata::load(cwd)?.workspace_root;
+    let mut kit = Command::new(cargo);
+    kit.args(ext_args(&root, args)).current_dir(cwd);
+    let status = kit.status().map_err(|e| format!("{cargo}: {e}"))?;
+    Ok(status.success())
+}
+
+/// Cargo's arguments that run the kit of the workspace at `root` with `args`.
+fn ext_args(root: &Path, args: &[String]) -> Vec<String> {
+    let manifest = root.join("Cargo.toml").display().to_string();
+    ["run", "--quiet", "--locked", "--manifest-path", &manifest]
+        .into_iter()
+        .chain(["-p", "tetera-kit", "--"])
+        .map(str::to_string)
+        .chain(args.iter().cloned())
+        .collect()
 }
 
 /// Reads the gate's level and options.
@@ -102,6 +128,25 @@ mod tests {
 
     fn parse(args: &[&str]) -> Result<Options, String> {
         parse_gate(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn the_kit_is_run_with_the_callers_own_arguments() {
+        let given = ["new", "rust", "org.example.mine"].map(str::to_string);
+        let args = ext_args(Path::new("/ws"), &given);
+        assert_eq!(
+            args.join(" "),
+            "run --quiet --locked --manifest-path /ws/Cargo.toml -p tetera-kit -- new rust org.example.mine"
+        );
+    }
+
+    #[test]
+    fn the_kits_failure_is_the_tasks() {
+        let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+        assert_eq!(ext("true", here, &[]), Ok(true));
+        assert_eq!(ext("false", here, &[]), Ok(false));
+        let why = ext("/no/cargo", here, &[]).unwrap_err();
+        assert!(why.starts_with("/no/cargo: "), "{why}");
     }
 
     #[test]

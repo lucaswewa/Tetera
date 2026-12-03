@@ -1,0 +1,14 @@
+id = "{id}"
+name = "{name}"
+publisher = "{publisher}"
+version = "0.1.0"
+license = "MIT"
+description = "Makes an image brighter or darker."
+extension-api = "^1"
+kind = "rust"
+
+[provides]
+nodes = ["{node}"]
+
+[rust]
+library = "lib/lib{module}.so"

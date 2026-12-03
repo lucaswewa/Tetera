@@ -1,0 +1,20 @@
+[package]
+name = "{crate}"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+schemars = "1.2.3"
+serde = { version = "1.0.229", features = ["derive"] }
+tetera-ext-sdk = { path = "{tetera}/crates/tetera-ext-sdk" }
+
+# A panic must unwind, so that Tetera can catch it.
+[profile.release]
+panic = "unwind"
+
+# Its own workspace, wherever its folder is.
+[workspace]

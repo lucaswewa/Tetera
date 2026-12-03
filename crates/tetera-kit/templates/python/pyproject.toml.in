@@ -1,0 +1,19 @@
+[project]
+name = "{crate}"
+version = "0.1.0"
+description = "An extension of Tetera."
+requires-python = ">=3.12"
+dependencies = ["numpy>=2.3"]
+
+[dependency-groups]
+dev = ["pytest>=8.4"]
+
+[tool.uv]
+package = false
+# Versions at least two weeks old, as Tetera's own.
+exclude-newer = "{newest}"
+
+[tool.pytest.ini_options]
+# Tetera's SDK, for the tests. Tetera brings it itself when it runs the extension.
+pythonpath = [".", "{tetera}/python/tetera-ext/src"]
+testpaths = ["tests"]
