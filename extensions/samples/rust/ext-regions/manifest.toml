@@ -1,0 +1,15 @@
+id = "org.tetera.samples.regions"
+name = "Regions"
+publisher = "Tetera"
+version = "0.1.0"
+license = "MIT"
+description = "Finds an image's bright regions, and measures them."
+extension-api = "^1"
+kind = "rust"
+
+[provides]
+nodes = ["samples.regions"]
+panels = ["samples.regions_panel"]
+
+[rust]
+library = "lib/libext_regions.so"

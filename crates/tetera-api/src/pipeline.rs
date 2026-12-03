@@ -3,6 +3,8 @@
 //! run on a dataset as a compute job, which the `jobs` Thing follows and cancels, or the
 //! results a run of it made already; and a dataset's results, with their provenance.
 
+mod one_node;
+
 use crate::calibration::Calibration;
 use crate::error;
 use crate::instrument::Instrument;
@@ -71,6 +73,35 @@ impl Parts {
         }
     }
 
+    /// Starts `request` as a compute job: the job. What the batch would refuse is refused at
+    /// once.
+    fn start(&self, request: BatchRequest) -> tetera_core::Result<Job> {
+        let checked = tetera_workflows::batch::check(&self.rig(), &request)?;
+        let parts = self.clone();
+        let name = format!("batch {}", request.recipe.name);
+        let id = self
+            .jobs
+            .submit(JobKind::Compute, &name, checked.vram, move |ctx| {
+                let r = tetera_workflows::batch::batch(&parts.rig(), &request, &mut |done, m| {
+                    ctx.progress(done, m);
+                    ctx.check()
+                })?;
+                ctx.log(format!(
+                    "{} result{} of dataset {}, {}: {} frames in {:.1} s, key {}",
+                    r.results.len(),
+                    if r.results.len() == 1 { "" } else { "s" },
+                    request.dataset,
+                    if r.reused { "reused" } else { "made" },
+                    r.frames,
+                    r.seconds,
+                    r.provenance.key
+                ));
+                serde_json::to_value(&r)
+                    .map_err(|e| Error::internal(format!("a batch's result: {e}")))
+            })?;
+        self.jobs.get(&id)
+    }
+
     /// The recipe named `name`: a stock one, or a saved one, read.
     fn recipe(&self, name: &str) -> tetera_core::Result<Recipe> {
         if let Some(stock) = tetera_pipeline::recipe::stock()
@@ -104,6 +135,31 @@ impl PipelineThing {
             .await
             .map_err(anyhow::Error::from)?
             .map_err(error::action)
+    }
+}
+
+impl PipelineThing {
+    /// Runs `node` with `params` over `dataset`'s whole frames, as a batch named `name`: its job
+    /// (P2.07b′).
+    pub(crate) async fn run_node(
+        &self,
+        name: String,
+        node: String,
+        params: serde_json::Value,
+        dataset: String,
+    ) -> Result<Job, ActionError> {
+        self.with(move |p| {
+            let found = p.registry.find(&node, None).map_err(Error::not_found)?;
+            let spec = p.store.read(&dataset)?.metadata().spec.clone();
+            p.start(BatchRequest {
+                recipe: one_node::recipe(&name, found.descriptor(), params, &spec)?,
+                dataset,
+                frames: None,
+                tile: None,
+                colour: ColourFrom::default(),
+            })
+        })
+        .await
     }
 }
 
@@ -246,7 +302,7 @@ impl PipelineThing {
         #[param(default)] colour: Option<ColourFrom>,
     ) -> Result<Job, ActionError> {
         self.with(move |p| {
-            let request = BatchRequest {
+            p.start(BatchRequest {
                 dataset,
                 recipe: p.recipe(&recipe)?,
                 frames,
@@ -256,33 +312,7 @@ impl PipelineThing {
                     Some(tile.unwrap_or(TILE))
                 },
                 colour: colour.unwrap_or_default(),
-            };
-            // Checked now, so what the batch would refuse is refused at once.
-            let checked = tetera_workflows::batch::check(&p.rig(), &request)?;
-            let parts = p.clone();
-            let name = format!("batch {}", request.recipe.name);
-            let id = p
-                .jobs
-                .submit(JobKind::Compute, &name, checked.vram, move |ctx| {
-                    let r =
-                        tetera_workflows::batch::batch(&parts.rig(), &request, &mut |done, m| {
-                            ctx.progress(done, m);
-                            ctx.check()
-                        })?;
-                    ctx.log(format!(
-                        "{} result{} of dataset {}, {}: {} frames in {:.1} s, key {}",
-                        r.results.len(),
-                        if r.results.len() == 1 { "" } else { "s" },
-                        request.dataset,
-                        if r.reused { "reused" } else { "made" },
-                        r.frames,
-                        r.seconds,
-                        r.provenance.key
-                    ));
-                    serde_json::to_value(&r)
-                        .map_err(|e| Error::internal(format!("a batch's result: {e}")))
-                })?;
-            p.jobs.get(&id)
+            })
         })
         .await
     }

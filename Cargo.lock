@@ -672,6 +672,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ext-regions"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "tetera-ext-sdk",
+]
+
+[[package]]
 name = "ext-spiral-scan"
 version = "0.1.0"
 dependencies = [

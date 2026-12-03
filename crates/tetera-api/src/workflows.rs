@@ -193,12 +193,23 @@ impl WorkflowsThing {
         workflow: String,
         #[param(default)] parameters: Option<serde_json::Value>,
     ) -> Result<Job, ActionError> {
+        let parameters = parameters.unwrap_or_else(|| serde_json::json!({}));
+        self.submit(workflow, parameters).await
+    }
+}
+
+impl WorkflowsThing {
+    /// Runs `workflow` with `parameters` as a hardware job: the job.
+    pub(crate) async fn submit(
+        &self,
+        workflow: String,
+        parameters: serde_json::Value,
+    ) -> Result<Job, ActionError> {
         let parts = self
             .parts
             .get()
             .cloned()
             .ok_or_else(|| ActionError::handled("the workflows haven't started"))?;
-        let parameters = parameters.unwrap_or_else(|| serde_json::json!({}));
         let grace = self.grace;
         // Off the async threads, as the extension checks its parameters in its own code.
         tokio::task::spawn_blocking(move || {

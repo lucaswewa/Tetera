@@ -670,3 +670,5 @@ async fn a_panel_is_checked_at_install_and_served_from_the_next_start() {
     assert_eq!(client.get("/extensions/panels").await.json(), json!([]));
     assert_eq!(client.get(&picture).await.status, 404);
 }
+
+mod acts;

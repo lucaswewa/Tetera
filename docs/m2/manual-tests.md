@@ -297,3 +297,25 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch.
   4. its picture: 182 bytes.
 - [ ] `cargo run -p tetera-api --example panels -- --smoke` — expect the same, and `smoke: ok`.
 - **Result:** see the [notes](notes/P2.07b-ui-panels-as-data.md#manual-test).
+
+## P2.07b′: A panel's actions
+
+It takes the place of P2.07b's test, as its example has changed.
+
+- **Prerequisites:** the phase's branch. The microscope is the simulated one, and isn't used.
+- [ ] `cargo run --release -p tetera-api --example panels` — expect:
+  1. a panel that runs `tetera.crop` refused: *422*, and *its node `tetera.crop` isn't this extension's*;
+  2. `org.tetera.samples.regions` installed: *200*;
+  3. its panel *Regions* in the workspace tab, with the fields `level` and `smallest`, and the button *Find regions*;
+  4. its picture: 182 bytes;
+  5. a press with a wrong value refused: *`smallest` is 0, below 1*;
+  6. a press with good values: its `curl` command, and the job *batch Regions: Find regions* succeeded;
+  7. its table: *1,72,7.5,7.0,200.0* and *2,30,42.0,32.5,200.0*; and two boxes.
+- [ ] `cargo run -p tetera-api --example panels -- --smoke` — expect the same, and `smoke: ok`.
+- [ ] **On a server.**
+  1. `cargo build --release -p ext-regions`. Pack, with Python's `zipfile`, the sample's `manifest.toml`, its `panels/`, and `target/release/libext_regions.so` as `lib/libext_regions.so`, into `regions.tetx`.
+  2. Start `cargo run --release -p tetera-server --features cuda -- --port 8311 --data-root <a new folder>`. Upload `regions.tetx`, stop the server, and start it again.
+  3. Make a project, and take a capture into it.
+  4. Press *Find regions* with `curl`, with `level` 1000, `smallest` 50 and the capture's dataset. Expect an answer with `"error":null`, and its job.
+  5. `datasets/artifacts` of the job's first result: expect the table `regions`, with some hundreds of rows, and the annotations `outlines`.
+- **Result:** see the [notes](notes/P2.07b2-a-panels-actions.md#manual-test).
