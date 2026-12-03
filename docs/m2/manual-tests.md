@@ -168,3 +168,15 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch.
 - [ ] `cd python/tetera-ext && uv run --locked pytest` — expect every test to pass.
 - [ ] `ls /dev/shm`, and `ps -eo args | grep "[p]ython -P -m tetera_ext"` — expect no `tetera-…`, and no worker.
 - **Result:** see the [notes](notes/P2.04c-python-nodes-and-the-worker.md#manual-test).
+
+## P2.04d: Environments at install
+
+- **Prerequisites:** the phase's branch; uv, and the network the first time; Python 3 for its `zipfile`; `curl`.
+- [ ] `cargo run --release -p tetera-ext --example python-node` — expect the sample installed; read at the next start, running no Python; an image thresholded at 128 and at 200; a level of 999 refused; and a package that can't be imported refused, leaving nothing.
+- [ ] `cargo run -p tetera-ext --example python-node -- --smoke` — expect it to say that Python is skipped.
+- [ ] **On a server.**
+  1. Pack `extensions/samples/python/ext-py-threshold`'s `manifest.toml`, `pyproject.toml`, `uv.lock` and `threshold.py` into `good.tetx`, with Python's `zipfile`. Pack the same into `broken.tetx`, with another id and `import numpy` changed to `import no_such_library`.
+  2. Start `cargo run --release -p tetera-server -- --port 8311 --data-root /tmp/p204d`. Upload `good.tetx` with `curl --data-binary @good.tetx -H 'Content-Type: application/octet-stream' http://127.0.0.1:8311/extensions/packages` — expect 200. Upload `broken.tetx` — expect 422 with the Python error, and no folder of its own in `/tmp/p204d/extensions`.
+  3. Stop it with Ctrl-C and start it again — expect "extension org.tetera.samples.threshold 0.1.0: loaded, 1 nodes".
+  4. Start it with `TETERA_UV=/no/such/uv` on another data root, and upload `good.tetx` — expect "uv isn't where TETERA_UV says".
+- **Result:** see the [notes](notes/P2.04d-environments-at-install.md#manual-test).
