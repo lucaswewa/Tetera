@@ -196,7 +196,7 @@ fn within(limit: Duration) -> impl FnMut(f64, &str) -> Result<()> {
 
 /// The fake camera, 640 × 480 at up to 100 frames a second, quick to snap; its live view a
 /// region of its small mode, binned 2 × 2, at 8 bits.
-fn fake() -> FakeCamera {
+pub(crate) fn fake() -> FakeCamera {
     let camera = FakeCamera::new(Arc::new(SimClock::new(Rate::RealTime).unwrap()), 100.0);
     camera
         .configure(&CameraConfig {

@@ -173,6 +173,11 @@ struct Driver<'a> {
     made: Vec<DatasetInfo>,
 }
 
+/// How long to wait for a frame after a settle, at an exposure.
+fn patience(settle: Duration, exposure: Duration) -> Duration {
+    FRAME + settle + exposure * 2
+}
+
 fn ms(d: Duration) -> f64 {
     d.as_secs_f64() * 1e3
 }
@@ -422,7 +427,7 @@ impl<'a> Driver<'a> {
         let settle = Duration::from_secs_f64(settle_ms / 1e3);
         let from = since.saturating_add(settle);
         let from = self.lit.map_or(from, |lit| from.max(lit));
-        let until = Instant::now() + FRAME + settle + exposure * 2;
+        let until = Instant::now() + patience(settle, exposure);
         let frame = self.frame(from, until)?;
         let after = self.rig.stage.reading()?.position;
         if after != here.position {

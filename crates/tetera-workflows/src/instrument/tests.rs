@@ -191,9 +191,14 @@ fn its_state_is_the_instruments() {
 fn a_move_ends_where_it_was_asked() {
     let b = bench(FOCUS);
     drive(&b, &Heard::default(), |d| {
+        let began = Instant::now();
         let moved = ask(d, to(2_050.0, 2_010.0, FOCUS + 2.5)).unwrap();
         assert_eq!(moved, json!({ "x": 2050.0, "y": 2010.0, "z": FOCUS + 2.5 }));
         assert_eq!(position(b.here()), serde_json::from_value(moved).unwrap());
+        assert!(
+            began.elapsed() < MOVE / 2,
+            "it ends once the stage is still"
+        );
         for beyond in [
             to(-1.0, 0.0, 0.0),
             to(f64::NAN, 0.0, 0.0),
@@ -240,6 +245,83 @@ fn a_frame_is_the_whole_sensors_taken_once_the_stage_has_settled() {
     });
     assert_eq!(b.camera.config(), live);
     assert!(!b.camera.is_streaming());
+}
+
+#[test]
+fn a_settle_counts_from_when_the_stage_was_last_still() {
+    let _cpu = shared();
+    let b = bench(FOCUS);
+    drive(&b, &Heard::default(), |d| {
+        ask(d, to(2_020.0, 2_000.0, FOCUS)).unwrap();
+        let (_, since) = d.still.unwrap();
+        // Still for longer than the settle: the frame comes at once.
+        let settle = Duration::from_secs(3);
+        while b.stage.reading().unwrap().at < since.saturating_add(settle) {
+            let n = snap(d, 0.0).unwrap().0.frame;
+            ask(d, Request::Release { frame: n }).unwrap();
+        }
+        let now = b.stage.reading().unwrap().at;
+        let n = snap(d, 3_000.0).unwrap().0.frame;
+        let start = d.originals[&n].1.exposure_start;
+        assert!(
+            start < now.saturating_add(settle),
+            "no settle is waited out twice"
+        );
+        // Moved by something else since: it settles again, at the new place.
+        let away = StagePos::new(Um(2_030.0), Um(2_000.0), Um(FOCUS));
+        b.stage.move_to(away, None).unwrap();
+        let still = b.stage.wait(MOVE).unwrap().at;
+        let (snapped, _) = snap(d, 500.0).unwrap();
+        assert_eq!(snapped.position.x, 2_030.0);
+        let start = d.originals[&snapped.frame].1.exposure_start;
+        assert!(start >= still.saturating_add(Duration::from_millis(500)));
+    });
+}
+
+#[test]
+fn a_frame_is_waited_for_only_so_long() {
+    let seconds = Duration::from_secs;
+    assert_eq!(patience(seconds(3), seconds(4)), seconds(21));
+    let b = bench(FOCUS);
+    let heard = Heard::default();
+    let e = drive(&b, &heard, |d| {
+        std::thread::scope(|s| {
+            let (ends, ended) = std::sync::mpsc::channel::<()>();
+            // A wait that never ends is cancelled, and the test fails.
+            s.spawn(|| {
+                let ended = ended;
+                if ended.recv_timeout(seconds(20)).is_err() {
+                    heard.cancel.store(true, Ordering::Relaxed);
+                }
+            });
+            let e = d.frame(Timestamp::default(), Instant::now() + SLICE);
+            let _ = ends.send(());
+            e.map(drop).unwrap_err()
+        })
+    });
+    assert_eq!(e.kind(), ErrorKind::Timeout);
+}
+
+#[test]
+fn a_live_view_of_a_part_of_the_sensor_doesnt_make_its_frames_smaller() {
+    let b = bench(FOCUS);
+    // Its live view is a region of its small mode, binned 2 × 2.
+    let camera = crate::tests::fake();
+    with(&b, &Heard::default(), |rig, control| {
+        let rig = WorkflowRig {
+            camera: &camera,
+            live: None,
+            instrument: json!(null),
+            objective: None,
+            ..*rig
+        };
+        let driver = Driver::new(&rig, control, json!(null));
+        let config = driver.config(&calls::Camera::default()).unwrap();
+        let live = camera.config();
+        assert!(live.roi.is_some() && live.binning.x == 2);
+        assert_eq!((config.mode, config.bit_depth, config.roi), (0, 12, None));
+        assert_eq!(config.binning, Default::default());
+    });
 }
 
 #[test]
@@ -325,6 +407,15 @@ fn a_frame_after_the_light_or_the_camera_is_set_shows_it() {
             ask(d, Request::State).unwrap()["camera"]["exposure_ms"],
             3.0
         );
+        let louder = calls::Camera {
+            exposure_ms: None,
+            gain: Some(2.0),
+        };
+        let set = ask(d, Request::Camera(louder)).unwrap();
+        assert_eq!(set, json!({ "exposure_ms": 3.0, "gain": 2.0 }));
+        snap(d, 0.0).unwrap();
+        let taken = d.originals.keys().last().unwrap();
+        assert_eq!(d.originals[taken].1.gain, 2.0);
     });
     // The exposure asked before the first frame is that frame's.
     drive(&b, &Heard::default(), |d| {
