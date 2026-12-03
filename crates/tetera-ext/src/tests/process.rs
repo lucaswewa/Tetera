@@ -218,6 +218,53 @@ fn a_node_that_goes_wrong_is_its_calls_error_and_the_next_is_served() {
 }
 
 #[test]
+fn parameters_are_checked_without_a_run() {
+    python_or_skip!();
+    let scratch = Scratch::new();
+    let mut worker = launch(&scratch, NODES).start(LONG).unwrap();
+    let mut check = |node: &str, params| match worker.check(node, params) {
+        Ok(()) => Ok(()),
+        Err(Failed::Answer { message, .. }) => Err(message),
+        Err(other) => panic!("{other:?}"),
+    };
+    check("sample.threshold", json!({})).unwrap();
+    check("sample.threshold", json!({ "level": 3 })).unwrap();
+    // Not run: it would fail.
+    check("sample.fails", json!({})).unwrap();
+    let why = check("sample.threshold", json!({ "level": 999 })).unwrap_err();
+    assert!(
+        why.contains("`level` is between 0 and 255, not 999"),
+        "{why}"
+    );
+    let why = check("sample.none", json!({})).unwrap_err();
+    assert!(why.contains("there is no node `sample.none`"), "{why}");
+}
+
+#[test]
+fn what_a_run_took_is_its_nodes_work_and_the_crossing() {
+    python_or_skip!();
+    let scratch = Scratch::new();
+    let code = "
+import time
+from tetera_ext import node
+
+@node('sample.sleeps', 'Sleeps.')
+def sleeps(seconds: float) -> float:
+    time.sleep(seconds)
+    return seconds
+";
+    let mut worker = launch(&scratch, code).start(LONG).unwrap();
+    assert_eq!(worker.cost(), None);
+    worker
+        .run("sample.sleeps", json!({}), &[Data::Scalar(0.2)])
+        .unwrap();
+    let cost = worker.cost().unwrap();
+    assert!(cost.work >= Duration::from_millis(200), "{cost:?}");
+    assert!(cost.whole > cost.work, "{cost:?}");
+    assert_eq!(cost.crossing(), cost.whole - cost.work);
+}
+
+#[test]
 fn its_errors_traceback_is_logged_with_its_extension() {
     python_or_skip!();
     let scratch = Scratch::new();

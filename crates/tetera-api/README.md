@@ -265,6 +265,21 @@ The server builds one registry, the stock nodes and the loaded extensions', and 
 
 `-- --gpu`, with `--features cuda`, runs it on the GPU (P2.03c): `samples.invert` runs there in the live view and the batch, and between two resizes on the GPU, on the server's own registry, its result is the CPU's with one copy up and one down.
 
+## Mixed recipes
+
+```bash
+cargo run --release -p tetera-api --features cuda --example mixed-recipe
+```
+
+Tetera's own steps, a Rust extension's and a Python extension's in one recipe (P2.05). It needs uv.
+
+1. `ext-invert` and `ext-py-threshold` are installed, and load at the next start.
+2. A recipe with a bad parameter is refused when it is saved.
+3. The live view is read through a recipe with both extensions, then a batch runs both on a capture.
+4. The time a frame takes to cross to Python and back is printed, at 1920 × 1280 and at the full frame.
+
+`-- --smoke` takes a tiny sensor on the CPU, and runs only with `TETERA_PYTHON=1`.
+
 ## The live view
 
 With the server running, open `http://localhost:8310/live-view` in a browser on Windows and press *Start*. The page shows the camera live, with its rate and its time from each frame's exposure to the page's paint, and a histogram of the frame. Hold an arrow to jog the stage. The MJPEG stream plays on its own at `http://localhost:8310/api/v1/preview/mjpeg?width=960&height=640`.

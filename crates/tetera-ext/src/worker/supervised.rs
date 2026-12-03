@@ -6,7 +6,7 @@
 //! and one that nobody has called for a while.
 
 use super::process::{Process, Worker, with_tail};
-use super::{Failed, Python, PythonExtension};
+use super::{Cost, Failed, Python, PythonExtension};
 use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
@@ -30,6 +30,8 @@ pub struct WorkerState {
     pub failures: usize,
     /// Why it failed last.
     pub last: Option<String>,
+    /// What its last run took.
+    pub cost: Option<Cost>,
 }
 
 /// Why the watch stopped a worker.
@@ -51,6 +53,7 @@ struct Watch {
     closed: bool,
     failures: VecDeque<Instant>,
     last: Option<String>,
+    cost: Option<Cost>,
 }
 
 impl Watch {
@@ -109,6 +112,24 @@ impl Supervised {
         params: serde_json::Value,
         inputs: &[Data],
     ) -> Result<Vec<Data>, String> {
+        self.call(node, |worker| {
+            let made = worker.run(node, params.clone(), inputs)?;
+            lock(&self.watch.0).cost = worker.cost();
+            Ok(made)
+        })
+    }
+
+    /// Checks `params` for `node`, without running it.
+    pub fn check(&self, node: &str, params: serde_json::Value) -> Result<(), String> {
+        self.call(node, |worker| worker.check(node, params.clone()))
+    }
+
+    /// Makes a call of `node`, on a worker started if there is none.
+    fn call<T>(
+        &self,
+        node: &str,
+        ask: impl Fn(&mut Worker) -> Result<T, Failed>,
+    ) -> Result<T, String> {
         let mut slot = lock(&self.worker);
         let limit = self.limit(node);
         let mut worker = match slot.take() {
@@ -122,12 +143,12 @@ impl Supervised {
                 worker
             }
         };
-        let ran = worker.run(node, params, inputs);
+        let answer = ask(&mut worker);
         let expired = self.end();
-        match ran {
-            Ok(made) => {
+        match answer {
+            Ok(answer) => {
                 *slot = Some(worker);
-                Ok(made)
+                Ok(answer)
             }
             Err(Failed::Answer { message, .. }) => {
                 *slot = Some(worker);
@@ -227,6 +248,11 @@ impl Supervised {
         why
     }
 
+    /// How many pieces of shared memory its worker has made.
+    pub fn segments_made(&self) -> u64 {
+        lock(&self.worker).as_ref().map_or(0, Worker::segments_made)
+    }
+
     /// How it is.
     pub fn state(&self) -> WorkerState {
         let watch = lock(&self.watch.0);
@@ -239,6 +265,7 @@ impl Supervised {
                 .filter(|at| at.elapsed() < LATELY)
                 .count(),
             last: watch.last.clone(),
+            cost: watch.cost,
         }
     }
 

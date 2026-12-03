@@ -48,6 +48,13 @@ pub enum Body {
         /// Its inputs, in order.
         inputs: Vec<Value>,
     },
+    /// The server asks whether a node takes some parameters, without running it.
+    Check {
+        /// The node's ID.
+        node: String,
+        /// Its parameters.
+        params: serde_json::Value,
+    },
     /// The worker, during a run, asks for memory to write an output's frame to.
     Output {
         /// Which output.
@@ -79,6 +86,7 @@ impl Body {
             Self::Ping => "ping",
             Self::Describe => "describe",
             Self::Run { .. } => "run",
+            Self::Check { .. } => "check",
             Self::Output { .. } => "output",
             Self::Done { .. } => "done",
             Self::Error { .. } => "error",

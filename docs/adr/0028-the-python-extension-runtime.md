@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-02
-- Phase: P2.04a, shared memory; amended in P2.04b, the protocol, P2.04c, nodes and the worker, P2.04d, environments, and P2.04e, supervision
+- Phase: P2.04a, shared memory; amended in P2.04b, the protocol, P2.04c, nodes and the worker, P2.04d, environments, P2.04e, supervision, and P2.05, recipes
 
 ## Context
 
@@ -116,3 +116,11 @@
 - **The status** says which workers run. It is Degraded while one has failed three times in a minute, with why.
 - **The server's `[python]` settings:** uv's path, a folder of wheels, and the four limits.
 - **Costs:** a frame is lost with each failure; a worker's state, as it has none, isn't; and a thread for each Python extension in use.
+
+## Amendment, P2.05: recipes
+
+- **A Python node is a pipeline node,** on the CPU, beside the stock nodes and Rust's, in the same registry. An extension whose node clashes is refused whole, as a Rust one is.
+- **Its parameters are checked by its worker when a recipe is made** (`check`), so a bad one is refused when the recipe is saved.
+- **Shared memory is kept from call to call,** at most eight pieces for each worker, and grown when a frame needs more. The worker keeps its side mapped too.
+- **So an input is only good during its call.** What a node keeps of a frame must be a copy.
+- **The crossing is timed:** the whole call, less the node's own work by the worker's clock.

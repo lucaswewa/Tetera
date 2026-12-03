@@ -8,8 +8,9 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
-# Its tests run Python when `TETERA_PYTHON=1` (G1p, P2.04e).
+# Its tests, and this example, run Python when `TETERA_PYTHON=1` (G1p, P2.04e).
 [package.metadata.tetera.python]
+examples = ["mixed-recipe"]
 
 [features]
 # The camera, the sample, the previews and batches on the GPU, when there is one.

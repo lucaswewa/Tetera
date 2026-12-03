@@ -10,9 +10,10 @@ import os
 import select
 import sys
 import threading
+import time
 from typing import Any
 
-from . import nodes, values
+from . import nodes, schema, shm, values
 from .protocol import WORKERS_END, Channel, Message
 
 
@@ -22,15 +23,26 @@ def serve(channel: Channel, found: dict[str, nodes.Node]) -> None:
     def describe(_: Message) -> Any:
         return {"nodes": [node.describe() for node in found.values()]}
 
-    def run(message: Message) -> Any:
+    def named(message: Message) -> nodes.Node:
         node = found.get(message["node"])
         if node is None:
             raise LookupError(f"there is no node `{message['node']}`")
-        inputs = [values.read(v) for v in message["inputs"]]
-        made = node.run(inputs, message["params"])
-        return {"outputs": [values.write(channel, i, m) for i, m in enumerate(made)]}
+        return node
 
-    channel.serve({"describe": describe, "run": run})
+    def check(message: Message) -> None:
+        schema.check(named(message).parameters, message["params"])
+
+    def run(message: Message) -> Any:
+        node = named(message)
+        inputs = [values.read(v, maps) for v in message["inputs"]]
+        start = time.perf_counter()
+        made = node.run(inputs, message["params"])
+        work_ms = (time.perf_counter() - start) * 1e3
+        outputs = [values.write(channel, i, m, maps) for i, m in enumerate(made)]
+        return {"outputs": outputs, "work_ms": work_ms}
+
+    maps = shm.Maps()
+    channel.serve({"describe": describe, "check": check, "run": run})
 
 
 def end_with_host() -> None:
