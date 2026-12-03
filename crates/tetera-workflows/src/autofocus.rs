@@ -3,6 +3,7 @@
 //! still there, so a moving stage never blurs a measurement. The behaviour spec is P1.16a's.
 
 use crate::focus::{Focus, FocusProbe, SearchOptions, search};
+use crate::wait::{self, Check};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -78,6 +79,17 @@ pub fn autofocus(
     request: &AutofocusRequest,
     step: &mut dyn FnMut(f64, &str) -> Result<()>,
 ) -> Result<AutofocusResult> {
+    autofocus_while(rig, request, step, &|| Ok(()))
+}
+
+/// The same, `check` looked at in each move and each wait for a frame too: an error from it
+/// stops the stage and the search.
+pub(crate) fn autofocus_while(
+    rig: &FocusRig<'_>,
+    request: &AutofocusRequest,
+    step: &mut dyn FnMut(f64, &str) -> Result<()>,
+    check: Check<'_>,
+) -> Result<AutofocusResult> {
     request.options.check()?;
     let objective = rig.objective.clone().ok_or_else(|| {
         Error::invalid_argument("autofocus needs an objective fitted, to know its depth of field")
@@ -98,6 +110,7 @@ pub fn autofocus(
         rig.camera.start(sink)?;
     }
     let searched = StageProbe::new(rig.stage, rig.bus, request.measure).and_then(|mut probe| {
+        probe.check = check;
         search(
             &mut probe,
             d,
@@ -127,6 +140,8 @@ pub(crate) struct StageProbe<'a> {
     y: Um,
     /// When the stage last reported itself still, by its clock.
     still: Timestamp,
+    /// Looked at in each wait.
+    check: Check<'a>,
     /// For each measure: when the stage was still, and when its frame's exposure started.
     pub(crate) taken: Vec<(Timestamp, Timestamp)>,
 }
@@ -145,6 +160,7 @@ impl<'a> StageProbe<'a> {
             x: reading.position.x,
             y: reading.position.y,
             still: reading.at,
+            check: &|| Ok(()),
             taken: Vec::new(),
         })
     }
@@ -158,12 +174,12 @@ impl FocusProbe for StageProbe<'_> {
     fn move_to(&mut self, z: f64) -> Result<()> {
         self.stage
             .move_to(StagePos::new(self.x, self.y, Um(z)), None)?;
-        self.still = self.stage.wait(MOVE)?.at;
+        self.still = wait::still(self.stage, MOVE, self.check)?.at;
         Ok(())
     }
 
     fn measure(&mut self) -> Result<f64> {
-        let frame = self.bus.first_after(self.still, FRAME)?;
+        let frame = wait::frame(self.bus, self.still, FRAME, self.check)?;
         self.taken.push((self.still, frame.meta().exposure_start));
         self.measure.of_mosaic(&Mosaic::from_frame(&frame)?)
     }

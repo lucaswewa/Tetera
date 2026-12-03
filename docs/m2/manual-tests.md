@@ -216,3 +216,13 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch.
   5. cancelled part-way: *`fixture.does` was cancelled*.
 - [ ] `cargo run -p tetera-ext --example workflow -- --smoke` — expect the same lines.
 - **Result:** see the [notes](notes/P2.06a-workflow-extensions-in-rust.md#manual-test).
+
+## P2.06a′: The instrument for workflows
+
+- **Prerequisites:** the phase's branch. The microscope is the simulated one.
+- [ ] `cargo run --release -p tetera-workflows --example instrument` — expect:
+  1. a run through every call: the stage at x = 2020 µm, the light at 0.5, the camera at 4 ms, a recipe's count of pixels, and a dataset of one frame;
+  2. *The camera is as it was*;
+  3. a run cancelled in the middle of a move, ended well within a second; the stage still, and not at x = 0; *The camera is as it was* again.
+- [ ] `cargo run -p tetera-workflows --example instrument -- --smoke` — expect the same, with smaller frames, and `smoke: ok`.
+- **Result:** see the [notes](notes/P2.06a2-the-instrument-for-workflows.md#manual-test).

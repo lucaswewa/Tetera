@@ -285,7 +285,7 @@ Tetera/
 | `power` | Restart the service or WSL; reboot or shut down the host | P1.20 |
 | `settings` | System, display defaults, data and scratch locations | P1.20 |
 | `extensions` | Installed packages; install, enable, disable, remove | P2.01c |
-| `workflows` | The workflow catalogue and runs: extension workflows in M2 (Q62) | P2.06a′ |
+| `workflows` | The workflow catalogue and runs: extension workflows in M2 (Q62) | P2.06a″ |
 | `workspace` | Measurements, annotations, analysis results, reports | P4.10 |
 
 **The media plane** is Tetera's own axum routes, mounted beside the Things through teta-wot's router composition, so they share its security and shutdown:
@@ -445,7 +445,7 @@ GPU-first, with a bit-exact CPU reference on each backend, and the two backends 
   | Point | What it adds | Phase |
   |---|---|---|
   | Processing node | A node in the registry, usable in any recipe, live or batch | P2.03a, P2.03b, P2.03c, P2.05 |
-  | Workflow | A workflow in the catalogue, run as a job | P2.06a, P2.06a′, P2.06b |
+  | Workflow | A workflow in the catalogue, run as a job | P2.06a, P2.06a′, P2.06a″, P2.06b |
   | Artifact | An output of a known kind (image, pyramid, volume, table, annotations, report section), which the host stores and serves | P2.07a |
   | UI panel | A panel described as data (JSON Schema forms, actions, results), which the app renders | P2.07b |
 
@@ -675,7 +675,8 @@ Split along their seams before they start (Q53), each under 2,000 lines at ×1.3
 | P2.04e | The worker's supervision | Start, ping and call time-outs; restarts; idle stops; the status | A worker that crashes mid-call | — |
 | P2.05 | Python nodes in recipes | Python nodes in live and batch recipes, mixed with Rust; segments reused; transfer costs measured | A mixed recipe, live | — |
 | P2.06a | Workflow extensions in Rust | The instrument's calls, as data; the SDK's workflow trait; checked, run and cancelled | A workflow on a pretend instrument | — |
-| P2.06a′ | The instrument for workflows, and the `workflows` Thing | The calls on the real instrument; workflows as hardware jobs; the `workflows` Thing | `ext-spiral-scan`, run and cancelled | — |
+| P2.06a′ | The instrument for workflows | The calls on the real instrument; a cancel heard mid-move and mid-snap; the camera put back | The test workflow on the simulator | — |
+| P2.06a″ | The `workflows` Thing, and `ext-spiral-scan` | Workflows as hardware jobs; the `workflows` Thing | `ext-spiral-scan`, run and cancelled | — |
 | P2.06b | Workflow extensions in Python | The worker's instrument calls; `@workflow`; cancel | `ext-py-spiral-scan` | — |
 | P2.07a | Artifacts | Image, pyramid, volume, table, annotations, report section: written, stored, served | A table and annotations from a node | 0030 |
 | P2.07b | UI panels as data | Panels as JSON Schema forms, actions and result views, checked and served, for M4 | `ext-regions`'s panel | — |
@@ -732,7 +733,7 @@ Each driver phase is *Done* only after the owner has run its manual test on the 
 | P5.06 | Performance | The raw path at the camera's rate to scratch; preview latency and rate; GPU tuning; memory; several clients; H.264 only if needed | — |
 | P5.07 | Packaging and release 1.0 | A `.deb` and the systemd unit for WSL; a Windows bootstrap (`.wslconfig`, the task, usbipd); a 24-hour soak; the user's guide; the release; the retrospective | 0042 |
 
-**In all:** 101 phases, plus the spike: M1 49, as delivered; M2 23, as specified and split; M3 10, M4 12, M5 7.
+**In all:** 102 phases, plus the spike: M1 49, as delivered; M2 24, as specified and split; M3 10, M4 12, M5 7.
 
 **Each phase's status** is in its milestone's notes' index, [`m1/notes/README.md`](m1/notes/README.md) and [`m2/notes/README.md`](m2/notes/README.md): *Not started*, *In review* or *Done*.
 
@@ -1294,3 +1295,5 @@ Asked with Milestone 2's specs on 2026-11-30, each explained in [`m2/phases.md`]
 | 2026-12-03 | **P2.05 measured 1,379 lines against its second estimate of 1,035 (×1.33):** code 446, tests 527, examples 385, of which 165 moved out of another example. Python nodes in recipes, live and in a batch, beside Rust's; a recipe's bad parameters refused when it is saved; shared memory kept from frame to frame, and freed when its worker stops; a full frame to Python and back in about 5 ms. ADR-0028 amended ([notes](m2/notes/P2.05-python-nodes-in-recipes.md#size)) |
 | 2026-12-03 | **P2.06a's second estimate, and its split:** P2.06a whole came to 2,910 (3,780 at ×1.3), against 1,530 first: the first counted neither the SDK's side of the calls, nor the frames lent across the boundary, nor the workflows' parameters checked before a run. The agent split it, under the owner's standing approval, which covers both halves, along another seam than the ready split's, so that each half is under the cap: **P2.06a, workflow extensions in Rust,** the calls across the boundary: code 840 (the calls and their answers, as data, 130; the SDK's instrument and its frames 170; the workflow trait and `export!` 120; the ABI and its glue 110; the host's function, its frames and the permission 110; checked, run, cancelled and timed 130; workflows registered 70) · tests 480 · examples 110 · docs-as-code 40 · glue 40 = **1,510** (1,960 at ×1.3); **P2.06a′, the instrument for workflows, and the `workflows` Thing,** **1,400** (1,820). 101 phases |
 | 2026-12-03 | **P2.06a measured 2,684 lines against its second estimate of 1,510 (×1.78), over the 2,000-line cap:** code 1,277, tests 1,121, examples 197, docs-as-code 68, glue 21. A Rust extension's workflow drives a pretend instrument: eleven calls, the permission, parameters checked before a run, frames lent, and a cancel heard at the next call. The estimate left out the test extension and a pretend instrument on each side; the tests took it past the cap after the code was done, and it was kept whole. ADR-0029 ([notes](m2/notes/P2.06a-workflow-extensions-in-rust.md#size)) |
+| 2026-12-03 | **P2.06a′'s second estimate, and its split:** P2.06a′ whole came to 2,240 (2,910 at ×1.3), against 1,400 first: the first left out the web tests and the sample's own README and packing, and its tests were too few for P2.06a's ×1.78. The agent split it, under the owner's standing approval, which covers both halves: **P2.06a′, the instrument for workflows:** code 510 (the calls 330; the camera switched and put back 60; the dataset 60; the run 60) · tests 520 · examples 170 · docs-as-code 35 · glue 5 = **1,240** (1,610 at ×1.3); **P2.06a″, the `workflows` Thing and `ext-spiral-scan`:** **1,000** (1,300). 102 phases |
+| 2026-12-03 | **P2.06a′ measured 1,853 lines against its second estimate of 1,240 (×1.49):** code 697, tests 887, examples 243, docs-as-code 24, glue 2. A workflow's calls drive the instrument's real code; a cancel is looked for every 0.05 s, in the middle of a move, a snap or an autofocus; held frames are copies; the camera is put back as it was. ADR-0029 amended ([notes](m2/notes/P2.06a2-the-instrument-for-workflows.md#size)) |

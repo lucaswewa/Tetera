@@ -1,0 +1,611 @@
+//! The instrument an extension's workflow drives (P2.06a′, ADR-0029): each of its calls, over
+//! the HAL, the frame bus, the store and the recipes; and the workflow's run.
+//!
+//! - **The camera** is switched to full resolution at the first frame, and put back as it was
+//!   at the end, whatever happens.
+//! - **A frame** is the first exposed once the stage has been still for its settle. Its original
+//!   is a copy, kept until the workflow frees it, as the camera has few buffers.
+//! - **A cancel** is heard in every wait, within 50 ms. It stops the stage.
+//! - **A dataset** left open at the end is finished with the frames it has.
+
+use crate::autofocus::{AutofocusRequest, FocusRig, autofocus_while};
+use crate::capture::restore;
+use crate::wait;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tetera_acquire::FrameBus;
+use tetera_compute::Compute;
+use tetera_core::frame::meta::{FrameMeta, LightState};
+use tetera_core::{Error, Result, StagePos, Timestamp, Um};
+use tetera_ext::{Answer, ExtensionWorkflow, Instrument, Run};
+use tetera_ext_sdk::instrument as calls;
+use tetera_ext_sdk::instrument::Request;
+use tetera_hal::camera::{Camera, CameraConfig, FrameSink};
+use tetera_hal::illumination::Illumination;
+use tetera_hal::objective::Objective;
+use tetera_hal::stage::{Stage, StageReading};
+use tetera_imaging::Mosaic;
+use tetera_pipeline::{Context, Plan, PortType, Recipe, Registry, Value};
+use tetera_store::{DatasetInfo, DatasetSpec, DatasetWriter, Samples, Store};
+
+/// How long a move may take to end.
+const MOVE: Duration = Duration::from_secs(60);
+
+/// How long a frame may take to come, beyond its settle and two exposures.
+const FRAME: Duration = Duration::from_secs(10);
+
+/// The settle when a snap says none, ms.
+const SETTLE_MS: f64 = 50.0;
+
+/// The longest settle, ms.
+const MAX_SETTLE_MS: f64 = 60_000.0;
+
+/// How long after a light is set a frame may start: how old a stage's reading of the time may
+/// be, and the light's own rise.
+const LIGHT: Duration = Duration::from_millis(100);
+
+/// The camera's mode and bits for a run's frames: the whole sensor, 12 bits.
+const MODE: u32 = 0;
+const BITS: u8 = 12;
+
+/// What a run works with.
+pub struct WorkflowRig<'a> {
+    /// The camera.
+    pub camera: &'a dyn Camera,
+    /// The stage.
+    pub stage: &'a dyn Stage,
+    /// The light.
+    pub light: &'a dyn Illumination,
+    /// The frame bus the run's frames come from.
+    pub bus: &'a Arc<FrameBus>,
+    /// Where datasets go.
+    pub store: &'a Store,
+    /// Where the live view's frames go, to restart it after the run.
+    pub live: Option<Arc<dyn FrameSink>>,
+    /// The objective fitted.
+    pub objective: Option<Objective>,
+    /// The sensor's pixel pitch, µm.
+    pub sensor_pixel_um: f64,
+    /// A sensor pixel at the sample, unbinned, µm, if calibrated: else the pitch over the
+    /// objective's magnification.
+    pub pixel_size_um: Option<f64>,
+    /// The instrument as it is, for a dataset's metadata.
+    pub instrument: serde_json::Value,
+    /// Finds a recipe by its name.
+    pub recipes: &'a dyn Fn(&str) -> Result<Recipe>,
+    /// The nodes its recipes use.
+    pub registry: &'a Registry,
+    /// Where its recipes run.
+    pub compute: &'a Compute,
+}
+
+/// How a run is followed, and cancelled.
+pub struct WorkflowControl<'a> {
+    /// Whether it is cancelled.
+    pub cancelled: &'a (dyn Fn() -> bool + Sync),
+    /// Told how far it has got, from 0 to 1, and what it is doing.
+    pub progress: &'a dyn Fn(f64, &str),
+    /// Told each dataset it finishes.
+    pub made: &'a dyn Fn(&DatasetInfo),
+    /// Told once, if it still runs `grace` after it was cancelled.
+    pub overdue: &'a (dyn Fn() + Sync),
+    /// How long it has to stop.
+    pub grace: Duration,
+}
+
+/// What a run did.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct WorkflowResult {
+    /// The workflow's own result.
+    pub result: serde_json::Value,
+    /// The datasets it made.
+    pub datasets: Vec<DatasetInfo>,
+    /// How long it took, s.
+    pub seconds: f64,
+}
+
+/// Runs `workflow` with `params` on `rig`: its result, and the datasets it made. The camera is
+/// put back as it was, and a dataset left open is finished, whatever happens.
+pub fn run_workflow(
+    rig: &WorkflowRig<'_>,
+    workflow: &ExtensionWorkflow,
+    params: &serde_json::Value,
+    control: &WorkflowControl<'_>,
+) -> Result<WorkflowResult> {
+    let began = Instant::now();
+    let about = serde_json::json!({
+        "id": workflow.id,
+        "extension": workflow.extension(),
+        "version": workflow.version(),
+        "parameters": params,
+    });
+    let mut driver = Driver::new(rig, control, about);
+    let ran = workflow.run(
+        params,
+        Run {
+            instrument: &mut driver,
+            cancelled: control.cancelled,
+            overdue: control.overdue,
+            grace: control.grace,
+        },
+    );
+    let ended = driver.end();
+    let datasets = std::mem::take(&mut driver.made);
+    let result = ran?;
+    ended?;
+    Ok(WorkflowResult {
+        result,
+        datasets,
+        seconds: began.elapsed().as_secs_f64(),
+    })
+}
+
+/// The instrument, for one run.
+struct Driver<'a> {
+    rig: &'a WorkflowRig<'a>,
+    control: &'a WorkflowControl<'a>,
+    /// The workflow and its parameters, for a dataset's metadata.
+    about: serde_json::Value,
+    /// What the workflow set of the camera.
+    asked: calls::Camera,
+    /// The camera as it was, and whether it streamed, once it is switched.
+    before: Option<(CameraConfig, bool)>,
+    /// The camera as the run's frames are taken, while it streams them.
+    full: Option<CameraConfig>,
+    /// Where the stage was last still, and since when.
+    still: Option<(StagePos, Timestamp)>,
+    /// From when a frame shows the light as it was last set.
+    lit: Option<Timestamp>,
+    /// The frames taken.
+    taken: u64,
+    /// The frames the workflow has, as the camera took them.
+    originals: BTreeMap<u64, (Mosaic, FrameMeta)>,
+    /// The recipes it has used, planned, and their input.
+    plans: BTreeMap<String, (String, Plan)>,
+    /// The dataset open.
+    writer: Option<DatasetWriter>,
+    /// Those finished.
+    made: Vec<DatasetInfo>,
+}
+
+/// How long to wait for a frame after a settle, at an exposure.
+fn patience(settle: Duration, exposure: Duration) -> Duration {
+    FRAME + settle + exposure * 2
+}
+
+fn ms(d: Duration) -> f64 {
+    d.as_secs_f64() * 1e3
+}
+
+fn position(p: StagePos) -> calls::Position {
+    calls::Position {
+        x: p.x.um(),
+        y: p.y.um(),
+        z: p.z.um(),
+    }
+}
+
+/// Plans `recipe`, if it is one a snap can go through: its input, and its plan.
+fn planned(recipe: &Recipe, registry: &Registry) -> Result<(String, Plan)> {
+    let plan = Plan::new(recipe, registry)?;
+    let inputs: Vec<_> = plan.inputs().map(|(n, t)| (n.to_owned(), *t)).collect();
+    let images = plan
+        .outputs()
+        .filter(|(_, t)| matches!(t, PortType::Raw | PortType::Image { .. }))
+        .count();
+    let numbers = plan
+        .outputs()
+        .filter(|(_, t)| matches!(t, PortType::Scalar | PortType::Table))
+        .count();
+    match inputs.as_slice() {
+        [(input, PortType::Raw)] if images == 1 && images + numbers == plan.outputs().count() => {
+            Ok((input.clone(), plan))
+        }
+        _ => Err(Error::invalid_argument(format!(
+            "recipe `{}` can't take a workflow's frame: such a recipe takes one raw frame, and gives one frame or image, and numbers",
+            recipe.name
+        ))),
+    }
+}
+
+impl<'a> Driver<'a> {
+    fn new(
+        rig: &'a WorkflowRig<'a>,
+        control: &'a WorkflowControl<'a>,
+        about: serde_json::Value,
+    ) -> Self {
+        Self {
+            rig,
+            control,
+            about,
+            asked: calls::Camera::default(),
+            before: None,
+            full: None,
+            still: None,
+            lit: None,
+            taken: 0,
+            originals: BTreeMap::new(),
+            plans: BTreeMap::new(),
+            writer: None,
+            made: Vec::new(),
+        }
+    }
+
+    /// An error, once the run is cancelled.
+    fn check(&self) -> Result<()> {
+        if (self.control.cancelled)() {
+            return Err(Error::cancelled("the run was cancelled"));
+        }
+        Ok(())
+    }
+
+    /// A sensor pixel at the sample, unbinned, µm.
+    fn pixel(&self) -> f64 {
+        let rig = self.rig;
+        let magnification = rig.objective.as_ref().map_or(1.0, |o| o.magnification);
+        rig.pixel_size_um
+            .unwrap_or(rig.sensor_pixel_um / magnification)
+    }
+
+    /// The camera as the run's frames are taken: full resolution, with what was `asked`.
+    fn config(&self, asked: &calls::Camera) -> Result<CameraConfig> {
+        let base = match (&self.full, &self.before) {
+            (Some(full), _) => full.clone(),
+            (None, Some((before, _))) => before.clone(),
+            (None, None) => self.rig.camera.config(),
+        };
+        let exposure = match asked.exposure_ms {
+            Some(ms) => Duration::try_from_secs_f64(ms / 1e3)
+                .map_err(|e| Error::invalid_argument(format!("an exposure of {ms} ms: {e}")))?,
+            None => base.exposure,
+        };
+        let config = CameraConfig {
+            mode: MODE,
+            bit_depth: BITS,
+            roi: None,
+            binning: Default::default(),
+            exposure,
+            gain: asked.gain.unwrap_or(base.gain),
+            ..base
+        };
+        self.rig.camera.capabilities().check(&config)?;
+        Ok(config)
+    }
+
+    fn state(&self) -> Result<calls::State> {
+        let rig = self.rig;
+        let config = self.config(&self.asked)?;
+        let layout = rig.camera.capabilities().layout(&config)?;
+        let pixel = self.pixel();
+        let lights = rig.light.capabilities().channels;
+        Ok(calls::State {
+            position: position(rig.stage.reading()?.position),
+            objective: rig.objective.as_ref().map(|o| calls::Objective {
+                name: o.name.clone(),
+                magnification: o.magnification,
+                numerical_aperture: o.numerical_aperture,
+            }),
+            lights: lights
+                .iter()
+                .map(|c| self.lamp(&c.name))
+                .collect::<Result<_>>()?,
+            camera: camera(&config),
+            field: [
+                f64::from(layout.width) * pixel,
+                f64::from(layout.height) * pixel,
+            ],
+        })
+    }
+
+    /// The light `channel`, as it is.
+    fn lamp(&self, channel: &str) -> Result<calls::Light> {
+        let state = self.rig.light.state(channel)?;
+        Ok(calls::Light {
+            channel: channel.to_owned(),
+            on: state.on,
+            intensity: state.intensity,
+            colour_temperature_k: state.colour_temperature_k,
+        })
+    }
+
+    fn light(&mut self, set: calls::Light) -> Result<calls::Light> {
+        self.rig.light.set(
+            &set.channel,
+            LightState {
+                on: set.on,
+                intensity: set.intensity,
+                colour_temperature_k: set.colour_temperature_k,
+            },
+        )?;
+        self.lit = Some(self.rig.stage.reading()?.at.saturating_add(LIGHT));
+        self.lamp(&set.channel)
+    }
+
+    fn set_camera(&mut self, set: calls::Camera) -> Result<calls::Camera> {
+        let asked = calls::Camera {
+            exposure_ms: set.exposure_ms.or(self.asked.exposure_ms),
+            gain: set.gain.or(self.asked.gain),
+        };
+        let config = self.config(&asked)?;
+        self.asked = asked;
+        if self.full.take().is_some() {
+            self.stream(config.clone())?;
+        }
+        Ok(camera(&config))
+    }
+
+    /// The camera streaming into the bus as `config` says.
+    fn stream(&mut self, config: CameraConfig) -> Result<()> {
+        let camera = self.rig.camera;
+        if camera.is_streaming() {
+            camera.stop()?;
+        }
+        camera.configure(&config)?;
+        camera.start(self.rig.bus.clone())?;
+        self.full = Some(config);
+        Ok(())
+    }
+
+    /// Waits until the stage is still. A cancel, or a move that takes too long, stops it.
+    fn wait(&mut self) -> Result<StageReading> {
+        let reading = wait::still(self.rig.stage, MOVE, &|| self.check())?;
+        self.still = Some((reading.position, reading.at));
+        Ok(reading)
+    }
+
+    fn move_to(&mut self, to: calls::Position) -> Result<calls::Position> {
+        self.still = None;
+        let to = StagePos::new(Um(to.x), Um(to.y), Um(to.z));
+        self.rig.stage.move_to(to, None)?;
+        Ok(position(self.wait()?.position))
+    }
+
+    fn snap(&mut self, how: calls::Snap) -> Result<Answer> {
+        let settle_ms = how.settle_ms.unwrap_or(SETTLE_MS);
+        if !(0.0..=MAX_SETTLE_MS).contains(&settle_ms) {
+            return Err(Error::invalid_argument(format!(
+                "a settle of {settle_ms} ms: it is from 0 to {MAX_SETTLE_MS}"
+            )));
+        }
+        // Before the camera is touched: a recipe that can't be used is refused.
+        if let Some(name) = &how.recipe
+            && !self.plans.contains_key(name)
+        {
+            let plan = planned(&(self.rig.recipes)(name)?, self.rig.registry)?;
+            self.plans.insert(name.clone(), plan);
+        }
+        if self.full.is_none() {
+            let config = self.config(&self.asked)?;
+            let camera = self.rig.camera;
+            if self.before.is_none() {
+                self.before = Some((camera.config(), camera.is_streaming()));
+            }
+            self.stream(config)?;
+        }
+        let exposure = self.full.as_ref().map_or(Duration::ZERO, |c| c.exposure);
+        let here = self.wait_if_moving()?;
+        let since = match self.still {
+            Some((at, since)) if at == here.position => since,
+            _ => here.at,
+        };
+        let settle = Duration::from_secs_f64(settle_ms / 1e3);
+        let from = since.saturating_add(settle);
+        let from = self.lit.map_or(from, |lit| from.max(lit));
+        let most = patience(settle, exposure);
+        let frame = wait::frame(self.rig.bus, from, most, &|| self.check())?;
+        let after = self.rig.stage.reading()?.position;
+        if after != here.position {
+            return Err(Error::hardware(format!(
+                "the stage moved from {:?} to {after:?} while a frame was taken",
+                here.position
+            )));
+        }
+        let mut meta = frame.meta().clone();
+        meta.position = Some(here.position);
+        let mosaic = Mosaic::from_frame(&frame)?;
+        drop(frame);
+        let mut snapped = calls::Snapped {
+            frame: self.taken + 1,
+            position: position(here.position),
+            numbers: BTreeMap::new(),
+        };
+        let value = Value::Raw(mosaic);
+        let answer = match &how.recipe {
+            None => Answer::of(&snapped)?.lending(&value)?,
+            Some(name) => {
+                let (image, numbers) = self.through(name, value.clone())?;
+                snapped.numbers = numbers;
+                Answer::of(&snapped)?.lending(&image)?
+            }
+        };
+        self.taken = snapped.frame;
+        if let Value::Raw(mosaic) = value {
+            self.originals.insert(self.taken, (mosaic, meta));
+        }
+        Ok(answer)
+    }
+
+    /// Where the stage is, once it is still.
+    fn wait_if_moving(&mut self) -> Result<StageReading> {
+        let reading = self.rig.stage.reading()?;
+        if reading.state.is_still() {
+            return Ok(reading);
+        }
+        self.wait()
+    }
+
+    /// `frame` through recipe `name`: its image, and its numbers.
+    fn through(&mut self, name: &str, frame: Value) -> Result<(Value, BTreeMap<String, f64>)> {
+        let (input, plan) = self.plans.get_mut(name).expect("planned before the frame");
+        let context = Context {
+            compute: self.rig.compute,
+        };
+        let outputs = plan.run(&context, BTreeMap::from([(input.clone(), frame)]))?;
+        let mut image = None;
+        let mut numbers = BTreeMap::new();
+        for (output, value) in outputs {
+            match value {
+                Value::Scalar(v) => {
+                    numbers.insert(output, v);
+                }
+                Value::Table(table) => {
+                    let named = table.into_iter().map(|(k, v)| (format!("{output}.{k}"), v));
+                    numbers.extend(named);
+                }
+                value => image = Some(value),
+            }
+        }
+        // JSON has no such number.
+        if let Some((number, v)) = numbers.iter().find(|(_, v)| !v.is_finite()) {
+            return Err(Error::internal(format!(
+                "recipe `{name}` gave {v} as its number `{number}`"
+            )));
+        }
+        let image =
+            image.ok_or_else(|| Error::internal(format!("recipe `{name}` gave no image")))?;
+        Ok((image, numbers))
+    }
+
+    fn autofocus(&mut self) -> Result<calls::Focused> {
+        let rig = self.rig;
+        self.still = None;
+        let focusing = FocusRig {
+            camera: rig.camera,
+            stage: rig.stage,
+            bus: rig.bus,
+            live: rig.live.clone(),
+            objective: rig.objective.clone(),
+            sensor_pixel_um: rig.sensor_pixel_um,
+        };
+        let step = &mut |_: f64, _: &str| self.check();
+        let check = &|| self.check();
+        let found = autofocus_while(&focusing, &AutofocusRequest::default(), step, check)?.focus;
+        self.wait()?;
+        Ok(calls::Focused {
+            z: found.z,
+            why: found.why_not,
+        })
+    }
+
+    fn dataset(&mut self, new: calls::NewDataset) -> Result<()> {
+        if let Some(open) = &self.writer {
+            return Err(Error::busy(format!(
+                "dataset {} is open: finish it before making another",
+                open.id()
+            )));
+        }
+        let rig = self.rig;
+        let config = self.config(&self.asked)?;
+        let layout = rig.camera.capabilities().layout(&config)?;
+        let spec = DatasetSpec {
+            name: new.name,
+            kind: "workflow".into(),
+            format: layout.format,
+            width: layout.width,
+            height: layout.height,
+            frames: new.frames,
+            pixel_size_um: self.pixel(),
+            interval_s: 0.0,
+            z_step_um: None,
+            instrument: serde_json::json!({
+                "instrument": rig.instrument,
+                "camera": config,
+                "workflow": self.about,
+            }),
+        };
+        self.writer = Some(rig.store.create_dataset(&new.project, spec)?);
+        Ok(())
+    }
+
+    fn add(&mut self, frame: u64) -> Result<u64> {
+        let (mosaic, meta) = self
+            .originals
+            .get(&frame)
+            .ok_or_else(|| Error::not_found(format!("there is no frame {frame}")))?;
+        let writer = self.writer.as_mut().ok_or_else(no_dataset)?;
+        writer.append_samples(Samples::U16(mosaic.sites().to_vec()), meta.clone())?;
+        Ok(writer.written())
+    }
+
+    fn finish(&mut self) -> Result<calls::Made> {
+        let writer = self.writer.take().ok_or_else(no_dataset)?;
+        let info = writer.finish()?;
+        (self.control.made)(&info);
+        let made = calls::Made {
+            id: info.id.clone(),
+            frames: info.frames,
+        };
+        self.made.push(info);
+        Ok(made)
+    }
+
+    /// The run's end: the dataset left open finished, the stage still, the camera as it was.
+    /// Each is done, whatever becomes of the others; the first that fails is the error.
+    fn end(&mut self) -> Result<()> {
+        let left = match &self.writer {
+            Some(writer) if writer.written() > 0 => self.finish().map(drop),
+            _ => Ok(()),
+        };
+        let stage = self.rig.stage;
+        let still = stage.reading().and_then(|r| match r.state.is_still() {
+            true => Ok(()),
+            false => stage.stop(),
+        });
+        let back = match self.before.take() {
+            Some((before, streaming)) => {
+                let rig = self.rig;
+                restore(rig.camera, &before, streaming, rig.live.as_ref(), rig.bus)
+            }
+            None => Ok(()),
+        };
+        left.and(still).and(back)
+    }
+}
+
+fn no_dataset() -> Error {
+    Error::invalid_argument("no dataset is open")
+}
+
+fn camera(config: &CameraConfig) -> calls::Camera {
+    calls::Camera {
+        exposure_ms: Some(ms(config.exposure)),
+        gain: Some(config.gain),
+    }
+}
+
+impl Instrument for Driver<'_> {
+    fn ask(&mut self, request: Request) -> Result<Answer> {
+        match request {
+            Request::Release { frame } => {
+                self.originals.remove(&frame);
+                return Answer::of(&());
+            }
+            _ => self.check()?,
+        }
+        match request {
+            Request::State => Answer::of(&self.state()?),
+            Request::Move { to } => Answer::of(&self.move_to(to)?),
+            Request::Light(light) => Answer::of(&self.light(light)?),
+            Request::Camera(set) => Answer::of(&self.set_camera(set)?),
+            Request::Snap(how) => self.snap(how),
+            Request::Autofocus => Answer::of(&self.autofocus()?),
+            Request::Dataset(new) => Answer::of(&self.dataset(new)?),
+            Request::Add { frame } => Answer::of(&self.add(frame)?),
+            Request::Finish => Answer::of(&self.finish()?),
+            Request::Progress { done, message } => {
+                if !done.is_finite() {
+                    return Err(Error::invalid_argument(format!("a progress of {done}")));
+                }
+                (self.control.progress)(done.clamp(0.0, 1.0), &message);
+                Answer::of(&())
+            }
+            Request::Release { .. } => unreachable!("answered above"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

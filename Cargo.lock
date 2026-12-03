@@ -2352,6 +2352,8 @@ dependencies = [
  "tetera-acquire",
  "tetera-compute",
  "tetera-core",
+ "tetera-ext",
+ "tetera-ext-sdk",
  "tetera-hal",
  "tetera-imaging",
  "tetera-pipeline",

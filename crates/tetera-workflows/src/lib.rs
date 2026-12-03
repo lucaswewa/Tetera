@@ -8,6 +8,8 @@
 //! - [`scan`]: scans, planned before they start, run stop and go (P1.17a, ADR-0022).
 //! - [`focus`]: autofocus's search through z, against backlash, over a [`FocusProbe`]
 //!   (P1.16a); [`focus::synthetic`], a probe of known curves for tests and examples.
+//! - [`instrument`]: the instrument an extension's workflow drives, and its run (P2.06a′,
+//!   ADR-0029).
 //! - [`batch`](mod@batch): a recipe over a dataset, its results beside it with their
 //!   provenance, and reused for the same recipe and inputs (P1.19a).
 
@@ -16,12 +18,15 @@ pub mod batch;
 pub mod calibrate;
 pub mod capture;
 pub mod focus;
+pub mod instrument;
 pub mod scan;
+mod wait;
 
 pub use autofocus::{AutofocusRequest, AutofocusResult, FocusRig, autofocus, depth_of_field};
 pub use batch::{BatchRequest, BatchResult, BatchRig, batch};
 pub use capture::{CaptureKind, CaptureRequest, CaptureResult, Rig, capture};
 pub use focus::{Focus, FocusPoint, FocusProbe, SearchOptions, Sweep};
+pub use instrument::{WorkflowControl, WorkflowResult, WorkflowRig, run_workflow};
 
 #[cfg(test)]
 mod tests;

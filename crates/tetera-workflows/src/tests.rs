@@ -196,7 +196,7 @@ fn within(limit: Duration) -> impl FnMut(f64, &str) -> Result<()> {
 
 /// The fake camera, 640 × 480 at up to 100 frames a second, quick to snap; its live view a
 /// region of its small mode, binned 2 × 2, at 8 bits.
-fn fake() -> FakeCamera {
+pub(crate) fn fake() -> FakeCamera {
     let camera = FakeCamera::new(Arc::new(SimClock::new(Rate::RealTime).unwrap()), 100.0);
     camera
         .configure(&CameraConfig {
@@ -546,8 +546,20 @@ fn a_series_waits_out_its_interval_and_says_how_far_it_has_got() {
         assert!(msg.starts_with("frame "), "{msg}");
         assert_eq!(*done, (number(msg) - 1.0) / 4.0, "{msg}");
     }
-    assert!(steps.iter().any(|(_, m)| m.ends_with("due")), "it waited");
     assert_eq!(steps.last(), Some(&(1.0, "written".to_string())));
+    // A wait too long to be missed on a busy CPU: it says it waits, and a cancel ends it.
+    let waits = CaptureKind::Series {
+        count: 2,
+        interval_ms: 10_000.0,
+    };
+    let e = capture(&s.rig_for(&camera), &request(waits), &mut |_, msg| {
+        if msg == "frame 2 of 2 due" {
+            return Err(Error::cancelled("it waits"));
+        }
+        Ok(())
+    })
+    .unwrap_err();
+    assert_eq!(e.message(), "it waits");
 }
 
 #[test]

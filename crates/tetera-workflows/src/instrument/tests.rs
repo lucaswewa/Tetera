@@ -1,0 +1,857 @@
+//! The instrument for workflows, on a small virtual instrument on the CPU: each call; a cancel
+//! heard in the middle of one; the camera put back; what is refused; and the fixture's workflow
+//! run on it.
+
+use super::*;
+use crate::scan::tests::{Bench, FOCUS, bench};
+use crate::tests::{alone, shared};
+use serde_json::{Value as Json, json};
+use std::path::Path;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use tetera_core::{ErrorKind, Frame};
+use tetera_ext::{Data, Extensions, Writer};
+use tetera_hal::objective::ObjectiveMount;
+use tetera_sim::light::CHANNEL;
+
+#[allow(
+    dead_code,
+    reason = "these tests take what they need of tetera-ext's library builder"
+)]
+#[path = "../../../tetera-ext/src/tests/libraries.rs"]
+mod libraries;
+
+/// A recipe that bins a frame and measures it, and one that takes no raw frame.
+fn recipe(name: &str) -> Result<Recipe> {
+    let json = match name {
+        "view" => json!({
+            "name": "view",
+            "inputs": { "raw": { "kind": "raw" } },
+            "nodes": [
+                { "id": "small", "node": "tetera.bin", "params": { "factor": 2 },
+                  "inputs": { "raw": "raw" } },
+                { "id": "rgb", "node": "tetera.demosaic", "inputs": { "raw": "raw" } },
+                { "id": "stats", "node": "tetera.statistics", "inputs": { "image": "rgb.image" } }
+            ],
+            "outputs": { "small": "small.raw", "stats": "stats.table" }
+        }),
+        "two images" => json!({
+            "name": "two images",
+            "inputs": { "raw": { "kind": "raw" } },
+            "nodes": [
+                { "id": "small", "node": "tetera.bin", "params": { "factor": 2 },
+                  "inputs": { "raw": "raw" } },
+                { "id": "rgb", "node": "tetera.demosaic", "inputs": { "raw": "raw" } }
+            ],
+            "outputs": { "small": "small.raw", "rgb": "rgb.image" }
+        }),
+        "takes an image" => json!({
+            "name": "takes an image",
+            "inputs": { "image": { "kind": "image", "channels": 1, "sample": "u16" } },
+            "nodes": [ { "id": "smooth", "node": "tetera.bilateral",
+                         "params": { "sigma_spatial": 1.0, "sigma_range": 200 },
+                         "inputs": { "image": "image" } } ],
+            "outputs": { "smooth": "smooth.image" }
+        }),
+        _ => return Err(Error::not_found(format!("there is no recipe `{name}`"))),
+    };
+    Recipe::from_json(&json.to_string())
+}
+
+/// What a run is told, and whether it is cancelled.
+#[derive(Default)]
+struct Heard {
+    cancel: AtomicBool,
+    progress: Mutex<Vec<(f64, String)>>,
+    made: Mutex<Vec<DatasetInfo>>,
+    overdue: AtomicUsize,
+}
+
+/// Drives `b` as a run would: `f`'s result, the driver ended.
+fn drive<T>(b: &Bench, heard: &Heard, f: impl FnOnce(&mut Driver<'_>) -> T) -> T {
+    with(b, heard, |rig, control| {
+        let mut driver = Driver::new(rig, control, json!({ "id": "test.drive" }));
+        let given = f(&mut driver);
+        driver.end().unwrap();
+        given
+    })
+}
+
+/// `f`, given `b`'s rig and `heard`'s control.
+fn with<T>(
+    b: &Bench,
+    heard: &Heard,
+    f: impl FnOnce(&WorkflowRig<'_>, &WorkflowControl<'_>) -> T,
+) -> T {
+    let (registry, compute) = (Registry::stock(), Compute::cpu_only().unwrap());
+    let rig = WorkflowRig {
+        camera: &b.camera,
+        stage: b.stage.as_ref(),
+        light: b.light.as_ref(),
+        bus: &b.bus,
+        store: &b.store,
+        live: None,
+        objective: b.mount.fitted(),
+        sensor_pixel_um: 2.4,
+        pixel_size_um: None,
+        instrument: json!({ "simulated": true }),
+        recipes: &recipe,
+        registry: &registry,
+        compute: &compute,
+    };
+    let control = WorkflowControl {
+        cancelled: &|| heard.cancel.load(Ordering::Relaxed),
+        progress: &|done, message| {
+            heard
+                .progress
+                .lock()
+                .unwrap()
+                .push((done, message.to_owned()));
+        },
+        made: &|info| heard.made.lock().unwrap().push(info.clone()),
+        overdue: &|| {
+            heard.overdue.fetch_add(1, Ordering::Relaxed);
+        },
+        grace: Duration::from_secs(10),
+    };
+    f(&rig, &control)
+}
+
+/// What `request` is answered, as JSON.
+fn ask(driver: &mut Driver<'_>, request: Request) -> Result<Json> {
+    driver.ask(request).map(|a| a.json)
+}
+
+fn snap(driver: &mut Driver<'_>, settle_ms: f64) -> Result<(calls::Snapped, Data)> {
+    let how = calls::Snap {
+        recipe: None,
+        settle_ms: Some(settle_ms),
+    };
+    let answer = driver.ask(Request::Snap(how))?;
+    let snapped = serde_json::from_value(answer.json).unwrap();
+    Ok((snapped, answer.frame.unwrap()))
+}
+
+/// The mean of a raw frame's sites.
+fn mean(frame: &Data) -> f64 {
+    let Data::Raw { sites, .. } = frame else {
+        panic!("not raw")
+    };
+    sites.iter().map(|s| f64::from(*s)).sum::<f64>() / sites.len() as f64
+}
+
+fn to(x: f64, y: f64, z: f64) -> Request {
+    Request::Move {
+        to: calls::Position { x, y, z },
+    }
+}
+
+fn new_dataset(frames: u64) -> Request {
+    Request::Dataset(calls::NewDataset {
+        project: "p".into(),
+        name: "d".into(),
+        frames,
+    })
+}
+
+#[test]
+fn its_state_is_the_instruments() {
+    let b = bench(FOCUS);
+    drive(&b, &Heard::default(), |d| {
+        let state = ask(d, Request::State).unwrap();
+        assert_eq!(
+            state["position"],
+            json!({ "x": 2000.0, "y": 2000.0, "z": FOCUS })
+        );
+        assert_eq!(
+            state["objective"],
+            json!({ "name": "20x", "magnification": 20.0, "numerical_aperture": 0.42 })
+        );
+        assert_eq!(
+            state["lights"],
+            json!([{
+                "channel": CHANNEL, "on": true, "intensity": 1.0, "colour_temperature_k": 3200.0
+            }])
+        );
+        let config = b.camera.config();
+        assert_eq!(state["camera"]["gain"], config.gain);
+        assert_eq!(state["camera"]["exposure_ms"], ms(config.exposure));
+        // 192 × 128 pixels of 2.4 µm, at 20×, though the live view is binned.
+        let field: [f64; 2] = serde_json::from_value(state["field"].clone()).unwrap();
+        assert!((field[0] - 23.04).abs() < 1e-9 && (field[1] - 15.36).abs() < 1e-9);
+    });
+    b.mount.fit(None).unwrap();
+    drive(&b, &Heard::default(), |d| {
+        let state = ask(d, Request::State).unwrap();
+        assert_eq!(state["objective"], json!(null));
+        assert!((state["field"][0].as_f64().unwrap() - 460.8).abs() < 1e-9);
+    });
+}
+
+#[test]
+fn a_move_ends_where_it_was_asked() {
+    let b = bench(FOCUS);
+    drive(&b, &Heard::default(), |d| {
+        let began = Instant::now();
+        let moved = ask(d, to(2_050.0, 2_010.0, FOCUS + 2.5)).unwrap();
+        assert_eq!(moved, json!({ "x": 2050.0, "y": 2010.0, "z": FOCUS + 2.5 }));
+        assert_eq!(position(b.here()), serde_json::from_value(moved).unwrap());
+        assert!(
+            began.elapsed() < MOVE / 2,
+            "it ends once the stage is still"
+        );
+        for beyond in [
+            to(-1.0, 0.0, 0.0),
+            to(f64::NAN, 0.0, 0.0),
+            to(0.0, 0.0, 1e9),
+        ] {
+            let e = ask(d, beyond).unwrap_err();
+            assert_eq!(e.kind(), ErrorKind::InvalidArgument);
+        }
+    });
+}
+
+#[test]
+fn a_frame_is_the_whole_sensors_taken_once_the_stage_has_settled() {
+    let _cpu = alone();
+    let b = bench(FOCUS);
+    let live = b.camera.config();
+    drive(&b, &Heard::default(), |d| {
+        ask(d, to(2_020.0, 2_000.0, FOCUS)).unwrap();
+        let (_, since) = d.still.unwrap();
+        let (first, frame) = snap(d, 200.0).unwrap();
+        assert_eq!((first.frame, first.position.x), (1, 2_020.0));
+        let Data::Raw {
+            width,
+            height,
+            bits,
+            ..
+        } = frame
+        else {
+            panic!("not raw")
+        };
+        assert_eq!((width, height, bits), (192, 128, 12));
+        let meta = &d.originals[&1].1;
+        assert!(meta.exposure_start >= since.saturating_add(Duration::from_millis(200)));
+        assert_eq!(meta.position, Some(b.here()));
+        // The next is another, its stage as still as it was.
+        let start = meta.exposure_start;
+        let (second, _) = snap(d, 0.0).unwrap();
+        assert_eq!(second.frame, 2);
+        assert!(d.originals[&2].1.exposure_start > start);
+        assert_eq!(d.originals[&1].0.layout().width, 192);
+        // Freed.
+        ask(d, Request::Release { frame: 1 }).unwrap();
+        assert_eq!(d.originals.keys().copied().collect::<Vec<_>>(), [2]);
+    });
+    assert_eq!(b.camera.config(), live);
+    assert!(!b.camera.is_streaming());
+}
+
+#[test]
+fn a_settle_counts_from_when_the_stage_was_last_still() {
+    let _cpu = alone();
+    let b = bench(FOCUS);
+    drive(&b, &Heard::default(), |d| {
+        ask(d, to(2_020.0, 2_000.0, FOCUS)).unwrap();
+        let (_, since) = d.still.unwrap();
+        // Still for longer than the settle: the frame comes at once.
+        let settle = Duration::from_secs(3);
+        while b.stage.reading().unwrap().at < since.saturating_add(settle) {
+            let n = snap(d, 0.0).unwrap().0.frame;
+            ask(d, Request::Release { frame: n }).unwrap();
+        }
+        let now = b.stage.reading().unwrap().at;
+        let n = snap(d, 3_000.0).unwrap().0.frame;
+        let start = d.originals[&n].1.exposure_start;
+        assert!(
+            start < now.saturating_add(settle),
+            "no settle is waited out twice"
+        );
+        // Moved by something else since: it settles again, at the new place.
+        let away = StagePos::new(Um(2_030.0), Um(2_000.0), Um(FOCUS));
+        b.stage.move_to(away, None).unwrap();
+        let still = b.stage.wait(MOVE).unwrap().at;
+        let (snapped, _) = snap(d, 500.0).unwrap();
+        assert_eq!(snapped.position.x, 2_030.0);
+        let start = d.originals[&snapped.frame].1.exposure_start;
+        assert!(start >= still.saturating_add(Duration::from_millis(500)));
+    });
+}
+
+#[test]
+fn a_frame_is_waited_for_only_so_long() {
+    let seconds = Duration::from_secs;
+    assert_eq!(patience(seconds(3), seconds(4)), seconds(21));
+    let b = bench(FOCUS);
+    let heard = Heard::default();
+    let e = drive(&b, &heard, |d| {
+        std::thread::scope(|s| {
+            let (ends, ended) = std::sync::mpsc::channel::<()>();
+            // A wait that never ends is cancelled, and the test fails.
+            s.spawn(|| {
+                let ended = ended;
+                if ended.recv_timeout(seconds(20)).is_err() {
+                    heard.cancel.store(true, Ordering::Relaxed);
+                }
+            });
+            let e = wait::frame(&b.bus, Timestamp::default(), wait::SLICE, &|| d.check());
+            let _ = ends.send(());
+            e.map(drop).unwrap_err()
+        })
+    });
+    assert_eq!(e.kind(), ErrorKind::Timeout);
+}
+
+#[test]
+fn a_live_view_of_a_part_of_the_sensor_doesnt_make_its_frames_smaller() {
+    let b = bench(FOCUS);
+    // Its live view is a region of its small mode, binned 2 × 2.
+    let camera = crate::tests::fake();
+    with(&b, &Heard::default(), |rig, control| {
+        let rig = WorkflowRig {
+            camera: &camera,
+            live: None,
+            instrument: json!(null),
+            objective: None,
+            ..*rig
+        };
+        let driver = Driver::new(&rig, control, json!(null));
+        let config = driver.config(&calls::Camera::default()).unwrap();
+        let live = camera.config();
+        assert!(live.roi.is_some() && live.binning.x == 2);
+        assert_eq!((config.mode, config.bit_depth, config.roi), (0, 12, None));
+        assert_eq!(config.binning, Default::default());
+    });
+}
+
+#[test]
+fn many_frames_held_dont_stop_the_camera() {
+    let _cpu = alone();
+    let b = bench(FOCUS);
+    drive(&b, &Heard::default(), |d| {
+        for n in 1..=8 {
+            assert_eq!(snap(d, 0.0).unwrap().0.frame, n);
+        }
+        assert_eq!(d.originals.len(), 8);
+        snap(d, 0.0).unwrap();
+    });
+}
+
+#[test]
+fn a_frame_through_a_recipe_is_its_image_and_its_numbers() {
+    let _cpu = alone();
+    let b = bench(FOCUS);
+    drive(&b, &Heard::default(), |d| {
+        for n in 1..=2 {
+            let answer = d
+                .ask(Request::Snap(calls::Snap {
+                    recipe: Some("view".into()),
+                    settle_ms: Some(0.0),
+                }))
+                .unwrap();
+            let Some(Data::Raw { width, height, .. }) = answer.frame else {
+                panic!("not raw")
+            };
+            assert_eq!((width, height), (96, 64), "binned by the recipe");
+            assert_eq!(answer.json["frame"], n);
+            assert_eq!(answer.json["numbers"]["stats.pixels"], 192.0 * 128.0);
+        }
+        // The original is the camera's own.
+        assert_eq!(d.originals[&2].0.layout().width, 192);
+        assert_eq!(d.plans.len(), 1);
+    });
+}
+
+#[test]
+fn a_frame_after_the_light_or_the_camera_is_set_shows_it() {
+    let _cpu = alone();
+    let b = bench(FOCUS);
+    drive(&b, &Heard::default(), |d| {
+        let lit = mean(&snap(d, 0.0).unwrap().1);
+        let dark = calls::Light {
+            channel: CHANNEL.into(),
+            on: false,
+            intensity: 0.0,
+            colour_temperature_k: Some(3_200.0),
+        };
+        let set = ask(d, Request::Light(dark.clone())).unwrap();
+        assert_eq!(set, serde_json::to_value(&dark).unwrap());
+        let unlit = mean(&snap(d, 0.0).unwrap().1);
+        assert!(unlit < lit / 2.0, "{unlit} unlit, {lit} lit");
+        assert!(!b.light.state(CHANNEL).unwrap().on);
+
+        // Before the first frame and after it, what is left out stays.
+        let gain = b.camera.config().gain;
+        let set = |d: &mut Driver<'_>, exposure_ms| {
+            let camera = calls::Camera {
+                exposure_ms,
+                gain: None,
+            };
+            ask(d, Request::Camera(camera)).unwrap()
+        };
+        assert_eq!(
+            set(d, Some(3.0)),
+            json!({ "exposure_ms": 3.0, "gain": gain })
+        );
+        assert_eq!(set(d, None), json!({ "exposure_ms": 3.0, "gain": gain }));
+        snap(d, 0.0).unwrap();
+        let taken = d.originals.keys().last().unwrap();
+        assert_eq!(d.originals[taken].1.exposure, Duration::from_millis(3));
+        let bad = calls::Camera {
+            exposure_ms: Some(-1.0),
+            gain: None,
+        };
+        let e = ask(d, Request::Camera(bad)).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidArgument);
+        assert_eq!(
+            ask(d, Request::State).unwrap()["camera"]["exposure_ms"],
+            3.0
+        );
+        let louder = calls::Camera {
+            exposure_ms: None,
+            gain: Some(2.0),
+        };
+        let set = ask(d, Request::Camera(louder)).unwrap();
+        assert_eq!(set, json!({ "exposure_ms": 3.0, "gain": 2.0 }));
+        snap(d, 0.0).unwrap();
+        let taken = d.originals.keys().last().unwrap();
+        assert_eq!(d.originals[taken].1.gain, 2.0);
+    });
+    // The exposure asked before the first frame is that frame's.
+    drive(&b, &Heard::default(), |d| {
+        let camera = calls::Camera {
+            exposure_ms: Some(4.0),
+            gain: None,
+        };
+        ask(d, Request::Camera(camera)).unwrap();
+        assert!(d.before.is_none(), "the camera isn't switched for it");
+        snap(d, 0.0).unwrap();
+        assert_eq!(d.originals[&1].1.exposure, Duration::from_millis(4));
+    });
+}
+
+#[test]
+fn autofocus_finds_the_focus_and_leaves_the_stage_there() {
+    let _cpu = alone();
+    let b = bench(FOCUS + 5.0);
+    // As autofocus's own tests expose it: at 10 ms, the live view is too dark to focus.
+    b.camera
+        .configure(&CameraConfig {
+            exposure: Duration::from_millis(30),
+            ..b.camera.config()
+        })
+        .unwrap();
+    let found = drive(&b, &Heard::default(), |d| {
+        ask(d, Request::Autofocus).unwrap()
+    });
+    let z = found["z"].as_f64().unwrap();
+    assert!((z - FOCUS).abs() < 1.0, "{z}");
+    assert!((b.here().z.um() - z).abs() < 0.5);
+    b.mount.fit(None).unwrap();
+    let e = drive(&b, &Heard::default(), |d| {
+        ask(d, Request::Autofocus).unwrap_err()
+    });
+    assert_eq!(e.kind(), ErrorKind::InvalidArgument, "no objective");
+}
+
+#[test]
+fn a_dataset_has_the_cameras_frames_with_their_positions() {
+    let _cpu = alone();
+    let b = bench(FOCUS);
+    let heard = Heard::default();
+    let made = drive(&b, &heard, |d| {
+        ask(d, new_dataset(3)).unwrap();
+        assert_eq!(
+            ask(d, new_dataset(3)).unwrap_err().kind(),
+            ErrorKind::Busy,
+            "one at a time"
+        );
+        for (n, x) in [(1, 2_000.0), (2, 2_030.0)] {
+            ask(d, to(x, 2_000.0, FOCUS)).unwrap();
+            let (snapped, _) = snap(d, 20.0).unwrap();
+            let frame = snapped.frame;
+            assert_eq!(ask(d, Request::Add { frame }).unwrap(), json!(n));
+        }
+        assert_eq!(
+            ask(d, Request::Add { frame: 9 }).unwrap_err().message(),
+            "there is no frame 9"
+        );
+        let made = ask(d, Request::Finish).unwrap();
+        for after in [Request::Add { frame: 1 }, Request::Finish] {
+            assert_eq!(ask(d, after).unwrap_err().message(), "no dataset is open");
+        }
+        assert_eq!(
+            d.originals[&1].0.sites().len(),
+            192 * 128,
+            "still the workflow's"
+        );
+        made
+    });
+    assert_eq!(made["frames"], 2);
+    let info = heard.made.lock().unwrap()[0].clone();
+    assert_eq!(made["id"], info.id);
+    assert_eq!((info.kind.as_str(), info.frames), ("workflow", 2));
+    let read = b.store.read(&info.id).unwrap();
+    let metadata = read.metadata();
+    let xs: Vec<f64> = metadata
+        .frames
+        .iter()
+        .map(|f| f.position.unwrap().x.um())
+        .collect();
+    assert_eq!(xs, [2_000.0, 2_030.0]);
+    let spec = &metadata.spec;
+    assert_eq!((spec.width, spec.height), (192, 128));
+    assert!((spec.pixel_size_um - 0.12).abs() < 1e-9);
+    assert_eq!(spec.instrument["workflow"]["id"], "test.drive");
+    assert_eq!(spec.instrument["instrument"]["simulated"], true);
+    let Samples::U16(sites) = read.read(1).unwrap() else {
+        panic!("not 16 bits")
+    };
+    assert_eq!(sites.len(), 192 * 128);
+}
+
+#[test]
+fn a_dataset_left_open_is_finished_with_its_frames_or_cleared() {
+    let _cpu = alone();
+    let b = bench(FOCUS);
+    let heard = Heard::default();
+    drive(&b, &heard, |d| {
+        ask(d, new_dataset(3)).unwrap();
+        let frame = snap(d, 0.0).unwrap().0.frame;
+        ask(d, Request::Add { frame }).unwrap();
+    });
+    let made = heard.made.lock().unwrap().clone();
+    assert_eq!((made.len(), made[0].frames), (1, 1));
+    assert_eq!(b.store.read(&made[0].id).unwrap().frames(), 1);
+    drive(&b, &heard, |d| ask(d, new_dataset(3)).unwrap());
+    assert_eq!(b.store.datasets("p").unwrap().len(), 1, "the empty one");
+}
+
+/// Asks for `request`, cancelled once `when` says so: how long after that it was answered. The
+/// camera put back after it isn't counted: the virtual one finishes the frame it renders, which
+/// takes a busy CPU a second.
+fn cancelled_in(b: &Bench, request: Request, when: impl Fn() -> bool + Sync) -> (Duration, Error) {
+    let heard = Heard::default();
+    let told = Mutex::new(None);
+    let (answered, e) = drive(b, &heard, |d| {
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                let until = Instant::now() + Duration::from_secs(20);
+                while !when() && Instant::now() < until {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                *told.lock().unwrap() = Some(Instant::now());
+                heard.cancel.store(true, Ordering::Relaxed);
+            });
+            let e = ask(d, request).unwrap_err();
+            (Instant::now(), e)
+        })
+    });
+    let told = told.into_inner().unwrap().unwrap();
+    (answered.saturating_duration_since(told), e)
+}
+
+#[test]
+fn a_cancel_stops_a_move_within_a_second() {
+    let _cpu = shared();
+    let b = bench(FOCUS);
+    let far = 90_000.0;
+    let moving = || b.here().x.um() > 2_100.0;
+    let (after, e) = cancelled_in(&b, to(far, 2_000.0, FOCUS), moving);
+    assert_eq!(e.kind(), ErrorKind::Cancelled);
+    assert!(after < Duration::from_secs(1), "{after:?}");
+    let reading = b.stage.reading().unwrap();
+    assert!(reading.state.is_still(), "{reading:?}");
+    assert!(reading.position.x.um() < far, "{reading:?}");
+}
+
+#[test]
+fn a_cancel_stops_a_snap_and_an_autofocus_within_a_second() {
+    let _cpu = alone();
+    let b = bench(FOCUS + 5.0);
+    let live = b.camera.config();
+    let settling = calls::Snap {
+        recipe: None,
+        settle_ms: Some(50_000.0),
+    };
+    let streaming = || b.bus.published() > 1;
+    let (after, e) = cancelled_in(&b, Request::Snap(settling), streaming);
+    assert_eq!(e.kind(), ErrorKind::Cancelled);
+    assert!(after < Duration::from_secs(1), "{after:?}");
+    assert_eq!(b.camera.config(), live);
+    // Streaming already, so that autofocus doesn't stop the camera itself.
+    b.camera.start(b.bus.clone()).unwrap();
+    let before = b.here().z;
+    let focusing = || b.here().z != before;
+    let (after, e) = cancelled_in(&b, Request::Autofocus, focusing);
+    assert_eq!(e.kind(), ErrorKind::Cancelled);
+    assert!(after < Duration::from_secs(1), "{after:?}");
+    assert!(b.camera.is_streaming());
+    b.camera.stop().unwrap();
+}
+
+/// Where frames are lost.
+struct Nowhere;
+
+impl FrameSink for Nowhere {
+    fn deliver(&self, _: Frame) {}
+}
+
+#[test]
+fn a_cancel_stops_an_autofocus_that_waits_for_a_frame() {
+    let _cpu = alone();
+    let b = bench(FOCUS + 5.0);
+    let heard = Heard::default();
+    let before = b.here().z;
+    with(&b, &heard, |rig, control| {
+        // No frame comes: it waits for ten seconds, then fails for want of one.
+        let rig = WorkflowRig {
+            live: Some(Arc::new(Nowhere)),
+            instrument: json!(null),
+            objective: rig.objective.clone(),
+            ..*rig
+        };
+        let mut driver = Driver::new(&rig, control, json!(null));
+        let e = std::thread::scope(|s| {
+            s.spawn(|| {
+                let until = Instant::now() + Duration::from_secs(20);
+                let waiting = || b.here().z != before && b.stage.wait(wait::SLICE).is_ok();
+                while !waiting() && Instant::now() < until {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                heard.cancel.store(true, Ordering::Relaxed);
+            });
+            ask(&mut driver, Request::Autofocus).unwrap_err()
+        });
+        assert_eq!(e.kind(), ErrorKind::Cancelled, "{e}");
+        driver.end().unwrap();
+    });
+}
+
+#[test]
+fn cancelled_no_call_is_answered_but_a_frame_is_freed() {
+    let _cpu = alone();
+    let b = bench(FOCUS);
+    let heard = Heard::default();
+    drive(&b, &heard, |d| {
+        snap(d, 0.0).unwrap();
+        heard.cancel.store(true, Ordering::Relaxed);
+        for request in [
+            Request::State,
+            to(2_010.0, 2_000.0, FOCUS),
+            Request::Autofocus,
+            Request::Snap(calls::Snap::default()),
+            new_dataset(1),
+        ] {
+            let e = ask(d, request).unwrap_err();
+            assert_eq!(e.kind(), ErrorKind::Cancelled);
+        }
+        ask(d, Request::Release { frame: 1 }).unwrap();
+        assert!(d.originals.is_empty());
+    });
+    assert_eq!(b.here().x.um(), 2_000.0);
+}
+
+#[test]
+fn what_it_cant_do_is_refused_and_the_camera_isnt_touched() {
+    let b = bench(FOCUS);
+    let heard = Heard::default();
+    drive(&b, &heard, |d| {
+        let through = |name: &str| {
+            Request::Snap(calls::Snap {
+                recipe: Some(name.into()),
+                settle_ms: None,
+            })
+        };
+        let settling = |settle_ms| {
+            Request::Snap(calls::Snap {
+                recipe: None,
+                settle_ms: Some(settle_ms),
+            })
+        };
+        let cant = "can't take a workflow's frame: such a recipe takes one raw frame";
+        for (request, said) in [
+            (through("none"), "there is no recipe `none`"),
+            (through("two images"), cant),
+            (through("takes an image"), cant),
+            (settling(-1.0), "a settle of -1 ms: it is from 0 to 60000"),
+            (settling(f64::NAN), "a settle of NaN ms"),
+            (settling(60_001.0), "a settle of 60001 ms"),
+            (Request::Add { frame: 1 }, "there is no frame 1"),
+            (Request::Finish, "no dataset is open"),
+            (
+                Request::Progress {
+                    done: f64::NAN,
+                    message: String::new(),
+                },
+                "a progress of NaN",
+            ),
+            (
+                Request::Light(calls::Light {
+                    channel: "blue".into(),
+                    ..calls::Light::default()
+                }),
+                "the light has no channel named \"blue\"",
+            ),
+        ] {
+            let e = ask(d, request).unwrap_err();
+            assert!(e.message().contains(said), "{}: {said}", e.message());
+        }
+        assert!(d.before.is_none() && !b.camera.is_streaming());
+        for (done, message) in [(0.25, "a quarter"), (7.0, "past the end")] {
+            let message = message.to_owned();
+            ask(d, Request::Progress { done, message }).unwrap();
+        }
+    });
+    assert_eq!(
+        *heard.progress.lock().unwrap(),
+        [(0.25, "a quarter".into()), (1.0, "past the end".into())]
+    );
+}
+
+#[test]
+fn a_stage_moved_by_something_else_during_a_frame_fails_it() {
+    let _cpu = alone();
+    let b = bench(FOCUS);
+    let moved = AtomicBool::new(false);
+    // The first look for a cancel once the camera streams is in the wait for the frame.
+    let moving = || {
+        if b.camera.is_streaming() && !moved.swap(true, Ordering::Relaxed) {
+            let here = b.here();
+            let away = StagePos::new(here.x + Um(5.0), here.y, here.z);
+            b.stage.move_to(away, None).unwrap();
+            b.stage.wait(MOVE).unwrap();
+        }
+        false
+    };
+    let why = with(&b, &Heard::default(), |rig, control| {
+        let control = WorkflowControl {
+            cancelled: &moving,
+            ..*control
+        };
+        let mut driver = Driver::new(rig, &control, json!(null));
+        let why = snap(&mut driver, 0.0).map(drop).unwrap_err();
+        driver.end().unwrap();
+        why
+    });
+    assert_eq!(why.kind(), ErrorKind::Hardware);
+    assert!(
+        why.message().starts_with("the stage moved from"),
+        "{}",
+        why.message()
+    );
+}
+
+/// The fixture's workflow, installed in `b`'s scratch folder.
+fn fixture(b: &Bench) -> ExtensionWorkflow {
+    let root = b.scratch.0.join("extensions");
+    let mut writer = Writer::new();
+    let manifest = r#"id = "org.example.workflow"
+name = "Workflow"
+publisher = "Example"
+version = "0.1.0"
+license = "MIT"
+description = "A workflow that does as its parameters say."
+extension-api = "^1"
+kind = "rust"
+permissions = ["instrument"]
+
+[provides]
+workflows = ["fixture.does"]
+
+[rust]
+library = "lib/libext_fixture_workflow.so"
+"#;
+    let library = libraries::library("ext-fixture-workflow");
+    writer
+        .file("manifest.toml", manifest.as_bytes())
+        .unwrap()
+        .file(
+            "lib/libext_fixture_workflow.so",
+            &std::fs::read(Path::new(&library)).unwrap(),
+        )
+        .unwrap();
+    let package = std::io::Cursor::new(writer.finish().unwrap());
+    Extensions::open(&root).unwrap().install(package).unwrap();
+    let mut extensions = Extensions::open(&root).unwrap();
+    extensions.load();
+    extensions.register_workflows();
+    extensions.workflow("fixture.does").unwrap().clone()
+}
+
+fn run(b: &Bench, heard: &Heard, params: Json) -> Result<WorkflowResult> {
+    let workflow = fixture(b);
+    with(b, heard, |rig, control| {
+        run_workflow(rig, &workflow, &params, control)
+    })
+}
+
+#[test]
+fn an_extensions_workflow_drives_it_through_every_call() {
+    let _cpu = alone();
+    let b = bench(FOCUS);
+    b.camera.start(b.bus.clone()).unwrap();
+    let live = b.camera.config();
+    let heard = Heard::default();
+    let done = run(&b, &heard, json!({ "does": "tour", "x": 2_020.0 })).unwrap();
+    let result = &done.result;
+    assert_eq!(result["moved"]["x"], 2_020.0);
+    assert_eq!(result["light"]["intensity"], 0.5);
+    assert_eq!(result["camera"]["exposure_ms"], 4.0);
+    assert_eq!(result["refused"], "there is no recipe `missing`");
+    assert_eq!(result["at"]["x"], 2_020.0);
+    assert!(result["sums"][0].as_u64().unwrap() > 0);
+    assert_eq!(result["numbers"]["stats.pixels"], 192.0 * 128.0);
+    assert_eq!(result["added"], 1);
+    assert_eq!(done.datasets.len(), 1);
+    assert_eq!(result["made"]["id"], done.datasets[0].id);
+    assert!(done.seconds > 0.0);
+    let read = b.store.read(&done.datasets[0].id).unwrap();
+    assert_eq!(
+        read.metadata().spec.instrument["workflow"],
+        json!({
+            "id": "fixture.does", "extension": "org.example.workflow", "version": "0.1.0",
+            "parameters": { "does": "tour", "x": 2_020.0 },
+        })
+    );
+    assert_eq!(read.metadata().spec.instrument["camera"]["exposure"], 4.0);
+    // As it was: the binned mode, streaming.
+    assert_eq!(b.camera.config(), live);
+    assert!(b.camera.is_streaming());
+    assert_eq!(heard.progress.lock().unwrap().len(), 1);
+    b.camera.stop().unwrap();
+}
+
+#[test]
+fn after_a_run_that_fails_or_is_cancelled_the_camera_is_as_it_was() {
+    let _cpu = alone();
+    let b = bench(FOCUS);
+    b.camera.start(b.bus.clone()).unwrap();
+    let live = b.camera.config();
+    // Nine frames kept: the ninth is refused, so the run fails with the camera switched.
+    let heard = Heard::default();
+    let params = json!({ "does": "frames", "count": 9, "kept": 9 });
+    let e = run(&b, &heard, params).unwrap_err();
+    assert!(e.message().contains("frames are lent already"), "{e}");
+    assert_eq!(b.camera.config(), live);
+    assert!(b.camera.is_streaming());
+    // Cancelled while it moves.
+    let heard = Heard::default();
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            let until = Instant::now() + Duration::from_secs(20);
+            while b.here().x.um() > 1_900.0 && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            heard.cancel.store(true, Ordering::Relaxed);
+        });
+        let e = run(&b, &heard, json!({ "does": "moves" })).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::Cancelled);
+    });
+    assert!(b.stage.reading().unwrap().state.is_still());
+    assert_eq!(heard.overdue.load(Ordering::Relaxed), 0);
+    assert_eq!(b.camera.config(), live);
+    assert!(b.camera.is_streaming());
+    b.camera.stop().unwrap();
+}

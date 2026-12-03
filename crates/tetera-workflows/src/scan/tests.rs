@@ -304,20 +304,21 @@ fn autofocus_is_due_as_its_schedule_says() {
 }
 
 /// The section's bottom; its middle, 2 µm above, is the true focus.
-const FOCUS: f64 = 1_002.0;
+pub(crate) const FOCUS: f64 = 1_002.0;
 
 /// A small virtual instrument at 20× on the CPU, in real time, the camera in its binned live
 /// mode, and a store with a project `p`.
-struct Bench {
-    _scratch: Scratch,
-    stage: Arc<VirtualStage>,
-    mount: Arc<ManualObjectiveMount>,
-    camera: VirtualCamera,
-    bus: Arc<FrameBus>,
-    store: Store,
+pub(crate) struct Bench {
+    pub(crate) scratch: Scratch,
+    pub(crate) stage: Arc<VirtualStage>,
+    pub(crate) mount: Arc<ManualObjectiveMount>,
+    pub(crate) light: Arc<VirtualIllumination>,
+    pub(crate) camera: VirtualCamera,
+    pub(crate) bus: Arc<FrameBus>,
+    pub(crate) store: Store,
 }
 
-fn bench(z: f64) -> Bench {
+pub(crate) fn bench(z: f64) -> Bench {
     let scratch = Scratch::new();
     let store = Store::open(&scratch.0.join("data")).unwrap();
     store.create_project("p").unwrap();
@@ -339,7 +340,7 @@ fn bench(z: f64) -> Bench {
         .unwrap(),
     ));
     mount.fit(Some("20x")).unwrap();
-    let light = VirtualIllumination::new(1_000.0, 0.05);
+    let light = Arc::new(VirtualIllumination::new(1_000.0, 0.05));
     light
         .set(
             CHANNEL,
@@ -354,7 +355,7 @@ fn bench(z: f64) -> Bench {
         Scene {
             stage: stage.clone(),
             objectives: mount.clone(),
-            light: Arc::new(light),
+            light: light.clone(),
             sample: HeSample::new(7, SectionConfig::default()).unwrap(),
         },
         VirtualCameraConfig {
@@ -377,9 +378,10 @@ fn bench(z: f64) -> Bench {
         })
         .unwrap();
     Bench {
-        _scratch: scratch,
+        scratch,
         stage,
         mount,
+        light,
         camera,
         bus: FrameBus::new(),
         store,
@@ -401,7 +403,7 @@ impl Bench {
         }
     }
 
-    fn here(&self) -> StagePos {
+    pub(crate) fn here(&self) -> StagePos {
         self.stage.reading().unwrap().position
     }
 }

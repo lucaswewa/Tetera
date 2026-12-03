@@ -49,6 +49,12 @@ impl Answer {
             .map_err(|e| Error::internal(format!("an answer that isn't JSON: {e}")))?;
         Ok(Self { json, frame: None })
     }
+
+    /// The same answer, lending a copy of `value`, a frame or an image on the host.
+    pub fn lending(mut self, value: &tetera_pipeline::Value) -> Result<Self> {
+        self.frame = Some(crate::nodes::to_data(value).map_err(Error::internal)?);
+        Ok(self)
+    }
 }
 
 /// What a run is given.
