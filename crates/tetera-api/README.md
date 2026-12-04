@@ -356,9 +356,11 @@ A workflow reads a saved scan while the microscope is busy with something else (
 2. A 5 × 5 snake scan is taken.
 3. A long capture starts. It is a hardware job, so it holds the microscope.
 4. While the capture runs, the workflow `fixture.reads` runs as a compute job. It reads every frame of the scan, and where the stage was for each. It keeps a table of the positions with the scan.
-5. It prints the positions, and checks each against the one the scan recorded for its tile. It checks the reader finished while the capture was still running. Then the capture is cancelled.
+5. It prints the positions, and checks each against the one the scan recorded for its tile. It checks the reader finished while the capture was still running.
+6. With `-- --python` (P3.02a′), a Python workflow, `fixture.py_reads`, does the same while the capture still runs. Its code is in [`examples/python/reader.py`](examples/python/reader.py). It needs uv.
+7. The capture is cancelled.
 
-`-- --smoke` takes a small sensor and a shorter capture.
+`-- --smoke` takes a small sensor and a shorter capture, and runs the Python workflow only with `TETERA_PYTHON=1`.
 
 ## The live view
 

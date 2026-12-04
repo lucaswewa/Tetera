@@ -107,3 +107,9 @@ The calls drive the real instrument now, in `tetera-workflows`' `run_workflow`.
 5. **A dataset is read only once it is finished.** One still being written is refused as busy.
 6. **A frame read can't be added to a dataset.** Only frames the camera took can be (decision 6).
 7. **When a dataset didn't record where a frame was taken,** `dataset_info` gives `null` for its place, and the frame read gives NaN ("not a number") for x, y and z. Never a made-up zero.
+
+## Amendment: P3.02a′, reading saved datasets in Python
+
+1. **Python's `Instrument` has the same two calls,** `dataset_info` and `read_frame`. They go through the same checks on the host as Rust's.
+2. **A frame read is a `Frame`,** like a snapped one, and is freed the same ways. It has no `numbers`. Where the dataset didn't record its position, it has NaN for x, y and z, as in Rust.
+3. **A Python workflow without the `instrument` permission runs as a compute job,** as a Rust one does. The host needed no change for it.
