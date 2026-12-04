@@ -70,8 +70,13 @@ pub(super) fn pack(root: &Path, dir: &Path, leak_node: bool) -> Result<Vec<PathB
     if !packed.success {
         return Err(format!("the extensions won't pack: {}", log.display()));
     }
-    let mut packages: Vec<PathBuf> = std::fs::read_dir(&into)
-        .map_err(|e| format!("{}: {e}", into.display()))?
+    packages_in(&into)
+}
+
+/// The packages in `folder`, its `.tetx` files, by name.
+pub(super) fn packages_in(folder: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut packages: Vec<PathBuf> = std::fs::read_dir(folder)
+        .map_err(|e| format!("{}: {e}", folder.display()))?
         .flatten()
         .map(|entry| entry.path())
         .filter(|path| path.extension().is_some_and(|e| e == "tetx"))
@@ -215,19 +220,22 @@ pub(super) fn kills(
     back: Duration,
     workers: &dyn Fn() -> Vec<u32>,
 ) {
-    // Waits until `until` is so, for up to `time`: whether it was, or none once halted.
+    // Waits until `until` is so, for up to `time`: whether it was, or none once halted. The
+    // halt is looked at first, each time, so a wait that ends at once still sees it.
     let wait = |time: Duration, until: &dyn Fn() -> bool| {
         let began = Instant::now();
-        while began.elapsed() < time {
+        loop {
             if halt.load(Ordering::Relaxed) {
                 return None;
             }
             if until() {
                 return Some(true);
             }
+            if began.elapsed() >= time {
+                return Some(false);
+            }
             std::thread::sleep(LOOK.min(time));
         }
-        Some(false)
     };
     while wait(every, &|| false).is_some() {
         let killed = workers();

@@ -73,6 +73,29 @@ fn extensions_that_wont_pack_are_said() {
 }
 
 #[test]
+fn the_packages_are_the_tetx_files_by_name() {
+    let dir = scratch("listed");
+    for name in ["b.tetx", "a.tetx", "c.txt", "tetx"] {
+        std::fs::write(dir.join(name), b"").unwrap();
+    }
+    std::fs::create_dir(dir.join("d")).unwrap();
+    let found = packages_in(&dir).unwrap();
+    assert_eq!(found, [dir.join("a.tetx"), dir.join("b.tetx")]);
+    let why = packages_in(&dir.join("none")).unwrap_err();
+    assert!(why.contains("none"), "{why}");
+}
+
+#[test]
+fn the_kills_stop_when_halted_even_with_no_time_to_wait() {
+    let load = Load::default();
+    let halt = AtomicBool::new(true);
+    let began = Instant::now();
+    kills(&load, &halt, Duration::ZERO, Duration::ZERO, &Vec::new);
+    assert!(began.elapsed() < BACK, "{:?}", began.elapsed());
+    assert_eq!(load.kills.load(Ordering::Relaxed), 0);
+}
+
+#[test]
 fn a_servers_workers_are_its_own_and_their_memory_is_read() {
     // Two processes of this one, which is the server: one is called as a worker is.
     let process = |name: &str| {

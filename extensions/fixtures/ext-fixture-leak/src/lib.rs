@@ -10,6 +10,9 @@ use tetera_ext_sdk::{Host, Input, Node, NodeDescriptor, Outputs, Port, PortType,
 /// What a run leaks: at the soak's live rate, some 8 frames a second, about a mebibyte a second.
 const LEAKED: usize = 144 << 10;
 
+// Enough for the soak to see within its five minutes.
+const _: () = assert!(LEAKED >= 128 << 10, "the soak needs a leak it can see");
+
 /// `fixture.leak` has no parameters.
 #[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -55,3 +58,6 @@ impl Step for Params {
 }
 
 tetera_ext_sdk::export!(nodes: [Leak]);
+
+#[cfg(test)]
+mod tests;
