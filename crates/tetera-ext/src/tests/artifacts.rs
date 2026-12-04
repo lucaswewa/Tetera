@@ -8,6 +8,7 @@ use crate::artifacts::{Did, Making};
 use crate::calls::Data;
 use crate::host::{Call, HOST};
 use crate::loader::{Loaded, load_library};
+use crate::worker::{Drafts, MemoryFor, Pool};
 use crate::workflows::{Answer, GRACE, Instrument, Run, Work};
 use crate::{Manifest, Step};
 use serde_json::{Value as Json, json};
@@ -665,14 +666,14 @@ fn a_pyramid_by_regions_is_a_workflows_and_one_held_whole_takes_no_region() {
 
 /// A pretend instrument that begins pyramids by regions in a real store, with its one dataset,
 /// written while they are.
-struct Stores {
-    store: Store,
-    dataset: String,
+pub(super) struct Stores {
+    pub(super) store: Store,
+    pub(super) dataset: String,
     writing: Option<DatasetWriter>,
 }
 
 impl Stores {
-    fn new(scratch: &Scratch) -> Self {
+    pub(super) fn new(scratch: &Scratch) -> Self {
         let store = Store::open(&scratch.0).unwrap();
         store.create_project("p").unwrap();
         let spec = DatasetSpec {
@@ -696,7 +697,7 @@ impl Stores {
     }
 
     /// Finishes its dataset, of one frame, so that its artifacts may be listed.
-    fn finish(&mut self) {
+    pub(super) fn finish(&mut self) {
         let mut writing = self.writing.take().unwrap();
         let meta = tetera_core::FrameMeta::default();
         writing
@@ -803,4 +804,105 @@ fn a_workflows_regions_go_to_the_store_as_they_come() {
         finish.message().contains("there is no artifact"),
         "{finish}"
     );
+}
+
+#[test]
+fn a_workers_region_comes_through_memory_made_for_it_alone() {
+    let scratch = Scratch::new();
+    let mut stores = Stores::new(&scratch);
+    let begin = |stores: &mut Stores, contents: Json| {
+        let new = serde_json::from_value(json!({ "name": "m", "contents": contents })).unwrap();
+        stores.begin(new, maker(), None).unwrap()
+    };
+    let mosaic = json!({ "kind": "pyramid", "size": [600, 300], "channels": 3, "sample": "u16" });
+    let mut drafts = Drafts::new(maker());
+    let id = drafts.making.hold(begin(&mut stores, mosaic));
+    let pool = &mut Pool::default();
+    let region = |at, size| MemoryFor::Region { at, size };
+    let given = |at, size| {
+        Ok(Request::Region {
+            id: id.clone(),
+            at,
+            size,
+        })
+    };
+    // As large as the region, and the worker's pixels copied out of it.
+    let name = drafts
+        .make(id.clone(), region([590, 0], [10, 2]), pool)
+        .unwrap();
+    let path = std::path::Path::new("/dev/shm").join(&name);
+    assert_eq!(std::fs::metadata(&path).unwrap().len(), 10 * 2 * 3 * 2);
+    let samples: Vec<u16> = (0..60).map(|i| i * 1_000).collect();
+    let bytes: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+    std::fs::write(&path, bytes).unwrap();
+    let pixels = drafts.pixels(&given([590, 0], [10, 2]), pool).unwrap();
+    assert_eq!(pixels, Some(Pixels::U16(samples)));
+    drafts.making.ask(given([590, 0], [10, 2]), pixels).unwrap();
+    // Memory made for one region, given for another, is refused; and given twice.
+    drafts
+        .make(id.clone(), region([0, 0], [2, 2]), pool)
+        .unwrap();
+    let why = drafts.pixels(&given([2, 0], [2, 2]), pool).unwrap_err();
+    let other = "a region of 2 × 2 at (2, 0), without memory that was made for it";
+    assert_eq!(why.message(), other);
+    // It stays for the region it was made for, once.
+    assert!(
+        drafts
+            .pixels(&given([0, 0], [2, 2]), pool)
+            .unwrap()
+            .is_some()
+    );
+    let why = drafts.pixels(&given([0, 0], [2, 2]), pool).unwrap_err();
+    assert!(why.message().contains("at (0, 0), without memory"), "{why}");
+    // A region is checked before its memory is made: inside, within the run's bytes, and of a
+    // pyramid written by regions; nor is a part's made for one.
+    let why = drafts
+        .make(id.clone(), region([599, 0], [2, 2]), pool)
+        .unwrap_err();
+    assert!(
+        why.message()
+            .contains("not inside artifact \"m\"'s 600 × 300"),
+        "{why}"
+    );
+    drafts.making.most_bytes = 23;
+    let why = drafts
+        .make(id.clone(), region([0, 0], [2, 2]), pool)
+        .unwrap_err();
+    assert_eq!(why.kind(), ErrorKind::Busy, "{why}");
+    drafts.making.most_bytes = 24;
+    drafts
+        .make(id.clone(), region([0, 0], [2, 2]), pool)
+        .unwrap();
+    let why = drafts
+        .make(id.clone(), MemoryFor::Part { part: 0 }, pool)
+        .unwrap_err();
+    assert!(
+        why.message()
+            .contains("is written by regions, not a part at a time")
+    );
+    let image = json!({ "kind": "image", "width": 2, "height": 2, "channels": 3, "sample": "u8" });
+    let artifact = json!({ "name": "i", "contents": image });
+    let image = to(drafts
+        .making
+        .ask(Ok(Request::Begin { artifact }), None)
+        .unwrap());
+    let why = drafts
+        .make(image.clone(), region([0, 0], [2, 2]), pool)
+        .unwrap_err();
+    assert!(
+        why.message()
+            .contains("is given a part at a time, not by regions")
+    );
+    // A part's, as before: in memory used again, and as many pixels copied out as it takes.
+    let part = MemoryFor::Part { part: 0 };
+    let name = drafts.make(image.clone(), part, pool).unwrap();
+    let path = std::path::Path::new("/dev/shm").join(&name);
+    // In place: the segment is larger than the part.
+    let mut segment = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+    let samples: Vec<u8> = (1..=12).collect();
+    std::io::Write::write_all(&mut segment, &samples).unwrap();
+    let given = Ok(Request::Part { id: image, part: 0 });
+    let pixels = drafts.pixels(&given, pool).unwrap();
+    assert_eq!(pixels, Some(Pixels::U8(samples)));
+    assert!(drafts.end(pool).is_empty());
 }

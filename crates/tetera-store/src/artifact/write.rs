@@ -130,20 +130,20 @@ impl ArtifactWriter {
         Ok(())
     }
 
-    /// Writes a region of a pyramid written by regions: `pixels`, `size` wide and high, at `at` on
-    /// its largest level, row by row, its channels interleaved. It takes the place of what was
-    /// written there before.
-    pub fn region(&mut self, at: [u32; 2], size: [u32; 2], pixels: Pixels) -> Result<()> {
+    /// What a region `size` wide and high at `at` takes: its samples' type, and how many. It is
+    /// refused unless this is a pyramid written by regions, and the region is inside its largest
+    /// level, of at most [`MAX_REGION_BYTES`].
+    pub fn takes(&self, at: [u32; 2], size: [u32; 2]) -> Result<(SampleType, u64)> {
         let name = &self.info.name;
         let (
-            Some(written),
+            Some(_),
             Contents::Pyramid {
                 levels,
                 channels,
                 sample,
                 ..
             },
-        ) = (&mut self.regions, &self.contents)
+        ) = (&self.regions, &self.contents)
         else {
             return Err(Error::invalid_argument(format!(
                 "artifact {name:?} is given a part at a time, not by regions"
@@ -160,22 +160,32 @@ impl ArtifactWriter {
             )));
         }
         let samples = u64::from(w) * u64::from(h) * u64::from(*channels);
-        let bytes = samples * pixels.sample().bytes();
+        let bytes = samples * sample.bytes();
         if bytes > MAX_REGION_BYTES {
             return Err(Error::invalid_argument(format!(
                 "a region of {bytes} bytes: at most {MAX_REGION_BYTES}"
             )));
         }
-        if pixels.len() as u64 != samples || pixels.sample() != *sample {
+        Ok((*sample, samples))
+    }
+
+    /// Writes a region of a pyramid written by regions: `pixels`, `size` wide and high, at `at` on
+    /// its largest level, row by row, its channels interleaved. It takes the place of what was
+    /// written there before.
+    pub fn region(&mut self, at: [u32; 2], size: [u32; 2], pixels: Pixels) -> Result<()> {
+        let (sample, samples) = self.takes(at, size)?;
+        if pixels.len() as u64 != samples || pixels.sample() != sample {
             return Err(Error::invalid_argument(format!(
                 "a region of {} samples of type {:?}: it takes {samples} of type {sample:?}",
                 pixels.len(),
                 pixels.sample()
             )));
         }
+        let ([x, y], [w, h]) = (at, size);
         let (x, y, w, h) = (u64::from(x), u64::from(y), u64::from(w), u64::from(h));
-        let place = ArraySubset::new_with_ranges(&[0..u64::from(*channels), y..y + h, x..x + w]);
-        let n = usize::from(*channels);
+        let channels = samples / (w * h);
+        let place = ArraySubset::new_with_ranges(&[0..channels, y..y + h, x..x + w]);
+        let n = channels as usize;
         let array = &self.arrays[0];
         match pixels {
             Pixels::U8(s) => array.store_array_subset(&place, planes(s, n)),
@@ -183,7 +193,9 @@ impl ArtifactWriter {
             Pixels::F32(s) => array.store_array_subset(&place, planes(s, n)),
         }
         .map_err(zarr)?;
-        written.add(at, size);
+        if let Some(written) = &mut self.regions {
+            written.add(at, size);
+        }
         Ok(())
     }
 

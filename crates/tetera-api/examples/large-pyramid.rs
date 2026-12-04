@@ -14,6 +14,11 @@
 //!
 //! Run it with `cargo run --release -p tetera-api --example large-pyramid`; `-- --smoke` writes
 //! a 3,000 × 2,000 pyramid, in tiles of 512.
+//!
+//! `-- --python` writes the same pyramid from a Python workflow (P3.02d′), `fixture.py_mosaic`
+//! in `examples/python/mosaic.py`, whose memory is read too: it must also grow by less than
+//! 512 MiB. Each tile goes through shared memory made for it. With `--smoke`, the Python
+//! workflow runs only with `TETERA_PYTHON=1`.
 
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -59,7 +64,10 @@ library = "lib/libext_fixture_artifacts.so"
 const MOST_MIB: f64 = 512.0;
 
 fn main() -> Fallible<()> {
-    let smoke = std::env::args().any(|a| a == "--smoke");
+    let asked = |flag: &str| std::env::args().any(|a| a == flag);
+    let smoke = asked("--smoke");
+    let with_python = std::env::var("TETERA_PYTHON").is_ok_and(|v| v == "1");
+    let python = asked("--python") || smoke && with_python;
     let (size, tile) = if smoke {
         ([3_000, 2_000], 512)
     } else {
@@ -74,7 +82,7 @@ fn main() -> Fallible<()> {
     let root = std::env::temp_dir().join(format!("tetera-large-pyramid-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let runtime = tokio::runtime::Runtime::new()?;
-    let result = run(&runtime, &instrument, &root, size, tile);
+    let result = run(&runtime, &instrument, &root, size, tile, python);
     let _ = std::fs::remove_dir_all(&root);
     result?;
     if smoke {
@@ -89,10 +97,16 @@ fn run(
     root: &Path,
     size: [u32; 2],
     tile: u32,
+    python: bool,
 ) -> Fallible<()> {
     // Installed, then loaded at the next start, as any extension is.
     let server = Server::start(runtime, instrument, root)?;
-    let (status, done) = upload(server.addr, &package()?)?;
+    let package = if python {
+        python_package()?
+    } else {
+        package()?
+    };
+    let (status, done) = upload(server.addr, &package)?;
     println!("Installed {} {}: {status}", done["id"], done["version"]);
     server.stop(runtime)?;
     let server = Server::start(runtime, instrument, root)?;
@@ -114,20 +128,25 @@ fn run(
     let peak_reset = std::fs::write("/proc/self/clear_refs", "5").is_ok();
     let [w, h] = size;
     let pixels = f64::from(w) * f64::from(h) * 3.0;
+    let (workflow, parameters) = if python {
+        let asked = json!({ "width": w, "height": h, "tile": tile, "dataset": dataset });
+        ("fixture.py_mosaic", asked)
+    } else {
+        let pyramid = json!({
+            "name": "mosaic", "size": size, "channels": 3, "sample": "u8", "tiles": tile,
+            "dataset": dataset,
+        });
+        ("fixture.keeps", json!({ "acts": [{ "regions": pyramid }] }))
+    };
     println!(
-        "\n`fixture.keeps` writes a {w} × {h} colour pyramid in tiles of {tile}: {:.2} GB of \
+        "\n`{workflow}` writes a {w} × {h} colour pyramid in tiles of {tile}: {:.2} GB of \
          pixels. The server holds {before:.0} MiB before it.\n",
         pixels / 1e9
     );
-    let pyramid = json!({
-        "name": "mosaic", "size": size, "channels": 3, "sample": "u8", "tiles": tile,
-        "dataset": dataset,
-    });
-    let asked =
-        json!({ "workflow": "fixture.keeps", "parameters": { "acts": [{ "regions": pyramid }] } });
+    let asked = json!({ "workflow": workflow, "parameters": parameters });
     let began = Instant::now();
     let job = id(&invoke(addr, "/workflows/run", asked)?)?.to_owned();
-    let (ended, most, tiled) = watched(addr, &job, before)?;
+    let (ended, most, tiled, worker) = watched(addr, &job, before)?;
     let took = began.elapsed().as_secs_f64();
     let tiled = (tiled - began).as_secs_f64();
     if ended["state"] != "succeeded" {
@@ -169,6 +188,16 @@ fn run(
         "The server's memory grew by at most {grew:.0} MiB{} (the aim: under {MOST_MIB:.0}).",
         if peak_reset { "" } else { ", as sampled" }
     );
+    if python {
+        let held = worker.ok_or("the worker wasn't seen")?;
+        println!(
+            "The Python worker held at most {held:.0} MiB in all, Python and NumPy among it (the \
+             aim: under {MOST_MIB:.0} more)."
+        );
+        if held >= MOST_MIB {
+            return Err(format!("the worker held {held:.0} MiB").into());
+        }
+    }
     server.stop(runtime)?;
     instrument.unload()?;
 
@@ -201,20 +230,51 @@ fn memory() -> Fallible<(f64, f64)> {
     Ok((field("VmRSS:"), field("VmHWM:")))
 }
 
+/// The most memory that any Python worker this process started has held since it started,
+/// MiB, if there is one. A workflow's run has a worker of its own, beside those that are idle.
+fn worker_memory() -> Option<f64> {
+    let me = format!("PPid:\t{}", std::process::id());
+    let mut most: Option<f64> = None;
+    for dir in std::fs::read_dir("/proc").ok()?.flatten() {
+        let Ok(status) = std::fs::read_to_string(dir.path().join("status")) else {
+            continue;
+        };
+        let python = status.lines().any(|l| l.starts_with("Name:\tpython"));
+        if !python || !status.lines().any(|l| l == me) {
+            continue;
+        }
+        let peak = status.lines().find_map(|l| l.strip_prefix("VmHWM:"));
+        let kb = peak.and_then(|p| p.trim().trim_end_matches("kB").trim().parse::<f64>().ok());
+        if let Some(kb) = kb {
+            most = Some(most.map_or(kb, |m| m.max(kb)));
+        }
+    }
+    most.map(|kb| kb / 1024.0)
+}
+
 /// Watches job `id` until it ends, printing its progress and the server's memory against
-/// `before`: the job, the most memory seen, and when its progress last changed, to a quarter of
-/// a second.
-fn watched(addr: std::net::SocketAddr, id: &str, before: f64) -> Fallible<(Value, f64, Instant)> {
+/// `before`: the job, the most memory seen, when its progress last changed, to a quarter of a
+/// second, and the most a Python worker held, if there was one.
+fn watched(
+    addr: std::net::SocketAddr,
+    id: &str,
+    before: f64,
+) -> Fallible<(Value, f64, Instant, Option<f64>)> {
     let most = Arc::new(AtomicU64::new(before.to_bits()));
+    let worker = Arc::new(AtomicU64::new(f64::NAN.to_bits()));
     let done = Arc::new(AtomicBool::new(false));
-    // Read often, so that a short peak is seen.
+    // Read often, so that a short peak is seen. A worker keeps its own peak.
     let sampler = {
-        let (most, done) = (most.clone(), done.clone());
+        let (most, worker, done) = (most.clone(), worker.clone(), done.clone());
         std::thread::spawn(move || {
             while !done.load(Ordering::Relaxed) {
                 if let Ok((now, _)) = memory() {
                     let seen = f64::from_bits(most.load(Ordering::Relaxed));
                     most.store(seen.max(now).to_bits(), Ordering::Relaxed);
+                }
+                if let Some(held) = worker_memory() {
+                    let seen = f64::from_bits(worker.load(Ordering::Relaxed));
+                    worker.store(held.max(seen).to_bits(), Ordering::Relaxed);
                 }
                 std::thread::sleep(Duration::from_millis(20));
             }
@@ -240,7 +300,18 @@ fn watched(addr: std::net::SocketAddr, id: &str, before: f64) -> Fallible<(Value
     };
     done.store(true, Ordering::Relaxed);
     sampler.join().map_err(|_| "the memory's sampler failed")?;
-    Ok((ended, f64::from_bits(most.load(Ordering::Relaxed)), changed))
+    // A worker that ended was seen while it ran.
+    let seen = f64::from_bits(worker.load(Ordering::Relaxed));
+    let held = match (worker_memory(), (!seen.is_nan()).then_some(seen)) {
+        (Some(now), Some(seen)) => Some(now.max(seen)),
+        (now, seen) => now.or(seen),
+    };
+    Ok((
+        ended,
+        f64::from_bits(most.load(Ordering::Relaxed)),
+        changed,
+        held,
+    ))
 }
 
 /// The levels of a pyramid whose largest is `size`: each half the one before, rounded up, until
@@ -327,6 +398,20 @@ fn id(job: &Value) -> Fallible<&str> {
     Ok(job["id"]
         .as_str()
         .ok_or_else(|| format!("not a job: {job}"))?)
+}
+
+/// `fixture.py_mosaic`'s package. It borrows `ext-py-spiral-scan`'s `pyproject.toml` and
+/// `uv.lock`, as it too needs only NumPy.
+fn python_package() -> Fallible<Vec<u8>> {
+    let sample = libraries::workspace().join("extensions/samples/python/ext-py-spiral-scan");
+    let mut writer = Writer::new();
+    writer
+        .file("manifest.toml", include_bytes!("python/mosaic.toml"))?
+        .file("mosaic.py", include_bytes!("python/mosaic.py"))?;
+    for name in ["pyproject.toml", "uv.lock"] {
+        writer.file(name, &std::fs::read(sample.join(name))?)?;
+    }
+    Ok(writer.finish()?)
 }
 
 /// The fixture, as a package.

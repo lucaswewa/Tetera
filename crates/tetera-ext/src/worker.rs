@@ -29,7 +29,7 @@ pub use environment::{Python, PythonOptions};
 pub use frames::{Outputs, Pool, Sent};
 pub use installed::PythonExtension;
 pub(crate) use installed::{prepare, read, write_sdk};
-pub use message::{Body, Frame, Message, PROTOCOL, Sample, Value};
+pub use message::{Body, Frame, MemoryFor, Message, PROTOCOL, Sample, Value};
 pub use process::{Launch, Worker};
 pub use supervised::{Supervised, TOO_MANY, WorkerState};
 
@@ -151,8 +151,8 @@ impl Channel {
         };
         let answer = self.ask(question, |theirs| match theirs {
             Body::Output { index, frame } => Ok(outputs.make(index, frame, pool)?.into()),
-            Body::Memory { artifact, part } => {
-                Ok(drafts.make(artifact, part, pool).map_err(said)?.into())
+            Body::Memory { artifact, of } => {
+                Ok(drafts.make(artifact, of, pool).map_err(said)?.into())
             }
             Body::Artifact { request } => Ok(drafts.ask(request, pool).map_err(said)?.into()),
             other => Err(format!("a run can't ask `{}`", other.name()).into()),

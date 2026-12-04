@@ -139,15 +139,41 @@ impl Making {
     /// Part `part` of artifact `id`, if there is room for it: its samples' type, how many it
     /// takes, and their bytes.
     pub(crate) fn room(&mut self, id: &str, part: u32) -> Result<(SampleType, usize, usize)> {
+        if self.writing.contains_key(id) {
+            return Err(by_regions(id));
+        }
         let ([w, h], channels, sample) = find(&mut self.open, id)?.new.contents.part(part)?;
         let count = w as usize * h as usize * usize::from(channels);
-        let size = match sample {
-            SampleType::U8 => 1,
-            SampleType::U16 => 2,
-            SampleType::F32 => 4,
-        };
-        self.fits(count * size)?;
-        Ok((sample, count, count * size))
+        let bytes = count * sample.bytes() as usize;
+        self.fits(bytes)?;
+        Ok((sample, count, bytes))
+    }
+
+    /// A region `size` wide and high at `at` of artifact `id`, a pyramid written by regions, if
+    /// there is room for it: its samples' type, how many it takes, and their bytes (P3.02d′).
+    pub(crate) fn region_room(
+        &mut self,
+        id: &str,
+        at: [u32; 2],
+        size: [u32; 2],
+    ) -> Result<(SampleType, usize, usize)> {
+        let (sample, count) = self.writer(id)?.takes(at, size)?;
+        // At most 64 MiB.
+        let count = count as usize;
+        let bytes = count * sample.bytes() as usize;
+        self.fits(bytes)?;
+        Ok((sample, count, bytes))
+    }
+
+    /// The writer of artifact `id`, a pyramid written by regions.
+    fn writer(&mut self, id: &str) -> Result<&mut ArtifactWriter> {
+        if !self.writing.contains_key(id) {
+            find(&mut self.open, id)?;
+            return Err(Error::invalid_argument(format!(
+                "artifact {id:?} is given a part at a time, not by regions"
+            )));
+        }
+        self.writing.get_mut(id).ok_or_else(|| none(id))
     }
 
     /// Whether `more` bytes of pixels fit.
@@ -202,11 +228,7 @@ impl Making {
                 );
                 Ok(Did::To(id))
             }
-            Request::Part { id, .. } if self.writing.contains_key(&id) => {
-                Err(Error::invalid_argument(format!(
-                    "artifact {id:?} is written by regions, not a part at a time"
-                )))
-            }
+            Request::Part { id, .. } if self.writing.contains_key(&id) => Err(by_regions(&id)),
             Request::Part { id, part } => {
                 let pixels =
                     pixels.ok_or_else(|| Error::invalid_argument("a part without its pixels"))?;
@@ -225,18 +247,12 @@ impl Making {
                 Ok(Did::To(id))
             }
             Request::Region { id, at, size } => {
-                if !self.writing.contains_key(&id) {
-                    find(&mut self.open, &id)?;
-                    return Err(Error::invalid_argument(format!(
-                        "artifact {id:?} is given a part at a time, not by regions"
-                    )));
-                }
+                self.writer(&id)?;
                 let pixels =
                     pixels.ok_or_else(|| Error::invalid_argument("a region without its pixels"))?;
                 // Held only while it is written.
                 self.fits(bytes(&pixels))?;
-                let writer = self.writing.get_mut(&id).ok_or_else(|| none(&id))?;
-                writer.region(at, size, pixels)?;
+                self.writer(&id)?.region(at, size, pixels)?;
                 Ok(Did::To(id))
             }
             Request::Finish { id } if self.writing.contains_key(&id) => {
@@ -296,6 +312,12 @@ impl Making {
 
 fn find<'a>(open: &'a mut BTreeMap<String, Open>, id: &str) -> Result<&'a mut Open> {
     open.get_mut(id).ok_or_else(|| none(id))
+}
+
+fn by_regions(id: &str) -> Error {
+    Error::invalid_argument(format!(
+        "artifact {id:?} is written by regions, not a part at a time"
+    ))
 }
 
 fn none(id: &str) -> Error {

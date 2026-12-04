@@ -86,12 +86,14 @@ pub enum Body {
         /// What, as the SDK's `artifact::Request` is sent.
         request: serde_json::Value,
     },
-    /// The worker, during a run, asks for memory to write an artifact's part to.
+    /// The worker, during a run, asks for memory to write an artifact's part to, or a region of a
+    /// pyramid written by regions (P3.02d′).
     Memory {
         /// The artifact's ID.
         artifact: String,
-        /// Which part.
-        part: u32,
+        /// Which part, or which region.
+        #[serde(flatten)]
+        of: MemoryFor,
     },
     /// The answer.
     Done {
@@ -131,6 +133,24 @@ impl Body {
             Self::Cancelled => "cancelled",
         }
     }
+}
+
+/// What an artifact's memory is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum MemoryFor {
+    /// A part.
+    Part {
+        /// Which.
+        part: u32,
+    },
+    /// A region.
+    Region {
+        /// Its top left, on the pyramid's largest level.
+        at: [u32; 2],
+        /// Its width and height.
+        size: [u32; 2],
+    },
 }
 
 /// A step's input or output.

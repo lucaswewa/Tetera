@@ -394,6 +394,8 @@ A workflow writes a pyramid far larger than the server's memory, region by regio
 
 It takes about half a minute. `-- --smoke` writes a 3,000 × 2,000 pyramid, in tiles of 512.
 
+`-- --python` writes the same pyramid from a Python workflow, `fixture.py_mosaic` in [`examples/python/mosaic.py`](examples/python/mosaic.py) (P3.02d′). Each tile goes through shared memory made for it alone. The Python worker's memory is read too, and must also stay under 512 MiB: it holds about 150, its own tiles' arrays among it. It takes about 30 s. With `--smoke`, the Python workflow runs only with `TETERA_PYTHON=1`.
+
 ## The live view
 
 With the server running, open `http://localhost:8310/live-view` in a browser on Windows and press *Start*. The page shows the camera live, with its rate and its time from each frame's exposure to the page's paint, and a histogram of the frame. Hold an arrow to jog the stage. The MJPEG stream plays on its own at `http://localhost:8310/api/v1/preview/mjpeg?width=960&height=640`.

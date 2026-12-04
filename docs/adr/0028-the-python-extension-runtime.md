@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-02
-- Phase: P2.04a, shared memory; amended in P2.04b, the protocol, P2.04c, nodes and the worker, P2.04d, environments, P2.04e, supervision, P2.05, recipes, P2.06b, workflows, and P2.07a″, artifacts
+- Phase: P2.04a, shared memory; amended in P2.04b, the protocol, P2.04c, nodes and the worker, P2.04d, environments, P2.04e, supervision, P2.05, recipes, P2.06b, workflows, P2.07a″, artifacts, and P3.02d′, a region's memory
 
 ## Context
 
@@ -135,3 +135,8 @@
 
 - **Two new messages from the worker,** during a run: `artifact` asks something about an artifact, and `memory` asks for memory for one of its parts ([ADR-0030](0030-artifacts-and-ui-panels-from-extensions.md)).
 - **The protocol's version stays 1.** The server carries the SDK that its workers use, so the two always match.
+
+## Amendment, P3.02d′: a region's memory
+
+- **`memory` may ask for a region instead of a part,** of a pyramid written by regions: `at`, its top left, and `size`, its width and height, in place of `part` ([ADR-0030](0030-artifacts-and-ui-panels-from-extensions.md#amendment-p302d-pyramids-larger-than-memory-from-python)). The host checks the region before it makes the memory, and the region given must be the one it was made for.
+- **The protocol's version stays 1,** for the same reason.

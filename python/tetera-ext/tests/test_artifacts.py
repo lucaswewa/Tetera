@@ -36,7 +36,7 @@ class Host:
             path.write_bytes(bytes(1024))
             self.segments.append(path)
             return name
-        if call == "part":
+        if call in ("part", "region"):
             self.pixels.append(self.segments[-1].read_bytes())
         return "a1"
 
@@ -294,3 +294,78 @@ def test_a_workflows_artifact_may_name_its_dataset(during):
     with artifacts.collected() as made:
         artifacts.table("t", ["n"], [[1]], dataset="d1")
     assert made[0].dataset == "d1"
+
+
+def test_a_pyramid_by_regions_is_begun_by_its_size_and_given_a_region_at_a_time(during):
+    tile = np.arange(4 * 5 * 3, dtype="u1").reshape(4, 5, 3)
+    with artifacts.pyramid_by_regions(
+        "mosaic", (300, 200), channels=3, pixel_size_um=0.5, dataset="d1"
+    ) as mosaic:
+        mosaic.region(10, 20, tile)
+        mosaic.region(0, 0, tile[:, :2])
+    assert mosaic.id == "a1"
+    assert during.begun == {
+        "name": "mosaic",
+        "summary": "",
+        "contents": {
+            "kind": "pyramid",
+            "size": [300, 200],
+            "channels": 3,
+            "sample": "u8",
+            "pixel_size_um": 0.5,
+        },
+        "dataset": "d1",
+    }
+    assert during.calls == ["begin", "memory", "region", "memory", "region", "finish"]
+    assert during.asked[1][1] == {"artifact": "a1", "at": [10, 20], "size": [5, 4]}
+    region = during.asked[2][1]["request"]
+    assert region == {"call": "region", "id": "a1", "at": [10, 20], "size": [5, 4]}
+    # Each in memory made for it, row by row, its channels interleaved; a view's own pixels.
+    assert during.pixels[0][: tile.size] == tile.tobytes()
+    assert during.pixels[1][:24] == np.ascontiguousarray(tile[:, :2]).tobytes()
+    with pytest.raises(ArtifactError, match="^pyramid 'mosaic' was finished already$"):
+        mosaic.region(0, 0, tile)
+
+
+def test_a_pyramid_by_regions_is_dropped_if_the_code_in_it_fails(during):
+    with pytest.raises(ValueError, match="a tile went wrong"):
+        with artifacts.pyramid_by_regions("mosaic", (300, 200)) as mosaic:
+            mosaic.region(0, 0, np.zeros((2, 2), "u1"))
+            raise ValueError("a tile went wrong")
+    assert during.calls == ["begin", "memory", "region", "drop"]
+    # A region refused is said, and the pyramid dropped; a drop refused too doesn't hide it.
+    during.asked.clear()
+    during.refuses = {"region": HostError("not inside"), "drop": HostError("no such artifact")}
+    with pytest.raises(ArtifactError, match="^not inside$"):
+        with artifacts.pyramid_by_regions("mosaic", (300, 200)) as mosaic:
+            mosaic.region(299, 0, np.zeros((2, 2), "u1"))
+    assert during.calls == ["begin", "memory", "region", "drop"]
+    # One of another kind isn't asked for; nor one dropped already.
+    during.asked.clear()
+    during.refuses = {}
+    mosaic = artifacts.pyramid_by_regions("mosaic", (300, 200), dtype=np.uint16)
+    with pytest.raises(ArtifactError, match="1 channels of u8: pyramid 'mosaic' has 1 of u16"):
+        mosaic.region(0, 0, np.zeros((2, 2), "u1"))
+    with pytest.raises(ArtifactError, match="its top left is in the pyramid"):
+        mosaic.region(-1, 0, np.zeros((2, 2), "<u2"))
+    mosaic.drop()
+    with pytest.raises(ArtifactError, match="was dropped already"):
+        mosaic.finish()
+    assert during.calls == ["begin", "drop"]
+    with pytest.raises(ArtifactError, match="uint8, uint16 or float32, not float64"):
+        artifacts.pyramid_by_regions("mosaic", (300, 200), dtype=np.float64)
+
+
+def test_a_test_collects_a_pyramid_by_regions_whole():
+    with artifacts.collected() as made:
+        with artifacts.pyramid_by_regions("m", (4, 3), dtype=np.uint16) as mosaic:
+            mosaic.region(2, 1, np.full((2, 2), 5, "<u2"))
+            mosaic.region(0, 0, np.ones((1, 4), "<u2"))
+            first = artifacts.report("r", "", shows=[mosaic.id])
+        with pytest.raises(ArtifactError, match="a region of 2 × 1 at"):
+            with artifacts.pyramid_by_regions("n", (4, 3)) as other:
+                other.region(3, 0, np.zeros((1, 2), "u1"))
+    assert [m.name for m in made] == ["r", "m"]
+    assert made[1].id == mosaic.id != first
+    assert made[1].contents["size"] == [4, 3]
+    assert made[1].parts[0].tolist() == [[1, 1, 1, 1], [0, 0, 5, 5], [0, 0, 5, 5]]

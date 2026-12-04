@@ -147,9 +147,9 @@ fn answer(calls: &mut Calls<'_, Segment>, drafts: &mut Drafts, asked: Body) -> R
     // Not used again: an artifact's memory is made for it, as a frame's is.
     let pool = &mut Pool::default();
     let request = match asked {
-        Body::Memory { artifact, part } => {
+        Body::Memory { artifact, of } => {
             calls.goes_on()?;
-            return Ok(drafts.make(artifact, part, pool)?.into());
+            return Ok(drafts.make(artifact, of, pool)?.into());
         }
         Body::Artifact { request } => {
             let request = serde_json::from_value(request);

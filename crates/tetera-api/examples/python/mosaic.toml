@@ -1,0 +1,15 @@
+id = "org.example.py-mosaic"
+name = "Mosaic, in Python"
+publisher = "Example"
+version = "0.1.0"
+license = "MIT"
+description = "A workflow that writes a pyramid larger than memory, a tile at a time, in Python."
+extension-api = "^1.1"
+kind = "python"
+
+[provides]
+workflows = ["fixture.py_mosaic"]
+
+[python]
+requires-python = ">=3.12"
+entry = "mosaic"

@@ -1,12 +1,12 @@
 //! P2.07a″: artifacts from Python. Each kind from a node and a workflow, checked as Rust's are;
 //! a wrong one refused; and what isn't finished dropped, also when its worker dies.
 
-use super::artifacts::{Keeps, check_each, each, loaded_id, make_each, table};
+use super::artifacts::{Keeps, Stores, check_each, each, loaded_id, make_each, table};
 use super::process::interpreter;
 use super::{Scratch, python, python_or_skip};
 use crate::nodes::PythonNode;
 use crate::worker::{Launch, Python, PythonExtension, Supervised, sdk};
-use crate::workflows::{GRACE, Run};
+use crate::workflows::{GRACE, Instrument, Run};
 use crate::{Data, Manifest};
 use serde_json::{Value as Json, json};
 use std::collections::BTreeMap;
@@ -95,13 +95,35 @@ def made(make, what):
             os._exit(7)
     return ids
 
+def by_regions(regions, what):
+    r = json.loads(regions)
+    channels, sample = r["channels"], TYPES[r["sample"]]
+    host = artifacts._MAKER.get()
+    size = tuple(r["size"])
+    with artifacts.pyramid_by_regions(r["name"], size, channels=channels, dtype=sample) as mosaic:
+        for n, ((x, y), (w, h)) in enumerate(r["regions"]):
+            if what == "dies" and n == 1:
+                memory = host._ask("memory", artifact=mosaic.id, at=[x, y], size=[w, h])
+                with open("memory.txt", "w") as said:
+                    said.write(memory)
+                os._exit(7)
+            pixels = (np.arange(w * h * channels) * 7 + n).astype(sample)
+            mosaic.region(x, y, pixels.reshape((h, w, channels) if channels > 1 else (h, w)))
+        if what == "swaps":
+            host._ask("memory", artifact=mosaic.id, at=[0, 0], size=[2, 2])
+            given = {"call": "region", "id": mosaic.id, "at": [2, 0], "size": [2, 2]}
+            host._ask("artifact", request=given)
+    return [mosaic.id]
+
 @node("fixture.makes", "Makes the artifacts its parameters say.")
 def makes(image: Image(), *, make: str, what: str = "") -> Image(like="image"):
     made(make, what)
     return image
 
 @workflow("fixture.keeps", "Makes the artifacts its parameters say.")
-def keeps(instrument: Instrument, *, make: str, what: str = ""):
+def keeps(instrument: Instrument, *, make: str, what: str = "", regions: str = ""):
+    if regions:
+        return by_regions(regions, what)
     return made(make, what)
 "##;
 
@@ -385,4 +407,55 @@ fn a_cancelled_workflow_gets_no_memory_for_one_it_began() {
     assert_eq!(why.kind(), ErrorKind::Cancelled);
     assert_eq!(keeps.kept.len(), 1, "the one before the cancel");
     assert!(!scratch.0.join("package/memory.txt").exists());
+}
+
+/// A run of the workflow that writes a pyramid by regions, as `what` says, into `stores`.
+fn by_regions(worker: &Supervised, what: &str, stores: &mut Stores) -> Result<Json> {
+    let regions = json!({
+        "name": "mosaic", "size": [600, 300], "channels": 3, "sample": "u16",
+        "regions": [[[0, 0], [600, 300]], [[10, 10], [2, 2]]],
+    });
+    let params = json!({ "make": "[]", "what": what, "regions": regions.to_string() });
+    let run = Run {
+        instrument: stores as &mut dyn Instrument,
+        cancelled: &|| false,
+        overdue: &|| {},
+        grace: GRACE,
+    };
+    worker.work(WORKFLOW, &params, run)
+}
+
+#[test]
+fn a_workflows_pyramid_by_regions_comes_through_memory_made_for_each_region() {
+    python_or_skip!();
+    let scratch = Scratch::new();
+    let worker = extension(&scratch, "");
+    let mut stores = Stores::new(&scratch);
+    let ids = by_regions(&worker, "", &mut stores).unwrap();
+    stores.finish();
+    let kept = stores.store.artifacts(&stores.dataset).unwrap();
+    assert_eq!(ids, json!([kept[0].id]));
+    let levels = json!([[600, 300], [300, 150], [150, 75]]);
+    assert_eq!(kept[0].about["levels"], levels);
+    // Memory made for one region, and given for another, is refused, and nothing is kept.
+    let why = by_regions(&worker, "swaps", &mut stores).unwrap_err();
+    let other = "a region of 2 × 2 at (2, 0), without memory that was made for it";
+    assert!(why.message().contains(other), "{why}");
+    assert_eq!(stores.store.artifacts(&stores.dataset).unwrap(), kept);
+    let info = stores.store.dataset(&stores.dataset).unwrap();
+    let folder = scratch.0.join(&info.path).join("artifacts");
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+    // A worker that dies half-way leaves nothing of it, nor its memory.
+    let why = by_regions(&worker, "dies", &mut stores).unwrap_err();
+    assert!(why.message().contains("its worker failed during"), "{why}");
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+    assert!(!memory(&scratch).exists());
+    assert_eq!(
+        by_regions(&worker, "", &mut stores)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
 }
