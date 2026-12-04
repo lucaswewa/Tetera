@@ -45,3 +45,33 @@
 - **No rounds: one correlation at full size.** The window fades each overlap at its own edges, which pulls the fraction toward none. Moving the second overlap back leaves almost no shift, and the pull goes with it.
 - **Only the middle of the overlap at full size,** to keep the work small. Tissue at one end of an overlap was cut off. With the middle alone and no rounds, the example's worst pair was 0.69 pixel off; with the whole overlap and the rounds, 0.11.
 - **Cross-correlation by hill climbing,** as MIST does (Chalfoun et al., 2017). It needs many correlations at each step. Phase correlation gives the fraction at once.
+
+## Amendment: P3.02c′, the solve
+
+- Date: 2026-12-04
+
+### Decision
+
+1. **Each tile's place is found by weighted least squares** over the kept pairs: each pair asks that the second tile's place, minus the first's, be its shift, weighted by its confidence. Across and down are solved apart.
+2. **By conjugate gradients** (Hestenes and Stiefel, 1952). No matrix is stored, so it scales to thousands of tiles.
+3. **Groups are placed by the stage.** Tiles tied together by kept pairs form a group. The shifts can't say where a whole group sits, so each group's tiles lie, on average, where the stage says. A tile with no kept pair, such as one over glass, stays where the stage put it.
+4. **A wrong shift:** Huber's weights (Huber, 1964) for 5 rounds, cutting the weight of a pair that misses by more than 0.5 pixel. Then, while a pair misses by more than 1.5 pixels, the one that misses most is dropped and the solve starts again (as Preibisch, Saalfeld and Tomancak, 2009).
+5. **What it gives:** each tile's place, and what became of each pair: used, with its miss; unsure, left out by P3.02c; or dropped because it missed.
+
+### Consequences
+
+- **Gains:**
+  - On 8 synthetic scans of 5 × 5 tiles of 1,600 × 1,200, with stage errors of 10 pixels and one pair made 15 pixels wrong, every tile on tissue was within 0.09 pixel of its truth, once the common shift was taken out. The wrong pair was dropped each time, and no other. The pairs used missed by at most 0.06 pixel.
+  - One wrong pair, from 0.05 to 6 pixels wrong in steps of 0.05, moved tiles by at most 0.44 pixel on a 3 × 3 scan, and 0.30 on a 5 × 5. It was dropped from 2.25 pixels wrong on the 3 × 3, and from 2.1 on the 5 × 5.
+- **Costs:** none of note; a 5 × 5 scan solves in under a millisecond.
+- **To watch:**
+  - **A small wrong shift is softened, not dropped.** A pair under about 2 pixels wrong stays, and its neighbours take some of it: up to the 0.44 pixel above. P3.02c's confidence makes such pairs rare: on 480 pairs of the simulator's frame size, none was kept more than 0.5 pixel off.
+  - **A pair that truly misses by over 1.5 pixels is dropped,** even if it is right: for instance, if the tiles were bent. Good pairs missed by at most 0.06 pixel.
+  - **A wrong shift that is a group's only tie** can't be found: it always fits.
+
+### Alternatives considered
+
+- **A weak pull of each tile toward the stage,** as the plan first said. It also pulls tiles a little out of place within a group. At a thousandth of a pair's weight, with stage errors of 10 pixels, it moved tiles by up to 0.02 pixel on a 5 × 5 scan, 0.06 on 10 × 10 and 0.09 on 20 × 20. That is small, but it grows with the scan, and the pull's strength is one more number to choose. Placing each group by its average does what the pull was for, with no error and nothing to choose.
+- **A dense solve** (Cholesky). Simple, but its work grows as the cube of the number of tiles.
+- **Dropping the worst pair alone, without Huber's weights.** Least squares spreads a wrong shift over its neighbours: a pair 3 pixels wrong was seen to miss by only 1.25 pixels, and was kept. Huber's weights keep the error on the wrong pair, and it is dropped.
+- **The plan's limits, 1 pixel for Huber and 3 for the drop.** A wrong pair was dropped only from about 4.5 pixels, and one 3 or 4 pixels wrong moved tiles by up to 0.87 pixel on a 3 × 3 scan, and 0.60 on a 5 × 5: past the phase's aim of 0.5. Halving both keeps every tile within it.

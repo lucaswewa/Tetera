@@ -6,7 +6,7 @@
 //! slide at its true position, which isn't a whole number of pixels, so its shift is known
 //! exactly.
 
-use crate::{Picture, Tile};
+use crate::{Pair, Picture, Tile};
 use std::f64::consts::PI;
 
 /// How bright glass is.
@@ -233,6 +233,41 @@ pub struct Scan {
     pub tiles: Vec<Tile>,
     /// Where each tile's top-left pixel truly lies.
     pub truth: Vec<[f64; 2]>,
+}
+
+impl Scan {
+    /// How far `pair`'s second tile truly lies from its first, in pixels.
+    pub fn true_shift(&self, pair: Pair) -> [f64; 2] {
+        let (a, b) = (self.truth[pair.first], self.truth[pair.second]);
+        [b[0] - a[0], b[1] - a[1]]
+    }
+
+    /// How much of where `pair`'s two tiles truly overlap is tissue, from 0 to 1.
+    pub fn tissue_between(&self, pair: Pair) -> f64 {
+        let (a, b) = (self.truth[pair.first], self.truth[pair.second]);
+        let size = |k: usize| {
+            let picture = &self.tiles[k].picture;
+            [picture.width() as f64, picture.height() as f64]
+        };
+        let (sa, sb) = (size(pair.first), size(pair.second));
+        let from = [a[0].max(b[0]), a[1].max(b[1])];
+        let to = [0, 1].map(|k| (a[k] + sa[k]).min(b[k] + sb[k]));
+        self.scene
+            .tissue_in(from, [0, 1].map(|k| (to[k] - from[k]).max(0.0)))
+    }
+
+    /// Each tile's most tissue where it truly overlaps another, over `pairs`: 0 for a tile over
+    /// glass, or with no pair.
+    pub fn tissue_by_tile(&self, pairs: impl IntoIterator<Item = Pair>) -> Vec<f64> {
+        let mut most = vec![0.0f64; self.tiles.len()];
+        for pair in pairs {
+            let tissue = self.tissue_between(pair);
+            for k in [pair.first, pair.second] {
+                most[k] = most[k].max(tissue);
+            }
+        }
+        most
+    }
 }
 
 impl Grid {

@@ -73,12 +73,8 @@ fn main() -> ExitCode {
     );
     let (mut worst, mut tissue_pairs, mut glass_pairs, mut wrong) = (0.0f64, 0, 0, Vec::new());
     for (pair, shift) in &found {
-        let (a, b) = (scan.truth[pair.first], scan.truth[pair.second]);
-        let truth = [b[0] - a[0], b[1] - a[1]];
-        // The overlap's share of tissue, where the two truly overlap.
-        let from = [a[0].max(b[0]), a[1].max(b[1])];
-        let size = [0, 1].map(|k| (a[k].min(b[k]) + grid.size[k] as f64 - from[k]).max(0.0));
-        let tissue = scan.scene.tissue_in(from, size);
+        let truth = scan.true_shift(*pair);
+        let tissue = scan.tissue_between(*pair);
         let label = format!("{}–{}", name(pair.first), name(pair.second));
         let (found_text, error, confidence) = match shift {
             Some(s) => {

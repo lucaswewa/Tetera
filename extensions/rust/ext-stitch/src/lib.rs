@@ -1,11 +1,12 @@
-//! Tetera's stitching (P3.02c): how far apart each pair of neighbouring tiles in a scan truly
-//! is, from how their overlaps match.
+//! Tetera's stitching (P3.02c, P3.02c′): how far apart each pair of neighbouring tiles in a
+//! scan truly is, from how their overlaps match; and from that, where each tile lies.
 //!
 //! A scan takes tiles on a grid, and the stage says where each was taken. It is off by a few
 //! µm each time. Where two tiles overlap, they show the same piece of the slide, and matching
 //! the two gives the pair's true shift. [`pairs`] finds the neighbours, and [`shift`] measures
 //! one pair: by phase correlation (Kuglin and Hines, 1975), to a fraction of a pixel, and how
-//! sure that is (Takita et al., 2003). P3.02c′ puts the shifts together, to place every tile.
+//! sure that is (Takita et al., 2003). [`solve`] puts the shifts together, to place every tile,
+//! and leaves out a wrong one; [`place`] does both.
 //!
 //! Everything is in pixels, on the mosaic's axes: the caller turns the stage's µm into pixels
 //! with the camera's geometry, which also takes out the camera's angle. So two tiles differ
@@ -13,7 +14,10 @@
 
 mod correlate;
 mod fft;
+mod solve;
 pub mod synthetic;
+
+pub use solve::{Fate, Placed, Tie, solve};
 
 use correlate::correlate;
 
@@ -183,6 +187,14 @@ pub struct Options {
     pub confidence: f64,
     /// The longest side, in pixels, an overlap is first searched at; a longer one is binned.
     pub longest: usize,
+    /// In the solve, a pair that misses by more than this many pixels has its weight cut, by
+    /// this over its miss (Huber, 1964).
+    pub huber: f64,
+    /// How many times the solve cuts the weights and solves again.
+    pub huber_rounds: usize,
+    /// While a pair misses by more than this many pixels, the one that misses most is dropped
+    /// and the solve starts again.
+    pub drop_over: f64,
 }
 
 impl Default for Options {
@@ -191,6 +203,9 @@ impl Default for Options {
             radius: 64.0,
             confidence: 0.25,
             longest: 1024,
+            huber: 0.5,
+            huber_rounds: 5,
+            drop_over: 1.5,
         }
     }
 }
@@ -272,6 +287,12 @@ pub fn shift(first: &Tile, second: &Tile, options: &Options) -> Option<Shift> {
         confidence,
         kept: confidence >= options.confidence,
     })
+}
+
+/// Where each of `tiles` lies: each pair's shift, then the solve.
+pub fn place(tiles: &[Tile], options: &Options) -> Placed {
+    let frames: Vec<Frame> = tiles.iter().map(Tile::frame).collect();
+    solve(&frames, &shifts(tiles, options), options)
 }
 
 /// Each pair of `tiles`' neighbours, and its shift: `None` where none could be measured.
