@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approval** of 2026-12-04, with the owner's answers to Q63–Q66 and the agent's to Q67–Q73 |
-| Covers | Every phase of Milestone 3, extension nodes and workflows: P3.01 to P3.10, the plan's ten phases split into 19, and P3.02a′ from P3.02a's split before its code: 20 |
+| Covers | Every phase of Milestone 3, extension nodes and workflows: P3.01 to P3.10, the plan's ten phases split into 19, and P3.02a′ and P3.02c′ from splits before their code: 21 |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.12](../implementation-plan.md#612-extensions) gives the design, its [§9](../implementation-plan.md#milestone-3-extension-nodes-and-workflows) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | M2 as merged (`b8fd2bb`); [M2's retrospective](../m2/retrospective.md), what M3 inherits and how estimates went; OScope's documents on stitching, deep zoom and volumes (its ADRs 0027–0029), read for their ideas under ADR-0002 |
 
@@ -55,8 +55,9 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 | [P3.02a](#p302a-workflows-that-read-datasets) | Workflows that read datasets | P3.01 | 1,400 | 1,820 | G1, G1p |
 | [P3.02a′](#p302a-workflows-that-read-datasets-in-python) | Workflows that read datasets, in Python | P3.02a | 480 | 620 | G1, G1p |
 | [P3.02b](#p302b-calibrated-frames-and-the-cameras-geometry) | Calibrated frames, and the camera's geometry | P3.02a′ | 1,240 | 1,610 | G1, G1p |
-| [P3.02c](#p302c-stitching-where-each-tile-lies) | Stitching: where each tile lies *(spec-first)* | P3.02b | 1,420 | 1,850 | G1, G2 |
-| [P3.02d](#p302d-large-pictures-as-artifacts) | Large pictures as artifacts | P3.02c | 1,250 | 1,630 | G1, G1p |
+| [P3.02c](#p302c-stitching-each-pairs-shift) | Stitching: each pair's shift *(spec-first)* | P3.02b | 1,090 | 1,420 | G1, G2 |
+| [P3.02c′](#p302c-stitching-the-solve) | Stitching: the solve *(spec-first)* | P3.02c | 630 | 820 | G1 |
+| [P3.02d](#p302d-large-pictures-as-artifacts) | Large pictures as artifacts | P3.02c′ | 1,250 | 1,630 | G1, G1p |
 | [P3.02e](#p302e-the-stitch-workflow) | The stitch workflow | P3.02d | 1,230 | 1,600 | G1, G1c |
 | [P3.03a](#p303a-deep-zoom-tiles) | Deep-zoom tiles | P3.02e | 1,380 | 1,790 | G1 |
 | [P3.03b](#p303b-2d-deep-zoom) | 2D deep zoom | P3.03a | 990 | 1,290 | G1, G2 |
@@ -199,7 +200,7 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 
 ---
 
-## P3.02c: Stitching: where each tile lies
+## P3.02c: Stitching: each pair's shift
 
 | | |
 |---|---|
@@ -207,28 +208,62 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 | Depends on | P3.02b |
 | ADRs | 0031 (stitching), begun |
 | Gates | G1, G2 (the lock file) |
-| First estimate | code 650 (pairs 80; phase correlation and its sub-pixel peak 220; the confidence 60; the solve 230; the API 60) · tests 600 · examples 100 · docs-as-code 30 · glue 40 = **1,420** (1,850 at ×1.3) |
+| First estimate | code 650 (pairs 80; phase correlation and its sub-pixel peak 220; the confidence 60; the solve 230; the API 60) · tests 600 · examples 100 · docs-as-code 30 · glue 40 = **1,420** (1,850 at ×1.3), for the whole. Split before its code: the solve moved to P3.02c′ |
 
 *Spec-first: the notes open with the method and its literature.*
 
-**Goal.** Find where each tile of a scan truly lies, from how it overlaps its neighbours.
+**Goal.** For each pair of neighbouring tiles in a scan, find how far apart they truly are, and how sure that is.
 
 **Scope.**
 
 - **Pairs:** tiles whose expected frames overlap along one side. Corner neighbours are left out.
-- **Each pair's shift:** phase correlation of the two overlaps (Kuglin and Hines, 1975), binned to at most 1,024 pixels a side, searched within a radius of the stage's own shift. The peak is refined to a fraction of a pixel (Foroosh, Zerubia and Berthod, 2002). The shift's confidence is the normalised cross-correlation of the overlaps once shifted (Lewis, 1995). A pair under a set confidence is dropped: glass gives none.
-- **The solve:** the tiles' offsets that best fit every kept pair's shift, weighted by confidence, plus a weak pull toward the stage's positions, so that a tile with no kept pair stays where the stage put it. Robust weights (Huber, 1964) for a few rounds; then, while a pair misses by more than 3 pixels, the worst is dropped and the solve repeats (as Preibisch, Saalfeld and Tomancak, 2009; and MIST, Chalfoun et al., 2017).
+- **Each pair's shift:** phase correlation of the two overlaps (Kuglin and Hines, 1975), binned to at most 1,024 pixels a side, searched within a radius of the stage's own shift. The peak is refined to a fraction of a pixel (Foroosh, Zerubia and Berthod, 2002).
+- **The confidence:** the normalised cross-correlation of the overlaps once shifted (Lewis, 1995). A pair under a set confidence is dropped: glass gives none.
 - **A library first,** tested on synthetic tiles: tiles cut from one large rendered picture at known offsets, with noise and stage errors added.
+- **The solve: moved to P3.02c′,** when the phase was split before its code.
 
 **Literature.** As above; and Szeliski (2006), *Image alignment and stitching: a tutorial*. FFTs by `rustfft`, already in the workspace.
 
-**Out of scope.** Blending and the mosaic (P3.02e). Rotation and scale between tiles: the geometry (P3.02b) takes them in.
+**Out of scope.** The solve (P3.02c′). Blending and the mosaic (P3.02e). Rotation and scale between tiles: the geometry (P3.02b) takes them in.
+
+**Try it.** `shifts` (`ext-stitch`'s example): 5 × 5 synthetic tiles with 10 % overlap and random stage errors. Each pair's shift and confidence is printed beside its truth.
+
+**Done when.** With stage errors of σ = 10 pixels, each pair over tissue is within 0.25 pixel of its true shift. Each pair over bare glass is dropped.
+
+**Tests.** Phase correlation on known whole and fractional shifts, with noise; a shift past the radius not found; the pairs chosen; glass dropped. **Broken on purpose:** the sub-pixel refinement.
+
+**Open questions.** None.
+
+---
+
+## P3.02c′: Stitching: the solve
+
+| | |
+|---|---|
+| Crates | `extensions/rust/ext-stitch` |
+| Depends on | P3.02c |
+| ADRs | 0031, amended |
+| Gates | G1 |
+| First estimate | code 260 (the weighted least squares, by conjugate gradients 100; Huber's weights, and the worst pair dropped 80; from tiles to their places, all together 80) · tests 260 · examples 90 · docs-as-code 15 · glue 5 = **630** (820 at ×1.3). From P3.02c's split, before its code |
+
+*Spec-first: the notes open with the method and its literature.*
+
+**Goal.** Find where each tile of a scan truly lies, from every pair's shift.
+
+**Scope.**
+
+- **The solve:** the tiles' offsets that best fit every kept pair's shift, weighted by confidence, plus a weak pull toward the stage's positions. So a tile with no kept pair stays where the stage put it.
+- **Robust:** Huber's weights (Huber, 1964) for a few rounds. Then, while a pair misses by more than 3 pixels, the worst is dropped and the solve repeats (as Preibisch, Saalfeld and Tomancak, 2009; and MIST, Chalfoun et al., 2017).
+
+**Literature.** As above.
+
+**Out of scope.** Blending and the mosaic (P3.02e).
 
 **Try it.** `solve` (`ext-stitch`'s example): 5 × 5 synthetic tiles with 10 % overlap and random stage errors, solved, each tile's error printed.
 
-**Done when.** With stage errors of σ = 10 pixels, every tile on tissue is within 0.5 pixel of its truth. A tile over bare glass is placed by the stage.
+**Done when.** With stage errors of σ = 10 pixels, every tile on tissue is within 0.5 pixel of its truth, once the whole mosaic's common shift is taken out. (No picture can say where the whole mosaic sits on the stage.) A tile over bare glass is placed by the stage.
 
-**Tests.** Phase correlation on known whole and fractional shifts, with noise; the pairs chosen; the solve exact on consistent shifts; an outlier dropped; tiles with no pair. **Broken on purpose:** the sub-pixel refinement, and the outlier's rejection.
+**Tests.** The solve exact on consistent shifts; an outlier dropped; tiles with no pair. **Broken on purpose:** the outlier's rejection.
 
 **Open questions.** None.
 
@@ -239,7 +274,7 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 | | |
 |---|---|
 | Crates | `tetera-store`, `tetera-ext`, `tetera-ext-sdk`, `python/tetera-ext` |
-| Depends on | P3.02c |
+| Depends on | P3.02c′ |
 | ADRs | 0030, amended |
 | Gates | G1, G1p |
 | First estimate | code 560 (a pyramid written by regions 260; its smaller levels 120; the SDKs 180) · tests 520 · examples 100 · docs-as-code 40 · glue 30 = **1,250** (1,630 at ×1.3) |
@@ -281,7 +316,7 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 **Scope.**
 
 - **The simulated stage's errors** (Q70): backlash, and a small random error on each move. The stage reports where it was sent, as a stepper without encoders does. Each simulated frame records where it truly was, marked as the simulator's truth. `Truths::ideal()` turns the errors off.
-- **The workflow `stitch.mosaic`,** a compute workflow: it reads a scan dataset, takes each tile through `raw-to-colour`, finds where each lies (P3.02c), and blends them. Each mosaic pixel is the mean of the tiles over it, weighted by each one's distance to its own edge (feathering).
+- **The workflow `stitch.mosaic`,** a compute workflow: it reads a scan dataset, takes each tile through `raw-to-colour`, finds where each lies (P3.02c and P3.02c′), and blends them. Each mosaic pixel is the mean of the tiles over it, weighted by each one's distance to its own edge (feathering).
 - **Its results:** the mosaic as a large pyramid (P3.02d), in 8-bit sRGB (Q72), and a table of each tile's offset and each pair's shift and confidence.
 - **Memory stays bounded:** the mosaic is made in bands, each from only the tiles over it.
 
@@ -668,7 +703,7 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 
 **Scope.**
 
-- **`histo.scan`:** the overview, the tissue and the focus map (P3.09a); then tiles over the tissue only, each at the focus map's z; then each region stitched (P3.02c, P3.02e) into a large pyramid, which the tile route serves (P3.03a).
+- **`histo.scan`:** the overview, the tissue and the focus map (P3.09a); then tiles over the tissue only, each at the focus map's z; then each region stitched (P3.02c to P3.02e) into a large pyramid, which the tile route serves (P3.03a).
 - **Its progress, by stages.** A cancel at any time keeps what is done.
 - **Checkpoint D,** which the owner runs: a histo scan on the simulator, opened in a browser and zoomed from the whole slide to single nuclei.
 
