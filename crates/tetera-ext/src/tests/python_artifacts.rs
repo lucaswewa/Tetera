@@ -339,18 +339,20 @@ fn a_worker_that_dies_while_it_writes_one_leaves_nothing_of_it() {
 }
 
 #[test]
-fn a_workflows_need_the_permission_and_a_run_that_isnt_cancelled() {
+fn a_workflows_need_no_permission_but_a_run_that_isnt_cancelled() {
     python_or_skip!();
     let scratch = Scratch::new();
     let worker = extension(&scratch, "");
     let (artifact, parts, _) = &each()[0];
     let makes = json!([{ "artifact": artifact, "parts": parts }]);
+    // Without the instrument, it is kept all the same (API 1.1).
     let mut keeps = Keeps::default();
-    let why = work(&worker, &params(&makes, ""), &mut keeps, false).unwrap_err();
-    assert!(why.message().contains("the instrument isn't lent"), "{why}");
+    work(&worker, &params(&makes, ""), &mut keeps, false).unwrap();
+    assert_eq!(keeps.kept.len(), 1);
     drop(worker);
     let other = Scratch::new();
     let worker = extension(&other, NAMED);
+    let mut keeps = Keeps::default();
     let why = work(&worker, &params(&makes, ""), &mut keeps, true).unwrap_err();
     assert_eq!(why.kind(), ErrorKind::Cancelled);
     assert!(keeps.kept.is_empty());
