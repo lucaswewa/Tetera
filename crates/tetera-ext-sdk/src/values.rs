@@ -252,8 +252,8 @@ impl<'a> DeviceValue<'a> {
     }
 }
 
-/// An input, read. ABI 1 may grow more kinds until Milestone 2's close, so a match on one
-/// needs an arm for the rest.
+/// An input, read. A later ABI may have more kinds, so a match on one needs an arm for the
+/// rest.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum Input<'a> {

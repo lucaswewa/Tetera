@@ -7,16 +7,19 @@
 //! GPU, the node, and another resize runs on the server's own registry, its frames staying on
 //! the GPU between them: one copy up, one down, and the CPU's result exactly.
 //!
+//! What the node costs beyond its own work (P2.08b, `--perf`), as `perf:` lines: a call of it
+//! on a tiny image, on the CPU and the GPU, and larger frames on the CPU.
+//!
 //! Run it with `cargo run --release -p tetera-api --example ext-nodes`; `-- --smoke` runs it
 //! on a tiny sensor, without the GPU, and `-- --gpu` on the GPU, which needs
-//! `--features cuda`. Open `http://<address>/api/v1/preview/mjpeg` and the same with
+//! `--features cuda`, as `-- --perf` does. Open `http://<address>/api/v1/preview/mjpeg` and the same with
 //! `?recipe=inverted_view` in a browser while it waits, to see both.
 
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tetera_api::instrument::{Instrument, ObjectivesConfig, SensorSize, SimulatorConfig};
 use tetera_api::media::MJPEG;
 use tetera_ext::Writer;
@@ -35,7 +38,8 @@ use http::{Fallible, Server, get, invoke, mean, mjpeg_frame, upload, wait_job};
 
 fn main() -> Fallible<()> {
     let smoke = std::env::args().any(|a| a == "--smoke");
-    let gpu = std::env::args().any(|a| a == "--gpu");
+    let perf = std::env::args().any(|a| a == "--perf");
+    let gpu = perf || std::env::args().any(|a| a == "--gpu");
     let simulator = SimulatorConfig {
         gpu: gpu || !smoke,
         sensor: if smoke {
@@ -49,7 +53,12 @@ fn main() -> Fallible<()> {
     let root = std::env::temp_dir().join(format!("tetera-ext-nodes-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let runtime = tokio::runtime::Runtime::new()?;
-    let result = run(&runtime, &instrument, &root, smoke, gpu);
+    let result = run(&runtime, &instrument, &root, smoke, gpu).and_then(|()| {
+        if perf {
+            costs(&instrument)?;
+        }
+        Ok(())
+    });
     let _ = std::fs::remove_dir_all(&root);
     result
 }
@@ -207,6 +216,88 @@ fn on_the_gpu(instrument: &Instrument) -> Fallible<()> {
     if got != expected || (copies.uploads, copies.downloads) != (1, 1) {
         return Err("the node on the GPU wasn't the CPU's, or copied to the host".into());
     }
+    Ok(())
+}
+
+/// What `samples.invert` costs beyond its own work, the middle of many runs: on the CPU, its run
+/// less the same sum done here; on the GPU, on a tiny image, where its work is next to nothing,
+/// a recipe with it less the recipe without.
+fn costs(instrument: &Instrument) -> Fallible<()> {
+    use tetera_compute::Compute;
+    use tetera_imaging::Image;
+    use tetera_pipeline::{Context, Plan, Recipe, Value};
+    let registry = instrument.registry();
+    // The middle of `runs` runs of `nodes` in a row on `image`, ms.
+    let time = |compute: &Compute, nodes: &[&str], image: &Value, runs: usize| {
+        let sample = if matches!(image, Value::U8(_)) {
+            "u8"
+        } else {
+            "u16"
+        };
+        let mut from = "image".to_owned();
+        let steps: Vec<_> = (0..)
+            .zip(nodes)
+            .map(|(n, node)| {
+                let params = match *node {
+                    "tetera.resize" => json!({ "width": 16, "height": 16 }),
+                    _ => json!({}),
+                };
+                let input = std::mem::replace(&mut from, format!("n{n}.image"));
+                json!({ "id": format!("n{n}"), "node": node, "params": params, "inputs": { "image": input } })
+            })
+            .collect();
+        let recipe = json!({
+            "name": "cost",
+            "inputs": { "image": { "kind": "image", "channels": 1, "sample": sample } },
+            "nodes": steps,
+            "outputs": { "image": from }
+        });
+        let mut plan = Plan::new(&Recipe::from_json(&recipe.to_string())?, &registry)?;
+        let mut times = Vec::new();
+        for _ in 0..runs {
+            let inputs = BTreeMap::from([("image".to_owned(), image.clone())]);
+            let began = Instant::now();
+            plan.run(&Context { compute }, inputs)?;
+            times.push(began.elapsed().as_secs_f64() * 1e3);
+        }
+        times.sort_by(f64::total_cmp);
+        Fallible::Ok(times[runs / 2])
+    };
+    let frame = |width: u32, height: u32| {
+        let samples = (0..width * height).map(|i| i as u8).collect();
+        Fallible::Ok(Value::U8(Image::new(width, height, 1, samples)?))
+    };
+    let cpu = Compute::cpu_only()?;
+    for (name, width, height, runs) in [
+        ("call", 16, 16, 2_001),
+        ("1920x1280", 1920, 1280, 101),
+        ("full", 5472, 3648, 31),
+    ] {
+        let image = frame(width, height)?;
+        let whole = time(&cpu, &["samples.invert"], &image, runs)?;
+        let Value::U8(pixels) = &image else {
+            return Err("a frame is bytes".into());
+        };
+        let mut times: Vec<f64> = (0..runs)
+            .map(|_| {
+                let began = Instant::now();
+                let inverted: Vec<u8> = pixels.data().iter().map(|s| 255 - s).collect();
+                std::hint::black_box(inverted);
+                began.elapsed().as_secs_f64() * 1e3
+            })
+            .collect();
+        times.sort_by(f64::total_cmp);
+        println!(
+            "perf: rust.cpu.{name} {:.4} ms",
+            whole - times[times.len() / 2]
+        );
+    }
+    let gpu = &instrument.previews;
+    let image = Value::U16(Image::new(16, 16, 1, vec![1_000; 256])?);
+    let (resize, invert) = ("tetera.resize", "samples.invert");
+    let with = time(gpu, &[resize, invert, resize], &image, 2_001)?;
+    let without = time(gpu, &[resize, resize], &image, 2_001)?;
+    println!("perf: rust.gpu.call {:.4} ms", with - without);
     Ok(())
 }
 

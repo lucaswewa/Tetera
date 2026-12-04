@@ -6,6 +6,7 @@
 - **It restarts on failure:** killed, crashed, or stopped on an error, it is started again 2 s later. A clean stop shuts it down gracefully, and it stays down.
 - **A stop's SIGTERM goes to the server alone** (`KillMode=mixed`), which stops gracefully; what is left is killed after it. So the `systemctl` the `power` Thing runs to restart the service finishes, rather than being killed by the stop it asked for ([ADR-0024](../../docs/adr/0024-power-actions-under-wsl2.md)).
 - **Its logs go to journald** (`journalctl -u tetera`), which the server detects.
+- **Python extensions need uv where the service's user can run it:** in `/usr/local/bin`, not in your home folder. uv keeps its downloads in `/var/cache/tetera/uv`, and the Pythons that it downloads in `/var/lib/tetera/python`.
 - **It needs systemd in WSL:** `/etc/wsl.conf` has `[boot] systemd=true`, as [the toolchain's setup](../../docs/setup/toolchain.md) makes it.
 
 ## Installing it for development
@@ -30,7 +31,13 @@ curl http://127.0.0.1:8310/system/version
 journalctl -u tetera -f
 ```
 
-**To update it,** build and `install` the binary again, then `sudo systemctl restart tetera`. When the unit file changes, as P1.20c's `KillMode` did, install it again and `sudo systemctl daemon-reload` first.
+For Python extensions, also copy uv to where the service can run it:
+
+```bash
+sudo install -m 755 ~/.local/bin/uv /usr/local/bin/uv
+```
+
+**To update it,** build and `install` the binary again, then `sudo systemctl restart tetera`. When the unit file changes, as P1.20c's `KillMode` and P2.08b's folders for uv did, install it again and `sudo systemctl daemon-reload` first.
 
 ## Letting the service restart itself
 
@@ -53,7 +60,7 @@ The journal shows `power: running`, then the service stopping and starting again
 
 **To see it restart,** kill it: `sudo systemctl kill -s KILL tetera`. `systemctl status tetera` shows it running again a few seconds later, with a new PID.
 
-**To remove it:** `sudo systemctl disable --now tetera`, then delete the files installed above. `/var/lib/tetera` holds its data.
+**To remove it:** `sudo systemctl disable --now tetera`, then delete the files installed above. `/var/lib/tetera` holds its data, and `/var/cache/tetera` uv's downloads.
 
 ## As a user unit, without `sudo`
 

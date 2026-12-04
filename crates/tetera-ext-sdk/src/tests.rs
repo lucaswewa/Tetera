@@ -13,6 +13,47 @@ mod workflow;
 /// Where the test host's frames and images on the GPU are said to be.
 const DEVICE_ADDRESS: u64 = 0x7f00_0000_0000;
 
+/// ABI 1 is frozen (Q56): a table whose function has another argument, or the same ones in
+/// another order, doesn't compile here. It isn't this test that changes then: that is ABI 2.
+#[test]
+fn abi_1s_functions_are_pinned() {
+    use std::ffi::c_void;
+    type Host = *const HostTable;
+    type Text = unsafe extern "C" fn(Ctx, Str) -> Status;
+    type Copy<P> = unsafe extern "C" fn(Ctx, u64, usize, P, usize) -> Status;
+    type Workflow = unsafe extern "C" fn(Host, Ctx, Str, Str) -> Status;
+    let host = |t: &HostTable| {
+        let _: Text = t.describe;
+        let _: unsafe extern "C" fn(Ctx, usize, *const Value, *mut Value) -> Status = t.output;
+        let _: unsafe extern "C" fn(Ctx, Str) = t.fail;
+        let _: unsafe extern "C" fn(Ctx, u32, Str) = t.log;
+        let _: unsafe extern "C" fn(Ctx, usize, *mut u64) -> Status = t.gpu_alloc;
+        let _: unsafe extern "C" fn(Ctx, u64) -> Status = t.gpu_free;
+        let _: Copy<*const u8> = t.gpu_upload;
+        let _: Copy<*mut u8> = t.gpu_download;
+        let _: unsafe extern "C" fn(Ctx, *const u8, usize, *mut u64) -> Status = t.gpu_module;
+        let _: unsafe extern "C" fn(Ctx, u64, Str, *mut u64, *mut usize) -> Status = t.gpu_kernel;
+        let _: unsafe extern "C" fn(Ctx, u64, *const Launch, *const Arg, usize) -> Status =
+            t.gpu_launch;
+        let _: unsafe extern "C" fn(Ctx, Str, *mut Str, *mut Value) -> Status = t.instrument;
+        let _: Text = t.result;
+        let _: unsafe extern "C" fn(Ctx, Str, *const Value, *mut Str) -> Status = t.artifact;
+        (t.abi, t.reserved)
+    };
+    let extension = |t: &ExtensionTable| {
+        let _: unsafe extern "C" fn(Host, Ctx) -> Status = t.describe;
+        let _: unsafe extern "C" fn(Host, Ctx, Str, Str, *mut *mut c_void) -> Status = t.prepare;
+        let _: unsafe extern "C" fn(Host, Ctx, *mut c_void, *const Value, usize) -> Status = t.run;
+        let _: unsafe extern "C" fn(*mut c_void) = t.release;
+        let _: Workflow = t.check;
+        let _: Workflow = t.work;
+        (t.abi, t.reserved)
+    };
+    let _: fn(&HostTable) -> (u32, u32) = host;
+    let _: fn(&ExtensionTable) -> (u32, u32) = extension;
+    let _: fn(abi::Entry) -> unsafe extern "C" fn() -> *const ExtensionTable = |e| e;
+}
+
 #[test]
 fn abi_1s_layouts_are_pinned() {
     assert_eq!(abi::ABI, 1);

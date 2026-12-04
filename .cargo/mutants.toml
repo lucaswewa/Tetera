@@ -169,9 +169,11 @@ exclude_re = [
     # same at any instant a run can see. Each limit's crossing is tested both ways. In
     # `soak`, the cycles' `> 0` as `>= 0` too: it differs only for a soak that ends before
     # its first cycle does, with none failed. The status's read each second, in
-    # `watch_status`, likewise (P2.00).
+    # `watch_status`, likewise (P2.00). The wait for the server to serve, in `ready`, and
+    # each wait of the kills, in `kills`, likewise (P2.08b).
     "replace < with <= in (stop|invoke|watch_status)$",
-    "replace > with >= in (job|soak)$",
+    "replace > with >= in (job|soak|ready)$",
+    "replace >= with > in kills$",
     # The server's injected leak, which only `soak --leak` builds; the soak catching it is the
     # broken-on-purpose check.
     "replace leak with \\(\\)",

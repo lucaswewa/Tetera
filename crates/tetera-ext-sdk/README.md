@@ -19,7 +19,7 @@ The SDK a Rust extension of Tetera builds against, L3 (plan §6.12, [ADR-0026](.
 - **statuses:** OK, FAILED, PANICKED;
 - **ownership:** the host owns every buffer, and text is borrowed for the call both ways. Nothing is freed across the boundary.
 
-Kinds, statuses, levels and Bayer tiles are numbers, not Rust enums, so a value the other side sends that this side doesn't know is refused, not misread. ABI 1 grows in place until Milestone 2's close, then is frozen (Q56).
+Kinds, statuses, levels and Bayer tiles are numbers, not Rust enums, so a value the other side sends that this side doesn't know is refused, not misread. **ABI 1 is frozen** since Milestone 2's close (Q56): an extension built against it keeps working, and a change is ABI 2. Tests pin every layout, number and function.
 
 ## Writing a node
 
@@ -126,7 +126,7 @@ Input::DeviceValue(image) => {
 - **A `DeviceValue`** is a frame or an image on the host's GPU: its `Format` (kind, size, channels, and a mosaic's tile and bits), its device address, and its pitch, the bytes from one row's start to the next's. Its samples are touched only by the extension's kernels. The SDK checks its pitch against a row and its bytes against its rows before giving it.
 - **An input** is the pipeline's own buffer, lent for the call and read only.
 - **An output** is made by the host, zeroed, for the kernel to write; it becomes the pipeline's value, read by the next node without a copy.
-- **`Input` is non-exhaustive:** a match on it needs an arm for the rest, as ABI 1 may grow until Milestone 2's close.
+- **`Input` is non-exhaustive:** a match on it needs an arm for the rest, as a later ABI may have more kinds.
 
 ## Writing a workflow
 

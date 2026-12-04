@@ -484,7 +484,7 @@ GPU-first, with a bit-exact CPU reference on each backend, and the two backends 
 
   Each action is confirmed in the app, logged, and has a dry run that tests use.
 
-### 6.15 Performance budgets *(proposed; measured in M1, tuned in M5)*
+### 6.15 Performance budgets *(proposed; measured in M1, the extensions' in M2, tuned in M5)*
 
 | What | Budget |
 |---|---|
@@ -496,6 +496,10 @@ GPU-first, with a bit-exact CPU reference on each backend, and the two backends 
 | Live view rate | The camera's rate: 14.49 fps at full resolution in 8 bits, ≥ 30 fps in a binned mode |
 | Recorder, sustained to scratch | ≥ 289 MB/s (the camera), aiming for 580 MB/s of headroom |
 | Autofocus at 10×, simulated | ≤ 5 s |
+| A Rust extension's node, its call alone | ≤ 0.1 ms on the CPU, ≤ 0.5 ms on the GPU |
+| A Rust extension's node beyond its work, full frame in 8 bits, CPU | ≤ 20 ms |
+| To Python and back, in 8 bits | ≤ 3 ms at 1920 × 1280, ≤ 20 ms at full frame |
+| Live view through a Rust and a Python node, 1920 × 1280, binned 2 × 2 | ≥ 20 fps |
 
 ## 7. How phases work
 
@@ -1323,3 +1327,5 @@ Asked with Milestone 2's specs on 2026-11-30, each explained in [`m2/phases.md`]
 | 2026-12-03 | **P2.08a measured 1,399 lines against its second estimate of 1,310 (×1.07):** code 529, tests 451, examples 348, docs-as-code 50, glue 21. `cargo xtask ext new` makes an extension of either language from a template, and `ext pack` builds, checks and packs one. A package that wouldn't install isn't made ([notes](m2/notes/P2.08a-the-developer-kit.md#size)) |
 | 2026-12-03 | **P2.08a′'s second estimate,** before its code: code 240 (HTTP 90; an upload, and what it says 50; a restart, waited for 70; the command line 30) · tests 260 · examples 170 · docs-as-code 30 · glue 20 = **720** (940 at ×1.3), against 700 first. Its example runs a server, so `tetera-kit` gets `tetera-api` for its examples, and the lock file changes: G2 is due. Under the cap, so it isn't split. P2.08a is done |
 | 2026-12-03 | **P2.08a′ measured 943 lines against its second estimate of 720 (×1.31):** code 289, tests 488, examples 131, docs-as-code 26, glue 9. `cargo xtask ext install` sends a package to a server, restarts it if asked, and says whether its start loaded the extension. [The extension guide](extensions/guide.md) goes from nothing to a live recipe, and its commands were run as they are written ([notes](m2/notes/P2.08a2-install-and-the-guide.md#size)) |
+| 2026-12-04 | **P2.08b's second estimate,** before its code: code 380 (the extension paths' budgets, and M2's baseline 40; the soak's extensions packed, installed and started with 110; its live recipe, its workflow and its killed workers 130; two more series, the workers' memory and the shared memory 60; a leaking node asked for 40) · tests 330 · examples 190 (what a Rust node costs, on the CPU and the GPU 150; a mixed recipe's live rate 40) · docs-as-code 40 · glue 60 (a fixture extension that leaks) = **1,000** (1,300 at ×1.3), against 900 first. Under the cap, so it isn't split. Its G3 holds G2. P2.08a′ is done |
+| 2026-12-04 | **P2.08b measured 1,313 lines against its second estimate of 1,000 (×1.31):** code 632, tests 506, examples 132, docs-as-code 5, glue 38. The extensions' six budgets are met; the soak runs a Rust and a Python node, a workflow, and kills the Python worker; ABI 1 is frozen; the retrospective is written. The service's unit gives uv its folders, as the installed service couldn't install a Python extension. The owner's demo closes the milestone |

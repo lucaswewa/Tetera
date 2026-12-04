@@ -5,7 +5,7 @@
 //! - `mutants` runs cargo-mutants with each mutant built from clean, safe from WSL's clock;
 //! - `ext` runs the extension kit, `tetera-kit` (P2.08a);
 //! - `doctor` checks this machine's tools, disk and memory;
-//! - `perf` measures Milestone 1 against plan §6.15's budgets (P1.21);
+//! - `perf` measures Tetera against plan §6.15's budgets (P1.21, P2.08b);
 //! - `soak` runs the virtual instrument under load, watching for growth (P1.21).
 //!
 //! Everything runs on Linux, in WSL. The local gates are the merge gate: GitHub runs

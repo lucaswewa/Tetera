@@ -39,6 +39,8 @@ pub fn library(name: &str) -> PathBuf {
 /// Builds [`CRATES`]: the folder their libraries are in.
 fn build() -> Result<PathBuf, String> {
     let target = workspace().join("target").join("extensions");
+    // As what takes them is built, so that a release example times release code.
+    let release = !cfg!(debug_assertions);
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
     let mut command = Command::new(cargo);
     command
@@ -46,6 +48,9 @@ fn build() -> Result<PathBuf, String> {
         .arg("--quiet")
         .current_dir(workspace())
         .env("CARGO_TARGET_DIR", &target);
+    if release {
+        command.arg("--release");
+    }
     for name in CRATES {
         command.args(["-p", name]);
     }
@@ -53,5 +58,5 @@ fn build() -> Result<PathBuf, String> {
     if !status.success() {
         return Err(format!("cargo build: {status}"));
     }
-    Ok(target.join("debug"))
+    Ok(target.join(if release { "release" } else { "debug" }))
 }

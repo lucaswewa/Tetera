@@ -1001,6 +1001,7 @@ As [M1's](../m1/phases.md#how-to-read-a-spec). Each phase has a header table (cr
 | ADRs | — |
 | Gates | **G3** |
 | First estimate | code 420 (the extension paths' budgets in `perf` 150; the soak's extension load 200; G3's steps 70) · tests 300 · examples 80 · docs-as-code 50 · glue 50 = **900** (1,170 at ×1.3) |
+| Second estimate | code 380 · tests 330 · examples 190 · docs-as-code 40 · glue 60 = **1,000** (1,300 at ×1.3); the [plan's change log](../implementation-plan.md) has its parts |
 
 **Goal.** Measure the extension paths, soak them, freeze ABI 1, and look back.
 

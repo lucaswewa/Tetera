@@ -20,8 +20,8 @@
 //! is borrowed for the call both ways. Nothing is freed across the boundary.
 //!
 //! **Versions:** every table starts with its ABI version, and the host loads only its own.
-//! ABI 1 grows in place until Milestone 2's close, then is frozen (Q56); a test pins every
-//! layout here.
+//! **ABI 1 is frozen** since Milestone 2's close (P2.08b, Q56): extensions are built against it,
+//! so nothing here changes, and a change is ABI 2. Tests pin every layout, number and function.
 //!
 //! **Kinds and statuses are numbers,** not Rust enums: a value the other side sends that this
 //! one doesn't know must be refused, never read as a variant that isn't there.

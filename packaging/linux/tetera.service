@@ -16,7 +16,12 @@ Type=exec
 ExecStart=/usr/local/bin/tetera-server --config /etc/tetera/tetera.toml --data-root /var/lib/tetera
 DynamicUser=yes
 StateDirectory=tetera
+CacheDirectory=tetera
 WorkingDirectory=/var/lib/tetera
+# Python extensions: uv's downloads, and the Pythons it downloads. This user has no home
+# folder for them. uv itself must be where this user can run it, such as /usr/local/bin.
+Environment=UV_CACHE_DIR=%C/tetera/uv
+Environment=UV_PYTHON_INSTALL_DIR=/var/lib/tetera/python
 Restart=on-failure
 RestartSec=2s
 # A stop's SIGTERM goes to the server alone, which stops gracefully; what is left of the unit

@@ -29,11 +29,12 @@ tasks:
   ext <new|pack|install>    make an extension of Tetera from a template, pack one, or install
                             one on a server (P2.08a); `ext help` says more
   doctor                    check this machine's tools, disk and memory
-  perf                      run the budget examples, and write docs/performance/m1-baseline.md
+  perf                      run the budget examples, and write docs/performance/m2-baseline.md
   soak [options]            the release server under load, watched for growth:
       --hours <h>           how long (default 1); or --minutes <m>
       --every <s>           seconds between samples (default 10)
       --leak                the server leaking on purpose, for the soak to catch
+      --leak-node           an extension's node leaking on purpose, the same
   help                      print this
 ";
 
