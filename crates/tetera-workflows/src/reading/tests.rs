@@ -155,3 +155,82 @@ fn a_run_with_the_instrument_reads_a_saved_scan_too_but_never_as_a_compute_run()
     let why = compute(&b, &workflow, &heard, params).unwrap_err();
     assert!(why.message().contains("runs as a hardware job"), "{why}");
 }
+
+/// A saved series of two grey frames in `store`, with no positions and no objective: its ID.
+/// Each sample is 7; the second frame was taken 5 ms after the first.
+fn grey(store: &Store) -> String {
+    let spec = DatasetSpec {
+        name: "grey".into(),
+        kind: "series".into(),
+        format: PixelFormat::Mono16,
+        width: W,
+        height: H,
+        frames: 2,
+        pixel_size_um: 0.65,
+        interval_s: 0.005,
+        z_step_um: None,
+        instrument: json!({}),
+    };
+    let mut writer = store.create_dataset("p", spec).unwrap();
+    for k in 0..2 {
+        let meta = FrameMeta {
+            seq: k,
+            exposure_start: Timestamp(1_000_000_000 + k * 5_000_000),
+            ..FrameMeta::default()
+        };
+        let samples = vec![7; (W * H) as usize];
+        writer.append_samples(Samples::U16(samples), meta).unwrap();
+    }
+    writer.finish().unwrap().id
+}
+
+#[test]
+fn a_grey_dataset_is_read_and_what_it_didnt_record_is_said_not_made_up() {
+    let _cpu = shared();
+    let b = bench(FOCUS);
+    let id = grey(&b.store);
+    let workflow = reader(&b, "[]");
+    let heard = Heard::default();
+    let params = json!({ "does": "reads", "dataset": id });
+    let done = compute(&b, &workflow, &heard, params).unwrap();
+    let result = &done.result;
+    let about = json!({
+        "frames": 2, "width": 8, "height": 4, "bayer": null, "bits": 16,
+        "pixel_size_um": 0.65, "objective": null,
+    });
+    assert_eq!(result["about"], about);
+    // No place is made up: none in what it holds, and NaN for each frame read, which JSON
+    // gives as null.
+    let each = json!([{ "at": null, "ms": 0.0 }, { "at": null, "ms": 5.0 }]);
+    assert_eq!(result["each"], each);
+    let nowhere = json!([null, null, null]);
+    assert_eq!(result["positions"], json!([nowhere, nowhere]));
+    let sum = u64::from(W * H) * 7;
+    assert_eq!(result["sums"], json!([sum, sum]));
+}
+
+#[test]
+fn a_compute_runs_instrument_frees_frames_and_has_no_microscope_to_use() {
+    // Asked directly, as the host refuses the microscope's calls before they reach it.
+    let _cpu = shared();
+    let b = bench(FOCUS);
+    let heard = Heard::default();
+    with(&b, &heard, |rig, control| {
+        let mut reader = Reader {
+            store: rig.store,
+            control,
+            reads: Reads::default(),
+            lent: 0,
+        };
+        reader.ask(Request::Release { frame: 1 }).unwrap();
+        let to = calls::Position {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        };
+        let why = reader.ask(Request::Move { to }).unwrap_err();
+        assert!(why.message().contains("no microscope"), "{why}");
+        let why = reader.ask(Request::Autofocus).unwrap_err();
+        assert!(why.message().contains("no microscope"), "{why}");
+    });
+}

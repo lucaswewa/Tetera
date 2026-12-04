@@ -154,7 +154,7 @@ impl Instrument for &mut Pretend {
                 height: 2,
                 bayer: Some("RGGB".into()),
                 bits: 12,
-                pixel_size_um: Some(0.5),
+                pixel_size_um: 0.5,
                 objective: None,
                 each: vec![
                     Place {
@@ -654,12 +654,17 @@ fn a_call_that_isnt_abi_1s_is_refused() {
     );
 }
 
-/// Extensions in `scratch`, each the fixture under an ID of its own.
+/// Extensions in `scratch`, each the fixture under an ID of its own, with the `instrument`.
 fn installed(scratch: &Scratch, ids: &[&str]) -> Extensions {
+    installed_with(scratch, ids, NAMED)
+}
+
+/// Extensions in `scratch`, each the fixture under an ID of its own, with `permissions`.
+fn installed_with(scratch: &Scratch, ids: &[&str], permissions: &str) -> Extensions {
     let root = scratch.0.join("extensions");
     for id in ids {
         let mut writer = Writer::new();
-        let manifest = manifest(NAMED).replace("org.example.workflow", id);
+        let manifest = manifest(permissions).replace("org.example.workflow", id);
         let library = std::fs::read(library("ext-fixture-workflow")).unwrap();
         writer
             .file("manifest.toml", manifest.as_bytes())
@@ -706,6 +711,17 @@ fn the_workflows_loaded_are_listed_and_found() {
         extensions.workflow("fixture.other").unwrap_err().kind(),
         ErrorKind::NotFound
     );
+}
+
+#[test]
+fn a_workflow_uses_the_microscope_only_if_its_extension_asks_for_it() {
+    // The server runs one that doesn't as a compute job, beside the microscope's jobs.
+    for (permissions, uses) in [(NAMED, true), ("", false)] {
+        let scratch = Scratch::new();
+        let extensions = installed_with(&scratch, &["org.example.one"], permissions);
+        let workflow = extensions.workflow(ID).unwrap();
+        assert_eq!(workflow.uses_instrument(), uses, "{permissions:?}");
+    }
 }
 
 #[test]

@@ -55,7 +55,6 @@ impl Reads {
                 time_ms: first.map_or(0.0, |t| (f.exposure_start.0 as f64 - t.0 as f64) / 1e6),
             })
             .collect();
-        let size = spec.pixel_size_um;
         Ok(calls::DatasetAbout {
             id: metadata.id.clone(),
             name: spec.name.clone(),
@@ -64,7 +63,7 @@ impl Reads {
             height: spec.height,
             bayer: bayer.map(|p| format!("{p:?}").to_uppercase()),
             bits,
-            pixel_size_um: (size.is_finite() && size > 0.0).then_some(size),
+            pixel_size_um: spec.pixel_size_um,
             objective: objective(&spec.instrument),
             each,
         })

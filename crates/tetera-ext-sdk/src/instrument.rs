@@ -228,8 +228,8 @@ pub struct DatasetAbout {
     pub bayer: Option<String>,
     /// How many bits of each sample the camera uses.
     pub bits: u8,
-    /// A pixel's size at the sample, µm, if it is known.
-    pub pixel_size_um: Option<f64>,
+    /// A pixel's size at the sample, µm. Every saved dataset has one.
+    pub pixel_size_um: f64,
     /// The objective it was taken with, if it is known.
     pub objective: Option<Objective>,
     /// Where and when each frame was taken, in order.
