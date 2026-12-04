@@ -1,5 +1,5 @@
 //! `ext-fixture-leak`, which `cargo xtask soak --leak-node` must fail on (P2.08b): its node,
-//! `fixture.leak`, gives its image as it is, and loses [`LEAKED`] bytes each time.
+//! `fixture.leak`, gives its image as it is, and loses 144 KiB each time.
 
 #![forbid(unsafe_code)]
 

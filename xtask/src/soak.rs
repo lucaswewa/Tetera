@@ -6,7 +6,7 @@
 //! - **The load:** a master dark first; then two preview clients reading the MJPEG stream
 //!   throughout, one through extensions' nodes, and a loop of a capture, a batch over it, a
 //!   z-scan, and an extension's workflow, each a job, their datasets then deleted. The Python
-//!   worker is killed now and then ([`extensions`], P2.08b).
+//!   worker is killed now and then (`soak/extensions.rs`, P2.08b).
 //! - **The watch,** every `every`: the server's memory (`VmRSS`), its threads and open
 //!   handles, the GPU's memory in use, the disk the data and scratch roots take, the Python
 //!   workers' memory, and the shared memory. And each
