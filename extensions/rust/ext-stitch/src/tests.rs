@@ -249,11 +249,8 @@ fn over_a_scan_tissue_is_found_and_glass_dropped() {
     assert_eq!(found.len(), 24);
     let (mut over_tissue, mut over_glass) = (0, 0);
     for (pair, shift) in found {
-        let (a, b) = (scan.truth[pair.first], scan.truth[pair.second]);
-        let truth = [b[0] - a[0], b[1] - a[1]];
-        let from = [a[0].max(b[0]), a[1].max(b[1])];
-        let size = [0, 1].map(|k| a[k].min(b[k]) + grid.size[k] as f64 - from[k]);
-        let tissue = scan.scene.tissue_in(from, size);
+        let truth = scan.true_shift(pair);
+        let tissue = scan.tissue_between(pair);
         let kept = shift.filter(|s| s.kept);
         if tissue >= 0.25 {
             over_tissue += 1;
@@ -271,6 +268,57 @@ fn over_a_scan_tissue_is_found_and_glass_dropped() {
         over_tissue >= 4 && over_glass >= 4,
         "{over_tissue} over tissue, {over_glass} over glass"
     );
+}
+
+#[test]
+fn over_a_scan_tiles_on_tissue_are_placed_and_a_wrong_pair_is_dropped() {
+    let grid = Grid {
+        columns: 4,
+        rows: 4,
+        size: [384, 288],
+        overlap: 0.25,
+        stage_error: 5.0,
+        tissue: 0.5,
+        seed: 3,
+        ..Grid::default()
+    };
+    let scan = grid.scan();
+    let options = Options::default();
+    let mut found = shifts(&scan.tiles, &options);
+    // A pair over tissue alone, made 15 pixels wrong across.
+    let wrong = found
+        .iter()
+        .position(|(pair, s)| s.is_some_and(|s| s.kept) && scan.tissue_between(*pair) == 1.0)
+        .expect("a pair over tissue");
+    found[wrong].1.as_mut().expect("a shift").shift[0] += 15.0;
+    let frames: Vec<Frame> = scan.tiles.iter().map(Tile::frame).collect();
+    let placed = solve(&frames, &found, &options);
+    assert!(
+        matches!(placed.ties[wrong].fate, Fate::Missed { .. }),
+        "{:?}",
+        placed.ties[wrong]
+    );
+
+    let tissue = scan.tissue_by_tile(found.iter().map(|(pair, _)| *pair));
+    let on_tissue: Vec<usize> = (0..16).filter(|&k| tissue[k] >= 0.25).collect();
+    let on_glass: Vec<usize> = (0..16).filter(|&k| tissue[k] == 0.0).collect();
+    assert!(on_tissue.len() >= 4 && !on_glass.is_empty(), "{tissue:?}");
+    // The mosaic's common shift: the stage's average error over the tiles on tissue.
+    let common = [0, 1].map(|k| {
+        on_tissue
+            .iter()
+            .map(|&t| placed.places[t][k] - scan.truth[t][k])
+            .sum::<f64>()
+            / on_tissue.len() as f64
+    });
+    for &t in &on_tissue {
+        let error = [0, 1].map(|k| placed.places[t][k] - scan.truth[t][k] - common[k]);
+        assert!(error[0].hypot(error[1]) < 0.5, "tile {t}: {error:?}");
+    }
+    for &t in &on_glass {
+        assert_eq!(placed.places[t], scan.tiles[t].expected, "tile {t}");
+    }
+    assert_eq!(place(&scan.tiles, &options).places.len(), 16);
 }
 
 #[test]

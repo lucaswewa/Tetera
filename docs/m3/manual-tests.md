@@ -55,3 +55,13 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] The same with `-- --smoke` — expect the same last line, then `smoke: ok`.
 - [ ] **Broken on purpose:** in `extensions/rust/ext-stitch/src/correlate.rs`, make `fraction` return `0.0` on its first line, so no fraction of a pixel is found. Expect 4 tests to fail, `a_fraction_of_a_pixel_is_found_with_noise` among them, and the example to say "wrong:" for pairs over tissue. Put it back. Then in `src/lib.rs`, at the end of `shift`, make `kept: true`, so glass is never dropped. Expect `glass_is_dropped_and_a_blank_overlap_has_no_shift`, `a_shift_past_the_radius_is_not_found` and `over_a_scan_tissue_is_found_and_glass_dropped` to fail. Put it back with `git checkout extensions`.
 - **Result:** see the [notes](notes/P3.02c-stitching-each-pairs-shift.md#manual-test).
+
+## P3.02c′: Stitching: the solve
+
+- **Prerequisites:** none beyond the build. It needs neither the simulator nor the GPU.
+- [ ] `cargo test -p ext-stitch` — expect all 27 tests to pass. The new ones: shifts that agree, fitted exactly; a wrong shift dropped, at 3 and at 20 pixels; without Huber's weights, a 3-pixel error spread and kept; a tile with no kept pair where the stage put it; two groups, each where the stage puts it on average; a surer pair missing less; conjugate gradients on a chain; and a 4 × 4 scan with a pair made wrong.
+- [ ] `cargo run --release -p ext-stitch --example solve` — expect 25 tiles: 21 on tissue, the worst about 0.06 pixel off once the common shift is taken out; the 4 corners "over glass: where the stage put it", with the same error in both columns; "1 dropped as missed", the pair made wrong, missed by about 12 pixels; and the used pairs missing by under 0.1 pixel. The last line: "each tile on tissue is within 0.5 pixel, each over glass is where the stage put it, and 2,0–2,1, made wrong, was dropped".
+- [ ] The same with `-- --seed 2`, then `-- --seed 3` — expect the same last line.
+- [ ] The same with `-- --smoke` — expect the same last line, for 2,1–2,2, then `smoke: ok`.
+- [ ] **Broken on purpose:** in `extensions/rust/ext-stitch/src/solve.rs`, in `solve`, make the drop never happen: `Some((k, miss)) if false && miss > options.drop_over`. Expect `a_wrong_shift_is_dropped` and `over_a_scan_tiles_on_tissue_are_placed_and_a_wrong_pair_is_dropped` to fail, and the example to say "wrong: … made 15 pixels wrong, was kept". Put it back. Then cut no weights: `if false && miss > options.huber`. Expect `a_wrong_shift_is_dropped` to fail, the 3-pixel error missing by only 1.25. Put it back with `git checkout extensions`.
+- **Result:** see the [notes](notes/P3.02c2-stitching-the-solve.md#manual-test).
