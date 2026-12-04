@@ -484,3 +484,122 @@ async fn a_python_workflow_is_a_job_and_one_that_wont_stop_is_stopped() {
     assert_eq!(ended(&b.client, &next).await["state"], "succeeded");
     b.client.stop().await;
 }
+
+/// `ext-fixture-reader`'s manifest: it doesn't ask for the instrument, and its workflow reads
+/// saved datasets (P3.02a).
+const READER: &str = r#"id = "org.example.reader"
+name = "Reader"
+publisher = "Example"
+version = "0.1.0"
+license = "MIT"
+description = "A workflow that reads saved datasets."
+extension-api = "^1.1"
+kind = "rust"
+
+[provides]
+workflows = ["fixture.reads"]
+
+[rust]
+library = "lib/libext_fixture_reader.so"
+"#;
+
+/// A saved scan of three frames in `store`, frame `k` at (10 k, 20 k, 30) µm: its ID.
+fn scan(store: &Store) -> String {
+    use tetera_core::frame::format::{BayerPattern, PixelFormat};
+    use tetera_core::frame::meta::FrameMeta;
+    use tetera_core::{StagePos, Um};
+    let spec = tetera_store::DatasetSpec {
+        name: "scan".into(),
+        kind: "scan".into(),
+        format: PixelFormat::Bayer16 {
+            pattern: BayerPattern::Rggb,
+            significant_bits: 12,
+        },
+        width: 4,
+        height: 2,
+        frames: 3,
+        pixel_size_um: 0.65,
+        interval_s: 0.0,
+        z_step_um: None,
+        instrument: json!({}),
+    };
+    let mut writer = store.create_dataset("p", spec).unwrap();
+    for k in 0..3_u16 {
+        let at = f64::from(k);
+        let meta = FrameMeta {
+            position: Some(StagePos::new(Um(10.0 * at), Um(20.0 * at), Um(30.0))),
+            ..FrameMeta::default()
+        };
+        let samples = tetera_store::Samples::U16(vec![k; 8]);
+        writer.append_samples(samples, meta).unwrap();
+    }
+    writer.finish().unwrap().id
+}
+
+/// A hardware job that holds the instrument until it is let go: its ID, and what lets it go.
+fn holding(b: &Bench) -> (String, std::sync::mpsc::Sender<()>) {
+    let (go, gone) = std::sync::mpsc::channel::<()>();
+    let id = b.jobs.submit(JobKind::Hardware, "holds", 0, move |_| {
+        let _ = gone.recv_timeout(LONG);
+        Ok(json!(null))
+    });
+    (id.unwrap(), go)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workflow_without_the_instrument_reads_a_scan_while_a_hardware_job_runs() {
+    let scratch = Scratch::new();
+    let b = bench_with(&scratch, LONG, &[package(READER, "ext-fixture-reader")]).await;
+    let scan = scan(&b.store);
+    let (hardware, go) = holding(&b);
+    b.until(&hardware, running).await;
+    // It doesn't wait for the hardware job: it ends while that one still runs.
+    let reads = json!({ "does": "reads", "dataset": scan, "table": true });
+    let answer = b.run("fixture.reads", reads).await;
+    let id = answer["output"]["id"].as_str().unwrap_or_else(|| panic!("{answer}"));
+    assert_eq!(b.jobs.get(id).unwrap().kind, JobKind::Compute);
+    let job = ended(&b.client, id).await;
+    assert_eq!(job["state"], "succeeded", "{job}");
+    assert_eq!(b.jobs.get(&hardware).unwrap().state, tetera_jobs::JobState::Running);
+    let result = &job["result"]["result"];
+    let at = json!([[0.0, 0.0, 30.0], [10.0, 20.0, 30.0], [20.0, 40.0, 30.0]]);
+    assert_eq!(result["positions"], at, "{job}");
+    assert_eq!(result["sums"], json!([0, 8, 16]));
+    assert_eq!(job["result"]["datasets"], json!([]));
+    // Its table is kept with the scan.
+    let kept = b.store.artifacts(&scan).unwrap();
+    assert_eq!(kept.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["positions"]);
+    go.send(()).unwrap();
+    b.client.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_workflows_without_the_instrument_run_at_once_and_neither_may_move_it() {
+    let scratch = Scratch::new();
+    let b = bench_with(&scratch, LONG, &[package(READER, "ext-fixture-reader")]).await;
+    let (hardware, go) = holding(&b);
+    b.until(&hardware, running).await;
+    let id = |answer: Value| answer["output"]["id"].as_str().unwrap().to_owned();
+    // One that tries to move the stage is refused, and the stage stays where it was.
+    let before = b.instrument.stage.reading().unwrap().position;
+    let moves = id(b.run("fixture.reads", json!({ "does": "moves" })).await);
+    let job = ended(&b.client, &moves).await;
+    assert_eq!(job["state"], "failed", "{job}");
+    let why = job["error"].as_str().unwrap();
+    assert!(why.contains("the instrument isn't lent"), "{why}");
+    assert_eq!(b.instrument.stage.reading().unwrap().position, before);
+    // Two at once, while the hardware job runs.
+    let first = id(b.run("fixture.reads", json!({ "does": "waits" })).await);
+    let second = id(b.run("fixture.reads", json!({ "does": "waits" })).await);
+    b.until(&first, running).await;
+    b.until(&second, running).await;
+    assert_eq!(b.jobs.get(&first).unwrap().state, tetera_jobs::JobState::Running);
+    assert_eq!(b.jobs.get(&hardware).unwrap().state, tetera_jobs::JobState::Running);
+    for waiting in [&first, &second] {
+        invoke(&b.client, "/jobs/cancel", json!({ "id": waiting })).await;
+        let job = ended(&b.client, waiting).await;
+        assert_eq!(job["state"], "cancelled", "{job}");
+    }
+    go.send(()).unwrap();
+    b.client.stop().await;
+}
