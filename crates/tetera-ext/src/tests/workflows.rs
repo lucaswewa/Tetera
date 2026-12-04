@@ -9,6 +9,7 @@ use crate::loader::{Loaded, load_library};
 use crate::workflows::{Answer, GRACE, Instrument, Run, Work};
 use crate::{Data, Extensions, Manifest, Outcome, Writer};
 use serde_json::{Value as Json, json};
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 use tetera_core::{Error, ErrorKind, Result};
@@ -18,6 +19,18 @@ use tetera_ext_sdk::instrument::*;
 const ID: &str = "fixture.does";
 
 /// A manifest for the fixture, its permissions as given.
+/// The nominal geometry of frames of `width` × `height` pixels, each `pixel_um`.
+fn geometry(pixel_um: f64, width: u32, height: u32) -> Geometry {
+    Geometry {
+        pixel_size_um: pixel_um,
+        width,
+        height,
+        angle_deg: 0.0,
+        camera_to_stage: [[pixel_um, 0.0], [0.0, pixel_um]],
+        calibration: None,
+    }
+}
+
 fn manifest(permissions: &str) -> String {
     std::fs::read_to_string(workspace().join("extensions/samples/rust/ext-hello/manifest.toml"))
         .unwrap()
@@ -100,6 +113,13 @@ impl Instrument for &mut Pretend {
                 }],
                 camera: Camera::default(),
                 field: [1310.0, 870.0],
+                // As calibration 3 measured it.
+                geometry: Geometry {
+                    angle_deg: 0.6,
+                    camera_to_stage: [[0.65, -0.0068], [0.0068, 0.65]],
+                    calibration: Some(3),
+                    ..geometry(0.65, 2016, 1344)
+                },
             }),
             Request::Move { to } => Answer::of(&to),
             Request::Light(light) => Answer::of(&light),
@@ -156,6 +176,7 @@ impl Instrument for &mut Pretend {
                 bits: 12,
                 pixel_size_um: 0.5,
                 objective: None,
+                geometry: geometry(0.5, 4, 2),
                 each: vec![
                     Place {
                         position: Some(at),
@@ -164,7 +185,7 @@ impl Instrument for &mut Pretend {
                     3
                 ],
             }),
-            Request::ReadFrame { dataset, index } if dataset == "d1" && index < 3 => {
+            Request::ReadFrame { dataset, index, .. } if dataset == "d1" && index < 3 => {
                 self.taken += 1;
                 let number = self.taken;
                 self.out.push(number);
@@ -172,6 +193,7 @@ impl Instrument for &mut Pretend {
                 let read = Read {
                     frame: number,
                     position: Some(at),
+                    numbers: BTreeMap::new(),
                 };
                 Ok(Answer {
                     frame: Some(self.frame()),
@@ -241,6 +263,10 @@ fn each_call_reaches_the_instrument_and_its_answer_the_workflow() {
                 "lights": [{ "channel": "white", "on": false, "intensity": 0.0 }],
                 "camera": {},
                 "field": [1310.0, 870.0],
+                "geometry": {
+                    "pixel_size_um": 0.65, "width": 2016, "height": 1344, "angle_deg": 0.6,
+                    "camera_to_stage": [[0.65, -0.0068], [0.0068, 0.65]], "calibration": 3,
+                },
             },
             "moved": { "x": 40.0, "y": 2.0, "z": 3.0 },
             "light": { "channel": "white", "on": true, "intensity": 0.5 },

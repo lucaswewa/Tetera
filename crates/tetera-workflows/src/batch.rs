@@ -20,17 +20,17 @@
 //!   filled in, on the dataset and its calibration set's version. Its key finds a run's
 //!   results; when every output is there, they are reused.
 
+use crate::masters::{self, Given};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 use tetera_compute::Compute;
 use tetera_core::frame::format::BayerPattern;
-use tetera_core::frame::meta::FrameMeta;
 use tetera_core::{Error, PixelFormat, Result};
 use tetera_imaging::{Image, Mosaic, MosaicLayout};
 use tetera_pipeline::provenance::{self, Provenance};
 use tetera_pipeline::{Context, Plan, PortType, Recipe, Registry, SampleType, Value};
-use tetera_store::calibration::{CalibrationSet, Calibrations, Masters};
+use tetera_store::calibration::{CalibrationSet, Calibrations};
 use tetera_store::{DatasetInfo, DatasetSpec, DatasetWriter, Derivation, Samples, Store};
 
 /// The colour node's id in the registry, whose white balance and matrix a calibration gives.
@@ -177,18 +177,10 @@ fn prepare(rig: &BatchRig<'_>, request: &BatchRequest) -> Result<Prepared> {
     let reader = rig.store.read(&source.id)?;
     let spec = reader.metadata().spec.clone();
     let mut recipe = provenance::as_run(&request.recipe, rig.registry)?;
-    let given = Given::of(&recipe, request.frames.as_deref())?;
-    let set = calibration_set(rig, &spec, &given, &source.id)?;
-    if request.colour == ColourFrom::Calibration
-        && let Some(colour) = set.as_ref().and_then(|s| s.colour.as_ref())
-    {
-        for node in recipe.nodes.iter_mut().filter(|n| n.node == COLOUR_NODE) {
-            if !node.params.is_object() {
-                node.params = serde_json::json!({});
-            }
-            node.params["white_balance"] = serde_json::json!(colour.white_balance);
-            node.params["matrix"] = serde_json::json!(colour.ccm);
-        }
+    let given = Given::of(&recipe, request.frames.as_deref(), "a batch")?;
+    let set = masters::named_set(rig.calibrations, &spec, &given, &source.id)?;
+    if request.colour == ColourFrom::Calibration {
+        masters::colour_from(&mut recipe, set.as_ref());
     }
     let plan = Plan::new(&recipe, rig.registry)?;
     let kept = kept_outputs(&plan, &recipe.name)?;
@@ -279,7 +271,8 @@ pub fn batch(
         let frame = frame_value(reader.read(t)?, &spec)?;
         let mut inputs = BTreeMap::new();
         if let Some(m) = &masters {
-            given_masters(&mut inputs, m, &given, &meta, &spec)
+            dark_layout(&spec)
+                .and_then(|layout| masters::given(&mut inputs, m, &given, &meta, &layout))
                 .map_err(|e| e.context(format!("frame {t}")))?;
         }
         inputs.insert(given.frames.clone(), frame);
@@ -347,113 +340,6 @@ pub fn batch(
         frames: n,
         seconds: began.elapsed().as_secs_f64(),
     })
-}
-
-/// How the recipe's inputs are given.
-#[derive(Debug)]
-struct Given {
-    /// The input that takes the frames.
-    frames: String,
-    /// Whether it takes the master dark, and the flat.
-    dark: bool,
-    flat: bool,
-}
-
-impl Given {
-    /// How `recipe`'s inputs are given, `frames` naming the frames' if the request did.
-    fn of(recipe: &Recipe, frames: Option<&str>) -> Result<Self> {
-        let names: Vec<&str> = recipe.inputs.keys().map(String::as_str).collect();
-        let frames = match frames {
-            Some(f) if names.contains(&f) => f.to_string(),
-            Some(f) => {
-                return Err(Error::invalid_argument(format!(
-                    "recipe `{}` has no input `{f}` for the frames",
-                    recipe.name
-                )));
-            }
-            None => {
-                let others: Vec<&str> = names
-                    .iter()
-                    .copied()
-                    .filter(|n| *n != DARK && *n != FLAT)
-                    .collect();
-                match others.as_slice() {
-                    [one] => (*one).to_string(),
-                    _ => {
-                        return Err(Error::invalid_argument(format!(
-                            "recipe `{}` takes {} inputs besides `dark` and `flat`: say which takes the frames",
-                            recipe.name,
-                            others.len()
-                        )));
-                    }
-                }
-            }
-        };
-        let given = Self {
-            dark: frames != DARK && names.contains(&DARK),
-            flat: frames != FLAT && names.contains(&FLAT),
-            frames,
-        };
-        for name in names {
-            if name != given.frames && name != DARK && name != FLAT {
-                return Err(Error::invalid_argument(format!(
-                    "recipe `{}` takes input `{name}`, which a batch can't give: it gives the frames, `dark` and `flat`",
-                    recipe.name
-                )));
-            }
-        }
-        Ok(given)
-    }
-
-    /// As the provenance says it.
-    fn describe(&self) -> serde_json::Value {
-        let mut given = serde_json::Map::new();
-        given.insert(self.frames.clone(), "frames".into());
-        if self.dark {
-            given.insert(DARK.into(), "calibration.dark".into());
-        }
-        if self.flat {
-            given.insert(FLAT.into(), "calibration.flat".into());
-        }
-        serde_json::Value::Object(given)
-    }
-}
-
-/// The calibration set dataset `id`, of `spec`, names, read if it names one; refused if the
-/// recipe takes masters the dataset has none of. A capture's or a scan's dataset names it in
-/// the instrument as it was: `instrument.instrument.calibration`, its objective and version.
-fn calibration_set(
-    rig: &BatchRig<'_>,
-    spec: &DatasetSpec,
-    given: &Given,
-    id: &str,
-) -> Result<Option<CalibrationSet>> {
-    let named = &spec.instrument["instrument"]["calibration"];
-    let set = match (named["objective"].as_str(), named["version"].as_u64()) {
-        (Some(objective), Some(version)) => match rig.calibrations {
-            Some(c) => Some(c.set(objective, version as u32)?),
-            None if given.dark || given.flat => {
-                return Err(Error::invalid_argument(
-                    "a batch that takes masters needs the calibration sets",
-                ));
-            }
-            None => None,
-        },
-        _ => None,
-    };
-    let missing = |what: &str| {
-        Error::invalid_argument(format!(
-            "the recipe takes `{what}`, and dataset {id}'s calibration has none"
-        ))
-    };
-    match &set {
-        None if given.dark => return Err(missing(DARK)),
-        None if given.flat => return Err(missing(FLAT)),
-        Some(s) if given.dark && s.darks.is_empty() => return Err(missing(DARK)),
-        Some(s) if given.flat && s.flat.is_none() => return Err(missing(FLAT)),
-        _ => {}
-    }
-    Ok(set)
 }
 
 /// The recipe's outputs a batch keeps as results: images and frames, by name. Refused if it
@@ -548,37 +434,21 @@ fn layout(width: u32, height: u32, pattern: BayerPattern, significant_bits: u8) 
     }
 }
 
-/// The masters the recipe takes for a frame of `meta`, put in `inputs`.
-fn given_masters(
-    inputs: &mut BTreeMap<String, Value>,
-    masters: &Masters,
-    given: &Given,
-    meta: &FrameMeta,
-    spec: &DatasetSpec,
-) -> Result<()> {
-    if given.dark {
-        let (pattern, bits) = match spec.format {
-            PixelFormat::Bayer16 {
-                pattern,
-                significant_bits,
-            } => (pattern, significant_bits),
-            PixelFormat::Bayer8 { pattern } => (pattern, 8),
-            other => {
-                return Err(Error::invalid_argument(format!(
-                    "a master dark for {other:?} frames: darks are raw"
-                )));
-            }
-        };
-        let dark = masters
-            .darks
-            .select(meta, &layout(spec.width, spec.height, pattern, bits))?;
-        inputs.insert(DARK.into(), Value::Raw(dark.mosaic.clone()));
-    }
-    if given.flat {
-        let flat = masters.flat.clone().expect("checked to be the set's");
-        inputs.insert(FLAT.into(), Value::Raw(flat));
-    }
-    Ok(())
+/// The layout of a master dark for `spec`'s frames: refused if they aren't raw.
+fn dark_layout(spec: &DatasetSpec) -> Result<MosaicLayout> {
+    let (pattern, bits) = match spec.format {
+        PixelFormat::Bayer16 {
+            pattern,
+            significant_bits,
+        } => (pattern, significant_bits),
+        PixelFormat::Bayer8 { pattern } => (pattern, 8),
+        other => {
+            return Err(Error::invalid_argument(format!(
+                "a master dark for {other:?} frames: darks are raw"
+            )));
+        }
+    };
+    Ok(layout(spec.width, spec.height, pattern, bits))
 }
 
 /// An output's `value` as a dataset's samples, and the frames' shape they make.

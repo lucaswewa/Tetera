@@ -8,6 +8,7 @@ use serde_json::json;
 use std::time::Duration;
 use tetera_core::ErrorKind;
 use tetera_core::frame::format::Binning;
+use tetera_core::frame::meta::FrameMeta;
 use tetera_imaging::MasterDark;
 use tetera_store::calibration::Measurement;
 

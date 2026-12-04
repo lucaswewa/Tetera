@@ -1,0 +1,43 @@
+{
+  "name": "raw-to-colour",
+  "summary": "A 12-bit raw frame made into a calibrated colour picture: its dark taken away, divided by its flat so it is even, demosaicked, then white-balanced, colour-corrected and shown in 8 bits through sRGB's curve. A batch or a workflow gives it the dark, the flat, the white balance and the colour matrix from the calibration.",
+  "inputs": {
+    "raw": { "kind": "raw" },
+    "dark": { "kind": "raw" },
+    "flat": { "kind": "raw" }
+  },
+  "nodes": [
+    {
+      "id": "less_dark",
+      "node": "tetera.dark",
+      "inputs": { "raw": "raw", "dark": "dark" }
+    },
+    {
+      "id": "even",
+      "node": "tetera.flat",
+      "inputs": { "raw": "less_dark.raw", "flat": "flat" }
+    },
+    {
+      "id": "rgb",
+      "node": "tetera.demosaic",
+      "params": { "method": "malvar_he_cutler" },
+      "inputs": { "raw": "even.raw" }
+    },
+    {
+      "id": "colour",
+      "node": "tetera.colour",
+      "params": {
+        "levels": [
+          { "black": 0, "white": 4095 },
+          { "black": 0, "white": 4095 },
+          { "black": 0, "white": 4095 }
+        ],
+        "curve": "srgb"
+      },
+      "inputs": { "image": "rgb.image" }
+    }
+  ],
+  "outputs": {
+    "image": "colour.image"
+  }
+}

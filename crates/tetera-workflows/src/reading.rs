@@ -5,23 +5,35 @@
 //! - **A dataset is opened once a run,** at its first call, and only once it is finished.
 //! - **A frame read is lent** as a frame taken is, numbered among them, and counts towards the
 //!   most that are lent at once.
+//! - **A frame read may go through a recipe** (P3.02b), which takes the dataset's own
+//!   calibration: its masters and its colour.
+//! - **Its geometry** is the one it recorded, or else its calibration's, or else nominal.
 
 use crate::batch::frame_value;
 use crate::instrument::{WorkflowControl, WorkflowResult};
+use crate::through::Recipes;
+use crate::{geometry, masters};
 use std::collections::BTreeMap;
 use std::time::Instant;
+use tetera_compute::Compute;
 use tetera_core::frame::format::PixelFormat;
 use tetera_core::{Error, Result, StagePos};
 use tetera_ext::{Answer, ExtensionWorkflow, Instrument, Run};
 use tetera_ext_sdk::instrument as calls;
 use tetera_ext_sdk::instrument::Request;
+use tetera_pipeline::{Recipe, Registry};
+use tetera_store::calibration::{CalibrationSet, Calibrations};
 use tetera_store::{DatasetReader, MadeArtifact, Store};
 
-/// The datasets that a run has read, each opened once.
+/// The datasets that a run has read, each opened once, with the calibration set it names.
 #[derive(Debug, Default)]
 pub(crate) struct Reads {
     open: BTreeMap<String, DatasetReader>,
+    sets: BTreeMap<String, Option<CalibrationSet>>,
 }
+
+/// A frame to read: the dataset's ID, the frame's index, and the recipe it goes through.
+pub(crate) type ToRead<'r> = (&'r str, u64, Option<&'r str>);
 
 impl Reads {
     /// Dataset `id`, opened at its first read.
@@ -33,8 +45,29 @@ impl Reads {
         Ok(&self.open[id])
     }
 
+    /// The calibration set that dataset `id` names, read once.
+    fn set(
+        &mut self,
+        store: &Store,
+        calibrations: Option<&Calibrations>,
+        id: &str,
+    ) -> Result<Option<CalibrationSet>> {
+        if !self.sets.contains_key(id) {
+            let spec = self.reader(store, id)?.metadata().spec.clone();
+            let set = masters::named(calibrations, &spec)?;
+            self.sets.insert(id.to_owned(), set);
+        }
+        Ok(self.sets[id].clone())
+    }
+
     /// What dataset `id` holds.
-    pub(crate) fn info(&mut self, store: &Store, id: &str) -> Result<calls::DatasetAbout> {
+    pub(crate) fn info(
+        &mut self,
+        store: &Store,
+        calibrations: Option<&Calibrations>,
+        id: &str,
+    ) -> Result<calls::DatasetAbout> {
+        let set = self.set(store, calibrations, id)?;
         let reader = self.reader(store, id)?;
         let metadata = reader.metadata();
         let spec = &metadata.spec;
@@ -66,32 +99,56 @@ impl Reads {
             pixel_size_um: spec.pixel_size_um,
             objective: objective(&spec.instrument),
             each,
+            geometry: geometry::of_dataset(spec, set.as_ref()),
         })
     }
 
-    /// Frame `index` of dataset `id`, lent as frame `number`: the answer, with the frame.
+    /// Frame `index` of dataset `id`, through `recipe` if one is named, lent as frame
+    /// `number`: the answer, with the frame.
     pub(crate) fn frame(
         &mut self,
+        recipes: &mut Recipes<'_>,
         store: &Store,
-        id: &str,
-        index: u64,
+        calibrations: Option<&Calibrations>,
+        (id, index, recipe): ToRead<'_>,
         number: u64,
     ) -> Result<Answer> {
-        let reader = self.reader(store, id)?;
-        let frames = reader.frames();
+        let frames = self.reader(store, id)?.frames();
         if index >= frames {
             return Err(Error::invalid_argument(format!(
                 "dataset {id} has {frames} frames: there is no frame {index}"
             )));
         }
+        let (set, recipe) = match recipe {
+            Some(name) => {
+                let set = self.set(store, calibrations, id)?;
+                let whose = format!("dataset {id}'s calibration");
+                let key = recipes.plan(name, set.as_ref(), &whose)?;
+                (set, Some(key))
+            }
+            None => (None, None),
+        };
+        let reader = &self.open[id];
         let metadata = reader.metadata();
         let value = frame_value(reader.read(index)?, &metadata.spec)?;
-        let place = metadata.frames.get(index as usize);
-        let read = calls::Read {
+        let meta = metadata
+            .frames
+            .get(index as usize)
+            .cloned()
+            .unwrap_or_default();
+        let mut read = calls::Read {
             frame: number,
-            position: place.and_then(|f| f.position).map(position),
+            position: meta.position.map(position),
+            numbers: BTreeMap::new(),
         };
-        Answer::of(&read)?.lending(&value)
+        match recipe {
+            None => Answer::of(&read)?.lending(&value),
+            Some(key) => {
+                let (image, numbers) = recipes.run(&key, value, &meta, set.as_ref())?;
+                read.numbers = numbers;
+                Answer::of(&read)?.lending(&image)
+            }
+        }
     }
 }
 
@@ -123,11 +180,27 @@ pub(crate) fn progress(control: &WorkflowControl<'_>, done: f64, message: &str) 
     Answer::of(&())
 }
 
+/// What a compute run works with: saved datasets, and what their frames go through. It has no
+/// microscope.
+pub struct ComputeRig<'a> {
+    /// The saved datasets, and where artifacts are kept.
+    pub store: &'a Store,
+    /// The calibration sets that datasets name.
+    pub calibrations: Option<&'a Calibrations>,
+    /// Finds a recipe by its name.
+    pub recipes: &'a dyn Fn(&str) -> Result<Recipe>,
+    /// The nodes its recipes use.
+    pub registry: &'a Registry,
+    /// Where its recipes run.
+    pub compute: &'a Compute,
+}
+
 /// A compute run's instrument: saved datasets alone, and no microscope.
 struct Reader<'a> {
-    store: &'a Store,
+    rig: &'a ComputeRig<'a>,
     control: &'a WorkflowControl<'a>,
     reads: Reads,
+    recipes: Recipes<'a>,
     /// The frames lent so far.
     lent: u64,
 }
@@ -135,10 +208,20 @@ struct Reader<'a> {
 impl Instrument for Reader<'_> {
     fn ask(&mut self, request: Request) -> Result<Answer> {
         match request {
-            Request::DatasetInfo { dataset } => Answer::of(&self.reads.info(self.store, &dataset)?),
-            Request::ReadFrame { dataset, index } => {
+            Request::DatasetInfo { dataset } => {
+                let calibrations = self.rig.calibrations;
+                Answer::of(&self.reads.info(self.rig.store, calibrations, &dataset)?)
+            }
+            Request::ReadFrame {
+                dataset,
+                index,
+                recipe,
+            } => {
                 self.lent += 1;
-                self.reads.frame(self.store, &dataset, index, self.lent)
+                let read = (dataset.as_str(), index, recipe.as_deref());
+                let (store, calibrations) = (self.rig.store, self.rig.calibrations);
+                self.reads
+                    .frame(&mut self.recipes, store, calibrations, read, self.lent)
             }
             Request::Release { .. } => Answer::of(&()),
             Request::Progress { done, message } => progress(self.control, done, &message),
@@ -156,7 +239,7 @@ impl Instrument for Reader<'_> {
                 made.new.name
             ))
         })?;
-        self.store.keep_artifact(&dataset, made, None)?;
+        self.rig.store.keep_artifact(&dataset, made, None)?;
         Ok(())
     }
 }
@@ -165,7 +248,7 @@ impl Instrument for Reader<'_> {
 /// a compute run: it reads saved datasets, and keeps its artifacts with those it names. It makes
 /// no datasets, and never touches the microscope.
 pub fn run_compute(
-    store: &Store,
+    rig: &ComputeRig<'_>,
     workflow: &ExtensionWorkflow,
     params: &serde_json::Value,
     control: &WorkflowControl<'_>,
@@ -178,9 +261,10 @@ pub fn run_compute(
     }
     let began = Instant::now();
     let mut reader = Reader {
-        store,
+        rig,
         control,
         reads: Reads::default(),
+        recipes: Recipes::new(rig.recipes, rig.registry, rig.compute, rig.calibrations),
         lent: 0,
     };
     let result = workflow.run(

@@ -6,8 +6,8 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 |---|---|---|---|
 | P3.01 | Colour spaces | Done | [P3.01](P3.01-colour-spaces.md) |
 | P3.02a | Workflows that read datasets | Done | [P3.02a](P3.02a-workflows-that-read-datasets.md) |
-| P3.02a′ | Workflows that read datasets, in Python | In review | [P3.02a′](P3.02a2-workflows-that-read-datasets-in-python.md) |
-| P3.02b | Calibrated frames, and the camera's geometry | Not started | — |
+| P3.02a′ | Workflows that read datasets, in Python | Done | [P3.02a′](P3.02a2-workflows-that-read-datasets-in-python.md) |
+| P3.02b | Calibrated frames, and the camera's geometry | In review | [P3.02b](P3.02b-calibrated-frames-and-the-cameras-geometry.md) |
 | P3.02c | Stitching: where each tile lies | Not started | — |
 | P3.02d | Large pictures as artifacts | Not started | — |
 | P3.02e | The stitch workflow | Not started | — |

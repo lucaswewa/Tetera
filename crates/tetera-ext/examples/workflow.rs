@@ -16,7 +16,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tetera_core::{ErrorKind, Result};
 use tetera_ext::workflows::GRACE;
 use tetera_ext::{Answer, Data, ExtensionWorkflow, Extensions, Instrument, Run, Writer};
-use tetera_ext_sdk::instrument::{Camera, Focused, Light, Made, Position, Request, Snapped, State};
+use tetera_ext_sdk::instrument::{
+    Camera, Focused, Geometry, Light, Made, Position, Request, Snapped, State,
+};
 
 #[allow(
     dead_code,
@@ -55,6 +57,14 @@ impl Instrument for Pretend {
                 }],
                 camera: Camera::default(),
                 field: [1310.0, 870.0],
+                geometry: Geometry {
+                    pixel_size_um: 0.65,
+                    width: 2016,
+                    height: 1344,
+                    angle_deg: 0.0,
+                    camera_to_stage: [[0.65, 0.0], [0.0, 0.65]],
+                    calibration: None,
+                },
             }),
             Request::Move { to } => {
                 self.at = to;

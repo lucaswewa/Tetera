@@ -12,7 +12,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use tetera_core::{ErrorKind, Frame};
 use tetera_ext::{Data, Extensions, Writer};
 use tetera_hal::objective::ObjectiveMount;
+use tetera_imaging::{MasterDark, MosaicLayout};
 use tetera_sim::light::CHANNEL;
+use tetera_store::calibration::Measurement;
 
 #[allow(
     dead_code,
@@ -21,8 +23,9 @@ use tetera_sim::light::CHANNEL;
 #[path = "../../../tetera-ext/src/tests/libraries.rs"]
 mod libraries;
 
-/// A recipe that bins a frame and measures it, and one that takes no raw frame.
-fn recipe(name: &str) -> Result<Recipe> {
+/// A recipe that bins a frame and measures it; ones that take the dark away or divide by the
+/// flat; ones that a workflow's frame can't go through; and the stock recipes.
+pub(crate) fn recipe(name: &str) -> Result<Recipe> {
     let json = match name {
         "view" => json!({
             "name": "view",
@@ -45,6 +48,28 @@ fn recipe(name: &str) -> Result<Recipe> {
             ],
             "outputs": { "small": "small.raw", "rgb": "rgb.image" }
         }),
+        "less dark" => json!({
+            "name": "less dark",
+            "inputs": { "raw": { "kind": "raw" }, "dark": { "kind": "raw" } },
+            "nodes": [ { "id": "less", "node": "tetera.dark",
+                         "inputs": { "raw": "raw", "dark": "dark" } } ],
+            "outputs": { "raw": "less.raw" }
+        }),
+        "even" => json!({
+            "name": "even",
+            "inputs": { "raw": { "kind": "raw" }, "flat": { "kind": "raw" } },
+            "nodes": [ { "id": "even", "node": "tetera.flat",
+                         "inputs": { "raw": "raw", "flat": "flat" } } ],
+            "outputs": { "raw": "even.raw" }
+        }),
+        // Its `background` is neither the frame, nor a master the calibration has.
+        "less background" => json!({
+            "name": "less background",
+            "inputs": { "raw": { "kind": "raw" }, "background": { "kind": "raw" } },
+            "nodes": [ { "id": "less", "node": "tetera.dark",
+                         "inputs": { "raw": "raw", "dark": "background" } } ],
+            "outputs": { "raw": "less.raw" }
+        }),
         "takes an image" => json!({
             "name": "takes an image",
             "inputs": { "image": { "kind": "image", "channels": 1, "sample": "u16" } },
@@ -53,7 +78,12 @@ fn recipe(name: &str) -> Result<Recipe> {
                          "inputs": { "image": "image" } } ],
             "outputs": { "smooth": "smooth.image" }
         }),
-        _ => return Err(Error::not_found(format!("there is no recipe `{name}`"))),
+        _ => {
+            return tetera_pipeline::recipe::stock()
+                .into_iter()
+                .find(|r| r.name == name)
+                .ok_or_else(|| Error::not_found(format!("there is no recipe `{name}`")));
+        }
     };
     Recipe::from_json(&json.to_string())
 }
@@ -69,7 +99,17 @@ pub(crate) struct Heard {
 
 /// Drives `b` as a run would: `f`'s result, the driver ended.
 fn drive<T>(b: &Bench, heard: &Heard, f: impl FnOnce(&mut Driver<'_>) -> T) -> T {
-    with(b, heard, |rig, control| {
+    drive_calibrated(b, heard, (None, None), f)
+}
+
+/// Drives `b` as [`drive`] does, `calibration` the sets and the one in use.
+fn drive_calibrated<T>(
+    b: &Bench,
+    heard: &Heard,
+    calibration: Calibration<'_>,
+    f: impl FnOnce(&mut Driver<'_>) -> T,
+) -> T {
+    with_calibration(b, heard, calibration, |rig, control| {
         let mut driver = Driver::new(rig, control, json!({ "id": "test.drive" }));
         let given = f(&mut driver);
         driver.end().unwrap();
@@ -83,6 +123,19 @@ pub(crate) fn with<T>(
     heard: &Heard,
     f: impl FnOnce(&WorkflowRig<'_>, &WorkflowControl<'_>) -> T,
 ) -> T {
+    with_calibration(b, heard, (None, None), f)
+}
+
+/// The calibration sets, and the one in use.
+pub(crate) type Calibration<'a> = (Option<&'a Calibrations>, Option<&'a CalibrationSet>);
+
+/// `f`, given `b`'s rig, with `calibration`, and `heard`'s control.
+pub(crate) fn with_calibration<T>(
+    b: &Bench,
+    heard: &Heard,
+    (calibrations, calibration): Calibration<'_>,
+    f: impl FnOnce(&WorkflowRig<'_>, &WorkflowControl<'_>) -> T,
+) -> T {
     let (registry, compute) = (Registry::stock(), Compute::cpu_only().unwrap());
     let rig = WorkflowRig {
         camera: &b.camera,
@@ -93,11 +146,16 @@ pub(crate) fn with<T>(
         live: None,
         objective: b.mount.fitted(),
         sensor_pixel_um: 2.4,
-        pixel_size_um: None,
+        // As the server has it: the calibration's, if it measured it.
+        pixel_size_um: calibration
+            .and_then(|s| s.geometry.as_ref())
+            .map(|g| g.pixel_um),
         instrument: json!({ "simulated": true }),
         recipes: &recipe,
         registry: &registry,
         compute: &compute,
+        calibrations,
+        calibration,
     };
     let control = WorkflowControl {
         cancelled: &|| heard.cancel.load(Ordering::Relaxed),
@@ -359,8 +417,180 @@ fn a_frame_through_a_recipe_is_its_image_and_its_numbers() {
         }
         // The original is the camera's own.
         assert_eq!(d.originals[&2].0.layout().width, 192);
-        assert_eq!(d.plans.len(), 1);
+        assert_eq!(d.recipes.planned(), 1);
     });
+}
+
+/// A master dark of `level` everywhere, for frames of `meta`'s mode and binning and of
+/// `layout`, taken at `exposure` and `gain`.
+fn dark(
+    meta: &FrameMeta,
+    layout: &MosaicLayout,
+    (exposure, gain): (Duration, f64),
+    level: u16,
+) -> (MasterDark, Json) {
+    let sites = vec![level; (layout.width * layout.height) as usize];
+    let dark = MasterDark {
+        exposure,
+        gain,
+        mode: meta.mode,
+        binning: meta.binning,
+        mosaic: Mosaic::new(*layout, sites).unwrap(),
+    };
+    (dark, json!({}))
+}
+
+/// The calibration sets in `b`'s data root.
+fn calibrations(b: &Bench) -> Calibrations {
+    let root = b.scratch.0.join("data");
+    Calibrations::open(&root, &root.join("tetera.db")).unwrap()
+}
+
+/// A snap through `recipe`, once the stage is still.
+fn through(recipe: &str) -> Request {
+    Request::Snap(calls::Snap {
+        recipe: Some(recipe.into()),
+        settle_ms: Some(0.0),
+    })
+}
+
+/// Sets the camera's exposure.
+fn exposure(d: &mut Driver<'_>, exposure: Duration) {
+    let exposure_ms = Some(exposure.as_secs_f64() * 1e3);
+    let camera = calls::Camera {
+        exposure_ms,
+        gain: None,
+    };
+    ask(d, Request::Camera(camera)).unwrap();
+}
+
+#[test]
+fn a_frame_through_a_recipe_takes_the_dark_at_its_exposure_and_gain() {
+    let _cpu = alone();
+    let b = bench(FOCUS);
+    // A raw frame first: a snap's mode, binning, gain and exposure, and its size.
+    let (meta, layout) = drive(&b, &Heard::default(), |d| {
+        snap(d, 0.0).unwrap();
+        let (mosaic, meta) = &d.originals[&1];
+        (meta.clone(), *mosaic.layout())
+    });
+    let (at, gain) = (meta.exposure, meta.gain);
+    let calibrations = calibrations(&b);
+    let darks = vec![
+        dark(&meta, &layout, (at, gain), 5),
+        dark(&meta, &layout, (at * 2, gain), 12),
+        // At another gain: never the one for these frames.
+        dark(&meta, &layout, (at, gain * 2.0), 18),
+    ];
+    let set = calibrations
+        .record("20x", Measurement::Darks(darks))
+        .unwrap();
+    drive_calibrated(
+        &b,
+        &Heard::default(),
+        (Some(&calibrations), Some(&set)),
+        |d| {
+            for (at, level) in [(at, 5.0), (at * 2, 12.0)] {
+                exposure(d, at);
+                let (_, raw) = snap(d, 0.0).unwrap();
+                let less = d.ask(through("less dark")).unwrap().frame.unwrap();
+                let taken = mean(&raw) - mean(&less);
+                assert!(
+                    (taken - level).abs() < 1.0,
+                    "{taken:.2} taken away at {at:?}: its dark is {level}"
+                );
+            }
+            // No dark within 2 % of this exposure: said.
+            exposure(d, at.mul_f64(1.5));
+            let why = d.ask(through("less dark")).unwrap_err();
+            assert!(
+                why.message().starts_with("no master dark for mode"),
+                "{why}"
+            );
+        },
+    );
+}
+
+#[test]
+fn a_recipe_whose_inputs_the_calibration_cant_fill_is_refused_before_the_camera_is_touched() {
+    let b = bench(FOCUS);
+    let calibrations = calibrations(&b);
+    // A set with the geometry alone: no dark, no flat.
+    let measured = Measurement::Geometry {
+        pixel_um: 0.121,
+        angle_deg: 0.0,
+        camera_to_stage: [[0.121, 0.0], [0.0, 0.121]],
+        report: json!({}),
+    };
+    let set = calibrations.record("20x", measured).unwrap();
+    let cant = "recipe `less background` can't take a workflow's frame: such a recipe takes one \
+        raw frame, and may take its `dark` and `flat`";
+    let none = |what| format!("the recipe takes `{what}`, and the calibration in use has none");
+    let with = (Some(&calibrations), Some(&set));
+    for (calibration, recipe, said) in [
+        (with, "less background", cant.to_owned()),
+        (with, "less dark", none("dark")),
+        (with, "even", none("flat")),
+        ((Some(&calibrations), None), "raw-to-colour", none("dark")),
+        ((None, None), "even", none("flat")),
+    ] {
+        drive_calibrated(&b, &Heard::default(), calibration, |d| {
+            let why = d.ask(through(recipe)).unwrap_err();
+            assert_eq!(why.kind(), ErrorKind::InvalidArgument, "{recipe}");
+            assert!(why.message().contains(&said), "{recipe}: {why}");
+            assert!(d.before.is_none() && !b.camera.is_streaming(), "{recipe}");
+        });
+    }
+}
+
+#[test]
+fn its_state_has_the_geometry_the_calibration_measured_or_else_the_nominal() {
+    let b = bench(FOCUS);
+    let calibrations = calibrations(&b);
+    // The camera turned 0.6° counterclockwise, as pixel_size gives it.
+    let (pixel_um, angle_deg) = (0.121, 0.6_f64);
+    let (sin, cos) = angle_deg.to_radians().sin_cos();
+    let camera_to_stage = [
+        [pixel_um * cos, -pixel_um * sin],
+        [pixel_um * sin, pixel_um * cos],
+    ];
+    let measured = Measurement::Geometry {
+        pixel_um,
+        angle_deg,
+        camera_to_stage,
+        report: json!({}),
+    };
+    let set = calibrations.record("20x", measured).unwrap();
+    let geometry = |calibration| {
+        drive_calibrated(&b, &Heard::default(), calibration, |d| {
+            let state = ask(d, Request::State).unwrap();
+            serde_json::from_value::<calls::State>(state)
+                .unwrap()
+                .geometry
+        })
+    };
+    let found = geometry((Some(&calibrations), Some(&set)));
+    let expected = calls::Geometry {
+        pixel_size_um: pixel_um,
+        width: 192,
+        height: 128,
+        angle_deg,
+        camera_to_stage,
+        calibration: Some(set.version),
+    };
+    assert_eq!(found, expected);
+    // A pixel right of the middle lies up the stage's y, as the angle turns it.
+    let [[a, _], [c, _]] = found.camera_to_stage;
+    assert!((c.atan2(a).to_degrees() - angle_deg).abs() < 1e-9);
+    // Without the calibration: 2.4 µm through 20×, and square to the stage.
+    let nominal = calls::Geometry {
+        pixel_size_um: 0.12,
+        angle_deg: 0.0,
+        camera_to_stage: [[0.12, 0.0], [0.0, 0.12]],
+        calibration: None,
+        ..expected
+    };
+    assert_eq!(geometry((None, None)), nominal);
 }
 
 #[test]

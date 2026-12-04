@@ -20,7 +20,9 @@ use tetera_ext::{ExtensionWorkflow, Extensions};
 use tetera_hal::objective::ObjectiveMount;
 use tetera_jobs::{Job, JobContext, JobKind, JobService};
 use tetera_store::Store;
-use tetera_workflows::{WorkflowControl, WorkflowResult, WorkflowRig, run_compute, run_workflow};
+use tetera_workflows::{
+    ComputeRig, WorkflowControl, WorkflowResult, WorkflowRig, run_compute, run_workflow,
+};
 
 /// The extension a workflow is from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -109,9 +111,13 @@ impl Parts {
             },
             grace,
         };
+        let instrument = &self.instrument;
+        let recipes = instrument.recipe_source();
+        let registry = instrument.registry();
+        let calibrations = instrument.calibration().map(|c| c.store());
         let result = if workflow.uses_instrument() {
-            let instrument = &self.instrument;
-            let recipes = instrument.recipe_source();
+            // The set in use as the run starts: its frames are calibrated with it.
+            let calibration = instrument.calibrated();
             let rig = WorkflowRig {
                 camera: instrument.camera.as_ref(),
                 stage: instrument.stage.as_ref(),
@@ -124,12 +130,21 @@ impl Parts {
                 pixel_size_um: instrument.calibrated_pixel_um(),
                 instrument: instrument.describe(),
                 recipes: &*recipes,
-                registry: &instrument.registry(),
+                registry: &registry,
                 compute: &instrument.previews,
+                calibrations,
+                calibration: calibration.as_ref(),
             };
             run_workflow(&rig, workflow, params, &control)?
         } else {
-            run_compute(&self.store, workflow, params, &control)?
+            let rig = ComputeRig {
+                store: &self.store,
+                calibrations,
+                recipes: &*recipes,
+                registry: &registry,
+                compute: &instrument.previews,
+            };
+            run_compute(&rig, workflow, params, &control)?
         };
         ctx.log(format!(
             "`{}` ended in {:.1} s",

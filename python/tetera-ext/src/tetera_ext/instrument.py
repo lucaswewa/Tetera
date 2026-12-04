@@ -70,6 +70,33 @@ class Camera:
 
 
 @dataclass(frozen=True)
+class Geometry:
+    """How a frame's pixels lie on the stage (API 1.1): from the calibration, or else from the
+    objective's nominal magnification, with the camera taken as square to the stage."""
+
+    pixel_size_um: float
+    """A pixel's size at the sample, µm."""
+    width: int
+    """A frame's width, pixels."""
+    height: int
+    """A frame's height, pixels."""
+    angle_deg: float
+    """How far the camera's rows are turned from the stage's x axis, degrees, counterclockwise."""
+    camera_to_stage: tuple[tuple[float, float], tuple[float, float]]
+    """From a pixel's place to the stage's, row by row. A pixel `dx` columns and `dy` rows from
+    the frame's middle lies `(m[0][0] dx + m[0][1] dy, m[1][0] dx + m[1][1] dy)` µm from where
+    the stage was. The angle and the pixel size are in it."""
+    calibration: int | None
+    """The calibration version it comes from: none if it is nominal."""
+
+    def to_stage(self, dx: float, dy: float) -> tuple[float, float]:
+        """Where a pixel `dx` columns and `dy` rows from the frame's middle lies, µm from where
+        the stage was."""
+        (a, b), (c, d) = self.camera_to_stage
+        return (a * dx + b * dy, c * dx + d * dy)
+
+
+@dataclass(frozen=True)
 class State:
     """How the instrument is."""
 
@@ -80,6 +107,8 @@ class State:
     camera: Camera
     field: tuple[float, float]
     """A frame's width and height at the sample, µm."""
+    geometry: Geometry
+    """How a frame's pixels lie on the stage."""
 
 
 @dataclass(frozen=True)
@@ -131,6 +160,9 @@ class DatasetAbout:
     """A pixel's size at the sample, µm."""
     objective: Objective | None
     """The objective it was taken with, if it is known."""
+    geometry: Geometry
+    """How its frames' pixels lie on the stage: as it recorded it, or from the calibration
+    version it names, or else nominal."""
     each: list[Place]
     """Where and when each frame was taken, in order."""
 
@@ -210,6 +242,7 @@ class Instrument:
             lights=[Light(**light) for light in answer["lights"]],
             camera=Camera(**answer["camera"]),
             field=tuple(answer["field"]),
+            geometry=_geometry(answer["geometry"]),
         )
 
     def move_to(self, x: float, y: float, z: float) -> Position:
@@ -242,8 +275,9 @@ class Instrument:
 
     def snap(self, recipe: str | None = None, *, settle_ms: float | None = None) -> Frame:
         """Takes a frame: raw, or through `recipe`, which gives one frame or image, and may give
-        numbers. Its exposure starts once the stage has been still for `settle_ms`, 50 when not
-        given."""
+        numbers. A recipe's `dark` and `flat` come from the calibration in use, the dark taken
+        at the frame's exposure and gain. Its exposure starts once the stage has been still for
+        `settle_ms`, 50 when not given."""
         self._free_dropped()
         return Frame(self, self._reply("snap", recipe=recipe, settle_ms=_number(settle_ms)))
 
@@ -285,15 +319,33 @@ class Instrument:
             bits=answer["bits"],
             pixel_size_um=answer["pixel_size_um"],
             objective=None if fitted is None else Objective(**fitted),
+            geometry=_geometry(answer["geometry"]),
             each=[Place(_position(p["position"]), p["time_ms"]) for p in answer["each"]],
         )
 
-    def read_frame(self, dataset: str, index: int) -> Frame:
-        """Reads frame `index`, from 0, of saved dataset `dataset`, as it was stored: raw, as
-        the camera took it. It is lent as a frame taken is, and counts towards the 8. It needs
-        no permission, and can't be added to a dataset."""
+    def read_frame(self, dataset: str, index: int, recipe: str | None = None) -> Frame:
+        """Reads frame `index`, from 0, of saved dataset `dataset`: raw, as the camera took it,
+        or through `recipe`, as `snap` takes one. A recipe's `dark` and `flat` come from the
+        calibration that the dataset names. The frame is lent as a frame taken is, and counts
+        towards the 8. It needs no permission, and can't be added to a dataset."""
         self._free_dropped()
-        return Frame(self, self._reply("read_frame", dataset=dataset, index=int(index)))
+        fields: dict[str, Any] = {"dataset": dataset, "index": int(index)}
+        if recipe is not None:
+            fields["recipe"] = recipe
+        return Frame(self, self._reply("read_frame", **fields))
+
+
+def _geometry(given: dict[str, Any]) -> Geometry:
+    """A geometry the host gave."""
+    (a, b), (c, d) = given["camera_to_stage"]
+    return Geometry(
+        pixel_size_um=given["pixel_size_um"],
+        width=given["width"],
+        height=given["height"],
+        angle_deg=given["angle_deg"],
+        camera_to_stage=((a, b), (c, d)),
+        calibration=given["calibration"],
+    )
 
 
 def _position(given: dict[str, float] | None) -> Position | None:

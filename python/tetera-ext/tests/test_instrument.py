@@ -15,6 +15,7 @@ from tetera_ext.instrument import (
     Camera,
     DatasetAbout,
     Focused,
+    Geometry,
     Instrument,
     Light,
     Made,
@@ -27,6 +28,17 @@ from tetera_ext.protocol import HostError
 NUMBERS = itertools.count(2_000_000)
 
 AT = {"x": 1.0, "y": 2.0, "z": 3.0}
+
+# How calibration 3 found the camera: turned 0.6° counterclockwise, 0.65 µm a pixel.
+GEOMETRY = {
+    "pixel_size_um": 0.65,
+    "width": 2016,
+    "height": 1344,
+    "angle_deg": 0.6,
+    "camera_to_stage": [[0.65, -0.0068], [0.0068, 0.65]],
+    "calibration": 3,
+}
+MEASURED = Geometry(0.65, 2016, 1344, 0.6, ((0.65, -0.0068), (0.0068, 0.65)), 3)
 
 
 class Host:
@@ -46,11 +58,14 @@ class Host:
         if request["call"] == "snap":
             return self.frame(len(self.segments) + 1)
         if request["call"] == "read_frame":
-            # A saved frame has no numbers. The even ones' places were recorded, the odd ones'
-            # weren't.
+            # A saved frame has no numbers, unless it went through a recipe. The even ones'
+            # places were recorded, the odd ones' weren't.
             number = len(self.segments) + 1
             at = AT if request["index"] % 2 == 0 else None
-            return self.frame(number, {"frame": number, "position": at})
+            answer = {"frame": number, "position": at}
+            if "recipe" in request:
+                answer["numbers"] = {"mean": 101.5}
+            return self.frame(number, answer)
         return {"answer": answer}
 
     def frame(self, number, answer=None):
@@ -98,6 +113,7 @@ def test_each_call_and_its_answer(host, instrument):
             "lights": [light | {"colour_temperature_k": 5600.0}],
             "camera": camera,
             "field": [1310.0, 870.0],
+            "geometry": GEOMETRY,
         },
         "move": AT,
         "light": light,
@@ -113,6 +129,7 @@ def test_each_call_and_its_answer(host, instrument):
         lights=[Light("white", True, 0.5, 5600.0)],
         camera=Camera(4.0, None),
         field=(1310.0, 870.0),
+        geometry=MEASURED,
     )
     host.answers["state"]["objective"] = None
     assert instrument.state().objective is None
@@ -249,6 +266,7 @@ def test_a_saved_dataset_is_described(host, instrument):
         "bits": 12,
         "pixel_size_um": 0.65,
         "objective": objective,
+        "geometry": GEOMETRY | {"width": 8, "height": 4},
         "each": [{"position": AT, "time_ms": 0.0}, {"position": None, "time_ms": 40.0}],
     }
     about = instrument.dataset_info("d1")
@@ -263,6 +281,7 @@ def test_a_saved_dataset_is_described(host, instrument):
         bits=12,
         pixel_size_um=0.65,
         objective=Objective("10x", 10.0, 0.25),
+        geometry=Geometry(0.65, 8, 4, 0.6, ((0.65, -0.0068), (0.0068, 0.65)), 3),
         each=[Place(Position(1.0, 2.0, 3.0), 0.0), Place(None, 40.0)],
     )
     # A grey dataset, with no objective recorded.
@@ -288,6 +307,25 @@ def test_a_frame_read_is_lent_as_one_taken_and_a_place_not_recorded_is_nan(host,
     instrument.read_frame("d1", 2)
     assert host.freed == [2, 1]
     assert host.asked[-1] == {"call": "read_frame", "dataset": "d1", "index": 2}
+
+
+def test_a_frame_read_through_a_recipe_names_it_and_has_its_numbers(host, instrument):
+    frame = instrument.read_frame("d1", 0, recipe="raw-to-colour")
+    assert host.asked == [
+        {"call": "read_frame", "dataset": "d1", "index": 0, "recipe": "raw-to-colour"}
+    ]
+    assert frame.numbers == {"mean": 101.5}
+
+
+def test_a_geometry_puts_a_pixel_on_the_stage():
+    # A pixel 100 columns right of the middle lies 65 µm along x, and turned 0.6° up.
+    x, y = MEASURED.to_stage(100, 0)
+    assert (x, y) == pytest.approx((65.0, 0.68))
+    # And one 100 rows down lies 65 µm along y, turned 0.6° to the left.
+    x, y = MEASURED.to_stage(0, 100)
+    assert (x, y) == pytest.approx((-0.68, 65.0))
+    nominal = Geometry(0.65, 8, 4, 0.0, ((0.65, 0.0), (0.0, 0.65)), None)
+    assert nominal.to_stage(2, -1) == pytest.approx((1.3, -0.65))
 
 
 def test_a_read_that_the_host_refuses_raises_why(host, instrument):

@@ -51,7 +51,7 @@ Tetera's HTTP interface, L5 (plan §6.2, [ADR-0017](../../docs/adr/0017-control-
   - **a refused package** is a 422 with why, led by its guard's words; a version still in use until the next start is a 409; each answer's body is JSON, `kind` and `error`;
   - **each change takes effect at the next start** (Q55): `power`'s `restart_service`;
   - **the GPU** (P2.03b): the extensions with the `gpu` permission are lent the GPU the previews have, with a VRAM budget of their own, `Options::extensions_vram_mib` (512 MiB), reserved from the GPU's budgets at the instrument's first server and kept for its next. Without a GPU, none is lent, and the log says why.
-- **`workflows`** (P2.06a″, [ADR-0029](../../docs/adr/0029-workflow-extensions.md)) runs an extension's workflow as a hardware job, through `tetera-workflows`' `run_workflow`. A workflow whose extension doesn't ask for the `instrument` runs as a compute job instead, through `run_compute` (P3.02a): it reads saved datasets only, so it doesn't wait for the microscope. A run that goes on after it is cancelled is reported in its job's log, after `Options::workflow_grace` (10 s); a Python one is stopped then, and its job's error says so.
+- **`workflows`** (P2.06a″, [ADR-0029](../../docs/adr/0029-workflow-extensions.md)) runs an extension's workflow as a hardware job, through `tetera-workflows`' `run_workflow`. A workflow whose extension doesn't ask for the `instrument` runs as a compute job instead, through `run_compute` (P3.02a): it reads saved datasets only, so it doesn't wait for the microscope. Either kind gets the calibration sets, for recipes that take `dark` and `flat`; a run on the instrument also gets the set in use as it starts (P3.02b). A run that goes on after it is cancelled is reported in its job's log, after `Options::workflow_grace` (10 s); a Python one is stopped then, and its job's error says so.
 - **`power`** (P1.20c, [ADR-0024](../../docs/adr/0024-power-actions-under-wsl2.md)): the four actions' commands, from `PowerOptions`, the server's `[power]`: `systemctl restart --no-block tetera.service`; `schtasks.exe /Run /TN "Tetera restart WSL"`, a Windows task that restarts WSL; and `shutdown.exe /r` or `/s`, 5 s later. The Windows programs run through WSL's interop. Each is confirmed in two steps, a request and its token given back within 30 s, once. Each step is logged: a request at `info`, a command at `warn` before it runs, a dry run's at `info`, a failure at `error`. A dry run runs nothing. A server `build` makes has `Refuse` as its runner, which refuses every command: only `tetera-server` acts, with `Spawn`.
 - **`settings`** (P1.20b) reads and writes `settings.toml`, in the settings folder beside the Things' own settings: TOML with a `version`, now 1, `[data]`'s `root` and `scratch` and `[log]`'s `filter`. An older file, version 0's flat `data_root`, `scratch_root` and `log_filter`, is migrated and written back, the old one kept as `settings.toml.v0`; one from a newer Tetera is refused. The display defaults are the preview's `defaults`, a setting teta-wot keeps in the same folder.
 - **`jobs`** is the `jobs` Thing over the job service (`tetera-jobs`, ADR-0020), and `JobsOptions`, the server's `[jobs]`.
@@ -361,6 +361,22 @@ A workflow reads a saved scan while the microscope is busy with something else (
 7. The capture is cancelled.
 
 `-- --smoke` takes a small sensor and a shorter capture, and runs the Python workflow only with `TETERA_PYTHON=1`.
+
+## Calibrated frames, and the camera's geometry
+
+```bash
+cargo run --release -p tetera-api --example calibrated-frames
+```
+
+A workflow gets a calibrated colour picture, and knows how the camera lies on the stage (P3.02b):
+
+1. `ext-fixture-reader` is installed, this time with the `instrument` permission.
+2. The simulator's 10× is calibrated: the dark, the flat, the pixel's size and the camera's angle, and the colour.
+3. On the blank slide, the workflow takes a frame raw, then one through the stock recipe `raw-to-colour`. The server gives the recipe the dark for the frame's exposure and gain, the flat, the white balance and the colour matrix.
+4. The workflow measures how even each frame is: how far the brightest or darkest patch of a 4 × 4 grid is from the mean. The raw frame is about 6.5 % uneven; the calibrated one must be within 2 %.
+5. It prints the geometry the workflow was given beside the simulator's truths: the pixel's size, and the camera's angle of 0.6°.
+
+`-- --smoke` takes a small sensor and fewer frames for each master.
 
 ## The live view
 

@@ -144,6 +144,8 @@ async fn each_routine_makes_the_next_version_which_the_preview_and_datasets_take
         instrument.describe()["calibration"],
         json!({"objective": "20x", "version": 4})
     );
+    // And record how the camera lies on the stage (P3.02b).
+    assert_eq!(instrument.describe()["geometry"], current["geometry"]);
     let live = source().unwrap();
     assert_eq!(live.name, "20x v4");
     assert!(live.colour.is_some() && live.flat.is_some());
@@ -157,6 +159,7 @@ async fn each_routine_makes_the_next_version_which_the_preview_and_datasets_take
     assert_eq!(chosen["output"]["version"], 2, "{chosen}");
     assert_eq!(source().unwrap().name, "20x v2");
     assert!((instrument.pixel_size_um() - nominal).abs() < 1e-12);
+    assert_eq!(instrument.describe()["geometry"], Value::Null);
     assert_eq!(
         done(&client.get("/calibration/steps").await.json()),
         [true, true, false, false]
