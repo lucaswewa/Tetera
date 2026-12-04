@@ -228,17 +228,19 @@ fn on_the_gpu_ext_colour_matches_itself_on_the_cpu_with_one_copy_each_way() {
         twin(&recipe, &[("image", image)], 1e-3, ty);
     }
 
-    // Differences, both formulas, to a picture and to one colour.
-    let lab = |seed: f64| -> Vec<f32> {
-        let l = numbers(n, 0.0, 100.0);
-        let ab = numbers(n, -90.0, 90.0);
-        (0..n)
-            .map(|i| if i % 3 == 0 { l[i] } else { ab[i] * seed })
+    // Differences, both formulas, to a picture and to one colour. The two pictures' colours
+    // are unrelated: where two hues are exactly 180° apart, CIEDE2000 jumps, and 32-bit and
+    // 64-bit floats may land on its two sides.
+    let lab = |from: usize| -> Vec<f32> {
+        let l = numbers(2 * n, 0.0, 100.0);
+        let ab = numbers(2 * n, -90.0, 90.0);
+        (from..from + n)
+            .map(|i| if i % 3 == 0 { l[i] } else { ab[i] })
             .map(|v| v as f32)
             .collect()
     };
     let picture = |s: Vec<f32>| Value::F32(Image::new(w, h, 3, s).unwrap());
-    let (first, second) = (picture(lab(1.0)), picture(lab(-0.5)));
+    let (first, second) = (picture(lab(0)), picture(lab(n)));
     for formula in ["cie76", "ciede2000"] {
         let params = format!(r#"{{"formula": "{formula}"}}"#);
         let recipe = alone(
