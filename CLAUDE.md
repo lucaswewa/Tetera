@@ -2,16 +2,16 @@
 
 Tetera is software for scientific lab instruments; its first is a motorised brightfield microscope (a Tucsen MIChrome 20, a grblHAL XYZ stage, objectives). Its backend is a layered Rust service on `teta-wot` v0.2.0, running in WSL2's Ubuntu 24.04; its frontend, from M4, is a Vue 3 app in the browser.
 
-**Where to start:** [docs/README.md](docs/README.md). The plan is [docs/implementation-plan.md](docs/implementation-plan.md); Milestone 1's phase specs are [docs/m1/phases.md](docs/m1/phases.md), Milestone 2's [docs/m2/phases.md](docs/m2/phases.md); decisions are the [ADRs](docs/adr/README.md).
+**Where to start:** [docs/README.md](docs/README.md). The plan is [docs/implementation-plan.md](docs/implementation-plan.md); Milestone 1's phase specs are [docs/m1/phases.md](docs/m1/phases.md), Milestone 2's [docs/m2/phases.md](docs/m2/phases.md), Milestone 3's [docs/m3/phases.md](docs/m3/phases.md); decisions are the [ADRs](docs/adr/README.md).
 
 ## Delivering a phase
 
 - **In the plan's order,** one at a time, each from an up-to-date base after the previous one is merged.
-- **One branch and one pull request a phase:** branch `m2/p2.01a-short-name`, title `P2.01a: <title>` (M1's were `m1/p1.07-…`). Upstream teta-wot phases: `u/u01-short-name` in `../teta-wot`.
+- **One branch and one pull request a phase:** branch `m3/p3.02a-short-name`, title `P3.02a: <title>` (M2's were `m2/p2.01a-…`, M1's `m1/p1.07-…`). Upstream teta-wot phases: `u/u01-short-name` in `../teta-wot`.
 - **The owner approves every pull request, and merges it.** Never push to `main`, never make a tag, and never push or open a pull request without the owner's word.
 - **Before the code:** the second estimate, in five parts (code, tests, examples, docs-as-code, glue; doc comments and blank lines count), goes into the plan's change log in a commit of its own. Over 2,000 lines, ask the owner whether to split.
 - **Spec-first phases** open their notes with the behaviour and its literature before any code.
-- **Each pull request holds:** the code and its tests; examples with a README and a `--smoke` mode; the notes from [the template](docs/m1/notes/template.md); new ADRs, *Accepted*, with their rows in the index; the manual-test entry, run and recorded; the phase's status in its milestone's notes' index ([M2's](docs/m2/notes/README.md)); the phase gate's summary in its description. The next phase's pull request marks the previous one *Done*.
+- **Each pull request holds:** the code and its tests; examples with a README and a `--smoke` mode; the notes from [the template](docs/m1/notes/template.md); new ADRs, *Accepted*, with their rows in the index; the manual-test entry, run and recorded; the phase's status in its milestone's notes' index ([M3's](docs/m3/notes/README.md)); the phase gate's summary in its description. The next phase's pull request marks the previous one *Done*.
 
 ## Rules
 
