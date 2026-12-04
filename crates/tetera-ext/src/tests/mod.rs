@@ -2,6 +2,7 @@
 
 mod artifacts;
 mod calls;
+mod colour;
 mod environment;
 mod gpu;
 mod installed;

@@ -280,6 +280,21 @@ The `extensions` Thing (P2.01c), over HTTP on a loopback port, through four star
 
 `-- --smoke` takes a tiny sensor on the CPU.
 
+## Colour spaces
+
+```bash
+cargo run --release -p tetera-api --features cuda --example colour-chart
+```
+
+Tetera's own extension `ext-colour` (P3.01), on the simulator's colour chart:
+
+1. `ext-colour` is installed on a server, and loads at its next start. Its three nodes run on the CPU and the GPU.
+2. The master darks and the colour calibration run at 10×.
+3. The stage visits each of the chart's 24 patches. Each frame goes through a recipe: the dark taken away, then the stock demosaic and colour nodes, then `colour.lab` and `colour.delta_e_to`, against the patch's true colour.
+4. It prints each patch's colour difference (ΔE00), first with white balance alone, then with the colour matrix too. The matrix must bring the colours closer.
+
+`-- --smoke` takes a small sensor on the CPU, and measures the middle of each patch only.
+
 ## Extension nodes
 
 ```bash

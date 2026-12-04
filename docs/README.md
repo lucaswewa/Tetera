@@ -14,6 +14,7 @@
 | [Milestone 2 retrospective](m2/retrospective.md) | Milestone 2 looked back on: estimates against measurements, and what later milestones inherit |
 | [Milestone 3 phase specs](m3/phases.md) | Each phase of Milestone 3, Tetera's own extensions: scope, examples, criteria for done, tests, estimate. Written on 2026-12-04, under the owner's standing approval |
 | [Milestone 3 notes](m3/notes/README.md) | One file per phase, as M2's. The index shows each phase's status |
+| [Milestone 3 manual tests](m3/manual-tests.md) | How to try each phase by hand, Checkpoint D, and the milestone's demo |
 | [Performance](performance/README.md) | Each milestone's budgets, measured by `cargo xtask perf`, and the soak, `cargo xtask soak` |
 | [Architecture decision records](adr/README.md) | One record per significant decision, numbered across the project |
 | [Write an extension](extensions/guide.md) | The extension guide: a first extension in ten minutes, then what else one can do |
