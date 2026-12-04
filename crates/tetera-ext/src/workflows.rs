@@ -27,7 +27,7 @@ use tetera_ext_sdk::abi::{Status, Str, Value};
 use tetera_ext_sdk::artifact;
 use tetera_ext_sdk::instrument::{MAX_FRAMES, Request};
 use tetera_ext_sdk::owned::Data;
-use tetera_store::{MadeArtifact, Maker, Pixels};
+use tetera_store::{ArtifactWriter, MadeArtifact, Maker, NewArtifact, Pixels};
 
 /// How long a cancelled workflow has to stop before it is reported, or stopped.
 pub const GRACE: Duration = Duration::from_secs(10);
@@ -47,6 +47,22 @@ pub trait Instrument {
         let name = made.new.name;
         Err(Error::invalid_argument(format!(
             "there is nowhere to keep artifact {name:?}"
+        )))
+    }
+
+    /// Begins `new`, a pyramid written by regions (P3.02d), made by `maker`, in the store: kept
+    /// with the dataset that [`keep`](Self::keep) would keep it with. Each region is written to
+    /// the store's writer as it comes.
+    fn begin(
+        &mut self,
+        new: NewArtifact,
+        maker: Maker,
+        dataset: Option<String>,
+    ) -> Result<ArtifactWriter> {
+        let _ = (maker, dataset);
+        Err(Error::invalid_argument(format!(
+            "there is nowhere to keep artifact {:?}",
+            new.name
         )))
     }
 }
@@ -166,6 +182,11 @@ impl<'a, F> Calls<'a, F> {
             Did::Finished(made, dataset) => {
                 let id = made.id.clone();
                 self.instrument.keep(*made, dataset).map(|()| id)
+            }
+            Did::Begins(new, dataset) => {
+                let maker = making.maker().clone();
+                let writer = self.instrument.begin(*new, maker, dataset)?;
+                Ok(making.hold(writer))
             }
         }
     }

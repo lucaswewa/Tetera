@@ -65,3 +65,13 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] The same with `-- --smoke` — expect the same last line, for 2,1–2,2, then `smoke: ok`.
 - [ ] **Broken on purpose:** in `extensions/rust/ext-stitch/src/solve.rs`, in `solve`, make the drop never happen: `Some((k, miss)) if false && miss > options.drop_over`. Expect `a_wrong_shift_is_dropped` and `over_a_scan_tiles_on_tissue_are_placed_and_a_wrong_pair_is_dropped` to fail, and the example to say "wrong: … made 15 pixels wrong, was kept". Put it back. Then cut no weights: `if false && miss > options.huber`. Expect `a_wrong_shift_is_dropped` to fail, the 3-pixel error missing by only 1.25. Put it back with `git checkout extensions`.
 - **Result:** see the [notes](notes/P3.02c2-stitching-the-solve.md#manual-test).
+
+## P3.02d: Large pictures as artifacts
+
+- **Prerequisites:** about 50 MB free on the disk. It needs neither the GPU nor Python.
+- [ ] `cargo test -p tetera-store regions` — expect 6 tests to pass: regions in any order, the later over the earlier, halved to a tile; each sample's type halved to its nearest; pixels never written refused at the finish; a region inside its picture; halving's levels; annotations on a frame of any size.
+- [ ] `cargo test -p tetera-workflows pyramid` — expect 3 to pass: a workflow's pyramid kept with its dataset, one cancelled half-way leaving nothing, and a compute run's kept with the dataset it names.
+- [ ] `cargo run --release -p tetera-api --example large-pyramid` — expect the tiles' progress, 300 of them, with the server's memory beside each, never more than about 100 MiB over where it began. Then "Written in" about 25 s, "9 levels, from 40000 × 30000 to 157 × 118"; "The server's memory grew by at most" under 512 MiB; and "Each level checked at 117 points".
+- [ ] The same with `-- --smoke` — expect 5 levels, down to 188 × 125, then `smoke: ok`.
+- [ ] **Broken on purpose:** in `crates/tetera-store/src/artifact/write.rs`, in `finish`, make it `written.missing().filter(|_| false)`, so a gap is never seen. Expect `pixels_never_written_are_refused_at_the_finish_and_leave_nothing` to fail. Put it back. Then in `src/artifact/regions.rs`, take `.round()` out of `u8`'s and `u16`'s `of`, so the levels' means are cut instead of rounded. Expect `regions_in_any_order_…` and `each_samples_type_is_halved_to_its_nearest` to fail, and the smoke run to say "level 1 at (0, 0): [1, 86, 171], not [2, 87, 172]". Put it back with `git checkout crates`.
+- **Result:** see the [notes](notes/P3.02d-large-pictures-as-artifacts.md#manual-test).

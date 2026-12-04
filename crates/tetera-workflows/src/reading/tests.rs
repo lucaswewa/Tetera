@@ -520,3 +520,30 @@ fn a_datasets_geometry_is_the_one_it_recorded_or_its_calibrations_or_else_the_no
         assert_eq!(geometry(&oldest), nominal);
     });
 }
+
+#[test]
+fn a_compute_runs_pyramid_by_regions_is_kept_with_the_dataset_it_names() {
+    let b = bench(FOCUS);
+    let scan = scan(&b.store);
+    let provides = "nodes = [\"fixture.makes\"]\nworkflows = [\"fixture.keeps\"]";
+    let extensions = fixture_with(&b.scratch.0, "artifacts", provides, "[]");
+    let keeps = extensions.workflow("fixture.keeps").unwrap().clone();
+    let pyramid = |dataset: Json| {
+        json!({ "acts": [{ "regions": {
+            "name": "mosaic", "size": [300, 200], "channels": 1, "sample": "u8", "tiles": 256,
+            "dataset": dataset,
+        }}]})
+    };
+    let heard = Heard::default();
+    let why = compute(&b, &keeps, &heard, pyramid(Json::Null)).unwrap_err();
+    assert!(
+        why.message()
+            .contains("artifact \"mosaic\" must name the one it is kept with"),
+        "{why}"
+    );
+    compute(&b, &keeps, &heard, pyramid(json!(scan))).unwrap();
+    let [kept] = &b.store.artifacts(&scan).unwrap()[..] else {
+        panic!("not one artifact")
+    };
+    assert_eq!(kept.about["levels"], json!([[300, 200], [150, 100]]));
+}

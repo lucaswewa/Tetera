@@ -1021,4 +1021,5 @@ fn ingest_writes_a_log_into_a_dataset_and_a_stopped_one_leaves_none() {
 }
 
 mod artifacts;
+mod regions;
 mod results;

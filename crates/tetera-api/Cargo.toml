@@ -43,6 +43,8 @@ uuid.workspace = true
 [dev-dependencies]
 teta-wot = { workspace = true, features = ["testing"] }
 tokio-tungstenite.workspace = true
+# The example `large-pyramid` reads back the levels it made (P3.02d).
+zarrs.workspace = true
 
 [lints]
 workspace = true

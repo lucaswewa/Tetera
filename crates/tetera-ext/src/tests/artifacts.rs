@@ -1,6 +1,7 @@
 //! P2.07a′: artifacts across the boundary. Each kind from a Rust node and a Rust workflow, as
 //! the store reads it; a wrong one refused; and what isn't finished dropped.
 
+use super::Scratch;
 use super::libraries::{library, workspace};
 use super::workflows::{Cancelling, Pretend};
 use crate::artifacts::{Did, Making};
@@ -12,11 +13,15 @@ use crate::{Manifest, Step};
 use serde_json::{Value as Json, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use tetera_core::frame::format::PixelFormat;
 use tetera_core::{ErrorKind, Result};
 use tetera_ext_sdk::abi::{Kind, Status, Str, Value};
 use tetera_ext_sdk::artifact::{MAX_ARTIFACTS, Request};
 use tetera_ext_sdk::instrument;
-use tetera_store::{Contents, MadeArtifact, Maker, NewArtifact, Pixels};
+use tetera_store::{
+    ArtifactWriter, Contents, DatasetSpec, DatasetWriter, MadeArtifact, Maker, NewArtifact, Pixels,
+    Samples, Store,
+};
 
 const ID: &str = "fixture.keeps";
 
@@ -285,6 +290,7 @@ fn to(did: Did) -> String {
     match did {
         Did::To(id) => id,
         Did::Finished(made, _) => made.id,
+        Did::Begins(new, _) => panic!("{} is to be begun by the instrument", new.name),
     }
 }
 
@@ -594,4 +600,207 @@ fn only_a_workflows_artifact_names_the_dataset_it_is_kept_with() {
             ("cells", kept_with)
         );
     }
+}
+
+#[test]
+fn a_pyramid_by_regions_is_a_workflows_and_one_held_whole_takes_no_region() {
+    let mosaic = json!({
+        "name": "mosaic",
+        "contents": { "kind": "pyramid", "size": [4_000, 3_000], "channels": 3, "sample": "u8" },
+    });
+    let begin = || {
+        Ok(Request::Begin {
+            artifact: mosaic.clone(),
+        })
+    };
+    // A node's are kept once its run ends, so it can't write one as it comes.
+    let why = Making::new(maker()).ask(begin(), None).unwrap_err();
+    assert!(
+        why.message()
+            .contains("a pyramid written by regions is a workflow's"),
+        "{why}"
+    );
+    // A workflow's is begun in the store, by its instrument.
+    let mut workflow = Making::new(maker());
+    workflow.workflow = true;
+    let Did::Begins(new, None) = workflow.ask(begin(), None).unwrap() else {
+        panic!("not begun by the instrument")
+    };
+    assert_eq!(new.contents.by_regions(), Some([4_000, 3_000]));
+    let mut keeps = Keeps::default();
+    let acts = json!({ "acts": [{ "regions": {
+        "name": "mosaic", "size": [4_000, 3_000], "channels": 3, "sample": "u8",
+    }}]});
+    let why = work("\"instrument\"", &acts, &mut keeps, &|| false).unwrap_err();
+    assert!(
+        why.message()
+            .contains("there is nowhere to keep artifact \"mosaic\""),
+        "{why}"
+    );
+    // One held until it is finished takes parts, not regions.
+    let id = to(workflow
+        .ask(Ok(Request::Begin { artifact: table() }), None)
+        .unwrap());
+    let region = |id: &str| {
+        let id = id.to_owned();
+        Ok(Request::Region {
+            id,
+            at: [0, 0],
+            size: [1, 1],
+        })
+    };
+    let why = workflow
+        .ask(region(&id), Some(Pixels::U8(vec![0])))
+        .unwrap_err();
+    assert!(
+        why.message()
+            .contains("is given a part at a time, not by regions"),
+        "{why}"
+    );
+    let why = workflow
+        .ask(region("none"), Some(Pixels::U8(vec![0])))
+        .unwrap_err();
+    assert!(why.message().contains("there is no artifact"), "{why}");
+}
+
+/// A pretend instrument that begins pyramids by regions in a real store, with its one dataset,
+/// written while they are.
+struct Stores {
+    store: Store,
+    dataset: String,
+    writing: Option<DatasetWriter>,
+}
+
+impl Stores {
+    fn new(scratch: &Scratch) -> Self {
+        let store = Store::open(&scratch.0).unwrap();
+        store.create_project("p").unwrap();
+        let spec = DatasetSpec {
+            name: "d".into(),
+            kind: "capture".into(),
+            format: PixelFormat::Mono8,
+            width: 4,
+            height: 4,
+            frames: 1,
+            pixel_size_um: 1.0,
+            interval_s: 0.0,
+            z_step_um: None,
+            instrument: json!({}),
+        };
+        let writing = store.create_dataset("p", spec).unwrap();
+        Self {
+            dataset: writing.id().to_owned(),
+            writing: Some(writing),
+            store,
+        }
+    }
+
+    /// Finishes its dataset, of one frame, so that its artifacts may be listed.
+    fn finish(&mut self) {
+        let mut writing = self.writing.take().unwrap();
+        let meta = tetera_core::FrameMeta::default();
+        writing
+            .append_samples(Samples::U8(vec![0; 16]), meta)
+            .unwrap();
+        writing.finish().unwrap();
+    }
+}
+
+impl Instrument for Stores {
+    fn ask(&mut self, _: instrument::Request) -> Result<Answer> {
+        Answer::of(&())
+    }
+
+    fn begin(
+        &mut self,
+        new: NewArtifact,
+        maker: Maker,
+        _: Option<String>,
+    ) -> Result<ArtifactWriter> {
+        self.store.create_artifact(&self.dataset, new, maker, None)
+    }
+}
+
+#[test]
+fn a_workflows_regions_go_to_the_store_as_they_come() {
+    let scratch = Scratch::new();
+    let mut stores = Stores::new(&scratch);
+    let pyramid = |leave: bool| {
+        json!({ "regions": {
+            "name": "mosaic", "size": [600, 300], "channels": 1, "sample": "u8",
+            "regions": [[[0, 0], [600, 300]], [[10, 10], [2, 2]]], "leave": leave,
+        }})
+    };
+    // The second is left open, so it goes when the run ends.
+    let acts = json!({ "acts": [pyramid(false), pyramid(true)] });
+    let ids = work("", &acts, &mut stores, &|| false).unwrap();
+    stores.finish();
+    let kept = stores.store.artifacts(&stores.dataset).unwrap();
+    assert_eq!(ids, json!(kept.iter().map(|a| &a.id).collect::<Vec<_>>()));
+    assert_eq!(kept.len(), 1);
+    assert_eq!(
+        kept[0].about["levels"],
+        json!([[600, 300], [300, 150], [150, 75]])
+    );
+    let info = stores.store.dataset(&stores.dataset).unwrap();
+    let folder = scratch.0.join(&info.path).join("artifacts");
+    let left = || std::fs::read_dir(&folder).unwrap().count();
+    assert_eq!(left(), 1);
+    // A region is held only while it is written, within the run's bytes.
+    let mosaic = json!({
+        "name": "m", "contents": { "kind": "pyramid", "size": [4, 2], "channels": 1, "sample": "u8" },
+    });
+    let new: NewArtifact = serde_json::from_value(mosaic).unwrap();
+    let writer = stores.begin(new, maker(), None).unwrap();
+    let mut making = Making::new(maker());
+    let id = making.hold(writer);
+    assert_eq!(left(), 2);
+    // It counts among the run's artifacts.
+    let begin = || Ok(Request::Begin { artifact: table() });
+    for _ in 1..MAX_ARTIFACTS {
+        making.ask(begin(), None).unwrap();
+    }
+    let why = making.ask(begin(), None).unwrap_err();
+    assert!(
+        why.message().ends_with("64 artifacts are made already"),
+        "{why}"
+    );
+    making.most_bytes = 7;
+    let region = || {
+        let id = id.clone();
+        Ok(Request::Region {
+            id,
+            at: [0, 0],
+            size: [4, 2],
+        })
+    };
+    let why = making
+        .ask(region(), Some(Pixels::U8(vec![1; 8])))
+        .unwrap_err();
+    assert_eq!(why.kind(), ErrorKind::Busy, "{why}");
+    making.most_bytes = 8;
+    making.ask(region(), Some(Pixels::U8(vec![1; 8]))).unwrap();
+    let part = making.ask(
+        Ok(Request::Part {
+            id: id.clone(),
+            part: 0,
+        }),
+        Some(Pixels::U8(vec![1; 8])),
+    );
+    assert!(
+        part.unwrap_err()
+            .message()
+            .contains("is written by regions, not a part at a time")
+    );
+    // Dropped, it leaves nothing.
+    making
+        .ask(Ok(Request::Drop { id: id.clone() }), None)
+        .unwrap();
+    assert_eq!(stores.store.artifacts(&stores.dataset).unwrap(), kept);
+    assert_eq!(left(), 1);
+    let finish = making.ask(Ok(Request::Finish { id }), None).unwrap_err();
+    assert!(
+        finish.message().contains("there is no artifact"),
+        "{finish}"
+    );
 }

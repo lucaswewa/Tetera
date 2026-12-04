@@ -9,6 +9,7 @@
 //!   leaves nothing behind.
 
 pub mod kinds;
+mod regions;
 pub mod write;
 
 use crate::index::FileInfo;

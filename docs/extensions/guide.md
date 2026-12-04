@@ -249,6 +249,7 @@ An artifact is something your code found or made, kept with the result.
 
 - **From a node,** they are kept when it runs in a batch. The live view keeps none.
 - **From a workflow,** they are kept at once, with its dataset.
+- **A pyramid larger than memory,** such as a stitched mosaic, a workflow writes a region at a time. Tetera writes each to disk as it comes, and makes the smaller levels at the end.
 
 Each can be downloaded, such as a table as CSV. More: [Rust](../../crates/tetera-ext-sdk/README.md#making-artifacts), [Python](../../python/tetera-ext/README.md#artifacts).
 

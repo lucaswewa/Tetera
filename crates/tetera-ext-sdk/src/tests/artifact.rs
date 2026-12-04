@@ -251,3 +251,32 @@ fn a_workflows_artifact_may_name_the_dataset_it_is_kept_with() {
     let back: NewArtifact = serde_json::from_value(named).unwrap();
     assert_eq!(back, report("r").dataset("d1"));
 }
+
+#[test]
+fn a_pyramid_by_regions_is_begun_by_its_size_and_given_a_region_at_a_time() {
+    let asked = asking(&[], |artifacts| {
+        let pyramid = NewPyramid::new("mosaic", [40_000, 30_000], 3, SampleType::U8)
+            .summary("Stitched.")
+            .dataset("d1")
+            .pixel_size_um(0.65);
+        let artifact = artifacts.begin_by_regions(&pyramid).unwrap();
+        artifact
+            .region([2_048, 0], [2, 1], Pixels::U8(&[1, 2, 3, 4, 5, 6]))
+            .unwrap();
+        artifact.finish().unwrap();
+    });
+    let artifact = json!({
+        "name": "mosaic", "summary": "Stitched.", "dataset": "d1",
+        "contents": { "kind": "pyramid", "size": [40_000, 30_000], "channels": 3,
+                      "sample": "u8", "pixel_size_um": 0.65 },
+    });
+    let region = json!({ "call": "region", "id": "a1", "at": [2_048, 0], "size": [2, 1] });
+    assert_eq!(
+        asked,
+        [
+            (json!({ "call": "begin", "artifact": artifact }), None),
+            (region, Some("[1, 2, 3, 4, 5, 6]".to_owned())),
+            (json!({ "call": "finish", "id": "a1" }), None),
+        ]
+    );
+}

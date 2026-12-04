@@ -95,6 +95,8 @@ pub(crate) struct Heard {
     pub(crate) progress: Mutex<Vec<(f64, String)>>,
     pub(crate) made: Mutex<Vec<DatasetInfo>>,
     pub(crate) overdue: AtomicUsize,
+    /// Cancels it once it has told so much progress.
+    pub(crate) cancel_at: Option<usize>,
 }
 
 /// Drives `b` as a run would: `f`'s result, the driver ended.
@@ -158,7 +160,10 @@ pub(crate) fn with_calibration<T>(
         calibration,
     };
     let control = WorkflowControl {
-        cancelled: &|| heard.cancel.load(Ordering::Relaxed),
+        cancelled: &|| {
+            let told = || heard.progress.lock().unwrap().len();
+            heard.cancel.load(Ordering::Relaxed) || heard.cancel_at.is_some_and(|n| told() >= n)
+        },
         progress: &|done, message| {
             heard
                 .progress
@@ -1186,5 +1191,82 @@ fn a_workflows_artifact_without_a_dataset_is_refused_and_one_dropped_takes_its_o
         panic!("not one dataset")
     };
     assert_eq!(b.store.artifacts(&kept.id).unwrap().len(), 1);
+    b.camera.stop().unwrap();
+}
+
+/// A colour pyramid of `size`, which the artifacts' fixture writes by regions, in tiles of 256.
+fn mosaic(size: [u32; 2]) -> Json {
+    json!({ "regions": {
+        "name": "mosaic", "size": size, "channels": 3, "sample": "u8", "tiles": 256,
+    }})
+}
+
+/// What is in each folder named `artifacts` under `dir`.
+fn artifacts_left(dir: &Path) -> Vec<std::path::PathBuf> {
+    let mut left = Vec::new();
+    for path in std::fs::read_dir(dir).unwrap().flatten().map(|e| e.path()) {
+        if path.file_name() == Some("artifacts".as_ref()) {
+            left.extend(
+                std::fs::read_dir(&path)
+                    .unwrap()
+                    .flatten()
+                    .map(|e| e.path()),
+            );
+        } else if path.is_dir() {
+            left.extend(artifacts_left(&path));
+        }
+    }
+    left
+}
+
+#[test]
+fn a_workflows_pyramid_by_regions_is_kept_with_its_dataset_its_levels_made() {
+    let _cpu = alone();
+    let b = bench(FOCUS);
+    b.camera.start(b.bus.clone()).unwrap();
+    let heard = Heard::default();
+    let made = json!([{ "dataset": "scan" }, "frame", "finish", mosaic([700, 300])]);
+    let done = acts(&b, &heard, made).unwrap();
+    let [scan] = &done.datasets[..] else {
+        panic!("{:?}", done.datasets)
+    };
+    let [kept] = &b.store.artifacts(&scan.id).unwrap()[..] else {
+        panic!("not one artifact")
+    };
+    assert_eq!(done.result, json!([kept.id]));
+    assert_eq!(
+        (kept.name.as_str(), kept.maker.id.as_str()),
+        ("mosaic", "fixture.keeps")
+    );
+    assert_eq!(
+        kept.about["levels"],
+        json!([[700, 300], [350, 150], [175, 75]])
+    );
+    let told = heard.progress.lock().unwrap().clone();
+    assert_eq!(told.last(), Some(&(1.0, "tile 6 of 6".to_owned())));
+    b.camera.stop().unwrap();
+}
+
+#[test]
+fn a_pyramid_by_regions_cancelled_half_way_leaves_nothing() {
+    let _cpu = alone();
+    let b = bench(FOCUS);
+    b.camera.start(b.bus.clone()).unwrap();
+    let heard = Heard {
+        cancel_at: Some(3),
+        ..Heard::default()
+    };
+    let made = json!([{ "dataset": "scan" }, "frame", "finish", mosaic([2_048, 1_024])]);
+    let why = acts(&b, &heard, made).unwrap_err();
+    assert_eq!(why.kind(), ErrorKind::Cancelled, "{why}");
+    assert_eq!(heard.progress.lock().unwrap().len(), 3);
+    let [scan] = &b.store.datasets("p").unwrap()[..] else {
+        panic!("not one dataset")
+    };
+    assert_eq!(b.store.artifacts(&scan.id).unwrap(), []);
+    assert_eq!(
+        artifacts_left(&b.scratch.0),
+        Vec::<std::path::PathBuf>::new()
+    );
     b.camera.stop().unwrap();
 }

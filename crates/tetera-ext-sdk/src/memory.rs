@@ -35,7 +35,7 @@ impl Memory {
                 self.begun.push(Some(artifact));
                 return Ok((self.begun.len() - 1).to_string());
             }
-            Request::Part { id, .. } => return Ok(id),
+            Request::Part { id, .. } | Request::Region { id, .. } => return Ok(id),
             Request::Finish { id } => (id, true),
             Request::Drop { id } => (id, false),
         };

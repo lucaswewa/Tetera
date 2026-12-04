@@ -10,7 +10,7 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P3.02b | Calibrated frames, and the camera's geometry | Done | [P3.02b](P3.02b-calibrated-frames-and-the-cameras-geometry.md) |
 | P3.02c | Stitching: each pair's shift | Done | [P3.02c](P3.02c-stitching-each-pairs-shift.md) |
 | P3.02c′ | Stitching: the solve | Done | [P3.02c′](P3.02c2-stitching-the-solve.md) |
-| P3.02d | Large pictures as artifacts | Not started | — |
+| P3.02d | Large pictures as artifacts | In review | [P3.02d](P3.02d-large-pictures-as-artifacts.md) |
 | P3.02d′ | Large pictures as artifacts, from Python | Not started | — |
 | P3.02e | The stitch workflow | Not started | — |
 | P3.03a | Deep-zoom tiles | Not started | — |

@@ -23,7 +23,7 @@ use tetera_ext_sdk::instrument as calls;
 use tetera_ext_sdk::instrument::Request;
 use tetera_pipeline::{Recipe, Registry};
 use tetera_store::calibration::{CalibrationSet, Calibrations};
-use tetera_store::{DatasetReader, MadeArtifact, Store};
+use tetera_store::{ArtifactWriter, DatasetReader, MadeArtifact, Maker, NewArtifact, Store};
 
 /// The datasets that a run has read, each opened once, with the calibration set it names.
 #[derive(Debug, Default)]
@@ -233,15 +233,29 @@ impl Instrument for Reader<'_> {
     }
 
     fn keep(&mut self, made: MadeArtifact, dataset: Option<String>) -> Result<()> {
-        let dataset = dataset.ok_or_else(|| {
-            Error::invalid_argument(format!(
-                "a workflow without the instrument makes no dataset: artifact {:?} must name the one it is kept with",
-                made.new.name
-            ))
-        })?;
+        let dataset = named(&made.new.name, dataset)?;
         self.rig.store.keep_artifact(&dataset, made, None)?;
         Ok(())
     }
+
+    fn begin(
+        &mut self,
+        new: NewArtifact,
+        maker: Maker,
+        dataset: Option<String>,
+    ) -> Result<ArtifactWriter> {
+        let dataset = named(&new.name, dataset)?;
+        self.rig.store.create_artifact(&dataset, new, maker, None)
+    }
+}
+
+/// The dataset that artifact `name` names: a compute run makes none to keep it with.
+fn named(name: &str, dataset: Option<String>) -> Result<String> {
+    dataset.ok_or_else(|| {
+        Error::invalid_argument(format!(
+            "a workflow without the instrument makes no dataset: artifact {name:?} must name the one it is kept with"
+        ))
+    })
 }
 
 /// Runs `workflow`, whose extension doesn't have the `instrument` permission, with `params`, as
