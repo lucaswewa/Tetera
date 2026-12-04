@@ -1,0 +1,20 @@
+[package]
+name = "ext-colour"
+description = "Tetera's colour spaces (P3.01): RGB pictures to CIELAB, and colour differences, on the CPU and the GPU."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+schemars.workspace = true
+serde.workspace = true
+tetera-ext-sdk.workspace = true
+
+[lints]
+workspace = true

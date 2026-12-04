@@ -1,0 +1,15 @@
+id = "org.tetera.colour"
+name = "Colour spaces"
+publisher = "Tetera"
+version = "0.1.0"
+license = "MIT"
+description = "RGB pictures to CIELAB, and the colour difference between two, by ΔE*ab or CIEDE2000, on the CPU and the GPU."
+extension-api = "^1"
+kind = "rust"
+permissions = ["gpu"]
+
+[provides]
+nodes = ["colour.lab", "colour.delta_e", "colour.delta_e_to"]
+
+[rust]
+library = "lib/libext_colour.so"

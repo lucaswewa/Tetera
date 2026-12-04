@@ -20,7 +20,7 @@ const ECHO_NODES: &str = r#"["echo.copy", "echo.count", "echo.twice", "echo.wron
 
 /// A package of crate `name`'s library as extension `id`, providing `nodes`, naming
 /// `permissions`.
-fn package(name: &str, id: &str, nodes: &str, permissions: &str) -> Vec<u8> {
+pub(super) fn package(name: &str, id: &str, nodes: &str, permissions: &str) -> Vec<u8> {
     let library_path = format!("lib/lib{}.so", name.replace('-', "_"));
     let manifest = std::fs::read_to_string(
         workspace().join("extensions/samples/rust/ext-hello/manifest.toml"),
@@ -48,7 +48,7 @@ fn start(scratch: &Scratch, packages: &[(&str, &str, &str)]) -> (Extensions, Reg
 }
 
 /// The same, each package naming `permissions`, the start lent `gpu`.
-fn start_lent(
+pub(super) fn start_lent(
     scratch: &Scratch,
     packages: &[(&str, &str, &str)],
     permissions: &str,

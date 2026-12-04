@@ -3,7 +3,7 @@ resolver = "3"
 # `examples/*` joins when the first whole-server example crate does: Cargo refuses a member
 # pattern that matches no folder.
 # Sample extensions, and the fixtures the loader's tests build (Q61, P2.02a).
-members = ["crates/*", "extensions/samples/rust/*", "extensions/fixtures/*", "xtask"]
+members = ["crates/*", "extensions/rust/*", "extensions/samples/rust/*", "extensions/fixtures/*", "xtask"]
 # Throwaway probes keep their own lock files and builds (P1.S0).
 exclude = ["spikes"]
 

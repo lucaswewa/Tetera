@@ -4,7 +4,7 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 
 | Phase | Title | Status | Notes |
 |---|---|---|---|
-| P3.01 | Colour spaces | Not started | — |
+| P3.01 | Colour spaces | In review | [P3.01](P3.01-colour-spaces.md) |
 | P3.02a | Workflows that read datasets | Not started | — |
 | P3.02b | Calibrated frames, and the camera's geometry | Not started | — |
 | P3.02c | Stitching: where each tile lies | Not started | — |
