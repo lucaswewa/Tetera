@@ -75,3 +75,13 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] The same with `-- --smoke` — expect 5 levels, down to 188 × 125, then `smoke: ok`.
 - [ ] **Broken on purpose:** in `crates/tetera-store/src/artifact/write.rs`, in `finish`, make it `written.missing().filter(|_| false)`, so a gap is never seen. Expect `pixels_never_written_are_refused_at_the_finish_and_leave_nothing` to fail. Put it back. Then in `src/artifact/regions.rs`, take `.round()` out of `u8`'s and `u16`'s `of`, so the levels' means are cut instead of rounded. Expect `regions_in_any_order_…` and `each_samples_type_is_halved_to_its_nearest` to fail, and the smoke run to say "level 1 at (0, 0): [1, 86, 171], not [2, 87, 172]". Put it back with `git checkout crates`.
 - **Result:** see the [notes](notes/P3.02d-large-pictures-as-artifacts.md#manual-test).
+
+## P3.02d′: Large pictures as artifacts, from Python
+
+- **Prerequisites:** Python 3.12 and uv, as for P2.04a; about 50 MB free on the disk. It needs no GPU.
+- [ ] `cd python/tetera-ext && uv run --locked pytest -q -k by_regions` — expect 3 tests to pass: a pyramid begun by its size and given a region at a time; one dropped when the code in its `with` fails; and one collected whole in a test.
+- [ ] `TETERA_PYTHON=1 cargo test -p tetera-ext --lib region` — expect 4 to pass, among them `a_workers_region_comes_through_memory_made_for_it_alone` and `a_workflows_pyramid_by_regions_comes_through_memory_made_for_each_region`.
+- [ ] `cargo run --release -p tetera-api --example large-pyramid -- --python` — expect the tiles' progress, 300 of them; "Written in" about 30 s, "9 levels, from 40000 × 30000 to 157 × 118"; "The server's memory grew by at most" under 512 MiB; "The Python worker held at most" about 150 MiB; and "Each level checked at 117 points".
+- [ ] `TETERA_PYTHON=1 cargo run -p tetera-api --example large-pyramid -- --smoke` — expect `fixture.py_mosaic` to write 24 tiles, then `smoke: ok`.
+- [ ] **Broken on purpose:** in `crates/tetera-ext/src/worker/drafts.rs`, in `pixels`, make the memory match on the artifact alone: `let asked = |m: &mut Memory| m.id == *id;`. Expect `TETERA_PYTHON=1 cargo test -p tetera-ext --lib artifacts` to fail three tests: memory made for one region taken for another, at the host and from Python, and P2.07a″'s part given in memory made for another. Put it back with `git checkout crates`.
+- **Result:** see the [notes](notes/P3.02d2-large-pictures-from-python.md#manual-test).

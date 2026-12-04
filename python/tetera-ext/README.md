@@ -105,6 +105,24 @@ artifacts.report("summary", "# Cells\n\nTwo were found.", shows=[cells])
 - **Only in the run's own thread.**
 - **In a test,** `with artifacts.collected() as made:` gives what was made. Tetera's checks don't run there.
 
+### A pyramid larger than memory
+
+A workflow writes a picture too large for memory, such as a stitched mosaic, a region at a time (P3.02d′):
+
+```python
+with artifacts.pyramid_by_regions("mosaic", (40_000, 30_000), channels=3) as mosaic:
+    for x, y, tile in tiles:
+        mosaic.region(x, y, tile)
+```
+
+- **Tetera writes each region to disk as it comes,** through memory made for it alone, so neither the worker nor the server holds more than a region. At most 64 MiB.
+- **Regions come in any order.** One over another takes its place.
+- **At the end, every pixel must have been written.** Tetera then makes the smaller levels that deep zoom needs, each half the one before.
+- **With `with`,** it is finished at the end, or dropped if the code in it fails. Without, call `finish()` or `drop()`.
+- **It takes** `channels`, 1 or 3, a `dtype`, `uint8` by default, and a `pixel_size_um`, `summary` and `dataset`, as the others do. Its id is `mosaic.id`.
+- **A workflow's only:** a node's artifacts are kept once its run ends.
+- **In a test,** the whole picture is kept, as its one part.
+
 ## Shared memory
 
 What is underneath maps the host's shared memory as NumPy arrays:
@@ -151,7 +169,7 @@ channel.serve({"run": run})   # until the host closes the channel
 - **An input** shares the host's memory and is read-only. **An output** is copied into memory the host makes for it.
 - **A function that raises** answers with the error and its traceback, and the next question is served.
 
-During a run, a worker also asks for an artifact (`artifact`), and for memory to write its pixels to (`memory`).
+During a run, a worker also asks for an artifact (`artifact`), and for memory to write its pixels to (`memory`): a part's, or a region's.
 
 `python -P -m tetera_ext.worker <module>` does this for a module's nodes and workflows, so an extension's author needn't write it.
 

@@ -13,6 +13,13 @@
 - **A workflow's** are kept at once, with the dataset it is making, or the last one it finished.
   With `dataset=`, it names the dataset itself (API 1.1). A workflow without the `instrument`
   permission makes no dataset, so it must name one.
+- **A pyramid larger than memory,** a workflow's, is written a region at a time (P3.02d′):
+
+      with artifacts.pyramid_by_regions("mosaic", (40_000, 30_000), channels=3) as mosaic:
+          for x, y, tile in tiles:
+              mosaic.region(x, y, tile)
+
+  Tetera writes each region as it comes, and makes the smaller levels at the end.
 - **In a test,** `with collected() as made:` gives those that were made. They aren't checked.
 """
 
@@ -108,7 +115,7 @@ class _Host:
             raise ArtifactError(str(e)) from None
 
     def make(self, artifact: dict[str, Any], parts: list[np.ndarray]) -> str:
-        id = self._ask("artifact", request={"call": "begin", "artifact": artifact})
+        id = self.begin(artifact)
         try:
             for n, samples in enumerate(parts):
                 segment = self._ask("memory", artifact=id, part=n)
@@ -121,8 +128,26 @@ class _Host:
         except BaseException:
             # The first error is the one to tell.
             with contextlib.suppress(Exception):
-                self._ask("artifact", request={"call": "drop", "id": id})
+                self.drop(id)
             raise
+
+    def begin(self, artifact: dict[str, Any]) -> str:
+        return self._ask("artifact", request={"call": "begin", "artifact": artifact})
+
+    def region(self, id: str, at: list[int], samples: np.ndarray) -> None:
+        size = [samples.shape[1], samples.shape[0]]
+        segment = self._ask("memory", artifact=id, at=at, size=size)
+        # Mapped for this region alone, and let go once it is copied: the next has its own.
+        memory = shm.array(segment, samples.dtype, samples.shape, writable=True)
+        np.copyto(memory, samples)
+        del memory
+        self._ask("artifact", request={"call": "region", "id": id, "at": at, "size": size})
+
+    def finish(self, id: str) -> str:
+        return self._ask("artifact", request={"call": "finish", "id": id})
+
+    def drop(self, id: str) -> None:
+        self._ask("artifact", request={"call": "drop", "id": id})
 
 
 class _Collector:
@@ -130,22 +155,57 @@ class _Collector:
 
     def __init__(self) -> None:
         self.made: list[Collected] = []
+        self._begun = 0
+        # Pyramids written by regions, each whole.
+        self._open: dict[str, tuple[dict[str, Any], np.ndarray]] = {}
 
     def make(self, artifact: dict[str, Any], parts: list[np.ndarray]) -> str:
-        id = f"artifact-{len(self.made)}"
+        id = self.begin(artifact)
         kept = [samples.copy() for samples in parts]
+        self._keep(id, artifact, kept)
+        return id
+
+    def begin(self, artifact: dict[str, Any]) -> str:
+        id = f"artifact-{self._begun}"
+        self._begun += 1
+        contents = artifact["contents"]
+        if "size" in contents:
+            width, height = contents["size"]
+            channels = contents["channels"]
+            shape = (height, width) if channels == 1 else (height, width, channels)
+            self._open[id] = (artifact, np.zeros(shape, _SAMPLES[contents["sample"]]))
+        return id
+
+    def region(self, id: str, at: list[int], samples: np.ndarray) -> None:
+        picture = self._open[id][1]
+        (x, y), (height, width) = at, samples.shape[:2]
+        if x + width > picture.shape[1] or y + height > picture.shape[0]:
+            raise ArtifactError(
+                f"a region of {width} × {height} at ({x}, {y}), not inside the pyramid's "
+                f"{picture.shape[1]} × {picture.shape[0]}"
+            )
+        picture[y : y + height, x : x + width] = samples
+
+    def finish(self, id: str) -> str:
+        artifact, picture = self._open.pop(id)
+        self._keep(id, artifact, [picture])
+        return id
+
+    def drop(self, id: str) -> None:
+        self._open.pop(id, None)
+
+    def _keep(self, id: str, artifact: dict[str, Any], parts: list[np.ndarray]) -> None:
         self.made.append(
             Collected(
                 id,
                 artifact["name"],
                 artifact["contents"],
-                kept,
+                parts,
                 artifact["summary"],
                 artifact.get("frame"),
                 artifact.get("dataset"),
             )
         )
-        return id
 
 
 # A thread that a node starts has none, as it can't share the channel.
@@ -212,6 +272,95 @@ def pyramid(
     contents = {"kind": "pyramid", "levels": sizes, **made[0][1]}
     contents["pixel_size_um"] = _number(pixel_size_um)
     return _make(name, contents, summary, frame, dataset, [samples for samples, _ in made])
+
+
+class Regions:
+    """A pyramid being written by regions, as `pyramid_by_regions` began it. Used with `with`,
+    it is finished at the end, or dropped if the code in it fails."""
+
+    def __init__(self, maker: "_Host | _Collector", id: str, name: str, kind: dict[str, Any]):
+        self._maker = maker
+        self.id = id
+        """Its id, which a report names to show it."""
+        self._name = name
+        self._kind = kind
+        self._done: str | None = None
+
+    def region(self, x: int, y: int, pixels: np.ndarray) -> None:
+        """Writes `pixels` with their top left at (`x`, `y`) on the largest level: rows by
+        columns, with a third axis for 3 channels, of the pyramid's type. They take the place of
+        what was written there before."""
+        self._open()
+        samples, kind = _image(pixels, "a region")
+        if kind != self._kind:
+            raise ArtifactError(
+                f"a region of {kind['channels']} channels of {kind['sample']}: pyramid "
+                f"{self._name!r} has {self._kind['channels']} of {self._kind['sample']}"
+            )
+        if x < 0 or y < 0:
+            raise ArtifactError(f"a region at ({x}, {y}): its top left is in the pyramid")
+        self._maker.region(self.id, [int(x), int(y)], samples)
+
+    def finish(self) -> str:
+        """Finishes it, once every pixel was written: Tetera then makes the smaller levels. Its
+        id."""
+        self._open()
+        self._done = "finished"
+        return self._maker.finish(self.id)
+
+    def drop(self) -> None:
+        """Drops it: nothing of it is kept."""
+        self._open()
+        self._done = "dropped"
+        self._maker.drop(self.id)
+
+    def _open(self) -> None:
+        if self._done is not None:
+            raise ArtifactError(f"pyramid {self._name!r} was {self._done} already")
+
+    def __enter__(self) -> "Regions":
+        return self
+
+    def __exit__(self, kind: Any, error: Any, trace: Any) -> None:
+        if self._done is not None:
+            return
+        if error is None:
+            self.finish()
+            return
+        # The first error is the one to tell.
+        with contextlib.suppress(Exception):
+            self.drop()
+
+
+def pyramid_by_regions(
+    name: str,
+    size: tuple[int, int],
+    *,
+    channels: int = 1,
+    dtype: Any = np.uint8,
+    pixel_size_um: float | None = None,
+    summary: str = "",
+    dataset: str | None = None,
+) -> Regions:
+    """A pyramid written a region at a time, a workflow's, which may be larger than memory: its
+    largest level's width and height, its channels, 1 or 3, and its samples' type, `uint8`,
+    `uint16` or `float32`. Tetera writes each region as it comes, and at the finish makes its
+    smaller levels, each half the one before until one fits a tile of 256."""
+    given = np.dtype(dtype)
+    sample = next((n for n, t in _SAMPLES.items() if given == t), None)
+    if sample is None:
+        raise ArtifactError(f"a pyramid's samples are uint8, uint16 or float32, not {given}")
+    width, height = size
+    kind = {"channels": int(channels), "sample": sample}
+    contents = {"kind": "pyramid", "size": [int(width), int(height)], **kind}
+    contents["pixel_size_um"] = _number(pixel_size_um)
+    artifact: dict[str, Any] = {"name": name, "summary": summary, "contents": contents}
+    if dataset is not None:
+        artifact["dataset"] = str(dataset)
+    maker = _MAKER.get()
+    if maker is None:
+        raise ArtifactError("artifacts are made during a run, in its own thread")
+    return Regions(maker, maker.begin(artifact), name, kind)
 
 
 def volume(

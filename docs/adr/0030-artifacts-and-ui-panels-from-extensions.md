@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-03
-- Phase: P2.07a (P2.07a′ adds Rust extensions, P2.07a″ Python, P2.07b panels, P2.07b′ their buttons)
+- Phase: P2.07a (P2.07a′ adds Rust extensions, P2.07a″ Python, P2.07b panels, P2.07b′ their buttons, P3.02d pyramids larger than memory, P3.02d′ those from Python)
 
 ## Context
 
@@ -131,3 +131,15 @@
 - **The extension making every level itself,** by regions. More work for every extension, and each would have to get the halving right.
 - **A bit for each pixel, to know what was written:** 150 MB for 40,000 × 30,000. Chunk by chunk, with rectangles, it is a few MB.
 - **A new field in the SDK's `Contents::Pyramid`.** Simpler, but Rust extensions that build one by its fields would no longer compile.
+
+## Amendment: P3.02d′, pyramids larger than memory, from Python
+
+1. **Python's SDK begins one with `artifacts.pyramid_by_regions`,** with its size, channels and samples' type. It gives a writer: its regions in any order, by `region`, then its `finish`. Used with `with`, it is finished at the end, or dropped if the code in it fails.
+2. **Each region's pixels go through shared memory made for that region,** as a part's do (P2.07a″). The worker asks for memory with the region's place and size. The host checks the region first, with the store's own checks: inside the picture, at most 64 MiB, and within the run's bytes. Only then does it make the memory, as large as the region.
+3. **The region given must be the one the memory was made for,** at the same place and of the same size. Any other is refused. The memory is mapped for that region alone, and let go once it is copied, so the worker holds one region at a time.
+4. **In a test,** without a host, the writer keeps the whole picture, the later regions over the earlier, as the pyramid's one part.
+
+### Consequences
+
+- **Gains:** the same 40,000 × 30,000 pyramid, written from Python, with the server's and the worker's memory each growing by far less than 512 MiB (the [notes](../m3/notes/P3.02d2-large-pictures-from-python.md#performance) give the numbers).
+- **Costs:** a region is copied twice on its way: by the worker into the memory, and by the host out of it.

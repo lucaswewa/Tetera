@@ -4,8 +4,8 @@
 use super::{python, python_or_skip};
 use crate::Data;
 use crate::worker::{
-    Body, Broken, Channel, Failed, Frame, MAX_MESSAGE, Message, Outputs, PROTOCOL, Pool, Sample,
-    Sent, Value,
+    Body, Broken, Channel, Failed, Frame, MAX_MESSAGE, MemoryFor, Message, Outputs, PROTOCOL, Pool,
+    Sample, Sent, Value,
 };
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -127,9 +127,19 @@ fn each_message_is_the_json_it_should_be() {
         (
             Body::Memory {
                 artifact: "a".into(),
-                part: 2,
+                of: MemoryFor::Part { part: 2 },
             },
             json!({ "id": 7, "type": "memory", "artifact": "a", "part": 2 }),
+        ),
+        (
+            Body::Memory {
+                artifact: "a".into(),
+                of: MemoryFor::Region {
+                    at: [512, 0],
+                    size: [256, 128],
+                },
+            },
+            json!({ "id": 7, "type": "memory", "artifact": "a", "at": [512, 0], "size": [256, 128] }),
         ),
         (Body::Cancelled, json!({ "id": 7, "type": "cancelled" })),
         (

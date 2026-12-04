@@ -1,11 +1,13 @@
 //! A worker's artifacts (P2.07a″, ADR-0030): asked for in messages, a part's pixels in memory
-//! that the host made for it.
+//! that the host made for it, or a region's (P3.02d′).
 //!
-//! The host makes the memory, as large as the part is, once the artifact is begun. The worker
-//! fills it, and says that the part is there. The host then copies it out, so what the worker
-//! does with the memory afterwards changes nothing.
+//! The host makes the memory, as large as the part or the region is, once the artifact is begun
+//! and the region checked. The worker fills it, and says that the part or the region is there.
+//! The host then copies it out, so what the worker does with the memory afterwards changes
+//! nothing.
 
 use super::Pool;
+use super::message::MemoryFor;
 use crate::artifacts::Making;
 use tetera_core::{Error, Result};
 use tetera_ext_sdk::artifact::Request;
@@ -13,11 +15,11 @@ use tetera_shm::Segment;
 use tetera_store::artifact::kinds::SampleType;
 use tetera_store::{MadeArtifact, Maker, Pixels};
 
-/// Memory made for a part.
+/// Memory made for a part, or a region.
 #[derive(Debug)]
 struct Memory {
     id: String,
-    part: u32,
+    of: MemoryFor,
     sample: SampleType,
     count: usize,
     segment: Segment,
@@ -39,9 +41,12 @@ impl Drafts {
         }
     }
 
-    /// Makes memory for part `part` of artifact `id`: its name.
-    pub(crate) fn make(&mut self, id: String, part: u32, pool: &mut Pool) -> Result<String> {
-        let (sample, count, bytes) = self.making.room(&id, part)?;
+    /// Makes memory for a part or a region of artifact `id`: its name.
+    pub(crate) fn make(&mut self, id: String, of: MemoryFor, pool: &mut Pool) -> Result<String> {
+        let (sample, count, bytes) = match of {
+            MemoryFor::Part { part } => self.making.room(&id, part)?,
+            MemoryFor::Region { at, size } => self.making.region_room(&id, at, size)?,
+        };
         if let Some(last) = self.memory.take() {
             pool.give(last.segment);
         }
@@ -49,7 +54,7 @@ impl Drafts {
         let name = segment.name().to_owned();
         self.memory = Some(Memory {
             id,
-            part,
+            of,
             sample,
             count,
             segment,
@@ -57,19 +62,34 @@ impl Drafts {
         Ok(name)
     }
 
-    /// The pixels that `request` gives, if it gives a part: copied out of its memory.
+    /// The pixels that `request` gives, if it gives a part or a region: copied out of its memory.
     pub(crate) fn pixels(
         &mut self,
         request: &serde_json::Result<Request>,
         pool: &mut Pool,
     ) -> Result<Option<Pixels>> {
-        let Ok(Request::Part { id, part }) = request else {
-            return Ok(None);
+        let (id, of) = match request {
+            Ok(Request::Part { id, part }) => (id, MemoryFor::Part { part: *part }),
+            Ok(Request::Region { id, at, size }) => (
+                id,
+                MemoryFor::Region {
+                    at: *at,
+                    size: *size,
+                },
+            ),
+            _ => return Ok(None),
         };
-        let asked = |m: &mut Memory| m.id == *id && m.part == *part;
+        let asked = |m: &mut Memory| m.id == *id && m.of == of;
         let Some(memory) = self.memory.take_if(asked) else {
+            let what = match of {
+                MemoryFor::Part { part } => format!("part {part}"),
+                MemoryFor::Region {
+                    at: [x, y],
+                    size: [w, h],
+                } => format!("a region of {w} × {h} at ({x}, {y})"),
+            };
             return Err(Error::invalid_argument(format!(
-                "part {part}, without memory that was made for it"
+                "{what}, without memory that was made for it"
             )));
         };
         let n = memory.count;
