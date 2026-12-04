@@ -8,9 +8,11 @@
 //! 4. While it runs, the extension's workflow `fixture.reads` reads the scan: every frame, and
 //!    where the stage was for each. It runs as a compute job, so it doesn't wait for the
 //!    capture. It keeps a table of the positions with the scan.
+//! 5. With `--python` (P3.02a′), a Python workflow, `fixture.py_reads`, does the same while the
+//!    capture still runs. Its code is in `examples/python/reader.py`.
 //!
 //! Run it with `cargo run --release -p tetera-api --example dataset-reads`; `-- --smoke` takes a
-//! small sensor and a shorter capture.
+//! small sensor and a shorter capture, and runs the Python workflow only with `TETERA_PYTHON=1`.
 
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -52,7 +54,10 @@ library = "lib/libext_fixture_reader.so"
 "#;
 
 fn main() -> Fallible<()> {
-    let smoke = std::env::args().any(|a| a == "--smoke");
+    let asked = |option| std::env::args().any(|a| a == option);
+    let smoke = asked("--smoke");
+    let with_python = std::env::var("TETERA_PYTHON").is_ok_and(|v| v == "1");
+    let python = asked("--python") || smoke && with_python;
     let simulator = SimulatorConfig {
         gpu: false,
         sensor: if smoke {
@@ -67,7 +72,7 @@ fn main() -> Fallible<()> {
     let root = std::env::temp_dir().join(format!("tetera-dataset-reads-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let runtime = tokio::runtime::Runtime::new()?;
-    let result = run(&runtime, &instrument, &root, smoke);
+    let result = run(&runtime, &instrument, &root, smoke, python);
     let _ = std::fs::remove_dir_all(&root);
     result?;
     if smoke {
@@ -81,11 +86,18 @@ fn run(
     instrument: &Arc<Instrument>,
     root: &std::path::Path,
     smoke: bool,
+    python: bool,
 ) -> Fallible<()> {
     // Installed, then loaded at the next start, as any extension is.
     let server = Server::start(runtime, instrument, root)?;
-    let (status, done) = upload(server.addr, &package()?)?;
-    println!("Installed {} {}: {status}", done["id"], done["version"]);
+    let mut packages = vec![package()?];
+    if python {
+        packages.push(python_package()?);
+    }
+    for package in &packages {
+        let (status, done) = upload(server.addr, package)?;
+        println!("Installed {} {}: {status}", done["id"], done["version"]);
+    }
     server.stop(runtime)?;
     let server = Server::start(runtime, instrument, root)?;
     let addr = server.addr;
@@ -140,30 +152,10 @@ fn run(
     until_running(addr, &capture)?;
     println!("A capture of {count} frames, 50 ms apart, runs: job {capture}.");
 
-    // The reader runs beside it.
-    let began = Instant::now();
+    // The reader runs beside it. What it read is checked against where the scan says each
+    // tile was.
     let reads = json!({ "does": "reads", "dataset": dataset, "table": true });
-    let asked = json!({ "workflow": "fixture.reads", "parameters": reads });
-    let reader = id(&invoke(addr, "/workflows/run", asked)?)?.to_owned();
-    let read = wait_job(addr, &reader)?;
-    let took = began.elapsed().as_secs_f64();
-    let capturing = invoke(addr, "/jobs/get", json!({ "id": capture }))?;
-    println!(
-        "\n`fixture.reads`, a {} job, {} in {took:.2} s, while the capture was {} ({:.0} % done).",
-        read["kind"].as_str().unwrap_or("?"),
-        read["state"].as_str().unwrap_or("?"),
-        capturing["state"].as_str().unwrap_or("?"),
-        capturing["progress"].as_f64().unwrap_or(0.0) * 100.0
-    );
-    if read["state"] != "succeeded" {
-        return Err(format!("the reader ended {read}").into());
-    }
-    if capturing["state"] != "running" {
-        return Err("the reader didn't end while the capture ran".into());
-    }
-
-    // What it read, against where the scan says each tile was.
-    let result = &read["result"]["result"];
+    let result = read_beside(addr, "fixture.reads", reads, &capture)?;
     let about = &result["about"];
     println!(
         "It read {} frames of {} × {}, {} in {} bits, taken with the {} objective.",
@@ -174,25 +166,21 @@ fn run(
         about["bits"],
         about["objective"].as_str().unwrap_or("unknown")
     );
-    let positions = result["positions"].as_array().cloned().unwrap_or_default();
-    if positions.len() != tiles.len() {
-        return Err(format!("{} positions for {} tiles", positions.len(), tiles.len()).into());
-    }
-    let mut worst: f64 = 0.0;
-    println!("\n  frame       x µm       y µm");
-    for (k, (at, tile)) in positions.iter().zip(&tiles).enumerate() {
-        let (x, y) = (number(&at[0]), number(&at[1]));
-        let recorded = &tile["recorded"];
-        worst = worst
-            .max((x - number(&recorded["x"])).abs())
-            .max((y - number(&recorded["y"])).abs());
-        if !smoke || k < 3 {
-            println!("  {k:>5} {x:>10.1} {y:>10.1}");
-        }
-    }
-    println!("Each within {worst:.4} µm of the position the scan recorded for its tile.");
-    if worst > 0.001 {
-        return Err("the positions read aren't the scan's".into());
+    against_the_scan(&result["positions"], &tiles, smoke)?;
+    let mut tables = vec!["positions"];
+
+    // The Python reader, the same in Python, while the capture still runs.
+    if python {
+        let reads = json!({ "dataset": dataset, "table": true });
+        let result = read_beside(addr, "fixture.py_reads", reads, &capture)?;
+        println!(
+            "In Python, it read {} frames, {}, taken with the {} objective.",
+            result["frames"],
+            result["bayer"].as_str().unwrap_or("grey"),
+            result["objective"].as_str().unwrap_or("unknown")
+        );
+        against_the_scan(&result["positions"], &tiles, smoke)?;
+        tables.push("positions, from Python");
     }
     let listed = invoke(addr, "/datasets/artifacts", json!({ "id": dataset }))?;
     let names: Vec<&str> = listed
@@ -203,9 +191,9 @@ fn run(
                 .collect()
         })
         .unwrap_or_default();
-    println!("The scan's artifacts now: {names:?}.");
-    if names != ["positions"] {
-        return Err("the table of positions wasn't kept with the scan".into());
+    println!("\nThe scan's artifacts now: {names:?}.");
+    if names != tables {
+        return Err("the tables of positions weren't kept with the scan".into());
     }
 
     // The capture is cancelled, as nothing more needs it.
@@ -228,6 +216,62 @@ fn number(value: &Value) -> f64 {
     value.as_f64().unwrap_or(f64::NAN)
 }
 
+/// Runs `workflow` with `params` while job `capture` runs: its result, once it has succeeded
+/// while the capture still ran.
+fn read_beside(
+    addr: std::net::SocketAddr,
+    workflow: &str,
+    params: Value,
+    capture: &str,
+) -> Fallible<Value> {
+    let began = Instant::now();
+    let asked = json!({ "workflow": workflow, "parameters": params });
+    let reader = id(&invoke(addr, "/workflows/run", asked)?)?.to_owned();
+    let read = wait_job(addr, &reader)?;
+    let took = began.elapsed().as_secs_f64();
+    let capturing = invoke(addr, "/jobs/get", json!({ "id": capture }))?;
+    println!(
+        "\n`{workflow}`, a {} job, {} in {took:.2} s, while the capture was {} ({:.0} % done).",
+        read["kind"].as_str().unwrap_or("?"),
+        read["state"].as_str().unwrap_or("?"),
+        capturing["state"].as_str().unwrap_or("?"),
+        capturing["progress"].as_f64().unwrap_or(0.0) * 100.0
+    );
+    if read["state"] != "succeeded" {
+        return Err(format!("`{workflow}` ended {read}").into());
+    }
+    if capturing["state"] != "running" {
+        return Err(format!("`{workflow}` didn't end while the capture ran").into());
+    }
+    Ok(read["result"]["result"].clone())
+}
+
+/// Prints `positions`, the first 3 in a smoke run, and checks each against where the scan
+/// recorded its tile.
+fn against_the_scan(positions: &Value, tiles: &[Value], smoke: bool) -> Fallible<()> {
+    let positions = positions.as_array().cloned().unwrap_or_default();
+    if positions.len() != tiles.len() {
+        return Err(format!("{} positions for {} tiles", positions.len(), tiles.len()).into());
+    }
+    let mut worst: f64 = 0.0;
+    println!("\n  frame       x µm       y µm");
+    for (k, (at, tile)) in positions.iter().zip(tiles).enumerate() {
+        let (x, y) = (number(&at[0]), number(&at[1]));
+        let recorded = &tile["recorded"];
+        worst = worst
+            .max((x - number(&recorded["x"])).abs())
+            .max((y - number(&recorded["y"])).abs());
+        if !smoke || k < 3 {
+            println!("  {k:>5} {x:>10.1} {y:>10.1}");
+        }
+    }
+    println!("Each within {worst:.4} µm of the position the scan recorded for its tile.");
+    if worst > 0.001 {
+        return Err("the positions read aren't the scan's".into());
+    }
+    Ok(())
+}
+
 /// Waits until job `id` runs, within a minute.
 fn until_running(addr: std::net::SocketAddr, id: &str) -> Fallible<()> {
     let until = Instant::now() + Duration::from_secs(60);
@@ -240,6 +284,20 @@ fn until_running(addr: std::net::SocketAddr, id: &str) -> Fallible<()> {
         }
     }
     Err(format!("job {id} never ran").into())
+}
+
+/// The Python reader's package: its manifest and code, with `ext-py-spiral-scan`'s
+/// `pyproject.toml` and `uv.lock`, as it too needs only NumPy.
+fn python_package() -> Fallible<Vec<u8>> {
+    let sample = libraries::workspace().join("extensions/samples/python/ext-py-spiral-scan");
+    let mut writer = Writer::new();
+    writer
+        .file("manifest.toml", include_bytes!("python/manifest.toml"))?
+        .file("reader.py", include_bytes!("python/reader.py"))?;
+    for name in ["pyproject.toml", "uv.lock"] {
+        writer.file(name, &std::fs::read(sample.join(name))?)?;
+    }
+    Ok(writer.finish()?)
 }
 
 /// `ext-fixture-reader`'s package, its library built by cargo the first time.

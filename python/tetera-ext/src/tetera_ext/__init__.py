@@ -2,9 +2,9 @@
 
 - `node` makes a function a node of a Tetera pipeline; `Image`, `Raw`, `float` and `dict` say
   what it takes and gives, and `Between` limits a parameter (P2.04c).
-- `workflow` makes a function a workflow, which drives the microscope through an `Instrument`.
-  A call that fails raises `InstrumentError`; once the run is cancelled, every call raises
-  `Cancelled` (P2.06b).
+- `workflow` makes a function a workflow, which drives the microscope through an `Instrument`,
+  or reads saved datasets (P3.02a′). A call that fails raises `InstrumentError`; once the run
+  is cancelled, every call raises `Cancelled` (P2.06b).
 - `artifacts` makes tables, images, shapes and more, which Tetera keeps (P2.07a″).
 - `shm` maps the host's shared memory as NumPy arrays (P2.04a); `protocol` is the messages to
   and from the host, and `values` a step's inputs and outputs in them (P2.04b); `worker` is the

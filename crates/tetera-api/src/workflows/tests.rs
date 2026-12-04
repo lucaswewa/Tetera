@@ -617,3 +617,86 @@ async fn two_workflows_without_the_instrument_run_at_once_and_neither_may_move_i
     go.send(()).unwrap();
     b.client.stop().await;
 }
+
+/// The Python reader's package (P3.02a′): its manifest and code, with `ext-py-spiral-scan`'s
+/// `pyproject.toml` and `uv.lock`, as it too needs only NumPy. It doesn't ask for the
+/// instrument either.
+fn python_reader() -> Vec<u8> {
+    let sample = libraries::workspace().join("extensions/samples/python/ext-py-spiral-scan");
+    let mut writer = Writer::new();
+    writer
+        .file(
+            "manifest.toml",
+            include_bytes!("../../examples/python/manifest.toml"),
+        )
+        .unwrap()
+        .file(
+            "reader.py",
+            include_bytes!("../../examples/python/reader.py"),
+        )
+        .unwrap();
+    for name in ["pyproject.toml", "uv.lock"] {
+        let text = std::fs::read(sample.join(name)).unwrap();
+        writer.file(name, &text).unwrap();
+    }
+    writer.finish().unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_python_and_a_rust_workflow_without_the_instrument_run_at_once_beside_a_hardware_job() {
+    if !std::env::var("TETERA_PYTHON").is_ok_and(|v| v == "1") {
+        eprintln!("skipped: set TETERA_PYTHON=1 to run Python tests");
+        return;
+    }
+    let _cpu = CPU.write().await;
+    let scratch = Scratch::new();
+    let packages = [package(READER, "ext-fixture-reader"), python_reader()];
+    let b = bench_with(&scratch, LONG, &packages).await;
+    let scan = scan(&b.store);
+    let (hardware, go) = holding(&b);
+    b.until(&hardware, running).await;
+    let id = |answer: Value| {
+        let id = answer["output"]["id"].as_str();
+        id.unwrap_or_else(|| panic!("{answer}")).to_owned()
+    };
+    // The Python one may not move the stage either.
+    let before = b.instrument.stage.reading().unwrap().position;
+    let moves = id(b.run("fixture.py_reads", json!({ "does": "moves" })).await);
+    let job = ended(&b.client, &moves).await;
+    assert_eq!(job["state"], "failed", "{job}");
+    let why = job["error"].as_str().unwrap();
+    assert!(why.contains("the instrument isn't lent"), "{why}");
+    assert_eq!(b.instrument.stage.reading().unwrap().position, before);
+    // A frame past the end is refused, and the Python workflow is told why.
+    let past = json!({ "does": "frame", "dataset": scan, "index": 3 });
+    let job = ended(&b.client, &id(b.run("fixture.py_reads", past).await)).await;
+    assert_eq!(job["state"], "failed", "{job}");
+    let why = job["error"].as_str().unwrap();
+    let said = format!("InstrumentError: dataset {scan} has 3 frames: there is no frame 3");
+    assert!(why.contains(&said), "{why}");
+    // The Rust one waits, so that the two run at once.
+    let rust = id(b.run("fixture.reads", json!({ "does": "waits" })).await);
+    b.until(&rust, running).await;
+    let reads = json!({ "dataset": scan, "table": true });
+    let python = id(b.run("fixture.py_reads", reads).await);
+    assert_eq!(b.jobs.get(&python).unwrap().kind, JobKind::Compute);
+    let job = ended(&b.client, &python).await;
+    assert_eq!(job["state"], "succeeded", "{job}");
+    for still in [&rust, &hardware] {
+        let state = b.jobs.get(still).unwrap().state;
+        assert_eq!(state, tetera_jobs::JobState::Running, "{still}");
+    }
+    let result = &job["result"]["result"];
+    let at = json!([[0.0, 0.0, 30.0], [10.0, 20.0, 30.0], [20.0, 40.0, 30.0]]);
+    assert_eq!(result["positions"], at, "{job}");
+    assert_eq!(result["sums"], json!([0, 8, 16]));
+    assert_eq!(result["bayer"], "RGGB");
+    // Its table is kept with the scan it names.
+    let kept = b.store.artifacts(&scan).unwrap();
+    let names: Vec<&str> = kept.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(names, ["positions, from Python"]);
+    invoke(&b.client, "/jobs/cancel", json!({ "id": rust })).await;
+    assert_eq!(ended(&b.client, &rust).await["state"], "cancelled");
+    go.send(()).unwrap();
+    b.client.stop().await;
+}

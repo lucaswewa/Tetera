@@ -1,0 +1,15 @@
+id = "org.example.py-reader"
+name = "Reader, in Python"
+publisher = "Example"
+version = "0.1.0"
+license = "MIT"
+description = "A workflow that reads saved datasets, in Python."
+extension-api = "^1.1"
+kind = "python"
+
+[provides]
+workflows = ["fixture.py_reads"]
+
+[python]
+requires-python = ">=3.12"
+entry = "reader"

@@ -11,7 +11,17 @@ import numpy as np
 import pytest
 
 from tetera_ext import Cancelled, InstrumentError, Position, Raw
-from tetera_ext.instrument import Camera, Focused, Instrument, Light, Made, Objective, State
+from tetera_ext.instrument import (
+    Camera,
+    DatasetAbout,
+    Focused,
+    Instrument,
+    Light,
+    Made,
+    Objective,
+    Place,
+    State,
+)
 from tetera_ext.protocol import HostError
 
 NUMBERS = itertools.count(2_000_000)
@@ -35,16 +45,24 @@ class Host:
             raise answer
         if request["call"] == "snap":
             return self.frame(len(self.segments) + 1)
+        if request["call"] == "read_frame":
+            # A saved frame has no numbers. The even ones' places were recorded, the odd ones'
+            # weren't.
+            number = len(self.segments) + 1
+            at = AT if request["index"] % 2 == 0 else None
+            return self.frame(number, {"frame": number, "position": at})
         return {"answer": answer}
 
-    def frame(self, number):
-        """Frame `number`, 4 × 2 sites which are all its number."""
+    def frame(self, number, answer=None):
+        """Frame `number`, 4 × 2 sites which are all its number: answered as a snap, unless
+        `answer` is given."""
         name = f"tetera-{os.getpid()}-{next(NUMBERS)}"
         path = Path("/dev/shm") / name
         path.write_bytes(np.full(8, number, dtype="<u2").tobytes())
         self.segments.append(path)
         frame = {"format": "raw", "width": 4, "height": 2, "tile": "gbrg", "bits": 12}
-        answer = {"frame": number, "position": AT, "numbers": {"mean": 2.5, "lost": None}}
+        if answer is None:
+            answer = {"frame": number, "position": AT, "numbers": {"mean": 2.5, "lost": None}}
         return {
             "answer": answer,
             "frame": {"kind": "frame", "segment": name, "frame": frame},
@@ -217,3 +235,65 @@ def test_cancelled_every_call_says_so_and_except_exception_doesnt_stop_it(host, 
     for call in (instrument.state, instrument.snap):
         with pytest.raises(Cancelled):
             call()
+
+
+def test_a_saved_dataset_is_described(host, instrument):
+    objective = {"name": "10x", "magnification": 10.0, "numerical_aperture": 0.25}
+    host.answers["dataset_info"] = {
+        "id": "d1",
+        "name": "scan",
+        "frames": 2,
+        "width": 8,
+        "height": 4,
+        "bayer": "RGGB",
+        "bits": 12,
+        "pixel_size_um": 0.65,
+        "objective": objective,
+        "each": [{"position": AT, "time_ms": 0.0}, {"position": None, "time_ms": 40.0}],
+    }
+    about = instrument.dataset_info("d1")
+    assert host.asked == [{"call": "dataset_info", "dataset": "d1"}]
+    assert about == DatasetAbout(
+        id="d1",
+        name="scan",
+        frames=2,
+        width=8,
+        height=4,
+        bayer="RGGB",
+        bits=12,
+        pixel_size_um=0.65,
+        objective=Objective("10x", 10.0, 0.25),
+        each=[Place(Position(1.0, 2.0, 3.0), 0.0), Place(None, 40.0)],
+    )
+    # A grey dataset, with no objective recorded.
+    host.answers["dataset_info"].update(bayer=None, bits=16, objective=None)
+    about = instrument.dataset_info("d1")
+    assert (about.bayer, about.bits, about.objective) == (None, 16, None)
+
+
+def test_a_frame_read_is_lent_as_one_taken_and_a_place_not_recorded_is_nan(host, instrument):
+    first = instrument.read_frame("d1", 0)
+    assert host.asked == [{"call": "read_frame", "dataset": "d1", "index": 0}]
+    assert isinstance(first.image, Raw)
+    assert first.image.sites.tolist() == [[1] * 4] * 2
+    assert first.position == Position(1.0, 2.0, 3.0)
+    assert first.numbers == {}
+    # Where the dataset didn't record it, each axis is NaN: never a made-up place.
+    with instrument.read_frame("d1", 1) as second:
+        assert all(math.isnan(v) for v in second.position)
+    assert host.freed == [2]
+    # A frame read is freed as one taken is, when nothing refers to it.
+    del first
+    gc.collect()
+    instrument.read_frame("d1", 2)
+    assert host.freed == [2, 1]
+    assert host.asked[-1] == {"call": "read_frame", "dataset": "d1", "index": 2}
+
+
+def test_a_read_that_the_host_refuses_raises_why(host, instrument):
+    host.answers["read_frame"] = HostError("dataset d1 has 3 frames: there is no frame 3")
+    with pytest.raises(InstrumentError, match="^dataset d1 has 3 frames: there is no frame 3$"):
+        instrument.read_frame("d1", 3)
+    host.answers["dataset_info"] = HostError("there is no dataset d2")
+    with pytest.raises(InstrumentError, match="^there is no dataset d2$"):
+        instrument.dataset_info("d2")

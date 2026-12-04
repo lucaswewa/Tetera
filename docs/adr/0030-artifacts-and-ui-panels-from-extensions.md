@@ -99,3 +99,7 @@
 2. **A workflow doesn't need the `instrument` permission for its artifacts any more.** This replaces the first half of item 7 of P2.07a′'s amendment. A cancel still stops it at its next artifact.
 3. **A compute workflow makes no dataset,** so each of its artifacts must name one. One that doesn't is refused.
 4. **A node's artifact can't name a dataset.** It is kept as before, with the frames it was made from.
+
+## Amendment: P3.02a′, in Python
+
+1. **Each of Python's artifact functions takes `dataset=`,** the ID of the dataset it is kept with. The same rules as Rust's apply.

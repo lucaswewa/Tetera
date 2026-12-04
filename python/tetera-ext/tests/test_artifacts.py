@@ -271,3 +271,26 @@ def test_a_test_collects_what_is_made():
     assert made[0].parts[0].tolist() == [[0, 0], [0, 0]]
     assert made[1].contents["shows"] == [first]
     assert (made[1].parts, made[1].frame) == ([], None)
+
+
+def test_a_workflows_artifact_may_name_its_dataset(during):
+    pixels = np.zeros((2, 2), "u1")
+    makers = [
+        lambda **named: artifacts.image("i", pixels, **named),
+        lambda **named: artifacts.pyramid("p", [pixels], **named),
+        lambda **named: artifacts.volume("v", [pixels], **named),
+        lambda **named: artifacts.table("t", ["n"], [[1]], **named),
+        lambda **named: artifacts.annotations("a", [], size=(2, 2), **named),
+        lambda **named: artifacts.report("r", "", **named),
+    ]
+    for make in makers:
+        during.asked.clear()
+        make(dataset="d1")
+        assert during.begun["dataset"] == "d1"
+        # Without it, the host keeps it with the run's own dataset.
+        during.asked.clear()
+        make()
+        assert "dataset" not in during.begun
+    with artifacts.collected() as made:
+        artifacts.table("t", ["n"], [[1]], dataset="d1")
+    assert made[0].dataset == "d1"

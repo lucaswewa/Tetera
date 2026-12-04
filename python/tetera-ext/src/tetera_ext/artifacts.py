@@ -11,6 +11,8 @@
 - **A node's** are kept with its batch's first result, if its run goes well. The live view keeps
   none.
 - **A workflow's** are kept at once, with the dataset it is making, or the last one it finished.
+  With `dataset=`, it names the dataset itself (API 1.1). A workflow without the `instrument`
+  permission makes no dataset, so it must name one.
 - **In a test,** `with collected() as made:` gives those that were made. They aren't checked.
 """
 
@@ -88,6 +90,8 @@ class Collected:
     parts: list[np.ndarray]
     summary: str
     frame: int | None
+    dataset: str | None = None
+    """The dataset it names, if it names one."""
 
 
 class _Host:
@@ -138,6 +142,7 @@ class _Collector:
                 kept,
                 artifact["summary"],
                 artifact.get("frame"),
+                artifact.get("dataset"),
             )
         )
         return id
@@ -178,6 +183,7 @@ def image(
     pixel_size_um: float | None = None,
     summary: str = "",
     frame: int | None = None,
+    dataset: str | None = None,
 ) -> str:
     """An image: rows by columns, with a third axis for 3 channels, of `uint8`, `uint16` or
     `float32`."""
@@ -185,7 +191,7 @@ def image(
     height, width = samples.shape[:2]
     contents = {"kind": "image", "width": width, "height": height, **kind}
     contents["pixel_size_um"] = _number(pixel_size_um)
-    return _make(name, contents, summary, frame, [samples])
+    return _make(name, contents, summary, frame, dataset, [samples])
 
 
 def pyramid(
@@ -195,6 +201,7 @@ def pyramid(
     pixel_size_um: float | None = None,
     summary: str = "",
     frame: int | None = None,
+    dataset: str | None = None,
 ) -> str:
     """An image in levels, the largest first, each as `image`'s, and of one type."""
     made = [_image(level, f"level {n}") for n, level in enumerate(levels)]
@@ -204,7 +211,7 @@ def pyramid(
     sizes = [[samples.shape[1], samples.shape[0]] for samples, _ in made]
     contents = {"kind": "pyramid", "levels": sizes, **made[0][1]}
     contents["pixel_size_um"] = _number(pixel_size_um)
-    return _make(name, contents, summary, frame, [samples for samples, _ in made])
+    return _make(name, contents, summary, frame, dataset, [samples for samples, _ in made])
 
 
 def volume(
@@ -215,6 +222,7 @@ def volume(
     z_step_um: float | None = None,
     summary: str = "",
     frame: int | None = None,
+    dataset: str | None = None,
 ) -> str:
     """A volume: grey planes of one size and type, from the lowest z."""
     made = [_image(plane, f"plane {n}") for n, plane in enumerate(planes)]
@@ -234,7 +242,7 @@ def volume(
         "pixel_size_um": _number(pixel_size_um),
         "z_step_um": _number(z_step_um),
     }
-    return _make(name, contents, summary, frame, [samples for samples, _ in made])
+    return _make(name, contents, summary, frame, dataset, [samples for samples, _ in made])
 
 
 def table(
@@ -244,6 +252,7 @@ def table(
     *,
     summary: str = "",
     frame: int | None = None,
+    dataset: str | None = None,
 ) -> str:
     """A table: in each row, a cell for each column. A column given as text is one of numbers.
     `None` and NaN are no value."""
@@ -259,7 +268,7 @@ def table(
         described.append(one)
     cells = [[_plain(cell) for cell in row] for row in rows]
     contents = {"kind": "table", "columns": described, "rows": cells}
-    return _make(name, contents, summary, frame, [])
+    return _make(name, contents, summary, frame, dataset, [])
 
 
 def annotations(
@@ -269,6 +278,7 @@ def annotations(
     size: tuple[int, int],
     summary: str = "",
     frame: int | None = None,
+    dataset: str | None = None,
 ) -> str:
     """Shapes on a frame of `size`, its width and height in pixels: none goes beyond it."""
     said = []
@@ -281,7 +291,7 @@ def annotations(
         said.append(one)
     width, height = size
     contents = {"kind": "annotations", "width": int(width), "height": int(height), "shapes": said}
-    return _make(name, contents, summary, frame, [])
+    return _make(name, contents, summary, frame, dataset, [])
 
 
 def report(
@@ -291,10 +301,11 @@ def report(
     shows: Iterable[str] = (),
     summary: str = "",
     frame: int | None = None,
+    dataset: str | None = None,
 ) -> str:
     """A section of a report, in Markdown, and the ids of the artifacts it shows."""
     contents = {"kind": "report", "markdown": markdown, "shows": list(shows)}
-    return _make(name, contents, summary, frame, [])
+    return _make(name, contents, summary, frame, dataset, [])
 
 
 def _make(
@@ -302,6 +313,7 @@ def _make(
     contents: dict[str, Any],
     summary: str,
     frame: int | None,
+    dataset: str | None,
     parts: list[np.ndarray],
 ) -> str:
     maker = _MAKER.get()
@@ -310,6 +322,8 @@ def _make(
     artifact: dict[str, Any] = {"name": name, "summary": summary, "contents": contents}
     if frame is not None:
         artifact["frame"] = int(frame)
+    if dataset is not None:
+        artifact["dataset"] = str(dataset)
     return maker.make(artifact, parts)
 
 

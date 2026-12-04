@@ -61,8 +61,12 @@ def stack(
 | `autofocus()` | Finds the focus |
 | `dataset(project, name, frames=…)`, `add(frame)`, `finish()` | Makes a dataset, adds a frame to it, finishes it |
 | `progress(done, message)` | Says how far the run has got |
+| `dataset_info(id)` | Says what a saved dataset holds: its frames, their size, Bayer layout and bits, the pixel size, the objective, and where and when each frame was taken |
+| `read_frame(id, index)` | Reads one of a saved dataset's frames, as it was stored. It is a `Frame`, like a snapped one |
 
-- **The manifest** must name the permission: `permissions = ["instrument"]`.
+- **The manifest** must name the permission to use the microscope: `permissions = ["instrument"]`.
+- **Reading saved datasets needs no permission** (P3.02a′). The manifest must ask for `extension-api = "^1.1"`. A workflow whose manifest doesn't ask for the permission runs as a compute job, at the same time as the microscope's jobs. It can only read.
+- **A frame read from a dataset that didn't record where it was taken** has NaN for x, y and z in its `position`. It has no `numbers`, and it can't be added to a dataset.
 - **A call that fails** raises `InstrumentError`, saying why.
 - **Once the run is cancelled,** every call raises `Cancelled`, which ends the workflow. `except Exception` doesn't catch it.
 - **At most 8 frames are held at once.** A frame is freed at the end of its `with`, by `release()`, or when nothing refers to it. An array kept of it stays as it was.
@@ -92,10 +96,10 @@ artifacts.report("summary", "# Cells\n\nTwo were found.", shows=[cells])
 | `annotations(name, shapes, size=…)` | Shapes on a frame: `point`, `line`, `polygon` and `box` |
 | `report(name, markdown, shows=…)` | A text, and the artifacts it shows |
 
-- **Each gives the artifact's id.** Each also takes a `summary` and a `frame`.
+- **Each gives the artifact's id.** Each also takes a `summary`, a `frame` and a `dataset`.
 - **One that is wrong** raises `ArtifactError`, saying why.
 - **A node's** are kept if its run goes well, in a batch. The live view keeps none.
-- **A workflow's** are kept at once, with the dataset it is making, or the last one it finished.
+- **A workflow's** are kept at once, with the dataset it is making, or the last one it finished. With `dataset=`, it names the dataset itself (P3.02a′). A workflow without the `instrument` permission makes no dataset, so it must name one.
 - **Only in the run's own thread.**
 - **In a test,** `with artifacts.collected() as made:` gives what was made. Tetera's checks don't run there.
 
