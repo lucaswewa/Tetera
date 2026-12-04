@@ -60,11 +60,11 @@ fn recipe(name: &str) -> Result<Recipe> {
 
 /// What a run is told, and whether it is cancelled.
 #[derive(Default)]
-struct Heard {
-    cancel: AtomicBool,
-    progress: Mutex<Vec<(f64, String)>>,
-    made: Mutex<Vec<DatasetInfo>>,
-    overdue: AtomicUsize,
+pub(crate) struct Heard {
+    pub(crate) cancel: AtomicBool,
+    pub(crate) progress: Mutex<Vec<(f64, String)>>,
+    pub(crate) made: Mutex<Vec<DatasetInfo>>,
+    pub(crate) overdue: AtomicUsize,
 }
 
 /// Drives `b` as a run would: `f`'s result, the driver ended.
@@ -78,7 +78,7 @@ fn drive<T>(b: &Bench, heard: &Heard, f: impl FnOnce(&mut Driver<'_>) -> T) -> T
 }
 
 /// `f`, given `b`'s rig and `heard`'s control.
-fn with<T>(
+pub(crate) fn with<T>(
     b: &Bench,
     heard: &Heard,
     f: impl FnOnce(&WorkflowRig<'_>, &WorkflowControl<'_>) -> T,
@@ -745,6 +745,16 @@ fn a_stage_moved_by_something_else_during_a_frame_fails_it() {
 
 /// Fixture `name`, `ext-fixture-<name>`, loaded from `scratch`, as the manifest's `provides` says.
 pub(crate) fn fixture(scratch: &Path, name: &str, provides: &str) -> Extensions {
+    fixture_with(scratch, name, provides, r#"["instrument"]"#)
+}
+
+/// The same, with `permissions`.
+pub(crate) fn fixture_with(
+    scratch: &Path,
+    name: &str,
+    provides: &str,
+    permissions: &str,
+) -> Extensions {
     let root = scratch.join("extensions");
     let mut writer = Writer::new();
     let file = format!("lib/libext_fixture_{name}.so");
@@ -757,7 +767,7 @@ license = "MIT"
 description = "Does as its parameters say."
 extension-api = "^1"
 kind = "rust"
-permissions = ["instrument"]
+permissions = {permissions}
 
 [provides]
 {provides}

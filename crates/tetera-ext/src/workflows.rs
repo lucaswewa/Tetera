@@ -2,9 +2,10 @@
 //! checked, run on an instrument, and cancelled.
 //!
 //! - **The instrument** is whatever answers the calls, an [`Instrument`]: the real one is
-//!   `tetera-workflows`'. It is lent only to an extension with the permission.
-//! - **Frames** it takes are the run's memory, lent to the workflow until it releases them, or
-//!   the run ends.
+//!   `tetera-workflows`'. A call that uses the microscope is answered only for an extension
+//!   with the `instrument` permission. Reading a saved dataset needs none (API 1.1).
+//! - **Frames** it takes, or reads from datasets, are the run's memory, lent to the workflow
+//!   until it releases them, or the run ends.
 //! - **In Rust or in Python:** `Calls` checks and answers each call the same way. A Rust
 //!   workflow runs in the server; a Python one in a worker of its own (`worker/work.rs`).
 //! - **Cancelled,** every call says so. A Rust workflow that still runs after a while is
@@ -39,8 +40,10 @@ pub trait Instrument {
     /// Answers `request`. It is told of each frame released.
     fn ask(&mut self, request: Request) -> Result<Answer>;
 
-    /// Keeps `made` with the dataset being made, or the last one finished (P2.07a′).
-    fn keep(&mut self, made: MadeArtifact) -> Result<()> {
+    /// Keeps `made` with `dataset` if it names one (API 1.1), else with the dataset being made,
+    /// or the last one finished (P2.07a′).
+    fn keep(&mut self, made: MadeArtifact, dataset: Option<String>) -> Result<()> {
+        let _ = dataset;
         let name = made.new.name;
         Err(Error::invalid_argument(format!(
             "there is nowhere to keep artifact {name:?}"
@@ -74,7 +77,8 @@ impl Answer {
 
 /// What a run is given.
 pub struct Run<'a> {
-    /// What answers its calls.
+    /// What answers its calls: those that use the microscope only if its extension has the
+    /// permission.
     pub instrument: &'a mut dyn Instrument,
     /// Whether it is cancelled.
     pub cancelled: &'a (dyn Fn() -> bool + Sync),
@@ -88,8 +92,10 @@ pub struct Run<'a> {
 /// A run's calls, as every workflow makes them: allowed or refused, answered, and their frames
 /// lent, each as an `F`, until it is released or the run ends.
 pub(crate) struct Calls<'a, F> {
-    /// What answers them: none without the permission.
-    instrument: Option<&'a mut dyn Instrument>,
+    /// What answers them.
+    instrument: &'a mut dyn Instrument,
+    /// Whether the extension has the `instrument` permission, for the calls that use it.
+    lent: bool,
     cancelled: &'a (dyn Fn() -> bool + Sync),
     /// Whether the workflow was told that it is cancelled.
     pub(crate) told: bool,
@@ -107,11 +113,13 @@ impl<F> std::fmt::Debug for Calls<'_, F> {
 
 impl<'a, F> Calls<'a, F> {
     pub(crate) fn new(
-        instrument: Option<&'a mut dyn Instrument>,
+        instrument: &'a mut dyn Instrument,
+        lent: bool,
         cancelled: &'a (dyn Fn() -> bool + Sync),
     ) -> Self {
         Self {
             instrument,
+            lent,
             cancelled,
             told: false,
             frames: BTreeMap::new(),
@@ -153,12 +161,11 @@ impl<'a, F> Calls<'a, F> {
         if !matches!(request, Ok(artifact::Request::Drop { .. })) {
             self.goes_on()?;
         }
-        let instrument = self.instrument.as_mut().ok_or_else(not_lent)?;
         match making.ask(request, pixels)? {
             Did::To(id) => Ok(id),
-            Did::Finished(made) => {
+            Did::Finished(made, dataset) => {
                 let id = made.id.clone();
-                instrument.keep(*made).map(|()| id)
+                self.instrument.keep(*made, dataset).map(|()| id)
             }
         }
     }
@@ -168,25 +175,27 @@ impl<'a, F> Calls<'a, F> {
         request: Request,
         lend: impl FnOnce(Data) -> std::result::Result<(F, L), String>,
     ) -> Result<(serde_json::Value, Option<L>)> {
-        let instrument = self.instrument.as_mut().ok_or_else(not_lent)?;
+        if request.uses_instrument() && !self.lent {
+            return Err(not_lent());
+        }
         if let Request::Release { frame } = request {
             self.frames
                 .remove(&frame)
                 .ok_or_else(|| Error::not_found(format!("there is no frame {frame}")))?;
             // Freed even when it is cancelled.
-            return Ok((instrument.ask(request)?.json, None));
+            return Ok((self.instrument.ask(request)?.json, None));
         }
         if (self.cancelled)() {
             return Err(Error::cancelled("the run was cancelled"));
         }
-        let snaps = matches!(request, Request::Snap(_));
-        if snaps && self.frames.len() >= MAX_FRAMES {
+        let lends = matches!(request, Request::Snap(_) | Request::ReadFrame { .. });
+        if lends && self.frames.len() >= MAX_FRAMES {
             return Err(Error::busy(format!(
                 "{MAX_FRAMES} frames are lent already: drop one before taking another"
             )));
         }
-        let Answer { json, frame } = instrument.ask(request)?;
-        if !snaps {
+        let Answer { json, frame } = self.instrument.ask(request)?;
+        if !lends {
             return Ok((json, None));
         }
         let no_frame = || Error::internal("the instrument took no frame");
@@ -220,13 +229,16 @@ pub(crate) struct Work<'a> {
 
 impl<'a> Work<'a> {
     pub(crate) fn new(
-        instrument: Option<&'a mut dyn Instrument>,
+        instrument: &'a mut dyn Instrument,
+        lent: bool,
         cancelled: &'a (dyn Fn() -> bool + Sync),
         maker: Maker,
     ) -> Self {
+        let mut making = Making::new(maker);
+        making.workflow = true;
         Self {
-            calls: Calls::new(instrument, cancelled),
-            making: Making::new(maker),
+            calls: Calls::new(instrument, lent, cancelled),
+            making,
             reply: String::new(),
             result: None,
         }
@@ -305,11 +317,6 @@ impl Loaded {
             overdue,
             grace,
         } = run;
-        let lent: Option<&mut dyn Instrument> = if self.instrument {
-            Some(instrument)
-        } else {
-            None
-        };
         let mut call = Call::to(&self.id);
         let maker = Maker {
             extension: Some(self.id.clone()),
@@ -317,7 +324,7 @@ impl Loaded {
             id: workflow.to_owned(),
             parameters: params.clone(),
         };
-        call.work = Some(Work::new(lent, cancelled, maker));
+        call.work = Some(Work::new(instrument, self.instrument, cancelled, maker));
         let params = params.to_string();
         let status = watched(cancelled, overdue, grace, || {
             // SAFETY: the host's table is static, and the call and the texts outlive the call
@@ -477,6 +484,15 @@ impl ExtensionWorkflow {
         match &self.from {
             Source::Rust(loaded) => loaded.version.clone(),
             Source::Python(worker) => worker.extension().manifest.version.to_string(),
+        }
+    }
+
+    /// Whether its extension has the `instrument` permission, and so may use the microscope:
+    /// if not, it runs as a compute job, beside the microscope's (API 1.1).
+    pub fn uses_instrument(&self) -> bool {
+        match &self.from {
+            Source::Rust(loaded) => loaded.instrument,
+            Source::Python(worker) => worker.extension().instrument(),
         }
     }
 

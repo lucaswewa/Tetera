@@ -303,7 +303,7 @@ fn each_call_reaches_the_instrument_and_its_answer_the_workflow() {
 }
 
 /// A call's name.
-fn name(request: &Request) -> &'static str {
+pub(super) fn name(request: &Request) -> &'static str {
     match request {
         Request::State => "state",
         Request::Move { .. } => "move",
@@ -316,6 +316,8 @@ fn name(request: &Request) -> &'static str {
         Request::Add { .. } => "add",
         Request::Finish => "finish",
         Request::Progress { .. } => "progress",
+        Request::DatasetInfo { .. } => "dataset_info",
+        Request::ReadFrame { .. } => "read_frame",
     }
 }
 

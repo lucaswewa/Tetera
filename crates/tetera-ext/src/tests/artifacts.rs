@@ -284,7 +284,7 @@ fn a_run_makes_only_so_many() {
 fn to(did: Did) -> String {
     match did {
         Did::To(id) => id,
-        Did::Finished(made) => made.id,
+        Did::Finished(made, _) => made.id,
     }
 }
 
@@ -333,7 +333,7 @@ fn a_run_holds_only_so_many_bytes_of_pixels() {
     // One dropped makes room; a node's, finished, doesn't, until it is taken.
     making.ask(Ok(Request::Drop { id: b }), None).unwrap();
     give(&mut making, &c, &u16s).unwrap();
-    let Did::Finished(made) = making.ask(Ok(Request::Finish { id: a }), None).unwrap() else {
+    let Did::Finished(made, _) = making.ask(Ok(Request::Finish { id: a }), None).unwrap() else {
         panic!("not finished")
     };
     making.push(*made);
@@ -430,6 +430,8 @@ fn a_call_that_isnt_abi_1s_is_refused() {
 #[derive(Default)]
 pub(super) struct Keeps {
     pub(super) kept: Vec<MadeArtifact>,
+    /// The dataset each one named, if it did.
+    pub(super) named: Vec<Option<String>>,
     pub(super) cancel: Arc<AtomicBool>,
     /// Cancels it once it has kept so many.
     pub(super) cancel_after: Option<usize>,
@@ -440,8 +442,9 @@ impl Instrument for Keeps {
         Answer::of(&())
     }
 
-    fn keep(&mut self, made: MadeArtifact) -> Result<()> {
+    fn keep(&mut self, made: MadeArtifact, dataset: Option<String>) -> Result<()> {
         self.kept.push(made);
+        self.named.push(dataset);
         if self.cancel_after.is_some_and(|n| self.kept.len() >= n) {
             self.cancel.store(true, Ordering::Relaxed);
         }
@@ -489,13 +492,18 @@ fn a_workflow_makes_each_kind_each_kept_when_it_is_finished() {
 }
 
 #[test]
-fn a_workflows_artifacts_need_the_permission_a_run_and_somewhere_to_keep_them() {
+fn a_workflows_artifacts_need_a_run_and_somewhere_to_keep_them() {
+    // Without the instrument, one is kept all the same, with the dataset it names (API 1.1).
+    let mut named = table();
+    named["dataset"] = json!("d1");
+    let acts = json!({ "acts": [{ "make": { "artifact": named } }] });
+    let mut keeps = Keeps::default();
+    work("", &acts, &mut keeps, &|| false).unwrap();
+    assert_eq!(keeps.named, [Some("d1".to_owned())]);
+    assert_eq!(keeps.kept[0].new.name, "cells");
+    // Nowhere to keep it.
     let acts = json!({ "acts": [{ "make": { "artifact": table() } }] });
     let mut keeps = Keeps::default();
-    let why = work("", &acts, &mut keeps, &|| false).unwrap_err();
-    assert!(why.message().contains("the instrument isn't lent"), "{why}");
-    assert_eq!(keeps.kept, []);
-    // Nowhere to keep it.
     let cancel = AtomicBool::new(false);
     let mut pretend = Pretend::default();
     let mut lent = Cancelling(&mut pretend, &cancel);
@@ -532,7 +540,7 @@ fn a_cancelled_workflow_can_still_drop_what_it_began() {
     let cancelled = || cancel.load(Ordering::Relaxed);
     let mut keeps = Keeps::default();
     let mut call = Call::to("org.example.x");
-    call.work = Some(Work::new(Some(&mut keeps), &cancelled, maker()));
+    call.work = Some(Work::new(&mut keeps, true, &cancelled, maker()));
     let begin = json!({ "call": "begin", "artifact": table() }).to_string();
     let (status, id) = ask(&mut call, begin.as_bytes(), None);
     assert_eq!(status, Status::OK);
@@ -548,4 +556,42 @@ fn a_cancelled_workflow_can_still_drop_what_it_began() {
     let (status, why) = ask(&mut call, drop.as_bytes(), None);
     assert_eq!(status, Status::FAILED);
     assert!(why.contains("there is no artifact"), "{why}");
+}
+
+#[test]
+fn only_a_workflows_artifact_names_the_dataset_it_is_kept_with() {
+    let naming = |dataset: Json| {
+        let mut artifact = table();
+        artifact["dataset"] = dataset;
+        Ok(Request::Begin { artifact })
+    };
+    // A node's is kept with its frames.
+    let mut node = Making::new(maker());
+    let why = node.ask(naming(json!("d1")), None).unwrap_err();
+    assert!(
+        why.message()
+            .contains("a node's artifact is kept with its frames"),
+        "{why}"
+    );
+    // A workflow's names one by its ID, or none.
+    let mut workflow = Making::new(maker());
+    workflow.workflow = true;
+    for wrong in [json!(""), json!(7), json!(["d1"])] {
+        let why = workflow.ask(naming(wrong.clone()), None).unwrap_err();
+        assert!(
+            why.message().contains("an artifact's dataset is an ID"),
+            "{wrong}: {why}"
+        );
+    }
+    for (dataset, kept_with) in [(json!("d1"), Some("d1")), (json!(null), None)] {
+        let id = to(workflow.ask(naming(dataset), None).unwrap());
+        let finished = workflow.ask(Ok(Request::Finish { id }), None).unwrap();
+        let Did::Finished(made, named) = finished else {
+            panic!("not finished: {finished:?}")
+        };
+        assert_eq!(
+            (made.new.name.as_str(), named.as_deref()),
+            ("cells", kept_with)
+        );
+    }
 }

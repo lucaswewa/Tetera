@@ -8,7 +8,7 @@
 
 use super::process::{Launch, Process, Worker, with_tail};
 use super::{Body, Drafts, Failed, Pool, Sent, Supervised};
-use crate::workflows::{Calls, Instrument, Run, fibbed, stopped, watched};
+use crate::workflows::{Calls, Run, fibbed, stopped, watched};
 use serde_json::{Value as Json, json};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
@@ -73,18 +73,15 @@ impl Supervised {
             grace,
             ..
         } = run;
-        let lent: Option<&mut dyn Instrument> = if self.extension().instrument() {
-            Some(instrument)
-        } else {
-            None
-        };
         let launch = Launch {
             log: self.extension().launch.log.with_file_name(LOG),
             ..self.extension().launch.clone()
         };
         let watch = Watched::default();
-        let mut calls = Calls::<Segment>::new(lent, cancelled);
+        let lent = self.extension().instrument();
+        let mut calls = Calls::<Segment>::new(instrument, lent, cancelled);
         let mut drafts = Drafts::new(self.maker(workflow, params));
+        drafts.making.workflow = true;
         let ran = watched(cancelled, &|| watch.stop(), grace, || {
             let mut worker = self.begin_run(workflow, &launch, &watch)?;
             Ok::<_, String>(worker.work(workflow, params.clone(), |request| {

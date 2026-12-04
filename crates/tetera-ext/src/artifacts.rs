@@ -5,6 +5,8 @@
 //!   that every part was given when it is finished.
 //! - **It stays in memory** until it is finished, and only then is it kept. What is left open at
 //!   the end of a run is dropped.
+//! - **A workflow's may name the dataset it is kept with** (API 1.1). A node's may not: it is
+//!   kept with its frames'.
 
 use std::collections::BTreeMap;
 use tetera_core::{Error, Result};
@@ -22,6 +24,8 @@ const MAX_BYTES: usize = 2 << 30;
 struct Open {
     new: NewArtifact,
     parts: Vec<Option<Pixels>>,
+    /// The dataset it is to be kept with, if it names one.
+    dataset: Option<String>,
 }
 
 /// A run's artifacts.
@@ -34,6 +38,8 @@ pub(crate) struct Making {
     /// What their pixels take, and the most that they may.
     bytes: usize,
     pub(crate) most_bytes: usize,
+    /// Whether they are a workflow's, which may name their dataset.
+    pub(crate) workflow: bool,
 }
 
 /// What a call did.
@@ -41,8 +47,8 @@ pub(crate) struct Making {
 pub(crate) enum Did {
     /// Something to artifact `id`.
     To(String),
-    /// Finished one.
-    Finished(Box<MadeArtifact>),
+    /// Finished one, and the dataset it names, if it does.
+    Finished(Box<MadeArtifact>, Option<String>),
 }
 
 fn bytes(pixels: &Pixels) -> usize {
@@ -76,6 +82,7 @@ impl Making {
             finished: Vec::new(),
             bytes: 0,
             most_bytes: MAX_BYTES,
+            workflow: false,
         }
     }
 
@@ -126,18 +133,28 @@ impl Making {
         let request =
             request.map_err(|e| Error::invalid_argument(format!("a call there isn't: {e}")))?;
         match request {
-            Request::Begin { artifact } => {
+            Request::Begin { mut artifact } => {
                 if self.open.len() + self.finished.len() >= MAX_ARTIFACTS {
                     return Err(Error::busy(format!(
                         "{MAX_ARTIFACTS} artifacts are made already"
                     )));
                 }
+                // The store's own type doesn't hold the dataset: it is told it apart.
+                let dataset =
+                    self.dataset(artifact.as_object_mut().and_then(|a| a.remove("dataset")))?;
                 let new: NewArtifact = serde_json::from_value(artifact)
                     .map_err(|e| Error::invalid_argument(format!("an artifact: {e}")))?;
                 new.check()?;
                 let id = uuid::Uuid::now_v7().to_string();
                 let parts = vec![None; new.contents.parts() as usize];
-                self.open.insert(id.clone(), Open { new, parts });
+                self.open.insert(
+                    id.clone(),
+                    Open {
+                        new,
+                        parts,
+                        dataset,
+                    },
+                );
                 Ok(Did::To(id))
             }
             Request::Part { id, part } => {
@@ -168,17 +185,32 @@ impl Making {
                     )));
                 }
                 let open = self.drop_one(&id)?;
-                Ok(Did::Finished(Box::new(MadeArtifact {
+                let made = MadeArtifact {
                     id,
                     new: open.new,
                     parts: open.parts.into_iter().flatten().collect(),
                     maker: self.maker.clone(),
-                })))
+                };
+                Ok(Did::Finished(Box::new(made), open.dataset))
             }
             Request::Drop { id } => {
                 self.drop_one(&id)?;
                 Ok(Did::To(id))
             }
+        }
+    }
+
+    /// The dataset that an artifact names, `named`: a workflow's alone may, by its ID.
+    fn dataset(&self, named: Option<serde_json::Value>) -> Result<Option<String>> {
+        match named {
+            None | Some(serde_json::Value::Null) => Ok(None),
+            Some(_) if !self.workflow => Err(Error::invalid_argument(
+                "a node's artifact is kept with its frames: it can't name a dataset",
+            )),
+            Some(serde_json::Value::String(id)) if !id.is_empty() => Ok(Some(id)),
+            Some(other) => Err(Error::invalid_argument(format!(
+                "an artifact's dataset is an ID, not {other}"
+            ))),
         }
     }
 

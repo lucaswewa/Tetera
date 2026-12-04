@@ -19,6 +19,7 @@ pub mod calibrate;
 pub mod capture;
 pub mod focus;
 pub mod instrument;
+mod reading;
 pub mod scan;
 mod wait;
 
@@ -27,6 +28,7 @@ pub use batch::{BatchRequest, BatchResult, BatchRig, batch};
 pub use capture::{CaptureKind, CaptureRequest, CaptureResult, Rig, capture};
 pub use focus::{Focus, FocusPoint, FocusProbe, SearchOptions, Sweep};
 pub use instrument::{WorkflowControl, WorkflowResult, WorkflowRig, run_workflow};
+pub use reading::run_compute;
 
 #[cfg(test)]
 mod tests;
