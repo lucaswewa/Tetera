@@ -36,3 +36,4 @@ The [plan's §10](../implementation-plan.md#10-planned-adrs) lists the ADRs stil
 | [0028](0028-the-python-extension-runtime.md) | The Python extension runtime | Accepted | P2.04a |
 | [0029](0029-workflow-extensions.md) | Workflow extensions | Accepted | P2.06a |
 | [0030](0030-artifacts-and-ui-panels-from-extensions.md) | Artifacts and UI panels from extensions | Accepted | P2.07a |
+| [0031](0031-stitching.md) | Stitching | Accepted | P3.02c |
