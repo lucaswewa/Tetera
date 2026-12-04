@@ -153,10 +153,13 @@ fn run(
         number(&m[1][1])
     );
 
+    // The same numbers, though each went through JSON its own way, which may change the
+    // last digit.
     let measured = &current["geometry"];
+    let same = |a: f64, b: f64| (a - b).abs() <= 1e-12 * b.abs();
     if geometry["calibration"] != current["version"]
-        || pixel != number(&measured["pixel_um"])
-        || angle != number(&measured["angle_deg"])
+        || !same(pixel, number(&measured["pixel_um"]))
+        || !same(angle, number(&measured["angle_deg"]))
     {
         return Err("the geometry isn't the calibration's".into());
     }

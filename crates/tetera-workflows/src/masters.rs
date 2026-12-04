@@ -225,11 +225,24 @@ mod tests {
         }
     }
 
+    /// A flat measured in the live view, in 8 bits.
+    fn live(width: u32, height: u32) -> MosaicLayout {
+        MosaicLayout {
+            significant_bits: 8,
+            ..rggb(width, height)
+        }
+    }
+
     #[test]
     fn a_binned_flat_is_spread_over_a_full_frame_each_site_from_its_own_colour() {
         // Binned 2 × 2: one Bayer block of 4 × 4 sites, 10 to 13 by colour, then 20 to 23.
-        let flat = Mosaic::new(rggb(4, 2), vec![10, 11, 20, 21, 12, 13, 22, 23]).unwrap();
+        let flat = Mosaic::new(live(4, 2), vec![10, 11, 20, 21, 12, 13, 22, 23]).unwrap();
         let full = spread(&flat, &rggb(8, 4)).unwrap();
+        // The frame's size, and the flat's own bits.
+        assert_eq!(
+            (full.layout().width, full.layout().significant_bits),
+            (8, 8)
+        );
         let rows: Vec<&[u16]> = full.sites().chunks(8).collect();
         assert_eq!(rows[0], [10, 11, 10, 11, 20, 21, 20, 21]);
         assert_eq!(rows[1], [12, 13, 12, 13, 22, 23, 22, 23]);
