@@ -31,7 +31,7 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P2.07b | UI panels as data | Done | [P2.07b](P2.07b-ui-panels-as-data.md) |
 | P2.07b′ | A panel's actions | Done | [P2.07b′](P2.07b2-a-panels-actions.md) |
 | P2.08a | The developer kit | Done | [P2.08a](P2.08a-the-developer-kit.md) |
-| P2.08a′ | The developer kit's install, and the guide | In review | [P2.08a′](P2.08a2-install-and-the-guide.md) |
+| P2.08a′ | The developer kit's install, and the guide | Done | [P2.08a′](P2.08a2-install-and-the-guide.md) |
 | P2.08b | Milestone 2 close | Not started | — |
 
 Between phases:
