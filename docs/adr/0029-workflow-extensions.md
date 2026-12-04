@@ -91,3 +91,19 @@ The calls drive the real instrument now, in `tetera-workflows`' `run_workflow`.
 4. **A thread in the worker answers the pings,** so a workflow may compute for as long as it likes. Code that holds Python's lock for longer than the limit, or a process that is stuck, doesn't answer.
 5. **The server's stop** stops the runs' workers too.
 6. **Cost:** a second thread in a run's worker, and one more step for each answer.
+
+## Amendment: P3.02a, reading saved datasets, and compute workflows
+
+1. **Two new calls read a saved dataset.** Each is a JSON message, like every other call, so ABI 1 doesn't change. The extension API becomes 1.1 (ADR-0025's amendment).
+
+   | Call | What it does |
+   |---|---|
+   | `dataset_info` | Says what a saved dataset holds: its frames' size, Bayer layout and bits, the objective, and where and when each frame was taken |
+   | `read_frame` | Lends one of its frames, as it was stored, the way a frame taken is lent |
+
+2. **Without the permission, only the calls that use the microscope are refused.** Decision 3 refused every call. These four need no permission: `dataset_info`, `read_frame`, `progress` and `release`.
+3. **A workflow whose extension doesn't ask for `instrument` runs as a compute job.** It runs beside the microscope's jobs, not after them. Its run has no microscope at all: only saved datasets. It never touches the stage or the camera, even at its end.
+4. **A frame read counts like a frame taken.** At most eight are lent at once, of both kinds together.
+5. **A dataset is read only once it is finished.** One still being written is refused as busy.
+6. **A frame read can't be added to a dataset.** Only frames the camera took can be (decision 6).
+7. **When a dataset didn't record where a frame was taken,** `dataset_info` gives `null` for its place, and the frame read gives NaN ("not a number") for x, y and z. Never a made-up zero.

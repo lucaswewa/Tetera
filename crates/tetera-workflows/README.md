@@ -41,6 +41,10 @@ The `capture` Thing (`tetera-api`) runs it as a hardware job, its step the job's
   | A cancel | Looked for every 50 ms. It stops the stage |
   | At the end | The camera is put back as it was, whatever happened |
 
+- **`run_compute(store, workflow, params, control)`** (P3.02a) runs a workflow whose extension doesn't ask for the `instrument`. It has no microscope at all: only saved datasets.
+  - **What it can do:** `dataset_info` says what a dataset holds; `read_frame` lends one of its frames, as it was stored. A dataset is opened once a run, at its first read, and only once it is finished. Frames read count towards the eight that may be lent at once.
+  - **What it can't do:** move the stage, take a frame, or make a dataset. Each of its artifacts must name the dataset it is kept with.
+  - `run_workflow` answers the same two calls, for a workflow that does have the instrument.
 - **`batch(rig, request, step)`** (P1.19a, plan §6.11) runs a recipe over a dataset's frames, a compute job's work, and keeps what it gives beside the dataset:
   - **what the recipe is given:** its input named `frames`, or else its one input that is neither `dark` nor `flat`, takes each frame, raw, grey or colour as the dataset holds it; `dark` the master dark of the calibration set the dataset names that matches the frame's mode, binning, gain and exposure; `flat` the set's flat. With `ColourFrom::Calibration`, the default, each `tetera.colour` node takes the set's white balance and CCM;
   - **how it runs:** in tiles of `tile` when every step reaches a bounded way, whole frames otherwise, on the GPU when the backends have one; frames in order;

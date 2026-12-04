@@ -556,11 +556,16 @@ async fn a_workflow_without_the_instrument_reads_a_scan_while_a_hardware_job_run
     // It doesn't wait for the hardware job: it ends while that one still runs.
     let reads = json!({ "does": "reads", "dataset": scan, "table": true });
     let answer = b.run("fixture.reads", reads).await;
-    let id = answer["output"]["id"].as_str().unwrap_or_else(|| panic!("{answer}"));
+    let id = answer["output"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{answer}"));
     assert_eq!(b.jobs.get(id).unwrap().kind, JobKind::Compute);
     let job = ended(&b.client, id).await;
     assert_eq!(job["state"], "succeeded", "{job}");
-    assert_eq!(b.jobs.get(&hardware).unwrap().state, tetera_jobs::JobState::Running);
+    assert_eq!(
+        b.jobs.get(&hardware).unwrap().state,
+        tetera_jobs::JobState::Running
+    );
     let result = &job["result"]["result"];
     let at = json!([[0.0, 0.0, 30.0], [10.0, 20.0, 30.0], [20.0, 40.0, 30.0]]);
     assert_eq!(result["positions"], at, "{job}");
@@ -568,7 +573,10 @@ async fn a_workflow_without_the_instrument_reads_a_scan_while_a_hardware_job_run
     assert_eq!(job["result"]["datasets"], json!([]));
     // Its table is kept with the scan.
     let kept = b.store.artifacts(&scan).unwrap();
-    assert_eq!(kept.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["positions"]);
+    assert_eq!(
+        kept.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(),
+        ["positions"]
+    );
     go.send(()).unwrap();
     b.client.stop().await;
 }
@@ -593,8 +601,14 @@ async fn two_workflows_without_the_instrument_run_at_once_and_neither_may_move_i
     let second = id(b.run("fixture.reads", json!({ "does": "waits" })).await);
     b.until(&first, running).await;
     b.until(&second, running).await;
-    assert_eq!(b.jobs.get(&first).unwrap().state, tetera_jobs::JobState::Running);
-    assert_eq!(b.jobs.get(&hardware).unwrap().state, tetera_jobs::JobState::Running);
+    assert_eq!(
+        b.jobs.get(&first).unwrap().state,
+        tetera_jobs::JobState::Running
+    );
+    assert_eq!(
+        b.jobs.get(&hardware).unwrap().state,
+        tetera_jobs::JobState::Running
+    );
     for waiting in [&first, &second] {
         invoke(&b.client, "/jobs/cancel", json!({ "id": waiting })).await;
         let job = ended(&b.client, waiting).await;
