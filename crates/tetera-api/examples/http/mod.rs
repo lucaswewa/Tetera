@@ -135,6 +135,16 @@ pub fn get(addr: SocketAddr, path: &str) -> Fallible<Value> {
     Ok(exchange(addr, head.as_bytes())?.1)
 }
 
+/// `PUT path` with `body`: the answer's status.
+pub fn put(addr: SocketAddr, path: &str, body: Value) -> Fallible<u16> {
+    let body = body.to_string();
+    let head = format!(
+        "PUT {path} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    Ok(exchange(addr, head.as_bytes())?.0)
+}
+
 /// `GET path`: its bytes.
 pub fn download(addr: SocketAddr, path: &str) -> Fallible<Vec<u8>> {
     let mut s = std::net::TcpStream::connect(addr)?;

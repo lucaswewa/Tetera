@@ -74,6 +74,9 @@ pub enum Request {
         dataset: String,
         /// The frame's index, from 0.
         index: u64,
+        /// A recipe the frame goes through, with the dataset's own calibration (P3.02b).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        recipe: Option<String>,
     },
 }
 
@@ -115,6 +118,28 @@ pub struct State {
     pub camera: Camera,
     /// A frame's width and height at the sample, µm.
     pub field: [f64; 2],
+    /// How a frame's pixels lie on the stage (P3.02b).
+    pub geometry: Geometry,
+}
+
+/// How a frame's pixels lie on the stage (P3.02b): from the calibration, or else from the
+/// objective's nominal magnification, the camera taken as square to the stage.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Geometry {
+    /// A pixel's size at the sample, µm.
+    pub pixel_size_um: f64,
+    /// A frame's width, pixels.
+    pub width: u32,
+    /// A frame's height, pixels.
+    pub height: u32,
+    /// How far the camera's rows are turned from the stage's x axis, degrees, counterclockwise.
+    pub angle_deg: f64,
+    /// From a pixel's place to the stage's, row by row: a pixel `dx` columns and `dy` rows from
+    /// the frame's middle is `[m[0][0] dx + m[0][1] dy, m[1][0] dx + m[1][1] dy]` µm from where
+    /// the stage was. The angle and the pixel size are in it.
+    pub camera_to_stage: [[f64; 2]; 2],
+    /// The calibration version it comes from: none if it is nominal.
+    pub calibration: Option<u32>,
 }
 
 /// An objective.
@@ -234,6 +259,8 @@ pub struct DatasetAbout {
     pub objective: Option<Objective>,
     /// Where and when each frame was taken, in order.
     pub each: Vec<Place>,
+    /// How its frames' pixels lie on the stage (P3.02b).
+    pub geometry: Geometry,
 }
 
 /// Where and when one of a dataset's frames was taken.
@@ -246,12 +273,15 @@ pub struct Place {
 }
 
 /// A frame read from a dataset, as the host answers (API 1.1).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Read {
     /// Its number, while it is lent.
     pub frame: u64,
     /// Where the stage was, if the dataset holds it.
     pub position: Option<Position>,
+    /// The numbers its recipe gave, if it went through one (P3.02b).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub numbers: BTreeMap<String, f64>,
 }
 
 /// Where a frame was taken when the dataset doesn't say: not a number.
@@ -407,15 +437,36 @@ impl<'a> Instrument<'a> {
     /// It is lent as a frame taken is, and counts towards [`MAX_FRAMES`]. Its position is
     /// not a number if the dataset doesn't hold one.
     pub fn read_frame(&self, dataset: &str, index: u64) -> Result<Frame<'_>, Stop> {
+        self.read(dataset, index, None)
+    }
+
+    /// Frame `index` of saved dataset `dataset`, through `recipe` (P3.02b), as `read_frame`
+    /// reads it. The recipe takes the raw frame, and may take its `dark` and `flat`, which the
+    /// dataset's own calibration gives.
+    pub fn read_frame_through(
+        &self,
+        dataset: &str,
+        index: u64,
+        recipe: &str,
+    ) -> Result<Frame<'_>, Stop> {
+        self.read(dataset, index, Some(recipe.to_owned()))
+    }
+
+    fn read(&self, dataset: &str, index: u64, recipe: Option<String>) -> Result<Frame<'_>, Stop> {
         let dataset = dataset.to_owned();
-        let (read, value) = self.ask::<Read>(&Request::ReadFrame { dataset, index })?;
+        let asked = Request::ReadFrame {
+            dataset,
+            index,
+            recipe,
+        };
+        let (read, value) = self.ask::<Read>(&asked)?;
         Ok(Frame {
             instrument: self,
             value,
             snapped: Snapped {
                 frame: read.frame,
                 position: read.position.unwrap_or(NOWHERE),
-                numbers: BTreeMap::new(),
+                numbers: read.numbers,
             },
         })
     }

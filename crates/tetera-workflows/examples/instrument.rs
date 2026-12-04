@@ -167,6 +167,8 @@ fn show(root: &Path, smoke: bool) -> Fallible<()> {
         recipes: &recipe,
         registry: &registry,
         compute: &compute,
+        calibrations: None,
+        calibration: None,
     };
     let cancel = AtomicBool::new(false);
     let control = WorkflowControl {

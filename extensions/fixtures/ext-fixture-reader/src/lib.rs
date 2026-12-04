@@ -1,13 +1,14 @@
 //! A fixture for compute workflows' tests (P3.02a): one workflow, `fixture.reads`, that reads
 //! saved datasets as its parameters say. Its extension doesn't ask for the instrument, so the
-//! server runs it as a compute job, beside the microscope's jobs.
+//! server runs it as a compute job, beside the microscope's jobs. Given the instrument, it can
+//! also snap a frame, and say how even it is (P3.02b).
 
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::Duration;
 use tetera_ext_sdk::artifact::{Column, Contents, NewArtifact};
-use tetera_ext_sdk::instrument::{Frame, Position};
+use tetera_ext_sdk::instrument::{Frame, Position, Snap};
 use tetera_ext_sdk::{Input, Instrument, Stop, Workflow, WorkflowDescriptor};
 
 /// What to do.
@@ -33,12 +34,23 @@ enum Params {
         /// How many.
         count: usize,
     },
-    /// Reads frame `index` of `dataset`.
+    /// Reads frame `index` of `dataset`, raw or through `recipe`: its samples added up, the
+    /// smallest and the largest, how even it is, and its recipe's numbers.
     Frame {
         /// The dataset's ID.
         dataset: String,
         /// The frame's index, from 0.
         index: u64,
+        /// The recipe it goes through, if any.
+        #[serde(default)]
+        recipe: Option<String>,
+    },
+    /// Snaps a frame, raw or through `recipe`, and says how even it is, with the geometry. It
+    /// needs the instrument.
+    Snaps {
+        /// The recipe it goes through, if any.
+        #[serde(default)]
+        recipe: Option<String>,
     },
     /// Tries to move the stage, which it may not.
     Moves,
@@ -70,9 +82,33 @@ impl Workflow for Reads {
                 }
                 Ok(json!({ "held": held.len() }))
             }
-            Params::Frame { dataset, index } => {
-                let frame = instrument.read_frame(&dataset, index)?;
-                Ok(json!({ "sum": sum(&frame)?, "at": frame.position() }))
+            Params::Frame {
+                dataset,
+                index,
+                recipe,
+            } => {
+                let frame = match &recipe {
+                    Some(r) => instrument.read_frame_through(&dataset, index, r)?,
+                    None => instrument.read_frame(&dataset, index)?,
+                };
+                let samples = samples(&frame)?;
+                Ok(json!({
+                    "sum": samples.sum, "least": samples.least, "most": samples.most,
+                    "channels": samples.channels, "evenness": samples.evenness,
+                    "at": frame.position(), "numbers": frame.numbers(),
+                }))
+            }
+            Params::Snaps { recipe } => {
+                let geometry = instrument.state()?.geometry;
+                let frame = instrument.snap(&Snap {
+                    recipe,
+                    settle_ms: None,
+                })?;
+                let samples = samples(&frame)?;
+                Ok(json!({
+                    "evenness": samples.evenness, "channels": samples.channels,
+                    "geometry": geometry,
+                }))
             }
             Params::Moves => {
                 instrument.move_to(Position::default())?;
@@ -88,11 +124,78 @@ impl Workflow for Reads {
 
 /// A frame's samples, added up.
 fn sum(frame: &Frame<'_>) -> Result<u64, Stop> {
-    let add = |row: &[u16]| row.iter().map(|s| u64::from(*s)).sum::<u64>();
+    Ok(samples(frame)?.sum)
+}
+
+/// What a frame's samples are.
+struct Samples {
+    /// Added up.
+    sum: u64,
+    /// The smallest, and the largest.
+    least: u64,
+    most: u64,
+    /// How many to a pixel.
+    channels: u32,
+    /// How far the brightest or the darkest of a 4 × 4 grid of patches is from the whole
+    /// frame's mean, as a fraction of it: 0 is perfectly even. Each patch's width and height
+    /// are even, so a raw frame's patches each hold as many of each colour.
+    evenness: f64,
+}
+
+/// What `frame`'s samples are.
+fn samples(frame: &Frame<'_>) -> Result<Samples, Stop> {
     match frame.image()? {
-        Input::Raw(raw) => Ok(raw.sites.rows().map(add).sum()),
-        Input::U16(image) => Ok(image.rows().map(add).sum()),
+        Input::Raw(raw) => Ok(measure(raw.sites.width(), 1, raw.sites.rows())),
+        Input::U16(image) => Ok(measure(image.width(), image.channels(), image.rows())),
+        Input::U8(image) => Ok(measure(image.width(), image.channels(), image.rows())),
         _ => Err("another kind of frame".into()),
+    }
+}
+
+/// What the samples of `rows`, each `width` pixels of `channels` samples, are.
+fn measure<'r, T: Copy + Into<u64> + 'r>(
+    width: u32,
+    channels: u32,
+    rows: impl Iterator<Item = &'r [T]>,
+) -> Samples {
+    let rows: Vec<&[T]> = rows.collect();
+    let (width, height) = (width as usize, rows.len());
+    let channels = channels as usize;
+    // Patches of an even size, the grid at the frame's middle.
+    let (pw, ph) = ((width / 4) & !1, (height / 4) & !1);
+    let (x0, y0) = ((width - 4 * pw) / 2, (height - 4 * ph) / 2);
+    let mut patches = [[0u64; 4]; 4];
+    let (mut sum, mut least, mut most) = (0u64, u64::MAX, 0u64);
+    for (y, row) in rows.iter().enumerate() {
+        for (x, pixel) in row[..width * channels].chunks(channels).enumerate() {
+            let value: u64 = pixel.iter().map(|s| (*s).into()).sum();
+            sum += value;
+            for s in pixel {
+                least = least.min((*s).into());
+                most = most.max((*s).into());
+            }
+            let (px, py) = (
+                x.wrapping_sub(x0) / pw.max(1),
+                y.wrapping_sub(y0) / ph.max(1),
+            );
+            if px < 4 && py < 4 && pw > 0 && ph > 0 {
+                patches[py][px] += value;
+            }
+        }
+    }
+    let mean = |total: u64, pixels: usize| total as f64 / pixels as f64;
+    let whole = mean(sum, width * height);
+    let evenness = patches
+        .iter()
+        .flatten()
+        .map(|p| (mean(*p, pw * ph) - whole).abs() / whole)
+        .fold(0.0, f64::max);
+    Samples {
+        sum,
+        least,
+        most,
+        channels: channels as u32,
+        evenness,
     }
 }
 

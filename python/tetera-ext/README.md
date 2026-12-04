@@ -54,18 +54,20 @@ def stack(
 
 | Call | What it does |
 |---|---|
-| `state()` | Says where the stage is, the objective, the lights, the camera, and the size of the view |
+| `state()` | Says where the stage is, the objective, the lights, the camera, the size of the view, and the `geometry`: how a frame's pixels lie on the stage |
 | `move_to(x, y, z)` | Moves the stage, and waits until it is still |
 | `light(channel, on=…, intensity=…)`, `camera(exposure_ms=…, gain=…)` | Sets a light, or the camera |
-| `snap(recipe)` | Takes a frame: raw, or through a recipe. It has an `image`, a `position` and `numbers` |
+| `snap(recipe)` | Takes a frame: raw, or through a recipe. It has an `image`, a `position` and `numbers`. A recipe may take the calibration's `dark` and `flat` |
 | `autofocus()` | Finds the focus |
 | `dataset(project, name, frames=…)`, `add(frame)`, `finish()` | Makes a dataset, adds a frame to it, finishes it |
 | `progress(done, message)` | Says how far the run has got |
-| `dataset_info(id)` | Says what a saved dataset holds: its frames, their size, Bayer layout and bits, the pixel size, the objective, and where and when each frame was taken |
-| `read_frame(id, index)` | Reads one of a saved dataset's frames, as it was stored. It is a `Frame`, like a snapped one |
+| `dataset_info(id)` | Says what a saved dataset holds: its frames, their size, Bayer layout and bits, the pixel size, the objective, the geometry, and where and when each frame was taken |
+| `read_frame(id, index, recipe)` | Reads one of a saved dataset's frames: raw, as it was stored, or through a recipe. It is a `Frame`, like a snapped one |
 
 - **The manifest** must name the permission to use the microscope: `permissions = ["instrument"]`.
 - **Reading saved datasets needs no permission** (P3.02a′). The manifest must ask for `extension-api = "^1.1"`. A workflow whose manifest doesn't ask for the permission runs as a compute job, at the same time as the microscope's jobs. It can only read.
+- **Calibrated frames** (P3.02b): `snap("raw-to-colour")` gives an 8-bit sRGB picture, with the dark, the flat, white balance and the colour matrix applied. The host fills a recipe's `dark` and `flat` from the calibration: the set in use for a snap, and the dataset's own for a frame read. The dark is the one taken at the frame's exposure and gain.
+- **The geometry** (P3.02b): `geometry.to_stage(dx, dy)` says where a pixel `dx` columns and `dy` rows from the frame's middle lies, in µm from where the stage was. It comes from the calibration, or is nominal when there is none (`geometry.calibration` is `None`).
 - **A frame read from a dataset that didn't record where it was taken** has NaN for x, y and z in its `position`. It has no `numbers`, and it can't be added to a dataset.
 - **A call that fails** raises `InstrumentError`, saying why.
 - **Once the run is cancelled,** every call raises `Cancelled`, which ends the workflow. `except Exception` doesn't catch it.

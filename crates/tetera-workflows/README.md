@@ -35,18 +35,20 @@ The `capture` Thing (`tetera-api`) runs it as a hardware job, its step the job's
   |---|---|
   | Moving | Waits until the stage is still |
   | Taking a frame | Full resolution, 12 bits, once the stage has been still for 50 ms (or what the workflow asks) |
-  | A recipe | Takes one raw frame. Gives one image, and numbers: a table's are named `output.name` |
+  | A recipe | Takes one raw frame, and may take `dark` and `flat` (P3.02b). Gives one image, and numbers: a table's are named `output.name` |
+  | The masters | From the calibration set in use when the run started: the dark taken at the frame's exposure and gain, and the flat, spread over a full-size frame. Each `tetera.colour` node takes the set's white balance and colour matrix |
+  | The geometry | `state()` says how a frame's pixels lie on the stage: from the calibration, or else nominal (P3.02b) |
   | A frame held | A copy, so eight held frames don't use up the camera's buffers |
   | A dataset | One at a time. One left open is finished with its frames, or cleared if it has none |
   | A cancel | Looked for every 50 ms. It stops the stage |
   | At the end | The camera is put back as it was, whatever happened |
 
-- **`run_compute(store, workflow, params, control)`** (P3.02a) runs a workflow whose extension doesn't ask for the `instrument`. It has no microscope at all: only saved datasets.
-  - **What it can do:** `dataset_info` says what a dataset holds; `read_frame` lends one of its frames, as it was stored. A dataset is opened once a run, at its first read, and only once it is finished. Frames read count towards the eight that may be lent at once.
+- **`run_compute(rig, workflow, params, control)`** (P3.02a) runs a workflow whose extension doesn't ask for the `instrument`. It has no microscope at all: only saved datasets. Its `ComputeRig` is the store, the calibration sets, the recipes, the registry and where recipes run.
+  - **What it can do:** `dataset_info` says what a dataset holds, with its geometry; `read_frame` lends one of its frames, raw or through a recipe. A recipe's `dark` and `flat` come from the calibration set the dataset names (P3.02b). A dataset is opened once a run, at its first read, and only once it is finished. Frames read count towards the eight that may be lent at once.
   - **What it can't do:** move the stage, take a frame, or make a dataset. Each of its artifacts must name the dataset it is kept with.
   - `run_workflow` answers the same two calls, for a workflow that does have the instrument.
 - **`batch(rig, request, step)`** (P1.19a, plan §6.11) runs a recipe over a dataset's frames, a compute job's work, and keeps what it gives beside the dataset:
-  - **what the recipe is given:** its input named `frames`, or else its one input that is neither `dark` nor `flat`, takes each frame, raw, grey or colour as the dataset holds it; `dark` the master dark of the calibration set the dataset names that matches the frame's mode, binning, gain and exposure; `flat` the set's flat. With `ColourFrom::Calibration`, the default, each `tetera.colour` node takes the set's white balance and CCM;
+  - **what the recipe is given:** its input named `frames`, or else its one input that is neither `dark` nor `flat`, takes each frame, raw, grey or colour as the dataset holds it; `dark` the master dark of the calibration set the dataset names that matches the frame's mode, binning, gain and exposure; `flat` the set's flat, spread over full-size frames when it was measured binned (P3.02b). With `ColourFrom::Calibration`, the default, each `tetera.colour` node takes the set's white balance and CCM. Workflows choose their masters with the same code;
   - **how it runs:** in tiles of `tile` when every step reaches a bounded way, whole frames otherwise, on the GPU when the backends have one; frames in order;
   - **what it keeps:** each image or frame output a result, its frames the source's, its pixel scaled with its width; scalars and tables in the results' metadata. A cancel or an error leaves none;
   - **reuse:** the provenance's key finds a run's results; when every output is there they are given back, `reused`, with the provenance of the run that made them. A partial set is removed and made again;

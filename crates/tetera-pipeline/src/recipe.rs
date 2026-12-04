@@ -86,13 +86,14 @@ impl Recipe {
 }
 
 /// Tetera's own recipes, as `recipes/` has them (P1.19b): the live chain, crop and measure,
-/// denoise, and denoise and colour.
+/// denoise, denoise and colour, and raw-to-colour (P3.02b).
 pub fn stock() -> Vec<Recipe> {
     [
         include_str!("../recipes/live-chain.json"),
         include_str!("../recipes/crop-and-measure.json"),
         include_str!("../recipes/denoise.json"),
         include_str!("../recipes/denoise-and-colour.json"),
+        include_str!("../recipes/raw-to-colour.json"),
     ]
     .into_iter()
     .map(|text| Recipe::from_json(text).expect("a stock recipe is one"))
@@ -232,7 +233,8 @@ mod tests {
                 "live chain",
                 "crop and measure",
                 "denoise",
-                "denoise and colour"
+                "denoise and colour",
+                "raw-to-colour"
             ]
         );
         for r in &recipes {

@@ -66,3 +66,9 @@
 1. **The extension API is 1.1.0.** It adds reading saved datasets, and an artifact that names its dataset. Both are JSON messages sent through ABI 1's own functions, so ABI 1 doesn't change.
 2. **An extension that uses them asks for `^1.1`** in its manifest. A Tetera of 1.0 refuses it at install, and says which version it needs and which it has. This is better than failing halfway through a run.
 3. **An extension that asks for `^1` still works,** as 1.1 only adds to 1.0.
+
+## Amendment: P3.02b, what 1.1 covers
+
+1. **1.1 is M3's version.** M3's later additions go into it too, while M3 lasts: P3.02b adds a recipe to `read_frame`, and the geometry to `state` and `dataset_info`. Each is a new field that may be left out, so an extension built for 1.0 still works.
+2. **Why not 1.2:** no Tetera of 1.1 without these fields was ever released. Each new minor version would make authors check which one they need, for no gain.
+3. **After M3,** a new call or field raises the minor version again.

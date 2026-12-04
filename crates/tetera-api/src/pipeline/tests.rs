@@ -105,6 +105,7 @@ fn stock() -> Vec<(String, bool)> {
         "crop and measure",
         "denoise",
         "denoise and colour",
+        "raw-to-colour",
     ]
     .map(|n| (n.to_string(), true))
     .to_vec()

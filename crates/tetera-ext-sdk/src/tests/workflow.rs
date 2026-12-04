@@ -169,8 +169,17 @@ fn each_request_has_one_json() {
             Request::ReadFrame {
                 dataset: "d1".into(),
                 index: 2,
+                recipe: None,
             },
             json!({ "call": "read_frame", "dataset": "d1", "index": 2 }),
+        ),
+        (
+            Request::ReadFrame {
+                dataset: "d1".into(),
+                index: 2,
+                recipe: Some("raw-to-colour".into()),
+            },
+            json!({ "call": "read_frame", "dataset": "d1", "index": 2, "recipe": "raw-to-colour" }),
         ),
     ];
     for (request, written) in each {
@@ -457,6 +466,7 @@ fn only_the_calls_that_use_the_microscope_need_the_permission() {
         Request::ReadFrame {
             dataset: "d1".into(),
             index: 0,
+            recipe: Some("raw-to-colour".into()),
         },
     ];
     for request in free {
@@ -479,6 +489,10 @@ fn a_saved_dataset_is_described_and_its_frames_read_lent_and_freed() {
     let about = json!({
         "id": "d1", "name": "scan", "frames": 2, "width": 2, "height": 1, "bayer": "RGGB",
         "bits": 12, "pixel_size_um": 0.65, "objective": null,
+        "geometry": {
+            "pixel_size_um": 0.65, "width": 2, "height": 1, "angle_deg": 0.6,
+            "camera_to_stage": [[0.65, -0.0068], [0.0068, 0.65]], "calibration": 2,
+        },
         "each": [
             { "position": { "x": 1.0, "y": 2.0, "z": 3.0 }, "time_ms": 0.0 },
             { "position": null, "time_ms": 40.5 },
@@ -492,6 +506,11 @@ fn a_saved_dataset_is_described_and_its_frames_read_lent_and_freed() {
         ),
         (Status::OK, "null".to_owned()),
         (Status::OK, r#"{"frame":6,"position":null}"#.to_owned()),
+        (Status::OK, "null".to_owned()),
+        (
+            Status::OK,
+            r#"{"frame":7,"position":null,"numbers":{"mean":101.5}}"#.to_owned(),
+        ),
         (Status::OK, "null".to_owned()),
         (
             Status::FAILED,
@@ -514,6 +533,9 @@ fn a_saved_dataset_is_described_and_its_frames_read_lent_and_freed() {
             })
         );
         assert_eq!((info.each[1].position, info.each[1].time_ms), (None, 40.5));
+        let geometry = &info.geometry;
+        assert_eq!((geometry.angle_deg, geometry.calibration), (0.6, Some(2)));
+        assert_eq!(geometry.camera_to_stage[1], [0.0068, 0.65]);
         {
             let frame = i.read_frame("d1", 0).unwrap();
             assert_eq!(
@@ -532,6 +554,11 @@ fn a_saved_dataset_is_described_and_its_frames_read_lent_and_freed() {
         // A frame whose place the dataset doesn't hold is nowhere, not at 0.
         let frame = i.read_frame("d1", 1).unwrap();
         assert!(frame.position().x.is_nan(), "{:?}", frame.position());
+        assert!(frame.numbers().is_empty(), "raw, through no recipe");
+        drop(frame);
+        // Through a recipe: its numbers come with the frame.
+        let frame = i.read_frame_through("d1", 1, "raw-to-colour").unwrap();
+        assert_eq!(frame.numbers()["mean"], 101.5);
         drop(frame);
         let why = i.read_frame("d1", 2).err().unwrap();
         assert_eq!(
@@ -551,6 +578,8 @@ fn a_saved_dataset_is_described_and_its_frames_read_lent_and_freed() {
             json!({ "call": "release", "frame": 5 }),
             json!({ "call": "read_frame", "dataset": "d1", "index": 1 }),
             json!({ "call": "release", "frame": 6 }),
+            json!({ "call": "read_frame", "dataset": "d1", "index": 1, "recipe": "raw-to-colour" }),
+            json!({ "call": "release", "frame": 7 }),
             json!({ "call": "read_frame", "dataset": "d1", "index": 2 }),
         ]
     );

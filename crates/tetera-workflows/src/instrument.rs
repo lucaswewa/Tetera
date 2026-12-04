@@ -12,6 +12,7 @@
 use crate::autofocus::{AutofocusRequest, FocusRig, autofocus_while};
 use crate::capture::restore;
 use crate::reading::{Reads, progress};
+use crate::through::Recipes;
 use crate::wait;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -30,7 +31,8 @@ use tetera_hal::illumination::Illumination;
 use tetera_hal::objective::Objective;
 use tetera_hal::stage::{Stage, StageReading};
 use tetera_imaging::Mosaic;
-use tetera_pipeline::{Context, Plan, PortType, Recipe, Registry, Value};
+use tetera_pipeline::{Recipe, Registry, Value};
+use tetera_store::calibration::{CalibrationSet, Calibrations};
 use tetera_store::{DatasetInfo, DatasetSpec, DatasetWriter, MadeArtifact, Samples, Store};
 
 /// How long a move may take to end.
@@ -82,6 +84,10 @@ pub struct WorkflowRig<'a> {
     pub registry: &'a Registry,
     /// Where its recipes run.
     pub compute: &'a Compute,
+    /// The calibration sets: their masters, and those that saved datasets name.
+    pub calibrations: Option<&'a Calibrations>,
+    /// The fitted objective's calibration set in use, if it has one.
+    pub calibration: Option<&'a CalibrationSet>,
 }
 
 /// How a run is followed, and cancelled.
@@ -165,8 +171,8 @@ struct Driver<'a> {
     taken: u64,
     /// The frames the workflow has, as the camera took them.
     originals: BTreeMap<u64, (Mosaic, FrameMeta)>,
-    /// The recipes it has used, planned, and their input.
-    plans: BTreeMap<String, (String, Plan)>,
+    /// The recipes its frames go through.
+    recipes: Recipes<'a>,
     /// The dataset open.
     writer: Option<DatasetWriter>,
     /// Those finished.
@@ -192,29 +198,6 @@ fn position(p: StagePos) -> calls::Position {
     }
 }
 
-/// Plans `recipe`, if it is one a snap can go through: its input, and its plan.
-fn planned(recipe: &Recipe, registry: &Registry) -> Result<(String, Plan)> {
-    let plan = Plan::new(recipe, registry)?;
-    let inputs: Vec<_> = plan.inputs().map(|(n, t)| (n.to_owned(), *t)).collect();
-    let images = plan
-        .outputs()
-        .filter(|(_, t)| matches!(t, PortType::Raw | PortType::Image { .. }))
-        .count();
-    let numbers = plan
-        .outputs()
-        .filter(|(_, t)| matches!(t, PortType::Scalar | PortType::Table))
-        .count();
-    match inputs.as_slice() {
-        [(input, PortType::Raw)] if images == 1 && images + numbers == plan.outputs().count() => {
-            Ok((input.clone(), plan))
-        }
-        _ => Err(Error::invalid_argument(format!(
-            "recipe `{}` can't take a workflow's frame: such a recipe takes one raw frame, and gives one frame or image, and numbers",
-            recipe.name
-        ))),
-    }
-}
-
 impl<'a> Driver<'a> {
     fn new(
         rig: &'a WorkflowRig<'a>,
@@ -232,7 +215,7 @@ impl<'a> Driver<'a> {
             lit: None,
             taken: 0,
             originals: BTreeMap::new(),
-            plans: BTreeMap::new(),
+            recipes: Recipes::new(rig.recipes, rig.registry, rig.compute, rig.calibrations),
             writer: None,
             made: Vec::new(),
             reads: Reads::default(),
@@ -302,6 +285,12 @@ impl<'a> Driver<'a> {
                 f64::from(layout.width) * pixel,
                 f64::from(layout.height) * pixel,
             ],
+            geometry: crate::geometry::geometry(
+                pixel,
+                layout.width,
+                layout.height,
+                crate::geometry::measured(rig.calibration),
+            ),
         })
     }
 
@@ -376,12 +365,11 @@ impl<'a> Driver<'a> {
             )));
         }
         // Before the camera is touched: a recipe that can't be used is refused.
-        if let Some(name) = &how.recipe
-            && !self.plans.contains_key(name)
-        {
-            let plan = planned(&(self.rig.recipes)(name)?, self.rig.registry)?;
-            self.plans.insert(name.clone(), plan);
-        }
+        let set = self.rig.calibration;
+        let recipe = match &how.recipe {
+            Some(name) => Some(self.recipes.plan(name, set, "the calibration in use")?),
+            None => None,
+        };
         if self.full.is_none() {
             let config = self.config(&self.asked)?;
             let camera = self.rig.camera;
@@ -418,10 +406,10 @@ impl<'a> Driver<'a> {
             numbers: BTreeMap::new(),
         };
         let value = Value::Raw(mosaic);
-        let answer = match &how.recipe {
+        let answer = match &recipe {
             None => Answer::of(&snapped)?.lending(&value)?,
-            Some(name) => {
-                let (image, numbers) = self.through(name, value.clone())?;
+            Some(key) => {
+                let (image, numbers) = self.recipes.run(key, value.clone(), &meta, set)?;
                 snapped.numbers = numbers;
                 Answer::of(&snapped)?.lending(&image)?
             }
@@ -440,38 +428,6 @@ impl<'a> Driver<'a> {
             return Ok(reading);
         }
         self.wait()
-    }
-
-    /// `frame` through recipe `name`: its image, and its numbers.
-    fn through(&mut self, name: &str, frame: Value) -> Result<(Value, BTreeMap<String, f64>)> {
-        let (input, plan) = self.plans.get_mut(name).expect("planned before the frame");
-        let context = Context {
-            compute: self.rig.compute,
-        };
-        let outputs = plan.run(&context, BTreeMap::from([(input.clone(), frame)]))?;
-        let mut image = None;
-        let mut numbers = BTreeMap::new();
-        for (output, value) in outputs {
-            match value {
-                Value::Scalar(v) => {
-                    numbers.insert(output, v);
-                }
-                Value::Table(table) => {
-                    let named = table.into_iter().map(|(k, v)| (format!("{output}.{k}"), v));
-                    numbers.extend(named);
-                }
-                value => image = Some(value),
-            }
-        }
-        // JSON has no such number.
-        if let Some((number, v)) = numbers.iter().find(|(_, v)| !v.is_finite()) {
-            return Err(Error::internal(format!(
-                "recipe `{name}` gave {v} as its number `{number}`"
-            )));
-        }
-        let image =
-            image.ok_or_else(|| Error::internal(format!("recipe `{name}` gave no image")))?;
-        Ok((image, numbers))
     }
 
     fn autofocus(&mut self) -> Result<calls::Focused> {
@@ -621,12 +577,19 @@ impl Instrument for Driver<'_> {
             Request::Finish => Answer::of(&self.finish()?),
             Request::Progress { done, message } => progress(self.control, done, &message),
             Request::DatasetInfo { dataset } => {
-                Answer::of(&self.reads.info(self.rig.store, &dataset)?)
+                let calibrations = self.rig.calibrations;
+                Answer::of(&self.reads.info(self.rig.store, calibrations, &dataset)?)
             }
-            Request::ReadFrame { dataset, index } => {
+            Request::ReadFrame {
+                dataset,
+                index,
+                recipe,
+            } => {
                 self.taken += 1;
+                let read = (dataset.as_str(), index, recipe.as_deref());
+                let (store, calibrations) = (self.rig.store, self.rig.calibrations);
                 self.reads
-                    .frame(self.rig.store, &dataset, index, self.taken)
+                    .frame(&mut self.recipes, store, calibrations, read, self.taken)
             }
             Request::Release { .. } => unreachable!("answered above"),
         }

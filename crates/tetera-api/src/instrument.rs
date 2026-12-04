@@ -723,8 +723,10 @@ impl Instrument {
     }
 
     /// The instrument as it is, for a dataset's metadata: the objective fitted, the stage's
-    /// reading, the light, the sample, and where the camera renders.
+    /// reading, the light, the sample, where the camera renders, and the calibration in use,
+    /// with how the camera lies on the stage if it measured it (P3.02b).
     pub fn describe(&self) -> serde_json::Value {
+        let calibrated = self.calibrated();
         serde_json::json!({
             "simulated": true,
             "objective": self.objectives.fitted(),
@@ -732,10 +734,11 @@ impl Instrument {
             "light": self.light.state(CHANNEL).ok(),
             "sample": self.sample(),
             "target": self.target(),
-            "calibration": self.calibrated().map(|s| serde_json::json!({
+            "calibration": calibrated.as_ref().map(|s| serde_json::json!({
                 "objective": s.objective,
                 "version": s.version,
             })),
+            "geometry": calibrated.and_then(|s| s.geometry),
             "compute": self.compute,
         })
     }

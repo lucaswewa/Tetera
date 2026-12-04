@@ -113,3 +113,30 @@ The calls drive the real instrument now, in `tetera-workflows`' `run_workflow`.
 1. **Python's `Instrument` has the same two calls,** `dataset_info` and `read_frame`. They go through the same checks on the host as Rust's.
 2. **A frame read is a `Frame`,** like a snapped one, and is freed the same ways. It has no `numbers`. Where the dataset didn't record its position, it has NaN for x, y and z, as in Rust.
 3. **A Python workflow without the `instrument` permission runs as a compute job,** as a Rust one does. The host needed no change for it.
+
+## Amendment: P3.02b, calibrated frames, and the camera's geometry
+
+1. **A recipe may take the masters.** `snap` and `read_frame` may name a recipe whose inputs are the raw frame, `dark` and `flat`. The host fills `dark` and `flat` from a calibration set, as a batch does:
+   - **for a snap,** the set in use when the run started;
+   - **for a frame read,** the set that its dataset names.
+2. **The dark is the one taken at the frame's exposure and gain,** in its mode and binning, within 2 % of its exposure. If there is none, the call fails, and says what it looked for.
+3. **The flat is spread over a full-size frame.** The calibration measures it in the binned live view. Each full-size site takes the flat of its own colour in the binned block that covers it.
+4. **The colour comes from the set too.** Each `tetera.colour` node takes the set's white balance and colour matrix.
+5. **A recipe with any other input is refused** before the camera is touched. So is one that takes a master the set doesn't have.
+6. **A stock recipe, `raw-to-colour`:** the dark, the flat, demosaicking, white balance and the colour matrix, to 8-bit sRGB.
+7. **A frame read through a recipe has its numbers,** as a snapped one has.
+8. **The geometry says how a frame's pixels lie on the stage.** `state()` and `dataset_info` give it:
+
+   | Field | What it is |
+   |---|---|
+   | `pixel_size_um` | A pixel's size at the sample |
+   | `width`, `height` | A frame's size, in pixels |
+   | `angle_deg` | How far the camera's rows are turned from the stage's x axis, counterclockwise |
+   | `camera_to_stage` | The 2 × 2 matrix from a pixel's place, counted from the frame's middle, to µm on the stage. It holds the angle and the pixel size |
+   | `calibration` | The calibration version it comes from, or `null` if it is nominal |
+
+9. **Where the geometry comes from:**
+   - **the calibration in use,** when it measured the camera against the stage;
+   - **else the nominal values:** the pixel size from the objective's magnification, and the camera square to the stage.
+10. **Each new dataset records the geometry in use,** with the instrument. An older dataset takes it from the calibration version it names, or else it is nominal.
+

@@ -8,6 +8,7 @@ use serde_json::json;
 use std::time::Duration;
 use tetera_core::ErrorKind;
 use tetera_core::frame::format::Binning;
+use tetera_core::frame::meta::FrameMeta;
 use tetera_imaging::MasterDark;
 use tetera_store::calibration::Measurement;
 
@@ -129,6 +130,16 @@ impl Bench {
         z: Option<f64>,
     ) -> String {
         let calibration = named.map(|(o, v)| json!({ "objective": o, "version": v }));
+        self.dataset_naming(format, calibration, z)
+    }
+
+    /// A dataset whose instrument names `calibration`, as it is given.
+    fn dataset_naming(
+        &self,
+        format: PixelFormat,
+        calibration: Option<serde_json::Value>,
+        z: Option<f64>,
+    ) -> String {
         let spec = DatasetSpec {
             name: "a scan".into(),
             kind: "scan".into(),
@@ -852,6 +863,21 @@ fn what_a_batch_cant_run_is_refused() {
         request(&src, denoise_and_colour(), None),
         "needs the calibration sets",
     );
+    // Without the sets, a dataset that names no calibration, or only half of one, has none.
+    let halves = [
+        None,
+        Some(json!({ "objective": "10x" })),
+        Some(json!({ "version": 1 })),
+    ];
+    for calibration in halves {
+        let named = b.dataset_naming(bayer(), calibration.clone(), None);
+        let request = request(&named, denoise_and_colour(), None);
+        let why = check(&without, &request).unwrap_err();
+        assert!(
+            why.message().contains("calibration has none"),
+            "{calibration:?}: {why}"
+        );
+    }
     // Tiles of nothing, whether the recipe could take tiles or not.
     refused(
         &rig,

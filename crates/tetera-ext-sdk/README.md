@@ -192,6 +192,32 @@ for index in 0..about.frames {
 - **`read_frame`** lends a frame as `snap` does. It counts towards the eight.
 - **Neither needs the `instrument` permission.** A workflow whose manifest doesn't ask for it runs as a compute job, beside the microscope's jobs. It can only read: it can't move the stage, take a frame or make a dataset.
 
+### Calibrated frames, and the camera's geometry
+
+A frame can go through a recipe that takes the calibration's masters (P3.02b):
+
+```rust
+let colour = instrument.snap(&Snap { recipe: Some("raw-to-colour".into()), settle_ms: None })?;
+let read = instrument.read_frame_through(&dataset, 0, "raw-to-colour")?;
+```
+
+- **Such a recipe takes the raw frame, and may take `dark` and `flat`.** The host fills them from the calibration: the set in use for a snap, and the dataset's own for a frame read. The dark is the one taken at the frame's exposure and gain.
+- **The stock recipe `raw-to-colour`** gives an 8-bit sRGB picture: dark, flat, demosaicking, white balance and the colour matrix.
+- **A recipe with any other input is refused.** So is one that takes a master the calibration doesn't have.
+
+`state()` and `dataset_info` give the **geometry**: how a frame's pixels lie on the stage.
+
+```rust
+let g = instrument.state()?.geometry;
+// A pixel dx columns and dy rows from the frame's middle is this far from where the stage was:
+let m = g.camera_to_stage;
+let (x_um, y_um) = (m[0][0] * dx + m[0][1] * dy, m[1][0] * dx + m[1][1] * dy);
+```
+
+- **It holds** the pixel size, the frame's size, the camera's angle (counterclockwise from the stage's x axis), the matrix, and the calibration version it comes from.
+- **Without a calibration, it is nominal:** the pixel size from the objective's magnification, and the camera square to the stage (`calibration` is `None`).
+- **A dataset gives the geometry it recorded.** An older one takes it from the calibration it names, or else it is nominal.
+
 ## Making artifacts
 
 An artifact is something a node or a workflow found or made: an image, a pyramid, a volume, a table, annotations or a section of a report (P2.07a′, [ADR-0030](../../docs/adr/0030-artifacts-and-ui-panels-from-extensions.md)).

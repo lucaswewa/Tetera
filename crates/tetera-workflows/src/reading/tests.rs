@@ -2,14 +2,17 @@
 //! is refused, and a run with the instrument reading too.
 
 use super::*;
-use crate::instrument::run_workflow;
-use crate::instrument::tests::{Heard, fixture_with, with};
+use crate::instrument::tests::{Heard, fixture_with, with, with_calibration};
+use crate::instrument::{WorkflowRig, run_workflow};
 use crate::scan::tests::{Bench, FOCUS, bench};
 use crate::tests::shared;
 use serde_json::{Value as Json, json};
-use tetera_core::frame::format::BayerPattern;
+use std::time::Duration;
+use tetera_core::frame::format::{BayerPattern, Binning};
 use tetera_core::frame::meta::FrameMeta;
 use tetera_core::{Timestamp, Um};
+use tetera_imaging::{MasterDark, Mosaic, MosaicLayout};
+use tetera_store::calibration::Measurement;
 use tetera_store::{DatasetSpec, Samples};
 
 const W: u32 = 8;
@@ -68,8 +71,19 @@ fn compute(
     params: Json,
 ) -> Result<WorkflowResult> {
     with(b, heard, |rig, control| {
-        run_compute(rig.store, workflow, &params, control)
+        run_compute(&compute_rig(rig), workflow, &params, control)
     })
+}
+
+/// What a compute run is lent of `rig`.
+fn compute_rig<'a>(rig: &WorkflowRig<'a>) -> ComputeRig<'a> {
+    ComputeRig {
+        store: rig.store,
+        calibrations: rig.calibrations,
+        recipes: rig.recipes,
+        registry: rig.registry,
+        compute: rig.compute,
+    }
 }
 
 #[test]
@@ -216,10 +230,12 @@ fn a_compute_runs_instrument_frees_frames_and_has_no_microscope_to_use() {
     let b = bench(FOCUS);
     let heard = Heard::default();
     with(&b, &heard, |rig, control| {
+        let rig = compute_rig(rig);
         let mut reader = Reader {
-            store: rig.store,
+            rig: &rig,
             control,
             reads: Reads::default(),
+            recipes: Recipes::new(rig.recipes, rig.registry, rig.compute, rig.calibrations),
             lent: 0,
         };
         reader.ask(Request::Release { frame: 1 }).unwrap();
@@ -232,5 +248,275 @@ fn a_compute_runs_instrument_frees_frames_and_has_no_microscope_to_use() {
         assert!(why.message().contains("no microscope"), "{why}");
         let why = reader.ask(Request::Autofocus).unwrap_err();
         assert!(why.message().contains("no microscope"), "{why}");
+    });
+}
+
+/// 10×'s calibration sets, in `b`'s data root.
+fn calibrations(b: &Bench) -> Calibrations {
+    let root = b.scratch.0.join("data");
+    Calibrations::open(&root, &root.join("tetera.db")).unwrap()
+}
+
+/// How a saved dataset's frames were taken.
+struct Taken {
+    /// Their width and height.
+    size: (u32, u32),
+    /// Their exposure, and gain.
+    exposure: Duration,
+    gain: f64,
+    /// A pixel's size at the sample, µm.
+    pixel_um: f64,
+    /// The instrument, as the dataset recorded it.
+    instrument: Json,
+}
+
+impl Taken {
+    /// Frames of 8 × 4 at 20 ms and a gain of 2, 0.65 µm a pixel, naming 10×'s calibration
+    /// `version`, if any.
+    fn named(version: Option<u32>) -> Self {
+        let calibration = version.map(|v| json!({ "objective": "10x", "version": v }));
+        Self {
+            size: (W, H),
+            exposure: Duration::from_millis(20),
+            gain: 2.0,
+            pixel_um: 0.65,
+            instrument: json!({ "instrument": { "calibration": calibration } }),
+        }
+    }
+}
+
+/// The layout of an RGGB frame, 12 bits, of `(width, height)`.
+fn rggb((width, height): (u32, u32)) -> MosaicLayout {
+    MosaicLayout {
+        width,
+        height,
+        pattern: BayerPattern::Rggb,
+        significant_bits: 12,
+    }
+}
+
+/// A saved dataset of `FRAMES` RGGB frames, 12 bits, in `store`, taken as `taken` says: its ID.
+/// Frame `k`'s sample at `(x, y)` is `sample(k, x, y)`.
+fn saved(store: &Store, taken: Taken, sample: impl Fn(u64, u32, u32) -> u16) -> String {
+    let (w, h) = taken.size;
+    let spec = DatasetSpec {
+        name: "calibrated".into(),
+        kind: "scan".into(),
+        format: PixelFormat::Bayer16 {
+            pattern: BayerPattern::Rggb,
+            significant_bits: 12,
+        },
+        width: w,
+        height: h,
+        frames: FRAMES,
+        pixel_size_um: taken.pixel_um,
+        interval_s: 0.0,
+        z_step_um: None,
+        instrument: taken.instrument,
+    };
+    let mut writer = store.create_dataset("p", spec).unwrap();
+    for k in 0..FRAMES {
+        let meta = FrameMeta {
+            seq: k,
+            exposure: taken.exposure,
+            gain: taken.gain,
+            ..FrameMeta::default()
+        };
+        let samples = (0..w * h).map(|i| sample(k, i % w, i / w)).collect();
+        writer.append_samples(Samples::U16(samples), meta).unwrap();
+    }
+    writer.finish().unwrap().id
+}
+
+/// A master dark of `level` everywhere, for frames of `size`, taken at `exposure` ms and `gain`.
+fn dark(size: (u32, u32), (exposure, gain): (u64, f64), level: u16) -> (MasterDark, Json) {
+    let dark = MasterDark {
+        exposure: Duration::from_millis(exposure),
+        gain,
+        mode: 0,
+        binning: Binning::default(),
+        mosaic: Mosaic::new(rggb(size), vec![level; (size.0 * size.1) as usize]).unwrap(),
+    };
+    (dark, json!({}))
+}
+
+/// `workflow` run as a compute run on `b`'s store with `params`, `calibrations` given.
+fn compute_calibrated(
+    b: &Bench,
+    workflow: &ExtensionWorkflow,
+    calibrations: &Calibrations,
+    params: Json,
+) -> Result<Json> {
+    let heard = Heard::default();
+    with_calibration(b, &heard, (Some(calibrations), None), |rig, control| {
+        run_compute(&compute_rig(rig), workflow, &params, control)
+    })
+    .map(|done| done.result)
+}
+
+#[test]
+fn a_frame_read_through_a_recipe_takes_the_masters_of_the_calibration_its_dataset_names() {
+    let _cpu = shared();
+    let b = bench(FOCUS);
+    let workflow = reader(&b, "[]");
+    let calibrations = calibrations(&b);
+    let size = (W, H);
+    let darks = vec![
+        dark(size, (20, 1.0), 10),
+        dark(size, (40, 2.0), 30),
+        dark(size, (20, 2.0), 50),
+    ];
+    let named = calibrations
+        .record("10x", Measurement::Darks(darks))
+        .unwrap();
+    // A newer set, the one in use now, whose dark for these frames differs.
+    let newer = Measurement::Darks(vec![dark(size, (20, 2.0), 70)]);
+    calibrations.record("10x", newer).unwrap();
+    let id = saved(&b.store, Taken::named(Some(named.version)), |k, _, _| {
+        100 + k as u16
+    });
+    let read = |id: &str, index: u64, recipe: &str| {
+        let params = json!({ "does": "frame", "dataset": id, "index": index, "recipe": recipe });
+        compute_calibrated(&b, &workflow, &calibrations, params)
+    };
+    // The dark at 20 ms and a gain of 2, of the set the dataset names.
+    for k in 0..FRAMES {
+        let read = read(&id, k, "less dark").unwrap();
+        assert_eq!(
+            [&read["least"], &read["most"]],
+            [&json!(50 + k); 2],
+            "frame {k}"
+        );
+    }
+    // Frames at an exposure that no dark is within 2 % of: said.
+    let other = Taken {
+        exposure: Duration::from_millis(30),
+        ..Taken::named(Some(named.version))
+    };
+    let other = saved(&b.store, other, |_, _, _| 100);
+    let why = read(&other, 0, "less dark").unwrap_err();
+    let said = "no master dark for mode 0, binning 1 × 1, gain 2, 30.000 ms and 8 × 4";
+    assert!(why.message().contains(said), "{why}");
+    // A dataset that names no calibration has no masters.
+    let unnamed = saved(&b.store, Taken::named(None), |_, _, _| 100);
+    let why = read(&unnamed, 0, "less dark").unwrap_err();
+    let said = format!("the recipe takes `dark`, and dataset {unnamed}'s calibration has none");
+    assert!(why.message().contains(&said), "{why}");
+}
+
+#[test]
+fn a_blank_frame_read_through_raw_to_colour_is_even_once_its_flat_divides_it() {
+    let _cpu = shared();
+    let b = bench(FOCUS);
+    let workflow = reader(&b, "[]");
+    let calibrations = calibrations(&b);
+    let size = (32, 24);
+    // A lens's vignetting: the corners a third darker than the middle.
+    let vignette = |x: u32, y: u32| {
+        let (dx, dy) = (f64::from(x) - 15.5, f64::from(y) - 11.5);
+        2_000.0 * (1.0 - (dx * dx + dy * dy) / 1_000.0)
+    };
+    let flat = (0..size.0 * size.1).map(|i| vignette(i % size.0, i / size.0) as u16);
+    let flat = Mosaic::new(rggb(size), flat.collect()).unwrap();
+    let darks = Measurement::Darks(vec![dark(size, (20, 2.0), 64)]);
+    calibrations.record("10x", darks).unwrap();
+    let set = calibrations
+        .record("10x", Measurement::Flat(flat, json!({})))
+        .unwrap();
+    // A blank slide through the same lens, the dark on top.
+    let taken = Taken {
+        size,
+        ..Taken::named(Some(set.version))
+    };
+    let id = saved(&b.store, taken, |_, x, y| {
+        64 + (0.9 * vignette(x, y)) as u16
+    });
+    let read = |recipe: Option<&str>| {
+        let params = json!({ "does": "frame", "dataset": id, "index": 0, "recipe": recipe });
+        compute_calibrated(&b, &workflow, &calibrations, params).unwrap()
+    };
+    let raw = read(None);
+    // Its patches' means are 11 % apart before the flat.
+    assert!(raw["evenness"].as_f64().unwrap() > 0.08, "{raw}");
+    let colour = read(Some("raw-to-colour"));
+    assert_eq!(colour["channels"], 3, "8-bit RGB");
+    let evenness = colour["evenness"].as_f64().unwrap();
+    assert!(evenness < 0.02, "even within {:.1} %", evenness * 100.0);
+}
+
+#[test]
+fn a_datasets_geometry_is_the_one_it_recorded_or_its_calibrations_or_else_the_nominal() {
+    let _cpu = shared();
+    let b = bench(FOCUS);
+    let calibrations = calibrations(&b);
+    // The camera against the stage, as pixel_size gives it: 0.243 µm a sensor pixel.
+    let turned = |angle_deg: f64, m: f64| {
+        let (sin, cos) = angle_deg.to_radians().sin_cos();
+        [[m * cos, -m * sin], [m * sin, m * cos]]
+    };
+    let measured = Measurement::Geometry {
+        pixel_um: 0.243,
+        angle_deg: 0.58,
+        camera_to_stage: turned(0.58, 0.243),
+        report: json!({}),
+    };
+    let old = calibrations.record("10x", measured).unwrap();
+    // As a dataset records it: the same, but turned 0.61°.
+    let mut part = old.geometry.clone().unwrap();
+    (part.angle_deg, part.camera_to_stage) = (0.61, turned(0.61, 0.243));
+    // A new dataset records its geometry: that one is given, though the set has another.
+    let mut new = Taken {
+        pixel_um: 0.243,
+        ..Taken::named(Some(old.version))
+    };
+    new.instrument["instrument"]["geometry"] = serde_json::to_value(part).unwrap();
+    let new = saved(&b.store, new, |_, _, _| 100);
+    // An older one names its calibration, of frames binned 2 × 2; the oldest names none.
+    let binned = Taken {
+        pixel_um: 0.486,
+        ..Taken::named(Some(old.version))
+    };
+    let binned = saved(&b.store, binned, |_, _, _| 100);
+    let oldest = saved(&b.store, Taken::named(None), |_, _, _| 100);
+    let heard = Heard::default();
+    with_calibration(&b, &heard, (Some(&calibrations), None), |rig, control| {
+        let rig = compute_rig(rig);
+        let mut reader = Reader {
+            rig: &rig,
+            control,
+            reads: Reads::default(),
+            recipes: Recipes::new(rig.recipes, rig.registry, rig.compute, rig.calibrations),
+            lent: 0,
+        };
+        let mut geometry = |dataset: &str| {
+            let request = Request::DatasetInfo {
+                dataset: dataset.to_owned(),
+            };
+            let about = reader.ask(request).unwrap().json;
+            serde_json::from_value::<calls::DatasetAbout>(about)
+                .unwrap()
+                .geometry
+        };
+        let recorded = geometry(&new);
+        assert_eq!(recorded.angle_deg, 0.61);
+        assert_eq!(recorded.calibration, Some(old.version));
+        // Twice the sensor pixel's size, and the same angle.
+        let from_set = geometry(&binned);
+        assert_eq!((from_set.angle_deg, from_set.pixel_size_um), (0.58, 0.486));
+        let expected = turned(0.58, 0.486);
+        for (row, want) in from_set.camera_to_stage.iter().zip(expected) {
+            for (v, w) in row.iter().zip(want) {
+                assert!((v - w).abs() < 1e-12, "{:?}", from_set.camera_to_stage);
+            }
+        }
+        let nominal = calls::Geometry {
+            pixel_size_um: 0.65,
+            width: W,
+            height: H,
+            angle_deg: 0.0,
+            camera_to_stage: [[0.65, 0.0], [0.0, 0.65]],
+            calibration: None,
+        };
+        assert_eq!(geometry(&oldest), nominal);
     });
 }
