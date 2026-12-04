@@ -130,7 +130,7 @@ Input::DeviceValue(image) => {
 
 ## Writing a workflow
 
-A workflow drives the instrument, as a job (P2.06a). Its manifest must name the `instrument` permission.
+A workflow drives the instrument, as a job (P2.06a). To use the microscope, its manifest must name the `instrument` permission.
 
 ```rust
 use tetera_ext_sdk::instrument::{NewDataset, Snap};
@@ -175,6 +175,23 @@ tetera_ext_sdk::export!(workflows: [Row]);
 - **A frame is freed when it drops.** At most eight are lent at once.
 - **`check`** refuses bad parameters before the run is queued.
 
+### Reading saved datasets
+
+A workflow can read datasets that are already saved (P3.02a). This needs the extension API 1.1: ask for `extension-api = "^1.1"` in the manifest.
+
+```rust
+let about = instrument.dataset_info(&dataset)?;
+for index in 0..about.frames {
+    let frame = instrument.read_frame(&dataset, index)?;
+    let at = frame.position(); // where the stage was; NaN if the dataset didn't record it
+    // ... frame.image()? as for a frame taken ...
+}
+```
+
+- **`dataset_info`** gives the frames' size, Bayer layout and bits, the pixel size, the objective, and where and when each frame was taken (`each`).
+- **`read_frame`** lends a frame as `snap` does. It counts towards the eight.
+- **Neither needs the `instrument` permission.** A workflow whose manifest doesn't ask for it runs as a compute job, beside the microscope's jobs. It can only read: it can't move the stage, take a frame or make a dataset.
+
 ## Making artifacts
 
 An artifact is something a node or a workflow found or made: an image, a pyramid, a volume, a table, annotations or a section of a report (P2.07a′, [ADR-0030](../../docs/adr/0030-artifacts-and-ui-panels-from-extensions.md)).
@@ -195,7 +212,7 @@ host.artifacts().begin(&NewArtifact::new("mask", contents))?.part(0, Pixels::U8(
 - **It is checked** when it is begun and when it is finished. A wrong one is refused, with why.
 - **It is kept only if it is finished.** One that is dropped before isn't.
 - **A node's** are kept with its batch's first result, if the run goes well. The live view keeps none.
-- **A workflow's** are kept at once, with the dataset it is making, or the last one it finished. It asks `instrument.artifacts()`.
+- **A workflow's** are kept at once, with the dataset it is making, or the last one it finished. It asks `instrument.artifacts()`. With `.dataset(id)` (API 1.1), it names the dataset itself. A workflow without the `instrument` permission makes no dataset, so it must name one.
 - **`finish` gives its id,** which a report names to show it.
 - **Limits:** 64 artifacts in a node's run, or begun at once by a workflow; and 2 GiB of pixels in memory at once.
 

@@ -7,9 +7,11 @@
 //!   is a copy, kept until the workflow frees it, as the camera has few buffers.
 //! - **A cancel** is heard in every wait, within 50 ms. It stops the stage.
 //! - **A dataset** left open at the end is finished with the frames it has.
+//! - **A saved dataset** can be read, as a compute run reads one (`reading`).
 
 use crate::autofocus::{AutofocusRequest, FocusRig, autofocus_while};
 use crate::capture::restore;
+use crate::reading::{Reads, progress};
 use crate::wait;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -169,6 +171,8 @@ struct Driver<'a> {
     writer: Option<DatasetWriter>,
     /// Those finished.
     made: Vec<DatasetInfo>,
+    /// The saved datasets read.
+    reads: Reads,
 }
 
 /// How long to wait for a frame after a settle, at an exposure.
@@ -231,6 +235,7 @@ impl<'a> Driver<'a> {
             plans: BTreeMap::new(),
             writer: None,
             made: Vec::new(),
+            reads: Reads::default(),
         }
     }
 
@@ -542,11 +547,12 @@ impl<'a> Driver<'a> {
         Ok(made)
     }
 
-    /// Keeps `made` with the dataset that is open, or with the last one finished.
-    fn keep_artifact(&self, made: MadeArtifact) -> Result<()> {
+    /// Keeps `made` with `named` if it names a dataset, else with the dataset that is open, or
+    /// with the last one finished.
+    fn keep_artifact(&self, made: MadeArtifact, named: Option<String>) -> Result<()> {
         let open = self.writer.as_ref().map(DatasetWriter::id);
         let last = || self.made.last().map(|info| info.id.as_str());
-        let dataset = open.or_else(last).ok_or_else(|| {
+        let dataset = named.as_deref().or(open).or_else(last).ok_or_else(|| {
             Error::invalid_argument(format!(
                 "the run has made no dataset to keep artifact {:?} with",
                 made.new.name
@@ -591,8 +597,8 @@ fn camera(config: &CameraConfig) -> calls::Camera {
 }
 
 impl Instrument for Driver<'_> {
-    fn keep(&mut self, made: MadeArtifact) -> Result<()> {
-        self.keep_artifact(made)
+    fn keep(&mut self, made: MadeArtifact, dataset: Option<String>) -> Result<()> {
+        self.keep_artifact(made, dataset)
     }
 
     fn ask(&mut self, request: Request) -> Result<Answer> {
@@ -613,12 +619,14 @@ impl Instrument for Driver<'_> {
             Request::Dataset(new) => Answer::of(&self.dataset(new)?),
             Request::Add { frame } => Answer::of(&self.add(frame)?),
             Request::Finish => Answer::of(&self.finish()?),
-            Request::Progress { done, message } => {
-                if !done.is_finite() {
-                    return Err(Error::invalid_argument(format!("a progress of {done}")));
-                }
-                (self.control.progress)(done.clamp(0.0, 1.0), &message);
-                Answer::of(&())
+            Request::Progress { done, message } => progress(self.control, done, &message),
+            Request::DatasetInfo { dataset } => {
+                Answer::of(&self.reads.info(self.rig.store, &dataset)?)
+            }
+            Request::ReadFrame { dataset, index } => {
+                self.taken += 1;
+                self.reads
+                    .frame(self.rig.store, &dataset, index, self.taken)
             }
             Request::Release { .. } => unreachable!("answered above"),
         }

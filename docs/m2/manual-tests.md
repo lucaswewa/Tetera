@@ -41,7 +41,7 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch.
   sha256sum ok.tetx
   ```
 
-  Expect `ok.tetx` taken, its SHA-256 the same as `sha256sum`'s; `link.tetx` refused by `Link`, `up.tetx` by `Traversal`, `case.tetx` by `Duplicate`, `newer.tetx` by `Api` ("it needs the extension API ^2, and this Tetera offers 1.0.0"), `bz.tetx` by `Method`.
+  Expect `ok.tetx` taken, its SHA-256 the same as `sha256sum`'s; `link.tetx` refused by `Link`, `up.tetx` by `Traversal`, `case.tetx` by `Duplicate`, `newer.tetx` by `Api` ("it needs the extension API ^2, and this Tetera offers 1.1.0"; 1.0.0 before P3.02a), `bz.tetx` by `Method`.
 - **Result:** see the [notes](notes/P2.01a-packages-the-manifest-and-the-reader.md#manual-test).
 
 ## P2.01b: Installed extensions
@@ -60,7 +60,7 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch.
 
 - **Prerequisites:** the phase's branch; the CUDA toolkit 13.3 in WSL, and the GPU; Python 3 for its `zipfile`; `curl`.
 - [ ] `cargo run --release -p tetera-api --example extensions` — expect four starts:
-  1. the upload answered 200, then waiting for the next start; the package for API ^2 refused with 422, "it needs the extension API ^2, and this Tetera offers 1.0.0";
+  1. the upload answered 200, then waiting for the next start; the package for API ^2 refused with 422, "it needs the extension API ^2, and this Tetera offers 1.1.0" (1.0.0 before P3.02a);
   2. planned to load, the status's extensions `"ok"`, `["1 loaded"]`; the removal asked;
   3. removed;
   4. nothing installed.

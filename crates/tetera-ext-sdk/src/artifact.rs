@@ -7,7 +7,8 @@
 //! - **Finish** it. One that is dropped before that isn't kept.
 //! - **A node's** are kept with its batch's result. In the live view they are checked, and
 //!   dropped.
-//! - **A workflow's** are kept with the dataset it is making, or the last one it finished.
+//! - **A workflow's** are kept with the dataset it names (API 1.1), or else with the one it is
+//!   making, or the last one it finished. A workflow without the instrument must name one.
 //!
 //! ```no_run
 //! # use tetera_ext_sdk::{Host, artifact::*};
@@ -73,6 +74,10 @@ pub struct NewArtifact {
     /// The dataset's frame that it is about. The host sets a node's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame: Option<u64>,
+    /// The dataset it is kept with: a workflow's only (API 1.1). A node's are kept with its
+    /// frames'.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dataset: Option<String>,
     /// What it holds.
     pub contents: Contents,
 }
@@ -84,6 +89,7 @@ impl NewArtifact {
             name: name.to_owned(),
             summary: String::new(),
             frame: None,
+            dataset: None,
             contents,
         }
     }
@@ -91,6 +97,12 @@ impl NewArtifact {
     /// The same, with a summary.
     pub fn summary(mut self, summary: &str) -> Self {
         summary.clone_into(&mut self.summary);
+        self
+    }
+
+    /// The same, kept with dataset `dataset` (API 1.1): a workflow's only.
+    pub fn dataset(mut self, dataset: &str) -> Self {
+        self.dataset = Some(dataset.to_owned());
         self
     }
 }

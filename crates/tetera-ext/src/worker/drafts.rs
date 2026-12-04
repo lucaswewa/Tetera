@@ -88,7 +88,7 @@ impl Drafts {
         let pixels = self.pixels(&request, pool)?;
         match self.making.ask(request, pixels)? {
             Did::To(id) => Ok(id),
-            Did::Finished(made) => {
+            Did::Finished(made, _) => {
                 let id = made.id.clone();
                 self.making.push(*made);
                 Ok(id)

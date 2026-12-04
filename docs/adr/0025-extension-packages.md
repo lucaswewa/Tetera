@@ -60,3 +60,9 @@
 - **Checking only the central directory:** a bomb says less than it unpacks, and a corrupt entry fails only when it is read. Both are caught only by unpacking.
 - **A platform field in the manifest:** a field can be wrong, while the library's ELF header is what the loader will read.
 - **Reading the whole manifest at once:** a newer manifest's new fields would be refused as unknown, and its author would never be told that the API was the reason.
+
+## Amendment: P3.02a, the extension API 1.1
+
+1. **The extension API is 1.1.0.** It adds reading saved datasets, and an artifact that names its dataset. Both are JSON messages sent through ABI 1's own functions, so ABI 1 doesn't change.
+2. **An extension that uses them asks for `^1.1`** in its manifest. A Tetera of 1.0 refuses it at install, and says which version it needs and which it has. This is better than failing halfway through a run.
+3. **An extension that asks for `^1` still works,** as 1.1 only adds to 1.0.

@@ -10,8 +10,10 @@ use semver::{Version, VersionReq};
 use serde::Deserialize;
 use std::collections::BTreeSet;
 
-/// The extension API this Tetera offers, versioned apart from Tetera itself: 1.0.0 from M2.
-pub const EXTENSION_API: Version = Version::new(1, 0, 0);
+/// The extension API this Tetera offers, versioned apart from Tetera itself: 1.0.0 from M2;
+/// 1.1.0 from P3.02a, whose new calls (reading saved datasets, an artifact naming its dataset)
+/// are data within ABI 1. An extension that uses them asks for `^1.1`.
+pub const EXTENSION_API: Version = Version::new(1, 1, 0);
 
 /// The longest extension id.
 pub const MAX_ID: usize = 100;

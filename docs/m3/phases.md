@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approval** of 2026-12-04, with the owner's answers to Q63–Q66 and the agent's to Q67–Q73 |
-| Covers | Every phase of Milestone 3, extension nodes and workflows: P3.01 to P3.10, the plan's ten phases split into 19 |
+| Covers | Every phase of Milestone 3, extension nodes and workflows: P3.01 to P3.10, the plan's ten phases split into 19, and P3.02a′ from P3.02a's split before its code: 20 |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.12](../implementation-plan.md#612-extensions) gives the design, its [§9](../implementation-plan.md#milestone-3-extension-nodes-and-workflows) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | M2 as merged (`b8fd2bb`); [M2's retrospective](../m2/retrospective.md), what M3 inherits and how estimates went; OScope's documents on stitching, deep zoom and volumes (its ADRs 0027–0029), read for their ideas under ADR-0002 |
 
@@ -53,7 +53,8 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 |---|---|---|---|---|---|
 | [P3.01](#p301-colour-spaces) | Colour spaces | P2.08b | 1,100 | 1,430 | G1, G1c, G2 |
 | [P3.02a](#p302a-workflows-that-read-datasets) | Workflows that read datasets | P3.01 | 1,400 | 1,820 | G1, G1p |
-| [P3.02b](#p302b-calibrated-frames-and-the-cameras-geometry) | Calibrated frames, and the camera's geometry | P3.02a | 1,240 | 1,610 | G1, G1p |
+| [P3.02a′](#p302a-workflows-that-read-datasets-in-python) | Workflows that read datasets, in Python | P3.02a | 480 | 620 | G1, G1p |
+| [P3.02b](#p302b-calibrated-frames-and-the-cameras-geometry) | Calibrated frames, and the camera's geometry | P3.02a′ | 1,240 | 1,610 | G1, G1p |
 | [P3.02c](#p302c-stitching-where-each-tile-lies) | Stitching: where each tile lies *(spec-first)* | P3.02b | 1,420 | 1,850 | G1, G2 |
 | [P3.02d](#p302d-large-pictures-as-artifacts) | Large pictures as artifacts | P3.02c | 1,250 | 1,630 | G1, G1p |
 | [P3.02e](#p302e-the-stitch-workflow) | The stitch workflow | P3.02d | 1,230 | 1,600 | G1, G1c |
@@ -70,7 +71,7 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 | [P3.09a](#p309a-histo-scan-the-overview-the-tissue-and-the-focus-map) | Histo scan: the overview, the tissue and the focus map *(spec-first)* | P3.08 | 1,290 | 1,680 | G1, G1p, G2 |
 | [P3.09b](#p309b-the-histo-scan) | The histo scan. **Checkpoint D** | P3.09a | 1,160 | 1,510 | G1, **G2** |
 | [P3.10](#p310-milestone-3-close) | Milestone 3 close | All of M3 | 930 | 1,210 | **G3** |
-| | **In all** | | **22,610** | **29,390** | |
+| | **In all** | | **23,090** | **30,010** | |
 
 **G2 for the lock file:** every new extension crate adds itself to `Cargo.lock`, and P3.08 adds scikit-image and SciPy to its own `uv.lock`.
 
@@ -113,7 +114,7 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 
 | | |
 |---|---|
-| Crates | `tetera-ext-sdk`, `tetera-ext`, `tetera-workflows`, `tetera-api`, `python/tetera-ext` |
+| Crates | `tetera-ext-sdk`, `tetera-ext`, `tetera-workflows`, `tetera-api` |
 | Depends on | P3.01 |
 | ADRs | 0029 and 0025, amended |
 | Gates | G1, G1p |
@@ -128,17 +129,43 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
   - `read_frame(id, index)`: that frame, raw, lent as a snapped frame is (at most 8 at once).
 - **Compute workflows:** a workflow whose extension doesn't ask for `instrument` runs as a compute job, in parallel with hardware jobs. It can read datasets and make artifacts. Its artifacts belong to the dataset it names, which removes M2's rule that a workflow must first make a dataset.
 - **The extension API becomes 1.1** (Q69). ABI 1 doesn't change. An extension that uses a new call asks for `^1.1`; a 1.0 host refuses it at install and says why.
-- **Python:** the same calls, on its `Instrument`.
+- **Python:** the same calls, on its `Instrument`. **Moved to P3.02a′** when the phase was split before its code.
 
-**Out of scope.** Frames through a recipe (P3.02b). The GPU for workflows (P3.06b).
+**Out of scope.** Python's side (P3.02a′). Frames through a recipe (P3.02b). The GPU for workflows (P3.06b).
 
 **Try it.** `dataset-reads` (`tetera-api`): a test extension's compute workflow reads a 5 × 5 snake scan and makes a table of its frames' positions, while a capture runs.
 
-**Done when.** A compute workflow reads every frame of a scan and its positions, in Rust and in Python, while a hardware job runs.
+**Done when.** A compute workflow reads every frame of a scan and its positions, in Rust, while a hardware job runs.
 
-**Tests.** Each call, in both languages; a dataset that isn't there, and a frame past the end; a compute workflow that tries to move the stage, refused; two compute workflows at once beside a hardware job; a `^1.1` manifest against a 1.0 host. **Broken on purpose:** the choice of a compute job, and the frame index check.
+**Tests.** Each call; a dataset that isn't there, and a frame past the end; a compute workflow that tries to move the stage, refused; two compute workflows at once beside a hardware job; a `^1.1` manifest against a 1.0 host. **Broken on purpose:** the choice of a compute job, and the frame index check.
 
 **Open questions.** Q68, Q69.
+
+---
+
+## P3.02a′: Workflows that read datasets, in Python
+
+| | |
+|---|---|
+| Crates | `python/tetera-ext`, `tetera-ext` |
+| Depends on | P3.02a |
+| ADRs | 0029, amended |
+| Gates | G1, G1p |
+| First estimate | code 130 (the two calls in Python's SDK 90; a Python workflow's run without the instrument 40) · tests 250 · examples 60 · docs-as-code 20 · glue 20 = **480** (620 at ×1.3). From P3.02a's split, before its code |
+
+**Goal.** A Python workflow can do what P3.02a lets a Rust one do: read a saved dataset, and run beside the hardware jobs when its extension doesn't ask for the instrument.
+
+**Scope.** `dataset_info` and `read_frame` on Python's `Instrument`, a frame read lent as a snapped one is; a Python workflow without the `instrument` permission run as a compute job; an artifact kept with the dataset it names.
+
+**Out of scope.** Frames through a recipe (P3.02b).
+
+**Try it.** `dataset-reads` (`tetera-api`) gains a Python workflow beside the Rust one.
+
+**Done when.** A Python compute workflow reads every frame of a scan and its positions, while a hardware job runs.
+
+**Tests.** Each call; a dataset that isn't there, and a frame past the end; a Python compute workflow that tries to move the stage, refused; a Python and a Rust compute workflow at once beside a hardware job. **Broken on purpose:** the frame index check, on Python's side.
+
+**Open questions.** None new.
 
 ---
 
@@ -147,7 +174,7 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 | | |
 |---|---|
 | Crates | `tetera-workflows`, `tetera-store`, `tetera-api`, `tetera-ext-sdk`, `python/tetera-ext` |
-| Depends on | P3.02a |
+| Depends on | P3.02a′ |
 | ADRs | 0029, amended |
 | Gates | G1, G1p |
 | First estimate | code 520 (masters for recipes 180; the stock recipe 40; the geometry, stored and given 200; Python 100) · tests 520 · examples 120 · docs-as-code 40 · glue 40 = **1,240** (1,610 at ×1.3) |

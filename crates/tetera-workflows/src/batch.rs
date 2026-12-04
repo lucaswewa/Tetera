@@ -519,7 +519,7 @@ fn check_frames_input(plan: &Plan, frames: &str, spec: &DatasetSpec) -> Result<(
 }
 
 /// A frame's `samples`, of a dataset of `spec`, as the recipe takes them.
-fn frame_value(samples: Samples, spec: &DatasetSpec) -> Result<Value> {
+pub(crate) fn frame_value(samples: Samples, spec: &DatasetSpec) -> Result<Value> {
     let (w, h) = (spec.width, spec.height);
     let channels = spec.format.samples_per_pixel() as u8;
     Ok(match (spec.format, samples) {

@@ -1,6 +1,10 @@
 //! The `workflows` Thing (P2.06a″, ADR-0029): the extensions' workflows, with their parameters'
-//! schemas, and a run of one as a hardware job, which the `jobs` Thing follows and cancels. The
-//! stock workflows keep their own Things.
+//! schemas, and a run of one as a job, which the `jobs` Thing follows and cancels. The stock
+//! workflows keep their own Things.
+//!
+//! - **A workflow that may use the microscope** runs as a hardware job, after those before it.
+//! - **One whose extension doesn't have the `instrument` permission** runs as a compute job,
+//!   beside them (P3.02a): it reads saved datasets, and touches nothing else.
 
 use crate::camera::CameraThing;
 use crate::error;
@@ -16,7 +20,7 @@ use tetera_ext::{ExtensionWorkflow, Extensions};
 use tetera_hal::objective::ObjectiveMount;
 use tetera_jobs::{Job, JobContext, JobKind, JobService};
 use tetera_store::Store;
-use tetera_workflows::{WorkflowControl, WorkflowResult, WorkflowRig, run_workflow};
+use tetera_workflows::{WorkflowControl, WorkflowResult, WorkflowRig, run_compute, run_workflow};
 
 /// The extension a workflow is from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -73,8 +77,9 @@ struct Parts {
 }
 
 impl Parts {
-    /// Runs `workflow` with `params` as `ctx`'s job: the live view restarted after through the
-    /// camera Thing's sink, so it goes on counting.
+    /// Runs `workflow` with `params` as `ctx`'s job: on the instrument, the live view restarted
+    /// after through the camera Thing's sink, so it goes on counting; or, if it can't use the
+    /// microscope, on saved datasets alone.
     fn run(
         &self,
         workflow: &ExtensionWorkflow,
@@ -82,23 +87,6 @@ impl Parts {
         grace: Duration,
         ctx: &JobContext,
     ) -> Result<WorkflowResult> {
-        let instrument = &self.instrument;
-        let recipes = instrument.recipe_source();
-        let rig = WorkflowRig {
-            camera: instrument.camera.as_ref(),
-            stage: instrument.stage.as_ref(),
-            light: instrument.light.as_ref(),
-            bus: &instrument.bus,
-            store: &self.store,
-            live: self.camera.upgrade().map(|c| c.live_sink()),
-            objective: instrument.objectives.fitted(),
-            sensor_pixel_um: instrument.sensor_pixel_um(),
-            pixel_size_um: instrument.calibrated_pixel_um(),
-            instrument: instrument.describe(),
-            recipes: &*recipes,
-            registry: &instrument.registry(),
-            compute: &instrument.previews,
-        };
         let control = WorkflowControl {
             cancelled: &|| ctx.is_cancelled(),
             progress: &|done, message| ctx.progress(done, message),
@@ -109,15 +97,40 @@ impl Parts {
                 ));
             },
             overdue: &|| {
+                let after = match workflow.uses_instrument() {
+                    true => "; the instrument's next jobs wait for it",
+                    false => "",
+                };
                 ctx.log(format!(
-                    "`{}` still runs, {:.1} s after it was cancelled; the instrument's next jobs wait for it",
+                    "`{}` still runs, {:.1} s after it was cancelled{after}",
                     workflow.id,
                     grace.as_secs_f64()
                 ));
             },
             grace,
         };
-        let result = run_workflow(&rig, workflow, params, &control)?;
+        let result = if workflow.uses_instrument() {
+            let instrument = &self.instrument;
+            let recipes = instrument.recipe_source();
+            let rig = WorkflowRig {
+                camera: instrument.camera.as_ref(),
+                stage: instrument.stage.as_ref(),
+                light: instrument.light.as_ref(),
+                bus: &instrument.bus,
+                store: &self.store,
+                live: self.camera.upgrade().map(|c| c.live_sink()),
+                objective: instrument.objectives.fitted(),
+                sensor_pixel_um: instrument.sensor_pixel_um(),
+                pixel_size_um: instrument.calibrated_pixel_um(),
+                instrument: instrument.describe(),
+                recipes: &*recipes,
+                registry: &instrument.registry(),
+                compute: &instrument.previews,
+            };
+            run_workflow(&rig, workflow, params, &control)?
+        } else {
+            run_compute(&self.store, workflow, params, &control)?
+        };
         ctx.log(format!(
             "`{}` ended in {:.1} s",
             workflow.id, result.seconds
@@ -181,9 +194,10 @@ impl WorkflowsThing {
     }
 
     /// Runs workflow `workflow` with `parameters`, none when not given, as a hardware job after
-    /// those before it: the job, which the `jobs` Thing follows and cancels, its result the
-    /// workflow's, the datasets made and the time taken. Refused at once with a workflow that
-    /// isn't there, or with parameters it can't run with. The camera is put back as it was at
+    /// those before it, or, if its extension doesn't have the `instrument` permission, as a
+    /// compute job beside them: the job, which the `jobs` Thing follows and cancels, its result
+    /// the workflow's, the datasets made and the time taken. Refused at once with a workflow
+    /// that isn't there, or with parameters it can't run with. The camera is put back as it was at
     /// the end, whatever happens; the stage and the light stay where the workflow leaves them.
     /// A run that goes on ten seconds after it is cancelled is reported in the job's log if it
     /// is Rust's; a Python one is stopped, and its job's error says so.
@@ -199,7 +213,8 @@ impl WorkflowsThing {
 }
 
 impl WorkflowsThing {
-    /// Runs `workflow` with `parameters` as a hardware job: the job.
+    /// Runs `workflow` with `parameters` as a hardware job, or a compute job if it can't use
+    /// the microscope: the job.
     pub(crate) async fn submit(
         &self,
         workflow: String,
@@ -217,7 +232,12 @@ impl WorkflowsThing {
             workflow.check(&parameters)?;
             let jobs = parts.jobs.clone();
             let name = format!("workflow {}", workflow.id);
-            let id = jobs.submit(JobKind::Hardware, &name, 0, move |ctx| {
+            let kind = if workflow.uses_instrument() {
+                JobKind::Hardware
+            } else {
+                JobKind::Compute
+            };
+            let id = jobs.submit(kind, &name, 0, move |ctx| {
                 let result = parts.run(&workflow, &parameters, grace, ctx)?;
                 serde_json::to_value(&result)
                     .map_err(|e| Error::internal(format!("a workflow's result: {e}")))

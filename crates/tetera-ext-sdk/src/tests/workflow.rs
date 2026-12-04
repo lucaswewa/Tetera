@@ -29,7 +29,7 @@ unsafe extern "C" fn fake_instrument(
     // SAFETY: each test lends its `Fake`, and the SDK the request, for the call.
     let (fake, request) = unsafe { (&mut *ctx.cast::<Fake>(), request.as_str()) };
     let request = request.unwrap().to_owned();
-    let snaps = request.contains("\"snap\"");
+    let snaps = request.contains("\"snap\"") || request.contains("\"read_frame\"");
     fake.asked.push(request);
     if fake.answers.is_empty() {
         fake.answers.push((Status::OK, b"null".to_vec()));
@@ -158,6 +158,19 @@ fn each_request_has_one_json() {
                 message: "half".into(),
             },
             json!({ "call": "progress", "done": 0.5, "message": "half" }),
+        ),
+        (
+            Request::DatasetInfo {
+                dataset: "d1".into(),
+            },
+            json!({ "call": "dataset_info", "dataset": "d1" }),
+        ),
+        (
+            Request::ReadFrame {
+                dataset: "d1".into(),
+                index: 2,
+            },
+            json!({ "call": "read_frame", "dataset": "d1", "index": 2 }),
         ),
     ];
     for (request, written) in each {
@@ -428,4 +441,117 @@ fn a_call_to_a_workflow_that_isnt_abi_1s_fails() {
             );
         }
     }
+}
+
+#[test]
+fn only_the_calls_that_use_the_microscope_need_the_permission() {
+    let free = [
+        Request::Progress {
+            done: 0.5,
+            message: "half".into(),
+        },
+        Request::Release { frame: 1 },
+        Request::DatasetInfo {
+            dataset: "d1".into(),
+        },
+        Request::ReadFrame {
+            dataset: "d1".into(),
+            index: 0,
+        },
+    ];
+    for request in free {
+        assert!(!request.uses_instrument(), "{request:?}");
+    }
+    let to = Position::default();
+    for request in [
+        Request::State,
+        Request::Move { to },
+        Request::Autofocus,
+        Request::Finish,
+    ] {
+        assert!(request.uses_instrument(), "{request:?}");
+    }
+    assert!(Request::Snap(Snap::default()).uses_instrument());
+}
+
+#[test]
+fn a_saved_dataset_is_described_and_its_frames_read_lent_and_freed() {
+    let about = json!({
+        "id": "d1", "name": "scan", "frames": 2, "width": 2, "height": 1, "bayer": "RGGB",
+        "bits": 12, "pixel_size_um": 0.65, "objective": null,
+        "each": [
+            { "position": { "x": 1.0, "y": 2.0, "z": 3.0 }, "time_ms": 0.0 },
+            { "position": null, "time_ms": 40.5 },
+        ],
+    });
+    let answers = [
+        (Status::OK, about.to_string()),
+        (
+            Status::OK,
+            r#"{"frame":5,"position":{"x":1,"y":2,"z":3}}"#.to_owned(),
+        ),
+        (Status::OK, "null".to_owned()),
+        (Status::OK, r#"{"frame":6,"position":null}"#.to_owned()),
+        (Status::OK, "null".to_owned()),
+        (
+            Status::FAILED,
+            "dataset d1 has 2 frames: there is no frame 2".to_owned(),
+        ),
+    ];
+    let answers: Vec<(Status, &str)> = answers.iter().map(|(s, t)| (*s, t.as_str())).collect();
+    let asked = asking(&answers, |i| {
+        let info = i.dataset_info("d1").unwrap();
+        assert_eq!(
+            (info.frames, info.bayer.as_deref(), info.bits),
+            (2, Some("RGGB"), 12)
+        );
+        assert_eq!(
+            info.each[0].position,
+            Some(Position {
+                x: 1.0,
+                y: 2.0,
+                z: 3.0
+            })
+        );
+        assert_eq!((info.each[1].position, info.each[1].time_ms), (None, 40.5));
+        {
+            let frame = i.read_frame("d1", 0).unwrap();
+            assert_eq!(
+                frame.position(),
+                Position {
+                    x: 1.0,
+                    y: 2.0,
+                    z: 3.0
+                }
+            );
+            let Input::Raw(raw) = frame.image().unwrap() else {
+                panic!("not raw")
+            };
+            assert_eq!(raw.sites.row(0), [7, 8]);
+        }
+        // A frame whose place the dataset doesn't hold is nowhere, not at 0.
+        let frame = i.read_frame("d1", 1).unwrap();
+        assert!(frame.position().x.is_nan(), "{:?}", frame.position());
+        drop(frame);
+        let why = i.read_frame("d1", 2).err().unwrap();
+        assert_eq!(
+            why,
+            Stop::Failed("dataset d1 has 2 frames: there is no frame 2".into())
+        );
+    });
+    let asked: Vec<serde_json::Value> = asked
+        .iter()
+        .map(|a| serde_json::from_str(a).unwrap())
+        .collect();
+    assert_eq!(
+        asked,
+        [
+            json!({ "call": "dataset_info", "dataset": "d1" }),
+            json!({ "call": "read_frame", "dataset": "d1", "index": 0 }),
+            json!({ "call": "release", "frame": 5 }),
+            json!({ "call": "read_frame", "dataset": "d1", "index": 1 }),
+            json!({ "call": "release", "frame": 6 }),
+            json!({ "call": "read_frame", "dataset": "d1", "index": 2 }),
+        ]
+    );
 }

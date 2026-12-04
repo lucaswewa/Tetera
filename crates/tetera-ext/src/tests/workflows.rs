@@ -3,6 +3,7 @@
 
 use super::Scratch;
 use super::libraries::{library, workspace};
+use super::python_workflows::name;
 use crate::host::{Call, HOST};
 use crate::loader::{Loaded, load_library};
 use crate::workflows::{Answer, GRACE, Instrument, Run, Work};
@@ -144,6 +145,45 @@ impl Instrument for &mut Pretend {
                 id: "d1".into(),
                 frames: 1,
             }),
+            // A saved dataset, `d1`, of three frames.
+            Request::DatasetInfo { dataset } if dataset == "d1" => Answer::of(&DatasetAbout {
+                id: dataset,
+                name: "scan".into(),
+                frames: 3,
+                width: 4,
+                height: 2,
+                bayer: Some("RGGB".into()),
+                bits: 12,
+                pixel_size_um: 0.5,
+                objective: None,
+                each: vec![
+                    Place {
+                        position: Some(at),
+                        time_ms: 0.0,
+                    };
+                    3
+                ],
+            }),
+            Request::ReadFrame { dataset, index } if dataset == "d1" && index < 3 => {
+                self.taken += 1;
+                let number = self.taken;
+                self.out.push(number);
+                self.most_out = self.most_out.max(self.out.len());
+                let read = Read {
+                    frame: number,
+                    position: Some(at),
+                };
+                Ok(Answer {
+                    frame: Some(self.frame()),
+                    ..Answer::of(&read)?
+                })
+            }
+            Request::ReadFrame { index, .. } if index >= 3 => Err(Error::invalid_argument(
+                format!("there is no frame {index} of 3"),
+            )),
+            Request::DatasetInfo { dataset } | Request::ReadFrame { dataset, .. } => {
+                Err(Error::not_found(format!("there is no dataset {dataset}")))
+            }
         }
     }
 }
@@ -374,6 +414,82 @@ fn without_the_permission_the_instrument_isnt_lent() {
     assert_eq!(result.unwrap(), json!({ "did": "nothing" }));
 }
 
+/// `fixture.reads`, its extension given `permissions`.
+fn reader(permissions: &str) -> Loaded {
+    let manifest = manifest(permissions)
+        .replace("org.example.workflow", "org.example.reader")
+        .replace("fixture.does", "fixture.reads")
+        .replace("libext_fixture_workflow", "libext_fixture_reader");
+    let manifest = Manifest::parse(&manifest).unwrap();
+    let path = library("ext-fixture-reader");
+    load_library(&path, &manifest, Err("none".into()), None).unwrap()
+}
+
+/// Runs `fixture.reads` on `pretend`: its result.
+fn reads(loaded: &Loaded, params: Json, pretend: &mut Pretend) -> Result<Json> {
+    let mut lent = pretend;
+    let run = Run {
+        instrument: &mut lent,
+        cancelled: &|| false,
+        overdue: &|| {},
+        grace: GRACE,
+    };
+    loaded.run_workflow("fixture.reads", &params, run)
+}
+
+#[test]
+fn without_the_permission_a_workflow_still_reads_saved_datasets() {
+    for permissions in ["", NAMED] {
+        let loaded = reader(permissions);
+        let mut pretend = Pretend::default();
+        let params = json!({ "does": "reads", "dataset": "d1" });
+        let result = reads(&loaded, params, &mut pretend).unwrap();
+        assert_eq!(result["about"]["frames"], 3, "{permissions:?}");
+        assert_eq!(
+            result["positions"],
+            json!([[1.0, 2.0, 3.0], [1.0, 2.0, 3.0], [1.0, 2.0, 3.0]])
+        );
+        // Each frame read is lent, then freed: its samples are its number.
+        assert_eq!(result["sums"], json!([8, 16, 24]));
+        assert_eq!((pretend.out.len(), pretend.most_out), (0, 1));
+        let calls: Vec<&str> = pretend.asked.iter().map(name).collect();
+        let each = ["read_frame", "progress", "release"];
+        let wanted: Vec<&str> = std::iter::once("dataset_info")
+            .chain(each.iter().copied().cycle().take(9))
+            .collect();
+        assert_eq!(calls, wanted, "{permissions:?}");
+    }
+}
+
+#[test]
+fn without_the_permission_the_microscope_is_refused_and_frames_read_are_counted() {
+    let loaded = reader("");
+    let mut pretend = Pretend::default();
+    let mut refused = |params: Json| {
+        let why = reads(&loaded, params, &mut pretend).unwrap_err();
+        why.message().to_owned()
+    };
+    let why = refused(json!({ "does": "moves" }));
+    assert!(
+        why.contains("doesn't name the `instrument` permission"),
+        "{why}"
+    );
+    let why = refused(json!({ "does": "holds", "dataset": "d1", "count": 9 }));
+    assert!(why.contains("8 frames are lent already"), "{why}");
+    let why = refused(json!({ "does": "frame", "dataset": "d1", "index": 3 }));
+    assert!(why.contains("there is no frame 3 of 3"), "{why}");
+    let why = refused(json!({ "does": "frame", "dataset": "d2", "index": 0 }));
+    assert!(why.contains("there is no dataset d2"), "{why}");
+    // The move never reached the instrument; eight frames read were lent at once.
+    assert!(
+        !pretend
+            .asked
+            .iter()
+            .any(|r| matches!(r, Request::Move { .. }))
+    );
+    assert_eq!((pretend.most_out, pretend.out.len()), (8, 0));
+}
+
 #[test]
 fn cancelled_its_next_call_says_so_and_it_ends() {
     let mut pretend = Pretend::cancelling(3);
@@ -511,7 +627,7 @@ fn a_call_that_isnt_abi_1s_is_refused() {
         ),
         (b"{\"call\":\"release\",\"frame\":5}", "there is no frame 5"),
     ] {
-        let work = Work::new(Some(&mut lent), &never, super::artifacts::maker());
+        let work = Work::new(&mut lent, true, &never, super::artifacts::maker());
         refused(Some(work), request, said);
     }
     assert_eq!(pretend.asked, []);
@@ -538,12 +654,17 @@ fn a_call_that_isnt_abi_1s_is_refused() {
     );
 }
 
-/// Extensions in `scratch`, each the fixture under an ID of its own.
+/// Extensions in `scratch`, each the fixture under an ID of its own, with the `instrument`.
 fn installed(scratch: &Scratch, ids: &[&str]) -> Extensions {
+    installed_with(scratch, ids, NAMED)
+}
+
+/// Extensions in `scratch`, each the fixture under an ID of its own, with `permissions`.
+fn installed_with(scratch: &Scratch, ids: &[&str], permissions: &str) -> Extensions {
     let root = scratch.0.join("extensions");
     for id in ids {
         let mut writer = Writer::new();
-        let manifest = manifest(NAMED).replace("org.example.workflow", id);
+        let manifest = manifest(permissions).replace("org.example.workflow", id);
         let library = std::fs::read(library("ext-fixture-workflow")).unwrap();
         writer
             .file("manifest.toml", manifest.as_bytes())
@@ -590,6 +711,17 @@ fn the_workflows_loaded_are_listed_and_found() {
         extensions.workflow("fixture.other").unwrap_err().kind(),
         ErrorKind::NotFound
     );
+}
+
+#[test]
+fn a_workflow_uses_the_microscope_only_if_its_extension_asks_for_it() {
+    // The server runs one that doesn't as a compute job, beside the microscope's jobs.
+    for (permissions, uses) in [(NAMED, true), ("", false)] {
+        let scratch = Scratch::new();
+        let extensions = installed_with(&scratch, &["org.example.one"], permissions);
+        let workflow = extensions.workflow(ID).unwrap();
+        assert_eq!(workflow.uses_instrument(), uses, "{permissions:?}");
+    }
 }
 
 #[test]

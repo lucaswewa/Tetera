@@ -240,3 +240,14 @@ fn the_host_in_memory_keeps_those_that_its_runs_finish() {
     assert!(why.contains("a bad name"), "{why}");
     assert_eq!(step.artifacts(), []);
 }
+
+#[test]
+fn a_workflows_artifact_may_name_the_dataset_it_is_kept_with() {
+    let named = serde_json::to_value(report("r").dataset("d1")).unwrap();
+    assert_eq!(named["dataset"], "d1");
+    // Unnamed, it says nothing, as a host of 1.0 expects.
+    let unnamed = serde_json::to_value(report("r")).unwrap();
+    assert!(unnamed.get("dataset").is_none(), "{unnamed}");
+    let back: NewArtifact = serde_json::from_value(named).unwrap();
+    assert_eq!(back, report("r").dataset("d1"));
+}

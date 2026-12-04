@@ -101,15 +101,25 @@ fn an_unknown_field_is_refused_by_its_name_wherever_it_is() {
 
 #[test]
 fn the_extension_api_range_is_checked_against_this_one() {
-    assert_eq!(EXTENSION_API, Version::new(1, 0, 0));
-    for range in ["^1", "1", ">=1.0.0, <2", "~1.0"] {
+    assert_eq!(EXTENSION_API, Version::new(1, 1, 0));
+    for range in ["^1", "1", ">=1.0.0, <2", "~1.1", "^1.1"] {
         let text = with("\"^1\"", &format!("\"{range}\""));
         assert!(Manifest::parse(&text).is_ok(), "{range}");
     }
     refused_by(
-        &with("\"^1\"", "\">=1.1\""),
+        &with("\"^1\"", "\">=1.2\""),
         Guard::Api,
-        "needs the extension API >=1.1, and this Tetera offers 1.0.0",
+        "needs the extension API >=1.2, and this Tetera offers 1.1.0",
+    );
+    // An extension that reads datasets asks for 1.1: a Tetera of 1.0 refuses it, and says why.
+    let text = with("\"^1\"", "\"^1.1\"");
+    let refusal = Manifest::parse_for(&text, &Version::new(1, 0, 0)).unwrap_err();
+    assert_eq!(refusal.guard, Guard::Api, "{refusal}");
+    assert!(
+        refusal
+            .reason
+            .contains("needs the extension API ^1.1, and this Tetera offers 1.0.0"),
+        "{refusal}"
     );
     let text = with("\"^1\"", "\"^1.4\"");
     assert_eq!(Manifest::parse(&text).unwrap_err().guard, Guard::Api);
@@ -122,7 +132,7 @@ fn a_newer_manifest_is_refused_by_its_range_not_by_its_new_fields() {
     refused_by(
         &text,
         Guard::Api,
-        "needs the extension API ^2, and this Tetera offers 1.0.0",
+        "needs the extension API ^2, and this Tetera offers 1.1.0",
     );
     // Under the API it was written for, its new field is the one refused, by name.
     let refusal = Manifest::parse_for(&text, &Version::new(2, 0, 0)).unwrap_err();

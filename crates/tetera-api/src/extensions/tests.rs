@@ -287,7 +287,7 @@ async fn an_extension_that_fails_to_load_degrades_the_status() {
     assert_eq!(
         health["reasons"],
         json!([format!(
-            "`{ID}` 1.2.3 failed to load: it needs the extension API ^2, and this Tetera offers 1.0.0"
+            "`{ID}` 1.2.3 failed to load: it needs the extension API ^2, and this Tetera offers 1.1.0"
         )])
     );
 }

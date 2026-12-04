@@ -92,3 +92,10 @@
 7. **The answer is the job.** The app follows it, then shows the artifacts that the panel names.
 
 **Not done:** a node of several inputs, and one that gives no image. Both are refused, with why.
+
+## Amendment: P3.02a, an artifact names its dataset
+
+1. **A workflow's artifact may name the dataset it is kept with** (extension API 1.1). Without a name, it is kept as before: with the dataset the run is making, or the last one it finished.
+2. **A workflow doesn't need the `instrument` permission for its artifacts any more.** This replaces the first half of item 7 of P2.07a′'s amendment. A cancel still stops it at its next artifact.
+3. **A compute workflow makes no dataset,** so each of its artifacts must name one. One that doesn't is refused.
+4. **A node's artifact can't name a dataset.** It is kept as before, with the frames it was made from.

@@ -94,6 +94,9 @@ impl Instrument for Pretend {
             Request::Release { .. } | Request::Dataset(_) | Request::Progress { .. } => {
                 Answer::of(&())
             }
+            Request::DatasetInfo { dataset } | Request::ReadFrame { dataset, .. } => Err(
+                tetera_core::Error::not_found(format!("there is no dataset {dataset}")),
+            ),
         }
     }
 }

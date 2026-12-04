@@ -403,7 +403,7 @@ fn an_extension_this_tetera_can_no_longer_take_fails_its_plan() {
         }
     };
     fs::write(&manifest, with("\"^1\"", "\"^2\"")).unwrap();
-    failed("it needs the extension API ^2, and this Tetera offers 1.0.0");
+    failed("it needs the extension API ^2, and this Tetera offers 1.1.0");
     fs::write(&manifest, with("org.example.invert", "org.example.other")).unwrap();
     failed("its folder holds org.example.other 1.2.3, not org.example.invert 1.2.3");
     fs::write(&manifest, with("\"1.2.3\"", "\"1.2.4\"")).unwrap();

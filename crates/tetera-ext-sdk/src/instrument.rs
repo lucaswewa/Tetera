@@ -2,11 +2,14 @@
 //!
 //! - **Each call is data:** a [`Request`], and its answer, as JSON. They are the same for a
 //!   Rust workflow and a Python one.
-//! - **Each needs the `instrument` permission.** Refused, the call's error says why.
+//! - **Those that use the microscope need the `instrument` permission.** Refused, the call's
+//!   error says why. Reading a saved dataset, saying how far the run has got and freeing a
+//!   frame don't (API 1.1): a workflow without the permission runs as a compute job, beside
+//!   the microscope's jobs.
 //! - **Once the run is cancelled, every call gives [`Stop::Cancelled`].** A workflow passes it
 //!   on with `?`, and so ends.
 //! - **A frame is the host's memory,** lent until its [`Frame`] drops. At most [`MAX_FRAMES`]
-//!   are lent at once.
+//!   are lent at once: those taken and those read from datasets, together.
 //!
 //! Positions are in µm, and times in ms.
 
@@ -59,6 +62,32 @@ pub enum Request {
         /// What it is doing.
         message: String,
     },
+    /// What a saved dataset holds: a [`DatasetAbout`] (API 1.1).
+    DatasetInfo {
+        /// The dataset's ID.
+        dataset: String,
+    },
+    /// Lends one of a saved dataset's frames, raw, as the camera took it: a [`Read`], and the
+    /// frame (API 1.1).
+    ReadFrame {
+        /// The dataset's ID.
+        dataset: String,
+        /// The frame's index, from 0.
+        index: u64,
+    },
+}
+
+impl Request {
+    /// Whether it uses the microscope, and so needs the `instrument` permission.
+    pub fn uses_instrument(&self) -> bool {
+        !matches!(
+            self,
+            Self::Progress { .. }
+                | Self::Release { .. }
+                | Self::DatasetInfo { .. }
+                | Self::ReadFrame { .. }
+        )
+    }
 }
 
 /// A position of the stage, µm.
@@ -181,6 +210,56 @@ pub struct Made {
     /// How many frames it has.
     pub frames: u64,
 }
+
+/// What a saved dataset holds (API 1.1).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DatasetAbout {
+    /// Its ID.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// How many frames it has.
+    pub frames: u64,
+    /// A frame's width, pixels.
+    pub width: u32,
+    /// A frame's height, pixels.
+    pub height: u32,
+    /// The colour filter's layout, such as `"RGGB"`: none for a grey camera.
+    pub bayer: Option<String>,
+    /// How many bits of each sample the camera uses.
+    pub bits: u8,
+    /// A pixel's size at the sample, µm. Every saved dataset has one.
+    pub pixel_size_um: f64,
+    /// The objective it was taken with, if it is known.
+    pub objective: Option<Objective>,
+    /// Where and when each frame was taken, in order.
+    pub each: Vec<Place>,
+}
+
+/// Where and when one of a dataset's frames was taken.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Place {
+    /// Where the stage was, if the dataset holds it.
+    pub position: Option<Position>,
+    /// When its exposure started, ms after the first frame's.
+    pub time_ms: f64,
+}
+
+/// A frame read from a dataset, as the host answers (API 1.1).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Read {
+    /// Its number, while it is lent.
+    pub frame: u64,
+    /// Where the stage was, if the dataset holds it.
+    pub position: Option<Position>,
+}
+
+/// Where a frame was taken when the dataset doesn't say: not a number.
+const NOWHERE: Position = Position {
+    x: f64::NAN,
+    y: f64::NAN,
+    z: f64::NAN,
+};
 
 /// Why a workflow stops before its end.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -317,6 +396,30 @@ impl<'a> Instrument<'a> {
         self.answer(&Request::Progress { done, message })
     }
 
+    /// What saved dataset `dataset` holds: its frames' size and format, the objective, and
+    /// where and when each frame was taken (API 1.1).
+    pub fn dataset_info(&self, dataset: &str) -> Result<DatasetAbout, Stop> {
+        let dataset = dataset.to_owned();
+        self.answer(&Request::DatasetInfo { dataset })
+    }
+
+    /// Frame `index` of saved dataset `dataset`, from 0, raw, as the camera took it (API 1.1).
+    /// It is lent as a frame taken is, and counts towards [`MAX_FRAMES`]. Its position is
+    /// not a number if the dataset doesn't hold one.
+    pub fn read_frame(&self, dataset: &str, index: u64) -> Result<Frame<'_>, Stop> {
+        let dataset = dataset.to_owned();
+        let (read, value) = self.ask::<Read>(&Request::ReadFrame { dataset, index })?;
+        Ok(Frame {
+            instrument: self,
+            value,
+            snapped: Snapped {
+                frame: read.frame,
+                position: read.position.unwrap_or(NOWHERE),
+                numbers: BTreeMap::new(),
+            },
+        })
+    }
+
     /// The artifacts that this run makes, kept with its datasets (P2.07a′).
     pub fn artifacts(&self) -> crate::artifact::Artifacts<'_> {
         crate::artifact::Artifacts::new(self.table, self.ctx)
@@ -329,7 +432,7 @@ impl<'a> Instrument<'a> {
     }
 }
 
-/// A frame the instrument took, lent until this drops.
+/// A frame the instrument took, or one read from a dataset, lent until this drops.
 pub struct Frame<'a> {
     instrument: &'a Instrument<'a>,
     value: Value,
@@ -343,7 +446,7 @@ impl Frame<'_> {
         Ok(unsafe { Input::read(&self.value) }?)
     }
 
-    /// Where the stage was.
+    /// Where the stage was: not a number for a frame read from a dataset that doesn't say.
     pub fn position(&self) -> Position {
         self.snapped.position
     }
