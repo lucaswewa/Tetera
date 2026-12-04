@@ -32,7 +32,7 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P2.07b′ | A panel's actions | Done | [P2.07b′](P2.07b2-a-panels-actions.md) |
 | P2.08a | The developer kit | Done | [P2.08a](P2.08a-the-developer-kit.md) |
 | P2.08a′ | The developer kit's install, and the guide | Done | [P2.08a′](P2.08a2-install-and-the-guide.md) |
-| P2.08b | Milestone 2 close | In review | [P2.08b](P2.08b-milestone-2-close.md) |
+| P2.08b | Milestone 2 close | Done, the owner's demo to come | [P2.08b](P2.08b-milestone-2-close.md) |
 
 Between phases:
 
