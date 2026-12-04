@@ -331,3 +331,15 @@ It takes the place of P2.07b's test, as its example has changed.
 - [ ] In `ext-mine/Cargo.toml`, `panic = "abort"` in place of `panic = "unwind"`, and pack it again — expect it refused: *its panics don't unwind*.
 - [ ] `cargo run --release -p tetera-kit --example kit -- --python` — expect both templates made, tested and packed; a package without its panel refused; and the seven samples packed.
 - **Result:** see the [notes](notes/P2.08a-the-developer-kit.md#manual-test).
+
+## P2.08a′: The developer kit's install, and the guide
+
+- **Prerequisites:** the phase's branch; uv for the Python half. Use port 8311 in place of 8310, and a new data folder: `cargo run --release -p tetera-server -- --port 8311 --data-root <a new folder>`, and `--server http://127.0.0.1:8311` for each install.
+- [ ] With no server running, the guide's install command — expect it to fail: *doesn't answer*.
+- [ ] Follow [the guide](../extensions/guide.md)'s first page, steps 1 to 6, in Rust — expect *Installed org.example.mine 0.1.0*, then *It is used from the server's next start*. After a restart, the same command — expect *The server has loaded it*.
+- [ ] The two pictures of step 6 — expect the second half as bright.
+- [ ] Change `ext-mine/README.md`, pack and install without a new version — expect it refused: *give this one another version*. With version 0.1.1 — expect it installed, and loaded after a restart.
+- [ ] The same four in Python, on a new data folder.
+- [ ] Run the node on a dataset, as the guide says — expect the job to succeed. Make the node always fail, and run it again — expect the job's error to say why. In the live view, no picture comes, and in Python the log says why.
+- [ ] `cargo run --release -p tetera-kit --example install -- --python` — expect both extensions loaded, and the live view's mean halved by each.
+- **Result:** see the [notes](notes/P2.08a2-install-and-the-guide.md#manual-test).

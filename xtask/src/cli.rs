@@ -26,8 +26,8 @@ tasks:
   mutants [options]         cargo mutants, each mutant's package built from clean: WSL's clock
                             steps (R11) can leave a mutant untested; the options are its own,
                             for example: -p <crate> -f <file>, or --in-diff <diff>
-  ext <new|pack> [options]  make an extension of Tetera from a template, or pack one (P2.08a);
-                            `ext help` says more
+  ext <new|pack|install>    make an extension of Tetera from a template, pack one, or install
+                            one on a server (P2.08a); `ext help` says more
   doctor                    check this machine's tools, disk and memory
   perf                      run the budget examples, and write docs/performance/m1-baseline.md
   soak [options]            the release server under load, watched for growth:

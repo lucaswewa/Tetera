@@ -1,13 +1,15 @@
-//! Tetera's extension kit (P2.08a, plan §6.12): a new extension from a template, and an
-//! extension's package. `cargo xtask ext` runs it.
+//! Tetera's extension kit (P2.08a, plan §6.12): a new extension from a template, an extension's
+//! package, and its install on a server (P2.08a′). `cargo xtask ext` runs it.
 //!
 //! It is a program of its own, so that `xtask`, which runs the gates, doesn't depend on the
 //! code that they check.
 
 pub mod create;
+pub mod install;
 pub mod pack;
 
 pub use create::{Language, create};
+pub use install::{Installed, Server, Start};
 pub use pack::{Packed, Tools, pack};
 
 use std::path::{Path, PathBuf};
