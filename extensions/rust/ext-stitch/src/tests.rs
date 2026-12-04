@@ -406,3 +406,323 @@ fn a_picture_is_cut_binned_and_moved() {
     assert_eq!(&p.moved([-1.0, 1.0]).values()[..4], [4.0, 4.0, 5.0, 6.0]);
     assert_eq!(&p.moved([0.25, 0.5]).values()[..2], [2.25, 3.25]);
 }
+
+#[test]
+fn a_pairs_windows_give_the_same_shift_as_its_whole_tiles() {
+    let grid = Grid {
+        columns: 3,
+        rows: 3,
+        size: [384, 288],
+        overlap: 0.25,
+        stage_error: 5.0,
+        tissue: 0.9,
+        seed: 4,
+        ..Grid::default()
+    };
+    let scan = grid.scan();
+    // Binned first in tiles of more than 128, as larger tiles are past 1,024.
+    for (radius, longest) in [(64.0, 1024), (64.0, 128), (400.0, 1024)] {
+        let options = Options {
+            radius,
+            longest,
+            ..Options::default()
+        };
+        let found = shifts(&scan.tiles, &options);
+        assert_eq!(found.len(), 12);
+        for (pair, whole) in found {
+            let (a, b) = (&scan.tiles[pair.first], &scan.tiles[pair.second]);
+            let [wa, wb] = windows(&a.frame(), &b.frame(), &options);
+            let cut = |tile: &Tile, w: Window| Tile {
+                picture: tile.picture.cut(w.at, w.size),
+                expected: [0, 1].map(|k| tile.expected[k] + w.at[k] as f64),
+            };
+            let (whole, cut) = (
+                whole.expect("a shift"),
+                shift(&cut(a, wa), &cut(b, wb), &options).expect("a shift"),
+            );
+            let moved = [0, 1].map(|k| cut.shift[k] - wb.at[k] as f64 + wa.at[k] as f64);
+            assert!(
+                off(moved, whole.shift) < 1e-9,
+                "{pair:?} at {radius}, {longest}"
+            );
+            assert_eq!(cut.confidence, whole.confidence);
+            if radius == 64.0 {
+                // Along the overlap, a window is it and the reach about it, not the tile.
+                let across = pair.second == pair.first + 1 && pair.first / 3 == pair.second / 3;
+                let k = usize::from(!across);
+                for w in [wa, wb] {
+                    assert!(w.size[k] < [384, 288][k] * 2 / 3, "{w:?} of {pair:?}");
+                    assert_eq!(w.size[1 - k], [384, 288][1 - k], "{w:?} of {pair:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_window_is_the_overlap_widened_by_the_searchs_reach() {
+    // Tiles of 300 × 200, searched first in bins of 3 across and 2 down: the search reaches
+    // the radius, two bins, a pixel for each of the two rounds, and one more past the overlap.
+    // So 20 + 6 + 2 + 1 = 29 across, and 20 + 4 + 2 + 1 = 27 down.
+    let options = Options {
+        radius: 19.5,
+        longest: 100,
+        ..Options::default()
+    };
+    let frame = |x: f64, y: f64| Frame {
+        expected: [x, y],
+        size: [300, 200],
+    };
+    let first = frame(1_000.0, 1_000.0);
+    let window = |at: [usize; 2], size: [usize; 2]| Window { at, size };
+    for (second, want) in [
+        // To the right by 240, and 3 down: the first's last 60 across and 29 more.
+        (
+            frame(1_240.0, 1_003.0),
+            [window([211, 0], [89, 200]), window([0, 0], [89, 200])],
+        ),
+        // To the left, as a snake's row goes back, and 4 up.
+        (
+            frame(760.0, 996.0),
+            [window([0, 0], [89, 200]), window([211, 0], [89, 200])],
+        ),
+        // Below by 160, and 5 to the right: the first's last 40 down and 27 more.
+        (
+            frame(1_005.0, 1_160.0),
+            [window([0, 133], [300, 67]), window([0, 0], [300, 67])],
+        ),
+        // Above, a fraction rounded: by −160.4, so −160.
+        (
+            frame(1_000.0, 839.6),
+            [window([0, 0], [300, 67]), window([0, 133], [300, 67])],
+        ),
+    ] {
+        assert_eq!(windows(&first, &second, &options), want, "{second:?}");
+    }
+    // A radius as large as a tile: the whole of each.
+    let wide = Options {
+        radius: 300.0,
+        ..options
+    };
+    let whole = window([0, 0], [300, 200]);
+    assert_eq!(windows(&first, &frame(1_240.0, 1_003.0), &wide), [whole; 2]);
+}
+
+#[test]
+fn a_colours_grey_weighs_green_twice_in_its_window() {
+    use crate::mosaic::Colour;
+    // 4 × 3: at (x, y), red 10x, green 20y + 1 and blue 40.
+    let samples = (0..3u8)
+        .flat_map(|y| (0..4u8).flat_map(move |x| [10 * x, 20 * y + 1, 40]))
+        .collect();
+    let colour = Colour::new(4, 3, samples).unwrap();
+    assert_eq!((colour.size(), colour.bytes()), ([4, 3], 36));
+    let grey = colour.grey(Window {
+        at: [1, 1],
+        size: [3, 2],
+    });
+    assert_eq!((grey.width(), grey.height()), (3, 2));
+    let want: Vec<f32> = [(1, 1), (2, 1), (3, 1), (1, 2), (2, 2), (3, 2)]
+        .map(|(x, y): (u8, u8)| (f32::from(10 * x) + 2.0 * f32::from(20 * y + 1) + 40.0) / 4.0)
+        .to_vec();
+    assert_eq!(grey.values(), want);
+    assert!(Colour::new(4, 3, vec![0; 35]).is_err());
+    assert!(Colour::new(0, 3, Vec::new()).is_err());
+}
+
+#[test]
+fn the_stage_puts_each_tile_where_the_geometry_says() {
+    use tetera_ext_sdk::instrument::{DatasetAbout, Geometry, Place, Position};
+    let (cos, sin) = (30f64.to_radians().cos(), 30f64.to_radians().sin());
+    let m = [[0.5 * cos, -0.5 * sin], [0.5 * sin, 0.5 * cos]];
+    let at = |dx: f64, dy: f64| Place {
+        position: Some(Position {
+            x: 100.0 + m[0][0] * dx + m[0][1] * dy,
+            y: 200.0 + m[1][0] * dx + m[1][1] * dy,
+            z: 5.0,
+        }),
+        time_ms: 0.0,
+    };
+    let mut about = DatasetAbout {
+        id: "d".into(),
+        name: "scan".into(),
+        frames: 3,
+        width: 160,
+        height: 120,
+        bayer: None,
+        bits: 12,
+        pixel_size_um: 0.5,
+        objective: None,
+        each: vec![at(0.0, 0.0), at(150.0, 0.0), at(-20.0, 90.0)],
+        geometry: Geometry {
+            pixel_size_um: 0.5,
+            width: 160,
+            height: 120,
+            angle_deg: 30.0,
+            camera_to_stage: m,
+            calibration: None,
+        },
+    };
+    let frames = crate::workflow::expected(&about).unwrap();
+    let want = [[0.0, 0.0], [150.0, 0.0], [-20.0, 90.0]];
+    for (frame, want) in frames.iter().zip(want) {
+        assert!(off(frame.expected, want) < 1e-9, "{frame:?}");
+        assert_eq!(frame.size, [160, 120]);
+    }
+    let why = |about: &DatasetAbout| match crate::workflow::expected(about) {
+        Err(tetera_ext_sdk::Stop::Failed(why)) => why,
+        other => panic!("{other:?}"),
+    };
+    about.each[2].position.as_mut().unwrap().y = f64::NAN;
+    assert_eq!(why(&about), "tile 2 has no stage position");
+    about.each[2].position = None;
+    assert_eq!(why(&about), "tile 2 has no stage position");
+    about.geometry.camera_to_stage = [[0.5, 1.0], [0.25, 0.5]];
+    assert!(why(&about).contains("can't be undone"), "{}", why(&about));
+    about.frames = 0;
+    assert_eq!(why(&about), "dataset d has no tiles to stitch");
+    // Tiles with no rows, or no columns, are none either.
+    about.frames = 3;
+    for size in [[160, 0], [0, 120]] {
+        [about.width, about.height] = size;
+        assert_eq!(why(&about), "dataset d has no tiles to stitch", "{size:?}");
+    }
+}
+
+#[test]
+fn feathering_weighs_a_pixel_by_its_distance_to_its_tiles_edge() {
+    use crate::mosaic::weight;
+    let size = [10, 6];
+    assert_eq!(weight(0.0, 0.0, size), 0.5, "a corner");
+    assert_eq!(weight(9.0, 3.0, size), 0.5, "the right edge");
+    assert_eq!(weight(4.0, 5.0, size), 0.5, "the bottom edge");
+    assert_eq!(
+        weight(4.5, 2.5, size),
+        3.0,
+        "the middle: half the shorter side"
+    );
+    assert_eq!(weight(1.0, 2.5, size), 1.5, "nearer the left than the top");
+    assert_eq!(weight(0.25, 2.5, size), 0.75, "between pixels");
+    assert_eq!(weight(-0.75, 2.5, size), 0.0, "past the edge");
+}
+
+#[test]
+fn a_bands_tiles_are_those_over_its_rows() {
+    use crate::mosaic::Layout;
+    // Moved so that the mosaic starts at (0, 0), by whole pixels.
+    let places = [[-3.5, 10.0], [86.5, 10.5], [-3.5, 89.5], [86.5, 90.0]];
+    let layout = Layout::new(&places, [100, 100]).unwrap();
+    assert_eq!(
+        layout.places,
+        [[0.5, 0.0], [90.5, 0.5], [0.5, 79.5], [90.5, 80.0]]
+    );
+    assert_eq!(layout.size, [190, 180]);
+    let rows: Vec<_> = (0..4).map(|i| layout.rows(i)).collect();
+    assert_eq!(rows, [0..100, 1..100, 80..179, 80..180]);
+    for (band, over) in [
+        (0..1, vec![0]),
+        (0..80, vec![0, 1]),
+        (79..81, vec![0, 1, 2, 3]),
+        (100..180, vec![2, 3]),
+        (179..180, vec![3]),
+        (180..200, vec![]),
+    ] {
+        assert_eq!(layout.over(&band), over, "{band:?}");
+    }
+    assert!(Layout::new(&[], [10, 10]).is_err());
+    assert!(Layout::new(&[[f64::NAN, 0.0]], [10, 10]).is_err());
+    // A band's rows, if not asked: whole chunks within 256 MiB, at least one.
+    use crate::workflow::band_rows;
+    assert_eq!(band_rows(1_000, None), 16_384);
+    assert_eq!(band_rows(100_000, None), 512);
+    assert_eq!(band_rows(100_000, Some(7)), 7);
+}
+
+#[test]
+fn a_bands_regions_are_as_wide_as_a_region_may_be() {
+    use crate::workflow::regions;
+    use tetera_ext_sdk::artifact::MAX_REGION_BYTES;
+    for (width, rows, many) in [(100_000, 512, 3), (10, 512, 1), (5, 30_000_000, 5)] {
+        let cut: Vec<_> = regions(width, rows).collect();
+        assert_eq!(cut.len(), many, "{width} × {rows}");
+        // From the left to the right edge, each where the last ended.
+        assert_eq!((cut[0].start, cut[many - 1].end), (0, width));
+        assert!(cut.windows(2).all(|w| w[0].end == w[1].start));
+        // Each fits, and the first is as wide as fits, or a column.
+        let bytes = |columns: u32| columns as usize * rows * 3;
+        assert!(
+            cut.iter()
+                .all(|c| c.len() == 1 || bytes(c.len() as u32) <= MAX_REGION_BYTES)
+        );
+        let first = cut[0].len() as u32;
+        assert!(first == width || first == 1 || bytes(first + 1) > MAX_REGION_BYTES);
+    }
+}
+
+#[test]
+fn a_band_blends_its_tiles_feathered_between_their_pixels() {
+    use crate::mosaic::{Band, Colour, Layout};
+    // A ramp across, 10 a pixel in red; flat green and blue, 100 and 200.
+    let ramp = |w: usize, h: usize| {
+        let samples = (0..h)
+            .flat_map(|_| (0..w).flat_map(|u| [10 * u as u8, 100, 200]))
+            .collect();
+        Colour::new(w, h, samples).unwrap()
+    };
+    // Between its pixels, a quarter of the way: as the ramp a quarter back.
+    let layout = Layout::new(&[[0.25, 0.0]], [12, 3]).unwrap();
+    let mut band = Band::new(0..3, layout.size[0]);
+    band.add(&ramp(12, 3), layout.places[0]);
+    let pixels = band.pixels(0..layout.size[0]);
+    assert_eq!(layout.size, [12, 3]);
+    let first: Vec<u8> = pixels[..36].chunks(3).map(|p| p[0]).collect();
+    assert_eq!(first, [0, 8, 18, 28, 38, 48, 58, 68, 78, 88, 98, 108]);
+    for row in pixels.chunks(36) {
+        assert_eq!(&row[..3], [0, 0, 0], "black where no tile reaches");
+        assert!(row[3..].chunks(3).all(|p| p[1..] == [100, 200]), "{row:?}");
+    }
+    // Two flat tiles overlapping: each alone, then from one to the other, feathered.
+    let flat = |v: u8| Colour::new(10, 9, vec![v; 270]).unwrap();
+    let mut band = Band::new(4..5, 17);
+    band.add(&flat(40), [0.0, 0.0]);
+    band.add(&flat(240), [7.0, 0.0]);
+    let row: Vec<u8> = band.pixels(0..17).chunks(3).map(|p| p[0]).collect();
+    assert_eq!(&row[..7], [40; 7]);
+    assert_eq!(&row[10..], [240; 7]);
+    // At 7, 8 and 9: the first's weights 2.5, 1.5, 0.5 against the second's 0.5, 1.5, 2.5.
+    assert_eq!(&row[7..10], [73, 140, 207]);
+    assert_eq!(band.pixels(7..9), [73, 73, 73, 140, 140, 140]);
+    assert_eq!(band.rows(), 4..5);
+    assert!(Colour::new(2, 2, vec![0; 11]).is_err());
+    assert!(Colour::new(0, 2, Vec::new()).is_err());
+    // A ramp down, 12 a row in red, placed 2¼ rows down in a band past its bottom: each row
+    // between the tile's two around it, and black above it, below it and past its right edge.
+    let rows = (0..5u8)
+        .flat_map(|v| (0..4).flat_map(move |_| [12 * v, 100, 200]))
+        .collect();
+    let tall = Colour::new(4, 5, rows).unwrap();
+    let mut band = Band::new(0..10, 6);
+    band.add(&tall, [0.0, 2.25]);
+    let column: Vec<u8> = band.pixels(1..2).chunks(3).map(|p| p[0]).collect();
+    assert_eq!(column, [0, 0, 0, 9, 21, 33, 45, 0, 0, 0]);
+    assert!(band.pixels(4..6).iter().all(|v| *v == 0), "past its edge");
+    // A slope both ways, 10 a pixel across and 40 down in red, placed 2½ across and 1¼ down:
+    // between its four pixels around each, a slope is read exactly.
+    let slope = (0..4u8)
+        .flat_map(|v| (0..6u8).flat_map(move |u| [10 * u + 40 * v, 100, 200]))
+        .collect();
+    let slope = Colour::new(6, 4, slope).unwrap();
+    let mut band = Band::new(0..8, 10);
+    band.add(&slope, [2.5, 1.25]);
+    let red: Vec<u8> = band.pixels(0..10).chunks(3).map(|p| p[0]).collect();
+    for (k, got) in red.into_iter().enumerate() {
+        let (x, y) = ((k % 10) as f64, (k / 10) as f64);
+        let over = (3.0..8.0).contains(&x) && (2.0..5.0).contains(&y);
+        let want = if over {
+            10.0 * (x - 2.5) + 40.0 * (y - 1.25)
+        } else {
+            0.0
+        };
+        assert_eq!(f64::from(got), want, "at ({x}, {y})");
+    }
+}

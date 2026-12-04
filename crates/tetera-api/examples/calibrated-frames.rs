@@ -16,7 +16,7 @@
 
 use serde_json::{Value, json};
 use std::sync::Arc;
-use tetera_api::instrument::{Instrument, ObjectivesConfig, SensorSize, SimulatorConfig};
+use tetera_api::instrument::{Instrument, ObjectivesConfig, SensorSize, SimulatorConfig, Truths};
 use tetera_ext::Writer;
 use tetera_hal::objective::ObjectiveMount;
 
@@ -61,6 +61,12 @@ fn main() -> Fallible<()> {
             SensorSize::Small
         } else {
             SensorSize::Auto
+        },
+        // The geometry is checked against the truths below, so the stage's moves are exact:
+        // its backlash stays, as the calibration reaches each place from below (P3.02e).
+        truths: Truths {
+            stage_move_um: 0.0,
+            ..Truths::default()
         },
         ..SimulatorConfig::default()
     };

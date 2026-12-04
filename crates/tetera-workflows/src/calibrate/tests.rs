@@ -16,8 +16,8 @@ use tetera_sim::optics::Sensor;
 use tetera_sim::sensor::{FixedPattern, SensorModel, fixed_at};
 use tetera_sim::targets::{CHART, CHART_COLUMNS, CHART_ROWS, PATCH_PITCH};
 use tetera_sim::{
-    HeSample, Rate, SectionConfig, SimClock, Target, VirtualIllumination, VirtualStage,
-    VirtualStageConfig,
+    HeSample, Rate, SectionConfig, SimClock, StageErrors, Target, VirtualIllumination,
+    VirtualStage, VirtualStageConfig,
 };
 
 /// The camera's seed, for its fixed pattern.
@@ -63,12 +63,30 @@ fn bench_with(
     angle_deg: f64,
     model: SensorModel,
 ) -> Bench {
+    bench_erring(
+        objective,
+        [width, height],
+        angle_deg,
+        model,
+        StageErrors::NONE,
+    )
+}
+
+/// The same, its stage with `errors` (P3.02e).
+fn bench_erring(
+    objective: &str,
+    [width, height]: [u32; 2],
+    angle_deg: f64,
+    model: SensorModel,
+    errors: StageErrors,
+) -> Bench {
     let clock = Arc::new(SimClock::new(Rate::Faster(10.0)).unwrap());
     let stage = Arc::new(
         VirtualStage::new(
             clock,
             VirtualStageConfig {
                 start: StagePos::new(Um(2_000.0), Um(2_000.0), Um(1_000.0)),
+                errors,
                 ..VirtualStageConfig::default()
             },
         )
@@ -414,6 +432,16 @@ fn the_pixel_and_the_rotation_are_found_within_half_a_percent_and_a_tenth_of_a_d
             "back where it began"
         );
     }
+    // Each place is reached from below, so a stage's backlash doesn't reach the pixel.
+    let erring = StageErrors {
+        backlash_um: 4.0,
+        ..StageErrors::NONE
+    };
+    let b = bench_erring("10x", [512, 384], 0.6, model(), erring);
+    let result = pixel_size(&b.rig(), &PixelSizeRequest::default(), &mut quiet).unwrap();
+    let truth = 2.4 / (10.0 * SHORT);
+    assert!((result.pixel_um / truth - 1.0).abs() < 0.005, "{result:?}");
+    assert!((result.angle_deg - 0.6).abs() < 0.1, "{result:?}");
     // A blank field, its sensor without a fixed pattern: nothing to register.
     let blank = bench_with("10x", 256, 192, 0.0, SensorModel::default());
     blank.camera.set_sample(None).unwrap();

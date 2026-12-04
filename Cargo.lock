@@ -723,7 +723,12 @@ dependencies = [
 name = "ext-stitch"
 version = "0.1.0"
 dependencies = [
+ "rayon",
  "rustfft",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tetera-ext-sdk",
 ]
 
 [[package]]
@@ -2283,6 +2288,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+ "zarrs",
  "zip",
 ]
 

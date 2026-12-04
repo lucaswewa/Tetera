@@ -452,8 +452,9 @@ fn take(
                 i + 1
             )));
         }
+        // The frame keeps the camera's truth, if it knows it, beside where the stage said.
         let mut meta = frame.meta().clone();
-        let truth = meta.position;
+        let truth = meta.truth;
         meta.position = Some(recorded);
         tiles.push(Tile {
             planned,

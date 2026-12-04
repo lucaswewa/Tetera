@@ -1,8 +1,33 @@
 # ext-stitch
 
-Tetera's stitching (P3.02c, P3.02c′). A scan takes tiles on a grid, and the stage says where each one was taken. But the stage is off by a few µm each time, so a mosaic laid out by the stage shows seams. Where two tiles overlap, they show the same piece of the slide. This crate matches the two overlaps to find how far apart the tiles truly are: each pair's **shift**, and how sure it is. Then it puts all the shifts together to find where each tile lies: its **place**.
+Tetera's stitching (P3.02c, P3.02c′, P3.02e). A scan takes tiles on a grid, and the stage says where each one was taken. But the stage is off by a few µm each time, so a mosaic laid out by the stage shows seams. Where two tiles overlap, they show the same piece of the slide. This crate matches the two overlaps to find how far apart the tiles truly are: each pair's **shift**, and how sure it is. Then it puts all the shifts together to find where each tile lies: its **place**. Then it blends the tiles into one picture: the **mosaic**.
 
-For now it is a library. P3.02e makes it a workflow.
+It is an extension, `org.tetera.stitch`, with one workflow, `stitch.mosaic`; and a library, which the workflow is made of.
+
+## The workflow `stitch.mosaic`
+
+A compute workflow: it needs no permission, and runs beside the microscope's jobs.
+
+| Parameter | Default | What it is |
+|---|---|---|
+| `dataset` | | The scan's dataset ID |
+| `name` | the scan's, `, stitched` | The mosaic's name |
+| `recipe` | `raw-to-colour` | The recipe each tile is read through: one that gives 8-bit colour |
+| `radius_px` | 64 | How far off the stage may be, in pixels along each axis |
+| `band_rows` | as many as 256 MiB holds | The rows of the mosaic blended at once |
+
+1. **Where the stage put each tile:** its µm, from the dataset, turned into pixels on the camera's axes by the dataset's geometry (P3.02b), which takes out the camera's angle.
+2. **Each pair's shift.** Each tile is read once, through the recipe, in 8-bit colour. Of it, only the windows its pairs need are kept, in grey: the overlap the stage expects, and around it as far as the search can reach. Each pair is matched once both its windows are read, and they are let go.
+3. **The places,** by the solve.
+4. **The blend, a band of rows at a time,** each from only the tiles over it. Each tile is resampled to its place, between its four nearest pixels. Each pixel is the mean of the tiles over it, each weighted by its distance to its own edge: from 0.5 at an edge pixel to half the tile's shorter side in the middle (feathering). A tile is kept for the next band while it reaches it, as long as all those kept fit in 1 GiB; else it is read again. Where no tile reaches, the mosaic is black.
+5. **What it keeps with the scan:**
+   - **The mosaic,** a pyramid of 8-bit sRGB (P3.02d), written a band at a time, its pixel the geometry's;
+   - **`tiles`,** a table: each tile's place in the mosaic, its top-left pixel, where the stage was, and how far the place is from where the stage put it, the mosaic's own shift taken out;
+   - **`pairs`,** a table: each pair's shift, its confidence, and what became of it: `used`, `unsure` or `missed`, with how far the places miss its shift.
+
+**Its result:** the three artifacts' IDs, the mosaic's size and pixel, the radius searched, each tile's place, how many pairs were used, unsure and missed, and how many bands it took.
+
+**Memory stays bounded,** whatever the scan's length: the windows of the tiles whose pairs aren't matched yet, about a row of tiles' edges; a band's sums, at most 256 MiB; and the tiles kept, at most 1 GiB.
 
 ## What it gives
 
@@ -54,7 +79,15 @@ A wrong shift can only be found where tiles are tied together by more than one p
 cargo test -p ext-stitch
 ```
 
-Whole and fractional shifts with noise; a shift past the radius, not found; the pairs; glass dropped; the solve, with a wrong shift dropped and tiles with no pair; scans of 4 × 4 tiles.
+Whole and fractional shifts with noise; a shift past the radius, not found; the pairs; glass dropped; the solve, with a wrong shift dropped and tiles with no pair; scans of 4 × 4 tiles. A pair's windows give the same shift as its whole tiles; the stage's places by the geometry; feathering's weights; a band's tiles; a band's blend.
+
+The workflow, through the host, on synthetic colour tiles (`cargo test -p tetera-ext --lib stitch`): each tile within half a pixel of its truth, the mosaic the same in bands as in one, and where tiles overlap, no further from each than one tile's noise from another's; a scan of one tile; a cancel half-way, which leaves nothing; and the refusals.
+
+```bash
+cargo run --release -p tetera-api --features cuda --example stitch
+```
+
+The whole thing on the simulator: 10× calibrated, a 5 × 5 snake scanned with the stage's errors, stitched, and each tile's place printed against its truth. See [`tetera-api`'s README](../../../crates/tetera-api/README.md#the-stitch-workflow).
 
 ```bash
 cargo run --release -p ext-stitch --example shifts

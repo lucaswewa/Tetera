@@ -58,6 +58,10 @@ pub const MIN_RATIO: f64 = 2.0;
 /// The side of a patch's square its colour is measured over, µm, when not asked.
 pub const MEASURED_UM: f64 = 100.0;
 
+/// How far below a place the pixel's size reaches it from, in x and y, µm: past any backlash a
+/// stage like this has.
+pub const APPROACH_UM: f64 = 20.0;
+
 /// What calibration works with.
 pub struct CalibrationRig<'a> {
     /// The camera.
@@ -110,6 +114,14 @@ impl CalibrationRig<'_> {
     fn go(&self, to: StagePos) -> Result<StageReading> {
         self.stage.move_to(to, None)?;
         self.stage.wait(MOVE)
+    }
+
+    /// The stage at `to`, reached from [`APPROACH_UM`] below it in x and y: so that every
+    /// place is reached the same way, and the stage's backlash is the same at each (P3.02e).
+    fn approach(&self, to: StagePos) -> Result<StageReading> {
+        let short = |v: Um| Um(v.um() - APPROACH_UM);
+        self.go(StagePos::new(short(to.x), short(to.y), to.z))?;
+        self.go(to)
     }
 
     /// A frame taken a settle after the stage reported itself still: its mosaic and metadata.
@@ -594,8 +606,9 @@ pub struct PixelSizeResult {
 }
 
 /// The pixel's size and the camera's rotation, on a sample with texture, in focus: the stage
-/// moved by `d` along +x, −x, +y and −y, back between, each pair of frames registered by
-/// phase correlation, and the similarity fitted. The stage ends where it began.
+/// moved by `d` along +x, −x, +y and −y, back between, each place reached from below, each
+/// pair of frames registered by phase correlation, and the similarity fitted. The stage ends
+/// where it began.
 pub fn pixel_size(
     rig: &CalibrationRig<'_>,
     request: &PixelSizeRequest,
@@ -611,7 +624,7 @@ pub fn pixel_size(
             let directions = [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]];
             for (k, dir) in directions.iter().enumerate() {
                 step(k as f64 / 4.0, "a move")?;
-                let from = rig.go(start)?.position;
+                let from = rig.approach(start)?.position;
                 let (a, _) = rig.settled()?;
                 let (pixel, frame_pixel) = rig.nominal(&objective, a.layout());
                 let (w, h) = (a.layout().width, a.layout().height);
@@ -629,7 +642,7 @@ pub fn pixel_size(
                     Um(start.y.um() + d * dir[1]),
                     start.z,
                 );
-                let reached = rig.go(to)?.position;
+                let reached = rig.approach(to)?.position;
                 let (b, _) = rig.settled()?;
                 let c = register(&Plane::green(&a)?.central(64)?, &Plane::green(&b)?.central(64)?)?;
                 if c.ratio < MIN_RATIO {

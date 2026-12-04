@@ -1,0 +1,14 @@
+id = "org.tetera.stitch"
+name = "Stitching"
+publisher = "Tetera"
+version = "0.1.0"
+license = "MIT"
+description = "A scan's tiles stitched into one picture: each placed by how its overlaps match its neighbours', blended, and written as a large pyramid, with tables of the tiles and the pairs."
+extension-api = "^1.1"
+kind = "rust"
+
+[provides]
+workflows = ["stitch.mosaic"]
+
+[rust]
+library = "lib/libext_stitch.so"

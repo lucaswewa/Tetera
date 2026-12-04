@@ -59,3 +59,27 @@ The facts that shape it:
 - **Sets that are edited in place:** smaller, but an image's calibration couldn't be named or restored.
 - **Masters as OME-Zarr datasets:** readable by other tools, but they are read whole by the ISP alone, and a dataset's index, thumbnail and project don't fit them.
 - **Calibrating from the images themselves,** as BaSiC (Peng and others, 2017) does for the flat and dark: no blank field needed, but less exact where one can be had. A follow-up for whole-slide scans in M3, where shading varies across a slide.
+
+## Amendment: P3.02e, the stage's errors
+
+- Date: 2026-12-04
+
+### Decision
+
+1. **The simulator's stage errs** as a stepper without encoders does, in x and y; z is exact.
+   - An axis that moves stops half its backlash short, the way it moved, and off by an error of its own, drawn from a normal distribution.
+   - An axis that doesn't move keeps its error, and homing clears it.
+   - The stage reports where it was sent. Each simulated frame records where the stage truly was, as `truth` in its metadata, kept with the dataset.
+2. **Two more truths:** `stage_backlash_um`, 2 µm by default, and `stage_move_um`, σ 0.2 µm. They are on in the service by default (Q70); `Truths::ideal()` turns them off.
+3. **The pixel-size routine reaches each of its places from the same side,** from 20 µm below in x and in y. The backlash is then the same at each place, and cancels out. Each move's own error isn't taken out; it averages over the routine's places.
+
+### Consequences
+
+- **Gains:** stitching is tested against errors it has to correct, and against a truth.
+- **Costs:** the geometry found on the simulator is off by the moves' errors: in one smoke run, the pixel by 0.5 % and the angle by 0.14°. Tests and examples that check the geometry against its truths turn the moves' errors off.
+- **To watch:** whether 20 µm is more than a real stage's backlash.
+
+### Alternatives considered
+
+- **The routine as it was,** each place reached from wherever the stage was. With a backlash of 2 µm, the pixel came out 4.6 % off.
+- **A stage that reports where it truly is,** as one with encoders does. Then stitching would have nothing to correct, and the simulator would test nothing.
