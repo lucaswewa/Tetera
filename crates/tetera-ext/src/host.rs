@@ -11,7 +11,7 @@
 //! The instrument's (P2.06a) is lent to a workflow's run, through [`Work`]. Artifacts (P2.07a′)
 //! are made by a node's run, and by a workflow's.
 
-use crate::artifacts::{Did, Making};
+use crate::artifacts::Making;
 use crate::gpu::{Access, Buffers};
 use crate::workflows::Work;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -474,14 +474,7 @@ impl Call<'_> {
         let request = serde_json::from_str(request);
         match (&mut self.work, &mut self.making) {
             (Some(work), _) => work.artifact(request, pixels?),
-            (None, Some(making)) => match making.ask(request, pixels?)? {
-                Did::To(id) => Ok(id),
-                Did::Finished(made, _) => {
-                    let id = made.id.clone();
-                    making.push(*made);
-                    Ok(id)
-                }
-            },
+            (None, Some(making)) => making.ask_node(request, pixels?),
             (None, None) => Err(Error::invalid_argument(
                 "artifacts are made by a node's `run` and a workflow's alone",
             )),

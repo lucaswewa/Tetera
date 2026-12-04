@@ -2239,6 +2239,7 @@ dependencies = [
  "toml",
  "tracing",
  "uuid",
+ "zarrs",
 ]
 
 [[package]]

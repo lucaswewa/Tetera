@@ -5,6 +5,8 @@
 //!   that every part was given when it is finished.
 //! - **It stays in memory** until it is finished, and only then is it kept. What is left open at
 //!   the end of a run is dropped.
+//! - **But a pyramid written by regions** (P3.02d), a workflow's only, is begun in the store at
+//!   once, and each region is written as it comes, so a run holds no more than a region.
 //! - **A workflow's may name the dataset it is kept with** (API 1.1). A node's may not: it is
 //!   kept with its frames'.
 
@@ -14,7 +16,7 @@ use tetera_ext_sdk::Input;
 use tetera_ext_sdk::artifact::{MAX_ARTIFACTS, Request};
 use tetera_store::artifact::Pixels;
 use tetera_store::artifact::kinds::SampleType;
-use tetera_store::{MadeArtifact, Maker, NewArtifact};
+use tetera_store::{ArtifactWriter, MadeArtifact, Maker, NewArtifact};
 
 /// The most bytes of pixels that a run holds at once.
 const MAX_BYTES: usize = 2 << 30;
@@ -33,6 +35,8 @@ struct Open {
 pub(crate) struct Making {
     maker: Maker,
     open: BTreeMap<String, Open>,
+    /// Pyramids written by regions, in the store as they come.
+    writing: BTreeMap<String, ArtifactWriter>,
     /// A node's, until its run ends.
     finished: Vec<MadeArtifact>,
     /// What their pixels take, and the most that they may.
@@ -49,6 +53,9 @@ pub(crate) enum Did {
     To(String),
     /// Finished one, and the dataset it names, if it does.
     Finished(Box<MadeArtifact>, Option<String>),
+    /// Is to begin a pyramid written by regions, with the dataset it names, if it does: the
+    /// store's writer is to be [held](Making::hold).
+    Begins(Box<NewArtifact>, Option<String>),
 }
 
 fn bytes(pixels: &Pixels) -> usize {
@@ -79,10 +86,40 @@ impl Making {
         Self {
             maker,
             open: BTreeMap::new(),
+            writing: BTreeMap::new(),
             finished: Vec::new(),
             bytes: 0,
             most_bytes: MAX_BYTES,
             workflow: false,
+        }
+    }
+
+    /// What makes them.
+    pub(crate) fn maker(&self) -> &Maker {
+        &self.maker
+    }
+
+    /// Holds `writer`, a pyramid written by regions just begun: its id.
+    pub(crate) fn hold(&mut self, writer: ArtifactWriter) -> String {
+        let id = writer.id().to_owned();
+        self.writing.insert(id.clone(), writer);
+        id
+    }
+
+    /// Does a node's `request`: the artifact's id. One finished is kept until the run ends.
+    pub(crate) fn ask_node(
+        &mut self,
+        request: serde_json::Result<Request>,
+        pixels: Option<Pixels>,
+    ) -> Result<String> {
+        match self.ask(request, pixels)? {
+            Did::To(id) => Ok(id),
+            Did::Finished(made, _) => {
+                let id = made.id.clone();
+                self.push(*made);
+                Ok(id)
+            }
+            Did::Begins(..) => Err(Error::internal("a node began a pyramid by regions")),
         }
     }
 
@@ -134,7 +171,7 @@ impl Making {
             request.map_err(|e| Error::invalid_argument(format!("a call there isn't: {e}")))?;
         match request {
             Request::Begin { mut artifact } => {
-                if self.open.len() + self.finished.len() >= MAX_ARTIFACTS {
+                if self.open.len() + self.writing.len() + self.finished.len() >= MAX_ARTIFACTS {
                     return Err(Error::busy(format!(
                         "{MAX_ARTIFACTS} artifacts are made already"
                     )));
@@ -145,6 +182,14 @@ impl Making {
                 let new: NewArtifact = serde_json::from_value(artifact)
                     .map_err(|e| Error::invalid_argument(format!("an artifact: {e}")))?;
                 new.check()?;
+                if new.contents.by_regions().is_some() {
+                    if !self.workflow {
+                        return Err(Error::invalid_argument(
+                            "a node's artifacts are kept once its run ends: a pyramid written by regions is a workflow's",
+                        ));
+                    }
+                    return Ok(Did::Begins(Box::new(new), dataset));
+                }
                 let id = uuid::Uuid::now_v7().to_string();
                 let parts = vec![None; new.contents.parts() as usize];
                 self.open.insert(
@@ -156,6 +201,11 @@ impl Making {
                     },
                 );
                 Ok(Did::To(id))
+            }
+            Request::Part { id, .. } if self.writing.contains_key(&id) => {
+                Err(Error::invalid_argument(format!(
+                    "artifact {id:?} is written by regions, not a part at a time"
+                )))
             }
             Request::Part { id, part } => {
                 let pixels =
@@ -172,6 +222,26 @@ impl Making {
                 fits?;
                 self.bytes += bytes(&pixels);
                 *place = Some(pixels);
+                Ok(Did::To(id))
+            }
+            Request::Region { id, at, size } => {
+                if !self.writing.contains_key(&id) {
+                    find(&mut self.open, &id)?;
+                    return Err(Error::invalid_argument(format!(
+                        "artifact {id:?} is given a part at a time, not by regions"
+                    )));
+                }
+                let pixels =
+                    pixels.ok_or_else(|| Error::invalid_argument("a region without its pixels"))?;
+                // Held only while it is written.
+                self.fits(bytes(&pixels))?;
+                let writer = self.writing.get_mut(&id).ok_or_else(|| none(&id))?;
+                writer.region(at, size, pixels)?;
+                Ok(Did::To(id))
+            }
+            Request::Finish { id } if self.writing.contains_key(&id) => {
+                let writer = self.writing.remove(&id).ok_or_else(|| none(&id))?;
+                writer.finish()?;
                 Ok(Did::To(id))
             }
             Request::Finish { id } => {
@@ -194,7 +264,10 @@ impl Making {
                 Ok(Did::Finished(Box::new(made), open.dataset))
             }
             Request::Drop { id } => {
-                self.drop_one(&id)?;
+                // A writer dropped leaves nothing in the store.
+                if self.writing.remove(&id).is_none() {
+                    self.drop_one(&id)?;
+                }
                 Ok(Did::To(id))
             }
         }

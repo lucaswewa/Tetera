@@ -1,13 +1,16 @@
 //! An artifact, written into its folder.
 //!
 //! - **Image, pyramid and volume:** OME-Zarr v3, with OME-NGFF 0.5's metadata. A pyramid's
-//!   levels are its scales.
+//!   levels are its scales. Chunks are 512 × 512 pixels, with all of an image's channels.
+//! - **A pyramid written by regions** (P3.02d): each region is written as it comes, and the
+//!   smaller levels are made when it is finished.
 //! - **Table:** `table.csv`.
 //! - **Annotations:** `annotations.json`.
 //! - **Report:** `report.md`.
 //! - **Every one:** `artifact.json`, its [`ArtifactInfo`].
 
-use super::kinds::{Contents, NewArtifact, Pixels, SampleType, csv};
+use super::kinds::{Contents, MAX_REGION_BYTES, NewArtifact, Pixels, SampleType, csv};
+use super::regions::{self, CHUNK, Written};
 use super::{ARTIFACTS, ArtifactInfo, DESCRIPTION, Maker};
 use crate::dataset::{self, IMAGE, ZSTD_LEVEL, zarr};
 use crate::index::FileInfo;
@@ -21,9 +24,6 @@ use zarrs::array::{Array, ArrayBuilder, ArraySubset, FillValue, data_type};
 use zarrs::filesystem::FilesystemStore;
 use zarrs::group::GroupBuilder;
 
-/// A chunk's longest side, pixels.
-const CHUNK: u64 = 1_024;
-
 /// An artifact being written. Dropped before [`finish`](Self::finish), it leaves nothing behind.
 pub struct ArtifactWriter {
     shared: Arc<Shared>,
@@ -32,6 +32,8 @@ pub struct ArtifactWriter {
     dir: PathBuf,
     arrays: Vec<Array<FilesystemStore>>,
     written: Vec<bool>,
+    /// A pyramid written by regions: what is written of its largest level.
+    regions: Option<Written>,
     done: bool,
 }
 
@@ -56,16 +58,18 @@ impl ArtifactWriter {
         key: Option<String>,
     ) -> Result<Self> {
         new.check()?;
+        let regions = new.contents.by_regions().map(Written::new);
+        let contents = new.contents.with_levels();
         let info = ArtifactInfo {
             dataset: dataset.to_owned(),
-            kind: new.contents.kind(),
+            kind: contents.kind(),
             name: new.name,
             summary: new.summary,
             frame: new.frame,
             created: UtcTime::now(),
             maker,
             key,
-            about: new.contents.about(),
+            about: contents.about(),
             files: Vec::new(),
             id,
         };
@@ -73,16 +77,18 @@ impl ArtifactWriter {
         shared.index().add_artifact(&info)?;
         let mut writer = Self {
             dir: folder.join(ARTIFACTS).join(&info.id),
-            written: vec![false; new.contents.parts() as usize],
-            contents: new.contents,
+            written: vec![false; contents.parts() as usize],
+            contents,
             arrays: Vec::new(),
+            regions,
             done: false,
             shared,
             info,
         };
         std::fs::create_dir_all(&writer.dir)
             .map_err(|e| Error::internal(format!("{}: {e}", writer.dir.display())))?;
-        writer.arrays = arrays(&writer.dir, &writer.info.name, &writer.contents)?;
+        let halved = writer.regions.is_some();
+        writer.arrays = arrays(&writer.dir, &writer.info.name, &writer.contents, halved)?;
         Ok(writer)
     }
 
@@ -93,6 +99,12 @@ impl ArtifactWriter {
 
     /// Writes part `part`'s pixels: an image's only one, a pyramid's level, a volume's plane.
     pub fn pixels(&mut self, part: u32, pixels: Pixels) -> Result<()> {
+        if self.regions.is_some() {
+            return Err(Error::invalid_argument(format!(
+                "artifact {:?} is written by regions, not a part at a time",
+                self.info.name
+            )));
+        }
         self.contents.check_part(part, &pixels)?;
         let ([width, height], channels, _) = self.contents.part(part)?;
         let written = &mut self.written[part as usize];
@@ -118,9 +130,86 @@ impl ArtifactWriter {
         Ok(())
     }
 
-    /// Finishes it, checked: every part is written, and a report's artifacts are there. It is
+    /// Writes a region of a pyramid written by regions: `pixels`, `size` wide and high, at `at` on
+    /// its largest level, row by row, its channels interleaved. It takes the place of what was
+    /// written there before.
+    pub fn region(&mut self, at: [u32; 2], size: [u32; 2], pixels: Pixels) -> Result<()> {
+        let name = &self.info.name;
+        let (
+            Some(written),
+            Contents::Pyramid {
+                levels,
+                channels,
+                sample,
+                ..
+            },
+        ) = (&mut self.regions, &self.contents)
+        else {
+            return Err(Error::invalid_argument(format!(
+                "artifact {name:?} is given a part at a time, not by regions"
+            )));
+        };
+        let ([x, y], [w, h], [width, height]) = (at, size, levels[0]);
+        if w == 0
+            || h == 0
+            || u64::from(x) + u64::from(w) > u64::from(width)
+            || u64::from(y) + u64::from(h) > u64::from(height)
+        {
+            return Err(Error::invalid_argument(format!(
+                "a region of {w} × {h} at ({x}, {y}), not inside artifact {name:?}'s {width} × {height}"
+            )));
+        }
+        let samples = u64::from(w) * u64::from(h) * u64::from(*channels);
+        let bytes = samples * pixels.sample().bytes();
+        if bytes > MAX_REGION_BYTES {
+            return Err(Error::invalid_argument(format!(
+                "a region of {bytes} bytes: at most {MAX_REGION_BYTES}"
+            )));
+        }
+        if pixels.len() as u64 != samples || pixels.sample() != *sample {
+            return Err(Error::invalid_argument(format!(
+                "a region of {} samples of type {:?}: it takes {samples} of type {sample:?}",
+                pixels.len(),
+                pixels.sample()
+            )));
+        }
+        let (x, y, w, h) = (u64::from(x), u64::from(y), u64::from(w), u64::from(h));
+        let place = ArraySubset::new_with_ranges(&[0..u64::from(*channels), y..y + h, x..x + w]);
+        let n = usize::from(*channels);
+        let array = &self.arrays[0];
+        match pixels {
+            Pixels::U8(s) => array.store_array_subset(&place, planes(s, n)),
+            Pixels::U16(s) => array.store_array_subset(&place, planes(s, n)),
+            Pixels::F32(s) => array.store_array_subset(&place, planes(s, n)),
+        }
+        .map_err(zarr)?;
+        written.add(at, size);
+        Ok(())
+    }
+
+    /// Finishes it, checked: every part is written, and a report's artifacts are there. A pyramid
+    /// written by regions must have had every pixel written; its smaller levels are made. It is
     /// listed from then on.
     pub fn finish(mut self) -> Result<ArtifactInfo> {
+        if let (
+            Some(written),
+            Contents::Pyramid {
+                levels,
+                channels,
+                sample,
+                ..
+            },
+        ) = (&self.regions, &self.contents)
+        {
+            if let Some([x, y]) = written.missing() {
+                return Err(Error::invalid_argument(format!(
+                    "artifact {:?} has pixels never written, the first at ({x}, {y})",
+                    self.info.name
+                )));
+            }
+            regions::halve(&self.arrays, levels, *channels, *sample)?;
+            self.written.fill(true);
+        }
         let missing = self.written.iter().filter(|w| !**w).count();
         if missing > 0 {
             return Err(Error::invalid_argument(format!(
@@ -209,7 +298,13 @@ fn planes<T: Copy>(samples: Vec<T>, channels: usize) -> Vec<T> {
 
 /// The empty arrays of `contents`, in an OME-Zarr image in `dir`: one for an image or a volume,
 /// one for each of a pyramid's levels, none for what has no pixels.
-fn arrays(dir: &Path, name: &str, contents: &Contents) -> Result<Vec<Array<FilesystemStore>>> {
+/// A pyramid made by `halved` has each level's scale a power of 2, as made.
+fn arrays(
+    dir: &Path,
+    name: &str,
+    contents: &Contents,
+    halved: bool,
+) -> Result<Vec<Array<FilesystemStore>>> {
     let (outer, sample, pixel, outer_step, shapes) = match contents {
         Contents::Image {
             width,
@@ -226,6 +321,7 @@ fn arrays(dir: &Path, name: &str, contents: &Contents) -> Result<Vec<Array<Files
             channels,
             sample,
             pixel_size_um,
+            ..
         } => {
             let shape = |[w, h]: &[u32; 2]| [u64::from(*channels), u64::from(*h), u64::from(*w)];
             let shapes = levels.iter().map(shape).collect();
@@ -248,7 +344,7 @@ fn arrays(dir: &Path, name: &str, contents: &Contents) -> Result<Vec<Array<Files
     let mut group = GroupBuilder::new()
         .build(store.clone(), "/")
         .map_err(zarr)?;
-    let ome = ngff(name, outer, pixel, outer_step, &shapes);
+    let ome = ngff(name, outer, pixel, outer_step, &shapes, halved);
     group.attributes_mut().insert("ome".into(), ome);
     group.store_metadata().map_err(zarr)?;
     let (data_type, fill): (_, FillValue) = match sample {
@@ -257,7 +353,10 @@ fn arrays(dir: &Path, name: &str, contents: &Contents) -> Result<Vec<Array<Files
         SampleType::F32 => (data_type::float32(), 0f32.into()),
     };
     let array = |(level, shape): (usize, &[u64; 3])| {
-        let chunk = [1, shape[1].min(CHUNK), shape[2].min(CHUNK)];
+        // An image's channels together; a volume's planes apart.
+        let together = if outer == "c" { shape[0] } else { 1 };
+        let side = u64::from(CHUNK);
+        let chunk = [together, shape[1].min(side), shape[2].min(side)];
         let array = ArrayBuilder::new(
             shape.to_vec(),
             chunk.to_vec(),
@@ -275,13 +374,15 @@ fn arrays(dir: &Path, name: &str, contents: &Contents) -> Result<Vec<Array<Files
 }
 
 /// OME-NGFF 0.5's metadata: a scale for each of `shapes`, whose first axis is `outer`. A length
-/// that isn't known is given in pixels, with no unit.
+/// that isn't known is given in pixels, with no unit. Levels made by `halved` are each twice the
+/// scale of the one before; others are as much larger as their sides are smaller.
 fn ngff(
     name: &str,
     outer: &str,
     pixel_um: Option<f64>,
     outer_step: Option<f64>,
     shapes: &[[u64; 3]],
+    halved: bool,
 ) -> Value {
     let axis = |name: &str, known: bool| match (name, known) {
         ("c", _) => json!({ "name": "c", "type": "channel" }),
@@ -290,7 +391,10 @@ fn ngff(
     };
     let side = pixel_um.unwrap_or(1.0);
     let scale = |(level, shape): (usize, &[u64; 3])| {
-        let larger = |axis: usize| side * shapes[0][axis] as f64 / shape[axis] as f64;
+        let larger = |axis: usize| match halved {
+            true => side * f64::from(1 << level),
+            false => side * shapes[0][axis] as f64 / shape[axis] as f64,
+        };
         json!({
             "path": level.to_string(),
             "coordinateTransformations": [{

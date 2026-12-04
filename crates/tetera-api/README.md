@@ -378,6 +378,22 @@ A workflow gets a calibrated colour picture, and knows how the camera lies on th
 
 `-- --smoke` takes a small sensor and fewer frames for each master.
 
+## Large pictures as artifacts
+
+```bash
+cargo run --release -p tetera-api --example large-pyramid
+```
+
+A workflow writes a pyramid far larger than the server's memory, region by region (P3.02d):
+
+1. The test extension `ext-fixture-artifacts` is installed, and loads at the next start. Its manifest asks for no permission, so its workflow runs as a compute job.
+2. One frame is captured, for the pyramid to be kept with.
+3. The workflow writes a 40,000 × 30,000 colour pyramid in tiles of 2,048 pixels: 3.6 GB of pixels. The server writes each tile to disk as it comes, then makes the smaller levels.
+4. The server's memory is printed as it goes. It must grow by less than 512 MiB; it grows by about 85.
+5. Each level is checked: its size, each half the one before down to one that fits a 256-pixel tile, and 13 of its pixels against what halving the picture makes of them.
+
+It takes about half a minute. `-- --smoke` writes a 3,000 × 2,000 pyramid, in tiles of 512.
+
 ## The live view
 
 With the server running, open `http://localhost:8310/live-view` in a browser on Windows and press *Start*. The page shows the camera live, with its rate and its time from each frame's exposure to the page's paint, and a histogram of the frame. Hold an arrow to jog the stage. The MJPEG stream plays on its own at `http://localhost:8310/api/v1/preview/mjpeg?width=960&height=640`.

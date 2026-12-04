@@ -33,7 +33,10 @@ use tetera_hal::stage::{Stage, StageReading};
 use tetera_imaging::Mosaic;
 use tetera_pipeline::{Recipe, Registry, Value};
 use tetera_store::calibration::{CalibrationSet, Calibrations};
-use tetera_store::{DatasetInfo, DatasetSpec, DatasetWriter, MadeArtifact, Samples, Store};
+use tetera_store::{
+    ArtifactWriter, DatasetInfo, DatasetSpec, DatasetWriter, MadeArtifact, Maker, NewArtifact,
+    Samples, Store,
+};
 
 /// How long a move may take to end.
 const MOVE: Duration = Duration::from_secs(60);
@@ -506,16 +509,22 @@ impl<'a> Driver<'a> {
     /// Keeps `made` with `named` if it names a dataset, else with the dataset that is open, or
     /// with the last one finished.
     fn keep_artifact(&self, made: MadeArtifact, named: Option<String>) -> Result<()> {
+        let dataset = self.kept_with(&made.new.name, named)?;
+        self.rig.store.keep_artifact(&dataset, made, None)?;
+        Ok(())
+    }
+
+    /// The dataset that artifact `name` is kept with: `named`, if it names one, else the one
+    /// that is open, or the last one finished.
+    fn kept_with(&self, name: &str, named: Option<String>) -> Result<String> {
         let open = self.writer.as_ref().map(DatasetWriter::id);
         let last = || self.made.last().map(|info| info.id.as_str());
         let dataset = named.as_deref().or(open).or_else(last).ok_or_else(|| {
             Error::invalid_argument(format!(
-                "the run has made no dataset to keep artifact {:?} with",
-                made.new.name
+                "the run has made no dataset to keep artifact {name:?} with"
             ))
         })?;
-        self.rig.store.keep_artifact(dataset, made, None)?;
-        Ok(())
+        Ok(dataset.to_owned())
     }
 
     /// The run's end: the dataset left open finished, the stage still, the camera as it was.
@@ -555,6 +564,16 @@ fn camera(config: &CameraConfig) -> calls::Camera {
 impl Instrument for Driver<'_> {
     fn keep(&mut self, made: MadeArtifact, dataset: Option<String>) -> Result<()> {
         self.keep_artifact(made, dataset)
+    }
+
+    fn begin(
+        &mut self,
+        new: NewArtifact,
+        maker: Maker,
+        dataset: Option<String>,
+    ) -> Result<ArtifactWriter> {
+        let dataset = self.kept_with(&new.name, dataset)?;
+        self.rig.store.create_artifact(&dataset, new, maker, None)
     }
 
     fn ask(&mut self, request: Request) -> Result<Answer> {

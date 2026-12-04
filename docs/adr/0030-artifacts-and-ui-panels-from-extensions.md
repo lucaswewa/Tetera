@@ -103,3 +103,31 @@
 ## Amendment: P3.02a′, in Python
 
 1. **Each of Python's artifact functions takes `dataset=`,** the ID of the dataset it is kept with. The same rules as Rust's apply.
+
+## Amendment: P3.02d, pyramids larger than memory
+
+1. **A pyramid may be written by regions.** It is begun with the size of its largest level alone, `size`, without `levels`. Then it is given regions of that level, in any order. A region over another takes its place.
+2. **Each region is written to disk as it comes,** into the artifact's OME-Zarr. So a run holds no more than a region: at most 64 MiB of pixels.
+3. **At its finish, every pixel must have been written.** The store keeps track a chunk at a time: each chunk is either written whole, or the rectangles written of it are kept until it is.
+4. **Then the store makes the smaller levels,** each half the one before, rounded up, until one fits a 256-pixel tile: the levels deep zoom needs. Each pixel is the mean of the two by two that it halves, or of fewer at an odd edge, rounded for whole numbers. Each level's scale is twice the one before.
+5. **A workflow's only.** A node's artifacts are kept once its run ends (P2.07a′, item 4), so a node can't write one as it comes. It is refused, with why.
+6. **It is kept with the dataset that a finished one would be** (P2.07a′, item 6; P3.02a). It is begun in the store at once, noted as being written. Dropped, cancelled or left at the run's end, it is removed. One left by a crash is cleared at the next start, as any is.
+7. **Limits:** each side up to 2^20 pixels, as before, and any number of samples. The 2^30 limit is on a part held whole, and no level of this pyramid is.
+8. **Chunks are 512 × 512 pixels, with all of an image's channels together,** for every image and pyramid, so that a 256-pixel tile reads one chunk. They were 1,024 a side, a channel each. A volume's planes are still chunked apart.
+9. **Annotations' frame may be of any size,** up to 2^20 a side: shapes take no pixels.
+10. **Rust's SDK begins one with a `NewPyramid`,** by `begin_by_regions`, and gives each with `region`. Its `Contents` is unchanged, so no extension's code breaks. Python's follows in P3.02d′.
+
+### Consequences
+
+- **Gains:** a 40,000 × 30,000 colour pyramid, 3.6 GB of pixels, was written in tiles of 2,048 with the server's memory growing by at most 85 MiB, in 25.8 s.
+- **Costs:**
+  - **The finish takes a while:** each level is read back to make the next. It took 8.0 of the 25.8 s.
+  - **A region that doesn't line up with the chunks** has the chunks it covers in part read and written again.
+- **To watch:** only the disk limits a pyramid now. One that fills it fails, and is removed.
+
+### Alternatives considered
+
+- **Making the smaller levels as the regions come.** It would save reading the largest level back. But a region's halves line up with the smaller levels' chunks only if every region does, at every level, and its edges need its neighbours. Made at the finish, the levels are simple and exact.
+- **The extension making every level itself,** by regions. More work for every extension, and each would have to get the halving right.
+- **A bit for each pixel, to know what was written:** 150 MB for 40,000 × 30,000. Chunk by chunk, with rectangles, it is a few MB.
+- **A new field in the SDK's `Contents::Pyramid`.** Simpler, but Rust extensions that build one by its fields would no longer compile.

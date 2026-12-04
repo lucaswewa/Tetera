@@ -17,7 +17,7 @@ use tetera_core::{ErrorKind, Result};
 use zarrs::array::{Array, ArraySubset};
 use zarrs::filesystem::FilesystemStore;
 
-fn maker() -> Maker {
+pub(super) fn maker() -> Maker {
     Maker {
         extension: Some("org.example.cells".into()),
         version: "1.2.0".into(),
@@ -27,13 +27,13 @@ fn maker() -> Maker {
 }
 
 /// Artifact `a`, holding `contents`, as its JSON says.
-fn new(contents: Value) -> NewArtifact {
+pub(super) fn new(contents: Value) -> NewArtifact {
     let new = json!({ "name": "a", "contents": contents });
     serde_json::from_value(new).unwrap()
 }
 
 /// A store with a finished dataset of two frames in project `p`: its id, and its folder.
-fn store(scratch: &Scratch) -> (Store, String, PathBuf) {
+pub(super) fn store(scratch: &Scratch) -> (Store, String, PathBuf) {
     let store = Store::open(&scratch.0).unwrap();
     store.create_project("p").unwrap();
     let (_pool, frames) = frames(bayer16(), 2);
@@ -55,21 +55,25 @@ fn write(store: &Store, id: &str, contents: Value, parts: Vec<Pixels>) -> Result
     w.finish()
 }
 
-fn refused(result: Result<ArtifactInfo>) -> String {
+pub(super) fn refused(result: Result<ArtifactInfo>) -> String {
     let why = result.unwrap_err();
     assert_eq!(why.kind(), ErrorKind::InvalidArgument, "{why}");
     why.message().to_owned()
 }
 
 /// Array `level` of the OME-Zarr image of artifact `info`.
-fn array(dir: &std::path::Path, info: &ArtifactInfo, level: u32) -> Array<FilesystemStore> {
+pub(super) fn array(
+    dir: &std::path::Path,
+    info: &ArtifactInfo,
+    level: u32,
+) -> Array<FilesystemStore> {
     let image = dir.join(ARTIFACTS).join(&info.id).join(IMAGE);
     check_ngff_05(&read_json(&image.join("zarr.json"))["attributes"]);
     let store = Arc::new(FilesystemStore::new(image).unwrap());
     Array::open(store, &format!("/{level}")).unwrap()
 }
 
-fn ome(dir: &std::path::Path, info: &ArtifactInfo) -> Value {
+pub(super) fn ome(dir: &std::path::Path, info: &ArtifactInfo) -> Value {
     let image = dir.join(ARTIFACTS).join(&info.id).join(IMAGE);
     read_json(&image.join("zarr.json"))["attributes"]["ome"]["multiscales"][0].clone()
 }

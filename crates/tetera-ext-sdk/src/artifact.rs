@@ -4,6 +4,9 @@
 //! - **Begin** one with what it holds, a [`NewArtifact`]. It is checked at once.
 //! - **Give its pixels,** if its kind has some: an image in one part, a pyramid's levels, a
 //!   volume's planes.
+//! - **Or, for a pyramid larger than memory,** begin it by its size alone, a [`NewPyramid`],
+//!   and give it by regions of its largest level, in any order (API 1.1). The host writes each
+//!   as it comes, and makes the smaller levels when it is finished. Only a workflow may.
 //! - **Finish** it. One that is dropped before that isn't kept.
 //! - **A node's** are kept with its batch's result. In the live view they are checked, and
 //!   dropped.
@@ -34,6 +37,10 @@ pub use serde_json::Value as Cell;
 /// not finished.
 pub const MAX_ARTIFACTS: usize = 64;
 
+/// The most bytes of pixels in one region of a pyramid written by regions: 2,048 × 2,048 pixels
+/// in colour, as 32-bit floats, are 48 MiB.
+pub const MAX_REGION_BYTES: usize = 64 << 20;
+
 /// What an extension asks of the host.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "call", rename_all = "snake_case", deny_unknown_fields)]
@@ -49,6 +56,15 @@ pub enum Request {
         id: String,
         /// Which part.
         part: u32,
+    },
+    /// Gives a region of a pyramid written by regions (API 1.1).
+    Region {
+        /// The artifact's id.
+        id: String,
+        /// Its top left on the largest level, pixels.
+        at: [u32; 2],
+        /// Its width and height, pixels.
+        size: [u32; 2],
     },
     /// Finishes it.
     Finish {
@@ -104,6 +120,79 @@ impl NewArtifact {
     pub fn dataset(mut self, dataset: &str) -> Self {
         self.dataset = Some(dataset.to_owned());
         self
+    }
+}
+
+/// A pyramid to write by regions (API 1.1): its largest level, which may be far larger than
+/// memory. The host makes the smaller levels when it is finished, each half the one before,
+/// rounded up, until one fits a 256-pixel tile. A workflow's only.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewPyramid {
+    /// Its name, up to 64 characters.
+    pub name: String,
+    /// What it is, in a sentence.
+    pub summary: String,
+    /// The dataset it is kept with, as [`NewArtifact`]'s.
+    pub dataset: Option<String>,
+    /// Its largest level's width and height, pixels: each at most 2^20.
+    pub size: [u32; 2],
+    /// Its channels, interleaved: 1 for grey, 3 for red, green and blue.
+    pub channels: u8,
+    /// Its samples' type.
+    pub sample: SampleType,
+    /// A pixel's side at the sample in the largest level, µm, if it is known.
+    pub pixel_size_um: Option<f64>,
+}
+
+impl NewPyramid {
+    /// One named `name`, whose largest level is `size` pixels of `channels` of `sample`.
+    pub fn new(name: &str, size: [u32; 2], channels: u8, sample: SampleType) -> Self {
+        Self {
+            name: name.to_owned(),
+            summary: String::new(),
+            dataset: None,
+            size,
+            channels,
+            sample,
+            pixel_size_um: None,
+        }
+    }
+
+    /// The same, with a summary.
+    pub fn summary(mut self, summary: &str) -> Self {
+        summary.clone_into(&mut self.summary);
+        self
+    }
+
+    /// The same, kept with dataset `dataset`.
+    pub fn dataset(mut self, dataset: &str) -> Self {
+        self.dataset = Some(dataset.to_owned());
+        self
+    }
+
+    /// The same, its pixels `um` µm on a side at the sample.
+    pub fn pixel_size_um(mut self, um: f64) -> Self {
+        self.pixel_size_um = Some(um);
+        self
+    }
+
+    /// As the host is asked to begin it.
+    fn json(&self) -> serde_json::Value {
+        let mut json = serde_json::json!({
+            "name": self.name,
+            "summary": self.summary,
+            "contents": {
+                "kind": "pyramid",
+                "size": self.size,
+                "channels": self.channels,
+                "sample": self.sample,
+                "pixel_size_um": self.pixel_size_um,
+            },
+        });
+        if let Some(dataset) = &self.dataset {
+            json["dataset"] = dataset.as_str().into();
+        }
+        json
     }
 }
 
@@ -356,6 +445,16 @@ impl<'a> Artifacts<'a> {
     /// Begins `artifact`, checked: refused with why.
     pub fn begin(&self, artifact: &NewArtifact) -> Result<Artifact<'a>, Stop> {
         let artifact = serde_json::to_value(artifact).map_err(|e| e.to_string())?;
+        self.begun(artifact)
+    }
+
+    /// Begins `pyramid`, to give by [regions](Artifact::region) (API 1.1), checked: refused with
+    /// why. A workflow's only.
+    pub fn begin_by_regions(&self, pyramid: &NewPyramid) -> Result<Artifact<'a>, Stop> {
+        self.begun(pyramid.json())
+    }
+
+    fn begun(&self, artifact: serde_json::Value) -> Result<Artifact<'a>, Stop> {
         Ok(Artifact {
             id: self.ask(&Request::Begin { artifact }, None)?,
             artifacts: *self,
@@ -386,7 +485,20 @@ impl Artifact<'_> {
         Ok(self)
     }
 
-    /// Finishes it, every part given: its id.
+    /// Gives a region of a pyramid [begun by regions](Artifacts::begin_by_regions): `pixels`,
+    /// `size` wide and high, at `at` on its largest level, row by row, its channels
+    /// interleaved; at most [`MAX_REGION_BYTES`]. Regions come in any order, and one over
+    /// another takes its place.
+    pub fn region(&self, at: [u32; 2], size: [u32; 2], pixels: Pixels<'_>) -> Result<(), Stop> {
+        let id = self.id.clone();
+        let lent = pixels.lend()?;
+        self.artifacts
+            .ask(&Request::Region { id, at, size }, Some(&lent))
+            .map(drop)
+    }
+
+    /// Finishes it, every part or every pixel given: its id. A pyramid written by regions has
+    /// its smaller levels made first.
     pub fn finish(mut self) -> Result<String, Stop> {
         let id = self.id.clone();
         self.artifacts.ask(&Request::Finish { id }, None)?;

@@ -14,6 +14,12 @@ pub const MAX_SUMMARY: usize = 1_000;
 pub const MAX_SIDE: u32 = 1 << 20;
 /// The most samples in one part: an image, a level, or a plane.
 pub const MAX_SAMPLES: u64 = 1 << 30;
+/// The most bytes of pixels in one region of a pyramid written by regions: 2,048 × 2,048
+/// pixels in colour, as 32-bit floats, are 48 MiB.
+pub const MAX_REGION_BYTES: u64 = 64 << 20;
+/// A deep-zoom tile's side, pixels. A pyramid written by regions has levels down to the first
+/// that fits one tile.
+pub const TILE: u32 = 256;
 /// The most levels of a pyramid.
 pub const MAX_LEVELS: usize = 24;
 /// The most columns of a table.
@@ -91,10 +97,16 @@ pub enum Contents {
         #[serde(default)]
         pixel_size_um: Option<f64>,
     },
-    /// An image in levels, a part each, the largest first.
+    /// An image in levels, the largest first: given a level at a time, a part each; or written
+    /// by regions of its largest level, from which the store makes the others (P3.02d).
     Pyramid {
-        /// Each level's width and height, pixels.
+        /// Each level's width and height, pixels. Left out when it is written by regions: the
+        /// store makes them, as [`halving`] says.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
         levels: Vec<[u32; 2]>,
+        /// Its largest level's width and height, pixels, when it is written by regions.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        size: Option<[u32; 2]>,
         /// Its channels, interleaved.
         channels: u8,
         /// Its samples' type.
@@ -250,6 +262,17 @@ pub enum Pixels {
     F32(Vec<f32>),
 }
 
+impl SampleType {
+    /// A sample's bytes.
+    pub fn bytes(self) -> u64 {
+        match self {
+            Self::U8 => 1,
+            Self::U16 => 2,
+            Self::F32 => 4,
+        }
+    }
+}
+
 impl Pixels {
     /// How many there are.
     pub(crate) fn len(&self) -> usize {
@@ -293,7 +316,8 @@ fn check_length(what: &str, length: Option<f64>) -> Result<()> {
     }
 }
 
-fn check_size(width: u32, height: u32, channels: u8) -> Result<()> {
+/// Whether a picture of `width` × `height` pixels of `channels` can be: of any number of samples.
+fn check_sides(width: u32, height: u32, channels: u8) -> Result<()> {
     if !(1..=MAX_SIDE).contains(&width) || !(1..=MAX_SIDE).contains(&height) {
         return Err(bad(format!(
             "{width} × {height} pixels: each side is between 1 and {MAX_SIDE}"
@@ -302,6 +326,12 @@ fn check_size(width: u32, height: u32, channels: u8) -> Result<()> {
     if channels != 1 && channels != 3 {
         return Err(bad(format!("{channels} channels: there are 1 or 3")));
     }
+    Ok(())
+}
+
+/// The same, for a part held whole: of at most [`MAX_SAMPLES`] samples.
+fn check_size(width: u32, height: u32, channels: u8) -> Result<()> {
+    check_sides(width, height, channels)?;
     if u64::from(width) * u64::from(height) * u64::from(channels) > MAX_SAMPLES {
         return Err(bad(format!(
             "{width} × {height} pixels of {channels}: at most {MAX_SAMPLES} samples"
@@ -389,7 +419,8 @@ impl Place {
 }
 
 fn check_shapes(width: u32, height: u32, shapes: &[Shape]) -> Result<()> {
-    check_size(width, height, 1)?;
+    // Shapes take no pixels, so their frame may be as large as a pyramid's (P3.02d).
+    check_sides(width, height, 1)?;
     if shapes.len() > MAX_SHAPES {
         return Err(bad(format!(
             "{} shapes: at most {MAX_SHAPES}",
@@ -435,7 +466,47 @@ impl NewArtifact {
     }
 }
 
+/// The levels of a pyramid whose largest is `size`: each half the one before, rounded up, until
+/// one fits a [`TILE`].
+pub fn halving(size: [u32; 2]) -> Vec<[u32; 2]> {
+    let mut levels = vec![size];
+    let [mut w, mut h] = size;
+    while w.max(h) > TILE {
+        (w, h) = (w.div_ceil(2), h.div_ceil(2));
+        levels.push([w, h]);
+    }
+    levels
+}
+
 impl Contents {
+    /// A pyramid's size, if it is written by regions.
+    pub fn by_regions(&self) -> Option<[u32; 2]> {
+        match self {
+            Self::Pyramid { size, .. } => *size,
+            _ => None,
+        }
+    }
+
+    /// The same, a pyramid written by regions described by its levels instead of its size.
+    pub(crate) fn with_levels(self) -> Self {
+        match self {
+            Self::Pyramid {
+                size: Some(size),
+                channels,
+                sample,
+                pixel_size_um,
+                ..
+            } => Self::Pyramid {
+                levels: halving(size),
+                size: None,
+                channels,
+                sample,
+                pixel_size_um,
+            },
+            other => other,
+        }
+    }
+
     /// Its kind.
     pub fn kind(&self) -> Kind {
         match self {
@@ -462,11 +533,21 @@ impl Contents {
             }
             Self::Pyramid {
                 levels,
+                size,
                 channels,
                 pixel_size_um,
                 ..
             } => {
                 check_length("a pixel", *pixel_size_um)?;
+                match size {
+                    Some(_) if !levels.is_empty() => {
+                        return Err(bad(
+                            "a pyramid written by regions has its size, and no levels: the store makes them",
+                        ));
+                    }
+                    Some([w, h]) => return check_sides(*w, *h, *channels),
+                    None => {}
+                }
                 if !(1..=MAX_LEVELS).contains(&levels.len()) {
                     return Err(bad(format!("{} levels: 1 to {MAX_LEVELS}", levels.len())));
                 }

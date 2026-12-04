@@ -242,6 +242,27 @@ host.artifacts().begin(&NewArtifact::new("mask", contents))?.part(0, Pixels::U8(
 - **`finish` gives its id,** which a report names to show it.
 - **Limits:** 64 artifacts in a node's run, or begun at once by a workflow; and 2 GiB of pixels in memory at once.
 
+### A pyramid larger than memory
+
+A workflow can write a pyramid far larger than memory, such as a stitched mosaic, a region at a time (API 1.1, P3.02d):
+
+```rust
+use tetera_ext_sdk::artifact::{NewPyramid, Pixels, SampleType};
+
+let mosaic = NewPyramid::new("mosaic", [40_000, 30_000], 3, SampleType::U8).dataset(&scan);
+let pyramid = instrument.artifacts().begin_by_regions(&mosaic)?;
+for (at, size, pixels) in tiles {
+    pyramid.region(at, size, Pixels::U8(&pixels))?;
+}
+pyramid.finish()?;
+```
+
+- **Begin it by its size alone:** the size of its largest level, each side up to 2^20 pixels.
+- **Give it by regions,** in any order: each its top left and its size, its pixels row by row with their channels interleaved. A region over another takes its place. A region holds at most 64 MiB of pixels (`MAX_REGION_BYTES`).
+- **The host writes each region to disk as it comes,** so the run holds no more than a region.
+- **When it is finished,** every pixel must have been given. The host makes the smaller levels: each half the one before, rounded up, until one fits a 256-pixel tile.
+- **A workflow's only.** A node's artifacts are kept once its run ends, so a node can't write one as it goes.
+
 ## Testing a node without Tetera
 
 ```rust

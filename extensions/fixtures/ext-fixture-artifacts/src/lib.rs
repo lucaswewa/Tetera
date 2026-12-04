@@ -1,12 +1,13 @@
 //! A fixture for the artifacts' tests (P2.07a′): a node and a workflow that make the artifacts
-//! their parameters say, well or badly.
+//! their parameters say, well or badly. The workflow also writes pyramids by regions (P3.02d).
 //!
-//! Sample `i` of part `n` is `7 i + n`, as its type holds it.
+//! Sample `i` of part `n`, or of region `n`, is `7 i + n`, as its type holds it. A pyramid
+//! written in tiles has sample `c` at (x, y) `x + 2 y + 85 c`, modulo 256.
 
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tetera_ext_sdk::artifact::{Artifacts, Contents, NewArtifact, Pixels, SampleType};
+use tetera_ext_sdk::artifact::{Artifacts, Contents, NewArtifact, NewPyramid, Pixels, SampleType};
 use tetera_ext_sdk::instrument::{NewDataset, Snap};
 use tetera_ext_sdk::{
     Host, ImageMut, Input, Instrument, Node, NodeDescriptor, Outputs, Port, PortType, Step, Stop,
@@ -25,6 +26,86 @@ struct Make {
     /// Leaves it open until the run ends, and never finishes it.
     #[serde(default)]
     leave: bool,
+}
+
+/// A pyramid to write by regions.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ByRegions {
+    /// Its name.
+    name: String,
+    /// Its largest level's width and height.
+    size: [u32; 2],
+    /// Its channels.
+    channels: u8,
+    /// Its samples' type.
+    sample: String,
+    /// The dataset it names, if it names one.
+    #[serde(default)]
+    dataset: Option<String>,
+    /// The regions to give, in turn: each its top left, and its width and height.
+    #[serde(default)]
+    regions: Vec<([u32; 2], [u32; 2])>,
+    /// Or tiles of this side over the whole picture, row by row, as the progress says.
+    #[serde(default)]
+    tiles: Option<u32>,
+    /// Leaves it open until the run ends, and never finishes it.
+    #[serde(default)]
+    leave: bool,
+}
+
+/// `samples` as `sample` says, lent for a call.
+fn lent<T>(
+    sample: SampleType,
+    samples: impl Iterator<Item = usize>,
+    then: impl FnOnce(Pixels<'_>) -> T,
+) -> T {
+    match sample {
+        SampleType::U8 => then(Pixels::U8(&samples.map(|v| v as u8).collect::<Vec<_>>())),
+        SampleType::U16 => then(Pixels::U16(&samples.map(|v| v as u16).collect::<Vec<_>>())),
+        SampleType::F32 => then(Pixels::F32(&samples.map(|v| v as f32).collect::<Vec<_>>())),
+    }
+}
+
+/// Writes `pyramid`: its id, or none for one that is left.
+fn by_regions(instrument: &Instrument<'_>, pyramid: &ByRegions) -> Result<Option<String>, Stop> {
+    let sample: SampleType =
+        serde_json::from_value(json!(pyramid.sample)).map_err(|e| e.to_string())?;
+    let mut new = NewPyramid::new(&pyramid.name, pyramid.size, pyramid.channels, sample);
+    if let Some(dataset) = &pyramid.dataset {
+        new = new.dataset(dataset);
+    }
+    let artifact = instrument.artifacts().begin_by_regions(&new)?;
+    for (n, (at, size)) in pyramid.regions.iter().enumerate() {
+        let count = size[0] as usize * size[1] as usize * usize::from(pyramid.channels);
+        let samples = (0..count).map(|i| i * 7 + n);
+        lent(sample, samples, |pixels| {
+            artifact.region(*at, *size, pixels)
+        })?;
+    }
+    if let Some(side) = pyramid.tiles {
+        let ([w, h], c) = (pyramid.size, u32::from(pyramid.channels));
+        let (across, down) = (w.div_ceil(side), h.div_ceil(side));
+        for (n, (tx, ty)) in (0..down)
+            .flat_map(|ty| (0..across).map(move |tx| (tx, ty)))
+            .enumerate()
+        {
+            let at = [tx * side, ty * side];
+            let size = [side.min(w - at[0]), side.min(h - at[1])];
+            let pixel = (0..size[1]).flat_map(|y| (0..size[0]).map(move |x| (x, y)));
+            let samples = pixel.flat_map(|(x, y)| {
+                (0..c).map(move |c| ((at[0] + x + 2 * (at[1] + y) + 85 * c) % 256) as usize)
+            });
+            lent(sample, samples, |pixels| artifact.region(at, size, pixels))?;
+            let message = format!("tile {} of {}", n + 1, across * down);
+            instrument.progress((n + 1) as f64 / f64::from(across * down), &message)?;
+        }
+    }
+    if pyramid.leave {
+        std::mem::forget(artifact);
+        return Ok(None);
+    }
+    artifact.finish().map(Some)
 }
 
 /// Makes `make`, showing those `finished`: its id, or none for one that is left.
@@ -155,6 +236,8 @@ enum Act {
     Finish,
     /// Makes an artifact.
     Make(Make),
+    /// Writes a pyramid by regions.
+    Regions(ByRegions),
     /// Fails.
     Fail,
 }
@@ -194,6 +277,7 @@ impl Workflow for Does {
                 Act::Make(make) => {
                     finished.extend(made(instrument.artifacts(), &make, &finished)?);
                 }
+                Act::Regions(pyramid) => finished.extend(by_regions(instrument, &pyramid)?),
                 Act::Fail => return Err("it is meant to fail".into()),
             }
         }

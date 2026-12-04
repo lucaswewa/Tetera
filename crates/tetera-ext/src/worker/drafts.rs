@@ -6,7 +6,7 @@
 //! does with the memory afterwards changes nothing.
 
 use super::Pool;
-use crate::artifacts::{Did, Making};
+use crate::artifacts::Making;
 use tetera_core::{Error, Result};
 use tetera_ext_sdk::artifact::Request;
 use tetera_shm::Segment;
@@ -86,14 +86,7 @@ impl Drafts {
     pub(crate) fn ask(&mut self, request: serde_json::Value, pool: &mut Pool) -> Result<String> {
         let request = serde_json::from_value(request);
         let pixels = self.pixels(&request, pool)?;
-        match self.making.ask(request, pixels)? {
-            Did::To(id) => Ok(id),
-            Did::Finished(made, _) => {
-                let id = made.id.clone();
-                self.making.push(*made);
-                Ok(id)
-            }
-        }
+        self.making.ask_node(request, pixels)
     }
 
     /// What was finished, the memory given back.
