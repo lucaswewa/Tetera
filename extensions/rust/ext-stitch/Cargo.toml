@@ -1,0 +1,15 @@
+[package]
+name = "ext-stitch"
+description = "Tetera's stitching (P3.02c): where each tile of a scan lies, from how it overlaps its neighbours."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+rustfft.workspace = true
+
+[lints]
+workspace = true

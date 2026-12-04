@@ -45,3 +45,13 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] `cargo run --release -p tetera-api --example calibrated-frames -- --smoke` — expect the same lines, and `smoke: ok`.
 - [ ] **Broken on purpose:** in `crates/tetera-workflows/src/through.rs`, just before `masters::given(...)` in `run`, double the frame's exposure in a copy of `meta`, and pass that copy. Expect `a_frame_through_a_recipe_takes_the_dark_at_its_exposure_and_gain` to fail, saying "12.00 taken away at 10ms: its dark is 5". Put it back. Then in `crates/tetera-workflows/src/geometry.rs`, turn the matrix over its diagonal (`[[m[0][0], m[1][0]], [m[0][1], m[1][1]]]`), which turns the camera the other way. Expect `its_state_has_the_geometry_the_calibration_measured_or_else_the_nominal` and `a_datasets_geometry_is_the_one_it_recorded_or_its_calibrations_or_else_the_nominal` to fail. Put it back with `git checkout crates`.
 - **Result:** see the [notes](notes/P3.02b-calibrated-frames-and-the-cameras-geometry.md#manual-test).
+
+## P3.02c: Stitching: each pair's shift
+
+- **Prerequisites:** none beyond the build. It needs neither the simulator nor the GPU.
+- [ ] `cargo test -p ext-stitch` — expect all 19 tests to pass: whole and fractional shifts with noise; a shift past the radius, not found, also when binned; glass dropped; an overlap too small; the pairs; a 4 × 4 scan; the search's radius, the window and the fraction; the synthetic slide; and the pictures.
+- [ ] `cargo run --release -p ext-stitch --example shifts` — expect 40 pairs: 32 over tissue, the worst about 0.11 pixel off; and 8 over glass, each marked "dropped" with a confidence under 0.1. The last line: "each pair over tissue is within 0.25 pixel, and each over glass is dropped".
+- [ ] The same with `-- --seed 2`, then `-- --seed 3` — expect the same last line.
+- [ ] The same with `-- --smoke` — expect the same last line, then `smoke: ok`.
+- [ ] **Broken on purpose:** in `extensions/rust/ext-stitch/src/correlate.rs`, make `fraction` return `0.0` on its first line, so no fraction of a pixel is found. Expect 4 tests to fail, `a_fraction_of_a_pixel_is_found_with_noise` among them, and the example to say "wrong:" for pairs over tissue. Put it back. Then in `src/lib.rs`, at the end of `shift`, make `kept: true`, so glass is never dropped. Expect `glass_is_dropped_and_a_blank_overlap_has_no_shift`, `a_shift_past_the_radius_is_not_found` and `over_a_scan_tissue_is_found_and_glass_dropped` to fail. Put it back with `git checkout extensions`.
+- **Result:** see the [notes](notes/P3.02c-stitching-each-pairs-shift.md#manual-test).
