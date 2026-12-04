@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approval** of 2026-12-04, with the owner's answers to Q63–Q66 and the agent's to Q67–Q73 |
-| Covers | Every phase of Milestone 3, extension nodes and workflows: P3.01 to P3.10, the plan's ten phases split into 19, and P3.02a′ and P3.02c′ from splits before their code: 21 |
+| Covers | Every phase of Milestone 3, extension nodes and workflows: P3.01 to P3.10, the plan's ten phases split into 19, and P3.02a′, P3.02c′ and P3.02d′ from splits before their code: 22 |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.12](../implementation-plan.md#612-extensions) gives the design, its [§9](../implementation-plan.md#milestone-3-extension-nodes-and-workflows) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | M2 as merged (`b8fd2bb`); [M2's retrospective](../m2/retrospective.md), what M3 inherits and how estimates went; OScope's documents on stitching, deep zoom and volumes (its ADRs 0027–0029), read for their ideas under ADR-0002 |
 
@@ -57,8 +57,9 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 | [P3.02b](#p302b-calibrated-frames-and-the-cameras-geometry) | Calibrated frames, and the camera's geometry | P3.02a′ | 1,240 | 1,610 | G1, G1p |
 | [P3.02c](#p302c-stitching-each-pairs-shift) | Stitching: each pair's shift *(spec-first)* | P3.02b | 1,090 | 1,420 | G1, G2 |
 | [P3.02c′](#p302c-stitching-the-solve) | Stitching: the solve *(spec-first)* | P3.02c | 630 | 820 | G1 |
-| [P3.02d](#p302d-large-pictures-as-artifacts) | Large pictures as artifacts | P3.02c′ | 1,250 | 1,630 | G1, G1p |
-| [P3.02e](#p302e-the-stitch-workflow) | The stitch workflow | P3.02d | 1,230 | 1,600 | G1, G1c |
+| [P3.02d](#p302d-large-pictures-as-artifacts) | Large pictures as artifacts | P3.02c′ | 1,220 | 1,590 | G1, G1p |
+| [P3.02d′](#p302d-large-pictures-as-artifacts-from-python) | Large pictures as artifacts, from Python | P3.02d | 380 | 490 | G1, G1p |
+| [P3.02e](#p302e-the-stitch-workflow) | The stitch workflow | P3.02d′ | 1,230 | 1,600 | G1, G1c |
 | [P3.03a](#p303a-deep-zoom-tiles) | Deep-zoom tiles | P3.02e | 1,380 | 1,790 | G1 |
 | [P3.03b](#p303b-2d-deep-zoom) | 2D deep zoom | P3.03a | 990 | 1,290 | G1, G2 |
 | [P3.04](#p304-raster-and-position-scans) | Raster and position scans | P3.03b | 1,190 | 1,550 | G1, G2 |
@@ -72,7 +73,7 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 | [P3.09a](#p309a-histo-scan-the-overview-the-tissue-and-the-focus-map) | Histo scan: the overview, the tissue and the focus map *(spec-first)* | P3.08 | 1,290 | 1,680 | G1, G1p, G2 |
 | [P3.09b](#p309b-the-histo-scan) | The histo scan. **Checkpoint D** | P3.09a | 1,160 | 1,510 | G1, **G2** |
 | [P3.10](#p310-milestone-3-close) | Milestone 3 close | All of M3 | 930 | 1,210 | **G3** |
-| | **In all** | | **23,090** | **30,010** | |
+| | **In all** | | **23,740** | **30,870** | |
 
 **G2 for the lock file:** every new extension crate adds itself to `Cargo.lock`, and P3.08 adds scikit-image and SciPy to its own `uv.lock`.
 
@@ -273,11 +274,11 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 
 | | |
 |---|---|
-| Crates | `tetera-store`, `tetera-ext`, `tetera-ext-sdk`, `python/tetera-ext` |
+| Crates | `tetera-store`, `tetera-ext`, `tetera-ext-sdk`, `tetera-workflows` |
 | Depends on | P3.02c′ |
 | ADRs | 0030, amended |
 | Gates | G1, G1p |
-| First estimate | code 560 (a pyramid written by regions 260; its smaller levels 120; the SDKs 180) · tests 520 · examples 100 · docs-as-code 40 · glue 30 = **1,250** (1,630 at ×1.3) |
+| First estimate | code 560 (a pyramid written by regions 260; its smaller levels 120; the SDKs 180) · tests 520 · examples 100 · docs-as-code 40 · glue 30 = **1,250** (1,630 at ×1.3), for the whole. Split before its code: Python's part moved to P3.02d′ |
 
 **Goal.** An extension writes a picture much larger than memory, piece by piece, as a pyramid.
 
@@ -287,15 +288,45 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 - **Chunks of 512 × 512 pixels, all channels together,** so that a 256-pixel tile reads one chunk.
 - **Limits:** a side up to 2^20 pixels, as now; any number of samples the disk can hold; at most 256 MiB held in memory at once.
 - **Annotations on a large picture:** the 2^30 limit on their picture's size is lifted, since shapes take no pixels.
-- **Both SDKs.** Whole pyramids, as M2 made them, still work.
+- **The Rust SDK.** Whole pyramids, as M2 made them, still work.
+- **Python: moved to P3.02d′,** when the phase was split before its code.
 
-**Out of scope.** Serving tiles (P3.03a). Volumes written by planes (P3.07a).
+**Out of scope.** Python (P3.02d′). Serving tiles (P3.03a). Volumes written by planes (P3.07a).
 
 **Try it.** `large-pyramid` (`tetera-api`): a test extension writes a 40,000 × 30,000 colour pyramid in 2,048-pixel regions, and the server's memory is printed as it goes.
 
 **Done when.** That pyramid is written with the server's memory growing by less than 512 MiB, and its levels are right.
 
-**Tests.** Regions in any order; overlapping regions, the later wins; a region outside the picture, refused; a part of the picture never written, refused at the finish; the levels' sizes; Python's regions through shared memory. **Broken on purpose:** the check that every region was written, and the levels' rounding.
+**Tests.** Regions in any order; overlapping regions, the later wins; a region outside the picture, refused; a part of the picture never written, refused at the finish; the levels' sizes. **Broken on purpose:** the check that every region was written, and the levels' rounding.
+
+**Open questions.** None.
+
+---
+
+## P3.02d′: Large pictures as artifacts, from Python
+
+| | |
+|---|---|
+| Crates | `python/tetera-ext`, `tetera-ext` |
+| Depends on | P3.02d |
+| ADRs | 0030, amended |
+| Gates | G1, G1p |
+| First estimate | code 140 (Python's pyramid by regions, with its regions, its finish and its drop 90; the worker's memory for a region 50) · tests 160 · examples 60 · docs-as-code 10 · glue 10 = **380** (490 at ×1.3). From P3.02d's split, before its code |
+
+**Goal.** A Python workflow writes a pyramid larger than memory, region by region, as a Rust one does.
+
+**Scope.**
+
+- **`artifacts.pyramid_by_regions`,** which gives a writer: its regions in any order, then its finish. Used with `with`, it is dropped if the code in it fails.
+- **Each region's pixels through shared memory,** which the host makes as large as the region it checked, as for a part (P2.07a″).
+
+**Out of scope.** As P3.02d's.
+
+**Try it.** `large-pyramid -- --python`: the same pyramid, written by a Python workflow.
+
+**Done when.** As P3.02d's: the server's memory grows by less than 512 MiB, and so does the worker's, and the levels are right.
+
+**Tests.** Python's regions through shared memory; memory made for one region, given for another, refused; a worker that dies half-way leaves nothing; the writer in a test, without a host. **Broken on purpose:** the check that a region's pixels are in the memory made for it.
 
 **Open questions.** None.
 
@@ -306,7 +337,7 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 | | |
 |---|---|
 | Crates | `extensions/rust/ext-stitch`, `tetera-sim`, `tetera-core`, `tetera-api` |
-| Depends on | P3.02d |
+| Depends on | P3.02d′ |
 | ADRs | 0031 (stitching), finished |
 | Gates | G1, G1c (the simulator's stage) |
 | First estimate | code 520 (the stage's errors and the frames' truth 150; reading and blending by bands 250; the workflow 120) · tests 480 · examples 150 · docs-as-code 40 · glue 40 = **1,230** (1,600 at ×1.3) |
