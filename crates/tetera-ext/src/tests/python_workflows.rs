@@ -86,6 +86,28 @@ def frames(instrument, count, kept):
         "lent": lent(),
     }
 
+def reads(instrument, count):
+    "Reads saved dataset d1, then holds `count` of its frames at once."
+    about = instrument.dataset_info("d1")
+    sums, positions = [], []
+    for index in range(about.frames):
+        with instrument.read_frame("d1", index) as frame:
+            sums.append(int(frame.image.sites.sum()))
+            positions.append(list(frame.position))
+        instrument.progress((index + 1) / about.frames, "reading")
+    try:
+        instrument.read_frame("d1", about.frames)
+    except InstrumentError as e:
+        past = str(e)
+    held = [instrument.read_frame("d1", 0) for _ in range(count)]
+    return {
+        "about": [about.frames, about.bayer, about.bits, [p.time_ms for p in about.each]],
+        "sums": sums,
+        "positions": positions,
+        "past": past,
+        "held": len(held),
+    }
+
 @workflow("sample.does", "Does as its parameters say.")
 def does(
     instrument: Instrument,
@@ -101,6 +123,10 @@ def does(
         return frames(instrument, count, kept)
     if what == "nothing":
         return {"did": "nothing"}
+    if what == "reads":
+        return reads(instrument, count)
+    if what == "misses":
+        return instrument.dataset_info("d2")
     if what == "pid":
         instrument.snap("pid")
         return os.getpid()
@@ -367,6 +393,59 @@ fn without_the_permission_the_instrument_isnt_lent() {
         run(&worker, json!({ "what": "nothing" }), &mut pretend).unwrap(),
         json!({ "did": "nothing" })
     );
+}
+
+#[test]
+fn without_the_permission_a_python_workflow_still_reads_saved_datasets() {
+    python_or_skip!();
+    let scratch = Scratch::new();
+    let worker = sample(&scratch, "");
+    let mut pretend = Pretend::default();
+    let read = run(
+        &worker,
+        json!({ "what": "reads", "count": 8 }),
+        &mut pretend,
+    )
+    .unwrap();
+    assert_eq!(read["about"], json!([3, "RGGB", 12, [0.0, 0.0, 0.0]]));
+    // Each frame read is lent, then freed: its samples are its number.
+    assert_eq!(read["sums"], json!([8, 16, 24]));
+    let at = json!([1.0, 2.0, 3.0]);
+    assert_eq!(read["positions"], json!([at, at, at]));
+    assert_eq!(read["past"], "there is no frame 3 of 3");
+    assert_eq!((read["held"].as_u64(), pretend.most_out), (Some(8), 8));
+    let calls: Vec<&str> = pretend.asked.iter().map(name).collect();
+    let each = ["read_frame", "release", "progress"];
+    let wanted: Vec<&str> = std::iter::once("dataset_info")
+        .chain(each.iter().copied().cycle().take(9))
+        .chain(["read_frame"])
+        .collect();
+    assert_eq!(calls[..11], wanted);
+    // A ninth frame at once is refused, and so are a missing dataset and the microscope.
+    let mut pretend = Pretend::default();
+    let nine = run(
+        &worker,
+        json!({ "what": "reads", "count": 9 }),
+        &mut pretend,
+    );
+    let why = fails(nine, ErrorKind::Internal);
+    assert!(
+        why.contains("InstrumentError: 8 frames are lent already"),
+        "{why}"
+    );
+    let misses = run(&worker, json!({ "what": "misses" }), &mut pretend);
+    let why = fails(misses, ErrorKind::Internal);
+    assert!(
+        why.contains("InstrumentError: there is no dataset d2"),
+        "{why}"
+    );
+    let tour = run(&worker, json!({ "what": "tour" }), &mut pretend);
+    let why = fails(tour, ErrorKind::Internal);
+    assert!(
+        why.contains("doesn't name the `instrument` permission"),
+        "{why}"
+    );
+    assert!(!pretend.asked.iter().any(|r| name(r) == "state"));
 }
 
 #[test]

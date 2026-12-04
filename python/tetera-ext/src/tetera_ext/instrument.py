@@ -1,12 +1,15 @@
 """The instrument, lent to a workflow for its run (P2.06b, ADR-0029): the same calls as a Rust
 workflow's.
 
-- **Each call needs the `instrument` permission** in the manifest. A call that is refused, or
-  fails, raises `InstrumentError`.
+- **The calls that use the microscope need the `instrument` permission** in the manifest.
+  Reading saved datasets, `progress`, and freeing a frame don't (API 1.1). A workflow whose
+  extension doesn't ask for the permission runs as a compute job, beside the microscope's
+  jobs, and can only read.
+- **A call that is refused, or fails,** raises `InstrumentError`.
 - **Once the run is cancelled, every call raises `Cancelled`,** which ends the workflow. It
   isn't an `Exception`, so `except Exception` doesn't stop it.
-- **At most 8 frames are held at once.** A frame is freed when nothing refers to it, at the end
-  of its `with`, or by `release()`.
+- **At most 8 frames are held at once,** frames taken and frames read together. A frame is
+  freed when nothing refers to it, at the end of its `with`, or by `release()`.
 
 Positions are in µm, and times in ms.
 """
@@ -98,14 +101,54 @@ class Made:
     frames: int
 
 
+@dataclass(frozen=True)
+class Place:
+    """Where and when one of a saved dataset's frames was taken."""
+
+    position: Position | None
+    """Where the stage was: none if the dataset didn't record it."""
+    time_ms: float
+    """When its exposure started, ms after the first frame's."""
+
+
+@dataclass(frozen=True)
+class DatasetAbout:
+    """What a saved dataset holds."""
+
+    id: str
+    name: str
+    frames: int
+    """How many frames it has."""
+    width: int
+    """A frame's width, pixels."""
+    height: int
+    """A frame's height, pixels."""
+    bayer: str | None
+    """The colour filter's layout, such as `"RGGB"`: none for a grey camera."""
+    bits: int
+    """How many bits of each sample the camera uses."""
+    pixel_size_um: float
+    """A pixel's size at the sample, µm."""
+    objective: Objective | None
+    """The objective it was taken with, if it is known."""
+    each: list[Place]
+    """Where and when each frame was taken, in order."""
+
+
+# Where a frame was taken, when a saved dataset didn't record it: not a number, never a
+# made-up place.
+_NOWHERE = Position(math.nan, math.nan, math.nan)
+
+
 class Frame:
-    """A frame the instrument took."""
+    """A frame the instrument took, or one read from a saved dataset."""
 
     image: np.ndarray | Raw
     """Its samples: a `Raw`, or the array its recipe made. They are read-only, and stay as they
     are after the frame is freed."""
     position: Position
-    """Where the stage was."""
+    """Where the stage was. A frame read from a dataset that didn't record it has NaN for x, y
+    and z."""
     numbers: dict[str, float]
     """The numbers its recipe gave."""
 
@@ -117,7 +160,8 @@ class Frame:
         self._free = weakref.finalize(self, instrument._dropped.append, self._number)
         self._free.atexit = False
         self.image = values.read(reply["frame"])
-        self.position = Position(**answer["position"])
+        at = _position(answer.get("position"))
+        self.position = _NOWHERE if at is None else at
         # JSON has no NaN: such a number comes as nothing.
         numbers = answer.get("numbers", {})
         self.numbers = {name: math.nan if n is None else n for name, n in numbers.items()}
@@ -225,6 +269,36 @@ class Instrument:
     def progress(self, done: float, message: str) -> None:
         """Says how far the run has got: `done` from 0 to 1, and what it is doing."""
         self._ask("progress", done=float(done), message=message)
+
+    def dataset_info(self, dataset: str) -> DatasetAbout:
+        """What saved dataset `dataset`, its ID, holds. It needs no permission. A dataset
+        still being written is refused."""
+        answer = self._ask("dataset_info", dataset=dataset)
+        fitted = answer["objective"]
+        return DatasetAbout(
+            id=answer["id"],
+            name=answer["name"],
+            frames=answer["frames"],
+            width=answer["width"],
+            height=answer["height"],
+            bayer=answer["bayer"],
+            bits=answer["bits"],
+            pixel_size_um=answer["pixel_size_um"],
+            objective=None if fitted is None else Objective(**fitted),
+            each=[Place(_position(p["position"]), p["time_ms"]) for p in answer["each"]],
+        )
+
+    def read_frame(self, dataset: str, index: int) -> Frame:
+        """Reads frame `index`, from 0, of saved dataset `dataset`, as it was stored: raw, as
+        the camera took it. It is lent as a frame taken is, and counts towards the 8. It needs
+        no permission, and can't be added to a dataset."""
+        self._free_dropped()
+        return Frame(self, self._reply("read_frame", dataset=dataset, index=int(index)))
+
+
+def _position(given: dict[str, float] | None) -> Position | None:
+    """A position the host gave, if it gave one."""
+    return None if given is None else Position(**given)
 
 
 def _number(given: float | None) -> float | None:

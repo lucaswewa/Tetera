@@ -38,7 +38,7 @@ TYPES = {"u8": np.uint8, "u16": np.uint16, "f32": np.float32}
 def one(artifact, parts, ids):
     contents = dict(artifact["contents"])
     kind = contents.pop("kind")
-    more = {k: artifact[k] for k in ("summary", "frame") if k in artifact}
+    more = {k: artifact[k] for k in ("summary", "frame", "dataset") if k in artifact}
     more |= {k: contents[k] for k in ("pixel_size_um", "z_step_um") if k in contents}
     name = artifact["name"]
     samples = {n: (np.arange(count) * 7 + n).astype(TYPES[t]) for n, t, count in parts}
@@ -345,10 +345,14 @@ fn a_workflows_need_no_permission_but_a_run_that_isnt_cancelled() {
     let worker = extension(&scratch, "");
     let (artifact, parts, _) = &each()[0];
     let makes = json!([{ "artifact": artifact, "parts": parts }]);
-    // Without the instrument, it is kept all the same (API 1.1).
+    // Without the instrument, it is kept all the same, with the dataset it names (API 1.1).
+    let mut named = artifact.clone();
+    named["dataset"] = json!("d1");
+    let naming = json!([{ "artifact": named, "parts": parts }]);
     let mut keeps = Keeps::default();
-    work(&worker, &params(&makes, ""), &mut keeps, false).unwrap();
+    work(&worker, &params(&naming, ""), &mut keeps, false).unwrap();
     assert_eq!(keeps.kept.len(), 1);
+    assert_eq!(keeps.named, [Some("d1".to_owned())]);
     drop(worker);
     let other = Scratch::new();
     let worker = extension(&other, NAMED);
