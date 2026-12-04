@@ -1,9 +1,9 @@
-//! `cargo xtask perf` (P1.21): Milestone 1 against its budgets, plan §6.15.
+//! `cargo xtask perf` (P1.21; the extension paths, P2.08b): Tetera against its budgets, plan
+//! §6.15.
 //!
 //! It runs the budget examples in release builds, with CUDA, each printing what it measured as
 //! `perf: <key> <value> <unit>` lines; reads the lines; judges each budget met, missed, or
-//! missed and explained; and writes `docs/performance/m1-baseline.md`, with the machine it ran
-//! on. It passes when every budget is met or explained.
+//! missed and explained; and writes the milestone's [`BASELINE`], with the machine it ran on. It passes when every budget is met or explained.
 
 use crate::exec::{self, human, run_logged};
 use std::collections::BTreeMap;
@@ -137,7 +137,53 @@ pub const BUDGETS: &[Budget] = &[
         "s",
         Better::Lower,
     ),
+    // The extension paths (P2.08b).
+    budget(
+        "rust.cpu.call",
+        "A Rust node, its call alone, CPU",
+        0.1,
+        "ms",
+        Better::Lower,
+    ),
+    budget(
+        "rust.cpu.full",
+        "A Rust node beyond its work, a full frame in 8 bits, CPU",
+        20.0,
+        "ms",
+        Better::Lower,
+    ),
+    budget(
+        "rust.gpu.call",
+        "A Rust node, its call alone, GPU",
+        0.5,
+        "ms",
+        Better::Lower,
+    ),
+    budget(
+        "python.crossing.1920x1280",
+        "To Python and back, 1920 × 1280 in 8 bits",
+        3.0,
+        "ms",
+        Better::Lower,
+    ),
+    budget(
+        "python.crossing.full",
+        "To Python and back, a full frame in 8 bits",
+        20.0,
+        "ms",
+        Better::Lower,
+    ),
+    budget(
+        "live.mixed",
+        "Live view through a Rust and a Python node, 1920 × 1280, binned 2 × 2",
+        20.0,
+        "fps",
+        Better::Higher,
+    ),
 ];
+
+/// The baseline this milestone writes: an earlier one's stays as it was.
+pub const BASELINE: &str = "docs/performance/m2-baseline.md";
 
 /// An example that measures budgets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -186,6 +232,16 @@ pub const RUNS: &[Run] = &[
         package: "tetera-api",
         example: "autofocus",
         args: &["--perf"],
+    },
+    Run {
+        package: "tetera-api",
+        example: "ext-nodes",
+        args: &["--perf"],
+    },
+    Run {
+        package: "tetera-api",
+        example: "mixed-recipe",
+        args: &[],
     },
 ];
 
@@ -334,10 +390,10 @@ pub fn render(
     all: &BTreeMap<String, Measured>,
 ) -> String {
     let mut s = String::new();
-    let _ = writeln!(s, "# Milestone 1's performance baseline\n");
+    let _ = writeln!(s, "# Milestone 2's performance baseline\n");
     let _ = writeln!(
         s,
-        "Plan §6.15's budgets, measured by `cargo xtask perf` (P1.21): each budget example in release, with CUDA. Written by the task; run it again to measure again.\n"
+        "Plan §6.15's budgets, measured by `cargo xtask perf` (P2.08b): each budget example in release, with CUDA. Written by the task; run it again to measure again.\n"
     );
     let _ = writeln!(s, "| Measured on | |\n|---|---|");
     for (k, v) in [
@@ -406,13 +462,15 @@ fn number(v: f64) -> String {
         format!("{v:.0}")
     } else if v >= 10.0 {
         format!("{v:.1}")
-    } else {
+    } else if v >= 0.1 || v <= 0.0 {
         format!("{v:.2}")
+    } else {
+        format!("{v:.4}")
     }
 }
 
 /// Runs the examples, judges the budgets, and writes the baseline into `root`'s
-/// `docs/performance/m1-baseline.md`: whether every budget was met or explained.
+/// [`BASELINE`]: whether every budget was met or explained.
 pub fn run(root: &Path) -> Result<bool, String> {
     let logs = root.join("target/perf");
     std::fs::create_dir_all(&logs).map_err(|e| format!("{}: {e}", logs.display()))?;
@@ -457,7 +515,7 @@ pub fn run(root: &Path) -> Result<bool, String> {
         })
         .collect();
     let page = render(&Machine::here(root), &results, &all);
-    let out = root.join("docs/performance/m1-baseline.md");
+    let out = root.join(BASELINE);
     if let Some(dir) = out.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
@@ -532,11 +590,17 @@ mod tests {
 
     #[test]
     fn every_budget_of_plan_6_15_has_a_key_an_example_prints() {
-        assert_eq!(BUDGETS.len(), 10);
+        assert_eq!(BUDGETS.len(), 16);
         let mut keys: Vec<_> = BUDGETS.iter().map(|b| b.key).collect();
+        keys.sort_unstable();
         keys.dedup();
         assert_eq!(keys.len(), BUDGETS.len(), "each its own key");
         assert!(BUDGETS.iter().all(|b| b.limit > 0.0));
+        // A time has a most, and a rate a least.
+        for b in BUDGETS {
+            let time = ["ms", "s"].contains(&b.unit);
+            assert_eq!(b.better == Better::Lower, time, "{}", b.key);
+        }
         // Explained only where the baseline found a miss it accounts for: the camera on this
         // GPU, still and jogging.
         let explained: Vec<_> = BUDGETS
@@ -568,6 +632,29 @@ mod tests {
                 b.key
             );
         }
+    }
+
+    #[test]
+    fn a_number_shows_three_figures_and_a_small_one_isnt_lost() {
+        for (v, shown) in [
+            (289.4, "289"),
+            (41.04, "41.0"),
+            (4.981, "4.98"),
+            (0.1, "0.10"),
+            (0.0405, "0.0405"),
+            (0.0008, "0.0008"),
+            (0.0, "0.00"),
+        ] {
+            assert_eq!(number(v), shown);
+        }
+    }
+
+    #[test]
+    fn the_baseline_is_the_one_the_page_on_performance_names() {
+        let page = include_str!("../../docs/performance/README.md");
+        let file = BASELINE.strip_prefix("docs/performance/").unwrap();
+        let link = format!("writes [the milestone's baseline]({file})");
+        assert!(page.contains(&link), "{link}");
     }
 
     #[test]

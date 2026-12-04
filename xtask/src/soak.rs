@@ -3,11 +3,13 @@
 //!
 //! - **The server** is the release build of `tetera-server`, with CUDA, on a data root and a
 //!   port of its own, its power actions dry runs.
-//! - **The load:** a master dark first; then a preview client reading the MJPEG stream
-//!   throughout, and a loop of a capture, a batch over it, and a z-scan, each a job, their
-//!   datasets then deleted.
+//! - **The load:** a master dark first; then two preview clients reading the MJPEG stream
+//!   throughout, one through extensions' nodes, and a loop of a capture, a batch over it, a
+//!   z-scan, and an extension's workflow, each a job, their datasets then deleted. The Python
+//!   worker is killed now and then ([`extensions`], P2.08b).
 //! - **The watch,** every `every`: the server's memory (`VmRSS`), its threads and open
-//!   handles, the GPU's memory in use, and the disk the data and scratch roots take. And each
+//!   handles, the GPU's memory in use, the disk the data and scratch roots take, the Python
+//!   workers' memory, and the shared memory. And each
 //!   [`STATUS_EVERY`], the server's status: a Fault in any subsystem fails the soak (P2.00).
 //! - **The verdict:** after a warm-up, a sixth of the run and at least a minute, each series'
 //!   trend is the Theil–Sen slope, the median of the slopes between every two samples (Theil
@@ -15,11 +17,12 @@
 //!   line. A series grows when its slope is past its limit an hour, and the lower end of the
 //!   slope's 95 % confidence interval, from the ranks of the slopes (Sen 1968; Gilbert 1987,
 //!   ch. 16), is above zero: a short run's swings, a cycle's frames held and let go, aren't
-//!   growth. Growth fails the soak; so does the server stopping, a cycle failing, the preview
-//!   getting nothing, or the status reading a Fault.
+//!   growth. Growth fails the soak; so does the server stopping, a cycle failing, a preview
+//!   getting nothing, a killed worker that doesn't serve again, or the status reading a Fault.
 //!
 //! `--leak` builds the server with its `soak-leak` feature, which leaks a mebibyte a second on
-//! purpose: the soak must fail on its memory.
+//! purpose, and `--leak-node` takes an extension whose node leaks: the soak must fail on the
+//! server's memory.
 
 use crate::exec::{self, human, run_logged};
 use serde_json::{Value, json};
@@ -30,8 +33,10 @@ use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
+
+mod extensions;
 
 /// What a soak runs.
 #[derive(Debug, Clone, PartialEq)]
@@ -42,6 +47,10 @@ pub struct Options {
     pub every: Duration,
     /// Whether the server leaks on purpose.
     pub leak: bool,
+    /// Whether an extension's node leaks on purpose.
+    pub leak_node: bool,
+    /// How often the Python worker is killed.
+    pub kill_every: Duration,
     /// The least warm-up, however short the run.
     pub least_warmup: Duration,
     /// How long it waits for what it asks.
@@ -77,13 +86,15 @@ impl Default for Options {
             duration: Duration::from_secs(3_600),
             every: Duration::from_secs(10),
             leak: false,
+            leak_node: false,
+            kill_every: extensions::kill_every(Duration::from_secs(3_600)),
             least_warmup: Duration::from_secs(60),
             limits: Limits::default(),
         }
     }
 }
 
-/// Reads `--hours`, `--minutes`, `--every` (seconds) and `--leak`.
+/// Reads `--hours`, `--minutes`, `--every` (seconds), `--leak` and `--leak-node`.
 pub fn parse(args: &[String]) -> Result<Options, String> {
     let mut opts = Options::default();
     let mut args = args.iter();
@@ -100,6 +111,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
             "--minutes" => opts.duration = Duration::from_secs_f64(number()? * 60.0),
             "--every" => opts.every = Duration::from_secs_f64(number()?),
             "--leak" => opts.leak = true,
+            "--leak-node" => opts.leak_node = true,
             other => return Err(format!("soak doesn't take `{other}`")),
         }
     }
@@ -110,6 +122,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
             human(opts.every)
         ));
     }
+    opts.kill_every = extensions::kill_every(opts.duration);
     Ok(opts)
 }
 
@@ -124,8 +137,11 @@ pub struct Watched {
     pub per_hour: f64,
 }
 
+/// How many series are watched.
+pub const SERIES: usize = 7;
+
 /// The series, and their limits.
-pub const WATCHED: [Watched; 5] = [
+pub const WATCHED: [Watched; SERIES] = [
     Watched {
         name: "memory",
         unit: "MiB",
@@ -151,6 +167,16 @@ pub const WATCHED: [Watched; 5] = [
         unit: "MiB",
         per_hour: 256.0,
     },
+    Watched {
+        name: "workers",
+        unit: "MiB",
+        per_hour: 64.0,
+    },
+    Watched {
+        name: "shared",
+        unit: "MiB",
+        per_hour: 64.0,
+    },
 ];
 
 /// One look at the server: seconds since the soak began, then each [`WATCHED`] series'
@@ -160,7 +186,7 @@ pub struct Sample {
     /// Seconds since the soak began.
     pub t: f64,
     /// Each series' value, in [`WATCHED`]'s order.
-    pub values: [Option<f64>; 5],
+    pub values: [Option<f64>; SERIES],
 }
 
 /// The slopes between every two of `points` with different x, sorted.
@@ -253,7 +279,15 @@ pub struct Load {
     pub failed: AtomicU64,
     /// JPEGs the preview client got.
     pub frames: AtomicU64,
-    /// Times it connected again.
+    /// JPEGs the preview client through the extensions got.
+    pub through: AtomicU64,
+    /// Times the Python worker was killed, and times it served again.
+    pub kills: AtomicU64,
+    /// See [`Load::kills`].
+    pub served: AtomicU64,
+    /// Why it first didn't.
+    pub unserved: Mutex<Option<String>>,
+    /// Times a client connected again.
     pub reconnects: AtomicU64,
     /// The first failure, said.
     pub first_failure: std::sync::Mutex<Option<String>>,
@@ -341,15 +375,15 @@ pub fn render(
         human(elapsed),
         human(opts.duration),
         human(opts.every),
-        if opts.leak {
-            ", the server leaking on purpose (`--leak`)"
-        } else {
-            ""
+        match (opts.leak, opts.leak_node) {
+            (true, _) => ", the server leaking on purpose (`--leak`)",
+            (_, true) => ", an extension's node leaking on purpose (`--leak-node`)",
+            _ => "",
         }
     );
     let _ = writeln!(
         s,
-        "- **The load:** {} cycles of a capture, a batch and a z-scan, {} failed; the preview client got {} frames, and connected again {} times.",
+        "- **The load:** {} cycles of a capture, a batch, a z-scan and an extension's workflow, {} failed; the preview client got {} frames, and the clients connected again {} times.",
         load.cycles.load(Ordering::Relaxed),
         load.failed.load(Ordering::Relaxed),
         load.frames.load(Ordering::Relaxed),
@@ -358,6 +392,7 @@ pub fn render(
     if let Some(first) = load.first_failure.lock().ok().and_then(|f| f.clone()) {
         let _ = writeln!(s, "- **The first failure:** {first}");
     }
+    let _ = writeln!(s, "{}", extensions::said(load));
     let _ = writeln!(s, "{}", load.said_status());
     if let Some(why) = stopped {
         let _ = writeln!(s, "- **The server stopped:** {why}");
@@ -421,6 +456,7 @@ pub fn run(root: &Path, opts: &Options) -> Result<bool, String> {
             dir.join("build.log").display()
         ));
     }
+    let packages = extensions::pack(root, &dir, opts.leak_node)?;
     let port = free_port()?;
     let data = dir.join("data");
     let config = dir.join("soak.toml");
@@ -432,19 +468,34 @@ pub fn run(root: &Path, opts: &Options) -> Result<bool, String> {
         ),
     )
     .map_err(|e| e.to_string())?;
-    let log = std::fs::File::create(dir.join("server.log")).map_err(|e| e.to_string())?;
-    let mut server = Command::new(root.join("target/release/tetera-server"))
-        .args(["--config", &config.display().to_string()])
-        .args(["--data-root", &data.display().to_string()])
-        .stdin(Stdio::null())
-        .stdout(Stdio::from(log.try_clone().map_err(|e| e.to_string())?))
-        .stderr(Stdio::from(log))
-        .spawn()
-        .map_err(|e| format!("the server won't start: {e}"))?;
+    let start = |log: &str| {
+        let log = std::fs::File::create(dir.join(log)).map_err(|e| e.to_string())?;
+        Command::new(root.join("target/release/tetera-server"))
+            .args(["--config", &config.display().to_string()])
+            .args(["--data-root", &data.display().to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::from(log.try_clone().map_err(|e| e.to_string())?))
+            .stderr(Stdio::from(log))
+            .spawn()
+            .map_err(|e| format!("the server won't start: {e}"))
+    };
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    // The extensions are installed on one start, and loaded by the next.
+    let mut server = start("install.log")?;
+    let installed = ready(addr, &mut server, opts.limits.ready)
+        .and_then(|()| extensions::install(addr, &packages));
+    stop(&mut server, STOP);
+    let installed = installed?;
+    let mut server = start("server.log")?;
     let roots = [data];
-    let outcome = soak(&dir, opts, addr, &mut server, &|pid| look(pid, &roots));
-    stop(&mut server, Duration::from_secs(30));
+    let watch = Watch {
+        look: &|pid| look(pid, &roots),
+        workers: &extensions::workers,
+    };
+    let outcome = ready(addr, &mut server, opts.limits.ready)
+        .and_then(|()| extensions::loaded(addr, &installed))
+        .and_then(|()| soak(&dir, opts, addr, &mut server, &watch));
+    stop(&mut server, STOP);
     let passed = outcome?;
     println!(
         "\nsoak: {}; {}",
@@ -454,23 +505,25 @@ pub fn run(root: &Path, opts: &Options) -> Result<bool, String> {
     Ok(passed)
 }
 
-/// What a look at the server `pid` finds: each [`WATCHED`] series' value.
-type Look<'a> = &'a dyn Fn(u32) -> [Option<f64>; 5];
+/// How long the server may take to stop.
+const STOP: Duration = Duration::from_secs(30);
 
-/// The soak itself, the server at `addr` started as `server`, each sample `look`'s.
-fn soak(
-    dir: &Path,
-    opts: &Options,
-    addr: SocketAddr,
-    server: &mut Child,
-    look: Look,
-) -> Result<bool, String> {
-    let ready = Instant::now();
+/// How a server is watched, by its process's number.
+struct Watch<'a> {
+    /// What a look at it finds: each [`WATCHED`] series' value.
+    look: &'a dyn Fn(u32) -> [Option<f64>; SERIES],
+    /// Its Python workers.
+    workers: &'a (dyn Fn(u32) -> Vec<u32> + Sync),
+}
+
+/// Waits until the server at `addr`, started as `server`, serves, for up to `within`.
+fn ready(addr: SocketAddr, server: &mut Child, within: Duration) -> Result<(), String> {
+    let began = Instant::now();
     while get(addr, "/system/version").is_err() {
-        if ready.elapsed() > opts.limits.ready {
+        if began.elapsed() > within {
             return Err(format!(
                 "the server wasn't serving within {}",
-                human(opts.limits.ready)
+                human(within)
             ));
         }
         if let Ok(Some(status)) = server.try_wait() {
@@ -478,6 +531,18 @@ fn soak(
         }
         std::thread::sleep(Duration::from_millis(200));
     }
+    Ok(())
+}
+
+/// The soak itself, the server at `addr` started as `server`, watched as `watch` says.
+fn soak(
+    dir: &Path,
+    opts: &Options,
+    addr: SocketAddr,
+    server: &mut Child,
+    watch: &Watch<'_>,
+) -> Result<bool, String> {
+    ready(addr, server, opts.limits.ready)?;
     let limits = opts.limits;
     invoke(addr, "/camera/start_streaming", json!({}), limits)?;
     let _ = invoke(
@@ -489,59 +554,58 @@ fn soak(
     // A master dark, as the batch's recipe takes one, and the soak's data root has none.
     job(addr, "/calibration/dark", json!({ "frames": 4 }), limits)
         .map_err(|e| format!("the master dark: {e}"))?;
+    extensions::save_recipe(addr, opts.leak_node, limits)?;
     let pid = server.id();
-    let load = Arc::new(Load::default());
-    let halt = Arc::new(AtomicBool::new(false));
-    let preview = {
-        let (load, halt) = (load.clone(), halt.clone());
-        std::thread::spawn(move || watch_preview(addr, &load, &halt))
-    };
-    let work = {
-        let (load, halt) = (load.clone(), halt.clone());
-        std::thread::spawn(move || cycles(addr, &load, &halt, limits))
-    };
-    let health = {
-        let (load, halt) = (load.clone(), halt.clone());
-        std::thread::spawn(move || watch_status(addr, &load, &halt))
-    };
+    let load = Load::default();
+    let halt = AtomicBool::new(false);
     let began = Instant::now();
     let mut samples = Vec::new();
-    let mut csv = String::from("t_s,memory_mib,vram_mib,handles,threads,disk_mib\n");
+    let mut csv =
+        String::from("t_s,memory_mib,vram_mib,handles,threads,disk_mib,workers_mib,shared_mib\n");
     let mut stopped = None;
-    loop {
-        let t = began.elapsed().as_secs_f64();
-        let sample = Sample {
-            t,
-            values: look(pid),
-        };
-        let _ = writeln!(
-            csv,
-            "{t:.1},{}",
-            sample
-                .values
-                .iter()
-                .map(|v| v.map_or(String::new(), |v| format!("{v:.2}")))
-                .collect::<Vec<_>>()
-                .join(",")
-        );
-        samples.push(sample);
-        let _ = std::fs::write(dir.join("samples.csv"), &csv);
-        if let Ok(Some(status)) = server.try_wait() {
-            stopped = Some(format!("after {}: {status}", human(began.elapsed())));
-            break;
+    std::thread::scope(|scope| {
+        scope.spawn(|| watch_preview(addr, "", &load.frames, &load, &halt));
+        let through = format!("&recipe={}", extensions::RECIPE.replace(' ', "%20"));
+        let (load, halt, find) = (&load, &halt, watch.workers);
+        scope.spawn(move || watch_preview(addr, &through, &load.through, load, halt));
+        scope.spawn(move || cycles(addr, load, halt, limits));
+        scope.spawn(move || watch_status(addr, load, halt));
+        scope.spawn(move || {
+            let workers = || find(pid);
+            extensions::kills(load, halt, opts.kill_every, extensions::BACK, &workers);
+        });
+        loop {
+            let t = began.elapsed().as_secs_f64();
+            let sample = Sample {
+                t,
+                values: (watch.look)(pid),
+            };
+            let _ = writeln!(
+                csv,
+                "{t:.1},{}",
+                sample
+                    .values
+                    .iter()
+                    .map(|v| v.map_or(String::new(), |v| format!("{v:.2}")))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            );
+            samples.push(sample);
+            let _ = std::fs::write(dir.join("samples.csv"), &csv);
+            if let Ok(Some(status)) = server.try_wait() {
+                stopped = Some(format!("after {}: {status}", human(began.elapsed())));
+                break;
+            }
+            if began.elapsed() >= opts.duration {
+                break;
+            }
+            let next = opts
+                .every
+                .saturating_sub(Duration::from_secs_f64(began.elapsed().as_secs_f64() - t));
+            std::thread::sleep(next.min(opts.duration.saturating_sub(began.elapsed())));
         }
-        if began.elapsed() >= opts.duration {
-            break;
-        }
-        let next = opts
-            .every
-            .saturating_sub(Duration::from_secs_f64(began.elapsed().as_secs_f64() - t));
-        std::thread::sleep(next.min(opts.duration.saturating_sub(began.elapsed())));
-    }
-    halt.store(true, Ordering::Relaxed);
-    let _ = work.join();
-    let _ = preview.join();
-    let _ = health.join();
+        halt.store(true, Ordering::Relaxed);
+    });
     let from = warmed(opts.duration, opts.least_warmup);
     let trends: Vec<(Watched, Trend)> = WATCHED
         .iter()
@@ -569,6 +633,7 @@ fn soak(
         && load.failed.load(Ordering::Relaxed) == 0
         && load.cycles.load(Ordering::Relaxed) > 0
         && load.frames.load(Ordering::Relaxed) > 0
+        && extensions::passes(&load)
         && load
             .faults
             .lock()
@@ -599,7 +664,7 @@ fn free_port() -> Result<u16, String> {
 }
 
 /// The server's memory, VRAM, handles, threads and disk, now.
-fn look(pid: u32, roots: &[PathBuf]) -> [Option<f64>; 5] {
+fn look(pid: u32, roots: &[PathBuf]) -> [Option<f64>; SERIES] {
     let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap_or_default();
     let field = |name: &str| {
         status
@@ -618,6 +683,8 @@ fn look(pid: u32, roots: &[PathBuf]) -> [Option<f64>; 5] {
         handles,
         field("Threads:"),
         Some(disk),
+        extensions::memory(&extensions::workers(pid)),
+        Some(extensions::shared(Path::new("/dev/shm"), pid)),
     ]
 }
 
@@ -669,9 +736,15 @@ fn size(path: &Path) -> u64 {
     }
 }
 
-/// Reads the preview's MJPEG stream until `halt`, counting its JPEGs, connecting again when
-/// it ends or stalls.
-fn watch_preview(addr: SocketAddr, load: &Load, halt: &AtomicBool) {
+/// Reads the preview's MJPEG stream, with `query` too, until `halt`, its JPEGs counted in
+/// `frames`, connecting again when it ends or stalls.
+fn watch_preview(
+    addr: SocketAddr,
+    query: &str,
+    frames: &AtomicU64,
+    load: &Load,
+    halt: &AtomicBool,
+) {
     let marker = b"image/jpeg";
     while !halt.load(Ordering::Relaxed) {
         let Ok(mut s) = TcpStream::connect_timeout(&addr, Duration::from_secs(5)) else {
@@ -681,7 +754,7 @@ fn watch_preview(addr: SocketAddr, load: &Load, halt: &AtomicBool) {
         let _ = s.set_read_timeout(Some(Duration::from_secs(10)));
         let asked = write!(
             s,
-            "GET /api/v1/preview/mjpeg?width=960&height=640 HTTP/1.1\r\nHost: {addr}\r\n\r\n"
+            "GET /api/v1/preview/mjpeg?width=960&height=640{query} HTTP/1.1\r\nHost: {addr}\r\n\r\n"
         );
         let mut buf = vec![0u8; 1 << 16];
         let mut tail: Vec<u8> = Vec::new();
@@ -689,7 +762,7 @@ fn watch_preview(addr: SocketAddr, load: &Load, halt: &AtomicBool) {
             match s.read(&mut buf) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
-                    load.frames.fetch_add(
+                    frames.fetch_add(
                         tally(&mut tail, &buf[..n], marker) as u64,
                         Ordering::Relaxed,
                     );
@@ -734,7 +807,7 @@ pub fn count(hay: &[u8], needle: &[u8]) -> usize {
     hay.windows(needle.len()).filter(|w| *w == needle).count()
 }
 
-/// Capture, batch and scan, then delete what they made, until `halt`.
+/// Capture, batch, scan and workflow, then delete what they made, until `halt`.
 fn cycles(addr: SocketAddr, load: &Load, halt: &AtomicBool, limits: Limits) {
     let mut n = 0u64;
     while !halt.load(Ordering::Relaxed) {
@@ -797,7 +870,7 @@ fn work(addr: SocketAddr, n: u64, made: &mut Vec<String>, limits: Limits) -> Res
         limits,
     )?;
     made.extend(scanned["dataset"]["id"].as_str().map(String::from));
-    Ok(())
+    extensions::workflow(addr, n, made, limits)
 }
 
 /// Invokes `path` with `body` and follows the job it answers with to its end, within
@@ -865,17 +938,38 @@ fn get(addr: SocketAddr, path: &str) -> Result<Value, String> {
 /// `method path` with a JSON `body`, if given, over a connection of its own: the answer's
 /// JSON.
 fn http(addr: SocketAddr, method: &str, path: &str, body: Option<&Value>) -> Result<Value, String> {
+    let body = body.map(Value::to_string).unwrap_or_default();
+    let within = Duration::from_secs(60);
+    exchange(
+        addr,
+        method,
+        path,
+        "application/json",
+        body.as_bytes(),
+        within,
+    )
+}
+
+/// `method path` with a `body` of `kind`, over a connection of its own, waited for up to
+/// `within`: the answer's JSON.
+fn exchange(
+    addr: SocketAddr,
+    method: &str,
+    path: &str,
+    kind: &str,
+    body: &[u8],
+    within: Duration,
+) -> Result<Value, String> {
     let mut s =
         TcpStream::connect_timeout(&addr, Duration::from_secs(10)).map_err(|e| e.to_string())?;
-    s.set_read_timeout(Some(Duration::from_secs(60)))
+    s.set_read_timeout(Some(within))
         .map_err(|e| e.to_string())?;
-    let body = body.map(Value::to_string).unwrap_or_default();
-    write!(
-        s,
-        "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+    let head = format!(
+        "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n\r\n",
         body.len()
-    )
-    .map_err(|e| e.to_string())?;
+    );
+    s.write_all(&[head.as_bytes(), body].concat())
+        .map_err(|e| e.to_string())?;
     let mut answer = Vec::new();
     s.read_to_end(&mut answer).map_err(|e| e.to_string())?;
     let (head, rest) = split_head(&answer).ok_or("an answer without a head")?;
@@ -925,6 +1019,7 @@ pub fn dechunk(mut body: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
 
     const MINUTE: Duration = Duration::from_secs(60);
 
@@ -1005,7 +1100,7 @@ mod tests {
                 / 1_024.0
         };
         let before = rss();
-        let [memory, _, handles, threads, disk] =
+        let [memory, _, handles, threads, disk, ..] =
             look(std::process::id(), std::slice::from_ref(&dir));
         let after = rss();
         let memory = memory.unwrap();
@@ -1128,7 +1223,13 @@ mod tests {
             (7_200, 30, false)
         );
         let o = parse(&args("--minutes 5 --leak")).unwrap();
-        assert_eq!((o.duration.as_secs(), o.leak), (300, true));
+        assert_eq!(
+            (o.duration.as_secs(), o.leak, o.leak_node),
+            (300, true, false)
+        );
+        assert_eq!(o.kill_every, Duration::from_secs(75));
+        let o = parse(&args("--minutes 5 --leak-node")).unwrap();
+        assert_eq!((o.leak, o.leak_node), (false, true));
         // Eight samples' worth is enough.
         assert!(parse(&args("--minutes 1 --every 7.5")).is_ok());
         for (bad, says) in [
@@ -1177,11 +1278,21 @@ mod tests {
                     Some(40.0),
                     Some(30.0),
                     Some(1.0),
+                    Some(60.0),
+                    Some(20.0),
                 ],
             },
             Sample {
                 t: 300.0,
-                values: [Some(1_300.0), None, Some(40.0), Some(30.0), Some(1.0)],
+                values: [
+                    Some(1_300.0),
+                    None,
+                    Some(40.0),
+                    Some(30.0),
+                    Some(1.0),
+                    None,
+                    Some(20.0),
+                ],
             },
         ];
         let trends: Vec<(Watched, Trend)> = WATCHED
@@ -1192,6 +1303,8 @@ mod tests {
                 Trend::Flat(0.0),
                 Trend::Flat(0.0),
                 Trend::TooFew(3),
+                Trend::Flat(0.0),
+                Trend::Flat(0.0),
             ])
             .map(|(w, t)| (*w, t))
             .collect();
@@ -1213,12 +1326,22 @@ mod tests {
         );
         assert!(page.contains("| VRAM | 900.0 MiB | 900.0 MiB |"), "{page}");
         assert!(page.contains("**3 samples, too few**"), "{page}");
+        // A node that leaks on purpose is said too, and no leak isn't.
+        let node = Options {
+            leak_node: true,
+            ..Options::default()
+        };
+        let time = Duration::from_secs(300);
+        let page = render(&node, time, &load, None, &samples, &trends);
+        assert!(page.contains("node leaking on purpose"), "{page}");
+        let page = render(&Options::default(), time, &load, None, &samples, &trends);
+        assert!(!page.contains("on purpose"), "{page}");
     }
 
     /// What the fake server does: its batches fail, it has no preview, it begins listening
     /// only after `late`, or its jobs or its invocations take that long to end.
     #[derive(Clone, Copy, Default)]
-    struct Behaves {
+    pub(super) struct Behaves {
         batches_fail: bool,
         faulty: bool,
         no_preview: bool,
@@ -1230,13 +1353,13 @@ mod tests {
     /// A stand-in for the server on a loopback port: invocations that are pending once, then
     /// completed in a chunked answer; jobs running once, then ended; an MJPEG stream; and
     /// every request kept, as `METHOD path body`.
-    struct Fake {
-        addr: SocketAddr,
+    pub(super) struct Fake {
+        pub(in crate::soak) addr: SocketAddr,
         log: Arc<std::sync::Mutex<Vec<String>>>,
     }
 
     impl Fake {
-        fn start(behaves: Behaves) -> Self {
+        pub(in crate::soak) fn start(behaves: Behaves) -> Self {
             let log = Arc::new(std::sync::Mutex::new(Vec::new()));
             let state = Arc::new(std::sync::Mutex::new(FakeState::default()));
             let (l, st) = (log.clone(), state.clone());
@@ -1271,7 +1394,7 @@ mod tests {
             self.log.lock().unwrap().clone()
         }
 
-        fn posted(&self, path: &str) -> Vec<String> {
+        pub(in crate::soak) fn posted(&self, path: &str) -> Vec<String> {
             self.requests()
                 .into_iter()
                 .filter(|r| r.starts_with(&format!("POST {path} ")))
@@ -1363,6 +1486,22 @@ mod tests {
                 "200 OK",
                 &json!({ "level": level, "subsystems": [camera, stage] }),
             );
+        } else if method == "GET" && path == "/extensions/plan" {
+            let plan = json!([
+                { "id": "org.example.a", "does": "load" },
+                { "id": "org.example.b", "does": "failed", "why": "its library is gone" }
+            ]);
+            reply(&mut s, "200 OK", &plan);
+        } else if method == "POST" && path == "/extensions/packages" {
+            // It takes a package of three bytes, and no other.
+            match length {
+                3 => reply(&mut s, "200 OK", &json!({ "id": "org.example.a" })),
+                _ => reply(
+                    &mut s,
+                    "422 No",
+                    &json!({ "error": "the package is refused" }),
+                ),
+            }
         } else if method == "POST" {
             st.next += 1;
             let n = st.next;
@@ -1399,6 +1538,13 @@ mod tests {
                             Instant::now(),
                         ),
                     );
+                    json!({ "id": id })
+                }
+                "/workflows/run" => {
+                    let id = job("workflow");
+                    let made = json!({ "datasets": [{ "id": format!("spiral-{n}") }] });
+                    st.jobs
+                        .insert(id.clone(), (made, None, false, Instant::now()));
                     json!({ "id": id })
                 }
                 "/calibration/dark" => {
@@ -1466,7 +1612,7 @@ mod tests {
     }
 
     /// A test's limits: seconds, not minutes.
-    const LIMITS: Limits = Limits {
+    pub(super) const LIMITS: Limits = Limits {
         ready: Duration::from_secs(10),
         job: Duration::from_secs(10),
         invocation: Duration::from_secs(10),
@@ -1477,20 +1623,63 @@ mod tests {
             duration: Duration::from_secs(3),
             every: Duration::from_millis(100),
             leak: false,
+            leak_node: false,
+            kill_every: Duration::from_millis(700),
             least_warmup: Duration::from_millis(500),
             limits: LIMITS,
         }
     }
 
-    fn scratch(name: &str) -> PathBuf {
+    pub(super) fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("xtask-soak-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
 
-    fn sleeper() -> Child {
+    pub(super) fn sleeper() -> Child {
         Command::new("sleep").arg("60").spawn().unwrap()
+    }
+
+    /// A worker that is started again each time it is looked for and has ended.
+    pub(super) struct Worker(Mutex<Child>);
+
+    impl Worker {
+        pub(in crate::soak) fn new() -> Self {
+            Self(Mutex::new(sleeper()))
+        }
+
+        pub(in crate::soak) fn find(&self) -> Vec<u32> {
+            let mut child = self.0.lock().unwrap();
+            if child.try_wait().unwrap().is_some() {
+                *child = sleeper();
+            }
+            vec![child.id()]
+        }
+    }
+
+    impl Drop for Worker {
+        fn drop(&mut self) {
+            let child = self.0.get_mut().unwrap();
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+
+    /// The soak in `dir` of the server at `addr`, started as `server`, each look at it `look`'s,
+    /// and its worker one that comes back.
+    fn soaked(
+        dir: &Path,
+        addr: SocketAddr,
+        server: &mut Child,
+        look: &dyn Fn(u32) -> [Option<f64>; SERIES],
+    ) -> Result<bool, String> {
+        let worker = Worker::new();
+        let watch = Watch {
+            look,
+            workers: &|_| worker.find(),
+        };
+        soak(dir, &quick(), addr, server, &watch)
     }
 
     fn signal(server: &mut Child) -> Option<i32> {
@@ -1524,10 +1713,19 @@ mod tests {
             "{scan}"
         );
         let deleted = fake.posted("/datasets/delete");
-        assert_eq!(deleted.len(), 2, "{deleted:?}");
+        assert_eq!(deleted.len(), 3, "{deleted:?}");
         assert!(
-            deleted[0].contains("captured-1") && deleted[1].contains("scanned-"),
+            deleted[0].contains("captured-1")
+                && deleted[1].contains("scanned-")
+                && deleted[2].contains("spiral-"),
             "{deleted:?}"
+        );
+        let workflow = &fake.posted("/workflows/run")[0];
+        assert!(
+            workflow.contains(r#""workflow":"samples.spiral_scan""#)
+                && workflow.contains(r#""name":"spiral 7""#)
+                && workflow.contains(r#""project":"soak""#),
+            "{workflow}"
         );
     }
 
@@ -1610,10 +1808,12 @@ mod tests {
                 Some(30.0),
                 Some(20.0),
                 Some(1.0),
+                Some(60.0),
+                Some(20.0),
             ]
         };
         let began = Instant::now();
-        let passed = soak(&dir, &quick(), fake.addr, &mut server, &flat).unwrap();
+        let passed = soaked(&dir, fake.addr, &mut server, &flat).unwrap();
         // Its 3 s, the 400 ms wait and the master dark, and a cycle's end: no reader left on.
         assert!(
             began.elapsed() < Duration::from_secs(7),
@@ -1642,7 +1842,11 @@ mod tests {
         assert!(
             posted[2].starts_with("POST /calibration/dark") && posted[2].contains(r#""frames":4"#)
         );
-        assert!(posted[3].starts_with("POST /capture/capture"), "{posted:?}");
+        assert!(
+            posted[3].starts_with("POST /pipeline/save_recipe"),
+            "{posted:?}"
+        );
+        assert!(posted[4].starts_with("POST /capture/capture"), "{posted:?}");
         // Sampled every 100 ms for 3 s, into the CSV; the report says what the load did.
         let csv = std::fs::read_to_string(dir.join("samples.csv")).unwrap();
         let rows = csv.lines().count() - 1;
@@ -1651,7 +1855,7 @@ mod tests {
             csv.lines()
                 .nth(1)
                 .unwrap()
-                .ends_with(",500.00,1000.00,30.00,20.00,1.00"),
+                .ends_with(",500.00,1000.00,30.00,20.00,1.00,60.00,20.00"),
             "{csv}"
         );
         let page = std::fs::read_to_string(dir.join("summary.md")).unwrap();
@@ -1661,6 +1865,22 @@ mod tests {
         );
         assert!(!page.contains("got 0 frames"), "{page}");
         assert!(page.contains("never at Fault"), "{page}");
+        // The worker, killed every 0.7 s, was back each time, and the recipe was looked through.
+        let load = page.lines().find(|l| l.contains("The extensions")).unwrap();
+        let numbers: Vec<u64> = load
+            .split(' ')
+            .filter_map(|word| word.parse().ok())
+            .collect();
+        assert!(
+            matches!(numbers[..], [frames, kills, served] if frames > 0 && kills > 1 && kills == served),
+            "{load}"
+        );
+        assert!(
+            fake.requests()
+                .iter()
+                .any(|r| r.contains("&recipe=soak%20view")),
+            "no view through the recipe"
+        );
         let reads = fake
             .requests()
             .iter()
@@ -1678,7 +1898,7 @@ mod tests {
         });
         let dir = scratch("faulty");
         let mut server = sleeper();
-        let passed = soak(&dir, &quick(), faulty.addr, &mut server, &flat).unwrap();
+        let passed = soaked(&dir, faulty.addr, &mut server, &flat).unwrap();
         let page = std::fs::read_to_string(dir.join("summary.md")).unwrap();
         assert!(
             !passed
@@ -1700,13 +1920,27 @@ mod tests {
                 Some(30.0),
                 Some(20.0),
                 Some(1.0),
+                Some(60.0),
+                Some(20.0),
             ]
         };
         let dir = scratch("growing");
         let mut server = sleeper();
-        let passed = soak(&dir, &quick(), growing_fake.addr, &mut server, &growing).unwrap();
+        let passed = soaked(&dir, growing_fake.addr, &mut server, &growing).unwrap();
         let page = std::fs::read_to_string(dir.join("summary.md")).unwrap();
         assert!(!passed && page.contains("**grows**"), "{page}");
+        stop(&mut server, Duration::from_secs(5));
+        // No worker to kill: the soak fails, though nothing grew.
+        let orphan = Fake::start(Behaves::default());
+        let dir = scratch("orphan");
+        let mut server = sleeper();
+        let watch = Watch {
+            look: &flat,
+            workers: &|_| Vec::new(),
+        };
+        let passed = soak(&dir, &quick(), orphan.addr, &mut server, &watch).unwrap();
+        let page = std::fs::read_to_string(dir.join("summary.md")).unwrap();
+        assert!(!passed && page.contains("no worker was running"), "{page}");
         stop(&mut server, Duration::from_secs(5));
         // No preview: the soak fails, though nothing grew.
         let blind = Fake::start(Behaves {
@@ -1715,7 +1949,7 @@ mod tests {
         });
         let dir = scratch("blind");
         let mut server = sleeper();
-        let passed = soak(&dir, &quick(), blind.addr, &mut server, &flat).unwrap();
+        let passed = soaked(&dir, blind.addr, &mut server, &flat).unwrap();
         let page = std::fs::read_to_string(dir.join("summary.md")).unwrap();
         assert!(!passed && page.contains("got 0 frames"), "{page}");
         stop(&mut server, Duration::from_secs(5));
@@ -1726,8 +1960,8 @@ mod tests {
         let fake = Fake::start(Behaves::default());
         let dir = scratch("stopped");
         let mut server = Command::new("sh").args(["-c", "sleep 1"]).spawn().unwrap();
-        let flat = |_: u32| [Some(1.0); 5];
-        let passed = soak(&dir, &quick(), fake.addr, &mut server, &flat).unwrap();
+        let flat = |_: u32| [Some(1.0); SERIES];
+        let passed = soaked(&dir, fake.addr, &mut server, &flat).unwrap();
         let page = std::fs::read_to_string(dir.join("summary.md")).unwrap();
         assert!(
             !passed && page.contains("The server stopped:** after"),
@@ -1736,7 +1970,7 @@ mod tests {
         // One that stops before it serves: said at once.
         let never = SocketAddr::from(([127, 0, 0, 1], free_port().unwrap()));
         let mut gone = Command::new("true").spawn().unwrap();
-        let e = soak(&dir, &quick(), never, &mut gone, &flat).unwrap_err();
+        let e = soaked(&dir, never, &mut gone, &flat).unwrap_err();
         assert!(e.contains("stopped at its start"), "{e}");
     }
 
@@ -1790,10 +2024,11 @@ mod tests {
             ..quick()
         };
         let asked = Instant::now();
-        let e = soak(&scratch("never"), &opts, nobody, &mut server, &|_| {
-            [None; 5]
-        })
-        .unwrap_err();
+        let watch = Watch {
+            look: &|_| [None; SERIES],
+            workers: &|_| Vec::new(),
+        };
+        let e = soak(&scratch("never"), &opts, nobody, &mut server, &watch).unwrap_err();
         assert!(e.contains("wasn't serving within 1.0 s"), "{e}");
         assert!(
             asked.elapsed() < Duration::from_secs(3),

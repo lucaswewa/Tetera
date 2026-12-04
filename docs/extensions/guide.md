@@ -166,7 +166,7 @@ Extensions work with **version 1 of Tetera's extension API**.
 - **An extension for another version** is refused, and Tetera says why. It is never half-loaded.
 - **One that fails to load** doesn't stop the others, or Tetera.
 
-Until Milestone 2 closes, version 1 may still grow. After an update of Tetera, pack your extension again.
+**Version 1 is frozen** (since Milestone 2's close). An extension that works with it today keeps working after an update of Tetera, for as long as Tetera has version 1.
 
 Why it is so: [ADR-0026](../adr/0026-the-rust-extension-abi.md) for Rust, [ADR-0028](../adr/0028-the-python-extension-runtime.md) for Python.
 

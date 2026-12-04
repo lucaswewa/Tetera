@@ -1,0 +1,14 @@
+id = "org.tetera.fixtures.leak"
+name = "Leak"
+publisher = "Tetera"
+version = "0.1.0"
+license = "MIT"
+description = "Leaks memory on purpose, for the soak to find."
+extension-api = "^1"
+kind = "rust"
+
+[provides]
+nodes = ["fixture.leak"]
+
+[rust]
+library = "lib/libext_fixture_leak.so"

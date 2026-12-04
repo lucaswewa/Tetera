@@ -638,6 +638,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ext-fixture-leak"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "tetera-ext-sdk",
+]
+
+[[package]]
 name = "ext-fixture-panics"
 version = "0.1.0"
 dependencies = [

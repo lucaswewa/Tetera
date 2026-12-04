@@ -84,6 +84,36 @@ pub fn mjpeg_frame(addr: SocketAddr, path: &str) -> Fallible<Vec<u8>> {
     }
 }
 
+/// The JPEGs a second of the MJPEG stream at `path`, over `time` from its first.
+pub fn mjpeg_rate(addr: SocketAddr, path: &str, time: Duration) -> Fallible<f64> {
+    const MARK: &[u8] = b"image/jpeg";
+    let mut s = std::net::TcpStream::connect(addr)?;
+    s.set_read_timeout(Some(Duration::from_secs(30)))?;
+    write!(s, "GET {path} HTTP/1.1\r\nHost: {addr}\r\n\r\n")?;
+    // The headers' own mark of a JPEG isn't one: they say `multipart`.
+    let (mut first, mut last, mut frames) = (None, None, 0_u32);
+    let (mut tail, mut buffer) = (Vec::new(), [0_u8; 1 << 16]);
+    while first.is_none_or(|first: std::time::Instant| first.elapsed() < time) {
+        let n = s.read(&mut buffer)?;
+        if n == 0 {
+            return Err(format!("{path}: the stream ended").into());
+        }
+        tail.extend_from_slice(&buffer[..n]);
+        for _ in tail.windows(MARK.len()).filter(|w| *w == MARK) {
+            let now = std::time::Instant::now();
+            first.get_or_insert(now);
+            last = Some(now);
+            frames += 1;
+        }
+        // A mark may straddle two reads.
+        tail.drain(..tail.len().saturating_sub(MARK.len() - 1));
+    }
+    let (Some(first), Some(last)) = (first, last) else {
+        return Err(format!("{path}: no frame").into());
+    };
+    Ok(f64::from(frames - 1) / (last - first).as_secs_f64())
+}
+
 /// A JPEG's mean sample.
 pub fn mean(jpeg: &[u8]) -> Fallible<f64> {
     let image = tetera_imaging::jpeg::decode_rgb(jpeg)?;

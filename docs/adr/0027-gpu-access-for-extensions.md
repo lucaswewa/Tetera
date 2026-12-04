@@ -13,7 +13,7 @@
 - **Extensions are trusted code** (Q34), installed by Tetera's user and run in the server's process. A kernel can read and write any memory its context can, and the host can't see what a kernel's arguments mean.
 - **The driver reads a module's image by its header,** with no length: a short image would be read past its end.
 - **The driver says each kernel parameter's size** (`cuFuncGetParamInfo`, CUDA 12.4), but not its type.
-- **ABI 1 grows in place** until Milestone 2's close (ADR-0026).
+- **ABI 1 grows in place** until Milestone 2's close (ADR-0026). It is frozen since.
 
 ## Decision
 

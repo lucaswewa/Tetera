@@ -1,0 +1,20 @@
+[package]
+name = "ext-fixture-leak"
+description = "A fixture for the soak: an extension whose node leaks on purpose (P2.08b)."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+schemars.workspace = true
+serde.workspace = true
+tetera-ext-sdk.workspace = true
+
+[lints]
+workspace = true

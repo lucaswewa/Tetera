@@ -296,6 +296,8 @@ The server builds one registry, the stock nodes and the loaded extensions', and 
 
 `-- --gpu`, with `--features cuda`, runs it on the GPU (P2.03c): `samples.invert` runs there in the live view and the batch, and between two resizes on the GPU, on the server's own registry, its result is the CPU's with one copy up and one down.
 
+`-- --perf`, with `--features cuda`, does the same, then measures what a Rust node costs beyond its own work (P2.08b). It prints `perf:` lines: a call on a tiny image, on the CPU and the GPU, and larger frames on the CPU.
+
 ## Mixed recipes
 
 ```bash
@@ -308,6 +310,7 @@ Tetera's own steps, a Rust extension's and a Python extension's in one recipe (P
 2. A recipe with a bad parameter is refused when it is saved.
 3. The live view is read through a recipe with both extensions, then a batch runs both on a capture.
 4. The time a frame takes to cross to Python and back is printed, at 1920 × 1280 and at the full frame.
+5. The live view's rate is printed, plain and through both extensions (P2.08b).
 
 `-- --smoke` takes a tiny sensor on the CPU, and runs only with `TETERA_PYTHON=1`.
 

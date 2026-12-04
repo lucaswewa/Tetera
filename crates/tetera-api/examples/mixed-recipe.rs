@@ -19,7 +19,7 @@ use tetera_ext::{Data, Extensions, Writer};
 #[allow(dead_code, reason = "each example takes what it needs of the helpers")]
 #[path = "http/mod.rs"]
 mod http;
-use http::{Fallible, Server, get, invoke, mean, mjpeg_frame, upload, wait_job};
+use http::{Fallible, Server, get, invoke, mean, mjpeg_frame, mjpeg_rate, upload, wait_job};
 
 #[allow(
     dead_code,
@@ -133,7 +133,12 @@ fn run(
         println!(
             "  see both at http://{addr}{MJPEG} and http://{addr}{MJPEG}?recipe=mixed_view, for 10 s"
         );
-        std::thread::sleep(Duration::from_secs(10));
+        for (name, recipe) in [("plain", ""), ("mixed", "&recipe=mixed_view")] {
+            let view = format!("{MJPEG}?width=1920&height=1280{recipe}");
+            let rate = mjpeg_rate(addr, &view, Duration::from_secs(5))?;
+            println!("perf: live.{name} {rate:.2} fps");
+        }
+        println!("  the camera's mode: {}", get(addr, "/camera/mode")?);
     }
     invoke(addr, "/camera/stop_streaming", json!({}))?;
     // What was bright is white now, and nothing is darker than it was.
