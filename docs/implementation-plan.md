@@ -295,9 +295,9 @@ Tetera/
 |---|---|
 | `GET /api/v1/preview/stream` (WebSocket) | Binary JPEG frames, and JSON from the client: viewport, ROI, quality, acknowledgements |
 | `GET /api/v1/preview/mjpeg` | An MJPEG stream, for plain `<img>` pages and other tools |
-| `GET /api/v1/media/dzi/{artifact}.dzi`, `…_files/{level}/{col}_{row}.jpg` | Deep-zoom tiles (M3) |
-| `GET /api/v1/media/volume/{artifact}/meta`, `/slice`, `/brick` | Volume metadata, slices and bricks for VTK.js (M3) |
-| `GET /api/v1/data/{dataset}/{path}` | Downloads, with Range support |
+| `GET /api/v1/zoom/{artifact}/image.dzi`, `…/image_files/{level}/{col}_{row}.jpg` | Deep-zoom tiles (P3.03a) |
+| `GET /api/v1/volume/{artifact}/meta`, `/slice`, `/brick` | Volume metadata, slices and bricks for VTK.js (P3.07a) |
+| `GET /api/v1/datasets/{dataset}/files/{path}` | Downloads (P1.19c). No Range support yet |
 | `POST /api/v1/upload/{name}` | Uploads: extension packages, images to import |
 
 ### 6.5 Frames, the clock and the two streams
@@ -406,7 +406,8 @@ GPU-first, with a bit-exact CPU reference on each backend, and the two backends 
   - shot, read and dark noise, black level, gain;
   - 12 significant bits in 16-bit words;
   - optionally, the SDK's own processing, to mimic the real raw (Q27).
-- **The virtual stage** (P1.10b): grblHAL-like states (Idle, Jog, Run, Home, Alarm), acceleration, limits, report latency, and faults on demand.
+- **The virtual stage** (P1.10b): grblHAL-like states (Idle, Jog, Run, Home, Alarm), acceleration, limits, report latency, and faults on demand. From P3.02e, backlash and a small random error on each move, while it reports where it was sent.
+- **The section's surface** (P3.05a): its tilt and a gentle bow, seen by the camera, each pixel blurred by its own distance to focus.
 
 ### 6.10 Jobs and workflows
 
@@ -417,7 +418,8 @@ GPU-first, with a bit-exact CPU reference on each backend, and the two backends 
   - **autofocus:** coarse to fine, on a focus measure;
   - **calibration:** dark, flat, pixel size and rotation, CCM, per objective.
 - **The workflow trait** (P2.06a, P2.06b) lets extensions add workflows. They reach the instrument only through an API that limits what they can do: move, capture, autofocus, run a pipeline, write a dataset.
-- **Extension workflows (M3):** raster scan, position scan, tiled z-stack, histo scan.
+- **Extension workflows (M3):** raster scan, position scan, tiled z-stack, histo scan; and stitching, deep zoom, depth from focus and volumes, which read a saved dataset.
+- **Compute workflows (P3.02a):** a workflow that doesn't move the microscope runs as a compute job, beside the hardware jobs. It can read datasets and make artifacts.
 
 ### 6.11 Data on disk
 
@@ -450,7 +452,8 @@ GPU-first, with a bit-exact CPU reference on each backend, and the two backends 
   | Artifact | An output of a known kind (image, pyramid, volume, table, annotations, report section), which the host stores and serves | P2.07a, P2.07a′, P2.07a″ |
   | UI panel | A panel described as data (JSON Schema forms, actions, results), which the app renders | P2.07b, P2.07b′ |
 
-- **First-party extensions** (M3) live in `extensions/`. They are built and packed like a third party's, using only the public SDK.
+- **First-party extensions** (M3) live in `extensions/rust/` and `extensions/python/` (Q67). They are built and packed like a third party's, using only the public SDK.
+- **The extension API 1.1** (P3.02a, Q69): new calls and new kinds of artifact are data, sent through ABI 1's own functions, so ABI 1 doesn't change. An extension that uses them asks for `^1.1`.
 
 ### 6.13 The frontend (M4)
 
@@ -695,19 +698,28 @@ Split along their seams before they start (Q53), each under 2,000 lines at ×1.3
 
 ### Milestone 3: extension nodes and workflows
 
-All are first-party extensions in `extensions/`, built only on the public SDK.
+All are first-party extensions in `extensions/`, built only on the public SDK. Split along their seams before they start (Q63), each under 2,000 lines at ×1.3. The specs are in [`m3/phases.md`](m3/phases.md).
 
 | ID | Phase | Language | Scope | ADRs |
 |---|---|---|---|---|
 | P3.01 | Colour spaces | Rust (CPU + CUDA) | sRGB → XYZ → CIELAB, with ΔE; the smallest extension end to end | — |
-| P3.02 | Stitching *(spec-first)* | Rust | Phase correlation between neighbours, a global solve, blending; checked against the simulator's ground truth | 0031 |
-| P3.03 | 2D deep zoom | Rust | DZI pyramids from stitched images, as artifacts; the host's tile route | 0032 |
-| P3.04 | Raster and position scans | Rust | Raster (one direction) and position-list scans; positions from a file or picked by the user | — |
-| P3.05 | Tiled z-stack | Rust | A z-stack at each tile, with focus tracking | — |
-| P3.06 | Depth from focus *(spec-first)* | Rust (CUDA) | Focus-measure stacks, a depth map, an all-in-focus image; checked against the sample's ground truth | — |
-| P3.07 | 3D volume | Rust | A stack to a volume in OME-Zarr; bricks and slices for VTK.js | 0033 |
-| P3.08 | Object recognition *(spec-first)* | Python | Nuclei and cell detection on H&E; annotations and a table as artifacts (Q33) | — |
-| P3.09 | Histo scan *(spec-first)* | Rust | Overview, tissue detection, regions, focus map, tiled scan, stitch, deep zoom. **Checkpoint D** | — |
+| P3.02a | Workflows that read datasets | Host | Two calls to read a dataset; compute workflows; the extension API 1.1 | — |
+| P3.02b | Calibrated frames, and the camera's geometry | Host | Dark and flat in a workflow's recipes; `raw-to-colour`; pixel size and rotation for workflows | — |
+| P3.02c | Stitching: where each tile lies *(spec-first)* | Rust | Phase correlation between neighbours, sub-pixel, and a robust global solve | 0031 |
+| P3.02d | Large pictures as artifacts | Host | Pyramids written by regions, out of memory, with their smaller levels | — |
+| P3.02e | The stitch workflow | Rust | The simulated stage's errors; blending; the mosaic as a pyramid; checked against the simulator's truth | 0031 |
+| P3.03a | Deep-zoom tiles | Host | The DZI route, its caches, a viewer page | 0032 |
+| P3.03b | 2D deep zoom | Rust | Any picture to a pyramid; DZI export | — |
+| P3.04 | Raster and position scans | Rust | Raster (one direction) and position-list scans; frames written behind the scan | — |
+| P3.05a | The section's surface, seen *(spec-first)* | Host | Tilt and bow drawn per pixel; the ground truth over HTTP | — |
+| P3.05b | Tiled z-stack | Rust | Autofocus with options; a z-stack at each tile, with focus tracking | — |
+| P3.06a | Depth from focus *(spec-first)* | Rust | Focus measures, a depth map, an all-in-focus image; checked against the sample's ground truth | — |
+| P3.06b | Depth from focus on the GPU | Rust (CUDA) | The GPU lent to workflows; the kernels | — |
+| P3.07a | Volumes for the browser | Host | Colour volumes written by planes, their levels; meta, slices and bricks | 0033 |
+| P3.07b | 3D volume | Rust | A stack to a volume, in colour or absorbance | — |
+| P3.08 | Object recognition *(spec-first)* | Python | Nuclei and cell detection on H&E; annotations and a table as artifacts (Q33, Q65) | — |
+| P3.09a | Histo scan: the overview, the tissue and the focus map *(spec-first)* | Rust | Binning for workflows; a binned overview; tissue and regions; a focus map | — |
+| P3.09b | The histo scan | Rust | Tiles over tissue at the map's focus, stitched, deep zoom. **Checkpoint D** | — |
 | P3.10 | Milestone 3 close | — | The extension paths' performance; G3; the retrospective | — |
 
 ### Milestone 4: frontend
@@ -743,13 +755,15 @@ Each driver phase is *Done* only after the owner has run its manual test on the 
 | P5.06 | Performance | The raw path at the camera's rate to scratch; preview latency and rate; GPU tuning; memory; several clients; H.264 only if needed | — |
 | P5.07 | Packaging and release 1.0 | A `.deb` and the systemd unit for WSL; a Windows bootstrap (`.wslconfig`, the task, usbipd); a 24-hour soak; the user's guide; the release; the retrospective | 0042 |
 
-**In all:** 107 phases, plus the spike: M1 49, as delivered; M2 29, as specified and split; M3 10, M4 12, M5 7.
+**In all:** 116 phases, plus the spike: M1 49, as delivered; M2 29, as specified and split; M3 19, as specified and split; M4 12, M5 7.
 
-**Each phase's status** is in its milestone's notes' index, [`m1/notes/README.md`](m1/notes/README.md) and [`m2/notes/README.md`](m2/notes/README.md): *Not started*, *In review* or *Done*.
+**Each phase's status** is in its milestone's notes' index, [`m1/notes/README.md`](m1/notes/README.md), [`m2/notes/README.md`](m2/notes/README.md) and [`m3/notes/README.md`](m3/notes/README.md): *Not started*, *In review* or *Done*.
 
 **Milestone 1's detailed specs** are in [`m1/phases.md`](m1/phases.md): about 34,800 lines by first estimates. P1.14 and P1.15 were over 2,000 lines, and the owner split each in two on 2026-11-26.
 
 **Milestone 2's** are in [`m2/phases.md`](m2/phases.md), approved by the owner on 2026-11-30: about 20,900 lines by first estimates, 27,100 at ×1.3.
+
+**Milestone 3's** are in [`m3/phases.md`](m3/phases.md), written by the agent on 2026-12-04 under the owner's standing approval: about 22,600 lines by first estimates, 29,400 at ×1.3.
 
 ## 10. Planned ADRs
 
@@ -1072,6 +1086,20 @@ Asked with Milestone 2's specs on 2026-11-30, each explained in [`m2/phases.md`]
 - **Q61. Where M2's samples live.** `extensions/samples/rust/` and `extensions/samples/python/`? **Yes.**
 - **Q62. The `workflows` Thing.** Extension workflows only, or the stock ones too? **Extension workflows only in M2.**
 
+Asked with Milestone 3's specs on 2026-12-04, each explained in [`m3/phases.md`](m3/phases.md#questions-for-the-owner). *The owner answered Q63–Q66 on 2026-12-04; the agent answered Q67–Q73 under the owner's standing approval.*
+
+- **Q63. Splitting M3.** The plan's ten phases split into 19 along their seams now? **Yes,** none over 2,000 at ×1.3.
+- **Q64. The specs, and where to stop.** *Answered:* the agent writes and merges the specs and every phase, P3.10 included; Checkpoint D and the demo wait for the owner.
+- **Q65. Libraries for object recognition.** *Answered:* scikit-image and SciPy; no trained model in M3.
+- **Q66. M2's gaps.** *Answered:* fix those M3 needs, in the phases that need them.
+- **Q67. Where Tetera's own extensions live.** **`extensions/rust/` and `extensions/python/`, IDs `org.tetera.<name>`.**
+- **Q68. Work on a whole dataset.** A port for a stack of frames (ABI 2), or workflows that read datasets? **Workflows that read datasets,** as compute jobs when they don't move the microscope.
+- **Q69. New calls inside ABI 1.** **The extension API becomes 1.1; ABI 1 doesn't change.**
+- **Q70. A more realistic simulator.** The stage's errors and the section's tilt and bow: **on in the service by default, with small values; off where tests need exactness.**
+- **Q71. JavaScript libraries for the examples' pages.** **None in M3;** M4's app brings OpenSeadragon and VTK.js.
+- **Q72. The mosaic's samples.** **8-bit sRGB colour;** the raw tiles stay in the scan's dataset.
+- **Q73. Objectives in a histo scan.** **One objective; the overview is binned instead.**
+
 ### F. Data and the Workspace
 
 - **Q36. Dataset format.** OME-Zarr v3, OME-TIFF, or both (one stored, the other exported)? **OME-Zarr stored; OME-TIFF and PNG/TIFF exported.** *Answered: see the table above.*
@@ -1329,3 +1357,4 @@ Asked with Milestone 2's specs on 2026-11-30, each explained in [`m2/phases.md`]
 | 2026-12-03 | **P2.08a′ measured 943 lines against its second estimate of 720 (×1.31):** code 289, tests 488, examples 131, docs-as-code 26, glue 9. `cargo xtask ext install` sends a package to a server, restarts it if asked, and says whether its start loaded the extension. [The extension guide](extensions/guide.md) goes from nothing to a live recipe, and its commands were run as they are written ([notes](m2/notes/P2.08a2-install-and-the-guide.md#size)) |
 | 2026-12-04 | **P2.08b's second estimate,** before its code: code 380 (the extension paths' budgets, and M2's baseline 40; the soak's extensions packed, installed and started with 110; its live recipe, its workflow and its killed workers 130; two more series, the workers' memory and the shared memory 60; a leaking node asked for 40) · tests 330 · examples 190 (what a Rust node costs, on the CPU and the GPU 150; a mixed recipe's live rate 40) · docs-as-code 40 · glue 60 (a fixture extension that leaks) = **1,000** (1,300 at ×1.3), against 900 first. Under the cap, so it isn't split. Its G3 holds G2. P2.08a′ is done |
 | 2026-12-04 | **P2.08b measured 1,313 lines against its second estimate of 1,000 (×1.31):** code 632, tests 506, examples 132, docs-as-code 5, glue 38. The extensions' six budgets are met; the soak runs a Rust and a Python node, a workflow, and kills the Python worker; ABI 1 is frozen; the retrospective is written. The service's unit gives uv its folders, as the installed service couldn't install a Python extension. The owner's demo closes the milestone |
+| 2026-12-04 | **Milestone 3's phase specs,** in `m3/phases.md`, written by the agent under the owner's standing approval of 2026-12-04: the plan's ten phases split into 19 along their seams, about 22,600 lines by first estimates (29,400 at ×1.3), none over 2,000 at ×1.3. Surveys of M2's code found what the extensions lack: reading a saved dataset, calibrated frames, pictures larger than memory, tiles and volumes over HTTP, a stage with errors and a section whose tilt shows. Each is closed in the phase that first needs it, as data inside ABI 1, the extension API becoming 1.1. Q63–Q73 added (§14); §6.4's routes, §6.9, §6.10 and §6.12 follow |

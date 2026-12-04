@@ -1,0 +1,25 @@
+# Milestone 3: implementation notes
+
+One file per phase, from [M1's template](../../m1/notes/template.md): what was built, how to try it, deviations, tests and mutants, the gate, and the measured size against the estimate. This index carries each phase's status: *Not started*, *In review* when its pull request opens, *Done* when it is merged. The phases are specified in [`phases.md`](../phases.md).
+
+| Phase | Title | Status | Notes |
+|---|---|---|---|
+| P3.01 | Colour spaces | Not started | — |
+| P3.02a | Workflows that read datasets | Not started | — |
+| P3.02b | Calibrated frames, and the camera's geometry | Not started | — |
+| P3.02c | Stitching: where each tile lies | Not started | — |
+| P3.02d | Large pictures as artifacts | Not started | — |
+| P3.02e | The stitch workflow | Not started | — |
+| P3.03a | Deep-zoom tiles | Not started | — |
+| P3.03b | 2D deep zoom | Not started | — |
+| P3.04 | Raster and position scans | Not started | — |
+| P3.05a | The section's surface, seen | Not started | — |
+| P3.05b | Tiled z-stack | Not started | — |
+| P3.06a | Depth from focus | Not started | — |
+| P3.06b | Depth from focus on the GPU | Not started | — |
+| P3.07a | Volumes for the browser | Not started | — |
+| P3.07b | 3D volume | Not started | — |
+| P3.08 | Object recognition | Not started | — |
+| P3.09a | Histo scan: the overview, the tissue and the focus map | Not started | — |
+| P3.09b | The histo scan | Not started | — |
+| P3.10 | Milestone 3 close | Not started | — |
