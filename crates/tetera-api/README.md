@@ -410,7 +410,7 @@ A scan becomes one picture, and each tile is checked against where the simulator
 4. `stitch.mosaic` reads each tile through `raw-to-colour`, places it by how its overlaps match its neighbours', and blends them a band at a time into a pyramid of 8-bit sRGB, kept with the scan with a table of the tiles and one of the pairs. The server's memory is watched while it runs.
 5. Each tile's place is printed against its truth, beside where the stage put it, in pixels. Each tile on tissue must be within a pixel; one over glass stays where the stage put it.
 
-On the GPU, each tile is the MIChrome 20's 5,472 × 3,648; without CUDA, 912 × 608. `-- --smoke` takes 3 × 3 tiles of 912 × 608, on the CPU.
+On the GPU, each tile is the MIChrome 20's 5,472 × 3,648; without CUDA, 912 × 608. `-- --smoke` takes 2 × 2 tiles of 912 × 608, on the CPU, and doesn't focus: the simulator starts in focus.
 
 ## The live view
 

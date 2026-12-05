@@ -15,7 +15,7 @@
 //!
 //! Run it with `cargo run --release -p tetera-api --features cuda --example stitch`, for tiles
 //! of the MIChrome 20's 5,472 × 3,648 on the GPU; without CUDA they are 912 × 608. `-- --smoke`
-//! takes 3 × 3 tiles of 912 × 608, on the CPU.
+//! takes 2 × 2 tiles of 912 × 608, on the CPU, and doesn't focus: the simulator starts in focus.
 
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -102,7 +102,7 @@ fn run(
     } else {
         (8_000.0, 6_000.0)
     };
-    let n = if smoke { 3.0 } else { 5.0 };
+    let n = if smoke { 2.0 } else { 5.0 };
     let mode = instrument.camera.capabilities().modes[0].clone();
     let pixel = instrument.sensor_pixel_um() / 10.0;
     let field = [mode.width, mode.height].map(|v| f64::from(v) * pixel);
@@ -114,9 +114,10 @@ fn run(
         y1: cy + h / 2.0,
         overlap: 0.1,
     };
-    let scan = json!({
-        "project": "Example", "name": "a snake", "pattern": pattern, "autofocus": { "at": "first" },
-    });
+    let mut scan = json!({ "project": "Example", "name": "a snake", "pattern": pattern });
+    if !smoke {
+        scan["autofocus"] = json!({ "at": "first" });
+    }
     let began = Instant::now();
     let scanned = job(addr, "/scan/scan", scan)?;
     let dataset = scanned["dataset"]["id"]
@@ -315,11 +316,13 @@ fn calibrate(addr: std::net::SocketAddr, smoke: bool) -> Fallible<()> {
     job(addr, "/calibration/flat", json!({ "frames": frames }))?;
     print!(" the flat,");
     invoke(addr, "/simulation/load", json!({ "seed": 7 }))?;
-    job(
-        addr,
-        "/autofocus/autofocus",
-        json!({ "measure": "brenner" }),
-    )?;
+    if !smoke {
+        job(
+            addr,
+            "/autofocus/autofocus",
+            json!({ "measure": "brenner" }),
+        )?;
+    }
     job(addr, "/calibration/pixel_size", json!({}))?;
     let measured = &get(addr, "/calibration/current")?["geometry"];
     print!(
