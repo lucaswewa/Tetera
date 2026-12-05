@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approval** of 2026-12-04, with the owner's answers to Q63–Q66 and the agent's to Q67–Q73 |
-| Covers | Every phase of Milestone 3, extension nodes and workflows: P3.01 to P3.10, the plan's ten phases split into 19, and P3.02a′, P3.02c′ and P3.02d′ from splits before their code: 22 |
+| Covers | Every phase of Milestone 3, extension nodes and workflows: P3.01 to P3.10, the plan's ten phases split into 19, and P3.02a′, P3.02c′, P3.02d′ and P3.03a′ from splits before their code: 23 |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.12](../implementation-plan.md#612-extensions) gives the design, its [§9](../implementation-plan.md#milestone-3-extension-nodes-and-workflows) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | M2 as merged (`b8fd2bb`); [M2's retrospective](../m2/retrospective.md), what M3 inherits and how estimates went; OScope's documents on stitching, deep zoom and volumes (its ADRs 0027–0029), read for their ideas under ADR-0002 |
 
@@ -60,8 +60,9 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 | [P3.02d](#p302d-large-pictures-as-artifacts) | Large pictures as artifacts | P3.02c′ | 1,220 | 1,590 | G1, G1p |
 | [P3.02d′](#p302d-large-pictures-as-artifacts-from-python) | Large pictures as artifacts, from Python | P3.02d | 380 | 490 | G1, G1p |
 | [P3.02e](#p302e-the-stitch-workflow) | The stitch workflow | P3.02d′ | 1,230 | 1,600 | G1, G1c |
-| [P3.03a](#p303a-deep-zoom-tiles) | Deep-zoom tiles | P3.02e | 1,380 | 1,790 | G1 |
-| [P3.03b](#p303b-2d-deep-zoom) | 2D deep zoom | P3.03a | 990 | 1,290 | G1, G2 |
+| [P3.03a](#p303a-deep-zoom-tiles) | Deep-zoom tiles | P3.02e | 1,255 | 1,630 | G1 |
+| [P3.03a′](#p303a-deep-zoom-caches-and-the-page) | Deep-zoom caches, and the page | P3.03a | 580 | 750 | G1 |
+| [P3.03b](#p303b-2d-deep-zoom) | 2D deep zoom | P3.03a′ | 990 | 1,290 | G1, G2 |
 | [P3.04](#p304-raster-and-position-scans) | Raster and position scans | P3.03b | 1,190 | 1,550 | G1, G2 |
 | [P3.05a](#p305a-the-sections-surface-seen) | The section's surface, seen *(spec-first)* | P3.04 | 1,310 | 1,700 | G1, G1c |
 | [P3.05b](#p305b-tiled-z-stack) | Tiled z-stack | P3.05a | 1,190 | 1,550 | G1, G1p, G2 |
@@ -371,7 +372,7 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 | Depends on | P3.02e |
 | ADRs | 0032 (deep-zoom serving) |
 | Gates | G1 |
-| First estimate | code 600 (the routes and the DZI file 180; tiles cut and encoded 160; the caches 160; the look 60; an artifact found by its ID 40) · tests 520 · examples 200 (with the page) · docs-as-code 30 · glue 30 = **1,380** (1,790 at ×1.3) |
+| First estimate | code 600 (the routes and the DZI file 180; tiles cut and encoded 160; the caches 160; the look 60; an artifact found by its ID 40) · tests 520 · examples 200 (with the page) · docs-as-code 30 · glue 30 = **1,380** (1,790 at ×1.3), for the whole. Split before its code: the caches and the page moved to P3.03a′ |
 
 **Goal.** A pyramid opens in a browser at any zoom, a tile at a time.
 
@@ -379,17 +380,45 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 
 - **Routes,** in Deep Zoom's format: `/api/v1/zoom/{artifact}/image.dzi`, and its tiles at `…/image_files/{level}/{col}_{row}.jpg`. Tiles are 256 pixels square, with no overlap, in JPEG at quality 85. axum can't match a path's suffix, so the handler reads the tail of the path itself.
 - **Any pyramid:** levels below the coarsest are made by averaging. A 16-bit or float pyramid is shown through a look in the query: black, white and gamma.
-- **What is kept:** decoded chunks in memory (256 MiB) and tiles on the scratch disk (2 GiB), those used least lately dropped first. Each tile says in `Server-Timing` whether it was kept.
 - **An artifact found by its ID alone,** without its dataset.
+- **The caches and the page: moved to P3.03a′,** when the phase was split before its code.
+
+**Out of scope.** The caches and the page (P3.03a′). Exporting a pyramid as files (P3.03b). OpenSeadragon, which M4's app brings.
+
+**Try it.** `deep-zoom` (`tetera-api`): the stitched 5 × 5 scan served; its DZI file printed, and a tile of each level fetched, checked against the mosaic and timed.
+
+**Done when.** A cold tile takes 10 ms or less, as a median on this PC. Each level's tiles match the pyramid's pixels.
+
+**Tests.** The DZI file's sizes and levels; a tile at each level, and at the edges, against the pyramid's pixels; levels below the coarsest, and a pyramid whose levels don't halve; paths that aren't tiles, and tiles past the edge, refused; the look on 16-bit and float samples. **Broken on purpose:** the tile's place in its level, and the levels made by averaging.
+
+**Open questions.** None.
+
+---
+
+## P3.03a′: Deep-zoom caches, and the page
+
+| | |
+|---|---|
+| Crates | `tetera-api` |
+| Depends on | P3.03a |
+| ADRs | 0032, amended |
+| Gates | G1 |
+| First estimate | code 180 (the caches 140; `Server-Timing`, the scratch folder and the limits 40) · tests 160 · examples 200 (the page 120; its server 40; tile times, the first time and again 40) · docs-as-code 20 · glue 20 = **580** (750 at ×1.3). From P3.03a's split, before its code |
+
+**Goal.** A tile comes back at once the second time, and a page shows the mosaic at any zoom.
+
+**Scope.**
+
+- **What is kept:** decoded chunks in memory (256 MiB) and tiles on the scratch disk (2 GiB), those used least lately dropped first. Each tile says in `Server-Timing` whether it was kept.
 - **A page,** written for the example without a library: it pans and zooms by loading the right level's tiles (Q71).
 
-**Out of scope.** Exporting a pyramid as files (P3.03b). OpenSeadragon, which M4's app brings.
+**Out of scope.** As P3.03a's.
 
-**Try it.** `deep-zoom` (`tetera-api`): the stitched 5 × 5 scan served, and its page opened; tile times printed, the first time and again.
+**Try it.** `deep-zoom`: its page opened; tile times printed, the first time and again.
 
-**Done when.** A cold tile takes 10 ms or less, a kept one 1 ms or less, both as medians on this PC. The page shows the mosaic at every level.
+**Done when.** A cold tile takes 10 ms or less, and a kept one 1 ms or less, both as medians on this PC. The page shows the mosaic at every level.
 
-**Tests.** The DZI file's sizes and levels; a tile at each level, and at the edges, against the pyramid's pixels; paths that aren't tiles, and tiles past the edge, refused; the caches' limits; the look on 16-bit samples. **Broken on purpose:** the tile's place in its level, and the cache's limit.
+**Tests.** The caches' limits; a tile kept, and said to be; the tiles of an artifact deleted, not served. **Broken on purpose:** the cache's limit.
 
 **Open questions.** Q71.
 
@@ -400,7 +429,7 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 | | |
 |---|---|
 | Crates | `extensions/rust/ext-deepzoom` (new), `tetera-store`, `tetera-api` |
-| Depends on | P3.03a |
+| Depends on | P3.03a′ |
 | ADRs | 0032, amended |
 | Gates | G1, G2 (the lock file) |
 | First estimate | code 420 (the workflow 180; the export 200; wiring 40) · tests 380 · examples 120 · docs-as-code 30 · glue 40 = **990** (1,290 at ×1.3) |
