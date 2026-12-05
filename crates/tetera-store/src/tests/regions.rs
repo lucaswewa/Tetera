@@ -13,13 +13,13 @@ use std::path::Path;
 use zarrs::array::{ArraySubset, FromArrayBytes};
 
 /// A pyramid of `size`, written by regions, of `channels` of `sample`.
-fn pyramid(size: [u32; 2], channels: u8, sample: &str) -> Value {
+pub(super) fn pyramid(size: [u32; 2], channels: u8, sample: &str) -> Value {
     json!({ "kind": "pyramid", "size": size, "channels": channels, "sample": sample })
 }
 
 /// `size` pixels at `at` of a picture of `channels`, whose sample `c` at (x, y) is
 /// `value(x, y, c)`: row by row, its channels interleaved.
-fn cut<T>(
+pub(super) fn cut<T>(
     at: [u32; 2],
     size: [u32; 2],
     channels: u32,
@@ -36,7 +36,11 @@ fn cut<T>(
 }
 
 /// The same, for the whole of a picture of `size`, as planes: the store's own order.
-fn planes(size: [u32; 2], channels: u32, value: impl Fn(u32, u32, u32) -> f64) -> Vec<f64> {
+pub(super) fn planes(
+    size: [u32; 2],
+    channels: u32,
+    value: impl Fn(u32, u32, u32) -> f64,
+) -> Vec<f64> {
     let mut samples = Vec::new();
     for c in 0..channels {
         samples.extend(cut([0, 0], size, 1, |x, y, _| value(x, y, c)));
@@ -46,7 +50,12 @@ fn planes(size: [u32; 2], channels: u32, value: impl Fn(u32, u32, u32) -> f64) -
 
 /// The level after `level`, of `size` pixels of `channels` as planes: each pixel the mean of
 /// the two by two that it halves, or fewer at an odd edge, then `kept` as its type keeps it.
-fn halved(level: &[f64], size: [u32; 2], channels: u32, kept: fn(f64) -> f64) -> Vec<f64> {
+pub(super) fn halved(
+    level: &[f64],
+    size: [u32; 2],
+    channels: u32,
+    kept: fn(f64) -> f64,
+) -> Vec<f64> {
     let [w, h] = size.map(|s| s as usize);
     let mut next = Vec::new();
     for c in 0..channels as usize {

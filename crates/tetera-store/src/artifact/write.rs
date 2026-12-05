@@ -9,8 +9,8 @@
 //! - **Report:** `report.md`.
 //! - **Every one:** `artifact.json`, its [`ArtifactInfo`].
 
-use super::kinds::{Contents, MAX_REGION_BYTES, NewArtifact, Pixels, SampleType, csv};
-use super::regions::{self, CHUNK, Written};
+use super::kinds::{CHUNK, Contents, MAX_REGION_BYTES, NewArtifact, Pixels, SampleType, csv};
+use super::regions::{self, Written};
 use super::{ARTIFACTS, ArtifactInfo, DESCRIPTION, Maker};
 use crate::dataset::{self, IMAGE, ZSTD_LEVEL, zarr};
 use crate::index::FileInfo;

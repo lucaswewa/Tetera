@@ -19,6 +19,7 @@
 //! - [`extensions`]: the `extensions` Thing, and the route a package is uploaded to
 //!   (ADR-0025).
 //! - [`workflows`]: the `workflows` Thing: the extensions' workflows, run as jobs (ADR-0029).
+//! - [`zoom`]: deep zoom: a pyramid's DZI file and its tiles (ADR-0032).
 //! - [`error`]: Tetera's errors as teta-wot's.
 //! - [`server`]: the Things served, and shut down gracefully.
 //!
@@ -50,6 +51,7 @@ pub mod stage;
 pub mod status;
 pub mod system;
 pub mod workflows;
+pub mod zoom;
 
 pub use instrument::{Instrument, ObjectivesConfig, Sample, SensorSize, SimulatorConfig};
 pub use jobs::JobsOptions;

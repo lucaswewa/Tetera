@@ -5,15 +5,12 @@
 //! either wholly written, or the rectangles written of it are kept until it is. The levels are
 //! made a chunk at a time, each from the four chunks it halves.
 
-use super::kinds::SampleType;
+use super::kinds::{CHUNK, SampleType};
 use crate::dataset::zarr;
 use std::collections::HashMap;
 use tetera_core::Result;
 use zarrs::array::{Array, ArraySubset, FromArrayBytes, IntoArrayBytes};
 use zarrs::filesystem::FilesystemStore;
-
-/// A chunk's side, pixels: a deep-zoom tile of 256 reads one.
-pub(super) const CHUNK: u32 = 512;
 
 /// What has been written of a picture.
 #[derive(Debug)]
@@ -97,7 +94,7 @@ impl Written {
 }
 
 /// A sample that can be averaged.
-trait Mean: Copy {
+pub(super) trait Mean: Copy {
     fn value(self) -> f64;
     /// The mean of `n` samples that add up to `sum`, rounded to the nearest for a whole number.
     fn of(sum: f64, n: u32) -> Self;
@@ -169,24 +166,12 @@ where
                     .retrieve_array_subset(&ranges([fx0, fy0, fx1, fy1]))
                     .map_err(zarr)?;
                 let [fw, fh] = [(fx1 - fx0) as usize, (fy1 - fy0) as usize];
-                let [ow, oh] = [(x1 - x0) as usize, (y1 - y0) as usize];
-                let mut to = Vec::with_capacity(from.len() / 4 + ow + oh);
-                for plane in from.chunks_exact(fw * fh) {
-                    for y in 0..oh {
-                        let rows = if 2 * y + 1 < fh { 2 } else { 1 };
-                        for x in 0..ow {
-                            let columns = if 2 * x + 1 < fw { 2 } else { 1 };
-                            let mut sum = 0.0;
-                            for dy in 0..rows {
-                                let row = &plane[(2 * y + dy) * fw..];
-                                for dx in 0..columns {
-                                    sum += row[2 * x + dx].value();
-                                }
-                            }
-                            to.push(T::of(sum, (rows * columns) as u32));
-                        }
-                    }
-                }
+                // Each chunk's source is twice its size, but at the level's odd edge: so its
+                // own size is its source's, halved and rounded up.
+                let to: Vec<T> = from
+                    .chunks_exact(fw * fh)
+                    .flat_map(|plane| halve_plane(plane, fw, fh))
+                    .collect();
                 arrays[k + 1]
                     .store_array_subset(&ranges([x0, y0, x1, y1]), to)
                     .map_err(zarr)?;
@@ -194,4 +179,26 @@ where
         }
     }
     Ok(())
+}
+
+/// A plane `width` by `height`, halved: each pixel the mean of the two by two that it halves, or
+/// of fewer at an odd edge. Its sides are halved, rounded up.
+pub(super) fn halve_plane<T: Mean>(plane: &[T], width: usize, height: usize) -> Vec<T> {
+    let [w, h] = [width.div_ceil(2), height.div_ceil(2)];
+    let mut to = Vec::with_capacity(w * h);
+    for y in 0..h {
+        let rows = if 2 * y + 1 < height { 2 } else { 1 };
+        for x in 0..w {
+            let columns = if 2 * x + 1 < width { 2 } else { 1 };
+            let mut sum = 0.0;
+            for dy in 0..rows {
+                let row = &plane[(2 * y + dy) * width..];
+                for dx in 0..columns {
+                    sum += row[2 * x + dx].value();
+                }
+            }
+            to.push(T::of(sum, (rows * columns) as u32));
+        }
+    }
+    to
 }

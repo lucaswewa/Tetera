@@ -341,6 +341,24 @@ impl Index {
         .collect()
     }
 
+    /// Artifact `id`, finished, and its dataset's folder in the data root (P3.03a).
+    pub fn artifact(&self, id: &str) -> Result<(ArtifactInfo, PathBuf)> {
+        let found = self
+            .db
+            .query_row(
+                "SELECT a.info, d.path FROM artifacts a JOIN datasets d ON d.id = a.dataset
+                 WHERE a.id = ?1 AND a.state = 'complete'",
+                [id],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+            )
+            .optional()
+            .map_err(sql)?
+            .ok_or_else(|| Error::not_found(format!("no artifact {id}")))?;
+        let info = serde_json::from_str(&found.0)
+            .map_err(|e| Error::internal(format!("an artifact in the index: {e}")))?;
+        Ok((info, found.1.into()))
+    }
+
     /// The artifacts still being written: each one's id, and its dataset's folder in the data
     /// root.
     pub fn writing_artifacts(&self) -> Result<Vec<(String, PathBuf)>> {
