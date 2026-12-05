@@ -50,6 +50,10 @@ response = 0.01
 hot_fraction = 0.0002
 hot_dark_current = 40000.0
 crosstalk = [[0.82, 0.15, 0.03], [0.08, 0.84, 0.08], [0.03, 0.17, 0.80]]
+# The stage's errors (P3.02e), in x and y: its backlash, µm, and each move's own error, a
+# Gaussian's σ, µm. It reports where it was sent; each frame records where it truly was.
+stage_backlash_um = 2.0
+stage_move_um = 0.2
 
 [objectives]
 # The catalogue of objectives, and the one fitted at the start.

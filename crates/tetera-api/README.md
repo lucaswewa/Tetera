@@ -396,6 +396,22 @@ It takes about half a minute. `-- --smoke` writes a 3,000 × 2,000 pyramid, in t
 
 `-- --python` writes the same pyramid from a Python workflow, `fixture.py_mosaic` in [`examples/python/mosaic.py`](examples/python/mosaic.py) (P3.02d′). Each tile goes through shared memory made for it alone. The Python worker's memory is read too, and must also stay under 512 MiB: it holds about 150, its own tiles' arrays among it. It takes about 30 s. With `--smoke`, the Python workflow runs only with `TETERA_PYTHON=1`.
 
+## The stitch workflow
+
+```bash
+cargo run --release -p tetera-api --features cuda --example stitch
+```
+
+A scan becomes one picture, and each tile is checked against where the simulator says it truly was (P3.02e):
+
+1. `ext-stitch` is installed, and loads at the next start. Its workflow, `stitch.mosaic`, needs no permission, so it runs as a compute job.
+2. 10× is calibrated: the dark, the flat, the pixel's size and the camera's angle, and the colour.
+3. A 5 × 5 snake is scanned over the section, at 10 % overlap. The stage errs, as the simulator's truths say by default: a backlash of 2 µm, and each move off by σ 0.2 µm. It reports where it was sent; each frame records that, and where it truly was.
+4. `stitch.mosaic` reads each tile through `raw-to-colour`, places it by how its overlaps match its neighbours', and blends them a band at a time into a pyramid of 8-bit sRGB, kept with the scan with a table of the tiles and one of the pairs. The server's memory is watched while it runs.
+5. Each tile's place is printed against its truth, beside where the stage put it, in pixels. Each tile on tissue must be within a pixel; one over glass stays where the stage put it.
+
+On the GPU, each tile is the MIChrome 20's 5,472 × 3,648; without CUDA, 912 × 608. `-- --smoke` takes 2 × 2 tiles of 912 × 608, on the CPU, and doesn't focus: the simulator starts in focus.
+
 ## The live view
 
 With the server running, open `http://localhost:8310/live-view` in a browser on Windows and press *Start*. The page shows the camera live, with its rate and its time from each frame's exposure to the page's paint, and a histogram of the frame. Hold an arrow to jog the stage. The MJPEG stream plays on its own at `http://localhost:8310/api/v1/preview/mjpeg?width=960&height=640`.

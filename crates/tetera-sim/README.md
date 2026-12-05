@@ -48,7 +48,8 @@ Tetera's simulated world, L2 (plan §8, [ADR-0014](../../docs/adr/0014-the-simul
   - the blank field is the slide unloaded.
 
   `target_field` makes the field on the CPU; on the GPU, `HeTiles::set_target` puts one on the stage and `tetera-compute`'s `target.cu` lights it, within 4 × 10⁻⁷ of the light. `VirtualCamera::set_target` puts one in the sample's place.
-- **`VirtualStage::position_at`:** where the stage's plan puts it at any time, ahead of now or behind: where the camera looks during a frame.
+- **`VirtualStage::position_at`:** where the stage's plan puts it at any time, ahead of now or behind: where it reports it was.
+- **The stage's errors** (P3.02e), `StageErrors`, none by default: backlash, and a small error on each move, in x and y. An axis that moves stops half its backlash short, the way it moved, and off by its own Gaussian draw for that move; one that doesn't move keeps its error, and homing clears both. The stage reports where it was sent, as a stepper without encoders does. **`VirtualStage::truth_at`** says where it truly is: where the camera looks. Each frame records both, where it was sent in `position`, and the simulator's truth in `truth`.
 - **`VirtualIllumination`** implements `Illumination`: a transmitted channel, dimmable, from 2,700 to 6,500 K, which becomes the field's `Light`.
 
 - **`VirtualCamera`** implements `Camera` (P1.12c): a MIChrome 20 looking at a `Scene`, the virtual stage, the objective mount, the virtual light and the sample.

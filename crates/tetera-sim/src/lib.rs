@@ -56,7 +56,8 @@ pub use optics::{Field, FieldOfView, Light, Motion, Optics};
 pub use render::{Depth, Region, Rendered, render};
 pub use sensor::{Exposure, FixedPattern, SensorModel};
 pub use stage::{
-    GrblState, Report, VirtualAxis, VirtualStage, VirtualStageConfig, VirtualStageFault,
+    GrblState, Report, StageErrors, VirtualAxis, VirtualStage, VirtualStageConfig,
+    VirtualStageFault,
 };
 pub use targets::Target;
 pub use tiles::{CacheStats, TileCache, TileDepth, TileKey};

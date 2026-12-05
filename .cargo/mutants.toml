@@ -177,4 +177,18 @@ exclude_re = [
     # The server's injected leak, which only `soak --leak` builds; the soak catching it is the
     # broken-on-purpose check.
     "replace leak with \\(\\)",
+    # The virtual stage's draws (P3.02e): a move's number's top half is 0 below 2³² moves,
+    # shifted either way; `2k − j` names other uniform numbers for a move's two, as random as
+    # `2k + j`'s; and a normal draw negated is as likely as the draw.
+    "replace >> with << in drawn$",
+    "replace \\+ with - in drawn$",
+    "replace \\+ with - in VirtualStage::erred",
+    # A mosaic pixel no tile reaches: its sums are 0, and 0 / 0 cast to a byte is 0, black,
+    # as the branch gives.
+    "replace > with >= in Band::pixels",
+    # A geometry whose determinant is exactly 1e-12: refused or not, it has probability nil.
+    "replace > with >= in expected$",
+    # A tile that ends exactly where a band does, kept for the next: it isn't over it, and is
+    # let go there before anything is read.
+    "replace > with >= in blend$",
 ]

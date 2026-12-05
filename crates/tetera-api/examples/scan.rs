@@ -2,7 +2,8 @@
 //! tile at full resolution:
 //!
 //! - **a 5 × 5 snake:** the plan and its estimate, the time taken against it, and each tile's
-//!   recorded position against the plan and against the simulator's truth;
+//!   recorded position against the plan, and against where the simulator's stage truly was:
+//!   off by its backlash and each move's own error (P3.02e);
 //! - **a 21-plane z-scan** around the current z, read back as one 3D array, each plane's
 //!   recorded z against the plan;
 //! - **a 3 × 3 snake through the `scan` Thing,** over HTTP on a loopback port, the live view
@@ -129,7 +130,7 @@ async fn main() -> anyhow::Result<()> {
         })
     });
     println!(
-        "Each of the {} tiles' recorded positions: within {from_plan:.4} µm of the plan, the stage's steps of 0.3125 µm; within {from_truth:.4} µm of the simulator's truth.",
+        "Each of the {} tiles' recorded positions: within {from_plan:.4} µm of the plan, the stage's steps of 0.3125 µm; within {from_truth:.4} µm of where the stage truly was, off by its backlash and each move's error.",
         r.tiles.len()
     );
     println!(

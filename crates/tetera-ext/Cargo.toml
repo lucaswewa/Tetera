@@ -37,6 +37,8 @@ zip.workspace = true
 [dev-dependencies]
 # A node's traceback in the log (P2.04c).
 tracing-subscriber.workspace = true
+# The stitched mosaic's pixels, read back (P3.02e).
+zarrs.workspace = true
 
 # Allowed unsafe code for the loader (P2.02a), so it sets its own lints (ADR-0005).
 [lints.rust]

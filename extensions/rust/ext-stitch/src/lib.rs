@@ -1,5 +1,6 @@
-//! Tetera's stitching (P3.02c, P3.02c′): how far apart each pair of neighbouring tiles in a
-//! scan truly is, from how their overlaps match; and from that, where each tile lies.
+//! Tetera's stitching (P3.02c, P3.02c′, P3.02e): how far apart each pair of neighbouring tiles
+//! in a scan truly is, from how their overlaps match; from that, where each tile lies; and the
+//! tiles blended into one picture, by the workflow `stitch.mosaic`.
 //!
 //! A scan takes tiles on a grid, and the stage says where each was taken. It is off by a few
 //! µm each time. Where two tiles overlap, they show the same piece of the slide, and matching
@@ -11,11 +12,16 @@
 //! Everything is in pixels, on the mosaic's axes: the caller turns the stage's µm into pixels
 //! with the camera's geometry, which also takes out the camera's angle. So two tiles differ
 //! only by a shift. [`synthetic`] makes tiles to try it on.
+//!
+//! [`mosaic`] blends tiles, once placed, into a picture a band at a time. The workflow reads a
+//! scan's tiles, places them, and writes the picture as a pyramid, by regions.
 
 mod correlate;
 mod fft;
+pub mod mosaic;
 mod solve;
 pub mod synthetic;
+mod workflow;
 
 pub use solve::{Fate, Placed, Tie, solve};
 
@@ -76,7 +82,7 @@ impl Picture {
     }
 
     /// The `size` piece of it whose top-left pixel is at `at`. It must lie inside.
-    fn cut(&self, at: [usize; 2], size: [usize; 2]) -> Picture {
+    pub(crate) fn cut(&self, at: [usize; 2], size: [usize; 2]) -> Picture {
         let values = (at[1]..at[1] + size[1])
             .flat_map(|y| {
                 let row = y * self.width + at[0];
@@ -309,6 +315,45 @@ pub fn shifts(tiles: &[Tile], options: &Options) -> Vec<(Pair, Option<Shift>)> {
         .collect()
 }
 
+/// A piece of a tile: its top-left pixel, and its size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Window {
+    /// Its top-left pixel: x across, y down.
+    pub at: [usize; 2],
+    /// Its width and height.
+    pub size: [usize; 2],
+}
+
+/// The pieces of a pair's two tiles that [`shift`] looks at, each in its own tile: the overlap
+/// the stage expects, and around it as far as the search can reach. Each tile cut to its
+/// window, its expected place moved by the window's corner, gives the same shift, less the
+/// difference of the corners. So a workflow needn't hold whole tiles.
+pub fn windows(first: &Frame, second: &Frame, options: &Options) -> [Window; 2] {
+    let by = [0, 1].map(|k| (second.expected[k] - first.expected[k]).round() as i64);
+    let longest = options.longest.max(SMALLEST);
+    let mut windows = [Window {
+        at: [0; 2],
+        size: [0; 2],
+    }; 2];
+    for (k, by) in by.into_iter().enumerate() {
+        let (a, b) = (first.size[k] as i64, second.size[k] as i64);
+        // The first search's bins reach a bin past the radius; the next, a bin either way;
+        // the last rounds, a pixel each.
+        let bin = first.size[k].max(second.size[k]).div_ceil(longest) as i64;
+        let reach = options.radius.ceil() as i64 + 2 * bin + ROUNDS as i64 + 1;
+        // The first's pixel v is the second's v − by.
+        for (w, size, from, to) in [
+            (0, a, by - reach, by + b + reach),
+            (1, b, -by - reach, a - by + reach),
+        ] {
+            let from = from.clamp(0, size);
+            windows[w].at[k] = from as usize;
+            windows[w].size[k] = (to.clamp(from, size) - from) as usize;
+        }
+    }
+    windows
+}
+
 /// The pieces of `first` and `second` that show the same part of the slide, if `second` lies
 /// `by` whole pixels from `first`: `first`'s pixel `v` is `second`'s `v − by`. `None` if they
 /// overlap by less than [`SMALLEST`] pixels on a side.
@@ -325,6 +370,8 @@ fn overlaps(first: &Tile, second: &Tile, by: [i64; 2]) -> Option<(Picture, Pictu
     let theirs = [(x as i64 - by[0]) as usize, (y as i64 - by[1]) as usize];
     Some((a.cut([x, y], size), b.cut(theirs, size)))
 }
+
+tetera_ext_sdk::export!(workflows: [workflow::Mosaic]);
 
 #[cfg(test)]
 mod tests;

@@ -7,9 +7,14 @@
 //! What it does from each command on is a plan: legs, each part of a motion profile in one
 //! state, worked out from the time alone. So the same commands at the same times give the
 //! same reports, bit for bit.
+//!
+//! It may have errors (P3.02e): backlash, and a small error on each move, in x and y. It
+//! reports where it was sent, as a stepper without encoders does; [`VirtualStage::truth_at`]
+//! says where it truly is, which a camera over it sees.
 
 use crate::clock::SimClock;
 use crate::motion::{AxisLimits, Profile};
+use crate::noise::{Seed, hash, unit};
 use std::collections::VecDeque;
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
@@ -93,6 +98,39 @@ pub struct VirtualStageConfig {
     pub start: StagePos,
     /// Whether it starts in alarm, as a grblHAL stage that must be homed does.
     pub starts_in_alarm: bool,
+    /// Its errors: none by default.
+    pub errors: StageErrors,
+}
+
+/// How far the stage truly goes from where it was sent, in x and y (P3.02e, Q70). z, the
+/// focus, goes where it is sent.
+///
+/// An axis that moves stops half its backlash short, the way it moved, as a lead screw's nut
+/// lags; and off by its own error, a Gaussian draw for each move. An axis that doesn't move
+/// keeps its error, and homing clears both.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StageErrors {
+    /// The play when an axis turns back, µm.
+    pub backlash_um: f64,
+    /// Each move's own error along each axis that moves, a Gaussian's σ, µm.
+    pub move_um: f64,
+    /// What the moves' errors are drawn from: the same seed gives the same errors.
+    pub seed: u32,
+}
+
+impl StageErrors {
+    /// None: it goes exactly where it is sent.
+    pub const NONE: Self = Self {
+        backlash_um: 0.0,
+        move_um: 0.0,
+        seed: 0,
+    };
+}
+
+impl Default for StageErrors {
+    fn default() -> Self {
+        Self::NONE
+    }
 }
 
 impl Default for VirtualStageConfig {
@@ -121,6 +159,7 @@ impl Default for VirtualStageConfig {
             track_length: 3_000,
             start: StagePos::default(),
             starts_in_alarm: false,
+            errors: StageErrors::NONE,
         }
     }
 }
@@ -179,6 +218,16 @@ impl VirtualStageConfig {
                 self.track_length
             ));
         }
+        let StageErrors {
+            backlash_um,
+            move_um,
+            ..
+        } = self.errors;
+        if !(backlash_um >= 0.0 && move_um >= 0.0 && backlash_um.max(move_um) < 1_000.0) {
+            return bad(format!(
+                "a backlash of {backlash_um} µm and an error of {move_um} µm a move: each from 0 to 1 mm"
+            ));
+        }
         Ok(())
     }
 }
@@ -223,6 +272,8 @@ struct Plan {
     rest: StagePos,
     legs: Vec<Leg>,
     after: GrblState,
+    /// Where it truly is from where the plan puts it, µm in x and y, from the plan's start.
+    error: [f64; 2],
 }
 
 impl Plan {
@@ -231,7 +282,13 @@ impl Plan {
             rest: at,
             legs: Vec::new(),
             after: state,
+            error: [0.0; 2],
         }
+    }
+
+    /// The same plan, with `error`.
+    fn erring(self, error: [f64; 2]) -> Self {
+        Self { error, ..self }
     }
 
     /// Legs one after another from `start`, each a profile in `state`.
@@ -255,6 +312,7 @@ impl Plan {
             rest,
             legs,
             after: GrblState::Idle,
+            error: [0.0; 2],
         }
     }
 
@@ -271,6 +329,16 @@ impl Plan {
                 .last()
                 .map_or(self.rest, |leg| leg.position(leg.end())),
         }
+    }
+
+    /// Where it truly is at `t`: where the plan puts it, and its error.
+    fn truth(&self, t: Timestamp) -> StagePos {
+        let at = self.position(t);
+        StagePos::new(
+            Um(at.x.um() + self.error[0]),
+            Um(at.y.um() + self.error[1]),
+            at.z,
+        )
     }
 
     fn state(&self, t: Timestamp) -> GrblState {
@@ -300,6 +368,7 @@ impl Plan {
                 state,
             }],
             after: GrblState::Idle,
+            error: self.error,
         }
     }
 }
@@ -317,6 +386,8 @@ struct Inner {
     stall_next: bool,
     /// What put it in alarm.
     alarm: String,
+    /// The moves made, each of whose errors is drawn by its number.
+    moves: u64,
 }
 
 struct Shared {
@@ -476,6 +547,24 @@ fn index(axis: Axis) -> usize {
     }
 }
 
+/// The salt of the moves' errors.
+const MOVES: u32 = 60;
+
+/// Move `n`'s own error along axis `k`: a standard normal draw, by Box–Muller.
+fn drawn(seed: u32, n: u64, k: usize) -> f64 {
+    let u = |j: i32| {
+        let h = hash(
+            Seed(seed),
+            MOVES,
+            n as i32,
+            (n >> 32) as i32,
+            2 * k as i32 + j,
+        );
+        1.0 - f64::from(unit(h))
+    };
+    (-2.0 * u(0).ln()).sqrt() * (std::f64::consts::TAU * u(1)).cos()
+}
+
 impl VirtualStage {
     /// A virtual stage made as `config` says, on `clock`.
     pub fn new(clock: Arc<SimClock>, config: VirtualStageConfig) -> Result<Self> {
@@ -501,6 +590,7 @@ impl VirtualStage {
                 commanded: at,
                 stall_next: false,
                 alarm: "the stage starts in alarm, to be homed".into(),
+                moves: 0,
             }),
             config,
             clock,
@@ -530,18 +620,25 @@ impl VirtualStage {
         s.plan.state(now)
     }
 
-    /// Where it is now, as the stage itself knows it, ahead of its reports: where a camera
-    /// over it would look.
+    /// Where it is now, as the stage itself knows it, ahead of its reports: where it was
+    /// sent, without its errors.
     pub fn position(&self) -> StagePos {
         let (s, now) = self.shared.now();
         s.plan.position(now)
     }
 
     /// Where its plan puts it at `t`, ahead of now or behind it, back to its last command:
-    /// where a camera over it looks during a frame's exposure.
+    /// where it reports it was.
     pub fn position_at(&self, t: Timestamp) -> StagePos {
         let (s, _) = self.shared.now();
         s.plan.position(t)
+    }
+
+    /// Where it truly is at `t`, its errors and all, as [`position_at`](Self::position_at)
+    /// times it: where a camera over it looks during a frame's exposure.
+    pub fn truth_at(&self, t: Timestamp) -> StagePos {
+        let (s, _) = self.shared.now();
+        s.plan.truth(t)
     }
 
     /// The reports that have arrived, the oldest first, as many as the track keeps.
@@ -561,7 +658,7 @@ impl VirtualStage {
             VirtualStageFault::Alarm => "an alarm stopped the stage",
             VirtualStageFault::LimitHit => "a hard limit stopped the stage",
         };
-        s.plan = Plan::still(s.plan.position(now), GrblState::Alarm);
+        s.plan = Plan::still(s.plan.position(now), GrblState::Alarm).erring(s.plan.error);
         s.alarm = alarm.into();
         s.commanded = now;
     }
@@ -587,6 +684,27 @@ impl VirtualStage {
             ))),
             other => Err(Error::busy(format!("the stage is busy: {other:?}"))),
         }
+    }
+
+    /// The error that a move from `from` to `to` ends with: each of x and y that moves stops
+    /// half its backlash short, and off by the move's own draw; one that doesn't keeps its
+    /// error.
+    fn erred(&self, s: &mut Inner, from: StagePos, to: StagePos) -> [f64; 2] {
+        let StageErrors {
+            backlash_um,
+            move_um,
+            seed,
+        } = self.shared.config.errors;
+        s.moves += 1;
+        let n = s.moves;
+        let moved = [to.x.um() - from.x.um(), to.y.um() - from.y.um()];
+        let mut error = s.plan.error;
+        for (k, d) in moved.into_iter().enumerate() {
+            if d != 0.0 {
+                error[k] = -d.signum() * backlash_um / 2.0 + move_um * drawn(seed, n, k);
+            }
+        }
+        error
     }
 
     /// Waits for rest after a hold or a stop.
@@ -630,7 +748,8 @@ impl Stage for VirtualStage {
             plan_after = GrblState::Alarm;
             s.alarm = "the stage stalled".into();
         }
-        let mut plan = Plan::legs(now, vec![(profile, takes)], GrblState::Run);
+        let error = self.erred(&mut s, profile.from(), target);
+        let mut plan = Plan::legs(now, vec![(profile, takes)], GrblState::Run).erring(error);
         plan.after = plan_after;
         s.plan = plan;
         s.commanded = now;
@@ -658,7 +777,8 @@ impl Stage for VirtualStage {
             &config.limits(),
         )?;
         let takes = profile.duration();
-        s.plan = Plan::legs(now, vec![(profile, takes)], GrblState::Jog);
+        let error = self.erred(&mut s, here, axis.with(here, Um(end)));
+        s.plan = Plan::legs(now, vec![(profile, takes)], GrblState::Jog).erring(error);
         s.commanded = now;
         Ok(())
     }
@@ -681,7 +801,8 @@ impl Stage for VirtualStage {
             match s.plan.state(now) {
                 GrblState::Idle | GrblState::Alarm => return Ok(()),
                 GrblState::Home => {
-                    s.plan = Plan::still(s.plan.position(now), GrblState::Alarm);
+                    let error = s.plan.error;
+                    s.plan = Plan::still(s.plan.position(now), GrblState::Alarm).erring(error);
                     s.alarm = "homing was stopped".into();
                 }
                 GrblState::Run | GrblState::Hold | GrblState::Jog => s.plan = s.plan.hold(now),
@@ -1336,5 +1457,150 @@ mod tests {
         let shared = Arc::downgrade(&stage.shared);
         drop(stage);
         assert!(shared.upgrade().is_none());
+    }
+
+    /// A stepped stage with `errors`, at (1,000, 1,000, 100) µm.
+    fn erring(errors: StageErrors) -> VirtualStage {
+        make(
+            Rate::Stepped,
+            VirtualStageConfig {
+                start: at(1_000.0, 1_000.0, 100.0),
+                errors,
+                ..VirtualStageConfig::default()
+            },
+        )
+    }
+
+    /// Sends `stage` to `to` and steps it to rest: where it reports, and where it truly is.
+    fn sent(stage: &VirtualStage, to: StagePos) -> (StagePos, StagePos) {
+        stage.move_to(to, None).unwrap();
+        until(stage, GrblState::Idle);
+        let now = stage.clock().now();
+        (stage.position_at(now), stage.truth_at(now))
+    }
+
+    #[test]
+    fn with_backlash_an_axis_stops_half_of_it_short_the_way_it_moved() {
+        let stage = erring(StageErrors {
+            backlash_um: 3.0,
+            ..StageErrors::NONE
+        });
+        let now = stage.clock().now();
+        assert_eq!(stage.truth_at(now), stage.position_at(now), "unmoved");
+        // Each axis that moves is short the way it moved; one that doesn't keeps its error.
+        let ways = [
+            (at(1_100.0, 1_000.0, 100.0), [1_098.5, 1_000.0]),
+            (at(1_050.0, 1_020.0, 120.0), [1_051.5, 1_018.5]),
+            (at(1_050.0, 1_000.0, 90.0), [1_051.5, 1_001.5]),
+            (at(1_060.0, 1_000.0, 100.0), [1_058.5, 1_001.5]),
+        ];
+        for (to, truly) in ways {
+            let (said, truth) = sent(&stage, to);
+            assert_eq!(said, to, "it reports where it was sent");
+            assert_eq!([truth.x.um(), truth.y.um()], truly, "sent to {to:?}");
+            assert_eq!(truth.z, to.z, "z goes where it is sent");
+        }
+        // A jog is a move too; homing clears the error.
+        stage.jog(Axis::Y, -500.0).unwrap();
+        let held = stepping(&stage, || stage.stop_jog());
+        held.unwrap();
+        let now = stage.clock().now();
+        let (said, truth) = (stage.position_at(now), stage.truth_at(now));
+        assert_eq!(truth.x.um() - said.x.um(), -1.5);
+        assert_eq!(truth.y.um() - said.y.um(), 1.5);
+        stage.home().unwrap();
+        until(&stage, GrblState::Idle);
+        let now = stage.clock().now();
+        assert_eq!(stage.truth_at(now), stage.position_at(now), "homed");
+    }
+
+    #[test]
+    fn each_move_draws_its_own_error_the_same_from_the_same_seed() {
+        let errors = |seed| StageErrors {
+            backlash_um: 0.0,
+            move_um: 0.5,
+            seed,
+        };
+        let walk = |seed| {
+            let stage = erring(errors(seed));
+            (1..=200)
+                .map(|k| {
+                    let x = 1_000.0 + f64::from(k % 2) * 40.0;
+                    let y = 1_000.0 + f64::from(k % 3) * 30.0;
+                    let (said, truth) = sent(&stage, at(x, y, 100.0));
+                    [truth.x.um() - said.x.um(), truth.y.um() - said.y.um()]
+                })
+                .collect::<Vec<_>>()
+        };
+        let errors = walk(5);
+        assert_eq!(errors, walk(5), "the same seed, the same errors");
+        assert_ne!(errors, walk(6));
+        // Both axes move every time, and their errors are a Gaussian's of σ 0.5, apart.
+        for k in 0..2 {
+            let e: Vec<f64> = errors.iter().map(|e| e[k]).collect();
+            let mean = e.iter().sum::<f64>() / 200.0;
+            let sd = (e.iter().map(|e| (e - mean).powi(2)).sum::<f64>() / 199.0).sqrt();
+            assert!(
+                mean.abs() < 0.12 && (sd - 0.5).abs() < 0.08,
+                "{k}: {mean} ± {sd}"
+            );
+        }
+        assert!(errors.iter().all(|e| e[0] != e[1]));
+    }
+
+    #[test]
+    fn each_draw_is_from_a_standard_normal() {
+        // 20,000 of each axis: their mean, their spread, and how many lie within one σ.
+        let axes = [0, 1].map(|k| (1..=20_000).map(|n| drawn(3, n, k)).collect::<Vec<f64>>());
+        for (k, draws) in axes.iter().enumerate() {
+            let mean = draws.iter().sum::<f64>() / 20_000.0;
+            let sd = (draws.iter().map(|d| (d - mean).powi(2)).sum::<f64>() / 19_999.0).sqrt();
+            let within = draws.iter().filter(|d| d.abs() < 1.0).count() as f64 / 20_000.0;
+            assert!(
+                mean.abs() < 0.025 && (sd - 1.0).abs() < 0.025 && (within - 0.6827).abs() < 0.012,
+                "{k}: {mean} ± {sd}, {within} within one"
+            );
+        }
+        // The axes apart: even their squares don't go together, as they would if a move's two
+        // draws shared a uniform number.
+        let squares = axes.map(|d| d.iter().map(|v| v * v).collect::<Vec<f64>>());
+        let mean = squares.clone().map(|s| s.iter().sum::<f64>() / 20_000.0);
+        let spread = |k: usize| {
+            squares[k]
+                .iter()
+                .map(|s| (s - mean[k]).powi(2))
+                .sum::<f64>()
+        };
+        let together = (0..20_000)
+            .map(|n| (squares[0][n] - mean[0]) * (squares[1][n] - mean[1]))
+            .sum::<f64>();
+        let r = together / (spread(0) * spread(1)).sqrt();
+        assert!(r.abs() < 0.025, "the squares' correlation {r}");
+    }
+
+    #[test]
+    fn without_errors_it_is_truly_where_it_was_sent() {
+        let stage = erring(StageErrors::NONE);
+        for to in [at(1_100.0, 900.0, 100.0), at(1_000.0, 1_000.0, 100.0)] {
+            let (said, truth) = sent(&stage, to);
+            assert_eq!((said, truth), (to, to));
+        }
+        let config = |backlash_um, move_um| VirtualStageConfig {
+            errors: StageErrors {
+                backlash_um,
+                move_um,
+                seed: 0,
+            },
+            ..VirtualStageConfig::default()
+        };
+        for (b, m) in [
+            (-1.0, 0.0),
+            (0.0, f64::NAN),
+            (1_000.0, 0.0),
+            (0.0, f64::INFINITY),
+        ] {
+            assert!(config(b, m).check().is_err(), "{b}, {m}");
+        }
+        assert!(config(999.0, 0.0).check().is_ok());
     }
 }

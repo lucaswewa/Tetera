@@ -75,3 +75,43 @@
 - **A dense solve** (Cholesky). Simple, but its work grows as the cube of the number of tiles.
 - **Dropping the worst pair alone, without Huber's weights.** Least squares spreads a wrong shift over its neighbours: a pair 3 pixels wrong was seen to miss by only 1.25 pixels, and was kept. Huber's weights keep the error on the wrong pair, and it is dropped.
 - **The plan's limits, 1 pixel for Huber and 3 for the drop.** A wrong pair was dropped only from about 4.5 pixels, and one 3 or 4 pixels wrong moved tiles by up to 0.87 pixel on a 3 × 3 scan, and 0.60 on a 5 × 5: past the phase's aim of 0.5. Halving both keeps every tile within it.
+
+## Amendment: P3.02e, the workflow and the mosaic
+
+- Date: 2026-12-04
+
+### Decision
+
+1. **The workflow `stitch.mosaic`,** of the extension `org.tetera.stitch`, is a compute workflow. It reads a scan's dataset, each tile through a recipe that gives 8-bit colour (`raw-to-colour` by default, so with the dataset's calibration). It places the tiles (P3.02c and P3.02c′) and blends them into one picture.
+2. **Where the stage put each tile:** its µm, less the first tile's, turned into pixels by the inverse of the geometry's camera-to-stage (P3.02b). The mosaic is on the camera's axes.
+3. **Matching reads each tile once.** Of each, only the windows its pairs need are kept, in grey: green twice, red and blue once, over four. A window is the overlap the stage expects, widened by how far the search may reach (the radius, the binning and the rounds), and cut to the tile. A pair is matched as soon as both its windows are read, and let go. The shift between the windows is turned into one between the tiles by their corners.
+4. **The layout:** the solve's places, moved by whole pixels so that the mosaic starts at (0, 0), and as large as the last pixel any tile covers. Each tile keeps its fraction of a pixel: it is resampled at its place, between its four nearest pixels.
+5. **Feathering** (Szeliski, 2006): each mosaic pixel is the mean of the tiles over it, each weighted by its distance to its own nearest edge, 0.5 at an edge pixel. A pixel no tile covers is black.
+6. **Bands:** the mosaic is made a band of rows at a time, each from only the tiles over it.
+   - A band's sums take 16 bytes a pixel, at most 256 MiB, in whole chunks of 512 rows.
+   - A tile that reaches the next band is kept for it, as many as fit in 1 GiB. One that doesn't fit is read again.
+   - Each band is written to the pyramid by regions (P3.02d) as soon as it is made, as many columns at a time as a region holds.
+7. **Its results:**
+   - the mosaic, a pyramid in 8-bit sRGB (Q72), kept with the scan's dataset;
+   - two tables: `tiles`, each tile's place and how far that is from the stage's; and `pairs`, each pair's shift, its confidence, what became of it and its miss.
+
+### Consequences
+
+- **Gains:**
+  - **The example's full run:** 25 tiles of 5,472 × 3,648, from a stage with a backlash of 2 µm and an error of σ 0.2 µm a move, stitched in 67.7 s into a mosaic of 25,325 × 16,997, in 34 bands. Every tile was within 0.03 pixel of its truth; the stage had put them up to 6.2 pixels off. The server's memory grew by at most 1.1 GiB.
+  - **Synthetic scans,** in the host's tests: every tile within 0.5 pixel of its truth. Where tiles overlap, the mosaic differs from each tile by less than the noise of two tiles.
+  - **Bands of any height make the same mosaic,** to the last bit, as one band.
+- **Costs:**
+  - Each tile is read through the recipe twice: once to place it, once to blend it.
+  - Memory: up to 1 GiB of tiles kept across bands, and 256 MiB of band, besides a region's copies (P3.02d).
+- **To watch:**
+  - **Tiles of different brightness** aren't evened out. Feathering hides a difference of a few percent, not more.
+  - **A tile with no kept pair,** such as one over glass, stays where the stage put it: off by the stage's error. Glass shows no seam.
+
+### Alternatives considered
+
+- **Whole tiles held while matching.** 25 full tiles in colour are 1.5 GB; the windows of them that the pairs need are a tenth of that.
+- **Blending by bands of frequency** (Burt and Adelson, 1983). It keeps fine detail sharp across a seam that feathering would blur, where tiles are a little out of place. But it needs a pyramid of each tile's band, with margins, and the tiles are placed within a tenth of a pixel. A follow-up, if seams show on real tiles.
+- **Each tile at its nearest whole pixel,** with no resampling. Up to half a pixel off: details in the overlaps would double.
+- **Seams cut between tiles,** each pixel from its nearest tile alone (Voronoi). No blur, but any difference in brightness shows as an edge.
+- **One table of tiles and pairs,** as the spec said. Their rows are different things; two tables are simpler to read and to plot.

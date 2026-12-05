@@ -56,6 +56,10 @@ pub struct FrameMeta {
     pub light: Option<LightState>,
     /// The stage's position at the exposure's midpoint, where it is known.
     pub position: Option<StagePos>,
+    /// Where the stage truly was at the exposure's midpoint: the simulator's truth (P3.02e),
+    /// which no real camera knows. Its stage reports where it was sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub truth: Option<StagePos>,
     /// Frames the camera dropped just before this one.
     pub dropped_before: u64,
 }
@@ -76,6 +80,7 @@ impl Default for FrameMeta {
             objective: None,
             light: None,
             position: None,
+            truth: None,
             dropped_before: 0,
         }
     }

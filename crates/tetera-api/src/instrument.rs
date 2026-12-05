@@ -17,15 +17,19 @@ use tetera_hal::illumination::Illumination;
 use tetera_hal::objective::{ManualObjectiveMount, ObjectiveCatalogue, ObjectiveMount};
 use tetera_sim::camera::{Backend, Scene, VirtualCamera, VirtualCameraConfig};
 use tetera_sim::light::{CHANNEL, DEFAULT_KELVIN};
+use tetera_sim::noise::Seed;
 use tetera_sim::optics::{MICHROME_20, Sensor, blackbody};
 use tetera_sim::targets::{
     CHART, CHART_COLUMNS, CHART_ROWS, MICROMETER_HALF, MICROMETER_LINE, MICROMETER_LINE_T,
     MICROMETER_PITCH, PATCH, PATCH_PITCH,
 };
 use tetera_sim::{
-    FixedPattern, HeSample, Rate, SectionConfig, SensorModel, SimClock, Target,
+    FixedPattern, HeSample, Rate, SectionConfig, SensorModel, SimClock, StageErrors, Target,
     VirtualIllumination, VirtualStage, VirtualStageConfig,
 };
+
+/// What the stage's errors are drawn from, beside the camera noise's seed.
+const STAGE_SALT: u32 = 0x5747_0001;
 
 /// The camera's mode to begin with, the live view's (D5): binned 2 × 2.
 pub const LIVE_MODE: u32 = 1;
@@ -97,6 +101,11 @@ pub struct Truths {
     /// The sensor's colour crosstalk: red's, green's and blue's rows, the light's red, green
     /// and blue each colour of the mosaic sees.
     pub crosstalk: [[f64; 3]; 3],
+    /// The stage's backlash in x and y, µm (P3.02e): an axis stops half of it short, the way
+    /// it moved.
+    pub stage_backlash_um: f64,
+    /// Each of the stage's moves' own error in x and y, a Gaussian's σ, µm (P3.02e).
+    pub stage_move_um: f64,
 }
 
 impl Default for Truths {
@@ -117,6 +126,8 @@ impl Default for Truths {
             hot_fraction: 2e-4,
             hot_dark_current: 40_000.0,
             crosstalk: [[0.82, 0.15, 0.03], [0.08, 0.84, 0.08], [0.03, 0.17, 0.80]],
+            stage_backlash_um: 2.0,
+            stage_move_um: 0.2,
         }
     }
 }
@@ -132,6 +143,8 @@ impl Truths {
             hot_fraction: 0.0,
             hot_dark_current: 0.0,
             crosstalk: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            stage_backlash_um: 0.0,
+            stage_move_um: 0.0,
         }
     }
 
@@ -143,6 +156,9 @@ impl Truths {
             && [self.offset_e, self.response, self.hot_dark_current]
                 .iter()
                 .all(|v| v.is_finite() && *v >= 0.0)
+            && [self.stage_backlash_um, self.stage_move_um]
+                .iter()
+                .all(|v| (0.0..1_000.0).contains(v))
             && (0.0..=1.0).contains(&self.hot_fraction)
             && self
                 .crosstalk
@@ -151,7 +167,7 @@ impl Truths {
                 .all(|v| v.is_finite() && *v >= 0.0);
         if !fine {
             return Err(Error::invalid_argument(format!(
-                "the simulator's truths {self:?}: an angle within 45°, magnifications within a half and twice their own, a fixed pattern of 0 or more, a share of hot pixels from 0 to 1, and a crosstalk of 0 or more"
+                "the simulator's truths {self:?}: an angle within 45°, magnifications within a half and twice their own, a fixed pattern of 0 or more, a share of hot pixels from 0 to 1, a crosstalk of 0 or more, and the stage's errors from 0 to 1 mm"
             )));
         }
         Ok(())
@@ -451,6 +467,11 @@ impl Instrument {
             clock,
             VirtualStageConfig {
                 start: StagePos::new(Um(x), Um(y), Um(z)),
+                errors: StageErrors {
+                    backlash_um: simulator.truths.stage_backlash_um,
+                    move_um: simulator.truths.stage_move_um,
+                    seed: Seed::new(simulator.noise_seed).0 ^ STAGE_SALT,
+                },
                 ..VirtualStageConfig::default()
             },
         )?);
@@ -1130,6 +1151,15 @@ pub(crate) mod tests {
                 "an infinite crosstalk",
                 with(&|t| t.crosstalk[2][2] = f64::INFINITY),
             ),
+            ("a negative backlash", with(&|t| t.stage_backlash_um = -0.1)),
+            (
+                "a backlash of 1 mm",
+                with(&|t| t.stage_backlash_um = 1_000.0),
+            ),
+            (
+                "a move's error of no number",
+                with(&|t| t.stage_move_um = f64::NAN),
+            ),
         ] {
             assert!(truths.check().is_err(), "{what}");
         }
@@ -1146,6 +1176,42 @@ pub(crate) mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn the_stage_errs_by_the_truths_and_not_under_ideal() {
+        let stage = |truths: Truths| {
+            let i = Instrument::new(
+                &SimulatorConfig {
+                    gpu: false,
+                    sensor: SensorSize::Tiny,
+                    stepped: true,
+                    truths,
+                    ..SimulatorConfig::default()
+                },
+                &ObjectivesConfig::default(),
+            )
+            .unwrap();
+            let start = i.stage.position();
+            let to = StagePos::new(Um(start.x.um() + 50.0), start.y, start.z);
+            i.stage.move_to(to, None).unwrap();
+            let later = tetera_core::Clock::now(i.stage.clock().as_ref())
+                .saturating_add(std::time::Duration::from_secs(60));
+            (i.stage.config().errors, to, i.stage.truth_at(later))
+        };
+        let (errors, to, truth) = stage(Truths::default());
+        assert_eq!(
+            (errors.backlash_um, errors.move_um),
+            (2.0, 0.2),
+            "on by default, small"
+        );
+        assert_ne!(truth, to);
+        assert!((truth.x.um() - to.x.um() + 1.0).abs() < 1.0, "{truth:?}");
+        // The same seed, the same error.
+        assert_eq!(stage(Truths::default()).2, truth);
+        let (errors, to, truth) = stage(Truths::ideal());
+        assert_eq!((errors.backlash_um, errors.move_um), (0.0, 0.0));
+        assert_eq!(truth, to);
     }
 
     #[test]

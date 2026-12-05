@@ -554,9 +554,11 @@ impl Shared {
         let timing = FrameTiming::of(m, sensor.height, config);
         let span = timing.span();
         let stage = &self.scene.stage;
-        let first = stage.position_at(start);
-        let last = stage.position_at(start.saturating_add(span));
-        let middle = stage.position_at(start.saturating_add(span / 2));
+        // The camera sees where the stage truly is; the frame records where it was sent too.
+        let first = stage.truth_at(start);
+        let last = stage.truth_at(start.saturating_add(span));
+        let middle = stage.truth_at(start.saturating_add(span / 2));
+        let sent = stage.position_at(start.saturating_add(span / 2));
         let secs = span.as_secs_f64();
         let velocity = if secs > 0.0 {
             (
@@ -690,7 +692,8 @@ impl Shared {
         meta.black_level = black;
         meta.objective = fitted.map(|o| o.name);
         meta.light = self.scene.light.state(CHANNEL).ok();
-        meta.position = Some(middle);
+        meta.position = Some(sent);
+        meta.truth = Some(middle);
         meta.dropped_before = dropped;
         Ok(frame.freeze())
     }
@@ -908,7 +911,7 @@ mod tests {
     use super::*;
     use crate::clock::Rate;
     use crate::he::SectionConfig;
-    use crate::stage::VirtualStageConfig;
+    use crate::stage::{StageErrors, VirtualStageConfig};
     use std::time::Instant;
     use tetera_core::frame::meta::LightState;
     use tetera_core::{StagePos, Um};
@@ -944,11 +947,17 @@ mod tests {
     /// The same, the stage at a height of `z` µm; the section's lower face is in focus at
     /// 1,000.
     fn scene_at(rate: Rate, objective: Option<&str>, z: f64) -> Scene {
+        scene_erring(rate, objective, z, StageErrors::NONE)
+    }
+
+    /// The same, the stage with `errors`.
+    fn scene_erring(rate: Rate, objective: Option<&str>, z: f64, errors: StageErrors) -> Scene {
         let clock = Arc::new(SimClock::new(rate).unwrap());
         let stage = VirtualStage::new(
             clock,
             VirtualStageConfig {
                 start: StagePos::new(Um(1_000.0), Um(1_000.0), Um(z)),
+                errors,
                 ..VirtualStageConfig::default()
             },
         )
@@ -1737,5 +1746,36 @@ mod tests {
                 .try_iter()
                 .any(|e| matches!(e, CameraEvent::Dropped { count } if count > 0))
         );
+    }
+
+    #[test]
+    fn a_frame_shows_where_the_stage_truly_is_and_records_where_it_was_sent() {
+        let errors = StageErrors {
+            backlash_um: 3.0,
+            move_um: 0.5,
+            seed: 4,
+        };
+        let erring = scene_erring(Rate::Faster(10.0), Some("20x"), 1_002.0, errors);
+        let stage = erring.stage.clone();
+        let to = StagePos::new(Um(1_040.0), Um(1_030.0), Um(1_002.0));
+        stage.move_to(to, None).unwrap();
+        stage.wait(Duration::from_secs(10)).unwrap();
+        let truth = stage.truth_at(stage.clock().now());
+        let off = [truth.x.um() - to.x.um(), truth.y.um() - to.y.um()];
+        assert!(
+            off.iter().all(|e| (e + 1.5).abs() < 1.5 && *e != -1.5),
+            "short by half the backlash, and its draw: {off:?}"
+        );
+        let frame = camera(erring, None).snap(Duration::from_secs(5)).unwrap();
+        assert_eq!(frame.meta().position, Some(to), "where it was sent");
+        assert_eq!(frame.meta().truth, Some(truth), "where it truly was");
+        // An exact stage, sent where the other truly went, sees the same.
+        let exact = scene(Rate::Faster(10.0), Some("20x"));
+        exact.stage.move_to(truth, None).unwrap();
+        exact.stage.wait(Duration::from_secs(10)).unwrap();
+        let same = camera(exact, None).snap(Duration::from_secs(5)).unwrap();
+        assert_eq!(same.meta().truth, Some(truth));
+        assert_eq!(same.meta().position, Some(truth));
+        assert!(frame.data() == same.data(), "the same picture");
     }
 }
