@@ -10,6 +10,7 @@ use crate::server::{Roots, build};
 use crate::tests::Scratch;
 use serde_json::{Value, json};
 use std::sync::Arc;
+use std::time::Instant;
 use teta_wot::testing::TestClient;
 use tetera_core::frame::meta::FrameMeta;
 use tetera_core::{ErrorKind, PixelFormat};
@@ -393,11 +394,21 @@ async fn each_levels_tiles_are_the_pyramids_pixels_to_the_edges() {
         (3, 0, 0),
         (0, 0, 0),
     ] {
+        let began = Instant::now();
         let answer = client.get(&tile_path(&id, level, [col, row])).await;
+        let trip = began.elapsed().as_secs_f64() * 1e3;
         assert_eq!(answer.status, 200, "level {level}, tile {col}_{row}");
         assert_eq!(answer.header("content-type"), Some("image/jpeg"));
+        // The server's time, in ms: some, and within the round trip.
         let timing = answer.header("server-timing").unwrap_or_default();
-        assert!(timing.starts_with("read;dur="), "{timing}");
+        let took: f64 = timing
+            .strip_prefix("read;dur=")
+            .and_then(|ms| ms.parse().ok())
+            .unwrap_or_else(|| panic!("{timing}"));
+        assert!(
+            took > 0.0 && took <= trip,
+            "{timing}: the round trip {trip} ms"
+        );
         let decoded = tetera_imaging::jpeg::decode_rgb(&answer.body).unwrap();
         let picture = &expected[level as usize];
         let at = [col * 256, row * 256];
@@ -537,6 +548,36 @@ async fn levels_a_pyramid_lacks_are_made_and_16_bit_and_float_ones_shown_through
         ))
         .await;
     assert_eq!(answer.status, 200);
+
+    // Grey of one level 1,024 square: Deep Zoom's 512 is a block made from four, each a block
+    // of its own; its 256, from the one block of 512 there is.
+    let first = Picture::new([1_024, 1_024], 1, |x, y, _| {
+        f64::from((x * 3 + y * 7) % 256)
+    });
+    let contents = json!({
+        "kind": "pyramid", "levels": [[1_024, 1_024]], "channels": 1, "sample": "u8",
+    });
+    let square = keep(
+        &store,
+        &dataset,
+        contents,
+        vec![first.pixels(SampleType::U8)],
+    );
+    let look = Look::new(LookQuery::default(), SampleType::U8).unwrap();
+    for (level, picture) in (0..).zip(&deep_zoom(&first, f64::round)) {
+        let [across, down] = picture.size.map(|side| side.div_ceil(256));
+        for row in 0..down {
+            for col in 0..across {
+                let at = [col * 256, row * 256];
+                let size = [0, 1].map(|k| 256.min(picture.size[k] - at[k]));
+                let (got, _) = tile(&store, &square, level, [col, row], &look);
+                assert!(
+                    got == picture.cut(at, size, |v| v as u8),
+                    "level {level}, {col}_{row}"
+                );
+            }
+        }
+    }
     client.stop().await;
 }
 

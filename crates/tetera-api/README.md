@@ -46,6 +46,7 @@ Tetera's HTTP interface, L5 (plan §6.2, [ADR-0017](../../docs/adr/0017-control-
   - `/api/v1/datasets/{id}/thumbnail.jpg`, a dataset's thumbnail: a 404 for one that isn't there, a 409 for one being written;
   - `/api/v1/datasets/{id}/files/{path}`, a dataset's file, its exports among them, streamed to download: only a file its files list, or one in an OME-Zarr folder they list, a 404 otherwise;
   - `/api/v1/logs/files/{name}`, one of the log's files, streamed to download: only one `logs/files` lists, a 404 otherwise.
+- **`zoom`** (P3.03a, [ADR-0032](../../docs/adr/0032-deep-zoom-serving.md)): any pyramid in Deep Zoom's format, found by its artifact's ID alone. `/api/v1/zoom/{artifact}/image.dzi` is its DZI file, and `…/image_files/{level}/{col}_{row}.jpg` its tiles: 256 pixels square, no overlap, JPEG at quality 85. Deep Zoom's levels go down to a pixel; those the pyramid lacks are made by averaging, as the store makes its levels. `?black=&white=&gamma=` is the look, for 16-bit and float pyramids above all. A path that isn't one, a tile past the edge, or an artifact that isn't a finished pyramid is a 404; a look that isn't one is a 400. Each answer's `Server-Timing` says how long it took.
 - **`extensions`** (P2.01c, [ADR-0025](../../docs/adr/0025-extension-packages.md)): the `extensions` Thing over `tetera-ext`'s installed extensions, opened from the data root's `extensions/` when the server is built, and `POST /extensions/packages`:
   - **the upload** streams the body into the incoming folder, refusing it past `Options::upload_limit` (2 GiB) with a 413, then installs it for the next start: 200 with its id, version, SHA-256 and whether it changed anything;
   - **a refused package** is a 422 with why, led by its guard's words; a version still in use until the next start is a 409; each answer's body is JSON, `kind` and `error`;
@@ -411,6 +412,21 @@ A scan becomes one picture, and each tile is checked against where the simulator
 5. Each tile's place is printed against its truth, beside where the stage put it, in pixels. Each tile on tissue must be within a pixel; one over glass stays where the stage put it.
 
 On the GPU, each tile is the MIChrome 20's 5,472 × 3,648; without CUDA, 912 × 608. `-- --smoke` takes 2 × 2 tiles of 912 × 608, on the CPU, and doesn't focus: the simulator starts in focus.
+
+## Deep zoom
+
+```bash
+cargo run --release -p tetera-api --features cuda --example deep-zoom
+```
+
+The stitched scan, served a tile at a time in Deep Zoom's format (P3.03a):
+
+1. A 5 × 5 snake is scanned at 10× and stitched, as `stitch` does: a pyramid in 8-bit colour.
+2. Its DZI file is fetched and printed.
+3. Tiles of each of Deep Zoom's levels are fetched, from a single pixel to the whole mosaic: every tile of a small level, and the corners, edges and an even spread of a large one. Each is checked against the mosaic as the store keeps it, and those of a level the pyramid lacks against its coarsest level, halved.
+4. Each level's times are printed, on the server as its `Server-Timing` says, and the round trip. The median on the server must be 10 ms or less; it is about 0.9 ms, the round trip about 1.
+
+`-- --smoke` stitches 2 × 2 tiles of 912 × 608 on the CPU, and only prints the times, as it isn't optimised.
 
 ## The live view
 

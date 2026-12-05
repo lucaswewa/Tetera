@@ -142,10 +142,12 @@ fn run(
                     Some(_) => read(&store, k, at, want)?,
                     None => made[k - coarsest].1.clone(),
                 };
-                // A tile of a few pixels loses its colour's detail to JPEG's halved chroma, and
-                // a little of its colour: it is checked by its colour on average.
+                // JPEG at quality 85 is off by about 3 on the section's fine detail; a tile out
+                // of place, by tens. A tile of a few pixels loses its colour's detail to JPEG's
+                // halved chroma, and a little of its colour: it is checked by its colour on
+                // average.
                 let (off, most) = match want[0].min(want[1]) >= 64 {
-                    true => (difference(decoded.data(), &samples), 4.0),
+                    true => (difference(decoded.data(), &samples), 6.0),
                     false => {
                         let colours = mean(&samples).into_iter().zip(mean(decoded.data()));
                         (colours.map(|(a, b)| (a - b).abs()).fold(0.0, f64::max), 8.0)
