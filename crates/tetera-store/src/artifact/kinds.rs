@@ -20,6 +20,9 @@ pub const MAX_REGION_BYTES: u64 = 64 << 20;
 /// A deep-zoom tile's side, pixels. A pyramid written by regions has levels down to the first
 /// that fits one tile.
 pub const TILE: u32 = 256;
+/// The side of an image's and a pyramid's chunks, pixels, with all their channels: a deep-zoom
+/// tile reads one.
+pub const CHUNK: u32 = 2 * TILE;
 /// The most levels of a pyramid.
 pub const MAX_LEVELS: usize = 24;
 /// The most columns of a table.

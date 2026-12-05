@@ -1,0 +1,674 @@
+//! P3.03a: deep zoom. Deep Zoom's levels against a pyramid's; paths read to their end; the DZI
+//! file; the look; and over HTTP, each level's tiles against the pyramid's pixels, the levels it
+//! lacks made by averaging, and what isn't a tile refused.
+
+use super::levels::Levels;
+use super::look::{Look, LookQuery};
+use super::{Wanted, dzi, dzi_path, tile_path, wanted};
+use crate::instrument::tests::instrument;
+use crate::server::{Roots, build};
+use crate::tests::Scratch;
+use serde_json::{Value, json};
+use std::sync::Arc;
+use std::time::Instant;
+use teta_wot::testing::TestClient;
+use tetera_core::frame::meta::FrameMeta;
+use tetera_core::{ErrorKind, PixelFormat};
+use tetera_store::artifact::kinds::SampleType;
+use tetera_store::{DatasetSpec, Maker, NewArtifact, Pixels, Samples, Store};
+
+/// A server, its store, and a dataset to keep artifacts with.
+async fn bench(scratch: &Scratch) -> (TestClient, Arc<Store>, String) {
+    let roots = Roots::make(scratch.0.join("data"), scratch.0.join("scratch")).unwrap();
+    let service = build(Arc::new(instrument()), roots).unwrap();
+    let store = service.store().clone();
+    store.create_project("p").unwrap();
+    let spec = DatasetSpec {
+        name: "a scan".into(),
+        kind: "scan".into(),
+        format: PixelFormat::Rgb8,
+        width: 4,
+        height: 4,
+        frames: 1,
+        pixel_size_um: 0.5,
+        interval_s: 0.0,
+        z_step_um: None,
+        instrument: json!({}),
+    };
+    let mut w = store.create_dataset("p", spec).unwrap();
+    w.append_samples(Samples::U8(vec![0; 48]), FrameMeta::default())
+        .unwrap();
+    let dataset = w.finish().unwrap().id;
+    let client = TestClient::start(service.into_inner()).await.unwrap();
+    (client, store, dataset)
+}
+
+/// Keeps `contents` with `dataset`, given a part at a time: its id.
+fn keep(store: &Store, dataset: &str, contents: Value, parts: Vec<Pixels>) -> String {
+    let new: NewArtifact =
+        serde_json::from_value(json!({ "name": "a", "contents": contents })).unwrap();
+    let maker = Maker {
+        extension: None,
+        version: "1".into(),
+        id: "test".into(),
+        parameters: Value::Null,
+    };
+    let mut w = store.create_artifact(dataset, new, maker, None).unwrap();
+    for (k, part) in (0..).zip(parts) {
+        w.pixels(k, part).unwrap();
+    }
+    w.finish().unwrap().id
+}
+
+/// A picture of `size` and `channels`, its samples interleaved, as numbers.
+#[derive(Debug, Clone, PartialEq)]
+struct Picture {
+    size: [u32; 2],
+    channels: usize,
+    samples: Vec<f64>,
+}
+
+impl Picture {
+    fn new(size: [u32; 2], channels: usize, value: impl Fn(u32, u32, usize) -> f64) -> Self {
+        let mut samples = Vec::new();
+        for y in 0..size[1] {
+            for x in 0..size[0] {
+                samples.extend((0..channels).map(|c| value(x, y, c)));
+            }
+        }
+        Self {
+            size,
+            channels,
+            samples,
+        }
+    }
+
+    fn at(&self, x: u32, y: u32, c: usize) -> f64 {
+        self.samples[(y as usize * self.size[0] as usize + x as usize) * self.channels + c]
+    }
+
+    /// Halved, each pixel the mean of the two by two it halves, or of fewer at an odd edge, then
+    /// `kept` as its type keeps it.
+    fn halved(&self, kept: fn(f64) -> f64) -> Self {
+        let [w, h] = self.size;
+        Self::new([w.div_ceil(2), h.div_ceil(2)], self.channels, |x, y, c| {
+            let (mut sum, mut n) = (0.0, 0.0);
+            for yy in 2 * y..(2 * y + 2).min(h) {
+                for xx in 2 * x..(2 * x + 2).min(w) {
+                    sum += self.at(xx, yy, c);
+                    n += 1.0;
+                }
+            }
+            kept(sum / n)
+        })
+    }
+
+    /// `size` pixels at `at`, through `show`.
+    fn cut(&self, at: [u32; 2], size: [u32; 2], show: impl Fn(f64) -> u8) -> Vec<u8> {
+        let part = Self::new(size, self.channels, |x, y, c| {
+            self.at(at[0] + x, at[1] + y, c)
+        });
+        part.samples.into_iter().map(show).collect()
+    }
+
+    /// Its samples as `sample`'s.
+    fn pixels(&self, sample: SampleType) -> Pixels {
+        let s = self.samples.iter();
+        match sample {
+            SampleType::U8 => Pixels::U8(s.map(|&v| v as u8).collect()),
+            SampleType::U16 => Pixels::U16(s.map(|&v| v as u16).collect()),
+            SampleType::F32 => Pixels::F32(s.map(|&v| v as f32).collect()),
+        }
+    }
+}
+
+/// Deep Zoom's levels of `first`, from 0, each from the next halved.
+fn deep_zoom(first: &Picture, kept: fn(f64) -> f64) -> Vec<Picture> {
+    let mut levels = vec![first.clone()];
+    while levels[0].size != [1, 1] {
+        let next = levels[0].halved(kept);
+        levels.insert(0, next);
+    }
+    levels
+}
+
+/// The mosaic the tests serve: smooth, so that JPEG keeps it closely, and different
+/// everywhere, so that a tile out of place shows. 1,000 × 700 in colour.
+fn mosaic() -> Picture {
+    Picture::new([1_000, 700], 3, |x, y, c| {
+        let triangle = |v: u32| {
+            f64::from(if v % 512 < 256 {
+                v % 256
+            } else {
+                255 - v % 256
+            })
+        };
+        match c {
+            0 => (f64::from(x) * 255.0 / 999.0).round(),
+            1 => (f64::from(y) * 255.0 / 699.0).round(),
+            _ => triangle(x + 2 * y),
+        }
+    })
+}
+
+/// Pyramid `id`'s tile at `level`, `tile`, through `look`, as the server makes it before JPEG.
+fn tile(store: &Store, id: &str, level: u32, tile: [u32; 2], look: &Look) -> (Vec<u8>, [u32; 2]) {
+    let pyramid = store.pyramid(id).unwrap();
+    let levels = Levels::new(pyramid.levels()).unwrap();
+    let image = levels.tile(&pyramid, level, tile, look).unwrap();
+    (image.data().to_vec(), [image.width(), image.height()])
+}
+
+#[test]
+fn deep_zooms_levels_halve_to_a_pixel_and_the_pyramids_are_found_among_them() {
+    let one = Levels::new(&[[1, 1]]).unwrap();
+    assert_eq!((one.top(), one.size(0), one.tiles(0)), (0, [1, 1], [1, 1]));
+    let line = Levels::new(&[[257, 1]]).unwrap();
+    assert_eq!(line.top(), 9);
+    assert_eq!(line.size(8), [129, 1]);
+    assert_eq!(line.size(0), [1, 1]);
+    assert_eq!(Levels::new(&[[256, 100]]).unwrap().top(), 8);
+    assert_eq!(Levels::new(&[[100, 512]]).unwrap().top(), 9);
+
+    // As the store halves a pyramid written by regions: every level down to a tile is one.
+    let levels = Levels::new(&[[1_000, 700], [500, 350], [250, 175]]).unwrap();
+    assert_eq!(levels.top(), 10);
+    let sizes: Vec<[u32; 2]> = (0..=10).map(|n| levels.size(n)).collect();
+    assert_eq!(
+        sizes,
+        [
+            [1, 1],
+            [1, 1],
+            [2, 2],
+            [4, 3],
+            [8, 6],
+            [16, 11],
+            [32, 22],
+            [63, 44],
+            [125, 88],
+            [250, 175],
+            [500, 350],
+            [1_000, 700],
+        ][1..]
+    );
+    let kept: Vec<Option<usize>> = (0..=10).map(|n| levels.kept(n)).collect();
+    let mut expected = vec![None; 8];
+    expected.extend([Some(2), Some(1), Some(0)]);
+    assert_eq!(kept, expected);
+    assert_eq!(levels.tiles(10), [4, 3]);
+    assert_eq!(levels.tiles(9), [2, 2]);
+    assert_eq!(levels.tiles(8), [1, 1]);
+    assert!(levels.has(10, [3, 2]));
+    assert!(!levels.has(10, [4, 0]));
+    assert!(!levels.has(10, [0, 3]));
+    assert!(levels.has(0, [0, 0]));
+    assert!(!levels.has(11, [0, 0]));
+
+    // Levels that don't halve: only the largest is one of Deep Zoom's.
+    let uneven = Levels::new(&[[600, 400], [200, 133]]).unwrap();
+    assert_eq!(uneven.top(), 10);
+    assert_eq!(
+        (0..=10).filter_map(|n| uneven.kept(n)).collect::<Vec<_>>(),
+        [0]
+    );
+    assert_eq!(uneven.kept(10), Some(0));
+}
+
+#[test]
+fn a_path_is_read_to_its_end() {
+    assert_eq!(wanted("image.dzi"), Some(Wanted::Dzi));
+    assert_eq!(
+        wanted("image_files/0/0_0.jpg"),
+        Some(Wanted::Tile(0, [0, 0]))
+    );
+    assert_eq!(
+        wanted("image_files/12/340_5.jpg"),
+        Some(Wanted::Tile(12, [340, 5]))
+    );
+    for path in [
+        "",
+        "image.DZI",
+        "image.dzi/",
+        "image.xml",
+        "other_files/1/0_0.jpg",
+        "image_files/1/0_0.png",
+        "image_files/1/0_0.jpeg",
+        "image_files/01/0_0.jpg",
+        "image_files/1/00_0.jpg",
+        "image_files/1/0_01.jpg",
+        "image_files/1/0.jpg",
+        "image_files/1/0_0_0.jpg",
+        "image_files/1/_0.jpg",
+        "image_files/1/0_.jpg",
+        "image_files/a/0_0.jpg",
+        "image_files/1/0_0.jpg/x",
+        "image_files//0_0.jpg",
+        "image_files/1/2/0_0.jpg",
+        "image_files/-1/0_0.jpg",
+        "image_files/+1/0_0.jpg",
+        "image_files/ 1/0_0.jpg",
+        "image_files/4294967296/0_0.jpg",
+    ] {
+        assert_eq!(wanted(path), None, "{path:?}");
+    }
+    assert_eq!(dzi_path("a"), "/api/v1/zoom/a/image.dzi");
+    assert_eq!(
+        tile_path("a", 3, [1, 2]),
+        "/api/v1/zoom/a/image_files/3/1_2.jpg"
+    );
+}
+
+#[test]
+fn the_dzi_file_gives_the_size_and_the_tiles() {
+    assert_eq!(
+        dzi([1_000, 700]),
+        concat!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n",
+            "<Image xmlns=\"http://schemas.microsoft.com/deepzoom/2008\" Format=\"jpg\" Overlap=\"0\" TileSize=\"256\">\n",
+            "  <Size Width=\"1000\" Height=\"700\"/>\n",
+            "</Image>\n"
+        )
+    );
+}
+
+#[test]
+fn a_look_shows_16_bit_and_float_samples() {
+    let default = |sample| Look::new(LookQuery::default(), sample).unwrap();
+    let u8_look = default(SampleType::U8);
+    assert_eq!(u8_look.table_u8(), (0..=255).collect::<Vec<u8>>());
+    let u16_look = default(SampleType::U16);
+    assert_eq!(
+        [0.0, 257.0, 32_896.0, 65_535.0].map(|v| u16_look.show(v)),
+        [0, 1, 128, 255]
+    );
+    let f32_look = default(SampleType::F32);
+    assert_eq!(
+        [0.0, 0.5, 1.0, 2.0].map(|v| f32_look.show(v)),
+        [0, 128, 255, 255]
+    );
+
+    let query = |black, white, gamma| LookQuery {
+        black: Some(black),
+        white: Some(white),
+        gamma: Some(gamma),
+    };
+    let look = Look::new(query(1_000.0, 3_000.0, 2.2), SampleType::U16).unwrap();
+    let half = (255.0 * 0.5f64.powf(1.0 / 2.2)).round() as u8;
+    assert_eq!(
+        [0.0, 1_000.0, 2_000.0, 3_000.0, 65_535.0].map(|v| look.show(v)),
+        [0, 0, half, 255, 255]
+    );
+    let table = look.table_u16();
+    assert_eq!(table.len(), 65_536);
+    assert!((0..=65_535u16).all(|v| table[usize::from(v)] == look.show(f64::from(v))));
+    let float = Look::new(query(-1.0, 1.0, 1.0), SampleType::F32).unwrap();
+    assert_eq!(
+        [
+            -2.0,
+            -1.0,
+            0.0,
+            1.0,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NAN
+        ]
+        .map(|v| float.show(v)),
+        [0, 0, 128, 255, 255, 0, 0]
+    );
+
+    let refused = |q: LookQuery| {
+        let why = Look::new(q, SampleType::U16).unwrap_err();
+        assert_eq!(why.kind(), ErrorKind::InvalidArgument);
+        why.message().to_owned()
+    };
+    assert_eq!(
+        refused(query(10.0, 10.0, 1.0)),
+        "a look's white, 10, must be above its black, 10"
+    );
+    assert_eq!(
+        refused(query(0.0, 10.0, 0.0)),
+        "a look's gamma must be above 0, not 0"
+    );
+    refused(query(0.0, 10.0, -1.0));
+    assert_eq!(
+        refused(query(f64::NAN, 10.0, 1.0)),
+        "a look's black, white and gamma are numbers, not NaN, 10 and 1"
+    );
+    refused(query(0.0, f64::INFINITY, 1.0));
+    refused(query(0.0, 10.0, f64::INFINITY));
+    let only_white = LookQuery {
+        white: Some(0.0),
+        ..LookQuery::default()
+    };
+    assert!(Look::new(only_white, SampleType::U8).is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_levels_tiles_are_the_pyramids_pixels_to_the_edges() {
+    let scratch = Scratch::new();
+    let (client, store, dataset) = bench(&scratch).await;
+    let first = mosaic();
+    let sizes = [[1_000, 700], [500, 350], [250, 175]];
+    let mut parts = vec![first.clone()];
+    for _ in 1..sizes.len() {
+        let next = parts.last().unwrap().halved(f64::round);
+        parts.push(next);
+    }
+    let contents = json!({ "kind": "pyramid", "levels": sizes, "channels": 3, "sample": "u8" });
+    let pixels = parts.iter().map(|p| p.pixels(SampleType::U8)).collect();
+    let id = keep(&store, &dataset, contents, pixels);
+    let expected = deep_zoom(&first, f64::round);
+    assert_eq!(expected.len(), 11);
+
+    // Every tile of every level, as made before JPEG: the pyramid's pixels exactly, those
+    // below its coarsest made by averaging.
+    let look = Look::new(LookQuery::default(), SampleType::U8).unwrap();
+    let levels = Levels::new(&sizes).unwrap();
+    for (level, picture) in (0..).zip(&expected) {
+        let [across, down] = levels.tiles(level);
+        for row in 0..down {
+            for col in 0..across {
+                let at = [col * 256, row * 256];
+                let size = [0, 1].map(|k| 256.min(picture.size[k] - at[k]));
+                let (got, got_size) = tile(&store, &id, level, [col, row], &look);
+                assert_eq!(got_size, size, "level {level}, tile {col}_{row}");
+                assert!(
+                    got == picture.cut(at, size, |v| v as u8),
+                    "level {level}, tile {col}_{row}"
+                );
+            }
+        }
+    }
+
+    // The DZI file, and tiles over HTTP: JPEGs, close to the pixels.
+    let answer = client.get(&dzi_path(&id)).await;
+    assert_eq!(answer.status, 200);
+    assert_eq!(answer.header("content-type"), Some("application/xml"));
+    assert_eq!(answer.body.to_vec(), dzi([1_000, 700]).into_bytes());
+    for (level, col, row) in [
+        (10, 0, 0),
+        (10, 3, 2),
+        (10, 2, 1),
+        (9, 1, 1),
+        (8, 0, 0),
+        (3, 0, 0),
+        (0, 0, 0),
+    ] {
+        let began = Instant::now();
+        let answer = client.get(&tile_path(&id, level, [col, row])).await;
+        let trip = began.elapsed().as_secs_f64() * 1e3;
+        assert_eq!(answer.status, 200, "level {level}, tile {col}_{row}");
+        assert_eq!(answer.header("content-type"), Some("image/jpeg"));
+        // The server's time, in ms: some, and within the round trip.
+        let timing = answer.header("server-timing").unwrap_or_default();
+        let took: f64 = timing
+            .strip_prefix("read;dur=")
+            .and_then(|ms| ms.parse().ok())
+            .unwrap_or_else(|| panic!("{timing}"));
+        assert!(
+            took > 0.0 && took <= trip,
+            "{timing}: the round trip {trip} ms"
+        );
+        let decoded = tetera_imaging::jpeg::decode_rgb(&answer.body).unwrap();
+        let picture = &expected[level as usize];
+        let at = [col * 256, row * 256];
+        let size = [0, 1].map(|k| 256.min(picture.size[k] - at[k]));
+        assert_eq!([decoded.width(), decoded.height()], size);
+        let want = picture.cut(at, size, |v| v as u8);
+        let off: f64 = decoded
+            .data()
+            .iter()
+            .zip(&want)
+            .map(|(&a, &b)| f64::from(a.abs_diff(b)))
+            .sum::<f64>()
+            / want.len() as f64;
+        // A tile of a few pixels loses its colour's detail to JPEG's halved chroma: its colour
+        // on average stays.
+        let mean = |samples: &[u8], c: usize| {
+            samples
+                .iter()
+                .skip(c)
+                .step_by(3)
+                .map(|&v| f64::from(v))
+                .sum::<f64>()
+                / (samples.len() / 3) as f64
+        };
+        let close = match size[0].min(size[1]) >= 64 {
+            true => off < 2.0,
+            false => (0..3).all(|c| (mean(decoded.data(), c) - mean(&want, c)).abs() < 4.0),
+        };
+        assert!(
+            close,
+            "level {level}, tile {col}_{row}: off by {off} on average"
+        );
+    }
+    client.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn levels_a_pyramid_lacks_are_made_and_16_bit_and_float_ones_shown_through_a_look() {
+    let scratch = Scratch::new();
+    let (client, store, dataset) = bench(&scratch).await;
+
+    // 16-bit grey, its levels uneven: Deep Zoom's 300 × 200 and 150 × 100 are made from its
+    // largest, and its 200 × 133 is never shown.
+    let first = Picture::new([600, 400], 1, |x, y, _| f64::from(x * 90 + y * 13));
+    let smaller = Picture::new([200, 133], 1, |_, _, _| 65_535.0);
+    let contents = json!({
+        "kind": "pyramid", "levels": [[600, 400], [200, 133]], "channels": 1, "sample": "u16",
+    });
+    let pixels = vec![
+        first.pixels(SampleType::U16),
+        smaller.pixels(SampleType::U16),
+    ];
+    let grey = keep(&store, &dataset, contents, pixels);
+    let expected = deep_zoom(&first, f64::round);
+    let query = LookQuery {
+        black: Some(1_000.0),
+        white: Some(50_000.0),
+        gamma: Some(2.2),
+    };
+    let look = Look::new(query, SampleType::U16).unwrap();
+    for (level, tiles) in [
+        (10, [3, 2]),
+        (9, [2, 1]),
+        (8, [1, 1]),
+        (2, [1, 1]),
+        (0, [1, 1]),
+    ] {
+        let picture = &expected[level as usize];
+        for row in 0..tiles[1] {
+            for col in 0..tiles[0] {
+                let at = [col * 256, row * 256];
+                let size = [0, 1].map(|k| 256.min(picture.size[k] - at[k]));
+                let (got, _) = tile(&store, &grey, level, [col, row], &look);
+                assert!(
+                    got == picture.cut(at, size, |v| look.show(v)),
+                    "level {level}, {col}_{row}"
+                );
+            }
+        }
+    }
+    let path = format!(
+        "{}?black=1000&white=50000&gamma=2.2",
+        tile_path(&grey, 10, [1, 1])
+    );
+    let answer = client.get(&path).await;
+    assert_eq!(answer.status, 200);
+    let decoded = tetera_imaging::jpeg::decode_rgb(&answer.body).unwrap();
+    let want = expected[10].cut([256, 256], [256, 144], |v| look.show(v));
+    let off = decoded
+        .data()
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .zip(&want)
+        .map(|(rgb, &b)| f64::from(rgb[0].abs_diff(b)))
+        .sum::<f64>()
+        / want.len() as f64;
+    assert!(off < 2.0, "off by {off} on average");
+
+    // Float colour of one level: every smaller level is made, down to a pixel.
+    let first = Picture::new([300, 200], 3, |x, y, c| {
+        (f64::from(x) / 150.0 - 1.0) * if c == 1 { -1.0 } else { 1.0 } + f64::from(y) / 1_000.0
+    });
+    let contents = json!({
+        "kind": "pyramid", "levels": [[300, 200]], "channels": 3, "sample": "f32",
+    });
+    let float = keep(
+        &store,
+        &dataset,
+        contents,
+        vec![first.pixels(SampleType::F32)],
+    );
+    let first = Picture {
+        samples: first.samples.iter().map(|&v| f64::from(v as f32)).collect(),
+        ..first
+    };
+    let expected = deep_zoom(&first, |v| f64::from(v as f32));
+    let query = LookQuery {
+        black: Some(-1.0),
+        white: Some(1.0),
+        gamma: None,
+    };
+    let look = Look::new(query, SampleType::F32).unwrap();
+    for level in 0..=9 {
+        let picture = &expected[level as usize];
+        let size = picture.size.map(|s| s.min(256));
+        let (got, _) = tile(&store, &float, level, [0, 0], &look);
+        assert!(
+            got == picture.cut([0, 0], size, |v| look.show(v)),
+            "level {level}"
+        );
+    }
+    let answer = client
+        .get(&format!(
+            "{}?black=-1&white=1",
+            tile_path(&float, 0, [0, 0])
+        ))
+        .await;
+    assert_eq!(answer.status, 200);
+
+    // Grey of one level 1,024 square: Deep Zoom's 512 is a block made from four, each a block
+    // of its own; its 256, from the one block of 512 there is.
+    let first = Picture::new([1_024, 1_024], 1, |x, y, _| {
+        f64::from((x * 3 + y * 7) % 256)
+    });
+    let contents = json!({
+        "kind": "pyramid", "levels": [[1_024, 1_024]], "channels": 1, "sample": "u8",
+    });
+    let square = keep(
+        &store,
+        &dataset,
+        contents,
+        vec![first.pixels(SampleType::U8)],
+    );
+    let look = Look::new(LookQuery::default(), SampleType::U8).unwrap();
+    for (level, picture) in (0..).zip(&deep_zoom(&first, f64::round)) {
+        let [across, down] = picture.size.map(|side| side.div_ceil(256));
+        for row in 0..down {
+            for col in 0..across {
+                let at = [col * 256, row * 256];
+                let size = [0, 1].map(|k| 256.min(picture.size[k] - at[k]));
+                let (got, _) = tile(&store, &square, level, [col, row], &look);
+                assert!(
+                    got == picture.cut(at, size, |v| v as u8),
+                    "level {level}, {col}_{row}"
+                );
+            }
+        }
+    }
+    client.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_isnt_a_pyramids_tile_is_refused() {
+    let scratch = Scratch::new();
+    let (client, store, dataset) = bench(&scratch).await;
+    let contents =
+        json!({ "kind": "pyramid", "levels": [[600, 300]], "channels": 1, "sample": "u8" });
+    let id = keep(
+        &store,
+        &dataset,
+        contents,
+        vec![Pixels::U8(vec![9; 600 * 300])],
+    );
+    let table = json!({
+        "kind": "table", "columns": [{ "name": "n", "type": "integer" }], "rows": [[1]],
+    });
+    let table = keep(&store, &dataset, table, vec![]);
+    let status = |path: String| {
+        let client = &client;
+        async move {
+            let answer = client.get(&path).await;
+            (
+                answer.status.as_u16(),
+                String::from_utf8_lossy(&answer.body).into_owned(),
+            )
+        }
+    };
+
+    // Artifacts that aren't pyramids, or aren't there.
+    let missing = "01938a1e-0000-7000-8000-000000000000";
+    assert_eq!(
+        status(dzi_path(missing)).await,
+        (404, format!("no artifact {missing}"))
+    );
+    assert_eq!(status(tile_path(missing, 0, [0, 0])).await.0, 404);
+    assert_eq!(
+        status(dzi_path(&table)).await,
+        (404, format!("artifact {table} is a table, not a pyramid"))
+    );
+
+    // Paths that aren't tiles, and tiles past the edge: 600 × 300 has levels up to 10, its
+    // largest of 3 × 2 tiles.
+    for rest in [
+        "image.xml",
+        "image_files/10/0_0.png",
+        "image_files/10/01_0.jpg",
+        "image_files/10/0.jpg",
+        "image_files/10",
+        "image_files/x/0_0.jpg",
+    ] {
+        let (code, why) = status(format!("/api/v1/zoom/{id}/{rest}")).await;
+        assert_eq!(code, 404, "{rest}");
+        assert!(why.contains("is neither the DZI file"), "{rest}: {why}");
+    }
+    assert_eq!(status(tile_path(&id, 10, [2, 1])).await.0, 200);
+    assert_eq!(
+        status(tile_path(&id, 11, [0, 0])).await,
+        (404, format!("pyramid {id}: no level 11: they go up to 10"))
+    );
+    assert_eq!(
+        status(tile_path(&id, 10, [3, 0])).await,
+        (
+            404,
+            format!("pyramid {id}: no tile 3_0 at level 10, of 3 × 2 tiles")
+        )
+    );
+    assert_eq!(status(tile_path(&id, 10, [0, 2])).await.0, 404);
+    assert_eq!(status(tile_path(&id, 0, [1, 0])).await.0, 404);
+
+    // Looks that aren't one.
+    for query in ["white=0", "gamma=0", "gamma=-1", "black=NaN", "white=inf"] {
+        let (code, _) = status(format!("{}?{query}", tile_path(&id, 10, [0, 0]))).await;
+        assert_eq!(code, 400, "{query}");
+        let (code, _) = status(format!("{}?{query}", dzi_path(&id))).await;
+        assert_eq!(code, 400, "{query}");
+    }
+    for query in ["colour=red", "black=dark", "gamma="] {
+        let (code, why) = status(format!("{}?{query}", tile_path(&id, 10, [0, 0]))).await;
+        assert_eq!(
+            (code, why.as_str()),
+            (400, "the query takes black, white and gamma, each a number"),
+            "{query}"
+        );
+    }
+    assert_eq!(
+        status(format!("{}?black=8&white=10", tile_path(&id, 10, [0, 0])))
+            .await
+            .0,
+        200
+    );
+    client.stop().await;
+}

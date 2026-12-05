@@ -4,7 +4,9 @@
 //! (P1.19a) is a dataset in its source's folder's `results/`, listed with its source and
 //! deleted with it.
 
-use crate::artifact::{ARTIFACTS, ArtifactInfo, ArtifactWriter, MadeArtifact, Maker, NewArtifact};
+use crate::artifact::{
+    ARTIFACTS, ArtifactInfo, ArtifactWriter, MadeArtifact, Maker, NewArtifact, PyramidReader,
+};
 use crate::dataset::{
     self, DatasetReader, DatasetSpec, Derivation, IMAGE, METADATA, Metadata, Samples, THUMBNAIL,
 };
@@ -310,6 +312,20 @@ impl Store {
     pub fn artifacts(&self, dataset: &str) -> Result<Vec<ArtifactInfo>> {
         self.dataset(dataset)?;
         self.shared.index().artifacts(dataset)
+    }
+
+    /// Artifact `id`, found by its ID alone, without its dataset (P3.03a): refused unless it is
+    /// finished.
+    pub fn artifact(&self, id: &str) -> Result<ArtifactInfo> {
+        Ok(self.shared.index().artifact(id)?.0)
+    }
+
+    /// Pyramid `id`'s levels, to read by regions (P3.03a): refused for an artifact of another
+    /// kind, and for one not finished.
+    pub fn pyramid(&self, id: &str) -> Result<PyramidReader> {
+        let (info, dataset) = self.shared.index().artifact(id)?;
+        let dir = self.shared.root.join(dataset).join(ARTIFACTS).join(id);
+        PyramidReader::open(&info, &dir)
     }
 
     /// A new dataset in project `project`, as `spec` says, to be written frame by frame.

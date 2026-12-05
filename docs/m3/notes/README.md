@@ -12,8 +12,9 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P3.02c′ | Stitching: the solve | Done | [P3.02c′](P3.02c2-stitching-the-solve.md) |
 | P3.02d | Large pictures as artifacts | Done | [P3.02d](P3.02d-large-pictures-as-artifacts.md) |
 | P3.02d′ | Large pictures as artifacts, from Python | Done | [P3.02d′](P3.02d2-large-pictures-from-python.md) |
-| P3.02e | The stitch workflow | In review | [P3.02e](P3.02e-the-stitch-workflow.md) |
-| P3.03a | Deep-zoom tiles | Not started | — |
+| P3.02e | The stitch workflow | Done | [P3.02e](P3.02e-the-stitch-workflow.md) |
+| P3.03a | Deep-zoom tiles | In review | [P3.03a](P3.03a-deep-zoom-tiles.md) |
+| P3.03a′ | Deep-zoom caches, and the page | Not started | — |
 | P3.03b | 2D deep zoom | Not started | — |
 | P3.04 | Raster and position scans | Not started | — |
 | P3.05a | The section's surface, seen | Not started | — |
