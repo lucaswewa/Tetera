@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-04; amended 2026-12-05
-- Phase: P3.03a; P3.03a′ adds what is kept, items 11 to 13
+- Phase: P3.03a; P3.03a′ adds what is kept, items 11 to 13; P3.03b the export and pyramids of any frame, items 14 and 15
 
 ## Context
 
@@ -27,16 +27,19 @@
 11. **Blocks are kept in memory, decoded,** up to 256 MiB by default, by their pyramid, level and place: those read from the pyramid, and those made. A tile's neighbours, at any look, are cut from the same block, and a made level's next tile from blocks already made.
 12. **Tiles are kept on the scratch disk,** in `scratch/zoom`, as their JPEG files, up to 2 GiB by default, by their pyramid, look, level and place. A file is written as `{n}.part` and then renamed, so no tile is read half written. The folder is emptied when the server starts: what an earlier server kept isn't known. Both caches count bytes, drop the least lately used first, and take their limits from the server's options.
 13. **What is kept is never served for an artifact deleted.** The pyramid is found in the index before anything kept is looked for, each time; its blocks and tiles stay until they are dropped.
+14. **A pyramid is exported as Deep Zoom's files** (P3.03b): `datasets/export` with the format `dzi`, of an artifact of the dataset's, through a look given as the route takes it. It writes a zip of `image.dzi` and `image_files/{level}/{col}_{row}.jpg`, in the dataset's `exports/`, listed with its files. The tiles are made by the same function as the route's, so they are the same bytes. They are stored, not compressed again, and dated 1980-01-01, so the same pyramid makes the same zip. Like every export, the zip is written as a `.part` and named once it is whole.
+15. **Any frame becomes a pyramid** by the workflow `zoom.pyramid`, of the first-party extension `ext-deepzoom` (P3.03b). The frame is read raw, or through a recipe, and kept in the sample type it comes in, written by regions. A raw frame's result gives the look that shows its bits.
 
 ## Consequences
 
 - **Gains:**
   - Any pyramid opens at any zoom: of any sample type, of levels that halve or not, down to a pixel.
   - A tile of the stitched 5 × 5 mosaic, read cold from the pyramid, takes 0.89 ms on the server, as a median of 316 over its 16 levels; the aim was 10 ms.
-  - P3.03b's export can write the same files, so a viewer opens them the same way with or without the server.
+  - The export writes the same files as the route serves, so a viewer opens them the same way with or without the server (P3.03b).
 - **Costs:**
   - A kept tile still finds its pyramid in the index each time, to refuse one deleted.
   - A tile kept is a file read: the page cache of the OS keeps the busy ones in memory, outside the server's own limit.
+  - An export makes every tile again, through its look, rather than taking those kept: a pyramid's tiles are few against what an export writes, and the route's are kept by look.
   - A level made from levels that don't halve is made from the largest level the pyramid has above it. For a pyramid of one large level, a tile of a small level reads the whole picture, a block at a time.
   - JPEG halves the colour's resolution, so a tile of a few pixels has its colours a little off. A pyramid's own pixels are what is checked, before JPEG.
 - **To watch:**
@@ -46,6 +49,8 @@
 
 - **Tiles kept in memory, not on the disk** (P3.03a′). Faster by a file's read, but the memory is better spent on blocks: one block makes four tiles, at every look. The OS keeps the files read most in its page cache anyway.
 - **Tiles kept across restarts.** It needs an index of the files on the disk, and a check of each against the artifacts still there; a first tile after a restart costs a millisecond.
+- **An export as a folder of files, not a zip** (P3.03b). A dataset's exports are each one file, downloaded by one link, and a stitched mosaic has about 29,000 tiles.
+- **The zip deflated.** JPEG doesn't compress again, so deflating would cost time for nothing.
 - **Caches by count, not by bytes.** A tile of the section's detail is ten times one of the blank slide's, and a block of floats four times one of 8 bits.
 
 - **IIIF's Image API.** It serves any region at any size, which a viewer of tiles doesn't need. Deep Zoom is a fixed set of files, the same that P3.03b exports.

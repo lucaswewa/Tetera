@@ -1,0 +1,14 @@
+id = "org.tetera.deepzoom"
+name = "Deep zoom"
+publisher = "Tetera"
+version = "0.1.0"
+license = "MIT"
+description = "Any frame of a dataset or a result, raw or through a recipe, made into a large pyramid, which the deep-zoom route serves a tile at a time."
+extension-api = "^1.1"
+kind = "rust"
+
+[provides]
+workflows = ["zoom.pyramid"]
+
+[rust]
+library = "lib/libext_deepzoom.so"

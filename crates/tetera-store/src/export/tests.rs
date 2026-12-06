@@ -1,7 +1,7 @@
 //! Exports: TIFF and BigTIFF written and read back, grey and RGB at 8 and 16 bits, in strips;
 //! the switch to BigTIFF; PNG and its checksums; an OME-TIFF of a dataset, its OME-XML against
-//! the dataset's metadata; a frame as TIFF and PNG; a stopped export leaving nothing; and the
-//! store's files, exports among them.
+//! the dataset's metadata; a frame as TIFF and PNG; a stopped export leaving nothing; one
+//! written by another, named once whole; and the store's files, exports among them.
 
 use super::png::{adler32, crc32, decode, encode};
 use super::tiff::{CLASSIC_LIMIT, Page, TiffReader, TiffWriter, needs_bigtiff};
@@ -505,6 +505,78 @@ fn a_stopped_export_leaves_nothing() {
         assert!(left.is_empty(), "at {at}: {left:?}");
         assert_eq!(store.files(&id).unwrap(), before);
     }
+}
+
+#[test]
+fn an_export_written_by_another_is_named_once_whole_and_listed() {
+    let scratch = Scratch::new();
+    let store = Store::open(&scratch.0).unwrap();
+    let id = dataset(&store, PixelFormat::Mono8, None);
+    let exports = scratch
+        .0
+        .join(store.dataset(&id).unwrap().path)
+        .join(EXPORTS);
+    let before = store.files(&id).unwrap();
+    // Written to its part, which is named when it is whole.
+    let file = store
+        .export_as(&id, "a.dzi.zip", &mut |part| {
+            assert_eq!(part, exports.join("a.dzi.zip.part"));
+            std::fs::write(part, b"zip").unwrap();
+            Ok(3)
+        })
+        .unwrap();
+    assert_eq!(
+        file,
+        FileInfo {
+            path: "exports/a.dzi.zip".into(),
+            kind: KIND.into(),
+            bytes: 3,
+        }
+    );
+    assert_eq!(std::fs::read(exports.join("a.dzi.zip")).unwrap(), b"zip");
+    // Again: the same file, replaced, listed once.
+    store
+        .export_as(&id, "a.dzi.zip", &mut |part| {
+            std::fs::write(part, b"again").unwrap();
+            Ok(5)
+        })
+        .unwrap();
+    let listed: Vec<FileInfo> = store
+        .files(&id)
+        .unwrap()
+        .into_iter()
+        .filter(|f| !before.contains(f))
+        .collect();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(
+        (listed[0].bytes, listed[0].path.as_str()),
+        (5, "exports/a.dzi.zip")
+    );
+    // One that fails half-way leaves nothing, and lists nothing.
+    let e = store
+        .export_as(&id, "b.dzi.zip", &mut |part| {
+            std::fs::write(part, b"half").unwrap();
+            Err(tetera_core::Error::cancelled("stopped"))
+        })
+        .unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::Cancelled);
+    assert!(!exports.join("b.dzi.zip.part").exists());
+    assert!(!exports.join("b.dzi.zip").exists());
+    assert_eq!(store.files(&id).unwrap().len(), before.len() + 1);
+    // A name that isn't a plain file's is refused, before anything is written.
+    for name in ["", ".hidden", "../a.zip", "a/b.zip", "a\\b.zip", "a.part"] {
+        let e = store
+            .export_as(&id, name, &mut |_| panic!("{name:?} written"))
+            .unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidArgument, "{name:?}");
+    }
+    // A dataset that isn't there.
+    let e = store
+        .export_as("01938a1e-0000-7000-8000-000000000000", "a.zip", &mut |_| {
+            Ok(0)
+        })
+        .unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::NotFound);
 }
 
 #[test]

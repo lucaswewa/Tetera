@@ -610,6 +610,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ext-deepzoom"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "tetera-ext-sdk",
+]
+
+[[package]]
 name = "ext-fixture-abi2"
 version = "0.1.0"
 dependencies = [
@@ -2245,6 +2255,7 @@ dependencies = [
  "tracing",
  "uuid",
  "zarrs",
+ "zip",
 ]
 
 [[package]]

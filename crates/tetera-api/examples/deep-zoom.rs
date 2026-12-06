@@ -1,5 +1,6 @@
-//! Deep zoom (P3.03a, P3.03a′): a stitched scan served a tile at a time, in Deep Zoom's format,
-//! and shown at any zoom by a page.
+//! Deep zoom (P3.03a, P3.03a′, P3.03b): a stitched scan served a tile at a time, in Deep Zoom's
+//! format, and shown at any zoom by a page; and, with `--export`, a frame made into a pyramid
+//! and exported as Deep Zoom's files.
 //!
 //! 1. A 5 × 5 snake is scanned over the section at 10× and stitched into one picture, as the
 //!    example `stitch` does: a pyramid in 8-bit colour.
@@ -17,9 +18,14 @@
 //!    routes behind it on the same origin. `-- --page` holds it open until Enter, for a look in
 //!    a browser on Windows.
 //!
+//! `-- --export` (P3.03b) instead captures one frame, has `ext-deepzoom`'s workflow
+//! `zoom.pyramid` make it into a pyramid through `raw-to-colour`, and exports that through
+//! `datasets/export` as a zip of its DZI file and every tile. Each file in the zip is compared
+//! with the one the route serves: they must be the same bytes.
+//!
 //! Run it with `cargo run --release -p tetera-api --features cuda --example deep-zoom`. Without
 //! CUDA the tiles are 912 × 608. `-- --smoke` stitches 2 × 2 tiles of 912 × 608 on the CPU, and
-//! only prints the times, as it isn't optimised.
+//! only prints the times, as it isn't optimised; with `--export`, its frame is 912 × 608.
 
 use serde_json::json;
 use std::io::{Read, Write};
@@ -55,11 +61,15 @@ const PAGE: &str = include_str!("deep-zoom.html");
 fn main() -> Fallible<()> {
     let smoke = std::env::args().any(|a| a == "--smoke");
     let hold = std::env::args().any(|a| a == "--page");
+    let exporting = std::env::args().any(|a| a == "--export");
     let instrument = stitched::instrument(smoke)?;
     let root = std::env::temp_dir().join(format!("tetera-deep-zoom-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let runtime = tokio::runtime::Runtime::new()?;
-    let result = run(&runtime, &instrument, &root, smoke, hold);
+    let result = match exporting {
+        true => export(&runtime, &instrument, &root, smoke, hold),
+        false => run(&runtime, &instrument, &root, smoke, hold),
+    };
     let _ = std::fs::remove_dir_all(&root);
     result?;
     if smoke {
@@ -224,20 +234,120 @@ fn run(
         return Err(format!("a kept tile's median is {kept:.3} ms: more than 1").into());
     }
 
-    // The page, with the service behind it.
+    show(addr, &id, &dzi, hold)?;
+    server.stop(runtime)
+}
+
+/// `--export`: one frame captured, made into a pyramid by `zoom.pyramid` through
+/// `raw-to-colour`, and exported as Deep Zoom's files; each file in the zip against the one
+/// served.
+fn export(
+    runtime: &tokio::runtime::Runtime,
+    instrument: &Arc<Instrument>,
+    root: &Path,
+    smoke: bool,
+    hold: bool,
+) -> Fallible<()> {
+    let server = stitched::serve_with(runtime, instrument, root, &["ext-deepzoom"])?;
+    let addr = server.addr;
+    stitched::calibrate(addr, smoke)?;
+    invoke(
+        addr,
+        "/datasets/create_project",
+        json!({ "name": "Example" }),
+    )?;
+    let one =
+        json!({ "project": "Example", "name": "a frame", "kind": { "kind": "burst", "count": 1 } });
+    let captured = stitched::job(addr, "/capture/capture", one)?;
+    let dataset = captured["dataset"]["id"]
+        .as_str()
+        .ok_or("the capture made no dataset")?
+        .to_owned();
+    println!("\nCaptured one frame: dataset {dataset}.");
+
+    let began = Instant::now();
+    let asked = json!({ "dataset": dataset, "recipe": "raw-to-colour" });
+    let made = stitched::workflow(addr, "zoom.pyramid", asked)?;
+    let id = made["pyramid"].as_str().ok_or("no pyramid")?.to_owned();
+    println!(
+        "zoom.pyramid made it into a pyramid of {} in {} channels of {}, in {} band(s), in {:.1} s: artifact {id}.",
+        made["size"],
+        made["channels"],
+        made["sample"],
+        made["bands"],
+        began.elapsed().as_secs_f64()
+    );
+    let dzi = String::from_utf8(fetch(addr, &dzi_path(&id))?.body)?;
+    println!("\nGET {}\n{dzi}", dzi_path(&id));
+
+    let began = Instant::now();
+    let asked = json!({ "id": dataset, "format": "dzi", "artifact": id });
+    let exported = stitched::job(addr, "/datasets/export", asked)?;
+    let download = exported["download"].as_str().ok_or("no download")?;
+    let zipped = fetch(addr, download)?.body;
+    println!(
+        "Exported in {:.2} s: {}, {:.1} MB.",
+        began.elapsed().as_secs_f64(),
+        exported["file"]["path"],
+        zipped.len() as f64 / 1e6
+    );
+    let size: [u32; 2] = serde_json::from_value(made["size"].clone())?;
+    let compared = compare(addr, &id, zipped)?;
+    let top = size[0].max(size[1]).next_power_of_two().trailing_zeros();
+    let expected: u32 = (0..=top)
+        .map(|level| {
+            let side = size.map(|s| s.div_ceil(1 << (top - level)));
+            side[0].div_ceil(256) * side[1].div_ceil(256)
+        })
+        .sum();
+    if compared != expected as usize {
+        return Err(format!("{compared} tiles in the zip: {expected} were expected").into());
+    }
+    println!(
+        "The zip holds the DZI file and {compared} tiles over Deep Zoom's {} levels, each byte for byte as served.",
+        top + 1
+    );
+    show(addr, &id, &dzi, hold)?;
+    server.stop(runtime)
+}
+
+/// Each file in the zip `zipped` of pyramid `id`'s export against the one the route serves:
+/// how many tiles it holds. An error for one that isn't the same bytes.
+fn compare(addr: std::net::SocketAddr, id: &str, zipped: Vec<u8>) -> Fallible<usize> {
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(zipped))?;
+    let mut tiles = 0;
+    for i in 0..archive.len() {
+        let mut file = archive.by_index(i)?;
+        let name = file.name()?.into_owned();
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        let served = fetch(addr, &format!("/api/v1/zoom/{id}/{name}"))?;
+        if bytes != served.body {
+            return Err(format!("{name} in the zip isn't as served").into());
+        }
+        if name != "image.dzi" {
+            tiles += 1;
+        }
+    }
+    Ok(tiles)
+}
+
+/// The page, with the service at `addr` behind it, for pyramid `id` whose DZI file is `dzi`:
+/// its address printed, and held open until Enter if `hold`.
+fn show(addr: std::net::SocketAddr, id: &str, dzi: &str, hold: bool) -> Fallible<()> {
     let page = serve_page(addr)?;
     let html = fetch(page, "/")?.body;
-    let through = fetch(page, &dzi_path(&id))?.body;
+    let through = fetch(page, &dzi_path(id))?.body;
     if html != PAGE.as_bytes() || through != dzi.as_bytes() {
         return Err("the page's server doesn't serve the page and the service".into());
     }
-    let url = format!("http://localhost:{}/?dzi={}", page.port(), dzi_path(&id));
+    let url = format!("http://localhost:{}/?dzi={}", page.port(), dzi_path(id));
     println!("\nThe page: {url}");
     if hold {
         println!("Open it in a browser; press Enter to stop.");
         std::io::stdin().read_line(&mut String::new())?;
     }
-    server.stop(runtime)
+    Ok(())
 }
 
 /// One kind's count, and its medians on the server and for the round trip.

@@ -1,8 +1,10 @@
 //! The `datasets` Thing (P1.15d, ADR-0021): the projects, their datasets, a dataset's files
-//! and metadata, and delete; its artifacts (P2.07a); and exports, as compute jobs (P1.19c). A
-//! dataset's thumbnail and its files are media routes (`media`).
+//! and metadata, and delete; its artifacts (P2.07a); and exports, as compute jobs (P1.19c),
+//! a pyramid's as Deep Zoom's files among them (P3.03b). A dataset's thumbnail and its files
+//! are media routes (`media`).
 
 use crate::error;
+use crate::zoom::look::{Look, LookQuery};
 use anyhow::Context;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -32,6 +34,32 @@ pub struct Artifact {
     /// Each of its files' path on the server, in the order it lists them. A folder's is where
     /// its own files' paths begin.
     pub downloads: Vec<String>,
+}
+
+/// What an export writes: the store's formats, and a pyramid's deep zoom.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ExportAs {
+    /// Every frame or plane, as an OME-TIFF.
+    OmeTiff,
+    /// One frame, as a TIFF.
+    Tiff,
+    /// One frame, as a PNG.
+    Png,
+    /// A pyramid artifact as Deep Zoom's files: its DZI file and every tile, in a zip.
+    Dzi,
+}
+
+impl ExportAs {
+    /// The store's format, if it is one.
+    fn stored(self) -> Option<ExportFormat> {
+        match self {
+            Self::OmeTiff => Some(ExportFormat::OmeTiff),
+            Self::Tiff => Some(ExportFormat::Tiff),
+            Self::Png => Some(ExportFormat::Png),
+            Self::Dzi => None,
+        }
+    }
 }
 
 /// An export, as its job gives it.
@@ -149,14 +177,19 @@ impl DatasetsThing {
     /// compute job: the job, which the `jobs` Thing follows and cancels, its result the file as
     /// the dataset's files list it and the path to download it. An OME-TIFF holds every frame
     /// or plane, its OME-XML in its first page, BigTIFF past 4 GB; a TIFF or PNG is of
-    /// `frame`, 0 when not given. Exporting again replaces the file. Refused at once for a
-    /// dataset that isn't there, or a frame it hasn't.
+    /// `frame`, 0 when not given. A DZI (P3.03b) is of `artifact`, a pyramid of the dataset's:
+    /// a zip of its DZI file and every tile, through `look`, the same bytes as the deep-zoom
+    /// route serves. Exporting again replaces the file. Refused at once for a dataset that
+    /// isn't there, a frame it hasn't, a DZI without a pyramid of the dataset's, or an artifact
+    /// or a look for any other format.
     #[action(global_lock = false)]
     async fn export(
         &self,
         id: String,
-        format: ExportFormat,
+        format: ExportAs,
         #[param(default)] frame: Option<u64>,
+        #[param(default)] artifact: Option<String>,
+        #[param(default)] look: Option<LookQuery>,
     ) -> Result<Job, ActionError> {
         let jobs = self
             .jobs
@@ -164,28 +197,56 @@ impl DatasetsThing {
             .cloned()
             .ok_or_else(|| ActionError::handled("the datasets haven't started"))?;
         self.with(move |s| {
-            let frames = s.dataset(&id)?.frames;
-            let at = frame.unwrap_or(0);
-            if format != ExportFormat::OmeTiff && at >= frames {
-                return Err(tetera_core::Error::invalid_argument(format!(
-                    "frame {at} of a dataset of {frames}"
-                )));
-            }
+            let refused = |why: String| Err(tetera_core::Error::invalid_argument(why));
             let store = s.clone();
-            let name = format!("export {}", format.file(at));
-            let job = jobs.submit(JobKind::Compute, &name, 0, move |ctx| {
-                let file = store.export(&id, format, frame, &mut |done, message| {
-                    ctx.progress(done, message);
-                    ctx.check()
-                })?;
-                ctx.log(format!(
-                    "{} of dataset {id}, {} bytes",
-                    file.path, file.bytes
-                ));
-                let download = crate::media::file_path(&id, &file.path);
-                serde_json::to_value(Exported { file, download })
-                    .map_err(|e| tetera_core::Error::internal(format!("an export: {e}")))
-            })?;
+            let job = match format.stored() {
+                Some(format) => {
+                    if artifact.is_some() || look.is_some() {
+                        return refused("only a DZI export takes an artifact and a look".into());
+                    }
+                    let frames = s.dataset(&id)?.frames;
+                    let at = frame.unwrap_or(0);
+                    if format != ExportFormat::OmeTiff && at >= frames {
+                        return refused(format!("frame {at} of a dataset of {frames}"));
+                    }
+                    let name = format!("export {}", format.file(at));
+                    jobs.submit(JobKind::Compute, &name, 0, move |ctx| {
+                        let file = store.export(&id, format, frame, &mut |done, message| {
+                            ctx.progress(done, message);
+                            ctx.check()
+                        })?;
+                        exported(ctx, &id, file)
+                    })?
+                }
+                None => {
+                    let Some(artifact) = artifact else {
+                        return refused("a DZI export names its pyramid: artifact".into());
+                    };
+                    if frame.is_some() {
+                        return refused("a DZI export is of a pyramid, not a frame".into());
+                    }
+                    let info = s.artifact(&artifact)?;
+                    if info.dataset != id {
+                        return refused(format!(
+                            "artifact {artifact} is dataset {}'s, not {id}'s",
+                            info.dataset
+                        ));
+                    }
+                    let pyramid = s.pyramid(&artifact)?;
+                    let look = Look::new(look.unwrap_or_default(), pyramid.sample())?;
+                    let file = crate::zoom::export::file(&artifact);
+                    let name = format!("export {file}");
+                    jobs.submit(JobKind::Compute, &name, 0, move |ctx| {
+                        let made = store.export_as(&id, &file, &mut |part| {
+                            crate::zoom::export::write(&pyramid, &look, part, &mut |d, m| {
+                                ctx.progress(d, m);
+                                ctx.check()
+                            })
+                        })?;
+                        exported(ctx, &id, made)
+                    })?
+                }
+            };
             jobs.get(&job)
         })
         .await
@@ -197,6 +258,21 @@ impl DatasetsThing {
     async fn delete(&self, id: String) -> Result<(), ActionError> {
         self.with(move |s| s.delete(&id)).await
     }
+}
+
+/// An export's job's result: `file`, of dataset `id`, and the path to download it; logged.
+fn exported(
+    ctx: &tetera_jobs::JobContext,
+    id: &str,
+    file: FileInfo,
+) -> tetera_core::Result<serde_json::Value> {
+    ctx.log(format!(
+        "{} of dataset {id}, {} bytes",
+        file.path, file.bytes
+    ));
+    let download = crate::media::file_path(id, &file.path);
+    serde_json::to_value(Exported { file, download })
+        .map_err(|e| tetera_core::Error::internal(format!("an export: {e}")))
 }
 
 #[cfg(test)]

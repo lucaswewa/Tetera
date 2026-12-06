@@ -6,7 +6,8 @@
 //! - **TIFF** and **PNG** of one frame: grey, raw mosaics among them, or RGB, at 8 or 16 bits.
 //!
 //! A file is written under a name of its own, `.part`, and renamed when it is whole: a cancel
-//! or a failure leaves nothing.
+//! or a failure leaves nothing. [`written`] does that for an export written by another, such as
+//! the API's deep zoom (P3.03b).
 
 pub mod ome;
 pub mod png;
@@ -74,15 +75,37 @@ pub fn export(
             reader.frames()
         )));
     }
-    std::fs::create_dir_all(folder).map_err(|e| io(folder, e))?;
     let name = format.file(frame);
-    let path = folder.join(&name);
+    written(folder, &name, &mut |part| {
+        write(reader, part, &name, format, frame, step)
+    })
+}
+
+/// An export named `name` in `folder`, written by `write` to the path it is given, which says
+/// its bytes; named `name` once it is whole. An error from `write` leaves nothing. The file, as
+/// the dataset's files list it. A name that isn't a plain file's is refused.
+pub fn written(
+    folder: &Path,
+    name: &str,
+    write: &mut dyn FnMut(&Path) -> Result<u64>,
+) -> Result<FileInfo> {
+    let plain = !name.is_empty()
+        && !name.starts_with('.')
+        && !name.contains(['/', '\\'])
+        && !name.ends_with(".part");
+    if !plain {
+        return Err(Error::invalid_argument(format!(
+            "{name:?} isn't an export's name"
+        )));
+    }
+    std::fs::create_dir_all(folder).map_err(|e| io(folder, e))?;
+    let path = folder.join(name);
     let part = folder.join(format!("{name}.part"));
-    let written = write(reader, &part, &name, format, frame, step).and_then(|bytes| {
+    let done = write(&part).and_then(|bytes| {
         std::fs::rename(&part, &path).map_err(|e| io(&path, e))?;
         Ok(bytes)
     });
-    match written {
+    match done {
         Ok(bytes) => Ok(FileInfo {
             path: format!("{EXPORTS}/{name}"),
             kind: KIND.into(),

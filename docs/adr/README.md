@@ -37,4 +37,4 @@ The [plan's §10](../implementation-plan.md#10-planned-adrs) lists the ADRs stil
 | [0029](0029-workflow-extensions.md) | Workflow extensions | Accepted | P2.06a |
 | [0030](0030-artifacts-and-ui-panels-from-extensions.md) | Artifacts and UI panels from extensions | Accepted | P2.07a |
 | [0031](0031-stitching.md) | Stitching | Accepted | P3.02c |
-| [0032](0032-deep-zoom-serving.md) | Deep-zoom serving | Accepted | P3.03a |
+| [0032](0032-deep-zoom-serving.md) | Deep-zoom serving | Accepted | P3.03a; amended in P3.03a′ and P3.03b |

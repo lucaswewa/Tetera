@@ -1,0 +1,21 @@
+[package]
+name = "ext-deepzoom"
+description = "Tetera's 2D deep zoom (P3.03b): any frame of a dataset or a result, raw or through a recipe, written as a large pyramid that the deep-zoom route serves."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tetera-ext-sdk.workspace = true
+
+[lints]
+workspace = true
