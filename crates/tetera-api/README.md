@@ -342,7 +342,7 @@ An extension's workflow, run over HTTP (P2.06a″):
 2. A run of 0 frames is refused.
 3. A spiral of 25 frames is run as a job. Its progress is followed, and its dataset is made.
    - **Its frames are named,** `point 1` and on, and the dataset keeps the spiral as its plan (P3.04a). Both are read back from `datasets/get`.
-   - **Its frames were written behind the run** (P3.04a). The example times the store's write of such a frame, and checks that an `add` took less than half of it. On the GPU, at full size, an `add` took 21 ms, against 406 ms for a write.
+   - **Its frames were written behind the run** (P3.04a). The example times the store's write of such a frame, and checks that an `add` took less than half of it. On the GPU, at full size, an `add` took 14 ms, against 228 ms for a write.
 4. The same is cancelled half-way. The frames taken so far are kept, once those still queued are written.
 
 The request is printed as a `curl` command. `-- --python` does it all again with `ext-py-spiral-scan`, written in Python (P2.06b′); it needs uv. `-- --smoke` takes a tiny sensor and 6 frames, and runs Python only with `TETERA_PYTHON=1`.
