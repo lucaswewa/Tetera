@@ -1,4 +1,5 @@
-//! Deep zoom (P3.03a): a stitched scan served a tile at a time, in Deep Zoom's format.
+//! Deep zoom (P3.03a, P3.03a′): a stitched scan served a tile at a time, in Deep Zoom's format,
+//! and shown at any zoom by a page.
 //!
 //! 1. A 5 × 5 snake is scanned over the section at 10× and stitched into one picture, as the
 //!    example `stitch` does: a pyramid in 8-bit colour.
@@ -8,7 +9,13 @@
 //!    edges and an even spread of a large one. Each is checked against the mosaic's pixels, as
 //!    the store keeps them; a level the pyramid lacks, below its coarsest, against its colour.
 //! 4. Each tile's time is printed, as the server's `Server-Timing` gives it and as the round
-//!    trip took: the median must be 10 ms or less in a release build.
+//!    trip took. Each was read from the pyramid, or cut from a block that an earlier tile's read
+//!    left in memory: the median must be 10 ms or less in a release build.
+//! 5. The same tiles are fetched again: each is now kept, on the scratch disk, the same bytes,
+//!    and its median must be 1 ms or less.
+//! 6. The page, `deep-zoom.html`, is served on a port the system picks, with the service's
+//!    routes behind it on the same origin. `-- --page` holds it open until Enter, for a look in
+//!    a browser on Windows.
 //!
 //! Run it with `cargo run --release -p tetera-api --features cuda --example deep-zoom`. Without
 //! CUDA the tiles are 912 × 608. `-- --smoke` stitches 2 × 2 tiles of 912 × 608 on the CPU, and
@@ -42,13 +49,17 @@ mod stitched;
 /// The most tiles fetched of a level, across and down.
 const SPREAD: u32 = 8;
 
+/// The page, written without a library.
+const PAGE: &str = include_str!("deep-zoom.html");
+
 fn main() -> Fallible<()> {
     let smoke = std::env::args().any(|a| a == "--smoke");
+    let hold = std::env::args().any(|a| a == "--page");
     let instrument = stitched::instrument(smoke)?;
     let root = std::env::temp_dir().join(format!("tetera-deep-zoom-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let runtime = tokio::runtime::Runtime::new()?;
-    let result = run(&runtime, &instrument, &root, smoke);
+    let result = run(&runtime, &instrument, &root, smoke, hold);
     let _ = std::fs::remove_dir_all(&root);
     result?;
     if smoke {
@@ -62,6 +73,7 @@ fn run(
     instrument: &Arc<Instrument>,
     root: &Path,
     smoke: bool,
+    hold: bool,
 ) -> Fallible<()> {
     let server = stitched::serve(runtime, instrument, root)?;
     let addr = server.addr;
@@ -76,8 +88,7 @@ fn run(
     );
 
     // The DZI file, and the pyramid's own levels, as the dataset lists it.
-    let (dzi, _, _) = fetch(addr, &dzi_path(&id))?;
-    let dzi = String::from_utf8(dzi)?;
+    let dzi = String::from_utf8(fetch(addr, &dzi_path(&id))?.body)?;
     println!("\nGET {}\n{dzi}", dzi_path(&id));
     let listed = invoke(addr, "/datasets/artifacts", json!({ "id": dataset }))?;
     let about = listed
@@ -113,7 +124,7 @@ fn run(
     println!(
         "  level   size            tiles      fetched   off at most   server ms   round trip ms"
     );
-    let mut server_ms = Vec::new();
+    let mut fetched = Vec::new();
     for level in 0..=top {
         let k = (top - level) as usize;
         let side = size.map(|s| s.div_ceil(1 << (top - level)));
@@ -129,8 +140,11 @@ fn run(
         for row in pick(tiles[1]) {
             for col in pick(tiles[0]) {
                 let path = tile_path(&id, level, [col, row]);
-                let (jpeg, timing, trip) = fetch(addr, &path)?;
-                let decoded = tetera_imaging::jpeg::decode_rgb(&jpeg)?;
+                let first = fetch(addr, &path)?;
+                if first.from == "kept" {
+                    return Err(format!("{path}: kept before it was asked for").into());
+                }
+                let decoded = tetera_imaging::jpeg::decode_rgb(&first.body)?;
                 let at = [col * 256, row * 256];
                 let want = [0, 1].map(|i| 256.min(side[i] - at[i]));
                 if [decoded.width(), decoded.height()] != want {
@@ -157,8 +171,9 @@ fn run(
                     return Err(format!("{path}: off by {off:.1} on average").into());
                 }
                 worst = worst.max(off);
-                times.push(timing.ok_or("no Server-Timing")?);
-                trips.push(trip);
+                times.push(first.server);
+                trips.push(first.trip);
+                fetched.push((path, first));
             }
         }
         println!(
@@ -176,21 +191,124 @@ fn run(
                 "   made by averaging"
             }
         );
-        server_ms.extend(times);
     }
-    let cold = median(&mut server_ms);
+
+    // The same tiles again: each kept, the same bytes.
+    let mut again = Vec::new();
+    for (path, first) in &fetched {
+        let kept = fetch(addr, path)?;
+        if kept.from != "kept" || kept.body != first.body {
+            return Err(format!("{path}: {} the second time, not as kept", kept.from).into());
+        }
+        again.push(kept);
+    }
     println!(
-        "\n{} tiles, each read from the pyramid: the median {cold:.2} ms on the server.",
-        server_ms.len()
+        "\n{} tiles, the server's time by where each came from:",
+        fetched.len()
     );
+    println!("  from    tiles   median ms   round trip ms");
+    let firsts: Vec<&Fetched> = fetched.iter().map(|(_, f)| f).collect();
+    for from in ["read", "chunk"] {
+        let picked: Vec<&Fetched> = firsts.iter().copied().filter(|f| f.from == from).collect();
+        print_times(from, &picked);
+    }
+    let again: Vec<&Fetched> = again.iter().collect();
+    print_times("kept", &again);
+    let [cold, kept] =
+        [&firsts, &again].map(|f| median(&mut f.iter().map(|f| f.server).collect::<Vec<_>>()));
+    println!("The first time, the median {cold:.2} ms; kept, {kept:.3} ms.");
     if !smoke && cold > 10.0 {
         return Err(format!("a cold tile's median is {cold:.2} ms: more than 10").into());
+    }
+    if !smoke && kept > 1.0 {
+        return Err(format!("a kept tile's median is {kept:.3} ms: more than 1").into());
+    }
+
+    // The page, with the service behind it.
+    let page = serve_page(addr)?;
+    let html = fetch(page, "/")?.body;
+    let through = fetch(page, &dzi_path(&id))?.body;
+    if html != PAGE.as_bytes() || through != dzi.as_bytes() {
+        return Err("the page's server doesn't serve the page and the service".into());
+    }
+    let url = format!("http://localhost:{}/?dzi={}", page.port(), dzi_path(&id));
+    println!("\nThe page: {url}");
+    if hold {
+        println!("Open it in a browser; press Enter to stop.");
+        std::io::stdin().read_line(&mut String::new())?;
     }
     server.stop(runtime)
 }
 
-/// `GET path`: its body, the server's time from `Server-Timing`, ms, and the round trip's, ms.
-fn fetch(addr: std::net::SocketAddr, path: &str) -> Fallible<(Vec<u8>, Option<f64>, f64)> {
+/// One kind's count, and its medians on the server and for the round trip.
+fn print_times(from: &str, fetched: &[&Fetched]) {
+    let mut server: Vec<f64> = fetched.iter().map(|f| f.server).collect();
+    let mut trip: Vec<f64> = fetched.iter().map(|f| f.trip).collect();
+    println!(
+        "  {from:<6} {:>6}   {:>9.3}   {:>13.3}",
+        fetched.len(),
+        median(&mut server),
+        median(&mut trip)
+    );
+}
+
+/// The page at `/` on a port the system picks, and anything else passed on to the service at
+/// `service`: the page reads the DZI file, so it must be of the same origin. Each connection
+/// answers one request, then closes.
+fn serve_page(service: std::net::SocketAddr) -> Fallible<std::net::SocketAddr> {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+    let addr = listener.local_addr()?;
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            std::thread::spawn(move || {
+                if let Err(e) = pass_on(stream, service) {
+                    eprintln!("the page's server: {e}");
+                }
+            });
+        }
+    });
+    Ok(addr)
+}
+
+/// Answers `stream`'s request: the page, or the service's answer to its `GET`.
+fn pass_on(mut stream: std::net::TcpStream, service: std::net::SocketAddr) -> Fallible<()> {
+    let mut head = Vec::new();
+    let mut byte = [0u8];
+    while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte)? == 1 {
+        head.push(byte[0]);
+    }
+    let head = String::from_utf8_lossy(&head);
+    let path = head.split(' ').nth(1).unwrap_or("/");
+    if path == "/" || path.starts_with("/?") {
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{PAGE}",
+            PAGE.len()
+        )?;
+        return Ok(());
+    }
+    let mut upstream = std::net::TcpStream::connect(service)?;
+    write!(
+        upstream,
+        "GET {path} HTTP/1.1\r\nHost: {service}\r\nConnection: close\r\n\r\n"
+    )?;
+    std::io::copy(&mut upstream, &mut stream)?;
+    Ok(())
+}
+
+/// An answer to a `GET`.
+struct Fetched {
+    body: Vec<u8>,
+    /// Where it came from, as `Server-Timing` names it: `read`, `chunk`, `kept` or `dzi`.
+    from: String,
+    /// Its time on the server, from `Server-Timing`, ms.
+    server: f64,
+    /// Its round trip's time, ms.
+    trip: f64,
+}
+
+/// `GET path`, which must succeed.
+fn fetch(addr: std::net::SocketAddr, path: &str) -> Fallible<Fetched> {
     let began = Instant::now();
     let mut s = std::net::TcpStream::connect(addr)?;
     write!(
@@ -208,15 +326,23 @@ fn fetch(addr: std::net::SocketAddr, path: &str) -> Fallible<(Vec<u8>, Option<f6
     if !head.starts_with("HTTP/1.1 200") {
         return Err(format!("{path}: {head}").into());
     }
-    let timing = head
-        .lines()
-        .find_map(|l| {
-            l.to_ascii_lowercase()
-                .strip_prefix("server-timing:")
-                .map(str::to_owned)
-        })
-        .and_then(|t| t.split("dur=").nth(1)?.trim().parse().ok());
-    Ok((answer[end + 4..].to_vec(), timing, trip))
+    let body = answer[end + 4..].to_vec();
+    let timing = head.lines().find_map(|l| {
+        l.to_ascii_lowercase()
+            .strip_prefix("server-timing:")
+            .map(str::to_owned)
+    });
+    let (from, server) = match timing.as_deref().and_then(|t| t.trim().split_once(";dur=")) {
+        Some((from, dur)) => (from.to_owned(), dur.parse()?),
+        // The page's own answer.
+        None => (String::new(), f64::NAN),
+    };
+    Ok(Fetched {
+        body,
+        from,
+        server,
+        trip,
+    })
 }
 
 /// `size` pixels at `at` of the pyramid's level `level`: interleaved, as a JPEG decodes.
