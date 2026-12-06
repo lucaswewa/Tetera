@@ -739,7 +739,7 @@ fn a_dataset_has_the_cameras_frames_with_their_positions_names_and_the_plan() {
         assert_eq!(ask(d, add_named(1, &"é".repeat(64))).unwrap(), json!(3));
         assert_eq!(
             ask(d, add(1)).unwrap_err().message(),
-            "dataset d1 holds 3 frames".replace("d1", &d.writer.as_ref().unwrap().id().to_owned())
+            "dataset d1 holds 3 frames".replace("d1", d.writer.as_ref().unwrap().id())
         );
         let made = ask(d, Request::Finish).unwrap();
         for after in [add(1), Request::Finish] {

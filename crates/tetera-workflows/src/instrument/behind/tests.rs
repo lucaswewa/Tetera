@@ -11,11 +11,14 @@ use tetera_core::frame::meta::FrameMeta;
 use tetera_core::{Error, ErrorKind, Result};
 use tetera_store::Samples;
 
+/// The frames a sink wrote, each its sequence number and its name.
+type Written = Arc<Mutex<Vec<(u64, Option<String>)>>>;
+
 /// A sink that writes a frame each time it is let, and fails at frame `fails`.
 struct Gated {
     gate: Receiver<()>,
     fails: Option<u64>,
-    written: Arc<Mutex<Vec<(u64, Option<String>)>>>,
+    written: Written,
     dropped: Arc<AtomicBool>,
 }
 
@@ -39,7 +42,7 @@ impl Drop for Gated {
 /// What the test sees of a [`Gated`].
 struct Seen {
     let_: Sender<()>,
-    written: Arc<Mutex<Vec<(u64, Option<String>)>>>,
+    written: Written,
     dropped: Arc<AtomicBool>,
 }
 

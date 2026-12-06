@@ -6,7 +6,7 @@
 //! - **A frame** is the first exposed once the stage has been still for its settle. Its original
 //!   is a copy, kept until the workflow frees it, as the camera has few buffers.
 //! - **A cancel** is heard in every wait, within 50 ms. It stops the stage.
-//! - **A dataset** is written behind the run ([`behind`]): a frame added is queued, and written
+//! - **A dataset** is written behind the run (`behind`): a frame added is queued, and written
 //!   while the stage moves on. One left open at the end is finished with the frames it has.
 //! - **A saved dataset** can be read, as a compute run reads one (`reading`).
 
