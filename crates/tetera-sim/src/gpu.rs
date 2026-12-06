@@ -2,17 +2,21 @@
 //! `render`, and the GPU's tiles in their cache, within a VRAM budget.
 
 use crate::he::{HeSample, Stains};
+use crate::levels::Levels;
 use crate::noise::Seed;
 use crate::optics::{
-    Field, FieldOfView, Grid, Light, Motion, Sensor, blackbody, depth_groups, gaussian,
+    DepthGroup, Field, FieldOfView, Grid, Light, Motion, Sensor, blackbody, depth_groups, gaussian,
 };
 use crate::render::{Depth, Region, Rendered};
 use crate::sensor::{Exposure, SensorModel};
+use crate::surface::Surface;
 use crate::targets::{CHART, Target, sigma};
 use crate::tiles::{CacheStats, TILE, TileCache, TileDepth, TileKey};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use tetera_compute::budget::{Budget, Grant};
-use tetera_compute::field::{FieldLight, FieldPlanes, SensorView, TargetView, TileGrid};
+use tetera_compute::field::{
+    FieldLight, FieldPlanes, LevelWeight, SensorView, SurfaceTerms, TargetView, TileGrid,
+};
 use tetera_compute::half;
 use tetera_compute::he::{HeParams, HeRegion};
 use tetera_compute::sensor::SensorParams;
@@ -282,8 +286,13 @@ impl HeTiles {
         let Some(sample) = self.sample() else {
             return self.bare_with(fov, light, with);
         };
-        let groups = depth_groups(&fov.optics, focus, sample.section().thickness);
-        let widest = groups.iter().map(|g| g.sigma).fold(0.0, f32::max);
+        let section = sample.section();
+        let levels = Levels::for_frame(&section.surface, fov, motion);
+        let each: Vec<Vec<DepthGroup>> = (0..levels.count)
+            .map(|k| depth_groups(&fov.optics, focus - levels.height(k), section.thickness))
+            .collect();
+        let groups = &each[0];
+        let widest = each.iter().flatten().map(|g| g.sigma).fold(0.0, f32::max);
         let grid = Grid::new(fov, widest, motion.travel(s.height));
         let (tile, columns, rows) = grid.tiles();
         let tiles = TileGrid {
@@ -306,7 +315,11 @@ impl HeTiles {
         };
         let mut planes = self.planes_for(s)?;
         let planes = planes.as_mut().expect("planes made");
-        for (k, group) in groups.iter().enumerate() {
+        if levels.count > 1 {
+            self.gpu
+                .field_heights(planes, &view, &terms(&section.surface))?;
+        }
+        for (i, group) in groups.iter().enumerate() {
             let depth = TileDepth::Layers {
                 first: group.first,
                 count: group.count,
@@ -324,8 +337,23 @@ impl HeTiles {
             }
             let buffers: Vec<&DeviceBuffer<u16>> = held.iter().map(|t| &t.buffer).collect();
             self.gpu.field_resample(&buffers, &tiles, &view, planes)?;
-            self.gpu
-                .field_blur(planes, &gaussian(group.sigma), k == 0)?;
+            for (k, at_level) in each.iter().enumerate() {
+                let weights = gaussian(at_level[i].sigma);
+                let first = i == 0 && k == 0;
+                if levels.count == 1 {
+                    self.gpu.field_blur(planes, &weights, first)?;
+                } else {
+                    let k = k as u32;
+                    let level = LevelWeight {
+                        level: levels.height(k) as f32,
+                        inv_step: (1.0 / levels.step) as f32,
+                        lowest: k == 0,
+                        highest: k + 1 == levels.count,
+                    };
+                    self.gpu
+                        .field_blur_weighted(planes, &weights, first, &level)?;
+                }
+            }
         }
         let lit = FieldLight {
             intensity: light.intensity,
@@ -499,6 +527,18 @@ impl HeTiles {
             height: fov.optics.sensor.height,
             rgb: rgb.as_chunks::<3>().0.to_vec(),
         })
+    }
+}
+
+/// `surface` as the GPU's heights take it, in µm.
+fn terms(surface: &Surface) -> SurfaceTerms {
+    SurfaceTerms {
+        tilt: (surface.tilt[0] / 1_000.0, surface.tilt[1] / 1_000.0),
+        pivot: surface.pivot,
+        bow: surface.bow,
+        bow_width: surface.bow_width * 1_000.0,
+        bow_centre: surface.bow_centre,
+        at_pivot: surface.bump(surface.pivot.0, surface.pivot.1),
     }
 }
 
@@ -698,6 +738,58 @@ mod tests {
     }
 
     #[test]
+    fn a_full_field_on_a_tilted_section_on_the_gpu_takes_its_time() {
+        use crate::optics::{FieldOfView, Light, Optics};
+        use std::time::Instant;
+        let gpu = tetera_compute::cuda_or_skip!();
+        let light = Light::default();
+        // The service's default surface (P3.05a), and the `surface` example's 5 µm a mm.
+        let defaults = Surface {
+            tilt: [0.3, 0.2],
+            pivot: (2_000.0, 2_000.0),
+            bow: 2.0,
+            bow_width: 10.0,
+            bow_centre: (7_000.0, 6_000.0),
+        };
+        let steep = Surface {
+            tilt: [5.0, 0.0],
+            pivot: (2_000.0, 2_000.0),
+            ..Surface::FLAT
+        };
+        for (m, na) in [(10.0, 0.28), (20.0, 0.42), (50.0, 0.55)] {
+            let optics = Optics::new(m, na, 0.0).unwrap();
+            let fov = FieldOfView {
+                centre: (2_000.0, 2_000.0),
+                optics,
+            };
+            let mut said = Vec::new();
+            for (name, surface) in [
+                ("flat", Surface::FLAT),
+                ("the defaults", defaults),
+                ("5 µm a mm", steep),
+            ] {
+                let section = SectionConfig {
+                    surface,
+                    ..SectionConfig::default()
+                };
+                let tiles = tiles_on(gpu.clone(), HeSample::new(7, section).unwrap(), 4_000);
+                let levels = Levels::for_frame(&surface, &fov, &Motion::STILL).count;
+                assert_eq!(levels == 1, surface.is_flat(), "{name} at {m}×");
+                let mut times = Vec::new();
+                for _ in 0..4 {
+                    let start = Instant::now();
+                    tiles.field_with(&fov, &light, 2.0, |_| Ok(())).unwrap();
+                    gpu.synchronize().unwrap();
+                    times.push(start.elapsed().as_secs_f64() * 1e3);
+                }
+                let still = times[1..].iter().copied().fold(f64::INFINITY, f64::min);
+                said.push(format!("{name}, {levels} levels, {still:.1} ms"));
+            }
+            eprintln!("a full field still at {m}×: {}", said.join("; "));
+        }
+    }
+
+    #[test]
     fn the_gpu_field_is_the_cpu_fields_twin() {
         use crate::optics::{FieldOfView, Light, Optics, Sensor, field};
         let gpu = tetera_compute::cuda_or_skip!();
@@ -743,6 +835,110 @@ mod tests {
                 worst <= 3e-3 * light.intensity,
                 "{m}×, focus {focus}: {worst}"
             );
+        }
+    }
+
+    #[test]
+    fn a_flat_section_is_drawn_on_the_gpu_as_before_bit_for_bit() {
+        use crate::levels::tests::field::fingerprint;
+        use crate::optics::{FieldOfView, Light, Motion, Optics, Sensor};
+        let gpu = tetera_compute::cuda_or_skip!();
+        let tiles = tiles_on(gpu, sample(false), 256);
+        let moving = Motion {
+            velocity: (300.0, -120.0),
+            exposure: 0.004,
+            line_time: 1e-5,
+        };
+        // The fields' fingerprints on this machine's GPU before P3.05a.
+        for (m, na, angle, focus, motion, before) in [
+            (5.0, 0.14, 0.0, 2.0, Motion::STILL, 0xb1c0_c42d_75cb_1b7c),
+            (20.0, 0.42, 0.3, 1.0, moving, 0x1ce8_4184_259a_7ddc),
+            (50.0, 0.55, -0.2, 8.0, Motion::STILL, 0x1ab1_685b_6643_28e0),
+        ] {
+            let fov = FieldOfView {
+                centre: (1_000.0, 1_000.0),
+                optics: Optics {
+                    sensor: Sensor {
+                        width: 160,
+                        height: 120,
+                        pixel: 2.4,
+                    },
+                    ..Optics::new(m, na, angle).unwrap()
+                },
+            };
+            let f = tiles
+                .field_moving(&fov, &motion, &Light::default(), focus)
+                .unwrap();
+            assert_eq!(fingerprint(&f), before, "{m}×");
+        }
+    }
+
+    #[test]
+    fn a_tilted_and_bowed_section_on_the_gpu_is_the_cpus_twin() {
+        use crate::levels::Levels;
+        use crate::optics::{FieldOfView, Light, Motion, Optics, Sensor, field_moving};
+        use crate::surface::Surface;
+        let gpu = tetera_compute::cuda_or_skip!();
+        let light = Light::default();
+        let moving = Motion {
+            velocity: (300.0, -120.0),
+            exposure: 0.004,
+            line_time: 1e-5,
+        };
+        let tilted = Surface {
+            tilt: [20.0, -12.0],
+            pivot: (1_000.0, 1_000.0),
+            ..Surface::FLAT
+        };
+        // Bowed down, its centre a millimetre off, where it is steepest.
+        let bowed = Surface {
+            tilt: [3.0, 2.0],
+            pivot: (1_000.0, 1_000.0),
+            bow: -15.0,
+            bow_width: 1.0,
+            bow_centre: (2_000.0, 995.0),
+        };
+        for (surface, m, na, angle, focus, motion, width, at_least) in [
+            (tilted, 5.0, 0.14, 0.0, 2.0, Motion::STILL, 160, 1),
+            (tilted, 20.0, 0.42, 0.3, 1.0, moving, 640, 3),
+            (tilted, 50.0, 0.55, -0.2, 2.5, Motion::STILL, 640, 2),
+            (bowed, 50.0, 0.55, 0.0, 6.0, Motion::STILL, 640, 1),
+        ] {
+            let section = HeSample::new(
+                7,
+                SectionConfig {
+                    surface,
+                    ..SectionConfig::default()
+                },
+            )
+            .unwrap();
+            let tiles = tiles_on(gpu.clone(), section, 256);
+            let fov = FieldOfView {
+                centre: (1_000.0, 1_000.0),
+                optics: Optics {
+                    sensor: Sensor {
+                        width,
+                        height: 96,
+                        pixel: 2.4,
+                    },
+                    ..Optics::new(m, na, angle).unwrap()
+                },
+            };
+            let levels = Levels::for_frame(&surface, &fov, &motion).count;
+            assert!(levels > at_least, "{m}×: {levels} levels");
+            let cpu = field_moving(&section, &fov, &motion, &light, focus).unwrap();
+            let on_gpu = tiles.field_moving(&fov, &motion, &light, focus).unwrap();
+            let worst = cpu
+                .rgb
+                .iter()
+                .zip(&on_gpu.rgb)
+                .flat_map(|(a, b)| (0..3).map(move |c| (a[c] - b[c]).abs()))
+                .fold(0.0, f32::max);
+            eprintln!(
+                "{m}×, {levels} levels: within {:.2e} of the light",
+                worst / light.intensity
+            );
+            assert!(worst <= 3e-3 * light.intensity, "{m}×: {worst}");
         }
     }
 

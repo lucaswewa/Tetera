@@ -6,6 +6,7 @@
 //! Distances are µm on the slide unless they say pixels.
 
 use crate::he::{EOSIN, HAEMATOXYLIN, HeSample, Stains};
+use crate::levels::{Levels, heights};
 use crate::render::{Depth, LAYER, Region, render};
 use crate::tiles::{FINEST, TILE, TileKey};
 use rayon::prelude::*;
@@ -485,10 +486,13 @@ pub fn field(sample: &HeSample, fov: &FieldOfView, light: &Light, focus: f64) ->
     field_moving(sample, fov, &Motion::STILL, light, focus)
 }
 
-/// The field on the CPU, the reference for the GPU's, the stage moving as `motion` says. Each
-/// depth group is rendered on the grid at its level and resampled into the sensor's pixels,
-/// each pixel averaging its row's path during its exposure; then blurred. The groups' stains
-/// are summed, and lit.
+/// The field on the CPU, the reference for the GPU's, the stage moving as `motion` says,
+/// focused `focus` µm above the slide's plane at the section's pivot. Each depth group is
+/// rendered on the grid at its level of detail and resampled into the sensor's pixels, each
+/// pixel averaging its row's path during its exposure; then blurred, once for each of the
+/// frame's levels (P3.05a), for its distance from focus with the section's lower face at
+/// that level, and each pixel takes its share of each. The groups' stains are summed, and
+/// lit. A flat section is one level, and each group's blur is summed unweighted.
 pub fn field_moving(
     sample: &HeSample,
     fov: &FieldOfView,
@@ -497,14 +501,20 @@ pub fn field_moving(
     focus: f64,
 ) -> Result<Field> {
     let s = fov.optics.sensor;
-    let groups = depth_groups(&fov.optics, focus, sample.section().thickness);
-    let widest = groups.iter().map(|g| g.sigma).fold(0.0, f32::max);
+    let section = sample.section();
+    let levels = Levels::for_frame(&section.surface, fov, motion);
+    let each: Vec<Vec<DepthGroup>> = (0..levels.count)
+        .map(|k| depth_groups(&fov.optics, focus - levels.height(k), section.thickness))
+        .collect();
+    let groups = &each[0];
+    let widest = each.iter().flatten().map(|g| g.sigma).fold(0.0, f32::max);
+    let heights = (levels.count > 1).then(|| heights(&section.surface, fov, motion));
     let grid = Grid::new(fov, widest, motion.travel(s.height));
     let samples = motion.samples(fov.optics.pixel());
     let p = grid.pixel();
     let n = s.width as usize * s.height as usize;
     let mut total = vec![Stains::default(); n];
-    for group in &groups {
+    for (i, group) in groups.iter().enumerate() {
         let (from, to) = group.range();
         let rendered = render(
             sample,
@@ -540,10 +550,26 @@ pub fn field_moving(
                 }
             })
             .collect();
-        let blurred = blur(&resampled, s.width, s.height, &gaussian(group.sigma));
-        for (t, b) in total.iter_mut().zip(&blurred) {
-            t.haematoxylin += b.haematoxylin;
-            t.eosin += b.eosin;
+        for (k, at_level) in each.iter().enumerate() {
+            let blurred = blur(&resampled, s.width, s.height, &gaussian(at_level[i].sigma));
+            match &heights {
+                None => {
+                    for (t, b) in total.iter_mut().zip(&blurred) {
+                        t.haematoxylin += b.haematoxylin;
+                        t.eosin += b.eosin;
+                    }
+                }
+                Some(heights) => {
+                    total
+                        .par_iter_mut()
+                        .zip(blurred.par_iter().zip(heights.par_iter()))
+                        .for_each(|(t, (b, h))| {
+                            let w = levels.weight(k as u32, *h);
+                            t.haematoxylin += w * b.haematoxylin;
+                            t.eosin += w * b.eosin;
+                        });
+                }
+            }
         }
     }
     let warmth = blackbody(light.colour_temperature);

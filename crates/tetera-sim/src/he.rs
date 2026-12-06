@@ -6,6 +6,7 @@
 //! in optical density per µm of the light's path.
 
 use crate::noise::{Seed, cellular, fbm, hash, improved, smoothstep, unit};
+use crate::surface::Surface;
 use tetera_core::{Error, Result};
 
 /// Each stain's amount: optical density per µm at a point, or summed over a path.
@@ -66,8 +67,8 @@ pub fn srgb8(t: [f32; 3]) -> [u8; 3] {
 pub struct SectionConfig {
     /// Its thickness, µm: 3 to 5.
     pub thickness: f32,
-    /// Its slope in x and in y, µm per µm.
-    pub tilt: [f64; 2],
+    /// Its lower face (P3.05a): flat, or tilted and bowed.
+    pub surface: Surface,
     /// Whether it lies folded in places.
     pub folds: bool,
 }
@@ -76,7 +77,7 @@ impl Default for SectionConfig {
     fn default() -> Self {
         Self {
             thickness: 4.0,
-            tilt: [0.0, 0.0],
+            surface: Surface::FLAT,
             folds: false,
         }
     }
@@ -155,13 +156,13 @@ pub struct HeSample {
 impl HeSample {
     /// The sample from `seed`, its section cut and laid as `section` says.
     pub fn new(seed: u64, section: SectionConfig) -> Result<Self> {
-        if !(3.0..=5.0).contains(&section.thickness) || section.tilt.iter().any(|t| !t.is_finite())
-        {
+        if !(3.0..=5.0).contains(&section.thickness) {
             return Err(Error::invalid_argument(format!(
-                "a section {} µm thick, tilted {:?}: it is 3 to 5 µm thick, and tilted by a finite slope",
-                section.thickness, section.tilt
+                "a section {} µm thick: it is 3 to 5 µm thick",
+                section.thickness
             )));
         }
+        section.surface.check()?;
         Ok(Self {
             seed: Seed::new(seed),
             section,
@@ -173,9 +174,10 @@ impl HeSample {
         self.section
     }
 
-    /// The section's lower face at (`x`, `y`), µm above the slide.
+    /// The section's lower face at (`x`, `y`), µm above the slide's plane at the surface's
+    /// pivot.
     pub fn lower_face(&self, x: f64, y: f64) -> f64 {
-        self.section.tilt[0] * x + self.section.tilt[1] * y
+        self.section.surface.height(x, y)
     }
 
     /// Whether (`x`, `y`) lies in a fold, where the section is doubled.
@@ -422,13 +424,23 @@ mod tests {
 
     #[test]
     fn a_section_is_three_to_five_micrometres_thick_and_tilted_finitely() {
-        for (thickness, tilt) in [(2.9, [0.0, 0.0]), (5.1, [0.0, 0.0]), (4.0, [f64::NAN, 0.0])] {
+        let tilt = |tilt| Surface {
+            tilt,
+            pivot: (2_000.0, 1_000.0),
+            ..Surface::FLAT
+        };
+        for (thickness, surface) in [
+            (2.9, Surface::FLAT),
+            (5.1, Surface::FLAT),
+            (4.0, tilt([f64::NAN, 0.0])),
+            (4.0, tilt([0.0, 21.0])),
+        ] {
             assert!(
                 HeSample::new(
                     1,
                     SectionConfig {
                         thickness,
-                        tilt,
+                        surface,
                         folds: false
                     }
                 )
@@ -438,7 +450,7 @@ mod tests {
         let tilted = HeSample::new(
             1,
             SectionConfig {
-                tilt: [0.0005, -0.001],
+                surface: tilt([0.5, -1.0]),
                 ..SectionConfig::default()
             },
         )
@@ -446,7 +458,7 @@ mod tests {
         assert_eq!(tilted.lower_face(2_000.0, 1_000.0), 0.0);
         assert!((tilted.lower_face(4_000.0, 0.0) - 2.0).abs() < 1e-12);
         assert_eq!(sample().section(), SectionConfig::default());
-        assert_eq!(tilted.section().tilt, [0.0005, -0.001]);
+        assert_eq!(tilted.section().surface.tilt, [0.5, -1.0]);
     }
 
     #[test]

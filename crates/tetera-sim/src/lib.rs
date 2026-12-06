@@ -31,12 +31,18 @@
 //! From P1.18a:
 //! - [`targets`]: calibration targets, a stage micrometer and a colour chart, on the CPU; on
 //!   the GPU with `cuda`. The sensor's fixed pattern and crosstalk are [`sensor`]'s.
+//!
+//! From P3.05a:
+//! - [`surface`]: the section's lower face, tilted and bowed;
+//! - [`levels`]: the heights a frame's field is drawn at, and each pixel's blend of the two
+//!   nearest its own, so that its blur comes from its own distance to focus.
 
 pub mod camera;
 pub mod clock;
 #[cfg(feature = "cuda")]
 pub mod gpu;
 pub mod he;
+pub mod levels;
 pub mod light;
 pub mod motion;
 pub mod noise;
@@ -44,6 +50,7 @@ pub mod optics;
 pub mod render;
 pub mod sensor;
 pub mod stage;
+pub mod surface;
 pub mod targets;
 pub mod tiles;
 
@@ -59,5 +66,6 @@ pub use stage::{
     GrblState, Report, StageErrors, VirtualAxis, VirtualStage, VirtualStageConfig,
     VirtualStageFault,
 };
+pub use surface::Surface;
 pub use targets::Target;
 pub use tiles::{CacheStats, TileCache, TileDepth, TileKey};

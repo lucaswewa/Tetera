@@ -94,6 +94,39 @@ pub struct FieldLight {
     pub warmth: [f32; 3],
 }
 
+/// The section's surface (P3.05a), as the heights kernel takes it: `tetera-sim`'s `Surface`
+/// in µm.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SurfaceTerms {
+    /// Its slope in x and in y, µm a µm.
+    pub tilt: (f64, f64),
+    /// The point it tilts about, µm.
+    pub pivot: (f64, f64),
+    /// The bow's height, µm.
+    pub bow: f64,
+    /// The bow's width, its Gaussian's σ, µm.
+    pub bow_width: f64,
+    /// The bow's centre, µm.
+    pub bow_centre: (f64, f64),
+    /// The bow's Gaussian at the pivot, 0 to 1.
+    pub at_pivot: f64,
+}
+
+/// A level's share of each pixel, as a weighted blur takes it (P3.05a): its height, the
+/// levels a µm, and whether it is the lowest or the highest, whose weights are held at 1
+/// beyond them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LevelWeight {
+    /// The level's height, µm.
+    pub level: f32,
+    /// One over the step between levels, µm.
+    pub inv_step: f32,
+    /// Whether it is the lowest.
+    pub lowest: bool,
+    /// Whether it is the highest.
+    pub highest: bool,
+}
+
 /// Where a flat calibration target is, and how the sensor looks at it, as the kernel takes it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TargetView {
@@ -118,7 +151,7 @@ pub use device::FieldPlanes;
 
 #[cfg(feature = "cuda")]
 mod device {
-    use super::{FieldLight, SensorView, TargetView, TileGrid};
+    use super::{FieldLight, LevelWeight, SensorView, SurfaceTerms, TargetView, TileGrid};
     use crate::kernels::{FIELD, TARGET};
     use crate::{CudaBackend, DeviceBuffer};
     use cudarc::driver::{DevicePtr, LaunchConfig, PushKernelArg};
@@ -140,8 +173,8 @@ mod device {
     }
 
     /// The planes a field is made in, each the sensor's size, kept from frame to frame so no
-    /// frame allocates: a group's stains, their blur along rows, the groups' sum, and the
-    /// light, three to a pixel.
+    /// frame allocates: a group's stains, their blur along rows, the groups' sum, each pixel's
+    /// height on the section's surface, and the light, three to a pixel.
     #[derive(Debug)]
     pub struct FieldPlanes {
         /// The sensor's width, pixels.
@@ -156,6 +189,8 @@ mod device {
         pub sum_h: DeviceBuffer<f32>,
         /// Their eosin.
         pub sum_e: DeviceBuffer<f32>,
+        /// Each pixel's height on the section's surface, µm, for a weighted blur (P3.05a).
+        pub(crate) heights: DeviceBuffer<f32>,
         /// The field: irradiance in red, green and blue, three to a pixel.
         pub rgb: DeviceBuffer<f32>,
     }
@@ -171,6 +206,7 @@ mod device {
                 &self.rows_e,
                 &self.sum_h,
                 &self.sum_e,
+                &self.heights,
             ];
             if planes.iter().any(|p| p.len() != n) || self.rgb.len() != 3 * n {
                 return Err(Error::internal(format!(
@@ -195,6 +231,7 @@ mod device {
                 rows_e: self.zeros(n)?,
                 sum_h: self.zeros(n)?,
                 sum_e: self.zeros(n)?,
+                heights: self.zeros(n)?,
                 rgb: self.zeros(3 * n)?,
             })
         }
@@ -276,6 +313,62 @@ mod device {
             Ok(())
         }
 
+        /// Each pixel's height in `planes` on `surface`, where it looks at the middle of its
+        /// row's exposure as `view` says: for a weighted blur (P3.05a).
+        pub fn field_heights(
+            &self,
+            planes: &mut FieldPlanes,
+            view: &SensorView,
+            surface: &SurfaceTerms,
+        ) -> Result<()> {
+            planes.check()?;
+            if (view.width, view.height) != (planes.width, planes.height) {
+                return Err(Error::invalid_argument(format!(
+                    "a {} × {} view on {} × {} planes",
+                    view.width, view.height, planes.width, planes.height
+                )));
+            }
+            let function = self.module(&FIELD)?.function("field_heights")?;
+            let (w, h) = (planes.width as i32, planes.height as i32);
+            let (sin, cos) = view.angle.sin_cos();
+            // The frame's centre from the pivot and from the bow's centre, in double; every
+            // term then in float, as the kernel takes them.
+            let terms = [
+                view.pixel,
+                sin,
+                cos,
+                view.velocity.0,
+                view.velocity.1,
+                view.line_time,
+                view.exposure,
+                view.centre.0 - surface.pivot.0,
+                view.centre.1 - surface.pivot.1,
+                view.centre.0 - surface.bow_centre.0,
+                view.centre.1 - surface.bow_centre.1,
+                surface.tilt.0,
+                surface.tilt.1,
+                surface.bow,
+                surface.bow_width,
+                surface.at_pivot,
+            ]
+            .map(|v| v as f32);
+            let mut launch = self.stream().launch_builder(&function);
+            launch.arg(planes.heights.slice_mut()).arg(&w).arg(&h);
+            for term in &terms {
+                launch.arg(term);
+            }
+            // SAFETY: `field_heights` takes (float* out, int width, int height, then 16
+            // floats: the pixel, the angle's sine and cosine, the velocity's x and y, the line
+            // time, the exposure, the frame's centre from the pivot in x and y and from the
+            // bow's centre in x and y, the tilt's x and y, the bow, its width, and its share
+            // at the pivot), matched here in order and type. Thread (col, row) < (width,
+            // height) writes its own value at row · width + col, inside the height plane of
+            // width · height, as `field_planes` made it (checked above).
+            unsafe { launch.launch(per_pixel(planes.width, planes.height)) }
+                .map_err(|e| launch_failed("field_heights", e))?;
+            Ok(())
+        }
+
         /// The group's stains in `planes` blurred by `weights` along rows, then columns, and
         /// put into the groups' sum: the `first` group's replaces it, each later one adds.
         pub fn field_blur(
@@ -283,6 +376,28 @@ mod device {
             planes: &mut FieldPlanes,
             weights: &[f32],
             first: bool,
+        ) -> Result<()> {
+            self.blur(planes, weights, first, None)
+        }
+
+        /// The same, each pixel's blur weighed first by `level`'s share at its height, from
+        /// the heights `field_heights` put in `planes` (P3.05a).
+        pub fn field_blur_weighted(
+            &self,
+            planes: &mut FieldPlanes,
+            weights: &[f32],
+            first: bool,
+            level: &LevelWeight,
+        ) -> Result<()> {
+            self.blur(planes, weights, first, Some(level))
+        }
+
+        fn blur(
+            &self,
+            planes: &mut FieldPlanes,
+            weights: &[f32],
+            first: bool,
+            level: Option<&LevelWeight>,
         ) -> Result<()> {
             if weights.len() % 2 != 1 {
                 return Err(Error::invalid_argument(format!(
@@ -343,6 +458,14 @@ mod device {
             unsafe { launch.launch(rows_config) }.map_err(|e| launch_failed(rows_name, e))?;
             let cols = module.function(cols_name)?;
             let add = i32::from(!first);
+            let weighted = i32::from(level.is_some());
+            let at = level.copied().unwrap_or(LevelWeight {
+                level: 0.0,
+                inv_step: 0.0,
+                lowest: true,
+                highest: true,
+            });
+            let (lowest, highest) = (i32::from(at.lowest), i32::from(at.highest));
             let mut launch = self.stream().launch_builder(&cols);
             launch
                 .arg(planes.sum_h.slice_mut())
@@ -353,10 +476,19 @@ mod device {
                 .arg(&h)
                 .arg(table.slice())
                 .arg(&radius)
-                .arg(&add);
+                .arg(&add)
+                .arg(planes.heights.slice())
+                .arg(&weighted)
+                .arg(&at.level)
+                .arg(&at.inv_step)
+                .arg(&lowest)
+                .arg(&highest);
             // SAFETY: both column kernels take the same arguments and int accumulate, writing or
-            // adding into the sums; the same bounds hold, along columns. The shared kernel's
-            // block of 32 × 8 reads 2 · 32 · (8 + 2 · radius) floats, `col_bytes`.
+            // adding into the sums, then (const float* heights, int weighted, float level,
+            // float inv_step, int lowest, int highest); the same bounds hold, along columns,
+            // and a thread reads its own pixel's height, inside the height plane of
+            // width · height, as `field_planes` made it. The shared kernel's block of 32 × 8
+            // reads 2 · 32 · (8 + 2 · radius) floats, `col_bytes`.
             unsafe { launch.launch(cols_config) }.map_err(|e| launch_failed(cols_name, e))?;
             Ok(())
         }

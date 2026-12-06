@@ -589,11 +589,18 @@ impl Shared {
         let target = *self.target.read().unwrap_or_else(PoisonError::into_inner);
         let thickness = sample.map_or(0.0, |s| f64::from(s.section().thickness));
         let reach = optics.defocus_for_blur(self.made.max_blur);
-        let focus = (middle.z.um() - self.made.section_z).clamp(-reach, thickness + reach);
         let fov = FieldOfView {
             centre: (first.x.um(), first.y.um()),
             optics,
         };
+        // The focus is held within reach of the section where the frame looks, its lower
+        // face `under` µm up there (P3.05a); a target lies on the slide's plane.
+        let under = match (&target, &sample) {
+            (None, Some(sample)) => sample.lower_face(fov.centre.0, fov.centre.1),
+            _ => 0.0,
+        };
+        let focus =
+            under + (middle.z.um() - self.made.section_z - under).clamp(-reach, thickness + reach);
         let motion = Motion {
             velocity,
             exposure: timing.exposure.as_secs_f64(),
@@ -1237,6 +1244,52 @@ mod tests {
         assert_eq!(first(1_060.0), first(1_200.0), "held above");
         assert_eq!(first(940.0), first(800.0), "held below");
         assert_ne!(first(1_002.0), first(1_060.0), "nearer, sharper");
+    }
+
+    #[test]
+    fn its_focus_is_held_about_the_section_where_the_frame_looks() {
+        // The section tilted 20 µm a mm about a pivot 10 mm away in x: its lower face 200 µm
+        // above the slide's plane here.
+        let raised = HeSample::new(
+            7,
+            SectionConfig {
+                surface: crate::surface::Surface {
+                    tilt: [20.0, 0.0],
+                    pivot: (-9_000.0, 1_000.0),
+                    ..crate::surface::Surface::FLAT
+                },
+                ..SectionConfig::default()
+            },
+        )
+        .unwrap();
+        let flat = HeSample::new(7, SectionConfig::default()).unwrap();
+        let first = |z: f64, sample: HeSample| {
+            let scene = Scene {
+                sample,
+                ..scene_at(Rate::Faster(10.0), Some("20x"), z)
+            };
+            samples(&camera(scene, None).snap(Duration::from_secs(5)).unwrap())
+        };
+        let apart = |a: &[u16], b: &[u16]| {
+            a.iter()
+                .zip(b)
+                .map(|(x, y)| (f64::from(*x) - f64::from(*y)).abs())
+                .sum::<f64>()
+                / a.len() as f64
+        };
+        // 2 µm into it, it is as the flat section is 2 µm into the slide's plane.
+        let in_focus = first(1_202.0, raised);
+        let flat_in_focus = first(1_002.0, flat);
+        let out = apart(&flat_in_focus, &first(1_060.0, flat));
+        let here = apart(&in_focus, &flat_in_focus);
+        assert!(here < 0.2 * out, "{here} against {out}");
+        // Held beyond reach above the section where it lies, not above the slide's plane.
+        assert_eq!(
+            first(1_260.0, raised),
+            first(1_400.0, raised),
+            "held above it"
+        );
+        assert_ne!(in_focus, first(1_260.0, raised), "nearer, sharper");
     }
 
     #[test]

@@ -1,6 +1,50 @@
 // The field the sensor sees (P1.12a, ADR-0016): the GPU twin of `tetera-sim`'s `optics`.
 // A depth group's tiles, resampled into the sensor's pixels; blurred along rows, then along
 // columns into the sum of the groups; then lit. The same order of operations as the CPU.
+// A section that isn't flat (P3.05a) is blurred once for each of the frame's levels, and
+// each pixel takes its share of each, by its height on the section's surface.
+
+// A level's weight at a pixel `height` µm high, the level `level` µm high and `inv_step` the
+// levels a µm: its hat, the lowest level's held at 1 below it and the highest's above it. As
+// `tetera-sim`'s `levels::weight`.
+__device__ __forceinline__ float level_weight(
+    float height, float level, float inv_step, int lowest, int highest)
+{
+    float t = (height - level) * inv_step;
+    if ((t < 0.0f && lowest) || (t > 0.0f && highest)) {
+        t = 0.0f;
+    }
+    return fmaxf(1.0f - fabsf(t), 0.0f);
+}
+
+// Each sensor pixel's height on the section's surface, µm: where its middle looks at the
+// middle of its row's exposure, as `tetera-sim`'s `levels::heights`. The surface's tilt is
+// µm a µm, its bow's width µm, and `at_pivot` its bow's share at the pivot. The frame's
+// centre comes from the pivot and from the bow's centre, as the host takes them in double;
+// the rest is in float, which a GPU without fast doubles takes many times as fast. A place
+// 100 mm from the pivot is then within 0.008 µm, and its height within 2e-4 µm.
+extern "C" __global__ void field_heights(
+    float* out, int width, int height,
+    float pixel, float sin_a, float cos_a, float vx, float vy, float line_time,
+    float exposure, float from_pivot_x, float from_pivot_y, float from_bow_x,
+    float from_bow_y, float tilt_x, float tilt_y, float bow, float bow_width, float at_pivot)
+{
+    int col = blockIdx.x * blockDim.x + threadIdx.x;
+    int row = blockIdx.y * blockDim.y + threadIdx.y;
+    if (col >= width || row >= height) {
+        return;
+    }
+    float u = ((float)col + 0.5f - (float)width * 0.5f) * pixel;
+    float v = ((float)row + 0.5f - (float)height * 0.5f) * pixel;
+    float t = (float)row * line_time + 0.5f * exposure;
+    // The pixel's place from the frame's centre.
+    float ox = u * cos_a - v * sin_a + vx * t;
+    float oy = u * sin_a + v * cos_a + vy * t;
+    float dx = from_bow_x + ox, dy = from_bow_y + oy;
+    float bump = expf(-(dx * dx + dy * dy) / (2.0f * bow_width * bow_width));
+    out[row * width + col] =
+        tilt_x * (from_pivot_x + ox) + tilt_y * (from_pivot_y + oy) + bow * (bump - at_pivot);
+}
 
 // A half's bits as a float, by PTX, so NVRTC needs no header.
 __device__ float from_half(unsigned short h)
@@ -92,10 +136,12 @@ extern "C" __global__ void field_blur_rows(
 }
 
 // A blur along columns, put into the sum of the groups: written for the first group, added
-// for each later one.
+// for each later one. If `weighted`, each pixel's blur is weighed by its level's weight at
+// its height first.
 extern "C" __global__ void field_blur_cols(
     float* sum_h, float* sum_e, const float* in_h, const float* in_e,
-    int width, int height, const float* weights, int radius, int accumulate)
+    int width, int height, const float* weights, int radius, int accumulate,
+    const float* heights, int weighted, float level, float inv_step, int lowest, int highest)
 {
     int col = blockIdx.x * blockDim.x + threadIdx.x;
     int row = blockIdx.y * blockDim.y + threadIdx.y;
@@ -108,6 +154,11 @@ extern "C" __global__ void field_blur_cols(
         r = r < 0 ? 0 : (r > height - 1 ? height - 1 : r);
         h += weights[i] * in_h[r * width + col];
         e += weights[i] * in_e[r * width + col];
+    }
+    if (weighted) {
+        float w = level_weight(heights[row * width + col], level, inv_step, lowest, highest);
+        h = w * h;
+        e = w * e;
     }
     if (accumulate) {
         sum_h[row * width + col] += h;
@@ -154,7 +205,8 @@ extern "C" __global__ void field_blur_rows_shared(
 // Launched with 32 × 8 threads a block and 2 · 32 · (8 + 2 · radius) floats of shared memory.
 extern "C" __global__ void field_blur_cols_shared(
     float* sum_h, float* sum_e, const float* in_h, const float* in_e,
-    int width, int height, const float* weights, int radius, int accumulate)
+    int width, int height, const float* weights, int radius, int accumulate,
+    const float* heights, int weighted, float level, float inv_step, int lowest, int highest)
 {
     extern __shared__ float shared[];
     int span = 8 + 2 * radius;
@@ -178,6 +230,11 @@ extern "C" __global__ void field_blur_cols_shared(
     for (int i = 0; i <= 2 * radius; i++) {
         h += weights[i] * sh[(ty + i) * 32 + tx];
         e += weights[i] * se[(ty + i) * 32 + tx];
+    }
+    if (weighted) {
+        float w = level_weight(heights[row * width + col], level, inv_step, lowest, highest);
+        h = w * h;
+        e = w * e;
     }
     if (accumulate) {
         sum_h[row * width + col] += h;
