@@ -28,7 +28,7 @@ Tetera's simulated world, L2 (plan §8, [ADR-0014](../../docs/adr/0014-the-simul
 - **Tiles:** 256 × 256 pixels, keyed by level of detail (0.04 × 2^ℓ µm a pixel), column, row and depth (`TileKey`). `TileCache` keeps the most recently used within a budget of bytes; `HeTiles` keeps them on the GPU in half precision, each holding a grant from a VRAM budget until it goes.
 - **`optics`:** the field the sensor sees ([ADR-0016](../../docs/adr/0016-the-virtual-cameras-model.md)), each pixel's irradiance in red, green and blue.
   - `FieldOfView`: the magnification, the 2.4 µm pixels and the camera's mounting angle.
-  - `depth_groups`: the section in groups as thick as the depth of field, each blurred by its defocus and the Airy disc.
+  - `depth_groups`: the section in groups as thick as the depth of field, the light through each blurred by its defocus and the Airy disc, and the groups multiplied.
   - Vignetting, and a `Light` with its intensity, its colour temperature by Planck's law, and its unevenness.
 
   - `Motion`: the stage's velocity during the frame, each row's exposure and the rolling shutter's line time. Each pixel averages its row's path during its exposure, one sample a pixel of travel, up to 16; row r starts r line times after the first.

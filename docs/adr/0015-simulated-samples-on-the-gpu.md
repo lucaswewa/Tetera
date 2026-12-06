@@ -68,7 +68,7 @@
    - the field is drawn as if the section were flat at a few heights, its levels, a quarter of the depth of field apart, that cover the surface under the frame and the stage's travel during it;
    - each depth group is resampled once, and blurred once for each level;
    - each pixel takes the two levels either side of its height, linearly: hat functions on the levels, which sum to one;
-   - the blend is of optical density, before Beer–Lambert, which stays a single pass.
+   - the blend is of optical density, before Beer–Lambert, which stays a single pass. Since [ADR-0016's amendment](0016-the-virtual-cameras-model.md#amendment-defocus-blurs-the-light), it is the density of each level's light, blurred.
 3. **A flat section is one level, drawn as before, bit for bit,** on the CPU and the GPU.
 4. **The camera holds its focus within reach of the section where the frame looks,** at the surface under the frame's middle, not at the slide's plane: a section far from its pivot can still be in focus.
 5. **The surface is one of the simulator's truths:** on in the service by default, with small values (Q70), flat under `Truths::ideal()`. A sample loaded may bring its own. Tilts beyond 20 µm a mm, bows beyond 20 µm, and widths outside 1 to 100 mm are refused.

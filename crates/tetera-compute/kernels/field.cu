@@ -1,6 +1,9 @@
 // The field the sensor sees (P1.12a, ADR-0016): the GPU twin of `tetera-sim`'s `optics`.
-// A depth group's tiles, resampled into the sensor's pixels; blurred along rows, then along
-// columns into the sum of the groups; then lit. The same order of operations as the CPU.
+// A depth group's tiles, resampled into the sensor's pixels as the share of the light they let
+// through in red, green and blue; blurred along rows, then along columns, each colour's
+// optical density put into its sum of the groups; then lit. The same order of operations as
+// the CPU. Blurring the light, not the stains, keeps the light a frame lets through as it
+// focuses.
 // A section that isn't flat (P3.05a) is blurred once for each of the frame's levels, and
 // each pixel takes its share of each, by its height on the section's surface.
 
@@ -70,13 +73,13 @@ __device__ __forceinline__ void texel(
     *e = from_half((unsigned short)(pair >> 16));
 }
 
-// Each sensor pixel's stains, bilinear from the grid of tiles, averaged along its row's path
-// during its exposure. Pixel (col, row) starts at (ax + col·bx + row·cx, ay + col·by +
+// Each sensor pixel's share of the light in red, green and blue, from its stains bilinear from
+// the grid of tiles by Beer–Lambert, averaged along its row's path during its exposure. Pixel (col, row) starts at (ax + col·bx + row·cx, ay + col·by +
 // row·cy) on the grid, in its pixels, the map worked out on the host in double precision,
 // the rolling shutter's delay in its row terms; the path's samples are single-precision steps
 // from there.
 extern "C" __global__ void field_resample(
-    float* out_h, float* out_e,
+    float* out_r, float* out_g, float* out_b,
     const unsigned long long* tiles, int columns, int off_x, int off_y, int gw, int gh,
     double ax, double bx, double cx, double ay, double by, double cy,
     float step_x, float step_y, int width, int height, int samples)
@@ -91,7 +94,9 @@ extern "C" __global__ void field_resample(
     double fbx = floor(gx), fby = floor(gy);
     int ibx = (int)fbx, iby = (int)fby;
     float rx = (float)(gx - fbx), ry = (float)(gy - fby);
-    float sum_h = 0.0f, sum_e = 0.0f;
+    const float hv[3] = {0.650f, 0.704f, 0.286f};
+    const float ev[3] = {0.072f, 0.990f, 0.105f};
+    float sum[3] = {0.0f, 0.0f, 0.0f};
     for (int k = 0; k < samples; k++) {
         float fx = rx + ((float)k + 0.5f) * step_x;
         float fy = ry + ((float)k + 0.5f) * step_y;
@@ -105,18 +110,30 @@ extern "C" __global__ void field_resample(
         texel(tiles, columns, off_x, off_y, gw, gh, i + 1, j + 1, &dh, &de);
         float top = ah + tx * (bh - ah);
         float bottom = ch + tx * (dh - ch);
-        sum_h += top + ty * (bottom - top);
+        float h = top + ty * (bottom - top);
         top = ae + tx * (be - ae);
         bottom = ce + tx * (de - ce);
-        sum_e += top + ty * (bottom - top);
+        float e = top + ty * (bottom - top);
+        for (int c = 0; c < 3; c++) {
+            sum[c] += powf(10.0f, -(h * hv[c] + e * ev[c]));
+        }
     }
-    out_h[row * width + col] = sum_h / (float)samples;
-    out_e[row * width + col] = sum_e / (float)samples;
+    out_r[row * width + col] = sum[0] / (float)samples;
+    out_g[row * width + col] = sum[1] / (float)samples;
+    out_b[row * width + col] = sum[2] / (float)samples;
 }
 
-// A blur along rows: out = in ⊛ weights, held at the edges.
+// The optical density of a share of the light, blurred: held above 0 for the logarithm, as
+// `tetera-sim`'s `optics::density`.
+__device__ __forceinline__ float density(float light)
+{
+    return -log10f(fmaxf(light, 1.17549435e-38f));
+}
+
+// A blur along rows of each colour's light: out = in ⊛ weights, held at the edges.
 extern "C" __global__ void field_blur_rows(
-    float* out_h, float* out_e, const float* in_h, const float* in_e,
+    float* out_r, float* out_g, float* out_b,
+    const float* in_r, const float* in_g, const float* in_b,
     int width, int height, const float* weights, int radius)
 {
     int col = blockIdx.x * blockDim.x + threadIdx.x;
@@ -124,22 +141,50 @@ extern "C" __global__ void field_blur_rows(
     if (col >= width || row >= height) {
         return;
     }
-    float h = 0.0f, e = 0.0f;
+    float r = 0.0f, g = 0.0f, b = 0.0f;
     for (int i = 0; i <= 2 * radius; i++) {
         int c = col + i - radius;
         c = c < 0 ? 0 : (c > width - 1 ? width - 1 : c);
-        h += weights[i] * in_h[row * width + c];
-        e += weights[i] * in_e[row * width + c];
+        float w = weights[i];
+        r += w * in_r[row * width + c];
+        g += w * in_g[row * width + c];
+        b += w * in_b[row * width + c];
     }
-    out_h[row * width + col] = h;
-    out_e[row * width + col] = e;
+    out_r[row * width + col] = r;
+    out_g[row * width + col] = g;
+    out_b[row * width + col] = b;
 }
 
-// A blur along columns, put into the sum of the groups: written for the first group, added
-// for each later one. If `weighted`, each pixel's blur is weighed by its level's weight at
-// its height first.
+// Each colour's blurred light, its optical density put into the colour's sum of the groups:
+// written for the first group, added for each later one. If `weighted`, each pixel's density
+// is weighed by its level's weight at its height first.
+__device__ __forceinline__ void field_put(
+    float* sum_r, float* sum_g, float* sum_b, int at, float r, float g, float b,
+    int accumulate, const float* heights, int weighted, float level, float inv_step,
+    int lowest, int highest)
+{
+    float w = weighted ? level_weight(heights[at], level, inv_step, lowest, highest) : 1.0f;
+    float dr = density(r), dg = density(g), db = density(b);
+    if (weighted) {
+        dr = w * dr;
+        dg = w * dg;
+        db = w * db;
+    }
+    if (accumulate) {
+        sum_r[at] += dr;
+        sum_g[at] += dg;
+        sum_b[at] += db;
+    } else {
+        sum_r[at] = dr;
+        sum_g[at] = dg;
+        sum_b[at] = db;
+    }
+}
+
+// A blur along columns of each colour's light, its density put into the sums.
 extern "C" __global__ void field_blur_cols(
-    float* sum_h, float* sum_e, const float* in_h, const float* in_e,
+    float* sum_r, float* sum_g, float* sum_b,
+    const float* in_r, const float* in_g, const float* in_b,
     int width, int height, const float* weights, int radius, int accumulate,
     const float* heights, int weighted, float level, float inv_step, int lowest, int highest)
 {
@@ -148,106 +193,100 @@ extern "C" __global__ void field_blur_cols(
     if (col >= width || row >= height) {
         return;
     }
-    float h = 0.0f, e = 0.0f;
+    float r = 0.0f, g = 0.0f, b = 0.0f;
     for (int i = 0; i <= 2 * radius; i++) {
-        int r = row + i - radius;
-        r = r < 0 ? 0 : (r > height - 1 ? height - 1 : r);
-        h += weights[i] * in_h[r * width + col];
-        e += weights[i] * in_e[r * width + col];
+        int y = row + i - radius;
+        y = y < 0 ? 0 : (y > height - 1 ? height - 1 : y);
+        float w = weights[i];
+        r += w * in_r[y * width + col];
+        g += w * in_g[y * width + col];
+        b += w * in_b[y * width + col];
     }
-    if (weighted) {
-        float w = level_weight(heights[row * width + col], level, inv_step, lowest, highest);
-        h = w * h;
-        e = w * e;
-    }
-    if (accumulate) {
-        sum_h[row * width + col] += h;
-        sum_e[row * width + col] += e;
-    } else {
-        sum_h[row * width + col] = h;
-        sum_e[row * width + col] = e;
-    }
+    field_put(sum_r, sum_g, sum_b, row * width + col, r, g, b, accumulate, heights, weighted,
+        level, inv_step, lowest, highest);
 }
 
 // The same blur along rows, a block's row of 256 and its halo first read into shared memory.
-// Launched with 256 threads a block, a block a row segment, and 2 · (256 + 2 · radius) floats
+// Launched with 256 threads a block, a block a row segment, and 3 · (256 + 2 · radius) floats
 // of shared memory. It sums in the same order as the global one.
 extern "C" __global__ void field_blur_rows_shared(
-    float* out_h, float* out_e, const float* in_h, const float* in_e,
+    float* out_r, float* out_g, float* out_b,
+    const float* in_r, const float* in_g, const float* in_b,
     int width, int height, const float* weights, int radius)
 {
     extern __shared__ float shared[];
     int span = 256 + 2 * radius;
-    float* sh = shared;
-    float* se = shared + span;
+    float* sr = shared;
+    float* sg = shared + span;
+    float* sb = shared + 2 * span;
     int row = blockIdx.y, x0 = blockIdx.x * 256;
     for (int i = threadIdx.x; i < span; i += 256) {
         int c = x0 + i - radius;
         c = c < 0 ? 0 : (c > width - 1 ? width - 1 : c);
-        sh[i] = in_h[row * width + c];
-        se[i] = in_e[row * width + c];
+        sr[i] = in_r[row * width + c];
+        sg[i] = in_g[row * width + c];
+        sb[i] = in_b[row * width + c];
     }
     __syncthreads();
     int col = x0 + threadIdx.x;
     if (col >= width || row >= height) {
         return;
     }
-    float h = 0.0f, e = 0.0f;
+    float r = 0.0f, g = 0.0f, b = 0.0f;
     for (int i = 0; i <= 2 * radius; i++) {
-        h += weights[i] * sh[threadIdx.x + i];
-        e += weights[i] * se[threadIdx.x + i];
+        float w = weights[i];
+        r += w * sr[threadIdx.x + i];
+        g += w * sg[threadIdx.x + i];
+        b += w * sb[threadIdx.x + i];
     }
-    out_h[row * width + col] = h;
-    out_e[row * width + col] = e;
+    out_r[row * width + col] = r;
+    out_g[row * width + col] = g;
+    out_b[row * width + col] = b;
 }
 
 // The same blur along columns, a block's 32 × 8 and its halo first read into shared memory.
-// Launched with 32 × 8 threads a block and 2 · 32 · (8 + 2 · radius) floats of shared memory.
+// Launched with 32 × 8 threads a block and 3 · 32 · (8 + 2 · radius) floats of shared memory.
 extern "C" __global__ void field_blur_cols_shared(
-    float* sum_h, float* sum_e, const float* in_h, const float* in_e,
+    float* sum_r, float* sum_g, float* sum_b,
+    const float* in_r, const float* in_g, const float* in_b,
     int width, int height, const float* weights, int radius, int accumulate,
     const float* heights, int weighted, float level, float inv_step, int lowest, int highest)
 {
     extern __shared__ float shared[];
     int span = 8 + 2 * radius;
-    float* sh = shared;
-    float* se = shared + span * 32;
+    float* sr = shared;
+    float* sg = shared + span * 32;
+    float* sb = shared + 2 * span * 32;
     int tx = threadIdx.x, ty = threadIdx.y;
     int col = blockIdx.x * 32 + tx, row0 = blockIdx.y * 8;
     int c = col > width - 1 ? width - 1 : col;
     for (int i = ty; i < span; i += 8) {
-        int r = row0 + i - radius;
-        r = r < 0 ? 0 : (r > height - 1 ? height - 1 : r);
-        sh[i * 32 + tx] = in_h[r * width + c];
-        se[i * 32 + tx] = in_e[r * width + c];
+        int y = row0 + i - radius;
+        y = y < 0 ? 0 : (y > height - 1 ? height - 1 : y);
+        sr[i * 32 + tx] = in_r[y * width + c];
+        sg[i * 32 + tx] = in_g[y * width + c];
+        sb[i * 32 + tx] = in_b[y * width + c];
     }
     __syncthreads();
     int row = row0 + ty;
     if (col >= width || row >= height) {
         return;
     }
-    float h = 0.0f, e = 0.0f;
+    float r = 0.0f, g = 0.0f, b = 0.0f;
     for (int i = 0; i <= 2 * radius; i++) {
-        h += weights[i] * sh[(ty + i) * 32 + tx];
-        e += weights[i] * se[(ty + i) * 32 + tx];
+        float w = weights[i];
+        r += w * sr[(ty + i) * 32 + tx];
+        g += w * sg[(ty + i) * 32 + tx];
+        b += w * sb[(ty + i) * 32 + tx];
     }
-    if (weighted) {
-        float w = level_weight(heights[row * width + col], level, inv_step, lowest, highest);
-        h = w * h;
-        e = w * e;
-    }
-    if (accumulate) {
-        sum_h[row * width + col] += h;
-        sum_e[row * width + col] += e;
-    } else {
-        sum_h[row * width + col] = h;
-        sum_e[row * width + col] = e;
-    }
+    field_put(sum_r, sum_g, sum_b, row * width + col, r, g, b, accumulate, heights, weighted,
+        level, inv_step, lowest, highest);
 }
 
-// Each pixel lit: irradiance in red, green and blue, three to a pixel.
+// Each pixel lit through the groups' optical density in red, green and blue: irradiance in red,
+// green and blue, three to a pixel.
 extern "C" __global__ void field_light(
-    float* rgb, const float* sum_h, const float* sum_e, int width, int height,
+    float* rgb, const float* sum_r, const float* sum_g, const float* sum_b, int width, int height,
     float intensity, float unevenness, float vignetting, float wr, float wg, float wb)
 {
     int col = blockIdx.x * blockDim.x + threadIdx.x;
@@ -260,12 +299,9 @@ extern "C" __global__ void field_light(
     float uneven = 1.0f + unevenness * (0.6f * u - 0.3f * v + 0.1f * u * v);
     float vignette = 1.0f - vignetting * (u * u + v * v) / 2.0f;
     float k = intensity * uneven * vignette;
-    float h = sum_h[row * width + col], e = sum_e[row * width + col];
+    float od[3] = {sum_r[row * width + col], sum_g[row * width + col], sum_b[row * width + col]};
     float warmth[3] = {wr, wg, wb};
-    const float hv[3] = {0.650f, 0.704f, 0.286f};
-    const float ev[3] = {0.072f, 0.990f, 0.105f};
     for (int c = 0; c < 3; c++) {
-        float od = h * hv[c] + e * ev[c];
-        rgb[3 * (row * width + col) + c] = k * warmth[c] * powf(10.0f, -od);
+        rgb[3 * (row * width + col) + c] = k * warmth[c] * powf(10.0f, -od[c]);
     }
 }

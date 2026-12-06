@@ -29,3 +29,7 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P3.09a | Histo scan: the overview, the tissue and the focus map | Not started | — |
 | P3.09b | The histo scan | Not started | — |
 | P3.10 | Milestone 3 close | Not started | — |
+
+Between phases:
+
+- [defocus blurs the light](defocus-blurs-the-light.md), found in P3.05a: the simulator blurs each depth group's light, not its stains, so a frame keeps its light at any focus and autofocus in a workflow's camera mode finds the focus.
