@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approval** of 2026-12-04, with the owner's answers to Q63–Q66 and the agent's to Q67–Q73 |
-| Covers | Every phase of Milestone 3, extension nodes and workflows: P3.01 to P3.10, the plan's ten phases split into 19, and P3.02a′, P3.02c′, P3.02d′, P3.03a′ and P3.04b from splits before their code: 24 |
+| Covers | Every phase of Milestone 3, extension nodes and workflows: P3.01 to P3.10, the plan's ten phases split into 19, and P3.02a′, P3.02c′, P3.02d′, P3.03a′, P3.04b and P3.05a′ from splits before their code: 25 |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.12](../implementation-plan.md#612-extensions) gives the design, its [§9](../implementation-plan.md#milestone-3-extension-nodes-and-workflows) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | M2 as merged (`b8fd2bb`); [M2's retrospective](../m2/retrospective.md), what M3 inherits and how estimates went; OScope's documents on stitching, deep zoom and volumes (its ADRs 0027–0029), read for their ideas under ADR-0002 |
 
@@ -31,7 +31,7 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 | The simulated stage always lands exactly where it was sent | Stitching needs real errors to correct, and a truth to check against | P3.02e |
 | No route serves tiles, slices or bricks | Deep zoom and 3D in a browser | P3.03a, P3.07a |
 | A workflow writes each frame before its next move (M2's gap) | Long scans | P3.04a |
-| The section's tilt is modelled but never drawn, so focus never changes across a slide | Focus tracking, focus maps and depth from focus need something to find | P3.05a |
+| The section's tilt is modelled but never drawn, so focus never changes across a slide | Focus tracking, focus maps and depth from focus need something to find | P3.05a, P3.05a′ |
 | Autofocus has no options | Tracking needs a short search around a guess | P3.05b |
 | The GPU is lent only to nodes | Depth from focus on the GPU is a workflow | P3.06b |
 | A workflow can't bin the camera | A fast overview | P3.09a |
@@ -65,8 +65,9 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 | [P3.03b](#p303b-2d-deep-zoom) | 2D deep zoom | P3.03a′ | 990 | 1,290 | G1, G2 |
 | [P3.04a](#p304a-frames-written-behind-and-what-a-dataset-records) | Frames written behind, and what a dataset records | P3.03b | 870 | 1,130 | G1 |
 | [P3.04b](#p304b-raster-and-position-scans) | Raster and position scans | P3.04a | 1,205 | 1,570 | G1, G2 |
-| [P3.05a](#p305a-the-sections-surface-seen) | The section's surface, seen *(spec-first)* | P3.04b | 1,310 | 1,700 | G1, G1c |
-| [P3.05b](#p305b-tiled-z-stack) | Tiled z-stack | P3.05a | 1,190 | 1,550 | G1, G1p, G2 |
+| [P3.05a](#p305a-the-sections-surface-seen) | The section's surface, seen *(spec-first)* | P3.04b | 1,290 | 1,680 | G1, G1c |
+| [P3.05a′](#p305a-the-ground-truth-over-http) | The ground truth over HTTP | P3.05a | 350 | 460 | G1 |
+| [P3.05b](#p305b-tiled-z-stack) | Tiled z-stack | P3.05a′ | 1,190 | 1,550 | G1, G1p, G2 |
 | [P3.06a](#p306a-depth-from-focus) | Depth from focus *(spec-first)* | P3.05b | 1,210 | 1,570 | G1, G2 |
 | [P3.06b](#p306b-depth-from-focus-on-the-gpu) | Depth from focus on the GPU | P3.06a | 1,070 | 1,390 | G1, G1c |
 | [P3.07a](#p307a-volumes-for-the-browser) | Volumes for the browser | P3.06b | 1,340 | 1,740 | G1, G1p |
@@ -524,7 +525,7 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 | Depends on | P3.04b |
 | ADRs | 0015, amended |
 | Gates | G1, G1c |
-| First estimate | code 600 (the surface 100; each pixel's own focus, on the CPU 140 and the GPU 160; the service's settings 60; the ground truth over HTTP 140) · tests 520 · examples 120 · docs-as-code 30 · glue 40 = **1,310** (1,700 at ×1.3) |
+| First estimate | code 560 (the surface, its height and its range over a frame, and the section's settings 110; each pixel's own focus on the CPU, each depth group drawn once and blurred at each level 150; on the GPU, each pixel's height and a weighted blur 190; the camera's levels 30; the service's settings, on by default 80) · tests 460 · examples 180 · docs-as-code 30 · glue 60 = **1,290** (1,680 at ×1.3). From P3.05a's split, before its code |
 
 *Spec-first: the notes open with the model of the surface and of focus that varies across a frame.*
 
@@ -535,19 +536,47 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 - **A surface:** the section's lower face lies on a plane, with a tilt, plus a gentle bow, a smooth bump many millimetres wide. Folds stay as they are.
 - **Seen by the camera:** each pixel's blur comes from its own distance to focus. The field is drawn at a few distances that cover the frame's range, and each pixel blends the two nearest. On the CPU and on the GPU, within a stated tolerance.
 - **Set by the service:** the tilt and the bow, in `simulation.load` and the configuration. On in the service by default, with small values; off in the tests that need a flat section (Q70).
-- **The ground truth over HTTP:** `simulation.ground_truth(region)` gives the surface's height on a grid, the tissue mask on the same grid, and the nuclei in the region (centre, size, depth). Examples and tests in later phases check against it.
+- **The examples and tests that assume a flat section** ask for one, or check against the surface.
 
 **Literature.** As ADR-0015's; and for the blend between blurs, Hasinoff and Kutulakos (2009), *Confocal stereo*, on focal stacks.
 
-**Out of scope.** Folds seen by the camera.
+**Out of scope.** Folds seen by the camera. The ground truth over HTTP (P3.05a′).
 
 **Try it.** `surface` (`tetera-api`): autofocus at two places 2 mm apart on a tilted section, against the true surface; and a frame whose left half is sharp and right half blurred.
 
 **Done when.** At 20×, with a tilt of 5 µm a millimetre, the two autofocus results differ by the tilt, within a quarter of the depth of field. A frame across a tilt is sharp where its surface is in focus. The CPU and the GPU agree.
 
-**Tests.** The surface's height; a flat section drawn as before, bit for bit; the blend at a level and between two; the settings refused out of range; the ground truth's nuclei against the sample's own list. **Broken on purpose:** the blend's weights, and the tilt's direction.
+**Tests.** The surface's height and its range over a frame; a flat section drawn as before, bit for bit; the blend at a level and between two; the settings refused out of range. **Broken on purpose:** the blend's weights, and the tilt's direction.
 
 **Open questions.** Q70.
+
+---
+
+## P3.05a′: The ground truth over HTTP
+
+| | |
+|---|---|
+| Crates | `tetera-sim`, `tetera-api` |
+| Depends on | P3.05a |
+| ADRs | 0015, amended |
+| Gates | G1 |
+| First estimate | code 140 (`simulation.ground_truth`: the surface and the tissue on a grid, and the nuclei in a region with their z, each limited 140) · tests 120 · examples 70 · docs-as-code 10 · glue 10 = **350** (460 at ×1.3). From P3.05a's split, before its code |
+
+**Goal.** What later phases check against, over HTTP: where the section is in focus, where its tissue is, and its nuclei.
+
+**Scope.**
+
+- **`simulation.ground_truth(region, step)`:** on a grid over the region, the stage's z at which the section's lower face and its middle are in focus, and the share of each point's column that is tissue; and the nuclei in the region, each one's centre, z, depth in the section, size and angle. A grid or a list too large is refused.
+
+**Out of scope.** A calibration target's ground truth: `simulation.truths` gives its layout.
+
+**Try it.** `surface` (`tetera-api`) reads the surface over HTTP; `scans` checks each place against it.
+
+**Done when.** The ground truth's surface is the one the camera sees, its nuclei are the sample's own, and its mask is 0 over glass and 1 over tissue.
+
+**Tests.** The surface on a grid against the sample's; the mask over glass, tissue and their edge; the nuclei against the sample's own list, with their z; a region or grid too large refused. **Broken on purpose:** a nucleus's z without the surface under it.
+
+**Open questions.** None.
 
 ---
 
@@ -556,7 +585,7 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 | | |
 |---|---|
 | Crates | `extensions/rust/ext-zstack` (new), `tetera-workflows`, `tetera-ext-sdk`, `python/tetera-ext` |
-| Depends on | P3.05a |
+| Depends on | P3.05a′ |
 | ADRs | 0029, amended |
 | Gates | G1, G1p, G2 (the lock file) |
 | First estimate | code 500 (autofocus with options 140; focus tracking 160; the stacks 120; the dataset's layout 80) · tests 480 · examples 140 · docs-as-code 40 · glue 30 = **1,190** (1,550 at ×1.3) |
