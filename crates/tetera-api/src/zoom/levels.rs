@@ -11,8 +11,12 @@
 //!   a tile of 256 reads one chunk. A block made is the four of the next larger level that it
 //!   halves, each halved; as their sides are even but at the picture's edge, that is the level
 //!   halved whole.
+//! - **Blocks are kept** in memory, those read and those made ([`Blocks`], P3.03a′): a level
+//!   made below the coarsest is made once.
 
+use super::cache::Blocks;
 use super::look::Look;
+use std::sync::Arc;
 use tetera_core::{Error, Result};
 use tetera_imaging::Image;
 use tetera_store::artifact::kinds::{CHUNK, TILE};
@@ -84,34 +88,44 @@ impl Levels {
         (at, [CHUNK.min(w - at[0]), CHUNK.min(h - at[1])])
     }
 
-    /// Block `[bx, by]` of level `level`, read from `pyramid` or made from the next larger level.
-    pub fn block(&self, pyramid: &PyramidReader, level: u32, block: [u32; 2]) -> Result<Region> {
-        let (at, size) = self.block_at(level, block);
-        if let Some(kept) = self.kept(level) {
-            return pyramid.read(kept, at, size);
-        }
-        // Below the largest, which the pyramid always has.
-        let larger = self.size(level + 1);
-        let [bx, by] = block;
-        let mut made = blank(size, pyramid);
-        for [dx, dy] in [[0, 0], [1, 0], [0, 1], [1, 1]] {
-            let half = [2 * bx + dx, 2 * by + dy];
-            if half[0] * CHUNK < larger[0] && half[1] * CHUNK < larger[1] {
-                let halved = self.block(pyramid, level + 1, half)?.halved();
-                paste(&mut made, &halved, [dx * TILE, dy * TILE]);
-            }
-        }
-        Ok(made)
-    }
-
-    /// Tile `[col, row]` of level `level`, through `look`: refused unless it is one.
-    pub fn tile(
+    /// Block `[bx, by]` of level `level`: from `blocks` if it is kept there, or read from
+    /// `pyramid` or made from the next larger level, and kept. Whether it was kept.
+    pub fn block(
         &self,
         pyramid: &PyramidReader,
         level: u32,
-        tile: [u32; 2],
-        look: &Look,
-    ) -> Result<Image<u8>> {
+        block: [u32; 2],
+        blocks: &Blocks,
+    ) -> Result<(Arc<Region>, bool)> {
+        let key = (pyramid.id().to_owned(), level, block);
+        if let Some(kept) = blocks.get(&key) {
+            return Ok((kept, true));
+        }
+        let (at, size) = self.block_at(level, block);
+        let region = match self.kept(level) {
+            Some(kept) => pyramid.read(kept, at, size)?,
+            // Below the largest, which the pyramid always has.
+            None => {
+                let larger = self.size(level + 1);
+                let [bx, by] = block;
+                let mut made = blank(size, pyramid);
+                for [dx, dy] in [[0, 0], [1, 0], [0, 1], [1, 1]] {
+                    let half = [2 * bx + dx, 2 * by + dy];
+                    if half[0] * CHUNK < larger[0] && half[1] * CHUNK < larger[1] {
+                        let (from, _) = self.block(pyramid, level + 1, half, blocks)?;
+                        paste(&mut made, &from.halved(), [dx * TILE, dy * TILE]);
+                    }
+                }
+                made
+            }
+        };
+        let region = Arc::new(region);
+        blocks.put(key, region.clone());
+        Ok((region, false))
+    }
+
+    /// Refused unless tile `[col, row]` of level `level` is one.
+    pub fn check(&self, level: u32, tile: [u32; 2]) -> Result<()> {
         if level > self.top {
             return Err(Error::not_found(format!(
                 "no level {level}: they go up to {}",
@@ -125,11 +139,25 @@ impl Levels {
                 tile[0], tile[1]
             )));
         }
+        Ok(())
+    }
+
+    /// Tile `[col, row]` of level `level`, through `look`, its block from `blocks` if it is kept
+    /// there: refused unless it is one. Whether its block was kept.
+    pub fn tile(
+        &self,
+        pyramid: &PyramidReader,
+        level: u32,
+        tile: [u32; 2],
+        look: &Look,
+        blocks: &Blocks,
+    ) -> Result<(Image<u8>, bool)> {
+        self.check(level, tile)?;
         let per = CHUNK / TILE;
-        let block = self.block(pyramid, level, tile.map(|t| t / per))?;
+        let (block, kept) = self.block(pyramid, level, tile.map(|t| t / per), blocks)?;
         let at = tile.map(|t| (t % per) * TILE);
         let size = [0, 1].map(|k| TILE.min(block.size[k] - at[k]));
-        cut(&block, at, size, look)
+        Ok((cut(&block, at, size, look)?, kept))
     }
 }
 

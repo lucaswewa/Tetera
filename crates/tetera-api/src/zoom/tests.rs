@@ -2,11 +2,12 @@
 //! file; the look; and over HTTP, each level's tiles against the pyramid's pixels, the levels it
 //! lacks made by averaging, and what isn't a tile refused.
 
+use super::cache::{Blocks, FOLDER, ZoomLimits};
 use super::levels::Levels;
 use super::look::{Look, LookQuery};
 use super::{Wanted, dzi, dzi_path, tile_path, wanted};
 use crate::instrument::tests::instrument;
-use crate::server::{Roots, build};
+use crate::server::{Options, Roots, build_from};
 use crate::tests::Scratch;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -19,8 +20,17 @@ use tetera_store::{DatasetSpec, Maker, NewArtifact, Pixels, Samples, Store};
 
 /// A server, its store, and a dataset to keep artifacts with.
 async fn bench(scratch: &Scratch) -> (TestClient, Arc<Store>, String) {
+    bench_with(scratch, ZoomLimits::default()).await
+}
+
+/// The same, its deep zoom keeping what it does within `limits`.
+async fn bench_with(scratch: &Scratch, limits: ZoomLimits) -> (TestClient, Arc<Store>, String) {
     let roots = Roots::make(scratch.0.join("data"), scratch.0.join("scratch")).unwrap();
-    let service = build(Arc::new(instrument()), roots).unwrap();
+    let options = Options {
+        zoom: limits,
+        ..Options::default()
+    };
+    let service = build_from(Arc::new(instrument()), roots, options).unwrap();
     let store = service.store().clone();
     store.create_project("p").unwrap();
     let spec = DatasetSpec {
@@ -155,7 +165,10 @@ fn mosaic() -> Picture {
 fn tile(store: &Store, id: &str, level: u32, tile: [u32; 2], look: &Look) -> (Vec<u8>, [u32; 2]) {
     let pyramid = store.pyramid(id).unwrap();
     let levels = Levels::new(pyramid.levels()).unwrap();
-    let image = levels.tile(&pyramid, level, tile, look).unwrap();
+    let (image, kept) = levels
+        .tile(&pyramid, level, tile, look, &Blocks::new(0))
+        .unwrap();
+    assert!(!kept, "nothing is kept within a limit of 0");
     (image.data().to_vec(), [image.width(), image.height()])
 }
 
@@ -670,5 +683,122 @@ async fn what_isnt_a_pyramids_tile_is_refused() {
             .0,
         200
     );
+    client.stop().await;
+}
+
+/// `GET path`: its status, its body, and where `Server-Timing` says it came from.
+async fn fetch(client: &TestClient, path: &str) -> (u16, Vec<u8>, String) {
+    let answer = client.get(path).await;
+    let timing = answer.header("server-timing").unwrap_or_default();
+    let from = timing.split(';').next().unwrap_or_default().to_owned();
+    (answer.status.as_u16(), answer.body.to_vec(), from)
+}
+
+/// The tiles kept in `scratch`'s folder: how many, and their bytes; and whether a file is
+/// half written.
+fn on_disk(scratch: &Scratch) -> (usize, u64, bool) {
+    let dir = scratch.0.join("scratch").join(FOLDER);
+    let (mut n, mut bytes, mut part) = (0, 0, false);
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        let path = entry.path();
+        part |= path.extension().is_some_and(|e| e == "part");
+        n += 1;
+        bytes += entry.metadata().unwrap().len();
+    }
+    (n, bytes, part)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tile_is_kept_and_says_so_and_a_deleted_artifacts_isnt_served() {
+    let scratch = Scratch::new();
+    let (client, store, dataset) = bench(&scratch).await;
+    let first = mosaic();
+    let contents =
+        json!({ "kind": "pyramid", "levels": [[1_000, 700]], "channels": 3, "sample": "u8" });
+    let id = keep(
+        &store,
+        &dataset,
+        contents,
+        vec![first.pixels(SampleType::U8)],
+    );
+    assert_eq!(on_disk(&scratch), (0, 0, false), "the folder starts empty");
+
+    let (_, _, from) = fetch(&client, &dzi_path(&id)).await;
+    assert_eq!(from, "dzi");
+    let (status, read, from) = fetch(&client, &tile_path(&id, 10, [0, 0])).await;
+    assert_eq!((status, from.as_str()), (200, "read"));
+    let (_, kept, from) = fetch(&client, &tile_path(&id, 10, [0, 0])).await;
+    assert_eq!(from, "kept");
+    assert_eq!(kept, read, "the tile kept is the one made");
+    // Its neighbour is cut from the same block, kept in memory.
+    let (_, beside, from) = fetch(&client, &tile_path(&id, 10, [1, 0])).await;
+    assert_eq!(from, "chunk");
+    // Another look is another tile, from the same block.
+    let brighter = format!("{}?gamma=2", tile_path(&id, 10, [0, 0]));
+    let (_, other, from) = fetch(&client, &brighter).await;
+    assert_eq!(from, "chunk");
+    assert_ne!(other, read);
+    let (_, again, from) = fetch(&client, &brighter).await;
+    assert_eq!((from.as_str(), &again), ("kept", &other));
+    let (files, bytes, part) = on_disk(&scratch);
+    assert_eq!((files, part), (3, false));
+    assert_eq!(bytes, (read.len() + beside.len() + other.len()) as u64);
+
+    // Once its dataset is deleted, what was kept of it is never served.
+    store.delete(&dataset).unwrap();
+    let (status, why, _) = fetch(&client, &tile_path(&id, 10, [0, 0])).await;
+    assert_eq!(status, 404);
+    assert_eq!(String::from_utf8(why).unwrap(), format!("no artifact {id}"));
+    client.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_kept_stays_within_its_limits_the_least_lately_used_dropped_first() {
+    // Grey of one level 1,024 square, all one value: each block 256 KiB, and each tile's JPEG
+    // the same size. Room for two of each.
+    let grey = tetera_imaging::Image::new(256, 256, 1, vec![100u8; 256 * 256]).unwrap();
+    let tile_bytes = tetera_imaging::jpeg::encode(&grey, 85).unwrap().len() as u64;
+    let limits = ZoomLimits {
+        memory: 2 * 512 * 512,
+        disk: 2 * tile_bytes + tile_bytes / 2,
+    };
+    let scratch = Scratch::new();
+    let (client, store, dataset) = bench_with(&scratch, limits).await;
+    let contents =
+        json!({ "kind": "pyramid", "levels": [[1_024, 1_024]], "channels": 1, "sample": "u8" });
+    let id = keep(
+        &store,
+        &dataset,
+        contents,
+        vec![Pixels::U8(vec![100; 1_024 * 1_024])],
+    );
+
+    // Each tile, its block, and where it comes from: blocks are 2 × 2 tiles.
+    let steps = [
+        ([0, 0], "read"),
+        ([2, 0], "read"),
+        // Its block kept; tile 0_0 dropped from the disk for it.
+        ([1, 0], "chunk"),
+        ([0, 0], "chunk"),
+        // A third block: 2_0's goes, as 0_0's was used since.
+        ([0, 2], "read"),
+        ([2, 0], "read"),
+        ([2, 0], "kept"),
+        ([0, 2], "kept"),
+    ];
+    for (n, (tile, expected)) in steps.into_iter().enumerate() {
+        let (status, jpeg, from) = fetch(&client, &tile_path(&id, 10, tile)).await;
+        assert_eq!(
+            (status, from.as_str()),
+            (200, expected),
+            "step {n}, tile {tile:?}"
+        );
+        assert_eq!(jpeg.len() as u64, tile_bytes);
+        let (files, bytes, part) = on_disk(&scratch);
+        assert!(
+            files <= 2 && bytes <= limits.disk && !part,
+            "step {n}: {files} files of {bytes} bytes"
+        );
+    }
     client.stop().await;
 }

@@ -162,6 +162,8 @@ pub struct Options {
     /// How long a cancelled workflow has to stop before its job's log says that it goes on
     /// (P2.06a″).
     pub workflow_grace: Duration,
+    /// What deep zoom may keep: decoded blocks in memory, tiles on the scratch disk (P3.03a′).
+    pub zoom: crate::zoom::cache::ZoomLimits,
 }
 
 /// The VRAM the extensions share by default, MiB (P2.03b).
@@ -181,6 +183,7 @@ impl Default for Options {
             extensions_vram_mib: EXTENSIONS_VRAM_MIB,
             python: tetera_ext::worker::Python::default(),
             workflow_grace: tetera_ext::workflows::GRACE,
+            zoom: crate::zoom::cache::ZoomLimits::default(),
         }
     }
 }
@@ -240,6 +243,7 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
         extensions_vram_mib,
         python,
         workflow_grace,
+        zoom,
     } = options;
     let jobs = &jobs;
     let budget = instrument.budgets.as_ref().and_then(|b| {
@@ -290,7 +294,7 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
         store.clone(),
         logs.clone(),
     );
-    let zoom = crate::zoom::routes(store.clone());
+    let zoom = crate::zoom::routes(store.clone(), &roots.scratch, zoom)?;
     let server = ThingServer::builder()
         .api_info("Tetera", env!("CARGO_PKG_VERSION"))
         .settings_folder(roots.settings())

@@ -65,6 +65,11 @@ impl Look {
         Ok(look)
     }
 
+    /// What tells it from another look: its black, white and γ, bit for bit.
+    pub fn key(&self) -> [u64; 3] {
+        [self.black, self.white, self.gamma].map(f64::to_bits)
+    }
+
     /// `value` shown: 0 to 255. Not a number is black.
     pub fn show(&self, value: f64) -> u8 {
         let t = ((value - self.black) / (self.white - self.black)).clamp(0.0, 1.0);
