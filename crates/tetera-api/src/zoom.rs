@@ -9,14 +9,22 @@
 //!   pyramids above all ([`look`]).
 //! - **An artifact is found by its ID alone,** without its dataset.
 //!
+//! - **What is kept** ([`cache`], P3.03a′): decoded blocks in memory, 256 MiB, and tiles on the
+//!   scratch disk, 2 GiB, those used least lately dropped first.
+//!
 //! axum can't match the end of a path, `{col}_{row}.jpg`, so one route takes the rest of the
-//! path and reads it itself. A tile's `Server-Timing` says how long it took.
+//! path and reads it itself. A tile's `Server-Timing` says how long it took, and whether it was
+//! kept: `kept`, the tile from the disk; `chunk`, cut from its block kept in memory; or `read`,
+//! from the pyramid. The DZI file's is `dzi`.
 
+pub mod cache;
 pub mod levels;
 pub mod look;
 
+use cache::{Blocks, Tiles, ZoomLimits};
 use levels::Levels;
 use look::{Look, LookQuery};
+use std::path::Path as FsPath;
 use std::sync::Arc;
 use std::time::Instant;
 use teta_wot::http::axum::Router;
@@ -25,7 +33,7 @@ use teta_wot::http::axum::extract::{Path, Query, State};
 use teta_wot::http::axum::http::{StatusCode, header};
 use teta_wot::http::axum::response::{IntoResponse, Response};
 use teta_wot::http::axum::routing::get;
-use tetera_core::ErrorKind;
+use tetera_core::{ErrorKind, Result};
 use tetera_store::Store;
 use tetera_store::artifact::kinds::TILE;
 
@@ -48,9 +56,24 @@ pub fn tile_path(artifact: &str, level: u32, [col, row]: [u32; 2]) -> String {
     format!("/api/v1/zoom/{artifact}/image_files/{level}/{col}_{row}.jpg")
 }
 
-/// The routes, for `ThingServerBuilder::merge`.
-pub(crate) fn routes(store: Arc<Store>) -> Router {
-    Router::new().route(ZOOM, get(zoom)).with_state(store)
+/// What the route reaches: the store, and what is kept.
+#[derive(Debug, Clone)]
+struct Zoom {
+    store: Arc<Store>,
+    blocks: Arc<Blocks>,
+    tiles: Arc<Tiles>,
+}
+
+/// The routes, for `ThingServerBuilder::merge`: their tiles kept in `scratch`'s folder
+/// [`cache::FOLDER`], emptied, within `limits`.
+pub(crate) fn routes(store: Arc<Store>, scratch: &FsPath, limits: ZoomLimits) -> Result<Router> {
+    let tiles = Tiles::open(&scratch.join(cache::FOLDER), limits.disk)?;
+    let zoom = Zoom {
+        store,
+        blocks: Arc::new(Blocks::new(limits.memory)),
+        tiles: Arc::new(tiles),
+    };
+    Ok(Router::new().route(ZOOM, get(serve)).with_state(zoom))
 }
 
 /// What a path asks for.
@@ -97,13 +120,15 @@ pub fn dzi(size: [u32; 2]) -> String {
     )
 }
 
-/// What a route answers with, or why not.
-type Answer = Result<(&'static str, Vec<u8>), (StatusCode, String)>;
+/// What a route answers with: its type, its body, and where it came from, as `Server-Timing`
+/// names it; or why not.
+type Answer = Result<(&'static str, Vec<u8>, &'static str), (StatusCode, String)>;
 
-/// Pyramid `artifact`'s DZI file or tile, as `wanted` asks, through `look`.
-fn answer(store: &Store, artifact: &str, wanted: Wanted, look: LookQuery) -> Answer {
+/// Pyramid `artifact`'s DZI file or tile, as `wanted` asks, through `look`: a tile kept if it
+/// is, and kept once made.
+fn answer(zoom: &Zoom, artifact: &str, wanted: Wanted, look: LookQuery) -> Answer {
     let failed = |status: StatusCode| move |e: tetera_core::Error| (status, e.to_string());
-    let pyramid = store.pyramid(artifact).map_err(|e| match e.kind() {
+    let pyramid = zoom.store.pyramid(artifact).map_err(|e| match e.kind() {
         ErrorKind::NotFound | ErrorKind::InvalidArgument => (StatusCode::NOT_FOUND, e.to_string()),
         _ => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     })?;
@@ -114,19 +139,28 @@ fn answer(store: &Store, artifact: &str, wanted: Wanted, look: LookQuery) -> Ans
         Wanted::Dzi => Ok((
             "application/xml",
             dzi(levels.size(levels.top())).into_bytes(),
+            "dzi",
         )),
         Wanted::Tile(level, tile) => {
-            let image = levels
-                .tile(&pyramid, level, tile, &look)
-                .map_err(|e| match e.kind() {
-                    ErrorKind::NotFound => {
-                        (StatusCode::NOT_FOUND, format!("pyramid {artifact}: {e}"))
-                    }
-                    _ => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
-                })?;
+            let refused = |e: tetera_core::Error| match e.kind() {
+                ErrorKind::NotFound => (StatusCode::NOT_FOUND, format!("pyramid {artifact}: {e}")),
+                _ => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+            };
+            levels.check(level, tile).map_err(refused)?;
+            let key = (artifact.to_owned(), look.key(), level, tile);
+            if let Some(jpeg) = zoom.tiles.get(&key) {
+                return Ok(("image/jpeg", jpeg, "kept"));
+            }
+            let (image, chunk) = levels
+                .tile(&pyramid, level, tile, &look, &zoom.blocks)
+                .map_err(refused)?;
             let jpeg = tetera_imaging::jpeg::encode(&image, QUALITY)
                 .map_err(failed(StatusCode::INTERNAL_SERVER_ERROR))?;
-            Ok(("image/jpeg", jpeg))
+            // A tile that can't be kept is still served.
+            if let Err(e) = zoom.tiles.put(key, &jpeg) {
+                tracing::warn!("a deep-zoom tile isn't kept: {e}");
+            }
+            Ok(("image/jpeg", jpeg, if chunk { "chunk" } else { "read" }))
         }
     }
 }
@@ -134,8 +168,8 @@ fn answer(store: &Store, artifact: &str, wanted: Wanted, look: LookQuery) -> Ans
 /// Pyramid `artifact`'s DZI file or a tile, as the rest of the path asks: a 404 for a path that
 /// is neither, an artifact that isn't a finished pyramid, or a tile past the edge; a 400 for a
 /// look that isn't one.
-async fn zoom(
-    State(store): State<Arc<Store>>,
+async fn serve(
+    State(zoom): State<Zoom>,
     Path((artifact, rest)): Path<(String, String)>,
     query: Result<Query<LookQuery>, QueryRejection>,
 ) -> Response {
@@ -156,8 +190,8 @@ async fn zoom(
         )
             .into_response();
     };
-    match tokio::task::spawn_blocking(move || answer(&store, &artifact, wanted, look)).await {
-        Ok(Ok((kind, body))) => {
+    match tokio::task::spawn_blocking(move || answer(&zoom, &artifact, wanted, look)).await {
+        Ok(Ok((kind, body, from))) => {
             let took = began.elapsed().as_secs_f64() * 1e3;
             (
                 [
@@ -165,7 +199,7 @@ async fn zoom(
                     (header::CACHE_CONTROL, "max-age=3600".to_owned()),
                     (
                         header::HeaderName::from_static("server-timing"),
-                        format!("read;dur={took:.3}"),
+                        format!("{from};dur={took:.3}"),
                     ),
                 ],
                 body,

@@ -1,0 +1,197 @@
+<!doctype html>
+<!--
+  Deep zoom's page (P3.03a′): a pyramid shown at any zoom, a tile at a time, without a library.
+
+  ?dzi= names the DZI file, on the same origin; ?black=, ?white= and ?gamma= are the look, passed
+  on to each tile. The picture opens fit to the window. Drag to pan; the wheel, or a double
+  click, zooms about the pointer; 0 fits it again, + and - zoom about the middle.
+
+  Each frame draws, for the part on screen, the tiles of every level up to the one whose pixels
+  are as small as the screen's, the coarser beneath: what isn't loaded yet shows through from a
+  coarser level. That finest level's tiles are asked for, and those of a level 16 times coarser,
+  a few, so that a part panned to shows at once, if blurred.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Deep zoom</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1d1f21; }
+  canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+  canvas.dragging { cursor: grabbing; }
+  #about {
+    position: fixed; left: 8px; bottom: 8px; padding: 4px 8px; border-radius: 4px;
+    background: #000a; color: #ddd; font: 12px system-ui, sans-serif; pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="about">Loading…</div>
+<script>
+"use strict";
+const canvas = document.getElementById("view");
+const about = document.getElementById("about");
+const context = canvas.getContext("2d");
+const query = new URLSearchParams(location.search);
+const dzi = query.get("dzi");
+const look = new URLSearchParams();
+for (const key of ["black", "white", "gamma"]) {
+  if (query.has(key)) look.set(key, query.get(key));
+}
+const suffix = look.size ? "?" + look : "";
+
+// The picture: its size, tiles and levels, from the DZI file.
+let size, tile, format, deepest, base;
+// The view: the picture's pixel at the canvas's top left, and screen pixels to one of its.
+let at = [0, 0], scale = 1;
+// Tiles by "level/col_row": each an Image, loaded or not, the most lately used last.
+const tiles = new Map();
+const KEEP = 800;
+let failed = 0, frame = 0;
+
+/** Deep Zoom's level `level`: its size, each side the picture's halved, rounded up. */
+function levelSize(level) {
+  return size.map((s) => Math.ceil(s / 2 ** (deepest - level)));
+}
+
+/** The level whose pixels are as small as the screen's, or the largest. */
+function finest() {
+  const pixel = scale * devicePixelRatio;
+  return Math.max(0, Math.min(deepest, deepest + Math.ceil(Math.log2(pixel))));
+}
+
+/** Tile `level/col_row`'s Image, asked for if it isn't kept and `ask`. */
+function image(level, col, row, ask) {
+  const key = `${level}/${col}_${row}`;
+  let kept = tiles.get(key);
+  if (kept) {
+    tiles.delete(key);
+    tiles.set(key, kept);
+    return kept;
+  }
+  if (!ask) return null;
+  kept = new Image();
+  kept.onload = redraw;
+  kept.onerror = () => { failed += 1; redraw(); };
+  kept.src = `${base}${level}/${col}_${row}.${format}${suffix}`;
+  tiles.set(key, kept);
+  for (const old of tiles.keys()) {
+    if (tiles.size <= KEEP) break;
+    tiles.delete(old);
+  }
+  return kept;
+}
+
+function draw() {
+  frame = 0;
+  const dpr = devicePixelRatio;
+  const [w, h] = [canvas.clientWidth * dpr, canvas.clientHeight * dpr];
+  if (canvas.width !== w || canvas.height !== h) [canvas.width, canvas.height] = [w, h];
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  context.clearRect(0, 0, w, h);
+  const pixel = scale * dpr;
+  // Screen pixels from the picture's: the picture's edge is a clip, as a level's last tile
+  // may reach a little past it.
+  context.setTransform(pixel, 0, 0, pixel, -at[0] * pixel, -at[1] * pixel);
+  context.save();
+  context.beginPath();
+  context.rect(0, 0, size[0], size[1]);
+  context.clip();
+  context.imageSmoothingEnabled = pixel < 2;
+  // What is on screen, in the picture's pixels.
+  const seen = [at[0], at[1], at[0] + w / pixel, at[1] + h / pixel];
+  const last = finest();
+  const backdrop = Math.max(0, last - 4);
+  let missing = 0;
+  for (let level = 0; level <= last; level++) {
+    const f = 2 ** (deepest - level);
+    const [lw, lh] = levelSize(level);
+    const span = tile * f;
+    const cols = [Math.max(0, Math.floor(seen[0] / span)), Math.min(Math.ceil(lw / tile), Math.ceil(seen[2] / span))];
+    const rows = [Math.max(0, Math.floor(seen[1] / span)), Math.min(Math.ceil(lh / tile), Math.ceil(seen[3] / span))];
+    for (let row = rows[0]; row < rows[1]; row++) {
+      for (let col = cols[0]; col < cols[1]; col++) {
+        const kept = image(level, col, row, level === last || level === backdrop);
+        if (kept && kept.complete && kept.naturalWidth) {
+          context.drawImage(kept, col * span, row * span, kept.naturalWidth * f, kept.naturalHeight * f);
+        } else if (level === last) {
+          missing += 1;
+        }
+      }
+    }
+  }
+  context.restore();
+  const zoom = pixel >= 1 ? `${pixel.toFixed(1)} : 1` : `1 : ${(1 / pixel).toFixed(1)}`;
+  about.textContent = `${size[0]} × ${size[1]} · level ${last} of ${deepest} · ${zoom}` +
+    (missing ? ` · ${missing} loading` : "") + (failed ? ` · ${failed} failed` : "");
+  canvas.dataset.level = last;
+  canvas.dataset.missing = missing;
+  canvas.dataset.failed = failed;
+}
+
+function redraw() {
+  if (!frame) frame = requestAnimationFrame(draw);
+}
+
+/** The whole picture, in the middle of the window. */
+function fit() {
+  const [w, h] = [canvas.clientWidth, canvas.clientHeight];
+  scale = Math.min(w / size[0], h / size[1]);
+  at = [(size[0] - w / scale) / 2, (size[1] - h / scale) / 2];
+  redraw();
+}
+
+/** Zoomed by `by` about the screen's point `x, y`. */
+function zoom(by, x, y) {
+  const next = Math.min(32, Math.max(Math.min(canvas.clientWidth / size[0], canvas.clientHeight / size[1]) / 4, scale * by));
+  at = [at[0] + x / scale - x / next, at[1] + y / scale - y / next];
+  scale = next;
+  redraw();
+}
+
+let drag = null;
+canvas.addEventListener("pointerdown", (e) => {
+  drag = [e.clientX, e.clientY];
+  canvas.setPointerCapture(e.pointerId);
+  canvas.classList.add("dragging");
+});
+canvas.addEventListener("pointermove", (e) => {
+  if (!drag) return;
+  at = [at[0] - (e.clientX - drag[0]) / scale, at[1] - (e.clientY - drag[1]) / scale];
+  drag = [e.clientX, e.clientY];
+  redraw();
+});
+canvas.addEventListener("pointerup", () => { drag = null; canvas.classList.remove("dragging"); });
+canvas.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  zoom(Math.exp(-e.deltaY * 0.002), e.offsetX, e.offsetY);
+}, { passive: false });
+canvas.addEventListener("dblclick", (e) => zoom(2, e.offsetX, e.offsetY));
+addEventListener("keydown", (e) => {
+  const middle = [canvas.clientWidth / 2, canvas.clientHeight / 2];
+  if (e.key === "0") fit();
+  if (e.key === "+" || e.key === "=") zoom(2, ...middle);
+  if (e.key === "-") zoom(0.5, ...middle);
+});
+addEventListener("resize", redraw);
+
+async function load() {
+  if (!dzi) throw new Error("no ?dzi= in the address");
+  const answer = await fetch(dzi + suffix);
+  if (!answer.ok) throw new Error(`${dzi}: ${answer.status} ${await answer.text()}`);
+  const xml = new DOMParser().parseFromString(await answer.text(), "application/xml");
+  const image = xml.documentElement;
+  const sized = image.getElementsByTagName("Size")[0];
+  size = [Number(sized.getAttribute("Width")), Number(sized.getAttribute("Height"))];
+  tile = Number(image.getAttribute("TileSize"));
+  format = image.getAttribute("Format");
+  if (Number(image.getAttribute("Overlap")) !== 0) throw new Error("tiles that overlap aren't shown");
+  deepest = Math.ceil(Math.log2(Math.max(...size)));
+  base = dzi.replace(/\.dzi$/, "_files/");
+  fit();
+}
+load().catch((e) => { about.textContent = String(e); });
+</script>
+</body>
+</html>
