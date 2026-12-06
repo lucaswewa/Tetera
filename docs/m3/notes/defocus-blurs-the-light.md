@@ -92,7 +92,9 @@ Moving 200 pixels a frame (`a_full_field_on_the_gpu_takes_its_time`): at 5×, 52
 
 ## Gate
 
-GATE_RESULT
+- **G0** (`cargo xtask gate quick`) at `2e7340a`: **pass**.
+- **G1 with CUDA** (`cargo xtask gate phase --cuda`) **passed** at `2e7340a`, on `main` at `cd8b66b` (20261206-211839, 41 min 3 s): 119 steps over the twelve packages the change reaches. The stress run, 17 test binaries 3 times side by side, 0 failed; with CUDA (G1c), the tests and every smoke run; and Python's (G1p). The `surface` example's smoke run, on the CPU in a debug build, took 1 min 14 s, against 51 s in P3.05a's G1: three colours to blur, and each pixel's light worked out along its path. The gate gives a smoke run 120 s.
+- **G2 isn't due:** the lock file, the toolchain, `.cargo/` and `xtask/` are unchanged.
 
 ## Size
 
