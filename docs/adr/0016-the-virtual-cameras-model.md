@@ -1,8 +1,8 @@
 # ADR-0016: The virtual camera's model
 
 - Status: Accepted
-- Date: 2026-11-27
-- Phase: P1.12a, the field; P1.12b, the sensor and motion; P1.12c, the camera
+- Date: 2026-11-27; amended 2026-12-06
+- Phase: P1.12a, the field; P1.12b, the sensor and motion; P1.12c, the camera; defocus blurs the light, after P3.05a
 
 ## Context
 
@@ -59,3 +59,33 @@
 - **A proper defocused PSF** (P1.07b's) by FFT: closer to real optics, but tens of ms a group at 20 MP.
 - **Blurring the light, not the stains:** right for a thick specimen, but each group would need its own light and exponent; for a section 4 µm thick the difference is small.
 - **Every 0.5 µm layer blurred on its own:** finer in depth, but eight blurs at 50× instead of three, for little visible gain.
+
+## Amendment: defocus blurs the light
+
+- Date: 2026-12-06, after P3.05a ([notes](../m3/notes/defocus-blurs-the-light.md))
+
+### Context
+
+- **Autofocus in a workflow's camera mode,** the whole sensor at 12 bits, found foci up to a depth of field off (P3.04b, P3.05a). There the normalised variance of the green binned to 512 across, autofocus's default measure, dipped at focus, with a peak about a depth of field either side.
+- **Decision 4 blurred each group's stains,** and then turned them into light. Beer–Lambert's light is convex in the stains, so blurred stains let through less light than the light blurred: a frame's mean light fell away from focus, by 1.9 % at 12 µm at 10× on a field all tissue, and its coarse contrast rose. In a 12-bit frame, whose glass isn't clipped, the coarse contrast is most of the measure, enough to turn its peak into a dip. The live view's 8-bit frames clip the glass, and hid it.
+- **A lens spreads the light; it neither makes nor takes any.** In incoherent imaging the image's intensity is the object's intensity transmittance convolved with the lens's intensity impulse response (Goodman 2005, §6.1), so its mean is the same at any focus and its contrast falls away from focus at every scale. Brightfield with the condenser's aperture matched to the objective's is near that limit (Hopkins 1953).
+
+### Decision
+
+1. **Each depth group's light is blurred, not its stains.** Each pixel's stains are turned into the share of the light they let through in red, green and blue, by Beer–Lambert, and that light is blurred in each colour. Each group's blurred light is turned back into optical density, the densities are summed over the groups, and the sum is lit: the groups multiply the light, each blurred on its own. Decision 4's "stains … are blurred and summed over the groups, then turned into light" is replaced, and its alternative "blurring the light, not the stains" is taken.
+2. **Motion averages the light along a pixel's path, not its stains** (decision 8): a sensor adds up the light it is given over its exposure.
+3. **P3.05a's levels are weighed in the density of each level's blurred light,** so the blend between two levels stays one of optical density, lit once ([ADR-0015](0015-simulated-samples-on-the-gpu.md)).
+4. **On the GPU,** a group's light is three planes, red, green and blue, blurred together in each launch, as the two stains were; a blur's block may take 48 KiB of shared memory.
+
+### Consequences
+
+- **Gains:** a frame's mean light is the same at any focus, within 3 × 10⁻⁵ on the test's field all tissue at 10×, against 1.9 % before; the normalised variance peaks at focus in every mode; and a moving frame is the mean of the still ones along its path.
+- **Costs:**
+  - three colours blurred, not two stains: a full field still takes 1.2 to 1.4 times as long, 12 ms at 10× and 25 ms at 20× flat, and 43 ms at 20× on the service's default surface, over §6.15's 40 ms; moving, 14 % to 28 % longer. The GPU keeps three planes of light, three of their blur along rows and three of density, against two of each, 240 MB more at full size;
+  - each group's light is averaged along the path on its own, and the groups multiplied after: where two groups' stains change together along the path, the product of their averages isn't the average of their product. A section's groups are different nuclei at different depths;
+  - every field changed a little, so the fields' fingerprints were taken again.
+
+### References
+
+- J. W. Goodman, *Introduction to Fourier Optics*, 3rd ed., Roberts and Company (2005), chapter 6.
+- H. H. Hopkins, "On the diffraction theory of optical images", *Proc. R. Soc. Lond. A* 217, 408–432 (1953).
