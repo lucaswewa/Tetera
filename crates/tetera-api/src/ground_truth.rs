@@ -98,14 +98,13 @@ pub fn ground_truth(
         )));
     }
     let size = [nx as usize, ny as usize];
-    let points = size[0] * size[1];
     let mut truth = GroundTruth {
         origin_um: [x[0], y[0]],
         step_um: step,
         size,
-        lower_face_z_um: Vec::with_capacity(points),
-        middle_z_um: Vec::with_capacity(points),
-        tissue: Vec::with_capacity(points),
+        lower_face_z_um: Vec::new(),
+        middle_z_um: Vec::new(),
+        tissue: Vec::new(),
         nuclei: Vec::new(),
     };
     for j in 0..size[1] {
