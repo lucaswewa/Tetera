@@ -457,7 +457,7 @@ cargo run --release -p tetera-api --features cuda --example scans
 5. Both are stitched, and each tile on tissue checked against its truth, as `stitch` does: within a pixel.
 6. Ten places on the raster's tissue are written to a CSV file and printed, or read from `--places <file>`, `name,x,y,z` with a header. `scans.positions` takes each, autofocused; two are given a z two depths of field out of focus. Each frame must be in focus: within half the depth of field of the simulator's true focus, the section's middle. At 10×, autofocus on these places lands within about 0.4 of the depth of field, and on a place of little tissue may find none; that is said, and its frame taken at the last focus.
 
-`-- --smoke` takes 2 × 2 tiles and three places, of 912 × 608 on the CPU. None is focused, as the simulator starts in focus: three autofocuses on the CPU in a debug build take longer than a gate's smoke run is given.
+`-- --smoke` takes 2 × 2 tiles and three places, of 912 × 608 on the CPU. None is focused, as the simulator starts in focus: three autofocuses on the CPU in a debug build take longer than a gate's smoke run is given. Its tiles' times are printed but not compared: two tiles along a row each are too few.
 
 ## The live view
 

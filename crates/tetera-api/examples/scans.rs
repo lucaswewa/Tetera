@@ -18,7 +18,8 @@
 //! Run it with `cargo run --release -p tetera-api --features cuda --example scans`, for tiles of
 //! the MIChrome 20's 5,472 × 3,648 on the GPU. `-- --smoke` takes 2 × 2 tiles and three places,
 //! of 912 × 608 on the CPU, none of them focused: the simulator starts in focus, and three
-//! autofocuses on the CPU in a debug build take longer than a gate's smoke run is given.
+//! autofocuses on the CPU in a debug build take longer than a gate's smoke run is given. Its
+//! tiles' times are printed but not compared, two along a row each being too few.
 
 use serde_json::{Value, json};
 use std::path::Path;
@@ -129,7 +130,9 @@ fn run(
         "\nA tile along a row, from one frame's exposure to the next's, the median: the snake's {snake_tile:.0} ms, the raster's {raster_tile:.0} ms. The raster's return to a row's start: {:.0} ms.",
         apart(&rastered, true)
     );
-    if raster_tile > 1.1 * snake_tile {
+    // The smoke run's two tiles along a row each are too few to compare: each tile waits for
+    // the live stream's next frame, a step of some 140 ms on its clock.
+    if !smoke && raster_tile > 1.1 * snake_tile {
         return Err(format!(
             "the raster's tile took {raster_tile:.0} ms, the snake's {snake_tile:.0}"
         )
