@@ -1,11 +1,11 @@
 //! Optics and light (P1.12a, ADR-0016): the field the sensor sees. Where each sensor pixel
-//! looks on the slide; the section in depth groups, each blurred by its defocus and the
-//! objective's diffraction; vignetting; and the illumination, its colour temperature and its
+//! looks on the slide; the section in depth groups, the light through each blurred by its
+//! defocus and the objective's diffraction; vignetting; and the illumination, its colour temperature and its
 //! unevenness. The result is each pixel's irradiance in red, green and blue.
 //!
 //! Distances are µm on the slide unless they say pixels.
 
-use crate::he::{EOSIN, HAEMATOXYLIN, HeSample, Stains};
+use crate::he::{HeSample, Stains, transmittance};
 use crate::levels::{Levels, heights};
 use crate::render::{Depth, LAYER, Region, render};
 use crate::tiles::{FINEST, TILE, TileKey};
@@ -406,16 +406,17 @@ fn bilinear(plane: &[Stains], w: u32, h: u32, x: f64, y: f64) -> Stains {
     )
 }
 
-/// `plane` (`w` × `h`) blurred by `weights` along its rows, then its columns, held at its edges.
-pub fn blur(plane: &[Stains], w: u32, h: u32, weights: &[f32]) -> Vec<Stains> {
+/// `plane` (`w` × `h`), a share of the light in red, green and blue at each pixel, blurred by
+/// `weights` along its rows, then its columns, held at its edges.
+pub fn blur(plane: &[[f32; 3]], w: u32, h: u32, weights: &[f32]) -> Vec<[f32; 3]> {
     let r = (weights.len() / 2) as i64;
     let (w, h) = (i64::from(w), i64::from(h));
-    let pass = |src: &[Stains], along_rows: bool| -> Vec<Stains> {
+    let pass = |src: &[[f32; 3]], along_rows: bool| -> Vec<[f32; 3]> {
         (0..h * w)
             .into_par_iter()
             .map(|k| {
                 let (row, col) = (k / w, k % w);
-                let mut s = Stains::default();
+                let mut s = [0f32; 3];
                 for (i, weight) in weights.iter().enumerate() {
                     let d = i as i64 - r;
                     let (c, rr) = if along_rows {
@@ -424,8 +425,9 @@ pub fn blur(plane: &[Stains], w: u32, h: u32, weights: &[f32]) -> Vec<Stains> {
                         (col, (row + d).clamp(0, h - 1))
                     };
                     let p = src[(rr * w + c) as usize];
-                    s.haematoxylin += weight * p.haematoxylin;
-                    s.eosin += weight * p.eosin;
+                    for (s, p) in s.iter_mut().zip(p) {
+                        *s += weight * p;
+                    }
                 }
                 s
             })
@@ -434,13 +436,19 @@ pub fn blur(plane: &[Stains], w: u32, h: u32, weights: &[f32]) -> Vec<Stains> {
     pass(&pass(plane, true), false)
 }
 
-/// The light at sensor pixel `at` of a sensor `size` through `stains`, summed over the section:
-/// irradiance in red, green and blue.
+/// The optical density of `light`, a share of the light that is blurred: held above 0 for the
+/// logarithm, as the GPU holds it.
+fn density(light: f32) -> f32 {
+    -light.max(f32::MIN_POSITIVE).log10()
+}
+
+/// The light at sensor pixel `at` of a sensor `size` through the section's optical density
+/// `od` in red, green and blue: irradiance in red, green and blue.
 fn lit(
     light: &Light,
     warmth: [f32; 3],
     vignetting: f32,
-    stains: Stains,
+    od: [f32; 3],
     at: (u32, u32),
     size: (u32, u32),
 ) -> [f32; 3] {
@@ -448,10 +456,7 @@ fn lit(
     let u = (col as f32 + 0.5) / w as f32 * 2.0 - 1.0;
     let v = (row as f32 + 0.5) / h as f32 * 2.0 - 1.0;
     let k = light.intensity * unevenness(u, v, light.unevenness) * vignette(u, v, vignetting);
-    std::array::from_fn(|c| {
-        let od = stains.haematoxylin * HAEMATOXYLIN[c] + stains.eosin * EOSIN[c];
-        k * warmth[c] * 10f32.powf(-od)
-    })
+    std::array::from_fn(|c| k * warmth[c] * 10f32.powf(-od[c]))
 }
 
 /// The field with no slide on the stage: the light alone, as bare glass gives it, with its
@@ -467,7 +472,7 @@ pub fn bare_field(fov: &FieldOfView, light: &Light) -> Field {
                 light,
                 warmth,
                 fov.optics.vignetting,
-                Stains::default(),
+                [0.0; 3],
                 at,
                 (s.width, s.height),
             )
@@ -488,11 +493,13 @@ pub fn field(sample: &HeSample, fov: &FieldOfView, light: &Light, focus: f64) ->
 
 /// The field on the CPU, the reference for the GPU's, the stage moving as `motion` says,
 /// focused `focus` µm above the slide's plane at the section's pivot. Each depth group is
-/// rendered on the grid at its level of detail and resampled into the sensor's pixels, each
-/// pixel averaging its row's path during its exposure; then blurred, once for each of the
-/// frame's levels (P3.05a), for its distance from focus with the section's lower face at
-/// that level, and each pixel takes its share of each. The groups' stains are summed, and
-/// lit. A flat section is one level, and each group's blur is summed unweighted.
+/// rendered on the grid at its level of detail and resampled into the sensor's pixels, as
+/// the share of the light it lets through, each pixel averaging its row's path during its
+/// exposure. That light is blurred, once for each of the frame's levels (P3.05a), for its
+/// distance from focus with the section's lower face at that level, and each pixel takes its
+/// share of each blur's optical density. The groups' densities are summed, and lit. A flat
+/// section is one level, and each group's density is summed unweighted. Blurring the light,
+/// not the stains, keeps the light a frame lets through as it focuses, as a lens does.
 pub fn field_moving(
     sample: &HeSample,
     fov: &FieldOfView,
@@ -513,7 +520,7 @@ pub fn field_moving(
     let samples = motion.samples(fov.optics.pixel());
     let p = grid.pixel();
     let n = s.width as usize * s.height as usize;
-    let mut total = vec![Stains::default(); n];
+    let mut total = vec![[0f32; 3]; n];
     for (i, group) in groups.iter().enumerate() {
         let (from, to) = group.range();
         let rendered = render(
@@ -526,12 +533,12 @@ pub fn field_moving(
                 depth: Depth::Range(from, to),
             },
         )?;
-        let resampled: Vec<Stains> = (0..n)
+        let resampled: Vec<[f32; 3]> = (0..n)
             .into_par_iter()
             .map(|k| {
                 let (col, row) = ((k % s.width as usize) as f64, (k / s.width as usize) as f64);
                 let (x, y) = fov.position(col, row);
-                let mut sum = Stains::default();
+                let mut sum = [0f32; 3];
                 for j in 0..samples {
                     let (dx, dy) = motion.offset(row, j, samples);
                     let at = bilinear(
@@ -541,13 +548,11 @@ pub fn field_moving(
                         (x + dx) / p - grid.first.0 as f64,
                         (y + dy) / p - grid.first.1 as f64,
                     );
-                    sum.haematoxylin += at.haematoxylin;
-                    sum.eosin += at.eosin;
+                    for (s, t) in sum.iter_mut().zip(transmittance(at)) {
+                        *s += t;
+                    }
                 }
-                Stains {
-                    haematoxylin: sum.haematoxylin / samples as f32,
-                    eosin: sum.eosin / samples as f32,
-                }
+                sum.map(|s| s / samples as f32)
             })
             .collect();
         for (k, at_level) in each.iter().enumerate() {
@@ -555,8 +560,9 @@ pub fn field_moving(
             match &heights {
                 None => {
                     for (t, b) in total.iter_mut().zip(&blurred) {
-                        t.haematoxylin += b.haematoxylin;
-                        t.eosin += b.eosin;
+                        for (t, b) in t.iter_mut().zip(b) {
+                            *t += density(*b);
+                        }
                     }
                 }
                 Some(heights) => {
@@ -565,8 +571,9 @@ pub fn field_moving(
                         .zip(blurred.par_iter().zip(heights.par_iter()))
                         .for_each(|(t, (b, h))| {
                             let w = levels.weight(k as u32, *h);
-                            t.haematoxylin += w * b.haematoxylin;
-                            t.eosin += w * b.eosin;
+                            for (t, b) in t.iter_mut().zip(b) {
+                                *t += w * density(*b);
+                            }
                         });
                 }
             }
@@ -598,7 +605,7 @@ pub fn field_moving(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::he::SectionConfig;
+    use crate::he::{EOSIN, HAEMATOXYLIN, SectionConfig};
 
     /// A scaled-down sensor for tests: 192 × 128 pixels of 2.4 µm.
     fn small(magnification: f64, na: f64, angle: f64) -> Optics {
@@ -836,7 +843,7 @@ mod tests {
     }
 
     #[test]
-    fn a_pixel_is_lit_by_its_place_and_its_stains() {
+    fn a_pixel_is_lit_by_its_place_and_its_optical_density() {
         let light = Light {
             intensity: 1_000.0,
             colour_temperature: 3_200.0,
@@ -844,22 +851,12 @@ mod tests {
         };
         let warmth = [1.4, 1.0, 0.6];
         // A 2 × 2 sensor: pixel (0, 1) sits at u = −½, v = ½.
-        let p = lit(
-            &light,
-            warmth,
-            0.2,
-            Stains {
-                haematoxylin: 0.3,
-                eosin: 0.1,
-            },
-            (0, 1),
-            (2, 2),
-        );
+        let od = |c: usize| 0.3 * HAEMATOXYLIN[c] + 0.1 * EOSIN[c];
+        let p = lit(&light, warmth, 0.2, std::array::from_fn(od), (0, 1), (2, 2));
         let k = 1_000.0 * (1.0 + 0.1 * (-0.3 - 0.15 - 0.025)) * (1.0 - 0.2 * 0.25);
         for c in 0..3 {
-            let od = 0.3 * HAEMATOXYLIN[c] + 0.1 * EOSIN[c];
             assert!(
-                (p[c] - k * warmth[c] * 10f32.powf(-od)).abs() < 1e-3,
+                (p[c] - k * warmth[c] * 10f32.powf(-od(c))).abs() < 1e-3,
                 "{c}: {p:?}"
             );
         }
@@ -975,6 +972,79 @@ mod tests {
     }
 
     #[test]
+    fn defocus_keeps_the_light_and_the_contrast_is_highest_in_focus() {
+        // A lens spreads the light a section lets through, and neither makes nor takes any: a
+        // frame's mean light is the same at any focus, and its contrast falls away from
+        // focus, at any scale. So the normalised variance of its green, binned as autofocus
+        // bins it, is highest in focus. Blurring the stains instead, a frame was brighter in
+        // focus, and the measure dipped there.
+        let sample = HeSample::new(7, SectionConfig::default()).unwrap();
+        let light = Light {
+            unevenness: 0.0,
+            ..Light::default()
+        };
+        let optics = Optics {
+            sensor: Sensor {
+                width: 480,
+                height: 320,
+                pixel: 2.4,
+            },
+            ..Optics::new(10.0, 0.25, 0.0).unwrap()
+        };
+        // A field that is all tissue.
+        let centre = (0..400)
+            .map(|i| {
+                (
+                    1_000.0 + f64::from(i % 20) * 150.0,
+                    1_000.0 + f64::from(i / 20) * 150.0,
+                )
+            })
+            .find(|&(x, y)| {
+                (0..35).all(|k| {
+                    sample.column(
+                        x + f64::from(k % 7) * 20.0 - 60.0,
+                        y + f64::from(k / 7) * 20.0 - 40.0,
+                    ) != crate::he::Column::default()
+                })
+            })
+            .expect("tissue");
+        let fov = FieldOfView { centre, optics };
+        let middle = f64::from(SectionConfig::default().thickness) / 2.0;
+        let at = |defocus: f64| {
+            let f = field(&sample, &fov, &light, middle + defocus).unwrap();
+            let green: Vec<f64> = f.rgb.iter().map(|p| f64::from(p[1])).collect();
+            let mean = green.iter().sum::<f64>() / green.len() as f64;
+            // Binned 8 × 8, as autofocus bins a whole frame to 512 across.
+            let (bw, bh) = (480 / 8, 320 / 8);
+            let binned: Vec<f64> = (0..bw * bh)
+                .map(|k| {
+                    let (bx, by) = (k % bw, k / bw);
+                    (0..64)
+                        .map(|j| green[(8 * by + j / 8) * 480 + 8 * bx + j % 8])
+                        .sum::<f64>()
+                        / 64.0
+                })
+                .collect();
+            let m = binned.iter().sum::<f64>() / binned.len() as f64;
+            let variance =
+                binned.iter().map(|v| (v - m).powi(2)).sum::<f64>() / binned.len() as f64;
+            (mean, variance / m)
+        };
+        let (light_in_focus, in_focus) = at(0.0);
+        for defocus in [-12.0, -8.0, -4.0, -2.0, 2.0, 4.0, 8.0, 12.0] {
+            let (mean, measure) = at(defocus);
+            assert!(
+                ((mean - light_in_focus) / light_in_focus).abs() < 2e-4,
+                "{defocus} µm out: {mean} against {light_in_focus} in focus"
+            );
+            assert!(
+                measure < in_focus,
+                "{defocus} µm out: {measure} against {in_focus} in focus"
+            );
+        }
+    }
+
+    #[test]
     fn a_binned_sensor_sees_the_same_field_in_bigger_pixels() {
         let two = MICHROME_20.binned(2);
         assert_eq!((two.width, two.height, two.pixel), (2_736, 1_824, 4.8));
@@ -1052,10 +1122,12 @@ mod tests {
     }
 
     #[test]
-    fn motion_averages_the_field_along_its_path() {
+    fn motion_averages_the_light_along_its_path() {
         let sample = HeSample::new(7, SectionConfig::default()).unwrap();
         let light = Light::default();
-        let optics = small(20.0, 0.42, 0.3);
+        // At 10× the section is one depth group, whose light the path averages.
+        let optics = small(10.0, 0.25, 0.3);
+        assert_eq!(depth_groups(&optics, 2.0, 4.0).len(), 1);
         let fov = FieldOfView {
             centre: (1_000.0, 1_000.0),
             optics,
@@ -1080,12 +1152,13 @@ mod tests {
                 field(&sample, &at, &light, 2.0).unwrap()
             })
             .collect();
-        // Beer–Lambert's light is linear in the stains in its log, and the path averages them.
+        // The sensor adds up the light, so a moving frame is the still ones' mean, as the blur
+        // is linear in the light.
         let mut worst = 0.0f32;
         for (k, m) in moving.rgb.iter().enumerate() {
             for (c, v) in m.iter().enumerate() {
-                let mean = still.iter().map(|f| f.rgb[k][c].ln()).sum::<f32>() / 12.0;
-                worst = worst.max((v.ln() - mean).abs());
+                let mean = still.iter().map(|f| f.rgb[k][c]).sum::<f32>() / 12.0;
+                worst = worst.max((v / mean).ln().abs());
             }
         }
         assert!(worst < 1e-4, "the path's average, within {worst}");

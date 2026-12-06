@@ -161,8 +161,9 @@ mod device {
         Error::hardware(format!("the {what} kernel wouldn't launch: {e:?}"))
     }
 
-    /// The most shared memory a blur's block takes before it reads global memory instead.
-    const SHARED_LIMIT: u32 = 40_960;
+    /// The most shared memory a blur's block takes before it reads global memory instead: 48
+    /// KiB, the most a block may have without asking for more.
+    const SHARED_LIMIT: u32 = 49_152;
 
     fn per_pixel(width: u32, height: u32) -> LaunchConfig {
         LaunchConfig {
@@ -173,22 +174,19 @@ mod device {
     }
 
     /// The planes a field is made in, each the sensor's size, kept from frame to frame so no
-    /// frame allocates: a group's stains, their blur along rows, the groups' sum, each pixel's
-    /// height on the section's surface, and the light, three to a pixel.
+    /// frame allocates: in red, green and blue, the share of the light a group lets through,
+    /// its blur along rows, and the groups' optical density summed; each pixel's height on the
+    /// section's surface; and the light, three to a pixel.
     #[derive(Debug)]
     pub struct FieldPlanes {
         /// The sensor's width, pixels.
         pub width: u32,
         /// Its height.
         pub height: u32,
-        pub(crate) h: DeviceBuffer<f32>,
-        pub(crate) e: DeviceBuffer<f32>,
-        pub(crate) rows_h: DeviceBuffer<f32>,
-        pub(crate) rows_e: DeviceBuffer<f32>,
-        /// The groups' haematoxylin, summed.
-        pub sum_h: DeviceBuffer<f32>,
-        /// Their eosin.
-        pub sum_e: DeviceBuffer<f32>,
+        pub(crate) light: [DeviceBuffer<f32>; 3],
+        pub(crate) rows: [DeviceBuffer<f32>; 3],
+        /// The groups' optical density in red, green and blue, summed.
+        pub sum: [DeviceBuffer<f32>; 3],
         /// Each pixel's height on the section's surface, µm, for a weighted blur (P3.05a).
         pub(crate) heights: DeviceBuffer<f32>,
         /// The field: irradiance in red, green and blue, three to a pixel.
@@ -199,16 +197,13 @@ mod device {
         /// Whether each plane is the sensor's size, as the kernels take it.
         fn check(&self) -> Result<()> {
             let n = self.width as usize * self.height as usize;
-            let planes = [
-                &self.h,
-                &self.e,
-                &self.rows_h,
-                &self.rows_e,
-                &self.sum_h,
-                &self.sum_e,
-                &self.heights,
-            ];
-            if planes.iter().any(|p| p.len() != n) || self.rgb.len() != 3 * n {
+            let planes = self
+                .light
+                .iter()
+                .chain(&self.rows)
+                .chain(&self.sum)
+                .chain([&self.heights]);
+            if planes.into_iter().any(|p| p.len() != n) || self.rgb.len() != 3 * n {
                 return Err(Error::internal(format!(
                     "field planes not {} × {}",
                     self.width, self.height
@@ -225,19 +220,17 @@ mod device {
             Ok(FieldPlanes {
                 width,
                 height,
-                h: self.zeros(n)?,
-                e: self.zeros(n)?,
-                rows_h: self.zeros(n)?,
-                rows_e: self.zeros(n)?,
-                sum_h: self.zeros(n)?,
-                sum_e: self.zeros(n)?,
+                light: [self.zeros(n)?, self.zeros(n)?, self.zeros(n)?],
+                rows: [self.zeros(n)?, self.zeros(n)?, self.zeros(n)?],
+                sum: [self.zeros(n)?, self.zeros(n)?, self.zeros(n)?],
                 heights: self.zeros(n)?,
                 rgb: self.zeros(3 * n)?,
             })
         }
 
-        /// Each sensor pixel's stains for one depth group, bilinear from `tiles`, the grid's
-        /// tiles row by row, each 256 × 256 pixels of two halves, into `planes`.
+        /// Each sensor pixel's share of the light for one depth group in red, green and blue,
+        /// by Beer–Lambert from its stains, bilinear from `tiles`, the grid's tiles row by row,
+        /// each 256 × 256 pixels of two halves, into `planes`.
         pub fn field_resample(
             &self,
             tiles: &[&DeviceBuffer<u16>],
@@ -275,9 +268,11 @@ mod device {
             let off_y = (grid.first.1 - i64::from(grid.tile.1) * 256) as i32;
             let map = view.grid_map(grid);
             let mut launch = stream.launch_builder(&function);
+            let [r, g, b] = &mut planes.light;
             launch
-                .arg(planes.h.slice_mut())
-                .arg(planes.e.slice_mut())
+                .arg(r.slice_mut())
+                .arg(g.slice_mut())
+                .arg(b.slice_mut())
                 .arg(table.slice())
                 .arg(&columns)
                 .arg(&off_x)
@@ -295,14 +290,14 @@ mod device {
                 .arg(&width)
                 .arg(&height)
                 .arg(&samples);
-            // SAFETY: `field_resample` takes (float* out_h, float* out_e, const unsigned long
-            // long* tiles, int columns, int off_x, int off_y, int gw, int gh, double ax,
-            // double bx, double cx, double ay, double by, double cy, float step_x, float
-            // step_y, int width, int height, int samples), matched here in order and type.
-            // `texel` clamps each level pixel into the grid's gw × gh; off_x and off_y are
-            // within 0..256, as the grid's first tile holds its first pixel.
-            // Thread (col, row) < (width, height) writes out_h and out_e at row · width + col,
-            // inside the planes, which are width · height (checked above). It reads level
+            // SAFETY: `field_resample` takes (float* out_r, float* out_g, float* out_b, const
+            // unsigned long long* tiles, int columns, int off_x, int off_y, int gw, int gh,
+            // double ax, double bx, double cx, double ay, double by, double cy, float step_x,
+            // float step_y, int width, int height, int samples), matched here in order and
+            // type. `texel` clamps each level pixel into the grid's gw × gh; off_x and off_y
+            // are within 0..256, as the grid's first tile holds its first pixel.
+            // Thread (col, row) < (width, height) writes out_r, out_g and out_b at
+            // row · width + col, inside the planes, which are width · height (checked above). It reads level
             // pixels held within the grid's gw × gh, which the grid's tiles cover (checked
             // above: one 256 × 256 tile of pairs for each of its columns × rows), through
             // `table`, whose pointers are live: `tiles` borrows each buffer, and its guard in
@@ -369,8 +364,9 @@ mod device {
             Ok(())
         }
 
-        /// The group's stains in `planes` blurred by `weights` along rows, then columns, and
-        /// put into the groups' sum: the `first` group's replaces it, each later one adds.
+        /// The group's light in `planes` blurred by `weights` along rows, then columns, in each
+        /// colour, and its optical density put into the groups' sum: the `first` group's
+        /// replaces it, each later one adds.
         pub fn field_blur(
             &self,
             planes: &mut FieldPlanes,
@@ -380,7 +376,7 @@ mod device {
             self.blur(planes, weights, first, None)
         }
 
-        /// The same, each pixel's blur weighed first by `level`'s share at its height, from
+        /// The same, each pixel's density weighed first by `level`'s share at its height, from
         /// the heights `field_heights` put in `planes` (P3.05a).
         pub fn field_blur_weighted(
             &self,
@@ -411,8 +407,8 @@ mod device {
             let (w, h) = (planes.width as i32, planes.height as i32);
             let module = self.module(&FIELD)?;
             // Shared memory for a halo that fits; the global kernels for one that doesn't.
-            let row_bytes = 2 * (256 + 2 * radius as u32) * 4;
-            let col_bytes = 2 * 32 * (8 + 2 * radius as u32) * 4;
+            let row_bytes = 3 * (256 + 2 * radius as u32) * 4;
+            let col_bytes = 3 * 32 * (8 + 2 * radius as u32) * 4;
             let (rows_name, rows_config) = if row_bytes <= SHARED_LIMIT {
                 (
                     "field_blur_rows_shared",
@@ -438,23 +434,27 @@ mod device {
                 ("field_blur_cols", per_pixel(planes.width, planes.height))
             };
             let rows = module.function(rows_name)?;
+            let [out_r, out_g, out_b] = &mut planes.rows;
+            let [in_r, in_g, in_b] = &planes.light;
             let mut launch = self.stream().launch_builder(&rows);
             launch
-                .arg(planes.rows_h.slice_mut())
-                .arg(planes.rows_e.slice_mut())
-                .arg(planes.h.slice())
-                .arg(planes.e.slice())
+                .arg(out_r.slice_mut())
+                .arg(out_g.slice_mut())
+                .arg(out_b.slice_mut())
+                .arg(in_r.slice())
+                .arg(in_g.slice())
+                .arg(in_b.slice())
                 .arg(&w)
                 .arg(&h)
                 .arg(table.slice())
                 .arg(&radius);
-            // SAFETY: both row kernels take (float* out_h, float* out_e, const float* in_h,
-            // const float* in_e, int width, int height, const float* weights, int radius),
-            // matched here in order and type. Every plane is width · height, made so by
-            // `field_planes`; a thread reads its row at columns held within 0..width and
-            // writes its own value, for col < width and row < height; `weights` holds
-            // 2 · radius + 1. The shared kernel's block of 256 reads 2 · (256 + 2 · radius)
-            // floats into the shared memory it is given, `row_bytes`.
+            // SAFETY: both row kernels take (float* out_r, float* out_g, float* out_b, const
+            // float* in_r, const float* in_g, const float* in_b, int width, int height, const
+            // float* weights, int radius), matched here in order and type. Every plane is
+            // width · height, made so by `field_planes`; a thread reads its row at columns held
+            // within 0..width and writes its own value, for col < width and row < height;
+            // `weights` holds 2 · radius + 1. The shared kernel's block of 256 reads
+            // 3 · (256 + 2 · radius) floats into the shared memory it is given, `row_bytes`.
             unsafe { launch.launch(rows_config) }.map_err(|e| launch_failed(rows_name, e))?;
             let cols = module.function(cols_name)?;
             let add = i32::from(!first);
@@ -466,12 +466,16 @@ mod device {
                 highest: true,
             });
             let (lowest, highest) = (i32::from(at.lowest), i32::from(at.highest));
+            let [sum_r, sum_g, sum_b] = &mut planes.sum;
+            let [rows_r, rows_g, rows_b] = &planes.rows;
             let mut launch = self.stream().launch_builder(&cols);
             launch
-                .arg(planes.sum_h.slice_mut())
-                .arg(planes.sum_e.slice_mut())
-                .arg(planes.rows_h.slice())
-                .arg(planes.rows_e.slice())
+                .arg(sum_r.slice_mut())
+                .arg(sum_g.slice_mut())
+                .arg(sum_b.slice_mut())
+                .arg(rows_r.slice())
+                .arg(rows_g.slice())
+                .arg(rows_b.slice())
                 .arg(&w)
                 .arg(&h)
                 .arg(table.slice())
@@ -483,21 +487,23 @@ mod device {
                 .arg(&at.inv_step)
                 .arg(&lowest)
                 .arg(&highest);
-            // SAFETY: both column kernels take the same arguments and int accumulate, writing or
-            // adding into the sums, then (const float* heights, int weighted, float level,
-            // float inv_step, int lowest, int highest); the same bounds hold, along columns,
-            // and a thread reads its own pixel's height, inside the height plane of
-            // width · height, as `field_planes` made it. The shared kernel's block of 32 × 8
-            // reads 2 · 32 · (8 + 2 · radius) floats, `col_bytes`.
+            // SAFETY: both column kernels take the same arguments, the sums in place of the
+            // rows' outputs, then int accumulate, writing or adding into the sums, then (const
+            // float* heights, int weighted, float level, float inv_step, int lowest, int
+            // highest); the same bounds hold, along columns, and a thread reads its own pixel's
+            // height, inside the height plane of width · height, as `field_planes` made it. The
+            // shared kernel's block of 32 × 8 reads 3 · 32 · (8 + 2 · radius) floats,
+            // `col_bytes`.
             unsafe { launch.launch(cols_config) }.map_err(|e| launch_failed(cols_name, e))?;
             Ok(())
         }
 
-        /// The groups' sums in `planes` cleared: no stains, as with no slide on the stage.
+        /// The groups' sums in `planes` cleared: no optical density, as with no slide on the
+        /// stage.
         pub fn field_clear(&self, planes: &mut FieldPlanes) -> Result<()> {
             planes.check()?;
             let stream = self.stream();
-            for plane in [&mut planes.sum_h, &mut planes.sum_e] {
+            for plane in &mut planes.sum {
                 stream
                     .memset_zeros(plane.slice_mut())
                     .map_err(|e| Error::hardware(format!("a field's sums won't clear: {e:?}")))?;
@@ -505,7 +511,7 @@ mod device {
             Ok(())
         }
 
-        /// The groups' summed stains in `planes` lit, into its `rgb`.
+        /// The groups' summed optical density in `planes` lit, into its `rgb`.
         pub fn field_light(&self, planes: &mut FieldPlanes, light: &FieldLight) -> Result<()> {
             planes.check()?;
             let function = self.module(&FIELD)?.function("field_light")?;
@@ -513,8 +519,9 @@ mod device {
             let mut launch = self.stream().launch_builder(&function);
             launch
                 .arg(planes.rgb.slice_mut())
-                .arg(planes.sum_h.slice())
-                .arg(planes.sum_e.slice())
+                .arg(planes.sum[0].slice())
+                .arg(planes.sum[1].slice())
+                .arg(planes.sum[2].slice())
                 .arg(&w)
                 .arg(&h)
                 .arg(&light.intensity)
@@ -523,10 +530,10 @@ mod device {
                 .arg(&light.warmth[0])
                 .arg(&light.warmth[1])
                 .arg(&light.warmth[2]);
-            // SAFETY: `field_light` takes (float* rgb, const float* sum_h, const float* sum_e,
-            // int width, int height, float intensity, float unevenness, float vignetting,
-            // float wr, float wg, float wb), matched here in order and type. Thread (col, row)
-            // reads its value of the sums, width · height, and writes three at
+            // SAFETY: `field_light` takes (float* rgb, const float* sum_r, const float* sum_g,
+            // const float* sum_b, int width, int height, float intensity, float unevenness,
+            // float vignetting, float wr, float wg, float wb), matched here in order and type.
+            // Thread (col, row) reads its value of the sums, width · height, and writes three at
             // 3 · (row · width + col), inside `rgb` of 3 · width · height, as `field_planes`
             // made them.
             unsafe { launch.launch(per_pixel(planes.width, planes.height)) }
@@ -606,6 +613,21 @@ mod tests {
         gpu.upload(&host).unwrap()
     }
 
+    /// The share of the light in red, green and blue through `h` and `e`, by Beer–Lambert.
+    fn light_of(h: f32, e: f32) -> [f32; 3] {
+        let (hv, ev) = ([0.650f32, 0.704, 0.286], [0.072f32, 0.990, 0.105]);
+        std::array::from_fn(|c| 10f32.powf(-(h * hv[c] + e * ev[c])))
+    }
+
+    /// The light `planes` holds at pixel `k`, in red, green and blue.
+    fn light_at(gpu: &crate::CudaBackend, planes: &FieldPlanes, k: usize) -> [f32; 3] {
+        std::array::from_fn(|c| gpu.download(&planes.light[c]).unwrap()[k])
+    }
+
+    fn near(a: [f32; 3], b: [f32; 3]) -> bool {
+        a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-6)
+    }
+
     fn one_tile() -> TileGrid {
         TileGrid {
             first: (0, 0),
@@ -650,17 +672,10 @@ mod tests {
             &mut planes,
         )
         .unwrap();
-        let (h, e) = (
-            gpu.download(&planes.h).unwrap(),
-            gpu.download(&planes.e).unwrap(),
-        );
         for k in 0..32 {
             let (col, row) = ((k % 8) as f32, (k / 8) as f32);
-            assert_eq!(
-                (h[k], e[k]),
-                ((124.0 + col) / 256.0, (126.0 + row) / 256.0),
-                "{k}"
-            );
+            let expected = light_of((124.0 + col) / 256.0, (126.0 + row) / 256.0);
+            assert!(near(light_at(&gpu, &planes, k), expected), "{k}");
         }
     }
 
@@ -677,17 +692,10 @@ mod tests {
             &mut planes,
         )
         .unwrap();
-        let (h, e) = (
-            gpu.download(&planes.h).unwrap(),
-            gpu.download(&planes.e).unwrap(),
-        );
         for k in 0..32 {
             let (col, row) = ((k % 8) as f32, (k / 8) as f32);
-            assert_eq!(
-                (h[k], e[k]),
-                ((124.0 + col) / 256.0, (126.0 + row) / 256.0),
-                "{k}"
-            );
+            let expected = light_of((124.0 + col) / 256.0, (126.0 + row) / 256.0);
+            assert!(near(light_at(&gpu, &planes, k), expected), "{k}");
         }
         // A quarter pixel along: a quarter of the way to the next.
         gpu.field_resample(
@@ -697,7 +705,10 @@ mod tests {
             &mut planes,
         )
         .unwrap();
-        assert!((gpu.download(&planes.h).unwrap()[0] - 124.25 / 256.0).abs() < 1e-6);
+        assert!(near(
+            light_at(&gpu, &planes, 0),
+            light_of(124.25 / 256.0, 126.0 / 256.0)
+        ));
         // Turned a quarter: the sensor's rows run along the tile's columns.
         gpu.field_resample(
             &[&tile],
@@ -706,15 +717,16 @@ mod tests {
             &mut planes,
         )
         .unwrap();
-        let (h, e) = (
-            gpu.download(&planes.h).unwrap(),
-            gpu.download(&planes.e).unwrap(),
-        );
-        assert!(
-            (e[1] - e[0] - 1.0 / 256.0).abs() < 1e-6 && (h[1] - h[0]).abs() < 1e-6,
-            "{:?}",
-            &e[..2]
-        );
+        // The same haematoxylin, and an eosin 1 / 256 more: each colour dimmed by its share.
+        let (first, second) = (light_at(&gpu, &planes, 0), light_at(&gpu, &planes, 1));
+        let eosin = [0.072f32, 0.990, 0.105];
+        for c in 0..3 {
+            let dimmed = 10f32.powf(-eosin[c] / 256.0);
+            assert!(
+                (second[c] / first[c] - dimmed).abs() < 1e-5,
+                "{c}: {first:?} {second:?}"
+            );
+        }
         // Beyond the grid, held at its edge.
         gpu.field_resample(
             &[&tile],
@@ -723,13 +735,10 @@ mod tests {
             &mut planes,
         )
         .unwrap();
-        assert_eq!(
-            (
-                gpu.download(&planes.h).unwrap()[0],
-                gpu.download(&planes.e).unwrap()[0]
-            ),
-            (0.0, 255.0 / 256.0)
-        );
+        assert!(near(
+            light_at(&gpu, &planes, 0),
+            light_of(0.0, 255.0 / 256.0)
+        ));
     }
 
     #[test]
@@ -801,8 +810,8 @@ mod tests {
         for broken in 0..3 {
             let mut planes = gpu.field_planes(8, 4).unwrap();
             match broken {
-                0 => planes.h = gpu.zeros(31).unwrap(),
-                1 => planes.sum_e = gpu.zeros(33).unwrap(),
+                0 => planes.light[0] = gpu.zeros(31).unwrap(),
+                1 => planes.sum[1] = gpu.zeros(33).unwrap(),
                 _ => planes.rgb = gpu.zeros(95).unwrap(),
             }
             assert!(
@@ -853,60 +862,71 @@ mod tests {
     fn a_blur_in_shared_memory_or_not_is_the_same_and_adds_up() {
         let gpu = crate::cuda_or_skip!();
         let (w, h) = (300usize, 40usize);
-        let input: Vec<f32> = (0..w * h)
-            .map(|k| ((k * 37) % 101) as f32 / 101.0)
-            .collect();
-        for radius in [1usize, 60, 100, 3_000] {
-            // Rows and columns in shared memory, rows only, then neither.
+        // Each colour its own light, from 0.05 to 1: the density of its blur goes into the sum.
+        let inputs: [Vec<f32>; 3] = std::array::from_fn(|c| {
+            (0..w * h)
+                .map(|k| 0.05 + 0.95 * ((k * (37 + 4 * c)) % 101) as f32 / 101.0)
+                .collect()
+        });
+        for radius in [1usize, 60, 61, 2_000] {
+            // Rows and columns in shared memory, rows only, then neither: the three colours' row
+            // of 256 and its halo fit to a radius of 1,920, their 32 × 8 to 60.
             let weights: Vec<f32> = (0..=2 * radius)
                 .map(|i| 1.0 / (1.0 + (i as f32 - radius as f32).abs()))
                 .collect();
             let total: f32 = weights.iter().sum();
             let weights: Vec<f32> = weights.iter().map(|x| x / total).collect();
             let mut planes = gpu.field_planes(w as u32, h as u32).unwrap();
-            planes.h = gpu.upload(&input).unwrap();
-            planes.e = gpu
-                .upload(&input.iter().map(|x| 1.0 - x).collect::<Vec<_>>())
-                .unwrap();
+            for (plane, input) in planes.light.iter_mut().zip(&inputs) {
+                *plane = gpu.upload(input).unwrap();
+            }
             gpu.field_blur(&mut planes, &weights, true).unwrap();
-            let once = gpu.download(&planes.sum_h).unwrap();
-            let expected = host_blur(&input, w, h, &weights);
-            assert_eq!((once.len(), expected.len()), (w * h, w * h));
-            let worst = once
-                .iter()
-                .zip(&expected)
-                .map(|(a, b)| (a - b).abs())
-                .fold(0.0, f32::max);
-            assert!(worst < 1e-5, "radius {radius}: {worst}");
-            gpu.field_blur(&mut planes, &weights, false).unwrap();
-            let twice = gpu.download(&planes.sum_h).unwrap();
-            assert!(
-                twice
+            for (c, (sum, input)) in planes.sum.iter().zip(&inputs).enumerate() {
+                let once = gpu.download(sum).unwrap();
+                let expected: Vec<f32> = host_blur(input, w, h, &weights)
                     .iter()
-                    .zip(&once)
-                    .all(|(a, b)| (a - 2.0 * b).abs() < 1e-5),
-                "added, radius {radius}"
-            );
-            let e = gpu.download(&planes.sum_e).unwrap();
-            assert!(
-                e.iter()
-                    .zip(&twice)
-                    .all(|(e, h)| (e + h - 2.0).abs() < 1e-4),
-                "eosin too, radius {radius}"
-            );
+                    .map(|v| -v.log10())
+                    .collect();
+                assert_eq!((once.len(), expected.len()), (w * h, w * h));
+                let worst = once
+                    .iter()
+                    .zip(&expected)
+                    .map(|(a, b)| (a - b).abs())
+                    .fold(0.0, f32::max);
+                assert!(worst < 1e-5, "radius {radius}, colour {c}: {worst}");
+            }
+            let once: Vec<Vec<f32>> = planes
+                .sum
+                .iter()
+                .map(|p| gpu.download(p).unwrap())
+                .collect();
+            gpu.field_blur(&mut planes, &weights, false).unwrap();
+            for (c, (sum, once)) in planes.sum.iter().zip(&once).enumerate() {
+                let twice = gpu.download(sum).unwrap();
+                assert!(
+                    twice
+                        .iter()
+                        .zip(once)
+                        .all(|(a, b)| (a - 2.0 * b).abs() < 1e-5),
+                    "added, radius {radius}, colour {c}"
+                );
+            }
         }
     }
 
     #[test]
-    fn a_field_is_lit_by_beer_lambert_and_its_light() {
+    fn a_field_is_lit_through_its_optical_density_and_its_light() {
         let gpu = crate::cuda_or_skip!();
         let (w, h) = (4u32, 2u32);
         let mut planes = gpu.field_planes(w, h).unwrap();
         let stains: Vec<f32> = (0..8).map(|k| k as f32 * 0.1).collect();
-        planes.sum_h = gpu.upload(&stains).unwrap();
-        planes.sum_e = gpu
-            .upload(&stains.iter().map(|x| 0.5 * x).collect::<Vec<_>>())
-            .unwrap();
+        let (hv, ev) = ([0.650f32, 0.704, 0.286], [0.072f32, 0.990, 0.105]);
+        let od = |k: usize, c: usize| stains[k] * hv[c] + 0.5 * stains[k] * ev[c];
+        for (c, plane) in planes.sum.iter_mut().enumerate() {
+            *plane = gpu
+                .upload(&(0..8).map(|k| od(k, c)).collect::<Vec<_>>())
+                .unwrap();
+        }
         let light = FieldLight {
             intensity: 1_000.0,
             unevenness: 0.1,
@@ -915,7 +935,6 @@ mod tests {
         };
         gpu.field_light(&mut planes, &light).unwrap();
         let rgb = gpu.download(&planes.rgb).unwrap();
-        let (hv, ev) = ([0.650f32, 0.704, 0.286], [0.072f32, 0.990, 0.105]);
         for k in 0..8 {
             let (col, row) = ((k % 4) as f32, (k / 4) as f32);
             let u = (col + 0.5) / 4.0 * 2.0 - 1.0;
@@ -924,8 +943,7 @@ mod tests {
                 * (1.0 + 0.1 * (0.6 * u - 0.3 * v + 0.1 * u * v))
                 * (1.0 - 0.2 * (u * u + v * v) / 2.0);
             for c in 0..3 {
-                let od = stains[k] * hv[c] + 0.5 * stains[k] * ev[c];
-                let expected = lit * light.warmth[c] * 10f32.powf(-od);
+                let expected = lit * light.warmth[c] * 10f32.powf(-od(k, c));
                 assert!(
                     (rgb[3 * k + c] - expected).abs() < 1e-3 * expected,
                     "{k} {c}: {} against {expected}",

@@ -256,8 +256,9 @@ pub(crate) mod field {
 
     #[test]
     fn a_flat_section_is_drawn_as_before_bit_for_bit() {
-        // The fields' fingerprints as drawn before P3.05a, at 5×, at 20× moving, and at 50×
-        // far from focus.
+        // The fields' fingerprints at 5×, at 20× moving, and at 50× far from focus. P3.05a's
+        // levels left them as they were; they were taken again when the light was blurred, not
+        // the stains.
         let moving = Motion {
             velocity: (300.0, -120.0),
             exposure: 0.004,
@@ -265,9 +266,9 @@ pub(crate) mod field {
         };
         let flat = sample(Surface::FLAT);
         for (m, na, angle, focus, motion, before) in [
-            (5.0, 0.14, 0.0, 2.0, Motion::STILL, 0x2684_e43c_91c2_2204),
-            (20.0, 0.42, 0.3, 1.0, moving, 0x1629_e01b_fc6b_991e),
-            (50.0, 0.55, -0.2, 8.0, Motion::STILL, 0xf222_6238_5a06_eb7c),
+            (5.0, 0.14, 0.0, 2.0, Motion::STILL, 0x7d79_6e66_e971_08da),
+            (20.0, 0.42, 0.3, 1.0, moving, 0xe402_7ffb_ea54_8a61),
+            (50.0, 0.55, -0.2, 8.0, Motion::STILL, 0x1a4f_e195_8aab_d2f4),
         ] {
             let fov = view(m, na, angle, 160, 120);
             let f = field_moving(&flat, &fov, &motion, &Light::default(), focus).unwrap();

@@ -849,11 +849,12 @@ mod tests {
             exposure: 0.004,
             line_time: 1e-5,
         };
-        // The fields' fingerprints on this machine's GPU before P3.05a.
+        // The fields' fingerprints on this machine's GPU. P3.05a's levels left them as they
+        // were; they were taken again when the light was blurred, not the stains.
         for (m, na, angle, focus, motion, before) in [
-            (5.0, 0.14, 0.0, 2.0, Motion::STILL, 0xb1c0_c42d_75cb_1b7c),
-            (20.0, 0.42, 0.3, 1.0, moving, 0x1ce8_4184_259a_7ddc),
-            (50.0, 0.55, -0.2, 8.0, Motion::STILL, 0x1ab1_685b_6643_28e0),
+            (5.0, 0.14, 0.0, 2.0, Motion::STILL, 0x1f37_dec0_a9ed_8d7e),
+            (20.0, 0.42, 0.3, 1.0, moving, 0x376d_3aa0_e0a3_23b2),
+            (50.0, 0.55, -0.2, 8.0, Motion::STILL, 0xd487_631f_93e5_e638),
         ] {
             let fov = FieldOfView {
                 centre: (1_000.0, 1_000.0),
