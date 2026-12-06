@@ -414,6 +414,11 @@ fn a_frame_that_isnt_one_or_cant_be_a_pyramid_is_refused_and_a_cancel_leaves_not
         (json!({ "name": "" }), "a pyramid of no name"),
         (json!({ "band_rows": 0 }), "bands of 0 rows"),
         (json!({ "band_rows": 50_000 }), "a region holds"),
+        // Rows of 700 pixels of 16-bit colour, 4,200 bytes: 64 MiB holds 15,978.
+        (
+            json!({ "recipe": "deep", "band_rows": 20_000 }),
+            "bands of 20000 rows of 4200 bytes: a region holds 15978",
+        ),
         (json!({ "frames": 1 }), "unknown field"),
     ] {
         let why = refused(&mut frames, params.clone());

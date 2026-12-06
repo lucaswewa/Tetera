@@ -100,18 +100,17 @@ impl Workflow for Pyramid {
                     )));
                 }
             };
-            let mut new = NewPyramid::new(&name, size, channels, sample)
+            // Every saved dataset has its pixel's size: the store refuses one without.
+            let new = NewPyramid::new(&name, size, channels, sample)
                 .summary(&format!("Frame {n} of {}, {read}.", about.name))
-                .dataset(&about.id);
-            if about.pixel_size_um > 0.0 {
-                new = new.pixel_size_um(about.pixel_size_um);
-            }
+                .dataset(&about.id)
+                .pixel_size_um(about.pixel_size_um);
             Ok(new)
         };
         let (made, look) = match frame.image()? {
             Input::Raw(raw) => {
-                let white = (raw.bits < 16).then(|| json!({ "white": (1u32 << raw.bits) - 1 }));
-                (write(instrument, &raw.sites, &pyramid, asked)?, white)
+                let white = json!({ "white": (1u32 << raw.bits) - 1 });
+                (write(instrument, &raw.sites, &pyramid, asked)?, Some(white))
             }
             Input::U8(image) => (write(instrument, &image, &pyramid, asked)?, None),
             Input::U16(image) => (write(instrument, &image, &pyramid, asked)?, None),

@@ -1,6 +1,7 @@
 //! P3.03a: deep zoom. Deep Zoom's levels against a pyramid's; paths read to their end; the DZI
 //! file; the look; and over HTTP, each level's tiles against the pyramid's pixels, the levels it
-//! lacks made by averaging, and what isn't a tile refused.
+//! lacks made by averaging, and what isn't a tile refused. P3.03a′: tiles kept, and within their
+//! limits. P3.03b: a pyramid exported as Deep Zoom's files, the same bytes as served.
 
 use super::cache::{Blocks, FOLDER, ZoomLimits};
 use super::levels::Levels;
@@ -1046,4 +1047,17 @@ fn an_export_says_how_far_it_is_and_stops_when_told() {
     .unwrap_err();
     assert_eq!(why.kind(), ErrorKind::Cancelled);
     assert!(asked < told.len());
+}
+
+#[test]
+fn an_export_is_told_of_the_first_tile_of_each_hundredth_alone() {
+    let told = |n: usize| -> Vec<usize> { (0..n).filter(|&i| export::hundredth(i, n)).collect() };
+    let tens: Vec<usize> = (0..100).map(|k| k * 10).collect();
+    assert_eq!(told(1_000), tens);
+    // A hundredth of 250 is 2.5 tiles: each is told at its first.
+    let quarter = told(250);
+    assert_eq!((quarter.len(), &quarter[..5]), (100, &[0, 3, 5, 8, 10][..]));
+    // Fewer than a hundred, each is told.
+    assert_eq!(told(73), (0..73).collect::<Vec<_>>());
+    assert_eq!(told(1), [0]);
 }

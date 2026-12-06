@@ -48,6 +48,12 @@ pub fn order(levels: &Levels) -> Vec<(u32, [u32; 2])> {
     all
 }
 
+/// Whether tile `i` of `n` is the first of a hundredth of them: the export is told of those
+/// alone, a hundred times at most.
+pub fn hundredth(i: usize, n: usize) -> bool {
+    i == 0 || i * 100 / n != (i - 1) * 100 / n
+}
+
 /// Writes `pyramid`'s DZI file and every tile, through `look`, as a zip to `path`: its bytes.
 /// `step(done, message)` is called as it goes, a hundred times at most: an error from it stops
 /// the export.
@@ -72,7 +78,7 @@ pub fn write(
     let blocks = Blocks::new(MEMORY);
     let n = all.len();
     for (i, &(level, tile)) in all.iter().enumerate() {
-        if i == 0 || i * 100 / n != (i - 1) * 100 / n {
+        if hundredth(i, n) {
             step(i as f64 / n as f64, &format!("{i} of {n} tiles"))?;
         }
         let (jpeg, _) = encoded(&levels, pyramid, level, tile, look, &blocks)?;
