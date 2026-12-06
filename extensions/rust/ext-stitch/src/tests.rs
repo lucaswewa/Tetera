@@ -542,6 +542,7 @@ fn the_stage_puts_each_tile_where_the_geometry_says() {
             z: 5.0,
         }),
         time_ms: 0.0,
+        name: None,
     };
     let mut about = DatasetAbout {
         id: "d".into(),

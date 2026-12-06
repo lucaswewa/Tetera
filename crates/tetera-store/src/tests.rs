@@ -259,12 +259,12 @@ fn a_dataset_reads_back_exactly_in_8_and_16_bits_raw_or_grey() {
 }
 
 #[test]
-fn a_frame_written_with_metadata_of_the_callers_keeps_it() {
+fn a_frame_written_with_metadata_or_a_name_of_the_callers_keeps_it() {
     let scratch = Scratch::new();
     let store = Store::open(&scratch.0).unwrap();
     store.create_project("p").unwrap();
-    let (_pool, frames) = frames(bayer16(), 2);
-    let mut w = store.create_dataset("p", spec(bayer16(), 2)).unwrap();
+    let (_pool, frames) = frames(bayer16(), 3);
+    let mut w = store.create_dataset("p", spec(bayer16(), 3)).unwrap();
     let mut meta = frames[0].meta().clone();
     meta.position = Some(tetera_core::StagePos::new(
         tetera_core::Um(1.0),
@@ -273,11 +273,36 @@ fn a_frame_written_with_metadata_of_the_callers_keeps_it() {
     ));
     assert_ne!(meta, *frames[0].meta());
     w.append_as(&frames[0], meta.clone()).unwrap();
-    w.append(&frames[1]).unwrap();
-    let r = store.read(&w.finish().unwrap().id).unwrap();
-    assert_eq!(r.read(0).unwrap(), expected(&frames[0]));
-    assert_eq!(r.read(1).unwrap(), expected(&frames[1]));
-    assert_eq!(r.metadata().frames, [meta, frames[1].meta().clone()]);
+    // A name, P3.04a's: kept beside the frame's own metadata.
+    let named = frames[1].meta().clone();
+    w.append_named(expected(&frames[1]), named.clone(), Some("A1".into()))
+        .unwrap();
+    w.append(&frames[2]).unwrap();
+    let info = w.finish().unwrap();
+    let r = store.read(&info.id).unwrap();
+    for (i, frame) in frames.iter().enumerate() {
+        assert_eq!(r.read(i as u64).unwrap(), expected(frame));
+    }
+    let metadata = r.metadata();
+    assert_eq!(
+        metadata.frames,
+        [meta.clone(), named, frames[2].meta().clone()]
+    );
+    assert_eq!(metadata.names, [None, Some("A1".to_owned()), None]);
+    assert_eq!(
+        (0..4).map(|i| metadata.name(i)).collect::<Vec<_>>(),
+        [None, Some("A1"), None, None]
+    );
+    let file = read_json(&scratch.0.join(&info.path).join(METADATA));
+    assert_eq!(file["names"], json!([null, "A1", null]));
+
+    // None named: none kept, and the file has no names at all.
+    let mut w = store.create_dataset("p", spec(bayer16(), 1)).unwrap();
+    w.append_named(expected(&frames[0]), meta, None).unwrap();
+    let info = w.finish().unwrap();
+    assert!(store.read(&info.id).unwrap().metadata().names.is_empty());
+    let file = read_json(&scratch.0.join(&info.path).join(METADATA));
+    assert!(file.get("names").is_none(), "{file}");
 }
 
 #[test]

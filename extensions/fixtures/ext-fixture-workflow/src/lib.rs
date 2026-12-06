@@ -120,11 +120,7 @@ fn tour(instrument: &Instrument<'_>, x: f64) -> Result<Value, Stop> {
         })
         .err()
         .map(|why| why.to_string());
-    instrument.dataset(NewDataset {
-        project: "p".into(),
-        name: "d".into(),
-        frames: 2,
-    })?;
+    instrument.dataset(NewDataset::new("p", "d", 2))?;
     let raw = instrument.snap(&Snap::default())?;
     let seen = instrument.snap(&Snap {
         recipe: Some("view".into()),

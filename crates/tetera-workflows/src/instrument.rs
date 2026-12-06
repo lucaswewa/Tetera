@@ -6,7 +6,8 @@
 //! - **A frame** is the first exposed once the stage has been still for its settle. Its original
 //!   is a copy, kept until the workflow frees it, as the camera has few buffers.
 //! - **A cancel** is heard in every wait, within 50 ms. It stops the stage.
-//! - **A dataset** left open at the end is finished with the frames it has.
+//! - **A dataset** is written behind the run ([`behind`]): a frame added is queued, and written
+//!   while the stage moves on. One left open at the end is finished with the frames it has.
 //! - **A saved dataset** can be read, as a compute run reads one (`reading`).
 
 use crate::autofocus::{AutofocusRequest, FocusRig, autofocus_while};
@@ -29,14 +30,17 @@ use tetera_ext_sdk::instrument::Request;
 use tetera_hal::camera::{Camera, CameraConfig, FrameSink};
 use tetera_hal::illumination::Illumination;
 use tetera_hal::objective::Objective;
-use tetera_hal::stage::{Stage, StageReading};
+use tetera_hal::stage::{Axis, Stage, StageCapabilities, StageReading};
 use tetera_imaging::Mosaic;
 use tetera_pipeline::{Recipe, Registry, Value};
 use tetera_store::calibration::{CalibrationSet, Calibrations};
 use tetera_store::{
-    ArtifactWriter, DatasetInfo, DatasetSpec, DatasetWriter, MadeArtifact, Maker, NewArtifact,
-    Samples, Store,
+    ArtifactWriter, DatasetInfo, DatasetSpec, MadeArtifact, Maker, NewArtifact, Samples, Store,
 };
+
+mod behind;
+
+use behind::Behind;
 
 /// How long a move may take to end.
 const MOVE: Duration = Duration::from_secs(60);
@@ -176,8 +180,8 @@ struct Driver<'a> {
     originals: BTreeMap<u64, (Mosaic, FrameMeta)>,
     /// The recipes its frames go through.
     recipes: Recipes<'a>,
-    /// The dataset open.
-    writer: Option<DatasetWriter>,
+    /// The dataset open, written behind the run.
+    writer: Option<Behind>,
     /// Those finished.
     made: Vec<DatasetInfo>,
     /// The saved datasets read.
@@ -294,6 +298,7 @@ impl<'a> Driver<'a> {
                 layout.height,
                 crate::geometry::measured(rig.calibration),
             ),
+            travel: travel(&rig.stage.capabilities())?,
         })
     }
 
@@ -480,23 +485,38 @@ impl<'a> Driver<'a> {
                 "workflow": self.about,
             }),
         };
-        self.writer = Some(rig.store.create_dataset(&new.project, spec)?);
+        let mut spec = spec;
+        if let Some(plan) = new.plan {
+            spec.instrument["plan"] = plan;
+        }
+        let writer = rig.store.create_dataset(&new.project, spec)?;
+        let id = writer.id().to_owned();
+        self.writer = Some(Behind::start(&id, new.frames, writer)?);
         Ok(())
     }
 
-    fn add(&mut self, frame: u64) -> Result<u64> {
+    /// Queues frame `frame` for the dataset, named `name`: how many it has. A write that failed
+    /// is said, and the dataset, cleared, is no longer open.
+    fn add(&mut self, frame: u64, name: Option<String>) -> Result<u64> {
+        if let Some(name) = &name {
+            check_name(name)?;
+        }
         let (mosaic, meta) = self
             .originals
             .get(&frame)
             .ok_or_else(|| Error::not_found(format!("there is no frame {frame}")))?;
         let writer = self.writer.as_mut().ok_or_else(no_dataset)?;
-        writer.append_samples(Samples::U16(mosaic.sites().to_vec()), meta.clone())?;
-        Ok(writer.written())
+        let samples = Samples::U16(mosaic.sites().to_vec());
+        let added = writer.add((samples, meta.clone(), name));
+        if writer.ended() {
+            self.writer = None;
+        }
+        added
     }
 
     fn finish(&mut self) -> Result<calls::Made> {
         let writer = self.writer.take().ok_or_else(no_dataset)?;
-        let info = writer.finish()?;
+        let info = writer.written()?.finish()?;
         (self.control.made)(&info);
         let made = calls::Made {
             id: info.id.clone(),
@@ -517,7 +537,7 @@ impl<'a> Driver<'a> {
     /// The dataset that artifact `name` is kept with: `named`, if it names one, else the one
     /// that is open, or the last one finished.
     fn kept_with(&self, name: &str, named: Option<String>) -> Result<String> {
-        let open = self.writer.as_ref().map(DatasetWriter::id);
+        let open = self.writer.as_ref().map(Behind::id);
         let last = || self.made.last().map(|info| info.id.as_str());
         let dataset = named.as_deref().or(open).or_else(last).ok_or_else(|| {
             Error::invalid_argument(format!(
@@ -531,7 +551,7 @@ impl<'a> Driver<'a> {
     /// Each is done, whatever becomes of the others; the first that fails is the error.
     fn end(&mut self) -> Result<()> {
         let left = match &self.writer {
-            Some(writer) if writer.written() > 0 => self.finish().map(drop),
+            Some(writer) if writer.added() > 0 => self.finish().map(drop),
             _ => Ok(()),
         };
         let stage = self.rig.stage;
@@ -552,6 +572,30 @@ impl<'a> Driver<'a> {
 
 fn no_dataset() -> Error {
     Error::invalid_argument("no dataset is open")
+}
+
+/// Whether `name` can name a frame in a dataset: not blank, and not too long.
+fn check_name(name: &str) -> Result<()> {
+    let most = calls::MAX_NAME;
+    if name.trim().is_empty() || name.chars().count() > most {
+        return Err(Error::invalid_argument(format!(
+            "a frame named {name:?}: a name is up to {most} characters, not blank"
+        )));
+    }
+    Ok(())
+}
+
+/// How far a stage of `capabilities` goes.
+fn travel(capabilities: &StageCapabilities) -> Result<calls::Travel> {
+    let span = |axis| -> Result<[f64; 2]> {
+        let travel = capabilities.axis(axis)?.travel;
+        Ok([travel.min, travel.max])
+    };
+    Ok(calls::Travel {
+        x: span(Axis::X)?,
+        y: span(Axis::Y)?,
+        z: span(Axis::Z)?,
+    })
 }
 
 fn camera(config: &CameraConfig) -> calls::Camera {
@@ -592,7 +636,7 @@ impl Instrument for Driver<'_> {
             Request::Snap(how) => self.snap(how),
             Request::Autofocus => Answer::of(&self.autofocus()?),
             Request::Dataset(new) => Answer::of(&self.dataset(new)?),
-            Request::Add { frame } => Answer::of(&self.add(frame)?),
+            Request::Add { frame, name } => Answer::of(&self.add(frame, name)?),
             Request::Finish => Answer::of(&self.finish()?),
             Request::Progress { done, message } => progress(self.control, done, &message),
             Request::DatasetInfo { dataset } => {

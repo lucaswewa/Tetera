@@ -10,6 +10,9 @@
 //!   on with `?`, and so ends.
 //! - **A frame is the host's memory,** lent until its [`Frame`] drops. At most [`MAX_FRAMES`]
 //!   are lent at once: those taken and those read from datasets, together.
+//! - **A frame added to a dataset is written behind the run** (P3.04a): [`Instrument::add`]
+//!   returns once the host has it, and the frame is written while the stage moves on. A write
+//!   that fails is said at the next `add`, or at [`Instrument::finish`].
 //!
 //! Positions are in µm, and times in ms.
 
@@ -21,6 +24,9 @@ use std::collections::BTreeMap;
 
 /// The most frames lent to a run at once.
 pub const MAX_FRAMES: usize = 8;
+
+/// The longest name a frame added to a dataset may have, in characters (P3.04a).
+pub const MAX_NAME: usize = 64;
 
 /// What a workflow asks of the instrument.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -52,6 +58,10 @@ pub enum Request {
     Add {
         /// The frame's number.
         frame: u64,
+        /// Its name in the dataset, such as a place's (P3.04a): up to [`MAX_NAME`]
+        /// characters, not blank.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
     },
     /// Finishes it: a [`Made`].
     Finish,
@@ -120,6 +130,38 @@ pub struct State {
     pub field: [f64; 2],
     /// How a frame's pixels lie on the stage (P3.02b).
     pub geometry: Geometry,
+    /// How far the stage goes (P3.04a).
+    pub travel: Travel,
+}
+
+/// How far the stage goes along each axis, its least and its most, µm (P3.04a). A move
+/// beyond it is refused.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Travel {
+    /// Along x.
+    pub x: [f64; 2],
+    /// Along y.
+    pub y: [f64; 2],
+    /// Along z.
+    pub z: [f64; 2],
+}
+
+impl Travel {
+    /// Whether `at` is within it: if not, which coordinate isn't, and the travel.
+    pub fn check(&self, at: Position) -> Result<(), String> {
+        for (axis, v, [lo, hi]) in [
+            ("x", at.x, self.x),
+            ("y", at.y, self.y),
+            ("z", at.z, self.z),
+        ] {
+            if !(lo..=hi).contains(&v) {
+                return Err(format!(
+                    "{axis} {v} µm is beyond the stage's travel, {lo} to {hi} µm"
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// How a frame's pixels lie on the stage (P3.02b): from the calibration, or else from the
@@ -225,6 +267,30 @@ pub struct NewDataset {
     pub name: String,
     /// How many frames it takes, at most.
     pub frames: u64,
+    /// The workflow's plan, such as a scan's places, kept in the dataset's metadata as it is
+    /// given (P3.04a).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<serde_json::Value>,
+}
+
+impl NewDataset {
+    /// Dataset `name` in `project`, of `frames` frames at most, without a plan.
+    pub fn new(project: &str, name: &str, frames: u64) -> Self {
+        Self {
+            project: project.to_owned(),
+            name: name.to_owned(),
+            frames,
+            plan: None,
+        }
+    }
+
+    /// It with `plan`, kept in its metadata.
+    pub fn plan(self, plan: serde_json::Value) -> Self {
+        Self {
+            plan: Some(plan),
+            ..self
+        }
+    }
 }
 
 /// A dataset, finished.
@@ -264,12 +330,15 @@ pub struct DatasetAbout {
 }
 
 /// Where and when one of a dataset's frames was taken.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Place {
     /// Where the stage was, if the dataset holds it.
     pub position: Option<Position>,
     /// When its exposure started, ms after the first frame's.
     pub time_ms: f64,
+    /// Its name, if the workflow that added it gave one (P3.04a).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// A frame read from a dataset, as the host answers (API 1.1).
@@ -410,12 +479,23 @@ impl<'a> Instrument<'a> {
     }
 
     /// Adds `frame` to the dataset, as the camera took it, with its position: how many it has.
+    /// It is written behind the run: a write that fails is said at the next `add`, or at
+    /// [`finish`](Self::finish). The frame may be dropped as soon as this returns.
     pub fn add(&self, frame: &Frame<'_>) -> Result<u64, Stop> {
         let frame = frame.snapped.frame;
-        self.answer(&Request::Add { frame })
+        self.answer(&Request::Add { frame, name: None })
     }
 
-    /// Finishes the dataset. One left open is finished when the run ends, if it has frames.
+    /// Adds `frame` as [`add`](Self::add) does, named `name` in the dataset, such as a place's
+    /// (P3.04a): up to [`MAX_NAME`] characters, not blank.
+    pub fn add_named(&self, frame: &Frame<'_>, name: &str) -> Result<u64, Stop> {
+        let frame = frame.snapped.frame;
+        let name = Some(name.to_owned());
+        self.answer(&Request::Add { frame, name })
+    }
+
+    /// Finishes the dataset, once its frames are written. One left open is finished when the
+    /// run ends, if it has frames.
     pub fn finish(&self) -> Result<Made, Stop> {
         self.answer(&Request::Finish)
     }

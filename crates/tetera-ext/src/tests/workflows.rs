@@ -120,6 +120,11 @@ impl Instrument for &mut Pretend {
                     calibration: Some(3),
                     ..geometry(0.65, 2016, 1344)
                 },
+                travel: Travel {
+                    x: [0.0, 100_000.0],
+                    y: [0.0, 75_000.0],
+                    z: [0.0, 10_000.0],
+                },
             }),
             Request::Move { to } => Answer::of(&to),
             Request::Light(light) => Answer::of(&light),
@@ -181,6 +186,7 @@ impl Instrument for &mut Pretend {
                     Place {
                         position: Some(at),
                         time_ms: 0.0,
+                        name: None,
                     };
                     3
                 ],
@@ -267,6 +273,7 @@ fn each_call_reaches_the_instrument_and_its_answer_the_workflow() {
                     "pixel_size_um": 0.65, "width": 2016, "height": 1344, "angle_deg": 0.6,
                     "camera_to_stage": [[0.65, -0.0068], [0.0068, 0.65]], "calibration": 3,
                 },
+                "travel": { "x": [0.0, 100_000.0], "y": [0.0, 75_000.0], "z": [0.0, 10_000.0] },
             },
             "moved": { "x": 40.0, "y": 2.0, "z": 3.0 },
             "light": { "channel": "white", "on": true, "intensity": 0.5 },
@@ -312,14 +319,13 @@ fn each_call_reaches_the_instrument_and_its_answer_the_workflow() {
                 gain: None
             }),
             recipe("missing", None),
-            Request::Dataset(NewDataset {
-                project: "p".into(),
-                name: "d".into(),
-                frames: 2
-            }),
+            Request::Dataset(NewDataset::new("p", "d", 2)),
             Request::Snap(Snap::default()),
             recipe("view", Some(0.0)),
-            Request::Add { frame: 1 },
+            Request::Add {
+                frame: 1,
+                name: None
+            },
             Request::Autofocus,
             Request::Finish,
             // Dropped in reverse.

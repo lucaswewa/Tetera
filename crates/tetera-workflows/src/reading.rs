@@ -83,9 +83,11 @@ impl Reads {
         let each = metadata
             .frames
             .iter()
-            .map(|f| calls::Place {
+            .enumerate()
+            .map(|(i, f)| calls::Place {
                 position: f.position.map(position),
                 time_ms: first.map_or(0.0, |t| (f.exposure_start.0 as f64 - t.0 as f64) / 1e6),
+                name: metadata.name(i).map(str::to_owned),
             })
             .collect();
         Ok(calls::DatasetAbout {

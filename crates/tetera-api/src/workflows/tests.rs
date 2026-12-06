@@ -155,7 +155,7 @@ async fn the_catalogue_says_each_workflow_its_parameters_and_its_extension() {
     );
     assert_eq!(
         spiral["extension"],
-        json!({ "id": "org.tetera.samples.spiral-scan", "version": "0.1.0" })
+        json!({ "id": "org.tetera.samples.spiral-scan", "version": "0.2.0" })
     );
     let required = &spiral["parameters"]["required"];
     assert_eq!(required, &json!(["project", "name", "frames"]));
@@ -237,9 +237,12 @@ async fn a_spiral_is_a_job_into_a_dataset_and_the_live_view_goes_on() {
     );
     let dataset = &job["result"]["datasets"][0];
     let id = dataset["id"].as_str().unwrap();
+    let mut result = job["result"]["result"].clone();
+    let adds = result["add_ms"].take();
+    assert!(adds["median"].as_f64().unwrap() <= adds["longest"].as_f64().unwrap());
     assert_eq!(
-        job["result"]["result"],
-        json!({ "dataset": id, "frames": 5, "spacing_um": 8.0 })
+        result,
+        json!({ "dataset": id, "frames": 5, "spacing_um": 8.0, "add_ms": null })
     );
     assert!(job["result"]["seconds"].as_f64().unwrap() > 0.0);
     assert_eq!(log(&job)[0], format!("dataset {id} in p: 5 frames"));
@@ -258,6 +261,19 @@ async fn a_spiral_is_a_job_into_a_dataset_and_the_live_view_goes_on() {
             .contains("org.tetera.samples.spiral-scan"),
         "{instrument}"
     );
+    // Each frame named, and the spiral kept as the plan (P3.04a).
+    let names: Vec<_> = (0..5).map(|i| metadata.name(i).unwrap()).collect();
+    assert_eq!(
+        names,
+        ["point 1", "point 2", "point 3", "point 4", "point 5"]
+    );
+    let plan = &instrument["plan"];
+    assert_eq!(
+        (&plan["kind"], &plan["spacing_um"]),
+        (&json!("spiral"), &json!(8.0))
+    );
+    let centre = ["x", "y", "z"].map(|axis| here[axis].clone());
+    assert_eq!(plan["centre"], json!(centre), "{plan}");
     let at: Vec<[f64; 2]> = metadata
         .frames
         .iter()
