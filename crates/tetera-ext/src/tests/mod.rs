@@ -23,6 +23,7 @@ mod python;
 mod python_artifacts;
 mod python_workflows;
 mod raw;
+mod scans;
 mod stitch;
 mod supervised;
 mod worker;
