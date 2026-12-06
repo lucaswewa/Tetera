@@ -274,7 +274,8 @@ mod tests {
             Some(Sample {
                 seed: 3,
                 thickness: 3.5,
-                folds: true
+                folds: true,
+                surface: None
             })
         );
         assert_eq!(

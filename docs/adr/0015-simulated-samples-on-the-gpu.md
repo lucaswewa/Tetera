@@ -1,8 +1,8 @@
 # ADR-0015: Simulated samples on the GPU
 
 - Status: Accepted
-- Date: 2026-11-27
-- Phase: P1.11a; the GPU and the tiles, P1.11b
+- Date: 2026-11-27; amended 2026-12-06
+- Phase: P1.11a; the GPU and the tiles, P1.11b; the section's surface, P3.05a
 
 ## Context
 
@@ -56,3 +56,39 @@
 - **Synthetic images from a generative model:** realistic, but not deterministic across machines, slow, and with no physical stains to blur and illuminate.
 - **Permutation-table noise,** Perlin's original: a 512-entry table to share with the GPU, and a period of 256 lattice cells, short on a 100 mm slide.
 - **Single precision positions:** too coarse on a 100 mm slide for the 0.05 µm a 50× pixel needs.
+
+## Amendment: P3.05a, the section's surface, seen
+
+- Date: 2026-12-06
+
+### Decision
+
+1. **The section's lower face is a surface:** a plane tilted about a pivot, and a gentle bow, a Gaussian bump many millimetres wide. Its height is 0 at the pivot, bow and all; the service's pivot is the simulator's start. Folds stay as they were, a doubled thickness on the surface, and a nucleus's depth stays relative to the lower face.
+2. **Each pixel's blur comes from its own distance to focus,** as a blend of blurs that don't vary, after Nagy and O'Leary (1998):
+   - the field is drawn as if the section were flat at a few heights, its levels, a quarter of the depth of field apart, that cover the surface under the frame and the stage's travel during it;
+   - each depth group is resampled once, and blurred once for each level;
+   - each pixel takes the two levels either side of its height, linearly: hat functions on the levels, which sum to one;
+   - the blend is of optical density, before Beer–Lambert, which stays a single pass.
+3. **A flat section is one level, drawn as before, bit for bit,** on the CPU and the GPU.
+4. **The camera holds its focus within reach of the section where the frame looks,** at the surface under the frame's middle, not at the slide's plane: a section far from its pivot can still be in focus.
+5. **The surface is one of the simulator's truths:** on in the service by default, with small values (Q70), flat under `Truths::ideal()`. A sample loaded may bring its own. Tilts beyond 20 µm a mm, bows beyond 20 µm, and widths outside 1 to 100 mm are refused.
+
+### Consequences
+
+- **Gains:** focus changes across a slide, and across a frame, as on a real one, for focus tracking, focus maps and depth from focus to find.
+- **Costs:**
+  - each level is a blur of every depth group: two levels for a frame at the defaults, and up to about 40 at 20× at the steepest tilt and bow. On the GPU at the defaults, a full field takes 15 ms at 10× against 11 ms flat, and 88 ms at 50× against 48 ms;
+  - between two levels, the blend is within 1.3 % of the light of the field drawn at the pixel's own height in focus, 0.1 % out of focus; at a level, within 10⁻⁴;
+  - the GPU keeps one more plane, each pixel's height: 80 MB at full size. It works the heights out in float, the frame's centre from the pivot and from the bow's centre taken in double on the host: within 2 × 10⁻⁴ µm, and some fifty times as fast as in double.
+- **To watch:** whether a quarter of the depth of field is close enough for depth from focus (P3.06a), or wants an eighth.
+
+### Alternatives considered
+
+- **A blur for each pixel,** its own Gaussian: exact, but a separable blur can no longer be used, and its cost grows with the blur's area.
+- **The frame cut into strips,** each drawn at its own focus: seams where the strips meet, and as many strips as levels anyway.
+- **Blending the lit images:** a Beer–Lambert pass for each level, where blending optical density needs one.
+
+### References
+
+- J. G. Nagy and D. P. O'Leary, "Restoring images degraded by spatially variant blur", *SIAM J. Sci. Comput.* 19(4), 1063–1082 (1998).
+- S. W. Hasinoff and K. N. Kutulakos, "Confocal stereo", *Int. J. Comput. Vis.* 81(1), 82–104 (2009).

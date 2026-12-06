@@ -54,6 +54,10 @@ crosstalk = [[0.82, 0.15, 0.03], [0.08, 0.84, 0.08], [0.03, 0.17, 0.80]]
 # Gaussian's σ, µm. It reports where it was sent; each frame records where it truly was.
 stage_backlash_um = 2.0
 stage_move_um = 0.2
+# The section's surface (P3.05a), for a sample without its own: its slope in x and y, µm a
+# mm, about the start, where it is in focus at section_z; and a gentle bow, its height, µm,
+# its width, a Gaussian's σ, mm, and its centre on the slide, µm. Flat with zeros.
+surface = { tilt_um_per_mm = [0.3, 0.2], bow_um = 2.0, bow_width_mm = 10.0, bow_centre_um = [7000.0, 6000.0] }
 
 [objectives]
 # The catalogue of objectives, and the one fitted at the start.

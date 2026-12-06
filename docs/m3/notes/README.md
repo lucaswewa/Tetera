@@ -17,8 +17,9 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P3.03a′ | Deep-zoom caches, and the page | Done | [P3.03a′](P3.03a2-deep-zoom-caches-and-the-page.md) |
 | P3.03b | 2D deep zoom | Done | [P3.03b](P3.03b-2d-deep-zoom.md) |
 | P3.04a | Frames written behind, and what a dataset records | Done | [P3.04a](P3.04a-frames-written-behind.md) |
-| P3.04b | Raster and position scans | In review | [P3.04b](P3.04b-raster-and-position-scans.md) |
-| P3.05a | The section's surface, seen | Not started | — |
+| P3.04b | Raster and position scans | Done | [P3.04b](P3.04b-raster-and-position-scans.md) |
+| P3.05a | The section's surface, seen | In review | [P3.05a](P3.05a-the-sections-surface-seen.md) |
+| P3.05a′ | The ground truth over HTTP | Not started | — |
 | P3.05b | Tiled z-stack | Not started | — |
 | P3.06a | Depth from focus | Not started | — |
 | P3.06b | Depth from focus on the GPU | Not started | — |

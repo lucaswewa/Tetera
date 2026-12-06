@@ -3,7 +3,7 @@
 //! calibration finds, its truths; and the devices' faults, shown on demand.
 
 use crate::error;
-use crate::instrument::{Instrument, LoadedTarget, Sample, TargetKind, TruthsReport};
+use crate::instrument::{Instrument, LoadedTarget, Sample, SurfaceTruth, TargetKind, TruthsReport};
 use anyhow::Context;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -73,19 +73,23 @@ impl Simulation {
     }
 
     /// Puts an H&E sample on the stage, grown from `seed`: a section `thickness` µm thick,
-    /// 3 to 5, folded in places if `folds`. The camera sees it from its next frame.
+    /// 3 to 5, folded in places if `folds`, its lower face `surface` if given, else the
+    /// simulator's truths' (P3.05a). The camera sees it from its next frame.
     #[action(global_lock = false)]
     async fn load(
         &self,
         seed: u64,
         #[param(default = 4.0)] thickness: f32,
         #[param(default = false)] folds: bool,
+        #[param(default)] surface: Option<SurfaceTruth>,
     ) -> Result<Sample, ActionError> {
         let sample = Sample {
             seed,
             thickness,
             folds,
+            surface,
         };
+        sample.check().map_err(error::action)?;
         let instrument = self.instrument()?.clone();
         tokio::task::spawn_blocking(move || instrument.load(sample))
             .await

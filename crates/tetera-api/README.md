@@ -455,9 +455,22 @@ cargo run --release -p tetera-api --features cuda --example scans
 3. A tile's time along a row, from one frame's exposure to the next's: the median of each. The raster's must be no longer than the snake's, a tenth allowed for the clock. Its return to each row's start is printed too.
 4. The stage's error at each tile, where it said it was less where it truly was, from the frames' metadata: the mean and σ in x and y. The snake takes its rows both ways, so its x is short by half the backlash one way or the other, σ about 1 µm; the raster's are all short the same way. The raster's σ in x must be under half the snake's.
 5. Both are stitched, and each tile on tissue checked against its truth, as `stitch` does: within a pixel.
-6. Ten places on the raster's tissue are written to a CSV file and printed, or read from `--places <file>`, `name,x,y,z` with a header. `scans.positions` takes each, autofocused; two are given a z two depths of field out of focus. Each frame must be in focus: within half the depth of field of the simulator's true focus, the section's middle. At 10×, autofocus on these places lands within about 0.4 of the depth of field, and on a place of little tissue may find none; that is said, and its frame taken at the last focus.
+6. Ten places on the raster's tissue are written to a CSV file and printed, or read from `--places <file>`, `name,x,y,z` with a header. `scans.positions` takes each, autofocused; two are given a z two depths of field out of focus. Each frame must be in focus: within half the depth of field of the simulator's true focus, the section's middle where the frame was taken, on its tilted and bowed surface (P3.05a). At 10×, autofocus on these places lands within about 0.4 of the depth of field, and on a place of little tissue may find none; that is said, and its frame taken at the last focus.
 
 `-- --smoke` takes 2 × 2 tiles and three places, of 912 × 608 on the CPU. None is focused, as the simulator starts in focus: three autofocuses on the CPU in a debug build take longer than a gate's smoke run is given. Its tiles' times are printed but not compared: two tiles along a row each are too few.
+
+## The section's surface
+
+```bash
+cargo run --release -p tetera-api --features cuda --example surface
+```
+
+The simulated section tilts and bows, and the camera sees each pixel's own distance to focus (P3.05a, [ADR-0015](../../docs/adr/0015-simulated-samples-on-the-gpu.md) amended). The simulator's truths give the surface, `[simulator.truths.surface]`, on by default with small values and flat under `Truths::ideal()`; `simulation.load` may give a sample its own, `{"surface": {"tilt_um_per_mm": [x, y], "bow_um": b, "bow_width_mm": w, "bow_centre_um": [x, y]}}`. It tilts about the simulator's start, where the section's lower face is in focus at `section_z`.
+
+1. On a section tilted 5 µm a mm in x, at 20×, autofocus at two places 2 mm apart, each from the flat section's focus. Each is printed against the section's middle under it, and the two must differ by the tilt, 10 µm, within a quarter of the depth of field.
+2. On one tilted 20 µm a mm, a full frame across the tilt, focused on its left quarter's middle and then on its right's. For each eighth of the frame's width, left to right, how much sharper it is focused on the left than on the right: more than 1.3 over the left quarter, its second and third eighths, and less than 1 / 1.3 over the right's. Each frame's time is printed against a flat section's: the camera draws it at as many levels as cover the frame's rise, a quarter of the depth of field apart.
+
+`-- --smoke` runs on a 912 × 608 sensor on the CPU, its frame a sixth as wide, so that the tilt across it shows less; its autofocus searches ±4 depths of field, not ±8, in the time a gate gives it.
 
 ## The live view
 
