@@ -17,7 +17,7 @@ use tetera_core::{ErrorKind, Result};
 use tetera_ext::workflows::GRACE;
 use tetera_ext::{Answer, Data, ExtensionWorkflow, Extensions, Instrument, Run, Writer};
 use tetera_ext_sdk::instrument::{
-    Camera, Focused, Geometry, Light, Made, Position, Request, Snapped, State,
+    Camera, Focused, Geometry, Light, Made, Position, Request, Snapped, State, Travel,
 };
 
 #[allow(
@@ -64,6 +64,11 @@ impl Instrument for Pretend {
                     angle_deg: 0.0,
                     camera_to_stage: [[0.65, 0.0], [0.0, 0.65]],
                     calibration: None,
+                },
+                travel: Travel {
+                    x: [0.0, 100_000.0],
+                    y: [0.0, 75_000.0],
+                    z: [0.0, 10_000.0],
                 },
             }),
             Request::Move { to } => {

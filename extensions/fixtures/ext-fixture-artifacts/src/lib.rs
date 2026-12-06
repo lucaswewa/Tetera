@@ -263,11 +263,7 @@ impl Workflow for Does {
         let mut finished = Vec::new();
         for act in params.acts {
             match act {
-                Act::Dataset(name) => instrument.dataset(NewDataset {
-                    project: "p".into(),
-                    name,
-                    frames: 1,
-                })?,
+                Act::Dataset(name) => instrument.dataset(NewDataset::new("p", &name, 1))?,
                 Act::Frame => {
                     instrument.add(&instrument.snap(&Snap::default())?)?;
                 }

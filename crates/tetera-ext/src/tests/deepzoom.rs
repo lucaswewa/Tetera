@@ -133,6 +133,7 @@ impl<'a> Frames<'a> {
         let place = Place {
             position: None,
             time_ms: 0.0,
+            name: None,
         };
         let about = DatasetAbout {
             id: writing.id().to_owned(),

@@ -14,6 +14,8 @@ A package is these four files, zipped.
 | `frames` | How many frames, from 1 to 10,000 |
 | `spacing_um` | How far apart the frames are, in µm. If left out, nine tenths of the frame's shorter side |
 
+Each frame is named for its point, `point 1` from the middle out, and the dataset keeps the spiral as its plan (P3.04a). The frames are written behind the run: the result says how long each `add` took, `add_ms`.
+
 At the end, the stage goes back to where it started. If the run is cancelled, it stays where it is.
 
 ## How to try it

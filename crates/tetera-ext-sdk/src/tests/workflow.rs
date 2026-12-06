@@ -140,16 +140,26 @@ fn each_request_has_one_json() {
         ),
         (Request::Autofocus, json!({ "call": "autofocus" })),
         (
-            Request::Dataset(NewDataset {
-                project: "p".into(),
-                name: "d".into(),
-                frames: 9,
-            }),
+            Request::Dataset(NewDataset::new("p", "d", 9)),
             json!({ "call": "dataset", "project": "p", "name": "d", "frames": 9 }),
         ),
         (
-            Request::Add { frame: 4 },
+            Request::Dataset(NewDataset::new("p", "d", 9).plan(json!({ "rows": 2 }))),
+            json!({ "call": "dataset", "project": "p", "name": "d", "frames": 9, "plan": { "rows": 2 } }),
+        ),
+        (
+            Request::Add {
+                frame: 4,
+                name: None,
+            },
             json!({ "call": "add", "frame": 4 }),
+        ),
+        (
+            Request::Add {
+                frame: 4,
+                name: Some("A1".into()),
+            },
+            json!({ "call": "add", "frame": 4, "name": "A1" }),
         ),
         (Request::Finish, json!({ "call": "finish" })),
         (
@@ -256,11 +266,7 @@ fn each_call_asks_for_its_own_and_gives_the_hosts_answer() {
         exposure_ms: Some(12.0),
         gain: Some(2.0),
     };
-    let new = NewDataset {
-        project: "p".into(),
-        name: "d".into(),
-        frames: 9,
-    };
+    let new = NewDataset::new("p", "d", 9).plan(json!({ "places": ["A1"] }));
     let asked = asking(&answers, |i| {
         assert_eq!(i.move_to(Position::default()), Ok(at));
         assert_eq!(i.light(Light::default()), Ok(light));
@@ -297,7 +303,8 @@ fn its_log_is_the_hosts() {
 #[test]
 fn a_frame_is_read_where_it_is_and_freed_when_it_drops() {
     let snapped = r#"{"frame":6,"position":{"x":1,"y":2,"z":3},"numbers":{"mean":2.5}}"#;
-    let asked = asking(&[(Status::OK, snapped), (Status::OK, "1")], |instrument| {
+    let answers = [(Status::OK, snapped), (Status::OK, "1"), (Status::OK, "2")];
+    let asked = asking(&answers, |instrument| {
         let frame = instrument.snap(&Snap::default()).unwrap();
         assert_eq!(frame.position().z, 3.0);
         assert_eq!(frame.numbers()["mean"], 2.5);
@@ -306,12 +313,14 @@ fn a_frame_is_read_where_it_is_and_freed_when_it_drops() {
         };
         assert_eq!(raw.sites.row(0), [7, 8]);
         assert_eq!(instrument.add(&frame), Ok(1));
+        assert_eq!(instrument.add_named(&frame, "B2"), Ok(2));
     });
     assert_eq!(
         asked,
         [
             r#"{"call":"snap"}"#,
             r#"{"call":"add","frame":6}"#,
+            r#"{"call":"add","frame":6,"name":"B2"}"#,
             r#"{"call":"release","frame":6}"#,
         ]
     );
@@ -494,7 +503,7 @@ fn a_saved_dataset_is_described_and_its_frames_read_lent_and_freed() {
             "camera_to_stage": [[0.65, -0.0068], [0.0068, 0.65]], "calibration": 2,
         },
         "each": [
-            { "position": { "x": 1.0, "y": 2.0, "z": 3.0 }, "time_ms": 0.0 },
+            { "position": { "x": 1.0, "y": 2.0, "z": 3.0 }, "time_ms": 0.0, "name": "A1" },
             { "position": null, "time_ms": 40.5 },
         ],
     });
@@ -533,6 +542,9 @@ fn a_saved_dataset_is_described_and_its_frames_read_lent_and_freed() {
             })
         );
         assert_eq!((info.each[1].position, info.each[1].time_ms), (None, 40.5));
+        // A name, if the dataset's frame has one (P3.04a).
+        assert_eq!(info.each[0].name.as_deref(), Some("A1"));
+        assert_eq!(info.each[1].name, None);
         let geometry = &info.geometry;
         assert_eq!((geometry.angle_deg, geometry.calibration), (0.6, Some(2)));
         assert_eq!(geometry.camera_to_stage[1], [0.0068, 0.65]);
@@ -583,4 +595,40 @@ fn a_saved_dataset_is_described_and_its_frames_read_lent_and_freed() {
             json!({ "call": "read_frame", "dataset": "d1", "index": 2 }),
         ]
     );
+}
+
+#[test]
+fn the_stages_travel_holds_a_place_or_says_which_coordinate_it_doesnt() {
+    let travel: Travel = serde_json::from_value(json!({
+        "x": [0.0, 100.0], "y": [-50.0, 50.0], "z": [0.0, 10.0],
+    }))
+    .unwrap();
+    let at = |x, y, z| Position { x, y, z };
+    for inside in [
+        at(0.0, -50.0, 0.0),
+        at(100.0, 50.0, 10.0),
+        at(50.0, 0.0, 5.0),
+    ] {
+        assert_eq!(travel.check(inside), Ok(()), "{inside:?}");
+    }
+    for (outside, said) in [
+        (
+            at(-0.1, 0.0, 5.0),
+            "x -0.1 µm is beyond the stage's travel, 0 to 100 µm",
+        ),
+        (
+            at(0.0, 50.5, 5.0),
+            "y 50.5 µm is beyond the stage's travel, -50 to 50 µm",
+        ),
+        (
+            at(0.0, 0.0, 11.0),
+            "z 11 µm is beyond the stage's travel, 0 to 10 µm",
+        ),
+        (
+            at(f64::NAN, 0.0, 5.0),
+            "x NaN µm is beyond the stage's travel, 0 to 100 µm",
+        ),
+    ] {
+        assert_eq!(travel.check(outside), Err(said.into()));
+    }
 }

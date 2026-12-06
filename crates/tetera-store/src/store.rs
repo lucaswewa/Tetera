@@ -435,6 +435,7 @@ impl Store {
             array: None,
             spec,
             frames: Vec::new(),
+            names: Vec::new(),
             first: None,
             derived,
             values: Vec::new(),
@@ -455,6 +456,8 @@ pub struct DatasetWriter {
     array: Option<Array<FilesystemStore>>,
     spec: DatasetSpec,
     frames: Vec<tetera_core::frame::meta::FrameMeta>,
+    /// Each frame's name, if it was given one.
+    names: Vec<Option<String>>,
     first: Option<Samples>,
     derived: Option<Derivation>,
     values: Vec<serde_json::Value>,
@@ -518,9 +521,23 @@ impl DatasetWriter {
         samples: Samples,
         meta: tetera_core::frame::meta::FrameMeta,
     ) -> Result<()> {
+        self.append_named(samples, meta, None)
+    }
+
+    /// Writes the next frame from its `samples` and its metadata, as
+    /// [`append_samples`](Self::append_samples) does, with `name` if it has one: a place's in a
+    /// scan, say (P3.04a). The metadata keeps each frame's name.
+    pub fn append_named(
+        &mut self,
+        samples: Samples,
+        meta: tetera_core::frame::meta::FrameMeta,
+        name: Option<String>,
+    ) -> Result<()> {
         self.room()?;
         dataset::check_samples(&samples, &self.spec)?;
-        self.push(samples, meta)
+        self.push(samples, meta)?;
+        *self.names.last_mut().expect("pushed") = name;
+        Ok(())
     }
 
     /// Sets each frame's scalars and tables, for a result's metadata.
@@ -545,6 +562,7 @@ impl DatasetWriter {
         let array = self.array.as_ref().expect("made with the writer");
         dataset::store_frame(array, &self.spec, self.written(), samples)?;
         self.frames.push(meta);
+        self.names.push(None);
         Ok(())
     }
 
@@ -573,6 +591,10 @@ impl DatasetWriter {
             created: self.info.created,
             spec: self.spec.clone(),
             frames: std::mem::take(&mut self.frames),
+            names: match self.names.iter().any(Option::is_some) {
+                true => std::mem::take(&mut self.names),
+                false => Vec::new(),
+            },
             derived: self.derived.clone(),
             values: std::mem::take(&mut self.values),
         };

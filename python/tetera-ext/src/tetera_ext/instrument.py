@@ -10,6 +10,9 @@ workflow's.
   isn't an `Exception`, so `except Exception` doesn't stop it.
 - **At most 8 frames are held at once,** frames taken and frames read together. A frame is
   freed when nothing refers to it, at the end of its `with`, or by `release()`.
+- **A frame added to a dataset is written behind the run** (P3.04a): `add` returns once the
+  host has it, and the frame is written while the stage moves on. A write that fails is said at
+  the next `add`, or at `finish`.
 
 Positions are in µm, and times in ms.
 """
@@ -97,6 +100,23 @@ class Geometry:
 
 
 @dataclass(frozen=True)
+class Travel:
+    """How far the stage goes along each axis, its least and its most, µm (P3.04a). A move
+    beyond it is refused."""
+
+    x: tuple[float, float]
+    y: tuple[float, float]
+    z: tuple[float, float]
+
+    def check(self, position: Position) -> str | None:
+        """Why `position` is beyond it, the first coordinate that is: none if it is within."""
+        for axis, v, (lo, hi) in zip("xyz", position, (self.x, self.y, self.z), strict=True):
+            if not lo <= v <= hi:
+                return f"{axis} {v} µm is beyond the stage's travel, {lo} to {hi} µm"
+        return None
+
+
+@dataclass(frozen=True)
 class State:
     """How the instrument is."""
 
@@ -109,6 +129,8 @@ class State:
     """A frame's width and height at the sample, µm."""
     geometry: Geometry
     """How a frame's pixels lie on the stage."""
+    travel: Travel
+    """How far the stage goes (P3.04a)."""
 
 
 @dataclass(frozen=True)
@@ -138,6 +160,8 @@ class Place:
     """Where the stage was: none if the dataset didn't record it."""
     time_ms: float
     """When its exposure started, ms after the first frame's."""
+    name: str | None = None
+    """Its name, if the workflow that added it gave one (P3.04a)."""
 
 
 @dataclass(frozen=True)
@@ -243,6 +267,7 @@ class Instrument:
             camera=Camera(**answer["camera"]),
             field=tuple(answer["field"]),
             geometry=_geometry(answer["geometry"]),
+            travel=Travel(**{axis: tuple(answer["travel"][axis]) for axis in "xyz"}),
         )
 
     def move_to(self, x: float, y: float, z: float) -> Position:
@@ -285,19 +310,27 @@ class Instrument:
         """Focuses, with the stock autofocus."""
         return Focused(**self._ask("autofocus"))
 
-    def dataset(self, project: str, name: str, *, frames: int) -> None:
+    def dataset(self, project: str, name: str, *, frames: int, plan: Any = None) -> None:
         """Makes dataset `name` in `project`, for this run to add `frames` frames to, at most.
-        There is one at a time."""
-        self._ask("dataset", project=project, name=name, frames=int(frames))
+        There is one at a time. `plan`, the workflow's plan, such as a scan's places, is kept in
+        its metadata as it is given: anything JSON can hold (P3.04a)."""
+        fields: dict[str, Any] = {"project": project, "name": name, "frames": int(frames)}
+        if plan is not None:
+            fields["plan"] = plan
+        self._ask("dataset", **fields)
 
-    def add(self, frame: Frame) -> int:
-        """Adds `frame` to the dataset, as the camera took it, with its position: how many it
-        has."""
-        return self._ask("add", frame=frame._number)
+    def add(self, frame: Frame, name: str | None = None) -> int:
+        """Adds `frame` to the dataset, as the camera took it, with its position, and `name` if
+        it is given, such as a place's: up to 64 characters, not blank (P3.04a). How many it
+        has. It is written behind the run: a write that fails is said at the next `add`, or at
+        `finish`."""
+        if name is None:
+            return self._ask("add", frame=frame._number)
+        return self._ask("add", frame=frame._number, name=name)
 
     def finish(self) -> Made:
-        """Finishes the dataset. One left open is finished when the run ends, if it has
-        frames."""
+        """Finishes the dataset, once its frames are written. One left open is finished when
+        the run ends, if it has frames."""
         return Made(**self._ask("finish"))
 
     def progress(self, done: float, message: str) -> None:
@@ -320,7 +353,10 @@ class Instrument:
             pixel_size_um=answer["pixel_size_um"],
             objective=None if fitted is None else Objective(**fitted),
             geometry=_geometry(answer["geometry"]),
-            each=[Place(_position(p["position"]), p["time_ms"]) for p in answer["each"]],
+            each=[
+                Place(_position(p["position"]), p["time_ms"], p.get("name"))
+                for p in answer["each"]
+            ],
         )
 
     def read_frame(self, dataset: str, index: int, recipe: str | None = None) -> Frame:

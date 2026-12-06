@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approval** of 2026-12-04, with the owner's answers to Q63–Q66 and the agent's to Q67–Q73 |
-| Covers | Every phase of Milestone 3, extension nodes and workflows: P3.01 to P3.10, the plan's ten phases split into 19, and P3.02a′, P3.02c′, P3.02d′ and P3.03a′ from splits before their code: 23 |
+| Covers | Every phase of Milestone 3, extension nodes and workflows: P3.01 to P3.10, the plan's ten phases split into 19, and P3.02a′, P3.02c′, P3.02d′, P3.03a′ and P3.04b from splits before their code: 24 |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.12](../implementation-plan.md#612-extensions) gives the design, its [§9](../implementation-plan.md#milestone-3-extension-nodes-and-workflows) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | M2 as merged (`b8fd2bb`); [M2's retrospective](../m2/retrospective.md), what M3 inherits and how estimates went; OScope's documents on stitching, deep zoom and volumes (its ADRs 0027–0029), read for their ideas under ADR-0002 |
 
@@ -30,7 +30,7 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 | An artifact is held whole in memory, at most 2^30 samples a level | A mosaic can be 50,000 × 40,000 pixels | P3.02d |
 | The simulated stage always lands exactly where it was sent | Stitching needs real errors to correct, and a truth to check against | P3.02e |
 | No route serves tiles, slices or bricks | Deep zoom and 3D in a browser | P3.03a, P3.07a |
-| A workflow writes each frame before its next move (M2's gap) | Long scans | P3.04 |
+| A workflow writes each frame before its next move (M2's gap) | Long scans | P3.04a |
 | The section's tilt is modelled but never drawn, so focus never changes across a slide | Focus tracking, focus maps and depth from focus need something to find | P3.05a |
 | Autofocus has no options | Tracking needs a short search around a guess | P3.05b |
 | The GPU is lent only to nodes | Depth from focus on the GPU is a workflow | P3.06b |
@@ -63,8 +63,9 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 | [P3.03a](#p303a-deep-zoom-tiles) | Deep-zoom tiles | P3.02e | 1,255 | 1,630 | G1 |
 | [P3.03a′](#p303a-deep-zoom-caches-and-the-page) | Deep-zoom caches, and the page | P3.03a | 580 | 750 | G1 |
 | [P3.03b](#p303b-2d-deep-zoom) | 2D deep zoom | P3.03a′ | 990 | 1,290 | G1, G2 |
-| [P3.04](#p304-raster-and-position-scans) | Raster and position scans | P3.03b | 1,190 | 1,550 | G1, G2 |
-| [P3.05a](#p305a-the-sections-surface-seen) | The section's surface, seen *(spec-first)* | P3.04 | 1,310 | 1,700 | G1, G1c |
+| [P3.04a](#p304a-frames-written-behind-and-what-a-dataset-records) | Frames written behind, and what a dataset records | P3.03b | 870 | 1,130 | G1 |
+| [P3.04b](#p304b-raster-and-position-scans) | Raster and position scans | P3.04a | 1,205 | 1,570 | G1, G2 |
+| [P3.05a](#p305a-the-sections-surface-seen) | The section's surface, seen *(spec-first)* | P3.04b | 1,310 | 1,700 | G1, G1c |
 | [P3.05b](#p305b-tiled-z-stack) | Tiled z-stack | P3.05a | 1,190 | 1,550 | G1, G1p, G2 |
 | [P3.06a](#p306a-depth-from-focus) | Depth from focus *(spec-first)* | P3.05b | 1,210 | 1,570 | G1, G2 |
 | [P3.06b](#p306b-depth-from-focus-on-the-gpu) | Depth from focus on the GPU | P3.06a | 1,070 | 1,390 | G1, G1c |
@@ -453,24 +454,55 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 
 ---
 
-## P3.04: Raster and position scans
+## P3.04a: Frames written behind, and what a dataset records
 
 | | |
 |---|---|
-| Crates | `extensions/rust/ext-scans` (new), `tetera-workflows`, `tetera-ext-sdk`, `python/tetera-ext` |
+| Crates | `tetera-workflows`, `tetera-store`, `tetera-ext-sdk`, `python/tetera-ext` |
 | Depends on | P3.03b |
 | ADRs | 0029, amended |
+| Gates | G1 |
+| First estimate | code 330 (frames written behind 110; the driver: each frame queued and named, the plan kept, the travel 70; the SDK's calls 60; the store's names, and `dataset_info`'s 50; Python's 40) · tests 390 · examples 100 · docs-as-code 40 · glue 10 = **870** (1,130 at ×1.3). From P3.04's split, before its code |
+
+**Goal.** A workflow's frames are written while the stage moves on, and a dataset says what each frame was, and what the workflow planned.
+
+**Scope.**
+
+- **Frames written behind the scan** (M2's gap): `add` returns at once, and a writer writes the frame while the stage moves. A write that fails is said at the next `add`, or at the finish.
+- **A frame's name:** `add` may name its frame, such as a place's. The dataset keeps each frame's name, and `dataset_info` gives them.
+- **The dataset's plan:** `dataset` may take the workflow's plan, kept in the dataset's metadata as it was given.
+- **The stage's travel** in `state`, so that a workflow can check its places before it moves.
+- **Python** has the same calls.
+
+**Out of scope.** The scans themselves (P3.04b).
+
+**Try it.** `workflows` (`tetera-api`): the spiral sample names its frames and gives its plan; an `add`'s time against a frame's write.
+
+**Done when.** An `add` takes less than half of a frame's write. A write that fails is said, and leaves no dataset.
+
+**Tests.** Frames written behind, in order, with their names; a write that fails, said at the next `add`, at the finish and at the run's end; the names and the plan in the dataset; the travel in `state`. **Broken on purpose:** the report of a failed write.
+
+**Open questions.** None.
+
+---
+
+## P3.04b: Raster and position scans
+
+| | |
+|---|---|
+| Crates | `extensions/rust/ext-scans` (new) |
+| Depends on | P3.04a |
+| ADRs | — |
 | Gates | G1, G2 (the lock file) |
-| First estimate | code 480 (frames written behind 150; the raster 120; the position list 130; the dataset's plan 80) · tests 480 · examples 150 · docs-as-code 40 · glue 40 = **1,190** (1,550 at ×1.3) |
+| First estimate | code 360 (the raster: its grid, its order and each row's return 160; the positions: the list checked, each place in the travel, autofocus at each 120; the crate, a tile taken and named, and the result 80) · tests 420 · examples 320 · docs-as-code 65 · glue 40 = **1,205** (1,570 at ×1.3). From P3.04's split, before its code |
 
 **Goal.** Two more ways to scan, as extensions: a raster in one direction, and a list of places.
 
 **Scope.**
 
-- **Frames written behind the scan** (M2's gap): `add` returns at once, and a writer writes the frame while the stage moves. A write that fails is said at the next `add`, or at the finish.
 - **`scans.raster`:** a rectangle in rows. Every row is taken in the same direction, the stage going back to each row's start, so that backlash is the same for every tile. Overlap is set. Autofocus at the first tile, and every N tiles if asked.
 - **`scans.positions`:** a list of places, each with x, y, an optional z and a name, given in the parameters. The example reads them from a CSV file. Autofocus at each place, if asked.
-- **The dataset records** each frame's place and name, and the scan's plan.
+- **The dataset records** each frame's place and name, and the scan's plan, through P3.04a's calls.
 
 **Out of scope.** Picking places in the live view (M4). Python versions of these workflows.
 
@@ -478,7 +510,7 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 
 **Done when.** A tile of the raster takes no longer than a tile of the stock snake, not counting the returns. Each of the ten places is in focus. The raster stitches as the snake did.
 
-**Tests.** The raster's order and its returns; the positions' list checked before the run (empty, too long, outside the stage); frames written behind, and a write that fails; the plan in the dataset. **Broken on purpose:** the row's direction, and the report of a failed write.
+**Tests.** The raster's order and its returns; the positions' list checked before the run (empty, too long, outside the stage); the plan in the dataset. **Broken on purpose:** the row's direction.
 
 **Open questions.** None.
 
@@ -489,7 +521,7 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 | | |
 |---|---|
 | Crates | `tetera-sim`, `tetera-compute`, `tetera-api` |
-| Depends on | P3.04 |
+| Depends on | P3.04b |
 | ADRs | 0015, amended |
 | Gates | G1, G1c |
 | First estimate | code 600 (the surface 100; each pixel's own focus, on the CPU 140 and the GPU 160; the service's settings 60; the ground truth over HTTP 140) · tests 520 · examples 120 · docs-as-code 30 · glue 40 = **1,310** (1,700 at ×1.3) |

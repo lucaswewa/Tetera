@@ -22,6 +22,7 @@ from tetera_ext.instrument import (
     Objective,
     Place,
     State,
+    Travel,
 )
 from tetera_ext.protocol import HostError
 
@@ -114,6 +115,7 @@ def test_each_call_and_its_answer(host, instrument):
             "camera": camera,
             "field": [1310.0, 870.0],
             "geometry": GEOMETRY,
+            "travel": {"x": [0.0, 100_000.0], "y": [0.0, 75_000.0], "z": [0.0, 10_000.0]},
         },
         "move": AT,
         "light": light,
@@ -130,6 +132,7 @@ def test_each_call_and_its_answer(host, instrument):
         camera=Camera(4.0, None),
         field=(1310.0, 870.0),
         geometry=MEASURED,
+        travel=Travel((0.0, 100_000.0), (0.0, 75_000.0), (0.0, 10_000.0)),
     )
     host.answers["state"]["objective"] = None
     assert instrument.state().objective is None
@@ -143,6 +146,8 @@ def test_each_call_and_its_answer(host, instrument):
     instrument.dataset("p", "d", frames=np.int64(2))
     frame = instrument.snap()
     assert instrument.add(frame) == 1
+    instrument.dataset("p", "d", frames=2, plan={"places": ["A1"]})
+    instrument.add(frame, "A1")
     assert instrument.finish() == Made("d1", 1)
     instrument.progress(1, "done")
     assert host.asked == [
@@ -169,6 +174,8 @@ def test_each_call_and_its_answer(host, instrument):
         {"call": "dataset", "project": "p", "name": "d", "frames": 2},
         {"call": "snap", "recipe": None, "settle_ms": None},
         {"call": "add", "frame": 1},
+        {"call": "dataset", "project": "p", "name": "d", "frames": 2, "plan": {"places": ["A1"]}},
+        {"call": "add", "frame": 1, "name": "A1"},
         {"call": "finish"},
         {"call": "progress", "done": 1.0, "message": "done"},
     ]
@@ -267,7 +274,10 @@ def test_a_saved_dataset_is_described(host, instrument):
         "pixel_size_um": 0.65,
         "objective": objective,
         "geometry": GEOMETRY | {"width": 8, "height": 4},
-        "each": [{"position": AT, "time_ms": 0.0}, {"position": None, "time_ms": 40.0}],
+        "each": [
+            {"position": AT, "time_ms": 0.0, "name": "A1"},
+            {"position": None, "time_ms": 40.0},
+        ],
     }
     about = instrument.dataset_info("d1")
     assert host.asked == [{"call": "dataset_info", "dataset": "d1"}]
@@ -282,7 +292,7 @@ def test_a_saved_dataset_is_described(host, instrument):
         pixel_size_um=0.65,
         objective=Objective("10x", 10.0, 0.25),
         geometry=Geometry(0.65, 8, 4, 0.6, ((0.65, -0.0068), (0.0068, 0.65)), 3),
-        each=[Place(Position(1.0, 2.0, 3.0), 0.0), Place(None, 40.0)],
+        each=[Place(Position(1.0, 2.0, 3.0), 0.0, "A1"), Place(None, 40.0)],
     )
     # A grey dataset, with no objective recorded.
     host.answers["dataset_info"].update(bayer=None, bits=16, objective=None)
@@ -335,3 +345,16 @@ def test_a_read_that_the_host_refuses_raises_why(host, instrument):
     host.answers["dataset_info"] = HostError("there is no dataset d2")
     with pytest.raises(InstrumentError, match="^there is no dataset d2$"):
         instrument.dataset_info("d2")
+
+
+def test_the_stages_travel_holds_a_place_or_says_which_coordinate_it_doesnt():
+    travel = Travel((0.0, 100.0), (-50.0, 50.0), (0.0, 10.0))
+    for inside in [Position(0, -50, 0), Position(100, 50, 10), Position(50, 0, 5)]:
+        assert travel.check(inside) is None
+    for outside, said in [
+        (Position(-0.1, 0, 5), "x -0.1 µm is beyond the stage's travel, 0.0 to 100.0 µm"),
+        (Position(0, 50.5, 5), "y 50.5 µm is beyond the stage's travel, -50.0 to 50.0 µm"),
+        (Position(0, 0, 11), "z 11 µm is beyond the stage's travel, 0.0 to 10.0 µm"),
+        (Position(math.nan, 0, 5), "x nan µm is beyond the stage's travel, 0.0 to 100.0 µm"),
+    ]:
+        assert travel.check(outside) == said

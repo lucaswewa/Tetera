@@ -1,7 +1,11 @@
 """`samples.py_spiral_scan`: frames along a spiral from where the stage is, into a dataset. It is
-`ext-spiral-scan` in Python, and goes to the same positions."""
+`ext-spiral-scan` in Python, and goes to the same positions. Each frame is named for its point on
+the spiral, and the dataset keeps the spiral as its plan (P3.04a). The frames are written behind
+the run, so each `add` returns at once: the result says how long they took."""
 
 import math
+import statistics
+import time
 from collections.abc import Iterator
 from itertools import islice
 from typing import Annotated
@@ -33,16 +37,26 @@ def spiral_scan(
     state = instrument.state()
     centre = state.position
     spacing = COVER * min(state.field) if spacing_um is None else spacing_um
-    instrument.dataset(project, name, frames=frames)
-    for n, (x, y) in enumerate(islice(spiral(spacing), frames)):
+    points = list(islice(spiral(spacing), frames))
+    plan = {"kind": "spiral", "centre": list(centre), "spacing_um": spacing, "frames": frames}
+    instrument.dataset(project, name, frames=frames, plan=plan)
+    adds = []
+    for n, (x, y) in enumerate(points):
         instrument.progress(n / frames, f"frame {n + 1} of {frames}")
         instrument.move_to(centre.x + x, centre.y + y, centre.z)
         with instrument.snap() as frame:
-            instrument.add(frame)
+            began = time.perf_counter()
+            instrument.add(frame, f"point {n + 1}")
+            adds.append((time.perf_counter() - began) * 1e3)
     instrument.progress(1, "back to the middle")
     instrument.move_to(*centre)
     made = instrument.finish()
-    return {"dataset": made.id, "frames": made.frames, "spacing_um": spacing}
+    return {
+        "dataset": made.id,
+        "frames": made.frames,
+        "spacing_um": spacing,
+        "add_ms": {"median": statistics.median_high(adds), "longest": max(adds)},
+    }
 
 
 def spiral(spacing: float) -> Iterator[tuple[float, float]]:

@@ -325,7 +325,8 @@ fn each_call_reaches_the_instrument_and_its_answer_the_workflow() {
         panic!("{:?}", pretend.asked)
     };
     assert_eq!((recipe.as_deref(), *settle_ms), (Some("view"), Some(0.0)));
-    assert_eq!(pretend.asked[9], Request::Add { frame: 1 });
+    let name = None;
+    assert_eq!(pretend.asked[9], Request::Add { frame: 1, name });
 }
 
 /// A call's name.
@@ -770,7 +771,7 @@ fn its_workflows_are_listed_and_refused_if_they_are_anothers() {
     assert_eq!(parameters["properties"]["x"]["maximum"], json!(1000));
     assert_eq!(
         (only.extension(), &only.version()[..]),
-        ("org.example.python", "0.1.0")
+        ("org.example.python", "0.2.0")
     );
     let mut pretend = Pretend::default();
     let run = Run {
@@ -853,13 +854,19 @@ fn the_two_spiral_scans_ask_for_the_same_and_go_to_the_same_positions() {
             overdue: &|| {},
             grace: GRACE,
         };
-        let said = rust
+        let mut said = rust
             .run_workflow("samples.spiral_scan", &params, run)
             .unwrap();
         let mut theirs = Pretend::default();
         let id = "samples.py_spiral_scan";
         let (result, _) = run_for(&python, id, params, &mut theirs, GRACE);
-        assert_eq!(result.unwrap(), said);
+        // The same result, but for how long each took to add its frames.
+        let mut result = result.unwrap();
+        for times in [&mut result["add_ms"], &mut said["add_ms"]] {
+            assert!(times["median"].as_f64().unwrap() <= times["longest"].as_f64().unwrap());
+            times.take();
+        }
+        assert_eq!(result, said);
         // The same calls, in the same order: 60 frames of five calls, and the rest.
         assert_eq!(theirs.asked.len(), ours.asked.len());
         assert_eq!(ours.asked.len(), 60 * 5 + 5);

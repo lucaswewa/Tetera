@@ -166,6 +166,7 @@ impl<'a> Scan<'a> {
                         z: 0.0,
                     }),
                     time_ms: 0.0,
+                    name: None,
                 });
                 tiles.push(samples);
                 truth.push(at);

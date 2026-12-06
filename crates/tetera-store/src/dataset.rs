@@ -116,6 +116,10 @@ pub struct Metadata {
     pub spec: DatasetSpec,
     /// Each frame's metadata: its number, times, settings and where the stage was.
     pub frames: Vec<FrameMeta>,
+    /// Each frame's name, given by the workflow that added it (P3.04a): `null` for a frame
+    /// without one, and none at all when no frame has one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub names: Vec<Option<String>>,
     /// What it was derived from, for a result (P1.19a).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub derived: Option<Derivation>,
@@ -123,6 +127,13 @@ pub struct Metadata {
     /// gives some.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub values: Vec<serde_json::Value>,
+}
+
+impl Metadata {
+    /// Frame `i`'s name, if it was given one (P3.04a).
+    pub fn name(&self, i: usize) -> Option<&str> {
+        self.names.get(i).and_then(Option::as_deref)
+    }
 }
 
 /// What a result was derived from (P1.19a): kept in its metadata, and in the index.

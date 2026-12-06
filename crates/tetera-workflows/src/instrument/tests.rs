@@ -210,11 +210,18 @@ fn to(x: f64, y: f64, z: f64) -> Request {
 }
 
 fn new_dataset(frames: u64) -> Request {
-    Request::Dataset(calls::NewDataset {
-        project: "p".into(),
-        name: "d".into(),
-        frames,
-    })
+    Request::Dataset(calls::NewDataset::new("p", "d", frames))
+}
+
+/// Adds frame `frame` to the dataset, without a name.
+fn add(frame: u64) -> Request {
+    Request::Add { frame, name: None }
+}
+
+/// Adds frame `frame` to the dataset, named `name`.
+fn add_named(frame: u64, name: &str) -> Request {
+    let name = Some(name.to_owned());
+    Request::Add { frame, name }
 }
 
 #[test]
@@ -242,6 +249,11 @@ fn its_state_is_the_instruments() {
         // 192 × 128 pixels of 2.4 µm, at 20×, though the live view is binned.
         let field: [f64; 2] = serde_json::from_value(state["field"].clone()).unwrap();
         assert!((field[0] - 23.04).abs() < 1e-9 && (field[1] - 15.36).abs() < 1e-9);
+        // The virtual stage's travel, 100 × 75 mm and 10 mm of focus (P3.04a).
+        assert_eq!(
+            state["travel"],
+            json!({ "x": [0.0, 100_000.0], "y": [0.0, 75_000.0], "z": [0.0, 10_000.0] })
+        );
     });
     b.mount.fit(None).unwrap();
     drive(&b, &Heard::default(), |d| {
@@ -691,29 +703,46 @@ fn autofocus_finds_the_focus_and_leaves_the_stage_there() {
 }
 
 #[test]
-fn a_dataset_has_the_cameras_frames_with_their_positions() {
+fn a_dataset_has_the_cameras_frames_with_their_positions_names_and_the_plan() {
     let _cpu = alone();
     let b = bench(FOCUS);
     let heard = Heard::default();
-    let made = drive(&b, &heard, |d| {
-        ask(d, new_dataset(3)).unwrap();
+    let plan = json!({ "places": ["A1", "A2"] });
+    let (made, about) = drive(&b, &heard, |d| {
+        let new = calls::NewDataset::new("p", "d", 3).plan(plan.clone());
+        ask(d, Request::Dataset(new)).unwrap();
         assert_eq!(
             ask(d, new_dataset(3)).unwrap_err().kind(),
             ErrorKind::Busy,
             "one at a time"
         );
-        for (n, x) in [(1, 2_000.0), (2, 2_030.0)] {
+        for (n, x, name) in [(1, 2_000.0, Some("A1")), (2, 2_030.0, None)] {
             ask(d, to(x, 2_000.0, FOCUS)).unwrap();
             let (snapped, _) = snap(d, 20.0).unwrap();
             let frame = snapped.frame;
-            assert_eq!(ask(d, Request::Add { frame }).unwrap(), json!(n));
+            let added = match name {
+                Some(name) => ask(d, add_named(frame, name)),
+                None => ask(d, add(frame)),
+            };
+            assert_eq!(added.unwrap(), json!(n));
         }
+        assert_eq!(ask(d, add(9)).unwrap_err().message(), "there is no frame 9");
+        // Names that can't be: refused, and nothing added.
+        for name in [" ", &"x".repeat(calls::MAX_NAME + 1)] {
+            let why = ask(d, add_named(1, name)).unwrap_err();
+            assert_eq!(why.kind(), ErrorKind::InvalidArgument);
+            assert!(
+                why.message().contains("up to 64 characters, not blank"),
+                "{why}"
+            );
+        }
+        assert_eq!(ask(d, add_named(1, &"é".repeat(64))).unwrap(), json!(3));
         assert_eq!(
-            ask(d, Request::Add { frame: 9 }).unwrap_err().message(),
-            "there is no frame 9"
+            ask(d, add(1)).unwrap_err().message(),
+            "dataset d1 holds 3 frames".replace("d1", d.writer.as_ref().unwrap().id())
         );
         let made = ask(d, Request::Finish).unwrap();
-        for after in [Request::Add { frame: 1 }, Request::Finish] {
+        for after in [add(1), Request::Finish] {
             assert_eq!(ask(d, after).unwrap_err().message(), "no dataset is open");
         }
         assert_eq!(
@@ -721,12 +750,22 @@ fn a_dataset_has_the_cameras_frames_with_their_positions() {
             192 * 128,
             "still the workflow's"
         );
-        made
+        // Read back by a workflow, with its names.
+        let dataset = made["id"].as_str().unwrap().to_owned();
+        let about = ask(d, Request::DatasetInfo { dataset }).unwrap();
+        (made, about)
     });
-    assert_eq!(made["frames"], 2);
+    assert_eq!(made["frames"], 3);
+    let names: Vec<&Json> = about["each"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| &p["name"])
+        .collect();
+    assert_eq!(names, [&json!("A1"), &Json::Null, &json!("é".repeat(64))]);
     let info = heard.made.lock().unwrap()[0].clone();
     assert_eq!(made["id"], info.id);
-    assert_eq!((info.kind.as_str(), info.frames), ("workflow", 2));
+    assert_eq!((info.kind.as_str(), info.frames), ("workflow", 3));
     let read = b.store.read(&info.id).unwrap();
     let metadata = read.metadata();
     let xs: Vec<f64> = metadata
@@ -734,16 +773,95 @@ fn a_dataset_has_the_cameras_frames_with_their_positions() {
         .iter()
         .map(|f| f.position.unwrap().x.um())
         .collect();
-    assert_eq!(xs, [2_000.0, 2_030.0]);
+    assert_eq!(xs, [2_000.0, 2_030.0, 2_000.0]);
+    assert_eq!(
+        metadata.names,
+        [Some("A1".to_owned()), None, Some("é".repeat(64))]
+    );
     let spec = &metadata.spec;
     assert_eq!((spec.width, spec.height), (192, 128));
     assert!((spec.pixel_size_um - 0.12).abs() < 1e-9);
     assert_eq!(spec.instrument["workflow"]["id"], "test.drive");
     assert_eq!(spec.instrument["instrument"]["simulated"], true);
+    assert_eq!(spec.instrument["plan"], plan);
     let Samples::U16(sites) = read.read(1).unwrap() else {
         panic!("not 16 bits")
     };
     assert_eq!(sites.len(), 192 * 128);
+}
+
+/// The dataset `d` is writing broken: its array's folder made a file, so that no frame can be
+/// written to it.
+fn broken(b: &Bench, d: &Driver<'_>) {
+    let id = d.writer.as_ref().unwrap().id();
+    let folder = found(&b.scratch.0.join("data"), id).expect("the dataset's folder");
+    let array = folder.join(tetera_store::dataset::IMAGE).join("0");
+    std::fs::remove_dir_all(&array).unwrap();
+    std::fs::write(&array, "not a folder").unwrap();
+}
+
+/// The folder named `name` within `dir`, at any depth.
+fn found(dir: &Path, name: &str) -> Option<std::path::PathBuf> {
+    for entry in std::fs::read_dir(dir).ok()?.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if entry.file_name() == name {
+                return Some(path);
+            }
+            if let Some(it) = found(&path, name) {
+                return Some(it);
+            }
+        }
+    }
+    None
+}
+
+/// Waits until the dataset `d` is writing has stopped, a write having failed.
+fn stopped(d: &Driver<'_>) {
+    let until = Instant::now() + Duration::from_secs(20);
+    while !d.writer.as_ref().unwrap().stopped() {
+        assert!(Instant::now() < until, "the writing never stopped");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn a_frame_that_cant_be_written_is_said_at_the_next_add_or_the_finish_and_leaves_no_dataset() {
+    let _cpu = alone();
+    let b = bench(FOCUS);
+    let heard = Heard::default();
+    drive(&b, &heard, |d| {
+        ask(d, new_dataset(3)).unwrap();
+        broken(&b, d);
+        let frame = snap(d, 0.0).unwrap().0.frame;
+        assert_eq!(ask(d, add(frame)).unwrap(), json!(1), "queued");
+        stopped(d);
+        let why = ask(d, add(frame)).unwrap_err();
+        assert_eq!(why.kind(), ErrorKind::Internal);
+        assert!(why.message().starts_with("frame 0 of dataset "), "{why}");
+        assert!(why.message().contains(" wasn't written: "), "{why}");
+        for after in [add(frame), Request::Finish] {
+            assert_eq!(ask(d, after).unwrap_err().message(), "no dataset is open");
+        }
+        // At the finish, when no add came after it.
+        ask(d, new_dataset(3)).unwrap();
+        broken(&b, d);
+        ask(d, add(frame)).unwrap();
+        let why = ask(d, Request::Finish).unwrap_err();
+        assert!(why.message().contains(" wasn't written: "), "{why}");
+    });
+    // And at the run's end, when it wasn't finished: the run's error.
+    let why = with(&b, &heard, |rig, control| {
+        let mut d = Driver::new(rig, control, json!({ "id": "test.drive" }));
+        ask(&mut d, new_dataset(3)).unwrap();
+        broken(&b, &d);
+        let frame = snap(&mut d, 0.0).unwrap().0.frame;
+        ask(&mut d, add(frame)).unwrap();
+        d.end().unwrap_err()
+    });
+    assert!(why.message().contains(" wasn't written: "), "{why}");
+    assert!(heard.made.lock().unwrap().is_empty());
+    assert_eq!(b.store.datasets("p").unwrap(), [], "each cleared");
 }
 
 #[test]
@@ -754,7 +872,7 @@ fn a_dataset_left_open_is_finished_with_its_frames_or_cleared() {
     drive(&b, &heard, |d| {
         ask(d, new_dataset(3)).unwrap();
         let frame = snap(d, 0.0).unwrap().0.frame;
-        ask(d, Request::Add { frame }).unwrap();
+        ask(d, add(frame)).unwrap();
     });
     let made = heard.made.lock().unwrap().clone();
     assert_eq!((made.len(), made[0].frames), (1, 1));
@@ -913,7 +1031,7 @@ fn what_it_cant_do_is_refused_and_the_camera_isnt_touched() {
             (settling(-1.0), "a settle of -1 ms: it is from 0 to 60000"),
             (settling(f64::NAN), "a settle of NaN ms"),
             (settling(60_001.0), "a settle of 60001 ms"),
-            (Request::Add { frame: 1 }, "there is no frame 1"),
+            (add(1), "there is no frame 1"),
             (Request::Finish, "no dataset is open"),
             (
                 Request::Progress {

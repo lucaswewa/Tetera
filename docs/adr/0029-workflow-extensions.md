@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-03
-- Phase: P2.06a (P2.06a′ adds the real instrument, P2.06a″ the `workflows` Thing, P2.06b Python, P2.06b′ its looking after)
+- Phase: P2.06a (P2.06a′ adds the real instrument, P2.06a″ the `workflows` Thing, P2.06b Python, P2.06b′ its looking after); amended in P3.02a, P3.02a′, P3.02b and P3.04a
 
 ## Context
 
@@ -140,3 +140,20 @@ The calls drive the real instrument now, in `tetera-workflows`' `run_workflow`.
    - **else the nominal values:** the pixel size from the objective's magnification, and the camera square to the stage.
 10. **Each new dataset records the geometry in use,** with the instrument. An older dataset takes it from the calibration version it names, or else it is nominal.
 
+
+## Amendment: P3.04a, frames written behind, and what a dataset records
+
+1. **A frame added is written behind the run.** `add` queues the frame and returns. A thread of the dataset's own writes it while the stage moves on, as the stock scan's writer does (ADR-0022). Two frames may wait besides the one being written. An `add` past them waits for room.
+2. **A write that fails ends the dataset.** It is said at the next `add`, or at `finish`, or as the run's error at its end: "frame 4 of dataset … wasn't written: why". The dataset is then cleared, with the frames written before it, as a scan's is, and no dataset is open.
+3. **`finish` waits for every frame queued,** then finishes the dataset. So does the run's end, a cancelled run's too. After a cancel, the run ends once the frames queued are written: up to three writes later.
+4. **A frame may be named** when it is added: up to 64 characters, not blank. The dataset's metadata keeps each frame's name, in `names`: `null` for a frame without one, and no `names` at all when no frame has one. `dataset_info` gives each frame's name in `each`.
+5. **A dataset may be given its plan,** any JSON, such as a scan's places. It is kept as it was given, in the dataset's metadata, as `plan` beside the instrument and the workflow.
+6. **`state` gives the stage's travel,** each axis's least and most, so that a workflow can check every place before it moves. A move beyond it is still refused.
+7. **Each is a new field,** so the extension API stays 1.1 (ADR-0025's amendment for P3.02b). Python has the same: `add(frame, name)`, `dataset(…, plan=…)`, `State.travel` and `Place.name`.
+
+- **Gain:** a frame costs the run a copy, not a write. For a frame of the MIChrome 20, an `add` took 21 ms against 406 ms for the store's write (`tetera-api`'s example `workflows`).
+- **Costs:**
+  - up to three frames in memory, 120 MB at full size, and a thread for each dataset;
+  - a write that fails is said one call late, and the frames before it are lost with the dataset;
+  - a cancel ends the run up to three writes later than before.
+- **Alternative considered: keeping the frames written before a failed write,** as a dataset of fewer frames. A dataset whose writing failed may be short of any frame, and the workflow is told only later. Clearing it is what the stock scan does, and leaves nothing half-made.
