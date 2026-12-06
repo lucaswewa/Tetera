@@ -1,10 +1,10 @@
 id = "org.tetera.samples.spiral-scan"
 name = "Spiral scan"
 publisher = "Tetera"
-version = "0.1.0"
+version = "0.2.0"
 license = "MIT"
 description = "Frames taken along a spiral from where the stage is."
-extension-api = "^1"
+extension-api = "^1.1"
 kind = "rust"
 permissions = ["instrument"]
 

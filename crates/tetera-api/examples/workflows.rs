@@ -3,6 +3,10 @@
 //! followed, into a dataset; then a run cancelled half-way, its frames kept. What it asks is
 //! shown as `curl` would ask it.
 //!
+//! The dataset's frames are written behind the run (P3.04a): each `add` took a fraction of a
+//! frame's write, which the store is timed at here. Each frame is named for its point on the
+//! spiral, and the dataset keeps the spiral as its plan.
+//!
 //! With `--python` (P2.06b′), the same again with `ext-py-spiral-scan`, written in Python. That
 //! needs uv, and the network the first time.
 //!
@@ -16,6 +20,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tetera_api::instrument::{Instrument, ObjectivesConfig, SensorSize, SimulatorConfig};
 use tetera_ext::Writer;
+use tetera_store::{DatasetSpec, Samples, Store};
 
 #[allow(
     dead_code,
@@ -130,6 +135,31 @@ fn run(
     if dataset["frames"] != frames {
         return Err(format!("{frames} frames were asked for: {dataset}").into());
     }
+    let got = invoke(addr, "/datasets/get", json!({ "id": dataset["id"] }))?;
+    let metadata = &got["metadata"];
+    let names = metadata["names"].as_array().ok_or("no names")?;
+    let plan = &metadata["spec"]["instrument"]["plan"];
+    println!(
+        "  its frames named {}, {} … {}; its plan a {} {:.2} µm apart",
+        names[0],
+        names[1],
+        names[names.len() - 1],
+        plan["kind"],
+        plan["spacing_um"].as_f64().unwrap_or(f64::NAN)
+    );
+    if names.len() as u64 != frames || plan["frames"] != frames {
+        return Err(format!("names and a plan for {frames} frames: {metadata}").into());
+    }
+    let adds = &job["result"]["result"]["add_ms"];
+    let (median, longest) = (adds["median"].as_f64(), adds["longest"].as_f64());
+    let (median, longest) = median.zip(longest).ok_or("no times")?;
+    let write = write_ms(&root.join("timing"), &metadata["spec"])?;
+    println!(
+        "  written behind the run: an add took {median:.2} ms, at most {longest:.2}; the store writes such a frame in {write:.1} ms"
+    );
+    if median > write / 2.0 {
+        return Err(format!("an add took {median} ms, against {write} ms for a write").into());
+    }
 
     println!("The same, cancelled half-way:");
     let id = start(addr, "half a spiral", frames)?;
@@ -140,7 +170,7 @@ fn run(
     let job = wait(addr, &id, |job| job["log"] != json!([]))?;
     let after = told.elapsed();
     println!(
-        "  its frames kept {} ms after: {}",
+        "  its frames kept {} ms after, those queued written first: {}",
         after.as_millis(),
         job["log"][0]["text"]
     );
@@ -150,10 +180,39 @@ fn run(
         job["state"],
         told.elapsed().as_millis()
     );
-    if job["state"] != "cancelled" || after > Duration::from_secs(1) {
-        return Err(format!("the cancel took {after:?}: {job}").into());
+    // Heard within a second, then the frames still queued written: one, and two waiting.
+    let most = Duration::from_secs(1) + Duration::from_secs_f64(3.0 * write / 1e3);
+    if job["state"] != "cancelled" || after > most {
+        return Err(format!("the cancel took {after:?}, against {most:?}: {job}").into());
     }
     server.stop(runtime)
+}
+
+/// How long the store takes to write a frame as `spec`'s are, of noise, as a camera's: ms, the
+/// median of five.
+fn write_ms(root: &Path, spec: &Value) -> Fallible<f64> {
+    let mut spec: DatasetSpec = serde_json::from_value(spec.clone())?;
+    spec.frames = 5;
+    let store = Store::open(root)?;
+    store.create_project("timing")?;
+    let mut writer = store.create_dataset("timing", spec.clone())?;
+    let mut state = 0x2545_f491_4f6c_dd1d_u64;
+    let mut times = Vec::new();
+    for _ in 0..spec.frames {
+        let noise = (0..spec.width as usize * spec.height as usize)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                1_000 + (state % 256) as u16
+            })
+            .collect();
+        let began = Instant::now();
+        writer.append_samples(Samples::U16(noise), tetera_core::FrameMeta::default())?;
+        times.push(began.elapsed().as_secs_f64() * 1e3);
+    }
+    times.sort_by(f64::total_cmp);
+    Ok(times[times.len() / 2])
 }
 
 /// The request for a spiral of `frames` frames.

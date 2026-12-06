@@ -2,6 +2,10 @@
 //! `samples.spiral_scan`, which takes frames along a spiral from where the stage is, into a
 //! dataset. It is written in safe Rust against the SDK's `Workflow`, and exported with
 //! `export!`.
+//!
+//! Each frame is named for its point on the spiral, and the dataset keeps the spiral as its
+//! plan (P3.04a). The frames are written behind the run, so each `add` returns at once: the
+//! result says how long they took.
 
 #![forbid(unsafe_code)]
 
@@ -9,6 +13,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::f64::consts::TAU;
+use std::time::Instant;
 use tetera_ext_sdk::instrument::{NewDataset, Position, Snap};
 use tetera_ext_sdk::{Instrument, Level, Stop, Workflow, WorkflowDescriptor};
 
@@ -71,12 +76,17 @@ impl Workflow for SpiralScan {
         let centre = state.position;
         let shorter = state.field[0].min(state.field[1]);
         let spacing = params.spacing_um.unwrap_or(COVER * shorter);
-        instrument.dataset(NewDataset {
-            project: params.project,
-            name: params.name,
-            frames: params.frames,
-        })?;
-        for (n, [x, y]) in (1..=params.frames).zip(spiral(spacing)) {
+        let points: Vec<[f64; 2]> = spiral(spacing).take(params.frames as usize).collect();
+        let plan = json!({
+            "kind": "spiral",
+            "centre": [centre.x, centre.y, centre.z],
+            "spacing_um": spacing,
+            "frames": params.frames,
+        });
+        let new = NewDataset::new(&params.project, &params.name, params.frames).plan(plan);
+        instrument.dataset(new)?;
+        let mut adds = Vec::with_capacity(points.len());
+        for (n, [x, y]) in (1..).zip(points) {
             let done = (n - 1) as f64 / params.frames as f64;
             instrument.progress(done, &format!("frame {n} of {}", params.frames))?;
             instrument.move_to(Position {
@@ -84,13 +94,22 @@ impl Workflow for SpiralScan {
                 y: centre.y + y,
                 z: centre.z,
             })?;
-            instrument.add(&instrument.snap(&Snap::default())?)?;
+            let frame = instrument.snap(&Snap::default())?;
+            let began = Instant::now();
+            instrument.add_named(&frame, &format!("point {n}"))?;
+            adds.push(began.elapsed().as_secs_f64() * 1e3);
         }
         instrument.progress(1.0, "back to the middle")?;
         instrument.move_to(centre)?;
         let made = instrument.finish()?;
         instrument.log(Level::Info, &format!("a spiral of {} frames", made.frames));
-        Ok(json!({ "dataset": made.id, "frames": made.frames, "spacing_um": spacing }))
+        adds.sort_by(f64::total_cmp);
+        Ok(json!({
+            "dataset": made.id,
+            "frames": made.frames,
+            "spacing_um": spacing,
+            "add_ms": { "median": adds[adds.len() / 2], "longest": adds[adds.len() - 1] },
+        }))
     }
 }
 

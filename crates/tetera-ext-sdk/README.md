@@ -156,7 +156,7 @@ impl Workflow for Row {
 
     fn run(&self, instrument: &Instrument<'_>, p: Params) -> Result<serde_json::Value, Stop> {
         let mut at = instrument.state()?.position;
-        instrument.dataset(NewDataset { project: "demo".into(), name: "row".into(), frames: p.frames })?;
+        instrument.dataset(NewDataset::new("demo", "row", p.frames))?;
         for i in 0..p.frames {
             instrument.progress(i as f64 / p.frames as f64, "taking a frame")?;
             instrument.move_to(at)?;
@@ -174,6 +174,28 @@ tetera_ext_sdk::export!(workflows: [Row]);
 - **Use `?` on every call.** When the user cancels, each call gives `Stop::Cancelled`, and `?` ends the run.
 - **A frame is freed when it drops.** At most eight are lent at once.
 - **`check`** refuses bad parameters before the run is queued.
+
+### What a dataset records
+
+A frame added is written behind the run (P3.04a): `add` returns once the host has it, and the frame is written while the stage moves on. A write that fails is said at the next `add`, or at `finish`, and the dataset is then cleared.
+
+With `extension-api = "^1.1"`, a workflow can also say more of what it took (P3.04a):
+
+```rust
+let state = instrument.state()?;
+let plan = serde_json::json!({ "kind": "row", "step_um": p.step, "frames": p.frames });
+instrument.dataset(NewDataset::new("demo", "row", p.frames).plan(plan))?;
+for i in 0..p.frames {
+    let to = Position { x: start.x + i as f64 * p.step, ..start };
+    state.travel.check(to)?; // or check every place before the first move
+    instrument.move_to(to)?;
+    instrument.add_named(&instrument.snap(&Snap::default())?, &format!("x{i}"))?;
+}
+```
+
+- **`add_named`** names the frame in the dataset, such as a place's name: up to 64 characters, not blank. Each frame's name is in the dataset's metadata, `names`, and in `dataset_info`'s `each`.
+- **A plan,** any JSON, is kept as it is given, in the dataset's metadata (`spec.instrument.plan`).
+- **`state().travel`** is how far the stage goes along each axis. `travel.check(position)` says which coordinate is beyond it. A move beyond it is refused anyway, but a workflow can check all its places before the first.
 
 ### Reading saved datasets
 
