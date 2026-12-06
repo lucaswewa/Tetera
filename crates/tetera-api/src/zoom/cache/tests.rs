@@ -1,7 +1,8 @@
-//! P3.03a′: what deep zoom keeps. The cache's order and limit; blocks by their bytes; and tiles
-//! as files, written whole, removed when dropped, and the folder emptied at the start.
+//! P3.03a′: what deep zoom keeps. The cache's order and limit; blocks by their bytes; tiles
+//! as files, written whole, removed when dropped, and the folder emptied at the start; and the
+//! limits by default.
 
-use super::{Blocks, Lru, Tiles};
+use super::{Blocks, Lru, Tiles, ZoomLimits};
 use crate::tests::Scratch;
 use std::sync::Arc;
 use tetera_store::{Pixels, Region};
@@ -12,6 +13,7 @@ fn a_cache_keeps_within_its_limit_dropping_the_least_lately_used_first() {
     assert!(cache.is_empty());
     assert_eq!(cache.put(1, "a", 4), Vec::<&str>::new());
     assert_eq!(cache.put(2, "b", 4), Vec::<&str>::new());
+    assert!(!cache.is_empty());
     assert_eq!((cache.used(), cache.len()), (8, 2));
     // 1 used since 2 was kept: 2 is dropped for 3.
     assert_eq!(cache.get(&1), Some("a"));
@@ -102,4 +104,27 @@ fn tiles_are_files_written_whole_and_removed_when_dropped_and_emptied_at_the_sta
     drop(tiles);
     let tiles = Tiles::open(&dir, 250).unwrap();
     assert_eq!((files(), tiles.get(&key(1))), (Vec::<String>::new(), None));
+    drop(tiles);
+
+    // A folder that can't be emptied is an error, not an earlier server's tiles left beside
+    // the new.
+    use std::os::unix::fs::PermissionsExt;
+    let locked = dir.join("locked");
+    std::fs::create_dir(&locked).unwrap();
+    std::fs::write(locked.join("0.jpg"), b"an earlier server's").unwrap();
+    let mode = |m: u32| std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(m));
+    mode(0o500).unwrap();
+    let opened = Tiles::open(&dir, 250);
+    mode(0o700).unwrap();
+    let why = opened.unwrap_err().to_string();
+    assert!(why.contains("zoom"), "{why}");
+}
+
+#[test]
+fn the_limits_are_256_mib_of_memory_and_2_gib_of_disk_by_default() {
+    let limits = ZoomLimits {
+        memory: 268_435_456,
+        disk: 2_147_483_648,
+    };
+    assert_eq!(ZoomLimits::default(), limits);
 }

@@ -1,8 +1,8 @@
 # ADR-0032: Deep-zoom serving
 
 - Status: Accepted
-- Date: 2026-12-04
-- Phase: P3.03a (P3.03a′ adds the caches)
+- Date: 2026-12-04; amended 2026-12-05
+- Phase: P3.03a; P3.03a′ adds what is kept, items 11 to 13
 
 ## Context
 
@@ -22,8 +22,11 @@
 6. **Blocks of 512 pixels, the store's chunks.** A tile of 256 lies in one chunk, so reading it decodes one. A block of a level that is made is made from the four blocks of the next larger level that it halves, each halved. Their sides are even but at the picture's edge, so this is the level halved whole.
 7. **JPEG at quality 85,** in 4:2:0 colour or in grey, by libjpeg-turbo (`tetera-imaging`).
 8. **The look is in the query:** `black`, `white` and `gamma`, as the live view's display transform has them. At or below black a sample is 0, at or above white 255, and between them `t^(1/γ)`. Black defaults to 0, white to the type's largest (255, 65,535, or 1 for floats), and γ to 1. A look that isn't one, or a key that isn't one of these, is a 400. The DZI file takes the same query, so a viewer that passes it on to the tiles works.
-9. **Each answer's `Server-Timing` says how long it took on the server,** as `read;dur=` in ms.
+9. **Each answer's `Server-Timing` says how long it took on the server,** and where it came from: `kept;dur=` in ms for a tile kept on the disk, `chunk` for one cut from a block kept in memory, `read` for one read from the pyramid or made, and `dzi` for the DZI file (P3.03a′; P3.03a's answers all said `read`).
 10. **Answers may be kept for an hour** (`Cache-Control: max-age=3600`). A finished artifact never changes.
+11. **Blocks are kept in memory, decoded,** up to 256 MiB by default, by their pyramid, level and place: those read from the pyramid, and those made. A tile's neighbours, at any look, are cut from the same block, and a made level's next tile from blocks already made.
+12. **Tiles are kept on the scratch disk,** in `scratch/zoom`, as their JPEG files, up to 2 GiB by default, by their pyramid, look, level and place. A file is written as `{n}.part` and then renamed, so no tile is read half written. The folder is emptied when the server starts: what an earlier server kept isn't known. Both caches count bytes, drop the least lately used first, and take their limits from the server's options.
+13. **What is kept is never served for an artifact deleted.** The pyramid is found in the index before anything kept is looked for, each time; its blocks and tiles stay until they are dropped.
 
 ## Consequences
 
@@ -32,13 +35,18 @@
   - A tile of the stitched 5 × 5 mosaic, read cold from the pyramid, takes 0.89 ms on the server, as a median of 316 over its 16 levels; the aim was 10 ms.
   - P3.03b's export can write the same files, so a viewer opens them the same way with or without the server.
 - **Costs:**
-  - Every tile is read, cut and encoded each time it is asked for, until P3.03a′ keeps them.
+  - A kept tile still finds its pyramid in the index each time, to refuse one deleted.
+  - A tile kept is a file read: the page cache of the OS keeps the busy ones in memory, outside the server's own limit.
   - A level made from levels that don't halve is made from the largest level the pyramid has above it. For a pyramid of one large level, a tile of a small level reads the whole picture, a block at a time.
   - JPEG halves the colour's resolution, so a tile of a few pixels has its colours a little off. A pyramid's own pixels are what is checked, before JPEG.
 - **To watch:**
   - Extensions that give their own smaller levels: they should halve as the store does, or they are made again from the larger.
 
 ## Alternatives considered
+
+- **Tiles kept in memory, not on the disk** (P3.03a′). Faster by a file's read, but the memory is better spent on blocks: one block makes four tiles, at every look. The OS keeps the files read most in its page cache anyway.
+- **Tiles kept across restarts.** It needs an index of the files on the disk, and a check of each against the artifacts still there; a first tile after a restart costs a millisecond.
+- **Caches by count, not by bytes.** A tile of the section's detail is ten times one of the blank slide's, and a block of floats four times one of 8 bits.
 
 - **IIIF's Image API.** It serves any region at any size, which a viewer of tiles doesn't need. Deep Zoom is a fixed set of files, the same that P3.03b exports.
 - **The chunks themselves, to a viewer that reads OME-Zarr in the browser.** It needs a new class of JavaScript dependency (Q71), zstd in the browser, and the look in the browser. M4 may revisit it for volumes.
