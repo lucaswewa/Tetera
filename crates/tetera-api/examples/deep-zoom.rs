@@ -49,6 +49,7 @@ mod libraries;
 mod http;
 use http::{Fallible, invoke};
 
+#[allow(dead_code, reason = "each example takes what it needs of the helpers")]
 #[path = "stitched/mod.rs"]
 mod stitched;
 

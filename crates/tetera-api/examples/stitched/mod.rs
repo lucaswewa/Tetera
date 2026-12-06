@@ -1,8 +1,9 @@
 //! What the examples that stitch a scan share (P3.02e, P3.03a): the virtual instrument at 10×,
 //! a server with `ext-stitch` installed, or other extensions of the workspace's (P3.03b), the
-//! calibration, a snake over the section, and its stitch.
+//! calibration, a snake over the section, and its stitch, each tile checked against its truth
+//! (P3.04b).
 
-use super::http::{Fallible, Server, get, invoke, put, upload, wait_job};
+use super::http::{Fallible, Server, download, get, invoke, put, upload, wait_job};
 use super::libraries;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -109,30 +110,68 @@ pub fn calibrate(addr: std::net::SocketAddr, smoke: bool) -> Fallible<()> {
     Ok(())
 }
 
-/// A snake over the section, at 10 % overlap, into project `Example`: 5 × 5 tiles, focused at
-/// the first; 2 × 2 where the stage is, unfocused, for a smoke run. Its dataset's id.
+/// What a scan of the examples covers, at 10 % overlap: 5 × 5 tiles of the 10× field about
+/// (8,000, 6,000) µm on the section; for a smoke run, 2 × 2 where the stage is.
+#[derive(Debug, Clone, Copy)]
+pub struct Rectangle {
+    /// Its corners, µm: x0, y0, x1, y1.
+    pub corners: [f64; 4],
+    /// The field, µm.
+    pub field: [f64; 2],
+    /// The tiles across, and down.
+    pub tiles: u32,
+}
+
+impl Rectangle {
+    /// The examples' rectangle.
+    pub fn new(instrument: &Instrument, smoke: bool) -> Fallible<Self> {
+        let here = instrument.stage.reading()?.position;
+        let (cx, cy) = if smoke {
+            (here.x.um(), here.y.um())
+        } else {
+            (8_000.0, 6_000.0)
+        };
+        let tiles = if smoke { 2 } else { 5 };
+        let n = f64::from(tiles);
+        let mode = instrument.camera.capabilities().modes[0].clone();
+        let pixel = instrument.sensor_pixel_um() / 10.0;
+        let field = [mode.width, mode.height].map(|v| f64::from(v) * pixel);
+        let [w, h] = field.map(|f| f + (n - 1.0) * 0.9 * f);
+        Ok(Self {
+            corners: [cx - w / 2.0, cy - h / 2.0, cx + w / 2.0, cy + h / 2.0],
+            field,
+            tiles,
+        })
+    }
+}
+
+/// A snake over the examples' [`Rectangle`], into project `Example`, focused at its first tile;
+/// unfocused, for a smoke run. Its dataset's id.
 pub fn scan(addr: std::net::SocketAddr, instrument: &Instrument, smoke: bool) -> Fallible<String> {
+    scan_over(addr, &Rectangle::new(instrument, smoke)?, smoke)
+}
+
+/// The same, over `rectangle`.
+pub fn scan_over(
+    addr: std::net::SocketAddr,
+    rectangle: &Rectangle,
+    smoke: bool,
+) -> Fallible<String> {
     invoke(
         addr,
         "/datasets/create_project",
         json!({ "name": "Example" }),
     )?;
-    let here = instrument.stage.reading()?.position;
-    let (cx, cy) = if smoke {
-        (here.x.um(), here.y.um())
-    } else {
-        (8_000.0, 6_000.0)
-    };
-    let n = if smoke { 2.0 } else { 5.0 };
-    let mode = instrument.camera.capabilities().modes[0].clone();
-    let pixel = instrument.sensor_pixel_um() / 10.0;
-    let field = [mode.width, mode.height].map(|v| f64::from(v) * pixel);
-    let [w, h] = field.map(|f| f + (n - 1.0) * 0.9 * f);
+    let Rectangle {
+        corners: [x0, y0, x1, y1],
+        field,
+        tiles: n,
+    } = *rectangle;
     let pattern = Pattern::Snake {
-        x0: cx - w / 2.0,
-        y0: cy - h / 2.0,
-        x1: cx + w / 2.0,
-        y1: cy + h / 2.0,
+        x0,
+        y0,
+        x1,
+        y1,
         overlap: 0.1,
     };
     let mut scan = json!({ "project": "Example", "name": "a snake", "pattern": pattern });
@@ -159,6 +198,97 @@ pub fn stitch(addr: std::net::SocketAddr, dataset: &str) -> Fallible<Value> {
     workflow(addr, "stitch.mosaic", json!({ "dataset": dataset }))
 }
 
+/// Each tile of a stitched scan against its truth, in the mosaic's pixels: where the stage put
+/// it, and where the stitch did; and which tiles are on tissue. A mosaic is placed as a whole
+/// only by the stage, on average, so each error is from the tiles on tissue's mean.
+pub struct Placed {
+    /// Where the stage put each tile.
+    pub stage: Vec<[f64; 2]>,
+    /// Where the stitch did.
+    pub stitched: Vec<[f64; 2]>,
+    /// The tiles in a pair the stitch used.
+    pub on_tissue: Vec<usize>,
+}
+
+impl Placed {
+    /// The worst of the tiles on tissue, pixels: stitched, and where the stage put them.
+    pub fn worst(&self) -> [f64; 2] {
+        let worst = |errors: &[[f64; 2]]| {
+            self.on_tissue
+                .iter()
+                .map(|&i| errors[i][0].hypot(errors[i][1]))
+                .fold(0.0, f64::max)
+        };
+        [worst(&self.stitched), worst(&self.stage)]
+    }
+}
+
+/// Dataset `dataset`'s tiles, placed by `stitched`, `stitch.mosaic`'s result, against where
+/// the simulator says each truly was, as the dataset's frames record it.
+pub fn placed(
+    addr: std::net::SocketAddr,
+    instrument: &Instrument,
+    dataset: &str,
+    stitched: &Value,
+) -> Fallible<Placed> {
+    let got = invoke(addr, "/datasets/get", json!({ "id": dataset }))?;
+    let frames = got["metadata"]["frames"]
+        .as_array()
+        .ok_or("the dataset's frames")?;
+    let at = |frame: &Value, what: &str| -> Fallible<[f64; 2]> {
+        let p = &frame[what];
+        match (p["x"].as_f64(), p["y"].as_f64()) {
+            (Some(x), Some(y)) => Ok([x, y]),
+            _ => Err(format!("a frame without its {what}: {frame}").into()),
+        }
+    };
+    let sent: Vec<[f64; 2]> = frames
+        .iter()
+        .map(|f| at(f, "position"))
+        .collect::<Fallible<_>>()?;
+    let truth: Vec<[f64; 2]> = frames
+        .iter()
+        .map(|f| at(f, "truth"))
+        .collect::<Fallible<_>>()?;
+    let places: Vec<[f64; 2]> = serde_json::from_value(stitched["places"].clone())?;
+    let on_tissue = used(addr, dataset)?;
+
+    // The truth in the mosaic's pixels: by the simulator's true pixel and angle.
+    let truths = instrument.truths();
+    let true_pixel = truths
+        .objectives
+        .iter()
+        .find(|o| o.name == "10x")
+        .ok_or("no 10×")?
+        .pixel_um;
+    let angle = truths.truths.mounting_angle_deg.to_radians();
+    let to_pixels = |um: [f64; 2]| {
+        let (c, s) = (angle.cos(), angle.sin());
+        [
+            (c * um[0] + s * um[1]) / true_pixel,
+            (-s * um[0] + c * um[1]) / true_pixel,
+        ]
+    };
+    let errors = |found: &dyn Fn(usize) -> [f64; 2]| -> Vec<[f64; 2]> {
+        let raw: Vec<[f64; 2]> = (0..places.len())
+            .map(|i| {
+                let (f, t) = (found(i), to_pixels(truth[i]));
+                [f[0] - t[0], f[1] - t[1]]
+            })
+            .collect();
+        let count = on_tissue.len().max(1) as f64;
+        let mean = [0, 1].map(|k| on_tissue.iter().map(|&i| raw[i][k]).sum::<f64>() / count);
+        raw.iter()
+            .map(|e| [e[0] - mean[0], e[1] - mean[1]])
+            .collect()
+    };
+    Ok(Placed {
+        stage: errors(&|i| to_pixels(sent[i])),
+        stitched: errors(&|i| places[i]),
+        on_tissue,
+    })
+}
+
 /// Workflow `id` run with `parameters`, to its end: its result.
 pub fn workflow(addr: std::net::SocketAddr, id: &str, parameters: Value) -> Fallible<Value> {
     let asked = json!({ "workflow": id, "parameters": parameters });
@@ -179,6 +309,31 @@ pub fn job(addr: std::net::SocketAddr, path: &str, body: Value) -> Fallible<Valu
         return Err(format!("{path}: {ended}").into());
     }
     Ok(ended["result"].clone())
+}
+
+/// The tiles in a pair the stitch used: those on tissue. From the pairs table, as CSV.
+fn used(addr: std::net::SocketAddr, dataset: &str) -> Fallible<Vec<usize>> {
+    let listed = invoke(addr, "/datasets/artifacts", json!({ "id": dataset }))?;
+    let pairs = listed
+        .as_array()
+        .and_then(|l| l.iter().find(|a| a["info"]["name"] == "pairs"))
+        .ok_or("no table of the pairs")?;
+    let path = pairs["downloads"][0].as_str().ok_or("no download")?;
+    let csv = String::from_utf8(download(addr, path)?)?;
+    let mut tiles = Vec::new();
+    for line in csv.lines().skip(1) {
+        let cells: Vec<&str> = line.split(',').collect();
+        if cells.get(5) == Some(&"used") {
+            for cell in &cells[..2] {
+                let tile: usize = cell.parse()?;
+                if !tiles.contains(&tile) {
+                    tiles.push(tile);
+                }
+            }
+        }
+    }
+    tiles.sort_unstable();
+    Ok(tiles)
 }
 
 /// The package of `name`, a first-party extension's crate: its manifest, and its library, built

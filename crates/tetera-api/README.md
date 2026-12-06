@@ -442,6 +442,23 @@ The stitched scan, served a tile at a time in Deep Zoom's format (P3.03a), kept,
 4. The zip is downloaded, and each file in it fetched from the route and compared: they must be the same bytes. Its tiles are counted against Deep Zoom's levels.
 5. The page is served as above, for the frame's pyramid.
 
+## Raster and position scans
+
+```bash
+cargo run --release -p tetera-api --features cuda --example scans
+```
+
+`ext-scans`' two workflows (P3.04b, [its README](../../extensions/rust/ext-scans/README.md)), beside the stock snake:
+
+1. `ext-scans` and `ext-stitch` are installed, and 10× calibrated, as `stitch` does.
+2. The stock snake takes 5 × 5 tiles over the section at 10 % overlap, focused at the first. Then `scans.raster` takes the same rectangle the same way, every row along +x, each row's start come to from 20 µm below.
+3. A tile's time along a row, from one frame's exposure to the next's: the median of each. The raster's must be no longer than the snake's, a tenth allowed for the clock. Its return to each row's start is printed too.
+4. The stage's error at each tile, where it said it was less where it truly was, from the frames' metadata: the mean and σ in x and y. The snake takes its rows both ways, so its x is short by half the backlash one way or the other, σ about 1 µm; the raster's are all short the same way. The raster's σ in x must be under half the snake's.
+5. Both are stitched, and each tile on tissue checked against its truth, as `stitch` does: within a pixel.
+6. Ten places on the raster's tissue are written to a CSV file and printed, or read from `--places <file>`, `name,x,y,z` with a header. `scans.positions` takes each, autofocused; two are given a z two depths of field out of focus. Each frame must be in focus: within half the depth of field of the simulator's true focus, the section's middle. At 10×, autofocus on these places lands within about 0.4 of the depth of field, and on a place of little tissue may find none; that is said, and its frame taken at the last focus.
+
+`-- --smoke` takes 2 × 2 tiles and three places, of 912 × 608 on the CPU. Its scans aren't focused, as the simulator starts in focus, but its places are.
+
 ## The live view
 
 With the server running, open `http://localhost:8310/live-view` in a browser on Windows and press *Start*. The page shows the camera live, with its rate and its time from each frame's exposure to the page's paint, and a histogram of the frame. Hold an arrow to jog the stage. The MJPEG stream plays on its own at `http://localhost:8310/api/v1/preview/mjpeg?width=960&height=640`.

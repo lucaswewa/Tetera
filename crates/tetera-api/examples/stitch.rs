@@ -17,7 +17,6 @@
 //! of the MIChrome 20's 5,472 × 3,648 on the GPU; without CUDA they are 912 × 608. `-- --smoke`
 //! takes 2 × 2 tiles of 912 × 608, on the CPU, and doesn't focus: the simulator starts in focus.
 
-use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -33,7 +32,7 @@ mod libraries;
 #[allow(dead_code, reason = "each example takes what it needs of the helpers")]
 #[path = "http/mod.rs"]
 mod http;
-use http::{Fallible, download, invoke};
+use http::Fallible;
 
 #[path = "stitched/mod.rs"]
 mod stitched;
@@ -61,7 +60,6 @@ fn run(
 ) -> Fallible<()> {
     let server = stitched::serve(runtime, instrument, root)?;
     let addr = server.addr;
-    let truths = instrument.truths();
     stitched::calibrate(addr, smoke)?;
     // The scan, over the section, focused at its first tile.
     let dataset = stitched::scan(addr, instrument, smoke)?;
@@ -107,73 +105,12 @@ fn run(
         "The server held {before:.0} MiB before it, and at most {grew:.0} MiB more while it ran, as sampled."
     );
 
-    // Where the stage truly was for each tile, as the dataset's frames record it.
-    let got = invoke(addr, "/datasets/get", json!({ "id": dataset }))?;
-    let frames = got["metadata"]["frames"]
-        .as_array()
-        .ok_or("the dataset's frames")?;
-    let at = |frame: &Value, what: &str| -> Fallible<[f64; 2]> {
-        let p = &frame[what];
-        match (p["x"].as_f64(), p["y"].as_f64()) {
-            (Some(x), Some(y)) => Ok([x, y]),
-            _ => Err(format!("a frame without its {what}: {frame}").into()),
-        }
-    };
-    let sent: Vec<[f64; 2]> = frames
-        .iter()
-        .map(|f| at(f, "position"))
-        .collect::<Fallible<_>>()?;
-    let truth: Vec<[f64; 2]> = frames
-        .iter()
-        .map(|f| at(f, "truth"))
-        .collect::<Fallible<_>>()?;
-    let places: Vec<[f64; 2]> = serde_json::from_value(stitched["places"].clone())?;
-    let on_tissue = used(addr, &dataset)?;
-
-    // The truth in the mosaic's pixels: by the simulator's true pixel and angle.
-    let true_pixel = truths
-        .objectives
-        .iter()
-        .find(|o| o.name == "10x")
-        .ok_or("no 10×")?
-        .pixel_um;
-    let angle = truths.truths.mounting_angle_deg.to_radians();
-    let to_pixels = |um: [f64; 2]| {
-        let (c, s) = (angle.cos(), angle.sin());
-        [
-            (c * um[0] + s * um[1]) / true_pixel,
-            (-s * um[0] + c * um[1]) / true_pixel,
-        ]
-    };
-    // A mosaic is placed as a whole only by the stage, on average: each tile's error is from
-    // the tiles on tissue's mean.
-    let errors = |found: &dyn Fn(usize) -> [f64; 2]| -> Vec<[f64; 2]> {
-        let raw: Vec<[f64; 2]> = (0..places.len())
-            .map(|i| {
-                let (f, t) = (found(i), to_pixels(truth[i]));
-                [f[0] - t[0], f[1] - t[1]]
-            })
-            .collect();
-        let count = on_tissue.len().max(1) as f64;
-        let mean = [0, 1].map(|k| on_tissue.iter().map(|&i| raw[i][k]).sum::<f64>() / count);
-        raw.iter()
-            .map(|e| [e[0] - mean[0], e[1] - mean[1]])
-            .collect()
-    };
-    let stitched_errors = errors(&|i| places[i]);
-    let stage_errors = errors(&|i| to_pixels(sent[i]));
+    let placed = stitched::placed(addr, instrument, &dataset, stitched)?;
     println!(
         "\nEach tile against its truth, in pixels: where the stage put it, and where the stitch did."
     );
     println!("  tile   the stage          the stitch");
-    let length = |e: [f64; 2]| e[0].hypot(e[1]);
-    let mut worst: f64 = 0.0;
-    for i in 0..places.len() {
-        let (s, f) = (stage_errors[i], stitched_errors[i]);
-        let tissue = on_tissue.contains(&i);
-        if tissue {
-            worst = worst.max(length(f));
-        }
+    for (i, (s, f)) in placed.stage.iter().zip(&placed.stitched).enumerate() {
         println!(
             "  {:>4}   ({:+6.2}, {:+6.2})   ({:+6.2}, {:+6.2}){}",
             i,
@@ -181,54 +118,22 @@ fn run(
             s[1],
             f[0],
             f[1],
-            if tissue {
+            if placed.on_tissue.contains(&i) {
                 ""
             } else {
                 "   glass: where the stage put it"
             }
         );
     }
-    let stage_worst = on_tissue
-        .iter()
-        .map(|&i| length(stage_errors[i]))
-        .fold(0.0, f64::max);
+    let [worst, stage_worst] = placed.worst();
+    let on_tissue = placed.on_tissue.len();
     println!(
-        "The {} tiles on tissue: within {worst:.2} pixel of their truths, stitched; within {stage_worst:.2} where the stage put them.",
-        on_tissue.len()
+        "The {on_tissue} tiles on tissue: within {worst:.2} pixel of their truths, stitched; within {stage_worst:.2} where the stage put them."
     );
-    if on_tissue.len() < 2 || worst > 1.0 {
-        return Err(format!(
-            "{} tiles on tissue, the worst {worst} pixels off",
-            on_tissue.len()
-        )
-        .into());
+    if on_tissue < 2 || worst > 1.0 {
+        return Err(format!("{on_tissue} tiles on tissue, the worst {worst} pixels off").into());
     }
     server.stop(runtime)
-}
-
-/// The tiles in a pair the stitch used: those on tissue. From the pairs table, as CSV.
-fn used(addr: std::net::SocketAddr, dataset: &str) -> Fallible<Vec<usize>> {
-    let listed = invoke(addr, "/datasets/artifacts", json!({ "id": dataset }))?;
-    let pairs = listed
-        .as_array()
-        .and_then(|l| l.iter().find(|a| a["info"]["name"] == "pairs"))
-        .ok_or("no table of the pairs")?;
-    let path = pairs["downloads"][0].as_str().ok_or("no download")?;
-    let csv = String::from_utf8(download(addr, path)?)?;
-    let mut tiles = Vec::new();
-    for line in csv.lines().skip(1) {
-        let cells: Vec<&str> = line.split(',').collect();
-        if cells.get(5) == Some(&"used") {
-            for cell in &cells[..2] {
-                let tile: usize = cell.parse()?;
-                if !tiles.contains(&tile) {
-                    tiles.push(tile);
-                }
-            }
-        }
-    }
-    tiles.sort_unstable();
-    Ok(tiles)
 }
 
 /// The server's resident memory now, MiB: this process's.
