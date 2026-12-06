@@ -1,0 +1,15 @@
+id = "org.tetera.scans"
+name = "Scans"
+publisher = "Tetera"
+version = "0.1.0"
+license = "MIT"
+description = "Two more ways to scan: a rectangle in rows, every row taken the same way, and a list of named places, each focused if asked."
+extension-api = "^1.1"
+kind = "rust"
+permissions = ["instrument"]
+
+[provides]
+workflows = ["scans.raster", "scans.positions"]
+
+[rust]
+library = "lib/libext_scans.so"
