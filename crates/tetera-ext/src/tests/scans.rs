@@ -342,13 +342,27 @@ fn a_raster_focused_every_so_many_tiles_keeps_each_focus_and_one_not_found_keeps
             add("r1c3")
         ]
     );
-    // Without an approach, a row's start is moved to straight.
+    // Without an approach, a row's start is moved to straight, and once.
     let starts = pretend
         .did()
         .iter()
         .filter(|d| matches!(d, Did::Move([x, ..]) if *x < 5_655.0))
         .count();
     assert_eq!(starts, 0);
+    let fourth = pretend
+        .did()
+        .iter()
+        .position(|d| *d == add("r1c3"))
+        .unwrap()
+        + 1;
+    assert_eq!(
+        pretend.did()[fourth..fourth + 3],
+        [
+            to(5_655.0, 5_218.0, 150.0),
+            snap(5_655.0, 5_218.0, 150.0),
+            add("r2c1")
+        ]
+    );
     let unfocused = json!([{ "at": "tile r1c3", "why": "too dark" }]);
     assert_eq!(
         (&result["focused"], &result["unfocused"]),
