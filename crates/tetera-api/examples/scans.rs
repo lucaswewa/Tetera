@@ -17,7 +17,8 @@
 //!
 //! Run it with `cargo run --release -p tetera-api --features cuda --example scans`, for tiles of
 //! the MIChrome 20's 5,472 × 3,648 on the GPU. `-- --smoke` takes 2 × 2 tiles and three places,
-//! of 912 × 608 on the CPU; its scans aren't focused, but its places are.
+//! of 912 × 608 on the CPU, none of them focused: the simulator starts in focus, and three
+//! autofocuses on the CPU in a debug build take longer than a gate's smoke run is given.
 
 use serde_json::{Value, json};
 use std::path::Path;
@@ -188,7 +189,7 @@ fn run(
         on_tissue = placed.on_tissue;
     }
 
-    // Places on tissue, autofocused.
+    // Places on tissue, autofocused but in the smoke run.
     let truth = SimulatorConfig::default().section_z + f64::from(Sample::default().thickness) / 2.0;
     let d = depth(instrument)?;
     let csv = match places {
@@ -213,15 +214,19 @@ fn run(
     };
     let list = read_places(&csv)?;
     let asked =
-        json!({ "project": "Example", "name": "places", "places": list, "autofocus": true });
+        json!({ "project": "Example", "name": "places", "places": list, "autofocus": !smoke });
     let began = Instant::now();
     let ended = stitched::workflow(addr, "scans.positions", asked)?;
     let at = frames(addr, ended["dataset"].as_str().ok_or("no dataset")?)?;
+    let how = if smoke {
+        "none focused, each at the start's z".to_string()
+    } else {
+        format!("each autofocused: {} found", ended["focused"])
+    };
     println!(
-        "Took {} places in {:.1} s, each autofocused: {} found. The true focus is at {truth} µm, and the depth of field {d:.2} µm.",
+        "Took {} places in {:.1} s, {how}. The true focus is at {truth} µm, and the depth of field {d:.2} µm.",
         at.len(),
         began.elapsed().as_secs_f64(),
-        ended["focused"]
     );
     for missed in ended["unfocused"].as_array().into_iter().flatten() {
         println!("  No focus at {}: {}", missed["at"], missed["why"]);
