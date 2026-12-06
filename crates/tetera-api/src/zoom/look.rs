@@ -2,12 +2,13 @@
 //! display transform has them (`tetera_imaging::display`). At or below black a sample is 0, at
 //! or above white 255; between, `t^(1/γ)`.
 
-use serde::Deserialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use tetera_core::{Error, Result};
 use tetera_store::artifact::kinds::SampleType;
 
 /// A look, as a tile's query gives it: each left out takes its default for the samples.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LookQuery {
     /// The value shown as black.

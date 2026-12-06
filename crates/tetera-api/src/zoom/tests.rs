@@ -5,11 +5,12 @@
 use super::cache::{Blocks, FOLDER, ZoomLimits};
 use super::levels::Levels;
 use super::look::{Look, LookQuery};
-use super::{Wanted, dzi, dzi_path, tile_path, wanted};
+use super::{Wanted, dzi, dzi_path, export, tile_file, tile_path, wanted};
 use crate::instrument::tests::instrument;
 use crate::server::{Options, Roots, build_from};
-use crate::tests::Scratch;
+use crate::tests::{Scratch, ended, invoke};
 use serde_json::{Value, json};
+use std::io::Read;
 use std::sync::Arc;
 use std::time::Instant;
 use teta_wot::testing::TestClient;
@@ -801,4 +802,248 @@ async fn what_is_kept_stays_within_its_limits_the_least_lately_used_dropped_firs
         );
     }
     client.stop().await;
+}
+
+/// Exports `body` through `datasets/export` and waits for its job: the job, ended.
+async fn export(client: &TestClient, body: Value) -> Value {
+    let started = invoke(client, "/datasets/export", body).await;
+    assert_eq!(started["status"], "completed", "{started}");
+    ended(client, started["output"]["id"].as_str().unwrap()).await
+}
+
+/// The zip at `download`: each file's name, and its bytes, each stored as it is.
+async fn unzipped(client: &TestClient, download: &str) -> Vec<(String, Vec<u8>)> {
+    let bytes = client.get(download).await.body.to_vec();
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    (0..archive.len())
+        .map(|i| {
+            let mut file = archive.by_index(i).unwrap();
+            assert_eq!(file.compression(), zip::CompressionMethod::Stored);
+            let mut bytes = Vec::new();
+            file.read_to_end(&mut bytes).unwrap();
+            (file.name().unwrap().into_owned(), bytes)
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pyramid_exports_as_a_zip_of_its_dzi_file_and_every_tile_as_served() {
+    let scratch = Scratch::new();
+    let (client, store, dataset) = bench(&scratch).await;
+    // Colour of one level, 1,000 × 700: Deep Zoom's 11 levels below it made by averaging.
+    let contents =
+        json!({ "kind": "pyramid", "levels": [[1_000, 700]], "channels": 3, "sample": "u8" });
+    let id = keep(
+        &store,
+        &dataset,
+        contents,
+        vec![mosaic().pixels(SampleType::U8)],
+    );
+    let body = json!({ "id": dataset, "format": "dzi", "artifact": id });
+    let job = export(&client, body.clone()).await;
+    assert_eq!(job["state"], "succeeded", "{job}");
+    assert_eq!(job["name"], format!("export {id}.dzi.zip"));
+    let file = &job["result"]["file"];
+    assert_eq!(file["path"], format!("exports/{id}.dzi.zip"));
+    let download = job["result"]["download"].as_str().unwrap();
+    let files = unzipped(&client, download).await;
+
+    // The DZI file, then each level's tiles from the largest, a block's at a time: level 10's
+    // 4 × 3 tiles in blocks of 2 × 2, level 9's 2 × 2, then one tile each down to a pixel.
+    let names: Vec<&str> = files.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names.len(), 1 + 12 + 4 + 9);
+    assert_eq!(
+        names[..8],
+        [
+            "image.dzi",
+            "image_files/10/0_0.jpg",
+            "image_files/10/1_0.jpg",
+            "image_files/10/0_1.jpg",
+            "image_files/10/1_1.jpg",
+            "image_files/10/2_0.jpg",
+            "image_files/10/3_0.jpg",
+            "image_files/10/2_1.jpg",
+        ]
+    );
+    let levels = Levels::new(&[[1_000, 700]]).unwrap();
+    let order: Vec<String> = export::order(&levels)
+        .into_iter()
+        .map(|(level, tile)| tile_file(level, tile))
+        .collect();
+    assert_eq!(names[1..], order);
+    assert_eq!(*names.last().unwrap(), "image_files/0/0_0.jpg");
+    // Each byte for byte what the route serves.
+    for (name, bytes) in &files {
+        let (status, served, _) = fetch(&client, &format!("/api/v1/zoom/{id}/{name}")).await;
+        assert_eq!(status, 200, "{name}");
+        assert!(*bytes == served, "{name} isn't as served");
+    }
+    // Again: the same zip, byte for byte, listed once.
+    let again = export(&client, body).await;
+    assert_eq!(again["result"]["file"], *file);
+    assert!(unzipped(&client, download).await == files);
+    let listed = invoke(&client, "/datasets/get", json!({ "id": dataset })).await;
+    let exports = listed["output"]["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["kind"] == "export")
+        .count();
+    assert_eq!(exports, 1);
+
+    // 16-bit grey through a look: the same as served through it.
+    let grey = Picture::new([300, 200], 1, |x, y, _| f64::from(x * 13 + y * 7));
+    let contents =
+        json!({ "kind": "pyramid", "levels": [[300, 200]], "channels": 1, "sample": "u16" });
+    let deep = keep(
+        &store,
+        &dataset,
+        contents,
+        vec![grey.pixels(SampleType::U16)],
+    );
+    let look = json!({ "white": 4_095, "gamma": 2 });
+    let job = export(
+        &client,
+        json!({ "id": dataset, "format": "dzi", "artifact": deep, "look": look }),
+    )
+    .await;
+    assert_eq!(job["state"], "succeeded", "{job}");
+    let files = unzipped(&client, job["result"]["download"].as_str().unwrap()).await;
+    assert_eq!(files.len(), 1 + 2 + 1 + 8);
+    let mut differs = false;
+    for (name, bytes) in &files {
+        let path = format!("/api/v1/zoom/{deep}/{name}");
+        let (_, served, _) = fetch(&client, &format!("{path}?white=4095&gamma=2")).await;
+        assert!(*bytes == served, "{name} isn't as served through the look");
+        differs |= name != "image.dzi" && fetch(&client, &path).await.1 != *bytes;
+    }
+    assert!(differs, "the look shows the tiles otherwise");
+    client.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dzi_export_of_what_isnt_the_datasets_pyramid_is_refused() {
+    let scratch = Scratch::new();
+    let (client, store, dataset) = bench(&scratch).await;
+    let contents = json!({ "kind": "pyramid", "levels": [[8, 4]], "channels": 1, "sample": "u8" });
+    let id = keep(&store, &dataset, contents, vec![Pixels::U8(vec![9; 32])]);
+    let table =
+        json!({ "kind": "table", "columns": [{ "name": "n", "type": "integer" }], "rows": [] });
+    let table = keep(&store, &dataset, table, vec![]);
+    let missing = "01938a1e-0000-7000-8000-000000000000";
+    let other = {
+        let spec = store.read(&dataset).unwrap().metadata().spec.clone();
+        let mut w = store.create_dataset("p", spec).unwrap();
+        w.append_samples(Samples::U8(vec![0; 48]), FrameMeta::default())
+            .unwrap();
+        w.finish().unwrap().id
+    };
+    for (body, says) in [
+        (
+            json!({ "id": dataset, "format": "dzi" }),
+            "a DZI export names its pyramid: artifact".to_owned(),
+        ),
+        (
+            json!({ "id": dataset, "format": "dzi", "artifact": id, "frame": 0 }),
+            "a DZI export is of a pyramid, not a frame".to_owned(),
+        ),
+        (
+            json!({ "id": dataset, "format": "dzi", "artifact": table }),
+            format!("artifact {table} is a table, not a pyramid"),
+        ),
+        (
+            json!({ "id": dataset, "format": "dzi", "artifact": missing }),
+            format!("no artifact {missing}"),
+        ),
+        (
+            json!({ "id": other, "format": "dzi", "artifact": id }),
+            format!("artifact {id} is dataset {dataset}'s, not {other}'s"),
+        ),
+        (
+            json!({ "id": dataset, "format": "dzi", "artifact": id, "look": { "white": 0 } }),
+            "white".to_owned(),
+        ),
+        (
+            json!({ "id": dataset, "format": "png", "artifact": id }),
+            "only a DZI export takes an artifact and a look".to_owned(),
+        ),
+        (
+            json!({ "id": dataset, "format": "tiff", "look": { "gamma": 2 } }),
+            "only a DZI export takes an artifact and a look".to_owned(),
+        ),
+    ] {
+        let refused = invoke(&client, "/datasets/export", body.clone()).await;
+        assert_eq!(refused["status"], "error", "{body}: {refused}");
+        assert!(
+            refused["error"].to_string().contains(&says),
+            "{body}: {refused}"
+        );
+    }
+    // Nothing was written.
+    let exports = scratch
+        .0
+        .join("data")
+        .join(store.dataset(&dataset).unwrap().path)
+        .join("exports");
+    assert!(!exports.exists(), "{exports:?}");
+    client.stop().await;
+}
+
+#[test]
+fn an_export_says_how_far_it_is_and_stops_when_told() {
+    let scratch = Scratch::new();
+    let store = Store::open(&scratch.0).unwrap();
+    store.create_project("p").unwrap();
+    let spec = DatasetSpec {
+        name: "a scan".into(),
+        kind: "scan".into(),
+        format: PixelFormat::Mono8,
+        width: 4,
+        height: 4,
+        frames: 1,
+        pixel_size_um: 0.5,
+        interval_s: 0.0,
+        z_step_um: None,
+        instrument: json!({}),
+    };
+    let mut w = store.create_dataset("p", spec).unwrap();
+    w.append_samples(Samples::U8(vec![0; 16]), FrameMeta::default())
+        .unwrap();
+    let dataset = w.finish().unwrap().id;
+    // 2,000 × 1,500 in grey: 8 × 6 tiles at the largest level, 73 in all.
+    let contents =
+        json!({ "kind": "pyramid", "levels": [[2_000, 1_500]], "channels": 1, "sample": "u8" });
+    let samples = (0..2_000 * 1_500).map(|i| (i % 253) as u8).collect();
+    let id = keep(&store, &dataset, contents, vec![Pixels::U8(samples)]);
+    let pyramid = store.pyramid(&id).unwrap();
+    let look = Look::new(LookQuery::default(), SampleType::U8).unwrap();
+    let levels = Levels::new(pyramid.levels()).unwrap();
+    let n = export::order(&levels).len();
+    assert_eq!(n, 48 + 12 + 4 + 1 + 8);
+    let path = scratch.0.join("a.zip");
+    let mut told = Vec::new();
+    let bytes = export::write(&pyramid, &look, &path, &mut |done, message| {
+        told.push((done, message.to_owned()));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(bytes, std::fs::metadata(&path).unwrap().len());
+    // Each hundredth once at most, rising, from none done to all.
+    assert!(told.len() <= 101, "{}", told.len());
+    assert!(told.windows(2).all(|w| w[0].0 < w[1].0), "{told:?}");
+    assert_eq!(told[0], (0.0, format!("0 of {n} tiles")));
+    assert_eq!(*told.last().unwrap(), (1.0, format!("{n} tiles")));
+    // Told to stop half-way, it stops, with why.
+    let mut asked = 0;
+    let why = export::write(&pyramid, &look, &path, &mut |done, _| {
+        asked += 1;
+        if done >= 0.5 {
+            Err(tetera_core::Error::cancelled("stopped"))
+        } else {
+            Ok(())
+        }
+    })
+    .unwrap_err();
+    assert_eq!(why.kind(), ErrorKind::Cancelled);
+    assert!(asked < told.len());
 }

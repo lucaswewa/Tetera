@@ -11,6 +11,8 @@
 //!
 //! - **What is kept** ([`cache`], P3.03a′): decoded blocks in memory, 256 MiB, and tiles on the
 //!   scratch disk, 2 GiB, those used least lately dropped first.
+//! - **A pyramid exported** as Deep Zoom's files, in a zip ([`export`], P3.03b): the same
+//!   tiles, byte for byte.
 //!
 //! axum can't match the end of a path, `{col}_{row}.jpg`, so one route takes the rest of the
 //! path and reads it itself. A tile's `Server-Timing` says how long it took, and whether it was
@@ -18,6 +20,7 @@
 //! from the pyramid. The DZI file's is `dzi`.
 
 pub mod cache;
+pub mod export;
 pub mod levels;
 pub mod look;
 
@@ -52,8 +55,28 @@ pub fn dzi_path(artifact: &str) -> String {
 }
 
 /// The path of pyramid `artifact`'s tile `[col, row]` of Deep Zoom's level `level`.
-pub fn tile_path(artifact: &str, level: u32, [col, row]: [u32; 2]) -> String {
-    format!("/api/v1/zoom/{artifact}/image_files/{level}/{col}_{row}.jpg")
+pub fn tile_path(artifact: &str, level: u32, tile: [u32; 2]) -> String {
+    format!("/api/v1/zoom/{artifact}/{}", tile_file(level, tile))
+}
+
+/// Tile `[col, row]` of Deep Zoom's level `level`, beside the DZI file.
+pub fn tile_file(level: u32, [col, row]: [u32; 2]) -> String {
+    format!("image_files/{level}/{col}_{row}.jpg")
+}
+
+/// Tile `tile` of `level` of `pyramid`, of Deep Zoom's `levels`, through `look`, as its JPEG,
+/// its block from `blocks` if it is kept there: whether it was. The route and the export both
+/// make tiles so, so they are the same bytes.
+pub fn encoded(
+    levels: &Levels,
+    pyramid: &tetera_store::PyramidReader,
+    level: u32,
+    tile: [u32; 2],
+    look: &Look,
+    blocks: &Blocks,
+) -> Result<(Vec<u8>, bool)> {
+    let (image, chunk) = levels.tile(pyramid, level, tile, look, blocks)?;
+    Ok((tetera_imaging::jpeg::encode(&image, QUALITY)?, chunk))
 }
 
 /// What the route reaches: the store, and what is kept.
@@ -151,11 +174,8 @@ fn answer(zoom: &Zoom, artifact: &str, wanted: Wanted, look: LookQuery) -> Answe
             if let Some(jpeg) = zoom.tiles.get(&key) {
                 return Ok(("image/jpeg", jpeg, "kept"));
             }
-            let (image, chunk) = levels
-                .tile(&pyramid, level, tile, &look, &zoom.blocks)
-                .map_err(refused)?;
-            let jpeg = tetera_imaging::jpeg::encode(&image, QUALITY)
-                .map_err(failed(StatusCode::INTERNAL_SERVER_ERROR))?;
+            let (jpeg, chunk) =
+                encoded(&levels, &pyramid, level, tile, &look, &zoom.blocks).map_err(refused)?;
             // A tile that can't be kept is still served.
             if let Err(e) = zoom.tiles.put(key, &jpeg) {
                 tracing::warn!("a deep-zoom tile isn't kept: {e}");

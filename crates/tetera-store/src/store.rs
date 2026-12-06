@@ -217,6 +217,23 @@ impl Store {
         Ok(file)
     }
 
+    /// Exports dataset `id`, or a result, as a file named `name` that `write` writes, into its
+    /// folder's `exports/`, listed with its files (P3.03b): the file. `write` is given the path
+    /// to write to, and says its bytes; the file is named once it is whole, and an error from
+    /// `write` leaves nothing. Exporting again replaces the file.
+    pub fn export_as(
+        &self,
+        id: &str,
+        name: &str,
+        write: &mut dyn FnMut(&Path) -> Result<u64>,
+    ) -> Result<FileInfo> {
+        let info = self.dataset(id)?;
+        let dir = self.shared.root.join(&info.path);
+        let file = crate::export::written(&dir.join(crate::export::EXPORTS), name, write)?;
+        self.shared.index().add_file(id, &file)?;
+        Ok(file)
+    }
+
     /// The path on disk of dataset `id`'s file `path`, as its files list it, or a file in an
     /// OME-Zarr folder that they list: refused for any other path, and for a folder.
     pub fn file_path(&self, id: &str, path: &str) -> Result<PathBuf> {

@@ -2255,6 +2255,7 @@ dependencies = [
  "tracing",
  "uuid",
  "zarrs",
+ "zip",
 ]
 
 [[package]]
