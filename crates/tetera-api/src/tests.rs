@@ -154,6 +154,7 @@ async fn the_openapi_document_and_the_docs_cover_every_thing() {
         "/simulation/load",
         "/simulation/load_target",
         "/simulation/unload",
+        "/simulation/ground_truth",
         "/simulation/inject",
     ];
     let devices: [(&str, &[&str]); 10] = [
@@ -399,6 +400,68 @@ async fn simulation_loads_and_unloads_a_sample() {
     assert_eq!(done["status"], "completed", "{done}");
     assert_eq!(client.get("/simulation/sample").await.json(), Value::Null);
     assert_eq!(instrument.camera.sample(), None);
+    client.stop().await;
+}
+
+#[tokio::test]
+async fn simulation_gives_the_ground_truth_of_the_sample_on_the_stage() {
+    let scratch = Scratch::new();
+    let (client, instrument) = client(&scratch).await;
+    let region = json!({"x": [1_900.0, 2_100.0], "y": [1_950.0, 2_050.0]});
+    let done = invoke(
+        &client,
+        "/simulation/ground_truth",
+        json!({"region": region, "step": 50.0}),
+    )
+    .await;
+    assert_eq!(done["status"], "completed", "{done}");
+    let truth = &done["output"];
+    assert_eq!(truth["size"], json!([5, 3]));
+    assert_eq!(truth["origin_um"], json!([1_900.0, 1_950.0]));
+    // At the start, the pivot, the section's lower face is in focus at `section_z`; the
+    // grid's middle point is there.
+    assert_eq!(truth["lower_face_z_um"][7], 1_000.0);
+    assert_eq!(truth["middle_z_um"][7], 1_002.0);
+    let seen = instrument.camera.sample().unwrap();
+    let nuclei = truth["nuclei"].as_array().unwrap();
+    assert!(!nuclei.is_empty(), "{truth}");
+    let n = &nuclei[0];
+    let (x, y) = (
+        n["centre_um"][0].as_f64().unwrap(),
+        n["centre_um"][1].as_f64().unwrap(),
+    );
+    let depth = n["depth_um"].as_f64().unwrap();
+    assert_eq!(
+        n["z_um"].as_f64().unwrap(),
+        1_000.0 + seen.lower_face(x, y) + depth
+    );
+    // Without the nuclei; a grid too large, refused; no sample, none.
+    let surface_only = invoke(
+        &client,
+        "/simulation/ground_truth",
+        json!({"region": region, "step": 50.0, "nuclei": false}),
+    )
+    .await;
+    assert_eq!(surface_only["output"]["nuclei"], json!([]));
+    let large = invoke(
+        &client,
+        "/simulation/ground_truth",
+        json!({"region": region, "step": 0.1}),
+    )
+    .await;
+    assert_eq!(large["status"], "error", "{large}");
+    assert!(
+        large["error"].to_string().contains("invalid_argument"),
+        "{large}"
+    );
+    invoke(&client, "/simulation/unload", json!({})).await;
+    let none = invoke(
+        &client,
+        "/simulation/ground_truth",
+        json!({"region": region, "step": 50.0}),
+    )
+    .await;
+    assert!(none["error"].to_string().contains("not_found"), "{none}");
     client.stop().await;
 }
 

@@ -1,8 +1,10 @@
 //! The `simulation` Thing: what only a simulated instrument has. The sample on the stage,
-//! loaded from a seed or taken away; a calibration target in its place; the imperfections
-//! calibration finds, its truths; and the devices' faults, shown on demand.
+//! loaded from a seed or taken away, and its ground truth; a calibration target in its
+//! place; the imperfections calibration finds, its truths; and the devices' faults, shown on
+//! demand.
 
 use crate::error;
+use crate::ground_truth::{GroundTruth, SlideRegion};
 use crate::instrument::{Instrument, LoadedTarget, Sample, SurfaceTruth, TargetKind, TruthsReport};
 use anyhow::Context;
 use schemars::JsonSchema;
@@ -127,6 +129,27 @@ impl Simulation {
         self.sample.set(None)?;
         self.target.set(Some(loaded))?;
         Ok(loaded)
+    }
+
+    /// The ground truth of the sample on the stage, for what finds focus, tissue or nuclei to
+    /// be checked against (P3.05a′). On a grid `step` µm apart over `region`, from its least
+    /// x and y: the stage's z at which the section's lower face and its middle are in focus,
+    /// and how much of each point's column is tissue. And, if `nuclei`, the nuclei whose
+    /// centres lie in the region, each with the stage's z at which it is in focus. At most
+    /// 250,000 points, and the nuclei of about 10 mm². Kept a minute once answered: a large
+    /// grid's answer is megabytes.
+    #[action(global_lock = false, retention = 60)]
+    async fn ground_truth(
+        &self,
+        region: SlideRegion,
+        step: f64,
+        #[param(default = true)] nuclei: bool,
+    ) -> Result<GroundTruth, ActionError> {
+        let instrument = self.instrument()?.clone();
+        tokio::task::spawn_blocking(move || instrument.ground_truth(region, step, nuclei))
+            .await
+            .map_err(anyhow::Error::from)?
+            .map_err(error::action)
     }
 
     /// Takes the slide off the stage: the camera sees the light alone.

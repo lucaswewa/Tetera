@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-27; amended 2026-12-06
-- Phase: P1.11a; the GPU and the tiles, P1.11b; the section's surface, P3.05a
+- Phase: P1.11a; the GPU and the tiles, P1.11b; the section's surface, P3.05a; the ground truth over HTTP, P3.05a′
 
 ## Context
 
@@ -92,3 +92,21 @@
 
 - J. G. Nagy and D. P. O'Leary, "Restoring images degraded by spatially variant blur", *SIAM J. Sci. Comput.* 19(4), 1063–1082 (1998).
 - S. W. Hasinoff and K. N. Kutulakos, "Confocal stereo", *Int. J. Comput. Vis.* 81(1), 82–104 (2009).
+
+## Amendment: P3.05a′, the ground truth over HTTP
+
+- Date: 2026-12-06
+
+### Decision
+
+1. **The service gives the sample's ground truth:** `simulation.ground_truth(region, step, nuclei)`, from the sample the camera sees. It is for later phases to check against: focus maps, depth from focus, tissue masks and object recognition.
+   - **On a grid** `step` µm apart over the region, row by row from its least x and y: the stage's z at which the section's lower face is in focus, `section_z` plus the surface's height; the z at which its middle is, half the thickness higher, which a fold doubles; and how much of the point's column is tissue.
+   - **The nuclei** whose centres lie in the region, the sample's own list: each one's centre, its depth above the lower face, its semi-axes and its angle, and the stage's z at which it is in focus, `section_z` plus the surface's height under its centre plus its depth.
+2. **The tissue mask is the sample's own:** `HeSample::tissue`, the smoothstep that already decides which columns are tissue, so the mask and the drawing can't disagree. It is 0 over glass, 1 over tissue, and between over the few micrometres of its edge; a vessel's lumen is tissue.
+3. **Limits:** at most 250,000 points in a grid, and the nuclei of at most 100,000 of their 10 µm cells, about 10 mm². Larger is refused, not cut short. The nuclei can be left out, for a grid over a whole section.
+
+### Consequences
+
+- **Gains:** a check against the truth needs only HTTP, so an extension or a script can make it as the examples do.
+- **Costs:** a full grid's answer is about 12 MB of JSON; the action keeps it a minute, not teta-wot's five.
+- **To watch:** whether object recognition (P3.08) wants each nucleus's darkness, or the red cells, listed too.

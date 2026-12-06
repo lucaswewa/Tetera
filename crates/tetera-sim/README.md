@@ -22,7 +22,7 @@ Tetera's simulated world, L2 (plan §8, [ADR-0014](../../docs/adr/0014-the-simul
   - vessels with red cells, and fat cells;
   - a section 3 to 5 µm thick, tilted or folded.
 
-  It is built from improved noise and cellular noise on integer hashes (`noise`), so the same seed gives the same bits. `nuclei` lists its nuclei, the ground truth. Colour is by absorbance: Ruifrok and Johnston's stain vectors and Beer–Lambert.
+  It is built from improved noise and cellular noise on integer hashes (`noise`), so the same seed gives the same bits. `nuclei` lists its nuclei, the ground truth, and `tissue` says how much of a point's column is tissue, the mask (P3.05a′). Colour is by absorbance: Ruifrok and Johnston's stain vectors and Beer–Lambert.
 - **`render`:** a region at any pixel size and range of depth, each pixel averaging points at most 0.25 µm apart and summing its depth in 0.5 µm layers; on all cores, the same bits whole or in tiles. This is the CPU twin the GPU matches.
 - **On the GPU,** with the `cuda` feature: `render_gpu` and `render_on` run `tetera-compute`'s `he.cu`, the same functions, within 2e-3 OD of the CPU twin. In practice it is within 6e-4, half precision's rounding. A 512 × 512 region at 50× takes about 2 ms on the RTX 3070 Ti Laptop GPU.
 - **Tiles:** 256 × 256 pixels, keyed by level of detail (0.04 × 2^ℓ µm a pixel), column, row and depth (`TileKey`). `TileCache` keeps the most recently used within a budget of bytes; `HeTiles` keeps them on the GPU in half precision, each holding a grant from a VRAM budget until it goes.

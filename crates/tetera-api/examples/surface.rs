@@ -8,12 +8,17 @@
 //!    its right: each eighth of the frame's width, how much sharper it is focused on the left
 //!    than on the right. The left is sharp where the right is blurred, and the other way round.
 //!
-//! Each place is the nearest to the start, up or down y, whose field is mostly tissue.
+//! Each place is the nearest to the start, up or down y, whose field is mostly tissue. Where
+//! the tissue is, and the true surface, are read over HTTP: the simulation's ground truth
+//! (P3.05a′).
 //!
 //! Run it with `cargo run --release -p tetera-api --features cuda --example surface`, for the
 //! MIChrome 20's 5,472 × 3,648 on the GPU; `-- --smoke` on a 912 × 608 sensor on the CPU, its
 //! frame too narrow for the tilt to show much, and its autofocus searching ±4 depths of field.
 
+use serde_json::json;
+use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tetera_api::instrument::{
     Instrument, ObjectivesConfig, Sample, SensorSize, SimulatorConfig, SurfaceTruth,
@@ -22,12 +27,13 @@ use tetera_core::{Frame, StagePos, Um};
 use tetera_hal::Stage;
 use tetera_hal::camera::{Camera, CameraConfig};
 use tetera_hal::objective::ObjectiveMount;
-use tetera_sim::HeSample;
-use tetera_sim::he::Column;
 use tetera_sim::levels::STEP;
 use tetera_workflows::{AutofocusRequest, FocusRig, SearchOptions, autofocus, depth_of_field};
 
-type Fallible<T> = Result<T, Box<dyn std::error::Error>>;
+#[allow(dead_code, reason = "each example takes what it needs of the helpers")]
+#[path = "http/mod.rs"]
+mod http;
+use http::{Fallible, Server, focus, invoke};
 
 /// The simulator's start: the surface tilts about it.
 const START: (f64, f64) = (5_800.0, 6_100.0);
@@ -50,11 +56,31 @@ fn main() -> Fallible<()> {
         sample: Some(tilted(5.0)),
         ..SimulatorConfig::default()
     };
-    let instrument = Instrument::new(&simulator, &ObjectivesConfig::default())?;
+    let instrument = Arc::new(Instrument::new(&simulator, &ObjectivesConfig::default())?);
+    let root = std::env::temp_dir().join(format!("tetera-surface-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let runtime = tokio::runtime::Runtime::new()?;
+    let server = Server::start(&runtime, &instrument, &root)?;
+    let result = run(&instrument, server.addr, &simulator, smoke);
+    let stopped = server.stop(&runtime);
+    let _ = std::fs::remove_dir_all(&root);
+    result.and(stopped)?;
+    if smoke {
+        println!("\nsmoke: ok");
+    }
+    Ok(())
+}
+
+fn run(
+    instrument: &Instrument,
+    addr: SocketAddr,
+    simulator: &SimulatorConfig,
+    smoke: bool,
+) -> Fallible<()> {
     instrument.objectives.fit(Some("20x"))?;
     let compute = instrument.compute();
     let middle = simulator.section_z + f64::from(Sample::default().thickness) / 2.0;
-    let d = depth(&instrument)?;
+    let d = depth(instrument)?;
     println!(
         "The virtual instrument: the camera on the {} ({} × {}), at 20×, its depth of field {d:.2} µm; the section's middle in focus at {middle} µm at the start, ({}, {}) µm.",
         compute.backend, compute.sensor[0], compute.sensor[1], START.0, START.1
@@ -64,15 +90,13 @@ fn main() -> Fallible<()> {
         f64::from(compute.sensor[0]) * pixel,
         f64::from(compute.sensor[1]) * pixel,
     );
-    let sample = instrument.camera.sample().ok_or("no sample")?;
 
     // 1. Autofocus at two places on a section tilted 5 µm a mm.
     let y = nearest(|y| {
-        tissue(&sample, (START.0, y), field) >= MOSTLY
-            && tissue(&sample, (START.0 + APART, y), field) >= MOSTLY
+        Ok(tissue(addr, (START.0, y), field)? >= MOSTLY
+            && tissue(addr, (START.0 + APART, y), field)? >= MOSTLY)
     })?;
     let (first, second) = ((START.0, y), (START.0 + APART, y));
-    let surface = instrument.surface().ok_or("no sample")?;
     // The smoke run searches ±4 depths of field, not ±8: enough for the tilt's 10 µm, 2.9 of
     // them, in the time a gate gives a smoke run in a debug build.
     let request = AutofocusRequest {
@@ -85,23 +109,23 @@ fn main() -> Fallible<()> {
     instrument.camera.start(instrument.bus.clone())?;
     let mut found = Vec::new();
     for (x, y) in [first, second] {
-        move_to(&instrument, x, y, middle)?;
-        let r = autofocus(&rig(&instrument), &request, &mut |_, _| Ok(()))?;
+        move_to(instrument, x, y, middle)?;
+        let r = autofocus(&rig(instrument), &request, &mut |_, _| Ok(()))?;
         let z = r
             .focus
             .found()
             .map_err(|e| format!("no focus at ({x}, {y}): {e}"))?;
-        let truth = middle + surface.height(x, y);
+        let truth = focus(addr, x, y)?;
         println!(
             "  At ({x}, {y}) µm, its field {:.0} % tissue: autofocus found {z:.2} µm; the section's middle is at {truth:.2} µm there, {:+.2} of the depth of field away.",
-            100.0 * tissue(&sample, (x, y), field),
+            100.0 * tissue(addr, (x, y), field)?,
             (z - truth) / d
         );
         found.push(z);
     }
     instrument.camera.stop()?;
     let apart = found[1] - found[0];
-    let tilt = surface.height(second.0, second.1) - surface.height(first.0, first.1);
+    let tilt = focus(addr, second.0, second.1)? - focus(addr, first.0, first.1)?;
     let off = (apart - tilt).abs() / d;
     println!(
         "On a section tilted 5 µm a mm, the two 2 mm apart: {apart:.2} µm apart, against the tilt's {tilt:.2}, within {off:.2} of the depth of field; the bar, a quarter."
@@ -116,34 +140,33 @@ fn main() -> Fallible<()> {
         bit_depth: 12,
         ..instrument.camera.config()
     })?;
-    let edges = |y: f64| {
+    let edges = |y: f64| -> Fallible<f64> {
         let eighth = (field.0 / 8.0, field.1);
-        let at = |k: f64| tissue(&sample, (START.0 + k * 7.0 / 16.0 * field.0, y), eighth);
-        at(-1.0).min(at(1.0))
+        let at = |k: f64| tissue(addr, (START.0 + k * 7.0 / 16.0 * field.0, y), eighth);
+        Ok(at(-1.0)?.min(at(1.0)?))
     };
-    let (x, y) = (START.0, nearest(|y| edges(y) >= MOSTLY)?);
-    instrument.load(tilted(0.0))?;
-    move_to(&instrument, x, y, middle)?;
+    let (x, y) = (START.0, nearest(|y| Ok(edges(y)? >= MOSTLY))?);
+    load(addr, tilted(0.0))?;
+    move_to(instrument, x, y, middle)?;
     instrument.camera.snap(Duration::from_secs(60))?;
     let began = Instant::now();
     instrument.camera.snap(Duration::from_secs(60))?;
     let flat = began.elapsed();
-    instrument.load(tilted(20.0))?;
-    let surface = instrument.surface().ok_or("no sample")?;
+    load(addr, tilted(20.0))?;
     let width = field.0;
     let (left, right) = (x - width / 4.0, x + width / 4.0);
-    let rise = surface.height(x + width / 2.0, y) - surface.height(x - width / 2.0, y);
+    let rise = focus(addr, x + width / 2.0, y)? - focus(addr, x - width / 2.0, y)?;
     let levels = 1 + (rise / (STEP * d)).ceil() as u32;
     println!(
         "\nOn a section tilted 20 µm a mm, at ({x}, {y}) µm, its left and right eighths at least {:.0} % tissue, a frame {width:.0} µm across rises {rise:.1} µm from its left edge to its right: {:.1} depths of field, about {levels} levels a quarter of one apart.",
-        100.0 * edges(y),
+        100.0 * edges(y)?,
         rise / d
     );
     instrument.camera.snap(Duration::from_secs(60))?;
     let mut sharpness = Vec::new();
     let mut took = Vec::new();
     for at in [left, right] {
-        move_to(&instrument, x, y, middle + surface.height(at, y))?;
+        move_to(instrument, x, y, focus(addr, at, y)?)?;
         let began = Instant::now();
         let frame = instrument.camera.snap(Duration::from_secs(60))?;
         took.push(began.elapsed());
@@ -177,9 +200,12 @@ fn main() -> Fallible<()> {
         )
         .into());
     }
-    if smoke {
-        println!("\nsmoke: ok");
-    }
+    Ok(())
+}
+
+/// Puts `sample` on the stage, over HTTP.
+fn load(addr: SocketAddr, sample: Sample) -> Fallible<()> {
+    invoke(addr, "/simulation/load", serde_json::to_value(sample)?)?;
     Ok(())
 }
 
@@ -195,32 +221,39 @@ fn tilted(tilt: f64) -> Sample {
 }
 
 /// The y nearest the start's, up or down in steps of 100 µm within 3 mm, that is `fine`.
-fn nearest(fine: impl Fn(f64) -> bool) -> Fallible<f64> {
-    (0..=30)
-        .flat_map(|k| {
-            [
-                START.1 + 100.0 * f64::from(k),
-                START.1 - 100.0 * f64::from(k),
-            ]
-        })
-        .find(|&y| fine(y))
-        .ok_or_else(|| "no place on tissue within 3 mm of the start".into())
-}
-
-/// The share of the field `size` µm about `at` that is tissue, on a grid 4 µm apart.
-fn tissue(sample: &HeSample, at: (f64, f64), size: (f64, f64)) -> f64 {
-    let (nx, ny) = ((size.0 / 4.0).ceil() as u32, (size.1 / 4.0).ceil() as u32);
-    let mut on = 0u32;
-    for i in 0..nx {
-        for j in 0..ny {
-            let x = at.0 - size.0 / 2.0 + (f64::from(i) + 0.5) * size.0 / f64::from(nx);
-            let y = at.1 - size.1 / 2.0 + (f64::from(j) + 0.5) * size.1 / f64::from(ny);
-            if sample.column(x, y) != Column::default() {
-                on += 1;
+fn nearest(fine: impl Fn(f64) -> Fallible<bool>) -> Fallible<f64> {
+    for k in 0..=30 {
+        for y in [
+            START.1 + 100.0 * f64::from(k),
+            START.1 - 100.0 * f64::from(k),
+        ] {
+            if fine(y)? {
+                return Ok(y);
             }
         }
     }
-    f64::from(on) / f64::from(nx * ny)
+    Err("no place on tissue within 3 mm of the start".into())
+}
+
+/// How much of the field `size` µm about `at` is tissue: the ground truth's mask, its mean on
+/// a grid 4 µm apart.
+fn tissue(addr: SocketAddr, at: (f64, f64), size: (f64, f64)) -> Fallible<f64> {
+    let region = json!({
+        "x": [at.0 - size.0 / 2.0, at.0 + size.0 / 2.0],
+        "y": [at.1 - size.1 / 2.0, at.1 + size.1 / 2.0],
+    });
+    let truth = invoke(
+        addr,
+        "/simulation/ground_truth",
+        json!({ "region": region, "step": 4.0, "nuclei": false }),
+    )?;
+    let mask: Vec<f64> = truth["tissue"]
+        .as_array()
+        .ok_or_else(|| format!("no mask: {truth}"))?
+        .iter()
+        .filter_map(serde_json::Value::as_f64)
+        .collect();
+    Ok(mask.iter().sum::<f64>() / mask.len().max(1) as f64)
 }
 
 /// Each eighth of `frame`'s width: the sum of the squared steps between neighbours of one

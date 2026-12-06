@@ -184,6 +184,19 @@ pub fn invoke(addr: SocketAddr, path: &str, body: Value) -> Fallible<Value> {
     }
 }
 
+/// The stage's z at which the section's middle at (`x`, `y`) is in focus, µm: the
+/// simulation's ground truth (P3.05a′).
+pub fn focus(addr: SocketAddr, x: f64, y: f64) -> Fallible<f64> {
+    let truth = invoke(
+        addr,
+        "/simulation/ground_truth",
+        json!({ "region": { "x": [x, x], "y": [y, y] }, "step": 1.0, "nuclei": false }),
+    )?;
+    truth["middle_z_um"][0]
+        .as_f64()
+        .ok_or_else(|| format!("no focus at ({x}, {y}): {truth}").into())
+}
+
 /// Job `id`, once it has ended, within two minutes.
 pub fn wait_job(addr: SocketAddr, id: &str) -> Fallible<Value> {
     for _ in 0..12_000 {

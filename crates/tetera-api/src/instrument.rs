@@ -3,6 +3,7 @@
 //! GPU when there is one. The server registers it as a service, and the Things reach it
 //! through the server.
 
+use crate::ground_truth::{GroundTruth, SlideRegion, ground_truth};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -490,6 +491,8 @@ pub struct Instrument {
     truths: Truths,
     /// The point the section's surface tilts about: the simulator's start.
     pivot: [f64; 2],
+    /// The stage's z, µm, at which the section's lower face is in focus at the pivot.
+    section_z: f64,
     /// Its calibration sets, once the server attaches them (P1.18c).
     calibration: std::sync::OnceLock<Arc<crate::calibration::Calibration>>,
     /// The nodes its recipes may name, once the server attaches them: the stock nodes and the
@@ -621,6 +624,7 @@ impl Instrument {
             target: Mutex::new(None),
             truths: simulator.truths.clone(),
             pivot: [x, y],
+            section_z: simulator.section_z,
             calibration: std::sync::OnceLock::new(),
             registry: std::sync::RwLock::new(None),
             recipes: std::sync::RwLock::new(None),
@@ -702,6 +706,23 @@ impl Instrument {
     /// (P3.05a): its own, or the truths'.
     pub fn surface(&self) -> Option<Surface> {
         self.sample().map(|s| self.surface_of(&s))
+    }
+
+    /// The ground truth of the sample on the stage (P3.05a′): on a grid `step` µm apart
+    /// over `region`, where its section is in focus and where its tissue is; and its nuclei
+    /// in the region, if `nuclei`. From the sample the camera sees; refused with no sample on
+    /// the stage, or a grid or a region too large.
+    pub fn ground_truth(
+        &self,
+        region: SlideRegion,
+        step: f64,
+        nuclei: bool,
+    ) -> Result<GroundTruth> {
+        let sample = self
+            .sample()
+            .and(self.camera.sample())
+            .ok_or_else(|| Error::not_found("no sample on the stage, so no ground truth"))?;
+        ground_truth(&sample, self.section_z, region, step, nuclei)
     }
 
     fn surface_of(&self, sample: &Sample) -> Surface {
@@ -1076,6 +1097,65 @@ pub(crate) mod tests {
         assert!(steep.check().is_err());
         assert!(i.load(steep).is_err(), "too steep");
         assert_eq!(i.sample(), Some(tilted), "nothing changed");
+    }
+
+    #[test]
+    fn the_ground_truth_is_the_sample_the_camera_sees() {
+        use crate::ground_truth::{SlideRegion, ground_truth};
+        let i = Instrument::new(
+            &SimulatorConfig {
+                gpu: false,
+                sensor: SensorSize::Tiny,
+                clock_rate: 10.0,
+                section_z: 990.0,
+                ..SimulatorConfig::default()
+            },
+            &ObjectivesConfig::default(),
+        )
+        .unwrap();
+        let region = SlideRegion {
+            x: [1_500.0, 2_500.0],
+            y: [1_800.0, 2_200.0],
+        };
+        let truth = |i: &Instrument| i.ground_truth(region, 100.0, true);
+        // Its own surface, steep, so a truth from another surface is seen to be wrong.
+        let own = SurfaceTruth {
+            tilt_um_per_mm: [-4.0, 1.5],
+            ..SurfaceTruth::default()
+        };
+        i.load(Sample {
+            surface: Some(own),
+            ..Sample::default()
+        })
+        .unwrap();
+        let seen = i.camera.sample().unwrap();
+        assert_eq!(seen.section().surface, own.surface([2_000.0, 2_000.0]));
+        let found = truth(&i).unwrap();
+        assert_eq!(
+            found,
+            ground_truth(&seen, 990.0, region, 100.0, true).unwrap()
+        );
+        assert_eq!(found.size, [11, 5]);
+        assert!(!found.nuclei.is_empty());
+        let corner = found.lower_face_z_um[0];
+        let expected = 990.0 + own.surface([2_000.0, 2_000.0]).height(1_500.0, 1_800.0);
+        assert_eq!(corner, expected);
+        assert!(
+            corner > 991.0,
+            "4 µm a mm down along x, from 500 µm before the pivot"
+        );
+        // None with a target on the stage, or nothing.
+        i.load_target(TargetKind::Micrometer, Some([0.0, 0.0]))
+            .unwrap();
+        assert_eq!(
+            truth(&i).unwrap_err().kind(),
+            tetera_core::ErrorKind::NotFound
+        );
+        i.unload().unwrap();
+        assert_eq!(
+            truth(&i).unwrap_err().kind(),
+            tetera_core::ErrorKind::NotFound
+        );
     }
 
     #[test]
