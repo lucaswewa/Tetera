@@ -13,7 +13,8 @@
 //! 6. Ten places on tissue are written to a CSV file, or read from `--places <file>`, and
 //!    `scans.positions` takes each, autofocused. Two are given a z out of focus. Each frame must
 //!    be in focus: within half the depth of field of the simulator's true focus, the section's
-//!    middle, so that the depth of field holds it.
+//!    middle where the frame was taken, on its tilted and bowed surface (P3.05a), so that the
+//!    depth of field holds it.
 //!
 //! Run it with `cargo run --release -p tetera-api --features cuda --example scans`, for tiles of
 //! the MIChrome 20's 5,472 × 3,648 on the GPU. `-- --smoke` takes 2 × 2 tiles and three places,
@@ -192,21 +193,21 @@ fn run(
         on_tissue = placed.on_tissue;
     }
 
-    // Places on tissue, autofocused but in the smoke run.
-    let truth = SimulatorConfig::default().section_z + f64::from(Sample::default().thickness) / 2.0;
+    // Places on tissue, autofocused but in the smoke run. The true focus is the section's
+    // middle where each is, on its surface (P3.05a).
+    let surface = instrument.surface().ok_or("no sample on the stage")?;
+    let middle =
+        SimulatorConfig::default().section_z + f64::from(Sample::default().thickness) / 2.0;
+    let truth = |x: f64, y: f64| middle + surface.height(x, y);
     let d = depth(instrument)?;
     let csv = match places {
         Some(file) => std::fs::read_to_string(file)?,
         None => {
             let wanted = if smoke { 3 } else { 10 };
             let file = root.join("places.csv");
-            let written = write_places(
-                &rastered,
-                &on_tissue,
-                rectangle.field,
-                wanted,
-                truth + 2.0 * d,
-            )?;
+            let written = write_places(&rastered, &on_tissue, rectangle.field, wanted, |x, y| {
+                truth(x, y) + 2.0 * d
+            })?;
             std::fs::write(&file, &written)?;
             println!(
                 "\n{wanted} places on the raster's tissue, written to {}:\n{written}",
@@ -227,9 +228,15 @@ fn run(
         format!("each autofocused: {} found", ended["focused"])
     };
     println!(
-        "Took {} places in {:.1} s, {how}. The true focus is at {truth} µm, and the depth of field {d:.2} µm.",
+        "Took {} places in {:.1} s, {how}. The true focus is the section's middle, {middle} µm at the start and {:.2} to {:.2} µm here; the depth of field {d:.2} µm.",
         at.len(),
         began.elapsed().as_secs_f64(),
+        at.iter()
+            .map(|t| truth(t.truth[0], t.truth[1]))
+            .fold(f64::INFINITY, f64::min),
+        at.iter()
+            .map(|t| truth(t.truth[0], t.truth[1]))
+            .fold(f64::NEG_INFINITY, f64::max),
     );
     for missed in ended["unfocused"].as_array().into_iter().flatten() {
         println!("  No focus at {}: {}", missed["at"], missed["why"]);
@@ -237,7 +244,7 @@ fn run(
     println!("  place        x µm      y µm      z µm   from the focus");
     let mut worst: f64 = 0.0;
     for (taken, asked) in at.iter().zip(&list) {
-        let off = taken.position[2] - truth;
+        let off = taken.truth[2] - truth(taken.truth[0], taken.truth[1]);
         worst = worst.max(off.abs() / d);
         println!(
             "  {:<8} {:>9.1} {:>9.1} {:>9.2}   {off:+.2} µm, {:+.2} d{}",
@@ -343,7 +350,7 @@ fn write_places(
     on_tissue: &[usize],
     field: [f64; 2],
     wanted: usize,
-    off: f64,
+    off: impl Fn(f64, f64) -> f64,
 ) -> Fallible<String> {
     let count = wanted.min(on_tissue.len());
     if count < wanted.min(3) {
@@ -352,17 +359,16 @@ fn write_places(
     let mut csv = String::from("name,x,y,z\n");
     for k in 0..count {
         let tile = &tiles[on_tissue[k * on_tissue.len() / count]];
+        let (x, y) = (
+            tile.position[0] + field[0] / 10.0,
+            tile.position[1] + field[1] / 10.0,
+        );
         let z = if k % 4 == 3 {
-            format!("{off:.2}")
+            format!("{:.2}", off(x, y))
         } else {
             String::new()
         };
-        csv += &format!(
-            "spot {},{:.1},{:.1},{z}\n",
-            k + 1,
-            tile.position[0] + field[0] / 10.0,
-            tile.position[1] + field[1] / 10.0
-        );
+        csv += &format!("spot {},{x:.1},{y:.1},{z}\n", k + 1);
     }
     Ok(csv)
 }

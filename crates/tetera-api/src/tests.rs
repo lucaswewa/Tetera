@@ -366,6 +366,30 @@ async fn simulation_loads_and_unloads_a_sample() {
         "{refused}"
     );
     assert_eq!(instrument.sample().map(|s| s.seed), Some(8));
+    // A surface of its own (P3.05a), tilted about the start; and one too steep, refused.
+    let surface = json!({"tilt_um_per_mm": [-4.0, 1.5], "bow_um": 0.0});
+    let done = invoke(
+        &client,
+        "/simulation/load",
+        json!({"seed": 9, "surface": surface}),
+    )
+    .await;
+    assert_eq!(done["status"], "completed", "{done}");
+    assert_eq!(
+        done["output"]["surface"]["tilt_um_per_mm"],
+        json!([-4.0, 1.5])
+    );
+    let tilt = instrument.surface().map(|s| s.tilt);
+    assert_eq!(tilt, Some([-4.0, 1.5]));
+    let steep = invoke(
+        &client,
+        "/simulation/load",
+        json!({"seed": 1, "surface": {"tilt_um_per_mm": [0.0, 21.0]}}),
+    )
+    .await;
+    assert_eq!(steep["status"], "error", "{steep}");
+    assert!(steep["error"].to_string().contains("20 µm/mm"), "{steep}");
+    assert_eq!(instrument.sample().map(|s| s.seed), Some(9));
     // Not a seed at all: refused before it runs.
     let invalid = client
         .post_json("/simulation/load", Some(&json!({"seed": "seven"})))

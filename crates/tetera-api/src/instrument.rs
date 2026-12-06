@@ -24,8 +24,8 @@ use tetera_sim::targets::{
     MICROMETER_PITCH, PATCH, PATCH_PITCH,
 };
 use tetera_sim::{
-    FixedPattern, HeSample, Rate, SectionConfig, SensorModel, SimClock, StageErrors, Target,
-    VirtualIllumination, VirtualStage, VirtualStageConfig,
+    FixedPattern, HeSample, Rate, SectionConfig, SensorModel, SimClock, StageErrors, Surface,
+    Target, VirtualIllumination, VirtualStage, VirtualStageConfig,
 };
 
 /// What the stage's errors are drawn from, beside the camera noise's seed.
@@ -37,7 +37,8 @@ pub const LIVE_MODE: u32 = 1;
 /// The objectives Tetera ships, `configs/objectives.toml`, used when no catalogue is named.
 pub const SHIPPED_OBJECTIVES: &str = include_str!("../../../configs/objectives.toml");
 
-/// The sample on the stage: H&E from a seed, a section of a thickness, folded or not.
+/// The sample on the stage: H&E from a seed, a section of a thickness, folded or not, and
+/// its surface, its own or the simulator's.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Sample {
@@ -47,6 +48,9 @@ pub struct Sample {
     pub thickness: f32,
     /// Whether the section lies folded in places.
     pub folds: bool,
+    /// Its section's surface (P3.05a); the simulator's truths' when not given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface: Option<SurfaceTruth>,
 }
 
 impl Default for Sample {
@@ -55,6 +59,7 @@ impl Default for Sample {
             seed: 7,
             thickness: 4.0,
             folds: false,
+            surface: None,
         }
     }
 }
@@ -62,20 +67,76 @@ impl Default for Sample {
 impl Sample {
     /// Whether it is one the simulator makes.
     pub fn check(&self) -> Result<()> {
-        self.he().map(drop).map_err(|e| {
+        let surface = self.surface.unwrap_or(SurfaceTruth::FLAT);
+        self.he(surface.surface([0.0, 0.0])).map(drop).map_err(|e| {
             Error::invalid_argument(format!("a sample from seed {}: {}", self.seed, e.message()))
         })
     }
 
-    fn he(&self) -> Result<HeSample> {
+    /// Its H&E sample, its section's lower face `surface`.
+    fn he(&self, surface: Surface) -> Result<HeSample> {
         HeSample::new(
             self.seed,
             SectionConfig {
                 thickness: self.thickness,
                 folds: self.folds,
-                ..SectionConfig::default()
+                surface,
             },
         )
+    }
+}
+
+/// The section's surface (P3.05a): its lower face tilted about the simulator's start, where
+/// it is in focus at `section_z`, and bowed, a Gaussian bump many millimetres wide.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct SurfaceTruth {
+    /// Its slope in x and in y, µm a mm: within 20 each way.
+    pub tilt_um_per_mm: [f64; 2],
+    /// The bow's height, µm, up if more than 0: within 20.
+    pub bow_um: f64,
+    /// The bow's width, its Gaussian's σ, mm: 1 to 100.
+    pub bow_width_mm: f64,
+    /// The bow's centre on the slide, µm.
+    pub bow_centre_um: [f64; 2],
+}
+
+impl Default for SurfaceTruth {
+    /// Small (Q70): tilted 0.3 µm a mm in x and 0.2 in y, and bowed up 2 µm over 10 mm,
+    /// about the middle of the examples' scans.
+    fn default() -> Self {
+        Self {
+            tilt_um_per_mm: [0.3, 0.2],
+            bow_um: 2.0,
+            bow_width_mm: 10.0,
+            bow_centre_um: [7_000.0, 6_000.0],
+        }
+    }
+}
+
+impl SurfaceTruth {
+    /// Flat.
+    pub const FLAT: SurfaceTruth = SurfaceTruth {
+        tilt_um_per_mm: [0.0, 0.0],
+        bow_um: 0.0,
+        bow_width_mm: 10.0,
+        bow_centre_um: [0.0, 0.0],
+    };
+
+    /// The surface, tilted about `pivot`, µm.
+    pub fn surface(&self, pivot: [f64; 2]) -> Surface {
+        Surface {
+            tilt: self.tilt_um_per_mm,
+            pivot: (pivot[0], pivot[1]),
+            bow: self.bow_um,
+            bow_width: self.bow_width_mm,
+            bow_centre: (self.bow_centre_um[0], self.bow_centre_um[1]),
+        }
+    }
+
+    /// Whether the simulator takes it.
+    pub fn check(&self) -> Result<()> {
+        self.surface([0.0, 0.0]).check()
     }
 }
 
@@ -106,6 +167,8 @@ pub struct Truths {
     pub stage_backlash_um: f64,
     /// Each of the stage's moves' own error in x and y, a Gaussian's σ, µm (P3.02e).
     pub stage_move_um: f64,
+    /// The section's surface (P3.05a), for a sample that hasn't its own.
+    pub surface: SurfaceTruth,
 }
 
 impl Default for Truths {
@@ -128,6 +191,7 @@ impl Default for Truths {
             crosstalk: [[0.82, 0.15, 0.03], [0.08, 0.84, 0.08], [0.03, 0.17, 0.80]],
             stage_backlash_um: 2.0,
             stage_move_um: 0.2,
+            surface: SurfaceTruth::default(),
         }
     }
 }
@@ -145,6 +209,7 @@ impl Truths {
             crosstalk: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
             stage_backlash_um: 0.0,
             stage_move_um: 0.0,
+            surface: SurfaceTruth::FLAT,
         }
     }
 
@@ -165,6 +230,7 @@ impl Truths {
                 .iter()
                 .flatten()
                 .all(|v| v.is_finite() && *v >= 0.0);
+        self.surface.check()?;
         if !fine {
             return Err(Error::invalid_argument(format!(
                 "the simulator's truths {self:?}: an angle within 45°, magnifications within a half and twice their own, a fixed pattern of 0 or more, a share of hot pixels from 0 to 1, a crosstalk of 0 or more, and the stage's errors from 0 to 1 mm"
@@ -246,6 +312,9 @@ pub struct TruthsReport {
     pub micrometer: MicrometerLayout,
     /// The colour chart.
     pub chart: ChartLayout,
+    /// The point the section's surface tilts about, µm, where its lower face is in focus at
+    /// `section_z`: the simulator's start (P3.05a).
+    pub pivot_um: [f64; 2],
 }
 
 /// A calibration target the simulator puts on the stage.
@@ -419,6 +488,8 @@ pub struct Instrument {
     sample: Mutex<Option<Sample>>,
     target: Mutex<Option<LoadedTarget>>,
     truths: Truths,
+    /// The point the section's surface tilts about: the simulator's start.
+    pivot: [f64; 2],
     /// Its calibration sets, once the server attaches them (P1.18c).
     calibration: std::sync::OnceLock<Arc<crate::calibration::Calibration>>,
     /// The nodes its recipes may name, once the server attaches them: the stock nodes and the
@@ -500,7 +571,10 @@ impl Instrument {
             stage: stage.clone(),
             objectives: mount.clone(),
             light: light.clone(),
-            sample: first.he()?,
+            sample: first.he(first
+                .surface
+                .unwrap_or(simulator.truths.surface)
+                .surface([x, y]))?,
         };
         let camera = Arc::new(VirtualCamera::new(
             scene,
@@ -546,6 +620,7 @@ impl Instrument {
             sample: Mutex::new(simulator.sample),
             target: Mutex::new(None),
             truths: simulator.truths.clone(),
+            pivot: [x, y],
             calibration: std::sync::OnceLock::new(),
             registry: std::sync::RwLock::new(None),
             recipes: std::sync::RwLock::new(None),
@@ -619,7 +694,21 @@ impl Instrument {
                 pitch_um: PATCH_PITCH,
                 patches: CHART.iter().map(|p| p.map(decimal)).collect(),
             },
+            pivot_um: self.pivot,
         }
+    }
+
+    /// The surface of the section on the stage as the camera sees it, if a sample is there
+    /// (P3.05a): its own, or the truths'.
+    pub fn surface(&self) -> Option<Surface> {
+        self.sample().map(|s| self.surface_of(&s))
+    }
+
+    fn surface_of(&self, sample: &Sample) -> Surface {
+        sample
+            .surface
+            .unwrap_or(self.truths.surface)
+            .surface(self.pivot)
     }
 
     /// Whether the configuration asked for the GPU: on the CPU without being asked, it is
@@ -771,7 +860,8 @@ impl Instrument {
 
     /// Puts `sample` on the stage in place of what was there.
     pub fn load(&self, sample: Sample) -> Result<()> {
-        self.camera.set_sample(Some(sample.he()?))?;
+        self.camera
+            .set_sample(Some(sample.he(self.surface_of(&sample))?))?;
         *self.target.lock().unwrap_or_else(PoisonError::into_inner) = None;
         *self.sample.lock().unwrap_or_else(PoisonError::into_inner) = Some(sample);
         Ok(())
@@ -933,10 +1023,19 @@ pub(crate) mod tests {
     #[test]
     fn a_sample_is_loaded_and_unloaded() {
         let i = instrument();
+        // The first sample's surface is the truths', tilted about the start.
+        let truths = SurfaceTruth::default();
+        assert_eq!(i.surface(), Some(truths.surface([2_000.0, 2_000.0])));
+        assert_eq!(i.truths().pivot_um, [2_000.0, 2_000.0]);
+        assert_eq!(
+            i.camera.sample().unwrap().section().surface,
+            i.surface().unwrap()
+        );
         let other = Sample {
             seed: 9,
             thickness: 3.5,
             folds: true,
+            surface: None,
         };
         i.load(other).unwrap();
         assert_eq!(i.sample(), Some(other));
@@ -944,6 +1043,7 @@ pub(crate) mod tests {
         i.unload().unwrap();
         assert_eq!(i.sample(), None);
         assert_eq!(i.camera.sample(), None);
+        assert_eq!(i.surface(), None);
         let thick = Sample {
             thickness: 9.0,
             ..other
@@ -951,6 +1051,31 @@ pub(crate) mod tests {
         assert!(thick.check().is_err());
         assert!(i.load(thick).is_err(), "a section 9 µm thick");
         assert_eq!(i.sample(), None, "nothing changed");
+        // A sample of its own surface, and one too steep.
+        let own = SurfaceTruth {
+            tilt_um_per_mm: [-4.0, 1.5],
+            ..SurfaceTruth::FLAT
+        };
+        let tilted = Sample {
+            surface: Some(own),
+            ..other
+        };
+        i.load(tilted).unwrap();
+        assert_eq!(i.surface(), Some(own.surface([2_000.0, 2_000.0])));
+        assert_eq!(
+            i.camera.sample().unwrap().section().surface,
+            i.surface().unwrap()
+        );
+        let steep = Sample {
+            surface: Some(SurfaceTruth {
+                tilt_um_per_mm: [0.0, 25.0],
+                ..own
+            }),
+            ..other
+        };
+        assert!(steep.check().is_err());
+        assert!(i.load(steep).is_err(), "too steep");
+        assert_eq!(i.sample(), Some(tilted), "nothing changed");
     }
 
     #[test]
@@ -1107,6 +1232,12 @@ pub(crate) mod tests {
     #[test]
     fn truths_the_simulator_cannot_take_are_refused() {
         assert!(Truths::default().check().is_ok() && Truths::ideal().check().is_ok());
+        assert_eq!(Truths::ideal().surface, SurfaceTruth::FLAT, "ideal is flat");
+        assert_ne!(
+            Truths::default().surface,
+            SurfaceTruth::FLAT,
+            "on by default"
+        );
         let edge = Truths {
             mounting_angle_deg: -45.0,
             magnification: [("5x".to_string(), 0.51), ("10x".to_string(), 1.99)]
@@ -1159,6 +1290,16 @@ pub(crate) mod tests {
             (
                 "a move's error of no number",
                 with(&|t| t.stage_move_um = f64::NAN),
+            ),
+            (
+                "a surface too steep",
+                with(&|t| t.surface.tilt_um_per_mm = [-20.5, 0.0]),
+            ),
+            ("a surface too bowed", with(&|t| t.surface.bow_um = 25.0)),
+            ("a bow too narrow", with(&|t| t.surface.bow_width_mm = 0.5)),
+            (
+                "a bow's centre of no number",
+                with(&|t| t.surface.bow_centre_um = [f64::NAN, 0.0]),
             ),
         ] {
             assert!(truths.check().is_err(), "{what}");
