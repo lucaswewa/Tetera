@@ -1,6 +1,6 @@
 //! What the examples that stitch a scan share (P3.02e, P3.03a): the virtual instrument at 10×,
-//! a server with `ext-stitch` installed, the calibration, a snake over the section, and its
-//! stitch.
+//! a server with `ext-stitch` installed, or other extensions of the workspace's (P3.03b), the
+//! calibration, a snake over the section, and its stitch.
 
 use super::http::{Fallible, Server, get, invoke, put, upload, wait_job};
 use super::libraries;
@@ -38,9 +38,21 @@ pub fn serve(
     instrument: &Arc<Instrument>,
     root: &std::path::Path,
 ) -> Fallible<Server> {
+    serve_with(runtime, instrument, root, &["ext-stitch"])
+}
+
+/// The same, with each of `extensions`, crates of the workspace's, installed and loaded.
+pub fn serve_with(
+    runtime: &tokio::runtime::Runtime,
+    instrument: &Arc<Instrument>,
+    root: &std::path::Path,
+    extensions: &[&str],
+) -> Fallible<Server> {
     let server = Server::start(runtime, instrument, root)?;
-    let (status, done) = upload(server.addr, &package()?)?;
-    println!("Installed {} {}: {status}", done["id"], done["version"]);
+    for name in extensions {
+        let (status, done) = upload(server.addr, &package(name)?)?;
+        println!("Installed {} {}: {status}", done["id"], done["version"]);
+    }
     server.stop(runtime)?;
     let server = Server::start(runtime, instrument, root)?;
     let compute = instrument.compute().clone();
@@ -144,11 +156,16 @@ pub fn scan(addr: std::net::SocketAddr, instrument: &Instrument, smoke: bool) ->
 
 /// Dataset `dataset` stitched by the workflow `stitch.mosaic`: its result, with the mosaic's ID.
 pub fn stitch(addr: std::net::SocketAddr, dataset: &str) -> Fallible<Value> {
-    let asked = json!({ "workflow": "stitch.mosaic", "parameters": { "dataset": dataset } });
+    workflow(addr, "stitch.mosaic", json!({ "dataset": dataset }))
+}
+
+/// Workflow `id` run with `parameters`, to its end: its result.
+pub fn workflow(addr: std::net::SocketAddr, id: &str, parameters: Value) -> Fallible<Value> {
+    let asked = json!({ "workflow": id, "parameters": parameters });
     let run = invoke(addr, "/workflows/run", asked)?;
     let ended = wait_long(addr, run["id"].as_str().ok_or("not a job")?)?;
     if ended["state"] != "succeeded" {
-        return Err(format!("the stitch ended {ended}").into());
+        return Err(format!("{id} ended {ended}").into());
     }
     Ok(ended["result"]["result"].clone())
 }
@@ -164,17 +181,18 @@ pub fn job(addr: std::net::SocketAddr, path: &str, body: Value) -> Fallible<Valu
     Ok(ended["result"].clone())
 }
 
-/// `ext-stitch`'s package: its manifest, and its library, built by cargo the first time.
-fn package() -> Fallible<Vec<u8>> {
-    let crate_dir = libraries::workspace().join("extensions/rust/ext-stitch");
-    let library = std::fs::read(libraries::library("ext-stitch"))?;
+/// The package of `name`, a first-party extension's crate: its manifest, and its library, built
+/// by cargo the first time.
+fn package(name: &str) -> Fallible<Vec<u8>> {
+    let crate_dir = libraries::workspace().join("extensions/rust").join(name);
+    let library = std::fs::read(libraries::library(name))?;
     let mut writer = Writer::new();
     writer
         .file(
             "manifest.toml",
             &std::fs::read(crate_dir.join("manifest.toml"))?,
         )?
-        .file("lib/libext_stitch.so", &library)?;
+        .file(&format!("lib/lib{}.so", name.replace('-', "_")), &library)?;
     Ok(writer.finish()?)
 }
 
