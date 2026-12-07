@@ -27,8 +27,8 @@ pub mod recipes;
 pub mod store;
 
 pub use artifact::{
-    ArtifactInfo, ArtifactWriter, Contents, Kind, MadeArtifact, Maker, NewArtifact, Pixels,
-    PyramidReader, Region,
+    ArtifactInfo, ArtifactWriter, Brick, Contents, Kind, MadeArtifact, Maker, NewArtifact, Pixels,
+    PyramidReader, Region, VolumeReader,
 };
 pub use dataset::{DatasetReader, DatasetSpec, Derivation, Metadata, Samples, Stack};
 pub use export::ExportFormat;

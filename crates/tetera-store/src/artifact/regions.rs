@@ -184,6 +184,13 @@ where
 /// A plane `width` by `height`, halved: each pixel the mean of the two by two that it halves, or
 /// of fewer at an odd edge. Its sides are halved, rounded up.
 pub(super) fn halve_plane<T: Mean>(plane: &[T], width: usize, height: usize) -> Vec<T> {
+    halve_planes(&[plane], width, height)
+}
+
+/// Planes `width` by `height`, one above the other, halved into one (P3.07a): each pixel the mean
+/// of the two by two that it halves in each plane, or of fewer at an odd edge. Its sides are
+/// halved, rounded up.
+pub(super) fn halve_planes<T: Mean>(planes: &[&[T]], width: usize, height: usize) -> Vec<T> {
     let [w, h] = [width.div_ceil(2), height.div_ceil(2)];
     let mut to = Vec::with_capacity(w * h);
     for y in 0..h {
@@ -191,13 +198,15 @@ pub(super) fn halve_plane<T: Mean>(plane: &[T], width: usize, height: usize) -> 
         for x in 0..w {
             let columns = if 2 * x + 1 < width { 2 } else { 1 };
             let mut sum = 0.0;
-            for dy in 0..rows {
-                let row = &plane[(2 * y + dy) * width..];
-                for dx in 0..columns {
-                    sum += row[2 * x + dx].value();
+            for plane in planes {
+                for dy in 0..rows {
+                    let row = &plane[(2 * y + dy) * width..];
+                    for dx in 0..columns {
+                        sum += row[2 * x + dx].value();
+                    }
                 }
             }
-            to.push(T::of(sum, (rows * columns) as u32));
+            to.push(T::of(sum, (rows * columns * planes.len()) as u32));
         }
     }
     to

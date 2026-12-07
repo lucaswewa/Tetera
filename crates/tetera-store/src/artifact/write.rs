@@ -1,16 +1,23 @@
 //! An artifact, written into its folder.
 //!
 //! - **Image, pyramid and volume:** OME-Zarr v3, with OME-NGFF 0.5's metadata. A pyramid's
-//!   levels are its scales. Chunks are 512 × 512 pixels, with all of an image's channels.
+//!   levels are its scales. Chunks are 512 × 512 pixels, with all of an image's channels; a
+//!   volume's are a plane deep.
 //! - **A pyramid written by regions** (P3.02d): each region is written as it comes, and the
 //!   smaller levels are made when it is finished.
+//! - **A volume** (P3.07a): each plane is written as it comes, and the smaller levels are made
+//!   when it is finished ([`volume`]). In colour, its channels are its first
+//!   axis, before z.
 //! - **Table:** `table.csv`.
 //! - **Annotations:** `annotations.json`.
 //! - **Report:** `report.md`.
 //! - **Every one:** `artifact.json`, its [`ArtifactInfo`].
 
-use super::kinds::{CHUNK, Contents, MAX_REGION_BYTES, NewArtifact, Pixels, SampleType, csv};
+use super::kinds::{
+    CHUNK, Contents, MAX_REGION_BYTES, NewArtifact, Pixels, SampleType, VolumeLevel, csv,
+};
 use super::regions::{self, Written};
+use super::volume;
 use super::{ARTIFACTS, ArtifactInfo, DESCRIPTION, Maker};
 use crate::dataset::{self, IMAGE, ZSTD_LEVEL, zarr};
 use crate::index::FileInfo;
@@ -97,16 +104,22 @@ impl ArtifactWriter {
         &self.info.id
     }
 
-    /// Writes part `part`'s pixels: an image's only one, a pyramid's level, a volume's plane.
-    pub fn pixels(&mut self, part: u32, pixels: Pixels) -> Result<()> {
+    /// Part `part`'s width, height, channels and samples' type: refused for a pyramid written by
+    /// regions, and for a part it doesn't have.
+    pub fn part(&self, part: u32) -> Result<([u32; 2], u8, SampleType)> {
         if self.regions.is_some() {
             return Err(Error::invalid_argument(format!(
                 "artifact {:?} is written by regions, not a part at a time",
                 self.info.name
             )));
         }
+        self.contents.part(part)
+    }
+
+    /// Writes part `part`'s pixels: an image's only one, a pyramid's level, a volume's plane.
+    pub fn pixels(&mut self, part: u32, pixels: Pixels) -> Result<()> {
+        let ([width, height], channels, _) = self.part(part)?;
         self.contents.check_part(part, &pixels)?;
-        let ([width, height], channels, _) = self.contents.part(part)?;
         let written = &mut self.written[part as usize];
         if *written {
             return Err(Error::invalid_argument(format!(
@@ -114,11 +127,20 @@ impl ArtifactWriter {
                 self.info.id
             )));
         }
-        let (array, outer) = match &self.contents {
-            Contents::Volume { .. } => (&self.arrays[0], u64::from(part)..u64::from(part) + 1),
-            _ => (&self.arrays[part as usize], 0..u64::from(channels)),
+        let (array, at) = match &self.contents {
+            Contents::Volume { .. } => (
+                &self.arrays[0],
+                volume::subset(channels, [0, 0, part], [width, height, 1]),
+            ),
+            _ => (
+                &self.arrays[part as usize],
+                ArraySubset::new_with_ranges(&[
+                    0..u64::from(channels),
+                    0..u64::from(height),
+                    0..u64::from(width),
+                ]),
+            ),
         };
-        let at = ArraySubset::new_with_ranges(&[outer, 0..u64::from(height), 0..u64::from(width)]);
         let n = usize::from(channels);
         match pixels {
             Pixels::U8(s) => array.store_array_subset(&at, planes(s, n)),
@@ -200,8 +222,8 @@ impl ArtifactWriter {
     }
 
     /// Finishes it, checked: every part is written, and a report's artifacts are there. A pyramid
-    /// written by regions must have had every pixel written; its smaller levels are made. It is
-    /// listed from then on.
+    /// written by regions must have had every pixel written; its smaller levels are made, as a
+    /// volume's are. It is listed from then on.
     pub fn finish(mut self) -> Result<ArtifactInfo> {
         if let (
             Some(written),
@@ -229,6 +251,15 @@ impl ArtifactWriter {
                 self.info.name,
                 self.written.len()
             )));
+        }
+        if let Contents::Volume {
+            channels,
+            sample,
+            levels,
+            ..
+        } = &self.contents
+        {
+            volume::make_levels(&self.arrays, levels, *channels, *sample)?;
         }
         if let Contents::Report { shows, .. } = &self.contents {
             let there = self.shared.index().artifacts(&self.info.dataset)?;
@@ -308,16 +339,24 @@ fn planes<T: Copy>(samples: Vec<T>, channels: usize) -> Vec<T> {
         .collect()
 }
 
-/// The empty arrays of `contents`, in an OME-Zarr image in `dir`: one for an image or a volume,
-/// one for each of a pyramid's levels, none for what has no pixels.
-/// A pyramid made by `halved` has each level's scale a power of 2, as made.
+/// An OME-Zarr image's levels, as they are to be made: each one's shape, and its scale along each
+/// axis.
+type Levels = Vec<(Vec<u64>, Vec<f64>)>;
+
+/// The empty arrays of `contents`, in an OME-Zarr image in `dir`: one for an image, one for each
+/// of a pyramid's or a volume's levels, none for what has no pixels. A pyramid made by `halved`
+/// has each level's scale a power of 2, as made.
 fn arrays(
     dir: &Path,
     name: &str,
     contents: &Contents,
     halved: bool,
 ) -> Result<Vec<Array<FilesystemStore>>> {
-    let (outer, sample, pixel, outer_step, shapes) = match contents {
+    // A length that isn't known is given in pixels, with no unit.
+    let length = |known: Option<f64>| known.unwrap_or(1.0);
+    let plane =
+        |pixel: Option<f64>| vec![("c", false), ("y", pixel.is_some()), ("x", pixel.is_some())];
+    let (axes, sample, levels): (_, _, Levels) = match contents {
         Contents::Image {
             width,
             height,
@@ -325,8 +364,12 @@ fn arrays(
             sample,
             pixel_size_um,
         } => {
-            let shape = [u64::from(*channels), u64::from(*height), u64::from(*width)];
-            ("c", *sample, *pixel_size_um, None, vec![shape])
+            let shape = [u32::from(*channels), *height, *width]
+                .map(u64::from)
+                .to_vec();
+            let side = length(*pixel_size_um);
+            let levels = vec![(shape, vec![1.0, side, side])];
+            (plane(*pixel_size_um), *sample, levels)
         }
         Contents::Pyramid {
             levels,
@@ -335,20 +378,47 @@ fn arrays(
             pixel_size_um,
             ..
         } => {
-            let shape = |[w, h]: &[u32; 2]| [u64::from(*channels), u64::from(*h), u64::from(*w)];
-            let shapes = levels.iter().map(shape).collect();
-            ("c", *sample, *pixel_size_um, None, shapes)
+            let side = length(*pixel_size_um);
+            let [first_w, first_h] = levels[0];
+            // Levels that halve are each twice the scale of the one before; others are as much
+            // larger as their sides are smaller.
+            let level = |(k, &[w, h]): (usize, &[u32; 2])| {
+                let larger = |first: u32, this: u32| match halved {
+                    true => side * f64::from(1u32 << k),
+                    false => side * f64::from(first) / f64::from(this),
+                };
+                let shape = [u32::from(*channels), h, w].map(u64::from).to_vec();
+                (shape, vec![1.0, larger(first_h, h), larger(first_w, w)])
+            };
+            let levels = levels.iter().enumerate().map(level).collect();
+            (plane(*pixel_size_um), *sample, levels)
         }
         Contents::Volume {
-            width,
-            height,
-            planes,
+            channels,
             sample,
             pixel_size_um,
             z_step_um,
+            levels,
+            ..
         } => {
-            let shape = [u64::from(*planes), u64::from(*height), u64::from(*width)];
-            ("z", *sample, *pixel_size_um, *z_step_um, vec![shape])
+            let (side, step) = (length(*pixel_size_um), length(*z_step_um));
+            let known = pixel_size_um.is_some();
+            let mut axes = vec![("z", z_step_um.is_some()), ("y", known), ("x", known)];
+            let colour = *channels > 1;
+            if colour {
+                axes.insert(0, ("c", false));
+            }
+            let level = |l: &VolumeLevel| {
+                let [w, h, d] = l.size.map(u64::from);
+                let [sx, sy, sz] = l.scale.map(f64::from);
+                let (mut shape, mut scale) = (vec![d, h, w], vec![step * sz, side * sy, side * sx]);
+                if colour {
+                    shape.insert(0, u64::from(*channels));
+                    scale.insert(0, 1.0);
+                }
+                (shape, scale)
+            };
+            (axes, *sample, levels.iter().map(level).collect())
         }
         _ => return Ok(Vec::new()),
     };
@@ -356,72 +426,59 @@ fn arrays(
     let mut group = GroupBuilder::new()
         .build(store.clone(), "/")
         .map_err(zarr)?;
-    let ome = ngff(name, outer, pixel, outer_step, &shapes, halved);
-    group.attributes_mut().insert("ome".into(), ome);
+    let scales: Vec<_> = levels.iter().map(|(_, scale)| scale).collect();
+    group
+        .attributes_mut()
+        .insert("ome".into(), ngff(name, &axes, &scales));
     group.store_metadata().map_err(zarr)?;
     let (data_type, fill): (_, FillValue) = match sample {
         SampleType::U8 => (data_type::uint8(), 0u8.into()),
         SampleType::U16 => (data_type::uint16(), 0u16.into()),
         SampleType::F32 => (data_type::float32(), 0f32.into()),
     };
-    let array = |(level, shape): (usize, &[u64; 3])| {
-        // An image's channels together; a volume's planes apart.
-        let together = if outer == "c" { shape[0] } else { 1 };
-        let side = u64::from(CHUNK);
-        let chunk = [together, shape[1].min(side), shape[2].min(side)];
+    let names: Vec<&str> = axes.iter().map(|(name, _)| *name).collect();
+    let array = |(level, (shape, _)): (usize, &(Vec<u64>, Vec<f64>))| {
+        // A volume's planes apart; the channels together, as they are never more than 3.
+        let chunk = names.iter().zip(shape).map(|(name, &n)| match *name {
+            "z" => 1,
+            _ => n.min(u64::from(CHUNK)),
+        });
         let array = ArrayBuilder::new(
-            shape.to_vec(),
-            chunk.to_vec(),
+            shape.clone(),
+            chunk.collect::<Vec<_>>(),
             data_type.clone(),
             fill.clone(),
         )
         .bytes_to_bytes_codecs(vec![Arc::new(ZstdCodec::new(ZSTD_LEVEL, false))])
-        .dimension_names(Some([outer, "y", "x"]))
+        .dimension_names(Some(names.clone()))
         .build(store.clone(), &format!("/{level}"))
         .map_err(zarr)?;
         array.store_metadata().map_err(zarr)?;
         Ok(array)
     };
-    shapes.iter().enumerate().map(array).collect()
+    levels.iter().enumerate().map(array).collect()
 }
 
-/// OME-NGFF 0.5's metadata: a scale for each of `shapes`, whose first axis is `outer`. A length
-/// that isn't known is given in pixels, with no unit. Levels made by `halved` are each twice the
-/// scale of the one before; others are as much larger as their sides are smaller.
-fn ngff(
-    name: &str,
-    outer: &str,
-    pixel_um: Option<f64>,
-    outer_step: Option<f64>,
-    shapes: &[[u64; 3]],
-    halved: bool,
-) -> Value {
-    let axis = |name: &str, known: bool| match (name, known) {
+/// OME-NGFF 0.5's metadata: `axes`, each its name and whether its length is known in µm, `c`
+/// the channels'; and a level for each of `scales`, its scale along each axis.
+fn ngff(name: &str, axes: &[(&str, bool)], scales: &[&Vec<f64>]) -> Value {
+    let axis = |&(name, known): &(&str, bool)| match (name, known) {
         ("c", _) => json!({ "name": "c", "type": "channel" }),
         (_, true) => json!({ "name": name, "type": "space", "unit": "micrometer" }),
         (_, false) => json!({ "name": name, "type": "space" }),
     };
-    let side = pixel_um.unwrap_or(1.0);
-    let scale = |(level, shape): (usize, &[u64; 3])| {
-        let larger = |axis: usize| match halved {
-            true => side * f64::from(1 << level),
-            false => side * shapes[0][axis] as f64 / shape[axis] as f64,
-        };
+    let level = |(level, scale): (usize, &&Vec<f64>)| {
         json!({
             "path": level.to_string(),
-            "coordinateTransformations": [{
-                "type": "scale",
-                "scale": [outer_step.unwrap_or(1.0), larger(1), larger(2)],
-            }],
+            "coordinateTransformations": [{ "type": "scale", "scale": scale }],
         })
     };
-    let known = pixel_um.is_some();
     json!({
         "version": "0.5",
         "multiscales": [{
             "name": name,
-            "axes": [axis(outer, outer_step.is_some()), axis("y", known), axis("x", known)],
-            "datasets": shapes.iter().enumerate().map(scale).collect::<Vec<_>>(),
+            "axes": axes.iter().map(axis).collect::<Vec<_>>(),
+            "datasets": scales.iter().enumerate().map(level).collect::<Vec<_>>(),
         }],
     })
 }

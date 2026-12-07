@@ -47,7 +47,8 @@ class Host:
     @property
     def begun(self):
         """The artifact that was begun."""
-        return self.asked[0][1]["request"]["artifact"]
+        begun = next(fields for call, fields in self.asked if call == "begin")
+        return begun["request"]["artifact"]
 
 
 @pytest.fixture
@@ -128,6 +129,67 @@ def test_a_pyramid_and_a_volume_are_given_part_by_part(during):
     during.asked.clear()
     artifacts.volume("depth", planes[:, :, :, np.newaxis], z_step_um=2)
     assert during.begun["contents"] == begun
+
+
+class Planes:
+    """Planes in colour, each made as it is indexed, which `host` is told of."""
+
+    def __init__(self, host, count, shapes=None):
+        self.host = host
+        self.count = count
+        self.shapes = shapes or {}
+
+    def __len__(self):
+        return self.count
+
+    def __getitem__(self, n):
+        self.host.asked.append((f"plane {n}", {}))
+        shape = self.shapes.get(n, (2, 3, 3))
+        return np.full(shape, 10 * n, "u1") + np.arange(3, dtype="u1")
+
+
+def test_a_volume_in_colour_is_given_a_plane_at_a_time(during):
+    artifacts.volume("stack", Planes(during, 3), pixel_size_um=0.5, z_step_um=1)
+    assert during.begun["contents"] == {
+        "kind": "volume",
+        "width": 3,
+        "height": 2,
+        "planes": 3,
+        "channels": 3,
+        "sample": "u8",
+        "pixel_size_um": 0.5,
+        "z_step_um": 1.0,
+    }
+    # Each plane is taken once the one before it is given.
+    assert during.calls == [
+        "plane 0",
+        "begin",
+        "memory",
+        "part",
+        "plane 1",
+        "memory",
+        "part",
+        "plane 2",
+        "memory",
+        "part",
+        "finish",
+    ]
+    for n, given in enumerate(during.pixels):
+        assert given[:18] == bytes([10 * n, 10 * n + 1, 10 * n + 2] * 6)
+
+
+def test_a_plane_unlike_the_first_drops_the_volume(during):
+    with pytest.raises(ArtifactError, match=r"its planes aren't all alike: 2 is \(\(2, 3\)"):
+        artifacts.volume("stack", Planes(during, 3, {2: (2, 3)}))
+    assert during.calls[-3:] == ["part", "plane 2", "drop"]
+
+
+def test_a_volume_in_colour_is_collected():
+    with artifacts.collected() as made:
+        artifacts.volume("stack", [np.zeros((2, 3, 3), "<u2")] * 2, dataset="d1")
+    assert made[0].contents["channels"] == 3
+    assert [part.shape for part in made[0].parts] == [(2, 3, 3), (2, 3, 3)]
+    assert made[0].dataset == "d1"
 
 
 def test_a_table_has_plain_cells(during):
@@ -224,11 +286,7 @@ def test_a_cancel_goes_through_and_what_was_begun_is_dropped(during):
             "its levels aren't all alike: 1 is",
         ),
         (lambda: artifacts.volume("a", []), "a volume without a plane"),
-        (
-            lambda: artifacts.volume("a", [np.zeros((2, 2), "u1"), np.zeros((2, 3), "u1")]),
-            "its planes aren't all alike: 1 is",
-        ),
-        (lambda: artifacts.volume("a", np.zeros((1, 2, 2, 3), "u1")), "planes are grey"),
+        (lambda: artifacts.volume("a", [np.zeros((2, 2), "f8")]), "plane 0's samples are"),
         (lambda: artifacts.table("a", ["n"], [[object()]]), "a cell can't be"),
     ],
 )

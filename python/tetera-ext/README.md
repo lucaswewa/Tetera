@@ -95,7 +95,7 @@ artifacts.report("summary", "# Cells\n\nTwo were found.", shows=[cells])
 |---|---|
 | `image(name, pixels)` | An image, grey or of 3 channels |
 | `pyramid(name, levels)` | An image in levels, the largest first |
-| `volume(name, planes)` | Grey planes, from the lowest |
+| `volume(name, planes)` | Planes from the lowest, grey or of 3 channels, each given in turn |
 | `table(name, columns, rows)` | A table. `None` and NaN are no value |
 | `annotations(name, shapes, size=…)` | Shapes on a frame: `point`, `line`, `polygon` and `box` |
 | `report(name, markdown, shows=…)` | A text, and the artifacts it shows |
@@ -124,6 +124,10 @@ with artifacts.pyramid_by_regions("mosaic", (40_000, 30_000), channels=3) as mos
 - **It takes** `channels`, 1 or 3, a `dtype`, `uint8` by default, and a `pixel_size_um`, `summary` and `dataset`, as the others do. Its id is `mosaic.id`.
 - **A workflow's only:** a node's artifacts are kept once its run ends.
 - **In a test,** the whole picture is kept, as its one part.
+
+### Volumes
+
+`volume` takes each plane from `planes` only once the one before has been given, so a sequence that reads its planes as it is indexed holds one at a time (P3.07a). A workflow's is written to disk plane by plane, and Tetera makes its smaller levels at the end: x and y halved at each, and z too once the voxels are near cubes.
 
 ## Shared memory
 

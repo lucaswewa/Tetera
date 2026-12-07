@@ -6,6 +6,7 @@
 
 use crate::artifact::{
     ARTIFACTS, ArtifactInfo, ArtifactWriter, MadeArtifact, Maker, NewArtifact, PyramidReader,
+    VolumeReader,
 };
 use crate::dataset::{
     self, DatasetReader, DatasetSpec, Derivation, IMAGE, METADATA, Metadata, Samples, THUMBNAIL,
@@ -343,6 +344,14 @@ impl Store {
         let (info, dataset) = self.shared.index().artifact(id)?;
         let dir = self.shared.root.join(dataset).join(ARTIFACTS).join(id);
         PyramidReader::open(&info, &dir)
+    }
+
+    /// Volume `id`'s levels, to read by boxes (P3.07a): refused for an artifact of another kind,
+    /// and for one not finished.
+    pub fn volume(&self, id: &str) -> Result<VolumeReader> {
+        let (info, dataset) = self.shared.index().artifact(id)?;
+        let dir = self.shared.root.join(dataset).join(ARTIFACTS).join(id);
+        VolumeReader::open(&info, &dir)
     }
 
     /// A new dataset in project `project`, as `spec` says, to be written frame by frame.
