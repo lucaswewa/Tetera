@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approval** of 2026-12-04, with the owner's answers to Q63–Q66 and the agent's to Q67–Q73 |
-| Covers | Every phase of Milestone 3, extension nodes and workflows: P3.01 to P3.10, the plan's ten phases split into 19, and P3.02a′, P3.02c′, P3.02d′, P3.03a′, P3.04b and P3.05a′ from splits before their code: 25 |
+| Covers | Every phase of Milestone 3, extension nodes and workflows: P3.01 to P3.10, the plan's ten phases split into 19, and P3.02a′, P3.02c′, P3.02d′, P3.03a′, P3.04b, P3.05a′ and P3.07a′ from splits before their code: 26 |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.12](../implementation-plan.md#612-extensions) gives the design, its [§9](../implementation-plan.md#milestone-3-extension-nodes-and-workflows) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | M2 as merged (`b8fd2bb`); [M2's retrospective](../m2/retrospective.md), what M3 inherits and how estimates went; OScope's documents on stitching, deep zoom and volumes (its ADRs 0027–0029), read for their ideas under ADR-0002 |
 
@@ -27,9 +27,9 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 |---|---|---|
 | A workflow can't read a saved dataset, and a node sees one frame at a time with no stage position | Stitching, depth from focus and volumes work on a whole scan | P3.02a |
 | A workflow's recipe can't use dark and flat frames (M2's gap), and a workflow doesn't know the pixel size or the camera's rotation | Tiles must be even and in colour, and placed in the stage's frame | P3.02b |
-| An artifact is held whole in memory, at most 2^30 samples a level | A mosaic can be 50,000 × 40,000 pixels | P3.02d |
+| An artifact is held whole in memory, at most 2^30 samples a level | A mosaic can be 50,000 × 40,000 pixels; a volume of full frames, 21 planes in colour, is 1.3 GB | P3.02d, P3.07a |
 | The simulated stage always lands exactly where it was sent | Stitching needs real errors to correct, and a truth to check against | P3.02e |
-| No route serves tiles, slices or bricks | Deep zoom and 3D in a browser | P3.03a, P3.07a |
+| No route serves tiles, slices or bricks | Deep zoom and 3D in a browser | P3.03a, P3.07a′ |
 | A workflow writes each frame before its next move (M2's gap) | Long scans | P3.04a |
 | The section's tilt is modelled but never drawn, so focus never changes across a slide | Focus tracking, focus maps and depth from focus need something to find | P3.05a, P3.05a′ |
 | Autofocus has no options | Tracking needs a short search around a guess | P3.05b |
@@ -70,8 +70,9 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 | [P3.05b](#p305b-tiled-z-stack) | Tiled z-stack | P3.05a′ | 1,190 | 1,550 | G1, G1p, G2 |
 | [P3.06a](#p306a-depth-from-focus) | Depth from focus *(spec-first)* | P3.05b | 1,210 | 1,570 | G1, G2 |
 | [P3.06b](#p306b-depth-from-focus-on-the-gpu) | Depth from focus on the GPU | P3.06a | 1,070 | 1,390 | G1, G1c |
-| [P3.07a](#p307a-volumes-for-the-browser) | Volumes for the browser | P3.06b | 1,340 | 1,740 | G1, G1p |
-| [P3.07b](#p307b-3d-volume) | 3D volume | P3.07a | 790 | 1,030 | G1, G2 |
+| [P3.07a](#p307a-volumes-in-levels) | Volumes in levels | P3.06b | 940 | 1,220 | G1, G1p |
+| [P3.07a′](#p307a-volumes-over-http) | Volumes over HTTP | P3.07a | 895 | 1,160 | G1 |
+| [P3.07b](#p307b-3d-volume) | 3D volume | P3.07a′ | 790 | 1,030 | G1, G2 |
 | [P3.08](#p308-object-recognition) | Object recognition *(spec-first)* | P3.07b | 1,120 | 1,460 | G1, G1p |
 | [P3.09a](#p309a-histo-scan-the-overview-the-tissue-and-the-focus-map) | Histo scan: the overview, the tissue and the focus map *(spec-first)* | P3.08 | 1,290 | 1,680 | G1, G1p, G2 |
 | [P3.09b](#p309b-the-histo-scan) | The histo scan. **Checkpoint D** | P3.09a | 1,160 | 1,510 | G1, **G2** |
@@ -676,22 +677,52 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 
 ---
 
-## P3.07a: Volumes for the browser
+## P3.07a: Volumes in levels
 
 | | |
 |---|---|
-| Crates | `tetera-store`, `tetera-ext`, `tetera-ext-sdk`, `tetera-api`, `python/tetera-ext` |
+| Crates | `tetera-store`, `tetera-ext`, `tetera-ext-sdk`, `python/tetera-ext`, `tetera-api` (the example) |
 | Depends on | P3.06b |
 | ADRs | 0033 (volumes on the media plane) |
 | Gates | G1, G1p |
-| First estimate | code 600 (colour volumes written by planes 160; their smaller levels 140; the three routes 240; the SDKs 60) · tests 520 · examples 160 (with the page) · docs-as-code 30 · glue 30 = **1,340** (1,740 at ×1.3) |
+| First estimate | code 410 (the store: colour volumes, their arrays and OME-NGFF's axes 60; the levels' rule, x and y halved and z once the voxels are near cubes 50; the levels made at the finish, a plane or two at a time 70; a box of any level read back, its voxels in VTK.js's order 100; a workflow's volume written to the store as each plane comes 40; the SDKs: Rust's channels 15, Python's colour planes given one at a time 35; the fixture's volume 40) · tests 380 · examples 120 · docs-as-code 20 · glue 10 = **940** (1,220 at ×1.3). From P3.07a's split, before its code |
 
-**Goal.** A volume is kept at several sizes, and served as slices and boxes of voxels that VTK.js can draw.
+**Goal.** A volume is kept at several sizes, any box of any of them read back, in colour, and written plane by plane to disk, so that it may be larger than memory.
 
 **Scope.**
 
-- **Volume artifacts** may be in colour, and are written plane by plane to disk.
-- **Smaller levels,** made at the finish: x and y halved at each level, and z halved too once the voxels are near cubes (an idea of OScope's).
+- **Volume artifacts** may be in colour, 3 channels as an image's.
+- **A workflow's volume is written plane by plane to disk,** each plane as it is given, as a pyramid by regions is (P3.02d). A node's is kept with its batch's result, as before.
+- **Smaller levels,** made at the finish: x and y halved at each level, and z halved too once the voxels are near cubes (an idea of OScope's), down to a level whose sides are each 256 or fewer.
+- **A box of voxels** of any level, read back by the store, its voxels x first, then y, then z, a voxel's channels together, as VTK.js takes them.
+- **Python's volumes** in colour, given a plane at a time.
+
+**Out of scope.** The routes and the page (P3.07a′).
+
+**Try it.** `large-pyramid -- --volume` (`tetera-api`): a workflow writes a 2,048 × 2,048 × 200 colour volume, 2.5 GB, plane by plane; the server's memory is watched; each level's size, scale and voxels are checked against halving.
+
+**Done when.** The server's memory grows by less than 512 MiB while the volume is written. Each level is as halving makes it, z halved only once the voxels are near cubes.
+
+**Tests.** Levels and their z-halving, with the voxel's size known and not; colour planes written and read back; each level against halving, voxel by voxel; boxes against the voxels written, and refused outside; a workflow's volume written plane by plane, and nothing left of one dropped or failed; Python's volumes. **Broken on purpose:** the z-halving rule.
+
+**Open questions.** None.
+
+---
+
+## P3.07a′: Volumes over HTTP
+
+| | |
+|---|---|
+| Crates | `tetera-api` |
+| Depends on | P3.07a |
+| ADRs | 0033, amended |
+| Gates | G1 |
+| First estimate | code 300 (the three routes, found by ID, a 404 for what isn't a finished volume 60; `meta` 30; the header 40; `slice` along x, y or z at a level 50; `brick`: the box cut at the edge, the finest level that holds the voxels asked for 60; 8 bits through a look, or the volume's own samples 40; the routes registered 20) · tests 300 · examples 260 (`volume-routes` 150; the page 110) · docs-as-code 20 · glue 15 = **895** (1,160 at ×1.3). From P3.07a's split, before its code |
+
+**Goal.** A volume served as slices and boxes of voxels that VTK.js can draw.
+
+**Scope.**
+
 - **Three routes,** under `/api/v1/volume/{artifact}/`: `meta`; `slice`, along x, y or z, at a level; `brick`, a box of voxels, at the finest level that holds a set number of voxels. Binary: a 64-byte header, then the voxels, 8-bit by default.
 - **A page,** written for the example without a library: slices through the volume on a canvas (Q71). VTK.js comes with M4.
 
@@ -701,7 +732,7 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 
 **Done when.** A brick of up to 512³ voxels comes back in under a second. Slices along each axis match the planes written.
 
-**Tests.** Levels and their z-halving; slices and bricks against the voxels written; a box past the edge, cut; the header's fields; Python's volumes. **Broken on purpose:** the z-halving rule, and the brick's level choice.
+**Tests.** Slices and bricks against the voxels written; a box past the edge, cut; the header's fields; the look and the volume's own samples. **Broken on purpose:** the brick's level choice.
 
 **Open questions.** Q71.
 
@@ -712,7 +743,7 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 | | |
 |---|---|
 | Crates | `extensions/rust/ext-volume` (new), `tetera-api` |
-| Depends on | P3.07a |
+| Depends on | P3.07a′ |
 | ADRs | — |
 | Gates | G1, G2 (the lock file) |
 | First estimate | code 300 · tests 300 · examples 120 · docs-as-code 30 · glue 40 = **790** (1,030 at ×1.3) |
@@ -727,7 +758,7 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 
 **Out of scope.** Deconvolving the stack first. Volumes of a whole tiled scan.
 
-**Try it.** `volume` (`tetera-api`): a 21-plane stack at 50× made into a volume, its slices on P3.07a's page.
+**Try it.** `volume` (`tetera-api`): a 21-plane stack at 50× made into a volume, its slices on P3.07a′'s page.
 
 **Done when.** The volume's voxel size matches the stack's geometry, and its slice along z at a nucleus's true depth shows that nucleus.
 
