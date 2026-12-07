@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approval** of 2026-12-04, with the owner's answers to Q63–Q66 and the agent's to Q67–Q73 |
-| Covers | Every phase of Milestone 3, extension nodes and workflows: P3.01 to P3.10, the plan's ten phases split into 19, and P3.02a′, P3.02c′, P3.02d′, P3.03a′, P3.04b, P3.05a′ and P3.07a′ from splits before their code: 26 |
+| Covers | Every phase of Milestone 3, extension nodes and workflows: P3.01 to P3.10, the plan's ten phases split into 19, and P3.02a′, P3.02c′, P3.02d′, P3.03a′, P3.04b, P3.05a′, P3.07a′ and P3.07b′ from splits before their code: 27 |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.12](../implementation-plan.md#612-extensions) gives the design, its [§9](../implementation-plan.md#milestone-3-extension-nodes-and-workflows) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | M2 as merged (`b8fd2bb`); [M2's retrospective](../m2/retrospective.md), what M3 inherits and how estimates went; OScope's documents on stitching, deep zoom and volumes (its ADRs 0027–0029), read for their ideas under ADR-0002 |
 
@@ -72,7 +72,8 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 | [P3.06b](#p306b-depth-from-focus-on-the-gpu) | Depth from focus on the GPU | P3.06a | 1,070 | 1,390 | G1, G1c |
 | [P3.07a](#p307a-volumes-in-levels) | Volumes in levels | P3.06b | 940 | 1,220 | G1, G1p |
 | [P3.07a′](#p307a-volumes-over-http) | Volumes over HTTP | P3.07a | 785 | 1,020 | G1 |
-| [P3.07b](#p307b-3d-volume) | 3D volume | P3.07a′ | 900 | 1,170 | G1, G2 |
+| [P3.07b](#p307b-3d-volume) | 3D volume | P3.07a′ | 790 | 1,030 | G1, G2 |
+| [P3.07b′](#p307b-the-volumes-page) | The volume's page | P3.07b | 110 | 140 | G1 |
 | [P3.08](#p308-object-recognition) | Object recognition *(spec-first)* | P3.07b | 1,120 | 1,460 | G1, G1p |
 | [P3.09a](#p309a-histo-scan-the-overview-the-tissue-and-the-focus-map) | Histo scan: the overview, the tissue and the focus map *(spec-first)* | P3.08 | 1,290 | 1,680 | G1, G1p, G2 |
 | [P3.09b](#p309b-the-histo-scan) | The histo scan. **Checkpoint D** | P3.09a | 1,160 | 1,510 | G1, **G2** |
@@ -717,14 +718,14 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 | Depends on | P3.07a |
 | ADRs | 0033, amended |
 | Gates | G1 |
-| First estimate | code 300 (the three routes, found by ID, a 404 for what isn't a finished volume 60; `meta` 30; the header 40; `slice` along x, y or z at a level 50; `brick`: the box cut at the edge, the finest level that holds the voxels asked for 60; 8 bits through a look, or the volume's own samples 40; the routes registered 20) · tests 300 · examples 150 (`volume-routes`) · docs-as-code 20 · glue 15 = **785** (1,020 at ×1.3). From P3.07a's split, before its code; the page, 110, moved to P3.07b at its second estimate |
+| First estimate | code 300 (the three routes, found by ID, a 404 for what isn't a finished volume 60; `meta` 30; the header 40; `slice` along x, y or z at a level 50; `brick`: the box cut at the edge, the finest level that holds the voxels asked for 60; 8 bits through a look, or the volume's own samples 40; the routes registered 20) · tests 300 · examples 150 (`volume-routes`) · docs-as-code 20 · glue 15 = **785** (1,020 at ×1.3). From P3.07a's split, before its code; the page, 110, moved to P3.07b at its second estimate, and on to P3.07b′ at P3.07b's |
 
 **Goal.** A volume served as slices and boxes of voxels that VTK.js can draw.
 
 **Scope.**
 
 - **Three routes,** under `/api/v1/volume/{artifact}/`: `meta`; `slice`, along x, y or z, at a level; `brick`, a box of voxels, at the finest level that holds a set number of voxels. Binary: a 64-byte header, then the voxels, 8-bit by default.
-**Out of scope.** Drawing in 3D (M4). The page (P3.07b).
+**Out of scope.** Drawing in 3D (M4). The page (P3.07b′).
 
 **Try it.** `volume-routes` (`tetera-api`): a test extension's volume, its slices along each axis checked, and a brick's header, size and time printed.
 
@@ -744,7 +745,7 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 | Depends on | P3.07a′ |
 | ADRs | — |
 | Gates | G1, G2 (the lock file) |
-| First estimate | code 300 · tests 300 · examples 230 (`volume` 120; the page, from P3.07a′, 110) · docs-as-code 30 · glue 40 = **900** (1,170 at ×1.3) |
+| First estimate | code 300 · tests 300 · examples 120 (`volume`) · docs-as-code 30 · glue 40 = **790** (1,030 at ×1.3); the page, 110, from P3.07a′, moved to P3.07b′ at its second estimate |
 
 **Goal.** A z-stack becomes a 3D volume, with its true voxel size.
 
@@ -753,15 +754,43 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 - **`volume.make`,** a compute workflow: a z-stack dataset, or one tile of a tiled z-stack, to a volume. Its voxel is the pixel size across and the stack's step deep.
 - **In colour,** or as **absorbance** (optical density, −log₁₀ of the light let through), which shows stained tissue brightest in 3D.
 - **A crop,** to a box given in µm.
-- **A page,** written for the example without a library: a volume's slices through a point, on canvases, from P3.07a′'s routes (Q71). VTK.js comes with M4.
 
-**Out of scope.** Deconvolving the stack first. Volumes of a whole tiled scan.
+**Out of scope.** Deconvolving the stack first. Volumes of a whole tiled scan. The page (P3.07b′).
 
-**Try it.** `volume` (`tetera-api`): a 21-plane stack at 50× made into a volume, its slices on the page.
+**Try it.** `volume` (`tetera-api`): a 21-plane stack at 50× made into a volume, its voxel and its slices read through P3.07a′'s routes.
 
 **Done when.** The volume's voxel size matches the stack's geometry, and its slice along z at a nucleus's true depth shows that nucleus.
 
 **Tests.** The voxel size; absorbance on known values; the crop's edges. **Broken on purpose:** the voxel's depth.
+
+**Open questions.** None.
+
+---
+
+## P3.07b′: The volume's page
+
+| | |
+|---|---|
+| Crates | `tetera-api` (the example `volume` and its page) |
+| Depends on | P3.07b |
+| ADRs | — |
+| Gates | G1 |
+| First estimate | examples 110 (the page) = **110** (140 at ×1.3). From P3.07b's split, before its code |
+
+**Goal.** A volume's slices seen in a browser.
+
+**Scope.**
+
+- **A page,** written for the example without a library: a volume's three slices through a point, on canvases, each at its voxels' true shape, from P3.07a′'s routes (Q71). VTK.js comes with M4.
+- **`volume -- --page`** holds it open on the 50× stack's volume, its routes behind it on the same origin.
+
+**Out of scope.** Drawing in 3D (M4).
+
+**Try it.** `volume -- --page` (`tetera-api`): the 50× stack's volume, its slices through a point on the page.
+
+**Done when.** The page shows a slice along each axis through a point, and a click on one moves the other two.
+
+**Tests.** The page served whole, and the routes through its server. **Broken on purpose:** the page's server's passing on.
 
 **Open questions.** Q71.
 

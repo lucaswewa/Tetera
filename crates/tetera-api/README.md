@@ -525,7 +525,7 @@ A volume's routes (P3.07a′, [ADR-0033](../../docs/adr/0033-volumes-on-the-medi
 4. A brick of the whole at up to 512³ voxels: the finest level, its header printed, and every voxel checked. It must come back in under a second; on this PC its 403 MB took 65 ms on the server and 227 ms for the round trip, though the fixture's pattern compresses far better than a stack would.
 5. The whole at the default, 256³ voxels: level 2, the finest that holds it in so few. And a box past the volume's edge, cut. Each is checked at its corners and middle against the volume halved.
 
-`-- --smoke` writes a 512 × 128 × 64 volume, of two levels, asks for the whole in its second level's voxels, and only prints the times. The page that shows a volume's slices comes with P3.07b.
+`-- --smoke` writes a 512 × 128 × 64 volume, of two levels, asks for the whole in its second level's voxels, and only prints the times. The page that shows a volume's slices comes with P3.07b′.
 
 ## The live view
 
