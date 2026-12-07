@@ -16,9 +16,10 @@
 //! 4. **All in focus:** each pixel blended from the two planes either side of its depth, by
 //!    how near each is; a marked pixel from its peak's plane.
 //!
-//! The workflow reads the stack twice, a plane at a time: once for the peaks, keeping 18 bytes
-//! a pixel, and once for the picture. Both passes run on the GPU when it can, its kernels the
-//! CPU's code's twins, [`gpu`], and else on the CPU (P3.06b): [`passes`].
+//! The workflow reads the stack once, a plane at a time, keeping 27 bytes a pixel: its peak,
+//! and its colours there and either side, which are all the picture needs. It runs on the GPU
+//! when it can, its kernels the CPU's code's twins, [`gpu`], and else on the CPU (P3.06b):
+//! [`passes`].
 
 pub mod depth;
 pub mod focus;

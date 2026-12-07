@@ -267,16 +267,13 @@ fn a_stack_s_depth_follows_the_section_and_the_glass_is_marked() {
     // its least confidence above that.
     let asked = json!({ "window_radius": 4, "min_confidence": 0.5 });
     let got = stack.map(asked).unwrap();
-    // Each frame read twice: once for the peaks, once for the picture.
-    assert_eq!(stack.reads, [2; 9]);
+    // Each frame read once, the picture made from the colours kept (P3.06b).
+    assert_eq!(stack.reads, [1; 9]);
     let told = stack.told.clone();
-    assert_eq!(told.len(), 18);
+    assert_eq!(told.len(), 9);
     assert!(told.windows(2).all(|w| w[0] < w[1]), "{told:?}");
     assert!(
-        (told[0] - 0.5 / 9.0).abs() < 1e-12
-            && (told[8] - 0.5).abs() < 1e-12
-            && (told[9] - 0.5 - 0.5 / 9.0).abs() < 1e-12
-            && (told[17] - 1.0).abs() < 1e-12,
+        (told[0] - 1.0 / 9.0).abs() < 1e-12 && (told[8] - 1.0).abs() < 1e-12,
         "{told:?}"
     );
     assert_eq!(got["planes"], 9);
@@ -376,7 +373,7 @@ fn a_tiled_stack_s_tile_is_mapped_alone() {
     let got = stack
         .map(json!({ "tile": "r1c2", "spacing": 2, "window_radius": 3 }))
         .unwrap();
-    assert_eq!(stack.reads, [0, 0, 0, 0, 0, 2, 2, 2, 2, 2]);
+    assert_eq!(stack.reads, [0, 0, 0, 0, 0, 1, 1, 1, 1, 1]);
     assert_eq!(got["frames"], json!([5, 6, 7, 8, 9]));
     assert_eq!(
         [&got["tile"], &got["spacing"], &got["window_radius"]],
@@ -389,7 +386,7 @@ fn a_tiled_stack_s_tile_is_mapped_alone() {
     );
     // Without its objective, the second differences a pixel apart, and the window twice that.
     let got = stack.map(json!({ "tile": "r1c1" })).unwrap();
-    assert_eq!(stack.reads, [2, 2, 2, 2, 2, 0, 0, 0, 0, 0]);
+    assert_eq!(stack.reads, [1, 1, 1, 1, 1, 0, 0, 0, 0, 0]);
     assert_eq!(
         [
             &got["spacing"],
@@ -407,14 +404,15 @@ fn a_tiled_stack_s_tile_is_mapped_alone() {
 }
 
 #[test]
-fn a_cancel_while_blending_keeps_nothing() {
+fn a_cancel_while_measuring_keeps_nothing() {
     let cancel = AtomicBool::new(false);
     let mut stack = Stack::new(1, 7, 5, &cancel);
     stack.cancel_at = Some(0.6);
     let why = stack.map(json!({})).unwrap_err();
     assert_eq!(why.kind(), ErrorKind::Cancelled, "{why}");
     assert!(stack.kept.is_empty());
-    assert!(stack.reads.iter().sum::<usize>() < 14, "{:?}", stack.reads);
+    // Cancelled at the fifth plane of seven.
+    assert_eq!(stack.reads, [1, 1, 1, 1, 1, 0, 0]);
 }
 
 #[test]
@@ -558,7 +556,7 @@ mod on_the_gpu {
 
     #[test]
     fn a_stack_too_big_for_the_budget_runs_on_the_cpu_unless_the_gpu_is_asked_for() {
-        // 120 × 80 pixels at 33 bytes each are 309 KiB: past a budget of 256.
+        // 120 × 80 pixels at 45 bytes each are 422 KiB: past a budget of 256.
         let gpu = gpu_or_skip!(256 << 10);
         let never = AtomicBool::new(false);
         let mut stack = Stack::new(1, 5, 8, &never);
@@ -567,7 +565,7 @@ mod on_the_gpu {
         assert_eq!(got["device"], "cpu");
         let why = got["cpu_because"].as_str().unwrap();
         assert!(
-            why.starts_with("its buffers, 0.3 MiB for 120 × 80 pixels, weren't granted: "),
+            why.starts_with("its buffers, 0.4 MiB for 120 × 80 pixels, weren't granted: "),
             "{why}"
         );
         let why = stack.map(json!({ "device": "gpu" })).unwrap_err();

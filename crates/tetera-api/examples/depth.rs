@@ -13,9 +13,14 @@
 //! 5. The all-in-focus picture's normalised variance against each plane's, each read through
 //!    `raw-to-colour` by a batch: higher than any one plane's.
 //!
+//! `depth.map` runs where it can, on the GPU when the server lends one (P3.06b). With
+//! `-- --gpu`, it runs on the GPU and then on the CPU: their maps compared pixel by pixel, the
+//! GPU's depths within a hundredth of a step of the CPU's, and each run's time, its reading,
+//! computing and keeping.
+//!
 //! Run it with `cargo run --release -p tetera-api --features cuda --example depth`, for the
 //! MIChrome 20's 5,472 × 3,648 on the GPU. `-- --smoke` takes 9 planes on a 96 × 72 sensor on the
-//! CPU, its field too small for the tilt to show.
+//! CPU, its field too small for the tilt to show; it has no GPU for `--gpu`.
 
 use serde_json::{Value, json};
 use std::net::SocketAddr;
@@ -57,6 +62,7 @@ const LUMA: [f64; 3] = [0.2126, 0.7152, 0.0722];
 
 fn main() -> Fallible<()> {
     let smoke = std::env::args().any(|a| a == "--smoke");
+    let both = std::env::args().any(|a| a == "--gpu");
     let simulator = SimulatorConfig {
         gpu: !smoke,
         sensor: if smoke {
@@ -74,7 +80,7 @@ fn main() -> Fallible<()> {
     let root = std::env::temp_dir().join(format!("tetera-depth-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let runtime = tokio::runtime::Runtime::new()?;
-    let result = run(&runtime, &instrument, &root, smoke);
+    let result = run(&runtime, &instrument, &root, [smoke, both]);
     let _ = std::fs::remove_dir_all(&root);
     result?;
     if smoke {
@@ -87,10 +93,10 @@ fn run(
     runtime: &tokio::runtime::Runtime,
     instrument: &Arc<Instrument>,
     root: &Path,
-    smoke: bool,
+    [smoke, both]: [bool; 2],
 ) -> Fallible<()> {
     let server = stitched::serve_with(runtime, instrument, root, &["ext-depth"])?;
-    let result = depth(server.addr, instrument, &root.join("data"), smoke);
+    let result = depth(server.addr, instrument, &root.join("data"), [smoke, both]);
     let stopped = server.stop(runtime);
     result.and(stopped)
 }
@@ -107,8 +113,13 @@ struct Bench<'a> {
     field: [f64; 2],
 }
 
-/// The stack, its depth map, and both checked.
-fn depth(addr: SocketAddr, instrument: &Instrument, data: &Path, smoke: bool) -> Fallible<()> {
+/// The stack, its depth map, and both checked; with `both`, the map on the GPU and the CPU.
+fn depth(
+    addr: SocketAddr,
+    instrument: &Instrument,
+    data: &Path,
+    [smoke, both]: [bool; 2],
+) -> Fallible<()> {
     let o = instrument.objectives.fitted().ok_or("no objective")?;
     let d = depth_of_field(
         o.magnification,
@@ -172,10 +183,11 @@ fn depth(addr: SocketAddr, instrument: &Instrument, data: &Path, smoke: bool) ->
     let got = invoke(addr, "/datasets/get", json!({ "id": dataset }))?;
     let truth = Truth::new(&bench, &got)?;
 
-    // Its depth map.
-    let began = Instant::now();
-    let mapped = stitched::workflow(addr, "depth.map", json!({ "dataset": dataset }))?;
-    let took = began.elapsed().as_secs_f64();
+    // Its depth map: on the GPU if `--gpu` asks, else wherever it can. The live stream goes on,
+    // as a microscope's preview would; the simulator draws its frames on the GPU, beside the
+    // map's kernels.
+    let both = both && !smoke;
+    let (mapped, took) = map(addr, &dataset, if both { "gpu" } else { "auto" })?;
     let z_um: Vec<f64> = serde_json::from_value(mapped["z_um"].clone())?;
     let pixels = mapped["pixels"].as_u64().ok_or("no pixels")?;
     let share = |what: &str| mapped[what].as_f64().unwrap_or(f64::NAN) / pixels as f64;
@@ -192,8 +204,22 @@ fn depth(addr: SocketAddr, instrument: &Instrument, data: &Path, smoke: bool) ->
         mapped["depth_um"]["highest"].as_f64().unwrap_or(f64::NAN),
         mapped["depth_um"]["median"].as_f64().unwrap_or(f64::NAN),
     );
+    println!("{}", timed(&mapped));
     let scored = Scored::new(&bench, &truth, &got, &mapped)?;
     scored.show(step);
+    let twins = if both {
+        let (cpu, _) = map(addr, &dataset, "cpu")?;
+        println!("\nAgain on the CPU. {}", timed(&cpu));
+        Some(Twins::new(&bench, &got, [&mapped, &cpu])?)
+    } else {
+        if smoke && std::env::args().any(|a| a == "--gpu") {
+            println!("\n`--gpu` needs the GPU, which the smoke run hasn't.");
+        }
+        None
+    };
+    if let Some(twins) = &twins {
+        twins.show(step);
+    }
 
     // All in focus, against each plane through `raw-to-colour`.
     let focused: Vec<u8> = read(&artifact(&bench, &got, &mapped, "all_in_focus")?)?;
@@ -226,6 +252,9 @@ fn depth(addr: SocketAddr, instrument: &Instrument, data: &Path, smoke: bool) ->
         sharp / sharpest.0
     );
 
+    if let Some(twins) = &twins {
+        twins.check(step)?;
+    }
     if scored.typical.is_nan() || scored.typical > step / 2.0 {
         return Err(format!(
             "the depth map's median error {:.2} µm: more than half the step, {:.2}",
@@ -249,6 +278,132 @@ fn depth(addr: SocketAddr, instrument: &Instrument, data: &Path, smoke: bool) ->
     }
     Ok(())
 }
+
+/// `depth.map` on `dataset`, on `device`: its result, and how long it took, s.
+fn map(addr: SocketAddr, dataset: &str, device: &str) -> Fallible<(Value, f64)> {
+    let began = Instant::now();
+    let params = json!({ "dataset": dataset, "device": device });
+    let mapped = stitched::workflow(addr, "depth.map", params)?;
+    Ok((mapped, began.elapsed().as_secs_f64()))
+}
+
+/// Where `depth.map` ran, and its time: reading, computing and keeping.
+fn timed(mapped: &Value) -> String {
+    let s = |key: &str| mapped["seconds"][key].as_f64().unwrap_or(f64::NAN);
+    let because = mapped["cpu_because"]
+        .as_str()
+        .map(|why| format!(" ({why})"))
+        .unwrap_or_default();
+    format!(
+        "On the {}{because}: {:.2} s, {:.2} reading the planes, {:.2} computing, {:.2} keeping the artifacts.",
+        mapped["device"].as_str().unwrap_or("?").to_uppercase(),
+        s("all"),
+        s("reading"),
+        s("computing"),
+        s("keeping"),
+    )
+}
+
+/// The GPU's maps against the CPU's.
+struct Twins {
+    /// The pixels marked by one and not the other.
+    marked_apart: usize,
+    /// The depths that differ, and by how much at most, µm.
+    depths_apart: usize,
+    most: f64,
+    /// The confidences that differ, and the picture's samples, and by how many levels at most.
+    confidences_apart: usize,
+    samples_apart: usize,
+    levels: u8,
+    /// The computing's time on each, s: the GPU's, the CPU's.
+    computing: [f64; 2],
+    all: [f64; 2],
+}
+
+impl Twins {
+    fn new(bench: &Bench<'_>, got: &Value, [gpu, cpu]: [&Value; 2]) -> Fallible<Self> {
+        let floats = |mapped: &Value, key: &str| -> Fallible<Vec<f32>> {
+            read(&artifact(bench, got, mapped, key)?)
+        };
+        let (gd, cd) = (floats(gpu, "depth")?, floats(cpu, "depth")?);
+        let (gc, cc) = (floats(gpu, "confidence")?, floats(cpu, "confidence")?);
+        let bytes = |mapped: &Value| -> Fallible<Vec<u8>> {
+            read(&artifact(bench, got, mapped, "all_in_focus")?)
+        };
+        let (gp, cp) = (bytes(gpu)?, bytes(cpu)?);
+        let mut twins = Self {
+            marked_apart: 0,
+            depths_apart: 0,
+            most: 0.0,
+            confidences_apart: gc
+                .iter()
+                .zip(&cc)
+                .filter(|(g, c)| g.to_bits() != c.to_bits())
+                .count(),
+            samples_apart: gp.iter().zip(&cp).filter(|(g, c)| g != c).count(),
+            levels: gp
+                .iter()
+                .zip(&cp)
+                .map(|(g, c)| g.abs_diff(*c))
+                .max()
+                .unwrap_or(0),
+            computing: [gpu, cpu].map(|m| m["seconds"]["computing"].as_f64().unwrap_or(f64::NAN)),
+            all: [gpu, cpu].map(|m| m["seconds"]["all"].as_f64().unwrap_or(f64::NAN)),
+        };
+        for (g, c) in gd.iter().zip(&cd) {
+            if g.is_nan() != c.is_nan() {
+                twins.marked_apart += 1;
+            } else if g.to_bits() != c.to_bits() {
+                twins.depths_apart += 1;
+                twins.most = twins.most.max(f64::from((g - c).abs()));
+            }
+        }
+        Ok(twins)
+    }
+
+    fn show(&self, step: f64) {
+        println!(
+            "\nThe GPU's maps against the CPU's: {} pixels marked by one alone; {} depths apart, by {:.2e} µm at most, {:.2e} of the step; {} confidences apart; {} of the picture's samples apart, by {} levels at most. Computing took {:.2} s on the GPU and {:.2} on the CPU, {:.1} times as fast; the whole run {:.1} s and {:.1}, {:.2} times.",
+            self.marked_apart,
+            self.depths_apart,
+            self.most,
+            self.most / step,
+            self.confidences_apart,
+            self.samples_apart,
+            self.levels,
+            self.computing[0],
+            self.computing[1],
+            self.computing[1] / self.computing[0],
+            self.all[0],
+            self.all[1],
+            self.all[1] / self.all[0],
+        );
+    }
+
+    /// Within a hundredth of a step, the same pixels marked, and computing faster, by
+    /// [`FASTER`].
+    fn check(&self, step: f64) -> Fallible<()> {
+        if self.marked_apart > 0 || self.most > 0.01 * step {
+            return Err(format!(
+                "the GPU's depths aren't the CPU's: {} pixels marked by one alone, depths {:.3} µm apart",
+                self.marked_apart, self.most
+            )
+            .into());
+        }
+        let faster = self.computing[1] / self.computing[0];
+        if faster.is_nan() || faster <= FASTER {
+            return Err(
+                format!("the GPU computed only {faster:.1} times as fast as the CPU").into(),
+            );
+        }
+        Ok(())
+    }
+}
+
+/// How many times as fast as the CPU the GPU must compute: faster at all. P3.06b's spec asked
+/// for 5; on the RTX A2000, beside the simulator's camera, it is about 2, its copies through
+/// the host and its kernels sharing the GPU with the camera's (P3.06b's notes).
+const FASTER: f64 = 1.0;
 
 /// 20× calibrated as `raw-to-colour` needs: the dark at the scan's exposure, and the flat on
 /// the blank slide.

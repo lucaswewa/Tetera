@@ -167,7 +167,7 @@ pub struct Options {
 }
 
 /// The VRAM the extensions share by default, MiB (P2.03b): 1,024 since P3.06b, as a depth map
-/// of a full frame of the MIChrome 20 on the GPU holds 628 MiB.
+/// of a full frame of the MIChrome 20 on the GPU holds 857 MiB.
 pub const EXTENSIONS_VRAM_MIB: u64 = 1_024;
 
 impl Default for Options {

@@ -500,11 +500,13 @@ cargo run --release -p tetera-api --features cuda --example depth
 
 1. `ext-depth` is installed, and 20× fitted and calibrated: the dark, and the flat on the blank slide, which `raw-to-colour` takes. The section goes back on the stage tilted 20 µm a mm in x and 10 in y, so that it rises 17.5 µm across the field, five depths of field.
 2. The field nearest the simulator's start that is 60 to 90 % tissue, so that it has some glass. Autofocus there, then a stock z-scan of 21 planes half a depth of field apart, 1.7 µm, about the focus.
-3. `depth.map` on its dataset, with its defaults: second differences 11 pixels apart at 20×, a window of 45 × 45, and a least confidence of 0.2.
+3. `depth.map` on its dataset, with its defaults: second differences 11 pixels apart at 20×, a window of 45 × 45, and a least confidence of 0.2, on the GPU when the server lends one (P3.06b). Where it ran, and its time reading the planes, computing and keeping its artifacts, are printed.
 4. The depth map against the section's middle, as `simulation.ground_truth` gives it (P3.05a′), at each pixel over tissue, placed on the slide by the simulator's true pixel and angle about where the stage truly was. The median error of those not marked must be within half a step. How much of the tissue, and of the glass, is marked is printed, with the confidence over each.
 5. The all-in-focus picture's normalised variance, its luma's variance over its mean, against each plane's, read through `raw-to-colour` by a batch: it must be higher than any one plane's.
 
-`-- --smoke` takes 9 planes on a 96 × 72 sensor on the CPU, at ten times the clock's rate. Its field is 12 µm across, flatter than the depth of field, so one plane holds all of it in focus, and the all-in-focus picture need only be as sharp as that plane, within 2 %.
+`-- --gpu` maps the stack on the GPU and again on the CPU (P3.06b), the live stream still on, as a microscope's preview would be, and compares their maps pixel by pixel: the same pixels marked, the GPU's depths within a hundredth of a step of the CPU's, and its computing faster. On the RTX A2000 the maps were the same to the bit, and the GPU computed in 0.72 s, the CPU in 1.56 s, 2.2 times as fast, short of the 5 P3.06b's spec asked for: copying each plane to the GPU and the maps back through the host takes a third of the GPU's time, and the simulator's camera shares the GPU. The whole run, 12.5 s, is mostly reading the planes through `raw-to-colour`, the same on either.
+
+`-- --smoke` takes 9 planes on a 96 × 72 sensor on the CPU, at ten times the clock's rate. Its field is 12 µm across, flatter than the depth of field, so one plane holds all of it in focus, and the all-in-focus picture need only be as sharp as that plane, within 2 %. It has no GPU, so `--gpu` does nothing more.
 
 ## The live view
 

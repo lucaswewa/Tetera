@@ -1,12 +1,12 @@
 //! The workflow `depth.map` (P3.06a): a z-stack's depth at each pixel, how sure that is, and
 //! the stack's picture all in focus, kept with its dataset.
 //!
-//! The stack is read twice, a plane at a time: once to find each pixel's peak, and once to
-//! blend the picture from each pixel's sharpest planes. Both passes run on the GPU when it can,
-//! and else on the CPU (P3.06b), with the same results.
+//! The stack is read once, a plane at a time, keeping each pixel's peak and its colours either
+//! side, from which the maps are made: on the GPU when it can, and else on the CPU (P3.06b),
+//! with the same results. P3.06a read it twice, the second time for the picture.
 
 use crate::depth::MOST_PLANES;
-use crate::gpu;
+use crate::gpu::{self, Maps};
 use crate::passes::{Cpu, Passes};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -38,9 +38,6 @@ pub const ACROSS_UM: f64 = 1.0;
 
 /// Why `auto` runs on the CPU in a library built without its kernels.
 pub const NOT_BUILT: &str = "it was built without its kernels: `nvcc` wasn't there";
-
-/// The share of the progress that finding the peaks takes; blending takes the rest.
-const PEAKS: f64 = 0.5;
 
 /// Which stack, and how.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -170,18 +167,16 @@ impl Workflow for DepthMap {
             },
         };
         for (k, &frame) in stack.frames.iter().enumerate() {
-            passes.measure(&reader.colour(frame)?)?;
+            passes.measure(reader.colour(frame)?)?;
             let message = format!("measuring: plane {} of {n}", k + 1);
-            instrument.progress(PEAKS * (k + 1) as f64 / n as f64, &message)?;
+            instrument.progress((k + 1) as f64 / n as f64, &message)?;
         }
-        let (depth_um, confidence, at_edge) = passes.depths(&stack.z, params.min_confidence)?;
-        for (k, &frame) in stack.frames.iter().enumerate() {
-            passes.blend(k, &reader.colour(frame)?)?;
-            let message = format!("blending: plane {} of {n}", k + 1);
-            let done = PEAKS + (1.0 - PEAKS) * (k + 1) as f64 / n as f64;
-            instrument.progress(done, &message)?;
-        }
-        let picture = passes.picture()?;
+        let Maps {
+            depth_um,
+            confidence,
+            picture,
+            at_edge,
+        } = passes.finish(&stack.z, params.min_confidence)?;
         let device = passes.device();
         drop(passes);
         let keeping = Instant::now();

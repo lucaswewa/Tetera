@@ -3,9 +3,10 @@
 //! the peak rises above the curve's floor; and the picture blended from each pixel's sharpest
 //! planes.
 //!
-//! The planes come one at a time, so that a stack is never held whole: [`Peaks`] keeps, for
-//! each pixel, its peak's plane and measure, the measures either side of it, and the least of
-//! its measures.
+//! The planes come one at a time, so that a stack is never held whole, and once each: [`Peaks`]
+//! keeps, for each pixel, its peak's plane and measure, the measures either side of it, the
+//! least of its measures, and its colour at its peak's plane and either side, which the
+//! picture all in focus is blended from (P3.06b).
 
 use rayon::prelude::*;
 
@@ -23,7 +24,7 @@ pub fn gaussian_peak(below: f32, peak: f32, above: f32) -> f64 {
     (0.5 * (l0 - l2) / curve).clamp(-0.5, 0.5)
 }
 
-/// What the first pass keeps for each pixel, a plane at a time.
+/// What the pass keeps for each pixel, a plane at a time.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Peaks {
     /// The planes added so far.
@@ -37,10 +38,15 @@ pub struct Peaks {
     above: Vec<f32>,
     /// The least of its measures: its curve's floor.
     floor: Vec<f32>,
+    /// Its colour at the plane before its peak's, at it, and at the one after.
+    colours: Vec<[[u8; 3]; 3]>,
 }
 
 /// The most planes a stack has: a pixel's peak is kept in 16 bits.
 pub const MOST_PLANES: usize = 1_000;
+
+/// The bytes a pixel [`Peaks`] keeps: its peak's plane, 2; four measures, 16; three colours, 9.
+pub const BYTES_A_PIXEL: usize = 27;
 
 impl Peaks {
     /// For `pixels` pixels, before any plane.
@@ -52,6 +58,7 @@ impl Peaks {
             below: vec![0.0; pixels],
             above: vec![0.0; pixels],
             floor: vec![0.0; pixels],
+            colours: vec![[[0; 3]; 3]; pixels],
         }
     }
 
@@ -60,32 +67,77 @@ impl Peaks {
         self.planes
     }
 
-    /// Adds the next plane's measures, `measure`, given the plane before's, `before`: none
-    /// for the first. Of equal peaks, the first is kept.
-    pub fn add(&mut self, measure: &[f32], before: Option<&[f32]>) {
+    /// Adds the next plane: its measures, `measure`, and its colour, `rgb`, 8-bit and
+    /// interleaved; given the plane before's, `before`, none for the first. Of equal peaks, the
+    /// first is kept.
+    pub fn add(&mut self, measure: &[f32], rgb: &[u8], before: Option<(&[f32], &[u8])>) {
         let k = self.planes as u16;
-        let before = before.unwrap_or(measure);
+        let (before, rgb_before) = before.unwrap_or((measure, rgb));
         let Self {
             best,
             top,
             below,
             above,
             floor,
+            colours,
             ..
         } = self;
-        (best, top, below, above, floor, measure, before)
+        let (rgb, rgb_before) = (rgb.par_chunks_exact(3), rgb_before.par_chunks_exact(3));
+        (
+            best, top, below, above, floor, colours, measure, before, rgb, rgb_before,
+        )
             .into_par_iter()
-            .for_each(|(best, top, below, above, floor, &f, &prev)| {
-                *floor = if k == 0 { f } else { floor.min(f) };
-                if k == 0 {
-                    *top = f;
-                } else if f > *top {
-                    (*best, *top, *below) = (k, f, prev);
-                } else if k == *best + 1 {
-                    *above = f;
+            .for_each(
+                |(best, top, below, above, floor, colours, &f, &prev, c, c_before)| {
+                    let c = [c[0], c[1], c[2]];
+                    *floor = if k == 0 { f } else { floor.min(f) };
+                    if k == 0 {
+                        *top = f;
+                        colours[1] = c;
+                    } else if f > *top {
+                        (*best, *top, *below) = (k, f, prev);
+                        colours[0] = [c_before[0], c_before[1], c_before[2]];
+                        colours[1] = c;
+                    } else if k == *best + 1 {
+                        *above = f;
+                        colours[2] = c;
+                    }
+                },
+            );
+        self.planes += 1;
+    }
+
+    /// The picture all in focus, given each pixel's plane, `plane`, from [`Peaks::depths`]:
+    /// each pixel blended from the planes nearest it, by [`weight`], its colour at each
+    /// rounded and held to 8 bits. As P3.06a's blend of every plane in turn, in the same order,
+    /// as only the planes either side of its peak's weigh anything.
+    pub fn picture(&self, plane: &[f32]) -> Vec<u8> {
+        let n = self.planes as usize;
+        let mut picture = vec![0u8; 3 * self.best.len()];
+        picture
+            .par_chunks_exact_mut(3)
+            .zip(self.best.par_iter())
+            .zip(self.colours.par_iter())
+            .zip(plane.par_iter())
+            .for_each(|(((out, &best), colours), &p)| {
+                let m = usize::from(best);
+                let mut sum = [0.0f32; 3];
+                for (i, colour) in colours.iter().enumerate() {
+                    let Some(k) = (m + i).checked_sub(1).filter(|&k| k < n) else {
+                        continue;
+                    };
+                    let w = weight(k, p);
+                    if w > 0.0 {
+                        for (s, &c) in sum.iter_mut().zip(colour) {
+                            *s += w * f32::from(c);
+                        }
+                    }
+                }
+                for (o, s) in out.iter_mut().zip(sum) {
+                    *o = rounded(s);
                 }
             });
-        self.planes += 1;
+        picture
     }
 
     /// How many pixels peak at the first plane or the last: once every plane is added, those
@@ -183,25 +235,7 @@ pub fn weight(k: usize, plane: f32) -> f32 {
     (1.0 - (k as f32 - plane).abs()).max(0.0)
 }
 
-/// Adds plane `k`, `rgb` in 8-bit colour, into the all-in-focus sums, `sums`, three a pixel,
-/// each pixel by its weight at `plane`.
-pub fn blend(sums: &mut [f32], rgb: &[u8], k: usize, plane: &[f32]) {
-    sums.par_chunks_exact_mut(3)
-        .zip(rgb.par_chunks_exact(3))
-        .zip(plane.par_iter())
-        .for_each(|((sum, colour), &p)| {
-            let w = weight(k, p);
-            if w > 0.0 {
-                for (s, &c) in sum.iter_mut().zip(colour) {
-                    *s += w * f32::from(c);
-                }
-            }
-        });
-}
-
-/// The all-in-focus picture from its sums: 8-bit colour.
-pub fn picture(sums: &[f32]) -> Vec<u8> {
-    sums.par_iter()
-        .map(|&s| s.round().clamp(0.0, 255.0) as u8)
-        .collect()
+/// A blended sample, rounded, half away from 0, and held to 8 bits.
+pub fn rounded(sum: f32) -> u8 {
+    sum.round().clamp(0.0, 255.0) as u8
 }

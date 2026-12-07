@@ -38,53 +38,94 @@ pub fn modified_laplacian(image: &[f32], width: usize, spacing: usize) -> Vec<f3
     out
 }
 
-/// The sum of `values`, `width` pixels wide, over the window of `radius` pixels about each
-/// pixel, `(2 radius + 1)²` of them, cut to the frame at its edges.
+/// The rows a band of the window's sum takes down the columns, each band's running sum
+/// started afresh: so that bands are summed side by side, by the CPU's threads and the GPU's.
+pub const BAND: usize = 64;
+
+/// The columns the CPU sums side by side, for its cache.
+const STRIP: usize = 64;
+
+/// The window's sums are in fixed point, 2⁻⁴⁰ a unit, in 64 bits (P3.06b): exact, so the
+/// same in any order, on the CPU and the GPU alike, and in integers, which the GPU adds as
+/// fast as floats, not in doubles, which it adds at a 32nd of the rate. A measure is at most
+/// 4 and a window at most 201 × 201 pixels, so a sum stays under 2⁵⁸.
+const FIXED: f32 = (1u64 << 40) as f32;
+
+/// A unit of [`FIXED`]: 2⁻⁴⁰.
+const UNFIXED: f32 = 1.0 / FIXED;
+
+/// `value`, at least 0, in fixed point: its part under 2⁻⁴⁰ dropped.
+pub fn fixed(value: f32) -> i64 {
+    (value * FIXED) as i64
+}
+
+/// The float nearest the fixed-point `sum`.
+pub fn unfixed(sum: i64) -> f32 {
+    sum as f32 * UNFIXED
+}
+
+/// The sum of `values`, `width` pixels wide and at least 0, over the window of `radius`
+/// pixels about each pixel, `(2 radius + 1)²` of them, cut to the frame at its edges.
 pub fn window_sum(values: &[f32], width: usize, radius: usize) -> Vec<f32> {
-    let height = values.len() / width.max(1);
-    // Along each row, then down each column, the window's running sum in f64.
+    let w = width.max(1);
+    let height = values.len() / w;
+    // Along each row, then down each column in bands of rows, the window's running sum in
+    // fixed point.
     let mut across = vec![0.0f32; values.len()];
     across
-        .par_chunks_mut(width.max(1))
-        .zip(values.par_chunks(width.max(1)))
+        .par_chunks_mut(w)
+        .zip(values.par_chunks(w))
         .for_each(|(out, row)| running(row, out, radius));
     let mut out = vec![0.0f32; values.len()];
-    let strip = 64;
-    out.par_chunks_mut(width.max(1))
+    out.par_chunks_mut(w * BAND)
         .enumerate()
-        .for_each(|(y, row)| {
-            let (top, bottom) = (y.saturating_sub(radius), (y + radius).min(height - 1));
-            for x0 in (0..width).step_by(strip) {
-                let x1 = (x0 + strip).min(width);
-                let mut sums = [0.0f64; 64];
-                for yy in top..=bottom {
-                    let line = &across[yy * width + x0..yy * width + x1];
-                    for (s, &v) in sums.iter_mut().zip(line) {
-                        *s += f64::from(v);
+        .for_each(|(b, band)| {
+            let (y0, rows) = (b * BAND, band.len() / w);
+            let row = |y: usize, x0: usize, x1: usize| &across[y * w + x0..y * w + x1];
+            for x0 in (0..width).step_by(STRIP) {
+                let x1 = (x0 + STRIP).min(width);
+                let mut sums = [0i64; STRIP];
+                for y in y0.saturating_sub(radius)..=(y0 + radius).min(height - 1) {
+                    for (s, &v) in sums.iter_mut().zip(row(y, x0, x1)) {
+                        *s += fixed(v);
                     }
                 }
-                for (o, s) in row[x0..x1].iter_mut().zip(sums) {
-                    *o = s as f32;
+                for dy in 0..rows {
+                    let y = y0 + dy;
+                    for (o, &s) in band[dy * w + x0..dy * w + x1].iter_mut().zip(&sums) {
+                        *o = unfixed(s);
+                    }
+                    if y + radius + 1 < height {
+                        for (s, &v) in sums.iter_mut().zip(row(y + radius + 1, x0, x1)) {
+                            *s += fixed(v);
+                        }
+                    }
+                    if y >= radius {
+                        for (s, &v) in sums.iter_mut().zip(row(y - radius, x0, x1)) {
+                            *s -= fixed(v);
+                        }
+                    }
                 }
             }
         });
     out
 }
 
-/// The running sum of `row` over `radius` either side, into `out`, cut to the row's ends.
+/// The running sum of `row` over `radius` either side, into `out`, cut to the row's ends, in
+/// fixed point.
 fn running(row: &[f32], out: &mut [f32], radius: usize) {
     let n = row.len();
-    let mut sum = 0.0f64;
+    let mut sum = 0i64;
     for &v in &row[..radius.min(n.saturating_sub(1)) + 1] {
-        sum += f64::from(v);
+        sum += fixed(v);
     }
     for x in 0..n {
-        out[x] = sum as f32;
+        out[x] = unfixed(sum);
         if x + radius + 1 < n {
-            sum += f64::from(row[x + radius + 1]);
+            sum += fixed(row[x + radius + 1]);
         }
         if x >= radius {
-            sum -= f64::from(row[x - radius]);
+            sum -= fixed(row[x - radius]);
         }
     }
 }
