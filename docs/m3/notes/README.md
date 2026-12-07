@@ -20,7 +20,7 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P3.04b | Raster and position scans | Done | [P3.04b](P3.04b-raster-and-position-scans.md) |
 | P3.05a | The section's surface, seen | Done | [P3.05a](P3.05a-the-sections-surface-seen.md) |
 | P3.05a′ | The ground truth over HTTP | Done | [P3.05a′](P3.05a2-the-ground-truth-over-http.md) |
-| P3.05b | Tiled z-stack | In review | [P3.05b](P3.05b-tiled-z-stack.md) |
+| P3.05b | Tiled z-stack | Done | [P3.05b](P3.05b-tiled-z-stack.md) |
 | P3.06a | Depth from focus | Not started | — |
 | P3.06b | Depth from focus on the GPU | Not started | — |
 | P3.07a | Volumes for the browser | Not started | — |
