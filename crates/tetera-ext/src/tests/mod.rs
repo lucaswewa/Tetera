@@ -28,6 +28,7 @@ mod stitch;
 mod supervised;
 mod worker;
 mod workflows;
+mod zstack;
 
 use crate::{Package, Refusal, Writer};
 use raw::Raw;

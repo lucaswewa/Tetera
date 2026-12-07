@@ -475,6 +475,21 @@ The simulated section tilts and bows, and the camera sees each pixel's own dista
 
 `-- --smoke` runs on a 912 × 608 sensor on the CPU, its frame a sixth as wide, so that the tilt across it shows less; its autofocus searches ±4 depths of field, not ±8, in the time a gate gives it.
 
+## Tiled z-stack
+
+```bash
+cargo run --release -p tetera-api --features cuda --example tiled-stack
+```
+
+`ext-zstack`'s workflow (P3.05b, [its README](../../extensions/rust/ext-zstack/README.md)): a z-stack at every tile of a grid, each centred on that tile's own focus, the focus tracked from tile to tile.
+
+1. `ext-zstack` is installed, and 20× fitted, on a section tilted 5 µm a mm in x and 3 in y about the simulator's start.
+2. A 4 × 4 grid of 11-plane stacks, half a depth of field apart, at 10 % overlap: 2 mm along x from the start, at the nearest y, up or down, where the grid is at least 75 % tissue (the section has holes: any 2.4 × 1.6 mm of it is 60 to 85 % tissue). Its first autofocus searches about the start's focus, some 10 µm away.
+3. Each tile's true focus, the section's middle at its middle as `simulation.ground_truth` gives it (P3.05a′), against its stack as the frames' metadata records it, where the stage truly was. It must lie within the stack's middle third. Beside it, where it would have been in a stack about the first tile's focus, as one autofocus for the whole grid would have put each: the tilt takes most of those outside.
+4. How many autofocus runs it took: fewer than one a tile.
+
+`-- --smoke` takes 3 × 2 tiles of 5 planes on a 96 × 72 sensor on the CPU, at ten times the clock's rate. Its tiles are 12 µm across, too small for the tilt to show, so each stack's focus is in its middle third whichever way.
+
 ## The live view
 
 With the server running, open `http://localhost:8310/live-view` in a browser on Windows and press *Start*. The page shows the camera live, with its rate and its time from each frame's exposure to the page's paint, and a histogram of the frame. Hold an arrow to jog the stage. The MJPEG stream plays on its own at `http://localhost:8310/api/v1/preview/mjpeg?width=960&height=640`.

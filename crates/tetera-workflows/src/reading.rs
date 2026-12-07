@@ -102,6 +102,7 @@ impl Reads {
             objective: objective(&spec.instrument),
             each,
             geometry: geometry::of_dataset(spec, set.as_ref()),
+            plan: spec.instrument.get("plan").cloned(),
         })
     }
 

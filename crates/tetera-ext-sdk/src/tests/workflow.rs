@@ -138,7 +138,19 @@ fn each_request_has_one_json() {
             Request::Release { frame: 4 },
             json!({ "call": "release", "frame": 4 }),
         ),
-        (Request::Autofocus, json!({ "call": "autofocus" })),
+        (
+            Request::Autofocus(FocusOptions::default()),
+            json!({ "call": "autofocus" }),
+        ),
+        (
+            Request::Autofocus(FocusOptions {
+                around: Some(1_002.5),
+                range: Some(2.0),
+                step: Some(0.5),
+                measure: Some(FocusMeasure::LaplacianVariance),
+            }),
+            json!({ "call": "autofocus", "around": 1_002.5, "range": 2.0, "step": 0.5, "measure": "laplacian_variance" }),
+        ),
         (
             Request::Dataset(NewDataset::new("p", "d", 9)),
             json!({ "call": "dataset", "project": "p", "name": "d", "frames": 9 }),
@@ -272,7 +284,14 @@ fn each_call_asks_for_its_own_and_gives_the_hosts_answer() {
         assert_eq!(i.light(Light::default()), Ok(light));
         assert_eq!(i.camera(Camera::default()), Ok(camera));
         let z = Some(7.5);
-        assert_eq!(i.autofocus(), Ok(Focused { z, why: None }));
+        // An answer without its sharpness, as a host's before P3.05b, has none.
+        let sharpness = None;
+        let focused = Focused {
+            z,
+            why: None,
+            sharpness,
+        };
+        assert_eq!(i.autofocus(), Ok(focused));
         assert_eq!(i.dataset(new.clone()), Ok(()));
     });
     let wanted = [
@@ -281,7 +300,7 @@ fn each_call_asks_for_its_own_and_gives_the_hosts_answer() {
         },
         Request::Light(Light::default()),
         Request::Camera(Camera::default()),
-        Request::Autofocus,
+        Request::Autofocus(FocusOptions::default()),
         Request::Dataset(new.clone()),
     ];
     let asked: Vec<Request> = asked
@@ -485,7 +504,7 @@ fn only_the_calls_that_use_the_microscope_need_the_permission() {
     for request in [
         Request::State,
         Request::Move { to },
-        Request::Autofocus,
+        Request::Autofocus(FocusOptions::default()),
         Request::Finish,
     ] {
         assert!(request.uses_instrument(), "{request:?}");

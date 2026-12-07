@@ -254,11 +254,15 @@ fn its_state_is_the_instruments() {
             state["travel"],
             json!({ "x": [0.0, 100_000.0], "y": [0.0, 75_000.0], "z": [0.0, 10_000.0] })
         );
+        // The depth of field autofocus counts in (P3.05b).
+        let d = depth_of_field(20.0, 0.42, 2.4);
+        assert_eq!(state["depth_of_field_um"], json!(d));
     });
     b.mount.fit(None).unwrap();
     drive(&b, &Heard::default(), |d| {
         let state = ask(d, Request::State).unwrap();
         assert_eq!(state["objective"], json!(null));
+        assert_eq!(state["depth_of_field_um"], json!(null));
         assert!((state["field"][0].as_f64().unwrap() - 460.8).abs() < 1e-9);
     });
 }
@@ -690,16 +694,125 @@ fn autofocus_finds_the_focus_and_leaves_the_stage_there() {
         })
         .unwrap();
     let found = drive(&b, &Heard::default(), |d| {
-        ask(d, Request::Autofocus).unwrap()
+        ask(d, Request::Autofocus(calls::FocusOptions::default())).unwrap()
     });
     let z = found["z"].as_f64().unwrap();
     assert!((z - FOCUS).abs() < 1.0, "{z}");
     assert!((b.here().z.um() - z).abs() < 0.5);
     b.mount.fit(None).unwrap();
     let e = drive(&b, &Heard::default(), |d| {
-        ask(d, Request::Autofocus).unwrap_err()
+        ask(d, Request::Autofocus(calls::FocusOptions::default())).unwrap_err()
     });
     assert_eq!(e.kind(), ErrorKind::InvalidArgument, "no objective");
+}
+
+#[test]
+fn autofocus_searches_about_a_z_over_a_range_by_a_step_with_a_measure() {
+    let _cpu = alone();
+    // Far from the focus, beyond a short search's reach from where the stage is.
+    let b = bench(FOCUS + 12.0);
+    b.camera
+        .configure(&CameraConfig {
+            exposure: Duration::from_millis(30),
+            ..b.camera.config()
+        })
+        .unwrap();
+    let options = calls::FocusOptions {
+        around: Some(FOCUS + 1.0),
+        range: Some(3.0),
+        step: Some(0.5),
+        measure: Some(calls::FocusMeasure::Brenner),
+    };
+    let found = drive(&b, &Heard::default(), |d| {
+        ask(d, Request::Autofocus(options)).unwrap()
+    });
+    let z = found["z"].as_f64().unwrap();
+    assert!((z - FOCUS).abs() < 1.0, "{found}");
+    assert!((b.here().z.um() - z).abs() < 0.5);
+    assert!(found["sharpness"].as_f64().unwrap() > 0.0, "{found}");
+    // Out of range, refused before the stage moves.
+    let before = b.here();
+    for refused in [
+        calls::FocusOptions {
+            range: Some(0.0),
+            ..options
+        },
+        calls::FocusOptions {
+            range: Some(20.5),
+            ..options
+        },
+        calls::FocusOptions {
+            step: Some(0.05),
+            ..options
+        },
+        calls::FocusOptions {
+            step: Some(4.0),
+            ..options
+        },
+        calls::FocusOptions {
+            around: Some(f64::NAN),
+            ..options
+        },
+        calls::FocusOptions {
+            range: Some(f64::INFINITY),
+            ..options
+        },
+    ] {
+        let e = drive(&b, &Heard::default(), |d| {
+            ask(d, Request::Autofocus(refused)).unwrap_err()
+        });
+        assert_eq!(e.kind(), ErrorKind::InvalidArgument, "{refused:?}: {e}");
+        assert_eq!(b.here(), before, "{refused:?}");
+    }
+}
+
+#[test]
+fn the_stock_autofocus_is_the_one_without_options_and_each_option_changes_its_own() {
+    assert_eq!(
+        focus_request(calls::FocusOptions::default()).unwrap(),
+        AutofocusRequest::default()
+    );
+    let short = focus_request(calls::FocusOptions {
+        range: Some(2.0),
+        step: Some(0.4),
+        ..calls::FocusOptions::default()
+    })
+    .unwrap();
+    let o = short.options;
+    assert_eq!((o.range, o.coarse_step), (2.0, 0.4));
+    assert!((o.fine_range - 0.8).abs() < 1e-12 && (o.fine_step - 0.2).abs() < 1e-12);
+    // The fine sweep stays within the range.
+    let wide = calls::FocusOptions {
+        range: Some(1.0),
+        step: Some(1.0),
+        ..calls::FocusOptions::default()
+    };
+    assert_eq!(focus_request(wide).unwrap().options.fine_range, 1.0);
+    // At the edges: a range of 20 and a step of 0.1 taken.
+    let edges = calls::FocusOptions {
+        range: Some(20.0),
+        step: Some(0.1),
+        ..calls::FocusOptions::default()
+    };
+    assert!(focus_request(edges).is_ok());
+    for (named, measure) in [
+        (calls::FocusMeasure::Brenner, FocusMeasure::Brenner),
+        (
+            calls::FocusMeasure::LaplacianVariance,
+            FocusMeasure::LaplacianVariance,
+        ),
+        (
+            calls::FocusMeasure::NormalisedVariance,
+            FocusMeasure::NormalisedVariance,
+        ),
+        (calls::FocusMeasure::Tenengrad, FocusMeasure::Tenengrad),
+    ] {
+        let asked = calls::FocusOptions {
+            measure: Some(named),
+            ..calls::FocusOptions::default()
+        };
+        assert_eq!(focus_request(asked).unwrap().measure, measure);
+    }
 }
 
 #[test]
@@ -763,6 +876,8 @@ fn a_dataset_has_the_cameras_frames_with_their_positions_names_and_the_plan() {
         .map(|p| &p["name"])
         .collect();
     assert_eq!(names, [&json!("A1"), &Json::Null, &json!("é".repeat(64))]);
+    // Its plan read back too (P3.05b).
+    assert_eq!(about["plan"], plan);
     let info = heard.made.lock().unwrap()[0].clone();
     assert_eq!(made["id"], info.id);
     assert_eq!((info.kind.as_str(), info.frames), ("workflow", 3));
@@ -937,7 +1052,11 @@ fn a_cancel_stops_a_snap_and_an_autofocus_within_a_second() {
     b.camera.start(b.bus.clone()).unwrap();
     let before = b.here().z;
     let focusing = || b.here().z != before;
-    let (after, e) = cancelled_in(&b, Request::Autofocus, focusing);
+    let (after, e) = cancelled_in(
+        &b,
+        Request::Autofocus(calls::FocusOptions::default()),
+        focusing,
+    );
     assert_eq!(e.kind(), ErrorKind::Cancelled);
     assert!(after < Duration::from_secs(1), "{after:?}");
     assert!(b.camera.is_streaming());
@@ -975,7 +1094,11 @@ fn a_cancel_stops_an_autofocus_that_waits_for_a_frame() {
                 }
                 heard.cancel.store(true, Ordering::Relaxed);
             });
-            ask(&mut driver, Request::Autofocus).unwrap_err()
+            ask(
+                &mut driver,
+                Request::Autofocus(calls::FocusOptions::default()),
+            )
+            .unwrap_err()
         });
         assert_eq!(e.kind(), ErrorKind::Cancelled, "{e}");
         driver.end().unwrap();
@@ -993,7 +1116,7 @@ fn cancelled_no_call_is_answered_but_a_frame_is_freed() {
         for request in [
             Request::State,
             to(2_010.0, 2_000.0, FOCUS),
-            Request::Autofocus,
+            Request::Autofocus(calls::FocusOptions::default()),
             Request::Snap(calls::Snap::default()),
             new_dataset(1),
         ] {

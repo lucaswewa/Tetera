@@ -50,8 +50,9 @@ pub enum Request {
         /// Its number.
         frame: u64,
     },
-    /// Focuses, with the stock autofocus: a [`Focused`].
-    Autofocus,
+    /// Focuses, with the stock autofocus, as `options` say (P3.05b): a [`Focused`]. Given as
+    /// `{"call": "autofocus"}` alone, it is the stock autofocus as before.
+    Autofocus(FocusOptions),
     /// Makes a dataset, for this run to add frames to.
     Dataset(NewDataset),
     /// Adds a frame to it, as the camera took it, with its position: how many it has.
@@ -132,6 +133,10 @@ pub struct State {
     pub geometry: Geometry,
     /// How far the stage goes (P3.04a).
     pub travel: Travel,
+    /// The fitted objective's depth of field, µm, as autofocus counts it (P3.05b): none with
+    /// no objective fitted.
+    #[serde(default)]
+    pub depth_of_field_um: Option<f64>,
 }
 
 /// How far the stage goes along each axis, its least and its most, µm (P3.04a). A move
@@ -247,6 +252,48 @@ pub struct Snapped {
     pub numbers: BTreeMap<String, f64>,
 }
 
+/// How autofocus searches (P3.05b): each option not given is the stock autofocus's own.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FocusOptions {
+    /// The z it searches about, µm: where the stage is, when not given. The stage goes there
+    /// first, in x and y where it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub around: Option<f64>,
+    /// How far it searches either side, in depths of field: more than 0, and at most
+    /// [`MOST_FOCUS_RANGE`]; 8 when not given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range: Option<f64>,
+    /// Its coarse sweep's step, in depths of field: from [`LEAST_FOCUS_STEP`] to its range; 1
+    /// when not given. The fine sweep then goes two steps either side of the coarse peak, by
+    /// half steps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<f64>,
+    /// How sharpness is measured: normalised variance when not given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measure: Option<FocusMeasure>,
+}
+
+/// The farthest autofocus searches either side, in depths of field.
+pub const MOST_FOCUS_RANGE: f64 = 20.0;
+
+/// Autofocus's least step, in depths of field.
+pub const LEAST_FOCUS_STEP: f64 = 0.1;
+
+/// How autofocus measures sharpness.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FocusMeasure {
+    /// Brenner's gradient.
+    Brenner,
+    /// The variance of the Laplacian.
+    LaplacianVariance,
+    /// Normalised variance, the default.
+    NormalisedVariance,
+    /// Tenengrad, the Sobel gradient's.
+    Tenengrad,
+}
+
 /// What autofocus found.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Focused {
@@ -255,6 +302,10 @@ pub struct Focused {
     pub z: Option<f64>,
     /// Why it found none.
     pub why: Option<String>,
+    /// How sharp it was (P3.05b): the measure at its sharpest position, as its measure counts,
+    /// found or not; none if it measured nothing.
+    #[serde(default)]
+    pub sharpness: Option<f64>,
 }
 
 /// A dataset to make.
@@ -327,6 +378,10 @@ pub struct DatasetAbout {
     pub each: Vec<Place>,
     /// How its frames' pixels lie on the stage (P3.02b).
     pub geometry: Geometry,
+    /// The plan the workflow that made it kept with it (P3.04a), as it was given, if it kept
+    /// one (P3.05b).
+    #[serde(default)]
+    pub plan: Option<serde_json::Value>,
 }
 
 /// Where and when one of a dataset's frames was taken.
@@ -470,7 +525,13 @@ impl<'a> Instrument<'a> {
 
     /// Focuses, with the stock autofocus.
     pub fn autofocus(&self) -> Result<Focused, Stop> {
-        self.answer(&Request::Autofocus)
+        self.autofocus_with(FocusOptions::default())
+    }
+
+    /// Focuses, with the stock autofocus as `options` say (P3.05b): about a z, over a range,
+    /// by a step, with a measure.
+    pub fn autofocus_with(&self, options: FocusOptions) -> Result<Focused, Stop> {
+        self.answer(&Request::Autofocus(options))
     }
 
     /// Makes a dataset, for this run to add frames to. There is one at a time.

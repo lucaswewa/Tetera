@@ -10,8 +10,9 @@
 //!   while the stage moves on. One left open at the end is finished with the frames it has.
 //! - **A saved dataset** can be read, as a compute run reads one (`reading`).
 
-use crate::autofocus::{AutofocusRequest, FocusRig, autofocus_while};
+use crate::autofocus::{AutofocusRequest, FocusRig, autofocus_while, depth_of_field};
 use crate::capture::restore;
+use crate::focus::SearchOptions;
 use crate::reading::{Reads, progress};
 use crate::through::Recipes;
 use crate::wait;
@@ -32,6 +33,7 @@ use tetera_hal::illumination::Illumination;
 use tetera_hal::objective::Objective;
 use tetera_hal::stage::{Axis, Stage, StageCapabilities, StageReading};
 use tetera_imaging::Mosaic;
+use tetera_imaging::focus::FocusMeasure;
 use tetera_pipeline::{Recipe, Registry, Value};
 use tetera_store::calibration::{CalibrationSet, Calibrations};
 use tetera_store::{
@@ -299,6 +301,9 @@ impl<'a> Driver<'a> {
                 crate::geometry::measured(rig.calibration),
             ),
             travel: travel(&rig.stage.capabilities())?,
+            depth_of_field_um: rig.objective.as_ref().map(|o| {
+                depth_of_field(o.magnification, o.numerical_aperture, rig.sensor_pixel_um)
+            }),
         })
     }
 
@@ -438,7 +443,13 @@ impl<'a> Driver<'a> {
         self.wait()
     }
 
-    fn autofocus(&mut self) -> Result<calls::Focused> {
+    fn autofocus(&mut self, options: calls::FocusOptions) -> Result<calls::Focused> {
+        let request = focus_request(options)?;
+        if let Some(z) = options.around {
+            let here = self.rig.stage.reading()?.position;
+            let (x, y) = (here.x.um(), here.y.um());
+            self.move_to(calls::Position { x, y, z })?;
+        }
         let rig = self.rig;
         self.still = None;
         let focusing = FocusRig {
@@ -451,11 +462,13 @@ impl<'a> Driver<'a> {
         };
         let step = &mut |_: f64, _: &str| self.check();
         let check = &|| self.check();
-        let found = autofocus_while(&focusing, &AutofocusRequest::default(), step, check)?.focus;
+        let found = autofocus_while(&focusing, &request, step, check)?.focus;
         self.wait()?;
+        let sharpness = found.curve.iter().map(|p| p.value).reduce(f64::max);
         Ok(calls::Focused {
             z: found.z,
             why: found.why_not,
+            sharpness,
         })
     }
 
@@ -598,6 +611,44 @@ fn travel(capabilities: &StageCapabilities) -> Result<calls::Travel> {
     })
 }
 
+/// The stock autofocus's request as a workflow's `options` change it (P3.05b), or why they
+/// can't be used. The fine sweep goes two of the coarse sweep's steps either side of its peak,
+/// within its range, by half steps: the stock's own, with the stock's step.
+fn focus_request(options: calls::FocusOptions) -> Result<AutofocusRequest> {
+    let stock = SearchOptions::default();
+    let range = options.range.unwrap_or(stock.range);
+    let step = options.step.unwrap_or(stock.coarse_step);
+    // A comparison fails for NaN, and these bounds for infinity.
+    let fine = range > 0.0
+        && range <= calls::MOST_FOCUS_RANGE
+        && step >= calls::LEAST_FOCUS_STEP
+        && step <= range
+        && options.around.is_none_or(f64::is_finite);
+    if !fine {
+        return Err(Error::invalid_argument(format!(
+            "an autofocus of {options:?}: a range of more than 0 and at most {} depths of field, a step from {} to the range, about a z that is a number",
+            calls::MOST_FOCUS_RANGE,
+            calls::LEAST_FOCUS_STEP
+        )));
+    }
+    let measure = match options.measure {
+        None | Some(calls::FocusMeasure::NormalisedVariance) => FocusMeasure::NormalisedVariance,
+        Some(calls::FocusMeasure::Brenner) => FocusMeasure::Brenner,
+        Some(calls::FocusMeasure::LaplacianVariance) => FocusMeasure::LaplacianVariance,
+        Some(calls::FocusMeasure::Tenengrad) => FocusMeasure::Tenengrad,
+    };
+    Ok(AutofocusRequest {
+        measure,
+        options: SearchOptions {
+            range,
+            coarse_step: step,
+            fine_range: (2.0 * step).min(range),
+            fine_step: step / 2.0,
+            ..stock
+        },
+    })
+}
+
 fn camera(config: &CameraConfig) -> calls::Camera {
     calls::Camera {
         exposure_ms: Some(ms(config.exposure)),
@@ -634,7 +685,7 @@ impl Instrument for Driver<'_> {
             Request::Light(light) => Answer::of(&self.light(light)?),
             Request::Camera(set) => Answer::of(&self.set_camera(set)?),
             Request::Snap(how) => self.snap(how),
-            Request::Autofocus => Answer::of(&self.autofocus()?),
+            Request::Autofocus(options) => Answer::of(&self.autofocus(options)?),
             Request::Dataset(new) => Answer::of(&self.dataset(new)?),
             Request::Add { frame, name } => Answer::of(&self.add(frame, name)?),
             Request::Finish => Answer::of(&self.finish()?),

@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-03
-- Phase: P2.06a (P2.06a′ adds the real instrument, P2.06a″ the `workflows` Thing, P2.06b Python, P2.06b′ its looking after); amended in P3.02a, P3.02a′, P3.02b and P3.04a
+- Phase: P2.06a (P2.06a′ adds the real instrument, P2.06a″ the `workflows` Thing, P2.06b Python, P2.06b′ its looking after); amended in P3.02a, P3.02a′, P3.02b, P3.04a and P3.05b
 
 ## Context
 
@@ -157,3 +157,21 @@ The calls drive the real instrument now, in `tetera-workflows`' `run_workflow`.
   - a write that fails is said one call late, and the frames before it are lost with the dataset;
   - a cancel ends the run up to three writes later than before.
 - **Alternative considered: keeping the frames written before a failed write,** as a dataset of fewer frames. A dataset whose writing failed may be short of any frame, and the workflow is told only later. Clearing it is what the stock scan does, and leaves nothing half-made.
+
+## Amendment: P3.05b, autofocus with options
+
+1. **Autofocus may be given options** (`Request::Autofocus(FocusOptions)`), each optional:
+   - `around`, a z, µm: the stage goes there first, at the x and y where it is;
+   - `range`, how far either side to search, in depths of field: more than 0 and at most 20;
+   - `step`, between the coarse search's frames, in depths of field: from 0.1 to the range;
+   - `measure`: `brenner`, `laplacian_variance`, `normalised_variance` or `tenengrad` (P1.16b).
+
+   Each option not given is the stock search's own: where the stage is, ±8 by 1, and normalised variance. The fine search covers twice the step or the range, whichever is less, by half the step. Options out of bounds are refused before the stage moves.
+2. **What it finds says how sharp it was:** `sharpness`, the search's highest measure, in the measure's own units, beside `z`, or `why` none was found.
+3. **`state` gives the depth of field,** `depth_of_field_um`, as autofocus counts it: from the objective's magnification and numerical aperture and the camera's pixel (P1.16b). It is `null` without an objective.
+4. **`dataset_info` gives the dataset's plan,** as the workflow that made it gave it (P3.04a), or `null`.
+5. **Each is a new field, or an optional one,** so the extension API stays 1.1, and an `autofocus` without options is the stock search, as it was. A host from before P3.05b gives no `sharpness`, `depth_of_field_um` or `plan`; a reader takes their absence as none. Python has the same: `autofocus(around=…, range=…, step=…, measure=…)`, `Focused.sharpness`, `State.depth_of_field_um` and `DatasetAbout.plan`.
+
+- **Gain:** a workflow that tracks the focus, as `ext-zstack`'s tiled stack does, checks it with a short search about its prediction: ±2 depths of field, 14 frames, against the stock search's 26.
+- **Costs:** a search narrower than the defocus misses the focus and says so, and so may a short one about the focus: the search calls a peak less than 5 % above its coarse sweep's median flat, and at 20× over a tile of little tissue ±2 depths of field saw 4 %. The workflow chooses its range, and with it that risk; `ext-zstack` follows a short search that finds nothing with the stock one.
+- **Alternative considered: a call of its own,** `focus_near`, beside `autofocus`. Two calls that differ only in their defaults are one call with options; an enum of requests that grows a variant for each is harder to keep to 1.1.

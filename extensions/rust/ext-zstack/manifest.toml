@@ -1,0 +1,15 @@
+id = "org.tetera.zstack"
+name = "Tiled z-stack"
+publisher = "Tetera"
+version = "0.1.0"
+license = "MIT"
+description = "A z-stack at every tile of a grid, each centred on that tile's own focus: the focus predicted from the tiles before, and checked every so many."
+extension-api = "^1.1"
+kind = "rust"
+permissions = ["instrument"]
+
+[provides]
+workflows = ["zstack.tiled"]
+
+[rust]
+library = "lib/libext_zstack.so"

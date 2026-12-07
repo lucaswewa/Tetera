@@ -154,6 +154,7 @@ impl<'a> Frames<'a> {
                 camera_to_stage: [[PIXEL, 0.0], [0.0, PIXEL]],
                 calibration: None,
             },
+            plan: None,
         };
         Self {
             store,

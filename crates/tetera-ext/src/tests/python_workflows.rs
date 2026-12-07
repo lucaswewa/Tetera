@@ -338,7 +338,7 @@ pub(super) fn name(request: &Request) -> &'static str {
         Request::Camera(_) => "camera",
         Request::Snap(_) => "snap",
         Request::Release { .. } => "release",
-        Request::Autofocus => "autofocus",
+        Request::Autofocus(_) => "autofocus",
         Request::Dataset(_) => "dataset",
         Request::Add { .. } => "add",
         Request::Finish => "finish",

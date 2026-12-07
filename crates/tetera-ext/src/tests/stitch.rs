@@ -191,6 +191,7 @@ impl<'a> Scan<'a> {
                 camera_to_stage: to_stage,
                 calibration: Some(1),
             },
+            plan: None,
         };
         Self {
             store,

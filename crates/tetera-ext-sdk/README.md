@@ -197,6 +197,27 @@ for i in 0..p.frames {
 - **A plan,** any JSON, is kept as it is given, in the dataset's metadata (`spec.instrument.plan`).
 - **`state().travel`** is how far the stage goes along each axis. `travel.check(position)` says which coordinate is beyond it. A move beyond it is refused anyway, but a workflow can check all its places before the first.
 
+### Autofocus with options
+
+With `extension-api = "^1.1"`, a workflow can say how autofocus searches (P3.05b), and read the depth of field it searches in:
+
+```rust
+let depth = instrument.state()?.depth_of_field_um; // None without an objective
+let found = instrument.autofocus_with(FocusOptions {
+    around: Some(guess), // µm: the stage goes there first
+    range: Some(2.0),    // depths of field either side
+    step: Some(0.5),     // depths of field between frames
+    measure: Some(FocusMeasure::Brenner),
+})?;
+let (z, sharpness) = (found.z, found.sharpness); // z None, and `why`, if none was found
+```
+
+- **Each option not given** is the stock autofocus's own: about where the stage is, ±8 depths of field by one, by normalised variance. `autofocus()` is `autofocus_with(FocusOptions::default())`.
+- **The range** is more than 0 and at most 20 depths of field (`MOST_FOCUS_RANGE`); **the step,** from 0.1 (`LEAST_FOCUS_STEP`) to the range. A finer search follows, over twice the step or the range, whichever is less, by half the step. Options out of bounds, or `around` beyond the stage's travel, are refused, and the stage doesn't move.
+- **The measures** are `Brenner`, `LaplacianVariance`, `NormalisedVariance` and `Tenengrad` (P1.16b).
+- **`sharpness`** is the search's highest measure, in the measure's own units: to compare one place with another, not one measure with another. A host before 1.1's P3.05b gives none.
+- **`dataset_info`** gives the dataset's `plan`, as the workflow that made it gave it, or `None`.
+
 ### Reading saved datasets
 
 A workflow can read datasets that are already saved (P3.02a). This needs the extension API 1.1: ask for `extension-api = "^1.1"` in the manifest.

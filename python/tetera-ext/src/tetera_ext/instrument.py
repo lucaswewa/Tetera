@@ -131,6 +131,9 @@ class State:
     """How a frame's pixels lie on the stage."""
     travel: Travel
     """How far the stage goes (P3.04a)."""
+    depth_of_field_um: float | None = None
+    """The fitted objective's depth of field, µm, as autofocus counts it (P3.05b): none with no
+    objective fitted."""
 
 
 @dataclass(frozen=True)
@@ -142,6 +145,9 @@ class Focused:
     was."""
     why: str | None
     """Why it found none."""
+    sharpness: float | None = None
+    """How sharp it was (P3.05b): the measure at its sharpest position, as its measure counts,
+    found or not; none if it measured nothing."""
 
 
 @dataclass(frozen=True)
@@ -189,6 +195,9 @@ class DatasetAbout:
     version it names, or else nominal."""
     each: list[Place]
     """Where and when each frame was taken, in order."""
+    plan: Any = None
+    """The plan the workflow that made it kept with it (P3.04a), as it was given, if it kept
+    one (P3.05b)."""
 
 
 # Where a frame was taken, when a saved dataset didn't record it: not a number, never a
@@ -268,6 +277,7 @@ class Instrument:
             field=tuple(answer["field"]),
             geometry=_geometry(answer["geometry"]),
             travel=Travel(**{axis: tuple(answer["travel"][axis]) for axis in "xyz"}),
+            depth_of_field_um=answer.get("depth_of_field_um"),
         )
 
     def move_to(self, x: float, y: float, z: float) -> Position:
@@ -306,9 +316,28 @@ class Instrument:
         self._free_dropped()
         return Frame(self, self._reply("snap", recipe=recipe, settle_ms=_number(settle_ms)))
 
-    def autofocus(self) -> Focused:
-        """Focuses, with the stock autofocus."""
-        return Focused(**self._ask("autofocus"))
+    def autofocus(
+        self,
+        *,
+        around: float | None = None,
+        range: float | None = None,  # noqa: A002, the call's own name
+        step: float | None = None,
+        measure: str | None = None,
+    ) -> Focused:
+        """Focuses, with the stock autofocus. Each option left out is its own (P3.05b): about
+        `around`, µm, or where the stage is, the stage going there first; `range` depths of
+        field either side, more than 0 and at most 20, or 8; by `step`, from 0.1 to the range,
+        or 1, the fine sweep two steps either side of the coarse peak by half steps; measured
+        by `measure`, `"brenner"`, `"laplacian_variance"`, `"normalised_variance"` or
+        `"tenengrad"`, or normalised variance."""
+        given = {
+            "around": _number(around),
+            "range": _number(range),
+            "step": _number(step),
+            "measure": measure,
+        }
+        asked = {name: value for name, value in given.items() if value is not None}
+        return Focused(**self._ask("autofocus", **asked))
 
     def dataset(self, project: str, name: str, *, frames: int, plan: Any = None) -> None:
         """Makes dataset `name` in `project`, for this run to add `frames` frames to, at most.
@@ -357,6 +386,7 @@ class Instrument:
                 Place(_position(p["position"]), p["time_ms"], p.get("name"))
                 for p in answer["each"]
             ],
+            plan=answer.get("plan"),
         )
 
     def read_frame(self, dataset: str, index: int, recipe: str | None = None) -> Frame:

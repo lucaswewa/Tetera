@@ -116,11 +116,12 @@ def test_each_call_and_its_answer(host, instrument):
             "field": [1310.0, 870.0],
             "geometry": GEOMETRY,
             "travel": {"x": [0.0, 100_000.0], "y": [0.0, 75_000.0], "z": [0.0, 10_000.0]},
+            "depth_of_field_um": 7.87,
         },
         "move": AT,
         "light": light,
         "camera": camera,
-        "autofocus": {"z": 7.5, "why": None},
+        "autofocus": {"z": 7.5, "why": None, "sharpness": 0.4},
         "add": 1,
         "finish": {"id": "d1", "frames": 1},
     }
@@ -133,16 +134,20 @@ def test_each_call_and_its_answer(host, instrument):
         field=(1310.0, 870.0),
         geometry=MEASURED,
         travel=Travel((0.0, 100_000.0), (0.0, 75_000.0), (0.0, 10_000.0)),
+        depth_of_field_um=7.87,
     )
     host.answers["state"]["objective"] = None
-    assert instrument.state().objective is None
+    host.answers["state"]["depth_of_field_um"] = None
+    bare = instrument.state()
+    assert (bare.objective, bare.depth_of_field_um) == (None, None)
     # NumPy's numbers go as plain ones.
     assert instrument.move_to(*state.position._replace(x=np.float32(40))) == state.position
     assert instrument.light("white", on=np.bool_(True), intensity=1) == Light("white", True, 0.5)
     instrument.light("white", on=False, intensity=0.5, colour_temperature_k=3000)
     assert instrument.camera(exposure_ms=np.float32(4)) == Camera(4.0)
     instrument.camera(gain=2)
-    assert instrument.autofocus() == Focused(7.5, None)
+    assert instrument.autofocus() == Focused(7.5, None, 0.4)
+    instrument.autofocus(around=np.float32(1002.5), range=2, step=0.5, measure="brenner")
     instrument.dataset("p", "d", frames=np.int64(2))
     frame = instrument.snap()
     assert instrument.add(frame) == 1
@@ -171,6 +176,13 @@ def test_each_call_and_its_answer(host, instrument):
         {"call": "camera", "exposure_ms": 4.0, "gain": None},
         {"call": "camera", "exposure_ms": None, "gain": 2.0},
         {"call": "autofocus"},
+        {
+            "call": "autofocus",
+            "around": 1002.5,
+            "range": 2.0,
+            "step": 0.5,
+            "measure": "brenner",
+        },
         {"call": "dataset", "project": "p", "name": "d", "frames": 2},
         {"call": "snap", "recipe": None, "settle_ms": None},
         {"call": "add", "frame": 1},
@@ -181,7 +193,8 @@ def test_each_call_and_its_answer(host, instrument):
     ]
     assert [type(n) for n in host.asked[2]["to"].values()] == [float] * 3
     assert type(host.asked[3]["on"]) is bool
-    assert type(host.asked[8]["frames"]) is int
+    assert type(host.asked[9]["frames"]) is int
+    assert [type(host.asked[8][k]) for k in ("around", "range", "step")] == [float] * 3
 
 
 def test_a_frame_is_its_samples_where_and_with_what_numbers(host, instrument):
@@ -278,6 +291,7 @@ def test_a_saved_dataset_is_described(host, instrument):
             {"position": AT, "time_ms": 0.0, "name": "A1"},
             {"position": None, "time_ms": 40.0},
         ],
+        "plan": {"kind": "tiled_stack", "planes": 11},
     }
     about = instrument.dataset_info("d1")
     assert host.asked == [{"call": "dataset_info", "dataset": "d1"}]
@@ -293,11 +307,13 @@ def test_a_saved_dataset_is_described(host, instrument):
         objective=Objective("10x", 10.0, 0.25),
         geometry=Geometry(0.65, 8, 4, 0.6, ((0.65, -0.0068), (0.0068, 0.65)), 3),
         each=[Place(Position(1.0, 2.0, 3.0), 0.0, "A1"), Place(None, 40.0)],
+        plan={"kind": "tiled_stack", "planes": 11},
     )
-    # A grey dataset, with no objective recorded.
+    # A grey dataset, with no objective recorded, and no plan.
     host.answers["dataset_info"].update(bayer=None, bits=16, objective=None)
+    del host.answers["dataset_info"]["plan"]
     about = instrument.dataset_info("d1")
-    assert (about.bayer, about.bits, about.objective) == (None, 16, None)
+    assert (about.bayer, about.bits, about.objective, about.plan) == (None, 16, None, None)
 
 
 def test_a_frame_read_is_lent_as_one_taken_and_a_place_not_recorded_is_nan(host, instrument):

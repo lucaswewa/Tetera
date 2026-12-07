@@ -246,7 +246,9 @@ fn a_compute_runs_instrument_frees_frames_and_has_no_microscope_to_use() {
         };
         let why = reader.ask(Request::Move { to }).unwrap_err();
         assert!(why.message().contains("no microscope"), "{why}");
-        let why = reader.ask(Request::Autofocus).unwrap_err();
+        let why = reader
+            .ask(Request::Autofocus(Default::default()))
+            .unwrap_err();
         assert!(why.message().contains("no microscope"), "{why}");
     });
 }

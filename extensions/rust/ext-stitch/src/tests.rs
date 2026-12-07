@@ -563,6 +563,7 @@ fn the_stage_puts_each_tile_where_the_geometry_says() {
             camera_to_stage: m,
             calibration: None,
         },
+        plan: None,
     };
     let frames = crate::workflow::expected(&about).unwrap();
     let want = [[0.0, 0.0], [150.0, 0.0], [-20.0, 90.0]];
