@@ -803,3 +803,119 @@ fn a_workflow_without_a_summary_or_a_schema_is_refused() {
         assert_eq!(extensions.loaded().len(), 0);
     }
 }
+
+/// The fixture, its manifest naming `permissions`, lent `gpu` (P3.06b).
+fn lent(permissions: &str, gpu: crate::gpu::Lent) -> Loaded {
+    let manifest = Manifest::parse(&manifest(permissions)).unwrap();
+    load_library(&library("ext-fixture-workflow"), &manifest, gpu, None).unwrap()
+}
+
+const GPU: &str = "permissions = [\"gpu\"]";
+
+#[test]
+fn a_workflow_is_lent_the_gpu_only_if_its_extension_asks_for_it() {
+    let refused = |permissions: &str, why: &str| {
+        let loaded = lent(permissions, Err("a test's server lends none".into()));
+        let params = json!({ "does": "gpu", "bytes": 16 });
+        let err = run_for(&loaded, params, &mut Pretend::default(), GRACE).0;
+        let err = err.unwrap_err().to_string();
+        assert!(err.contains(why), "{err}");
+    };
+    refused(
+        "",
+        "gpu_alloc: the GPU needs the `gpu` permission, which org.example.workflow's manifest doesn't name",
+    );
+    // Asked for, the run is lent what the server has: here, none.
+    refused(
+        GPU,
+        "gpu_alloc: the server lends no GPU: a test's server lends none",
+    );
+}
+
+#[cfg(feature = "cuda")]
+mod on_the_gpu {
+    use super::*;
+    use crate::HostGpu;
+    use tetera_compute::budget::{Budget, VramBudgets};
+
+    /// One MiB.
+    const MIB: u64 = 1 << 20;
+
+    /// The host's GPU, the extensions' budget `limit` bytes; or the test skipped.
+    macro_rules! gpu_or_skip {
+        ($limit:expr) => {{
+            let backend = tetera_compute::cuda_or_skip!();
+            let budgets = VramBudgets::new(1 << 30);
+            HostGpu::new(backend, budgets.reserve("extensions", $limit).unwrap())
+        }};
+    }
+
+    #[test]
+    fn lent_the_gpu_a_workflow_uses_its_buffers_and_the_run_frees_them() {
+        let gpu = gpu_or_skip!(MIB);
+        let loaded = lent(GPU, Ok(gpu.clone()));
+        let run = |params: Json| run_for(&loaded, params, &mut Pretend::default(), GRACE).0;
+        let did = run(json!({ "does": "gpu", "bytes": 1024 })).unwrap();
+        assert_eq!(did["back"], json!([1, 2, 3, 4]));
+        assert_eq!(gpu.budget().used(), 0);
+        // One it never frees, the host frees when the run ends.
+        run(json!({ "does": "gpu", "bytes": 1024, "leaks": true })).unwrap();
+        assert_eq!(gpu.budget().used(), 0, "the run's buffer freed by the host");
+        // Past the budget, its buffer is refused, and the run fails saying why.
+        let err = run(json!({ "does": "gpu", "bytes": 2 * MIB })).unwrap_err();
+        assert!(err.to_string().contains("gpu_alloc"), "{err}");
+        assert_eq!(gpu.budget().used(), 0);
+    }
+
+    /// An instrument that, at each progress, sees what the budget lends, and cancels the run
+    /// at the third.
+    struct Watching<'a> {
+        budget: &'a Budget,
+        seen: Vec<u64>,
+        cancel: &'a AtomicBool,
+    }
+
+    impl Instrument for Watching<'_> {
+        fn ask(&mut self, request: Request) -> Result<Answer> {
+            if matches!(request, Request::Progress { .. }) {
+                self.seen.push(self.budget.used());
+                if self.seen.len() == 3 {
+                    self.cancel.store(true, Ordering::Relaxed);
+                }
+            }
+            Answer::of(&())
+        }
+    }
+
+    #[test]
+    fn a_runs_buffers_live_until_it_ends_and_are_freed_when_it_is_cancelled() {
+        let gpu = gpu_or_skip!(MIB);
+        let loaded = lent(GPU, Ok(gpu.clone()));
+        let cancel = AtomicBool::new(false);
+        let mut watching = Watching {
+            budget: gpu.budget(),
+            seen: Vec::new(),
+            cancel: &cancel,
+        };
+        let run = Run {
+            instrument: &mut watching,
+            cancelled: &|| cancel.load(Ordering::Relaxed),
+            overdue: &|| {},
+            grace: GRACE,
+        };
+        let params = json!({ "does": "gpu", "bytes": 4096, "leaks": true, "holds": true });
+        let why = loaded.run_workflow(ID, &params, run).unwrap_err();
+        assert_eq!(why.kind(), ErrorKind::Cancelled, "{why}");
+        assert_eq!(
+            watching.seen.len(),
+            3,
+            "no call reaches it after the cancel"
+        );
+        assert!(
+            watching.seen.iter().all(|&used| used >= 4096),
+            "held while it runs: {:?}",
+            watching.seen
+        );
+        assert_eq!(gpu.budget().used(), 0, "freed by the host at the cancel");
+    }
+}

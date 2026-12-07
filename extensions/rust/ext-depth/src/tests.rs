@@ -1,6 +1,6 @@
 use crate::depth::{Peaks, blend, confidence_of, gaussian_peak, picture, weight};
 use crate::focus::{luma, modified_laplacian, sum_modified_laplacian, window_sum};
-use crate::workflow::{DepthMap, LEAST, Params, spacing, spread, stack};
+use crate::workflow::{DepthMap, Device, LEAST, Params, spacing, spread, stack};
 use serde_json::json;
 use tetera_ext_sdk::Workflow;
 use tetera_ext_sdk::instrument::{DatasetAbout, Geometry, Objective, Place, Position};
@@ -442,7 +442,22 @@ fn the_params_have_their_defaults_and_are_checked() {
         (p.recipe.as_str(), p.tile.as_deref()),
         ("raw-to-colour", None)
     );
+    assert_eq!(p.device, Device::Auto);
     assert!(DepthMap.check(&p).is_ok());
+    for (named, device) in [
+        ("auto", Device::Auto),
+        ("cpu", Device::Cpu),
+        ("gpu", Device::Gpu),
+    ] {
+        let p: Params = serde_json::from_value(json!({ "dataset": "d", "device": named })).unwrap();
+        assert_eq!(p.device, device);
+    }
+    let err = serde_json::from_value::<Params>(json!({ "dataset": "d", "device": "GPU" }));
+    assert!(
+        err.unwrap_err()
+            .to_string()
+            .contains("unknown variant `GPU`")
+    );
     assert!(serde_json::from_value::<Params>(json!({ "dataset": "d", "radius": 3 })).is_err());
     for (bad, why) in [
         (

@@ -51,7 +51,8 @@ pub(crate) struct Call<'a> {
     /// The GPU the pipeline runs this step on: its frames and images are made there (P2.03c).
     #[cfg(feature = "cuda")]
     pub device: Option<tetera_compute::CudaBackend>,
-    /// The extension's GPU, lent to a node's `prepare` and `run` (P2.03b).
+    /// The extension's GPU, lent to a node's `prepare` and `run` (P2.03b), and a workflow's
+    /// run (P3.06b).
     pub gpu: Option<Arc<Access>>,
     /// The device buffers the call allocated, freed when it ends.
     pub buffers: Buffers,
@@ -251,7 +252,10 @@ fn on_gpu(
     guarded(ctx, function, |call| {
         let done = match call.gpu.clone() {
             Some(access) => body(&mut call.buffers, &access),
-            None => Err("the GPU is lent to a node's `prepare` and `run` alone".into()),
+            None => Err(
+                "the GPU is lent to a node's `prepare` and `run`, and a workflow's run, alone"
+                    .into(),
+            ),
         };
         done.map_or_else(
             |why| {

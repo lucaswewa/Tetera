@@ -3,6 +3,7 @@
 //! that plane, and noise everywhere.
 
 use super::libraries::{library, workspace};
+use crate::gpu::Lent;
 use crate::loader::{Loaded, load_library};
 use crate::workflows::{Answer, GRACE, Instrument, Run};
 use crate::{Data, Manifest};
@@ -29,11 +30,11 @@ const STEP: f64 = 2.0;
 /// The noise, a Gaussian's σ, in 8-bit levels.
 const NOISE: f64 = 2.0;
 
-/// The extension, loaded from its library.
-fn loaded() -> Loaded {
+/// The extension, loaded from its library, lent `gpu`.
+fn loaded(gpu: Lent) -> Loaded {
     let path = workspace().join("extensions/rust/ext-depth/manifest.toml");
     let manifest = Manifest::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
-    load_library(&library("ext-depth"), &manifest, Err("none".into()), None).unwrap()
+    load_library(&library("ext-depth"), &manifest, gpu, None).unwrap()
 }
 
 /// A random number generator: SplitMix64 (Steele, Lea and Flood, 2014).
@@ -77,6 +78,8 @@ struct Stack<'a> {
     /// The run is cancelled once it says it is this far.
     cancel_at: Option<f64>,
     cancel: &'a AtomicBool,
+    /// The GPU its server lends (P3.06b).
+    gpu: Lent,
 }
 
 impl<'a> Stack<'a> {
@@ -149,6 +152,7 @@ impl<'a> Stack<'a> {
             told: Vec::new(),
             cancel_at: None,
             cancel,
+            gpu: Err("a test's server lends none".into()),
         }
     }
 
@@ -160,13 +164,14 @@ impl<'a> Stack<'a> {
         let mut params = params;
         params["dataset"] = self.about.id.clone().into();
         let cancel = self.cancel;
+        let loaded = loaded(self.gpu.clone());
         let run = Run {
             instrument: self,
             cancelled: &|| cancel.load(Ordering::Relaxed),
             overdue: &|| {},
             grace: GRACE,
         };
-        loaded().run_workflow("depth.map", &params, run)
+        loaded.run_workflow("depth.map", &params, run)
     }
 
     /// The artifact kept as `name`: its contents and its one part.
@@ -438,4 +443,150 @@ fn a_stack_that_moves_across_or_isn_t_in_colour_is_refused() {
         why.message().contains("a window's radius of 0 pixels"),
         "{why}"
     );
+}
+
+#[test]
+fn without_a_gpu_it_runs_on_the_cpu_unless_the_gpu_is_asked_for() {
+    let never = AtomicBool::new(false);
+    let mut stack = Stack::new(1, 5, 7, &never);
+    let got = stack.map(json!({})).unwrap();
+    assert_eq!(got["device"], "cpu");
+    // The host says why it refused in the call's failure, which a run that goes on drops.
+    let why = got["cpu_because"].as_str().unwrap();
+    assert!(
+        why.starts_with("its kernels weren't loaded on a GPU the server lends: ")
+            || why.contains("it was built without its kernels"),
+        "{got}"
+    );
+    let seconds = &got["seconds"];
+    let [all, reading, computing, keeping] =
+        ["all", "reading", "computing", "keeping"].map(|k| seconds[k].as_f64().unwrap());
+    assert!(
+        reading > 0.0 && computing > 0.0 && keeping >= 0.0,
+        "{seconds}"
+    );
+    assert!(
+        (reading + computing + keeping - all).abs() < 1e-6,
+        "{seconds}"
+    );
+    let got = stack.map(json!({ "device": "cpu" })).unwrap();
+    assert_eq!(
+        [&got["device"], &got["cpu_because"]],
+        [&json!("cpu"), &Json::Null]
+    );
+    let why = stack.map(json!({ "device": "gpu" })).unwrap_err();
+    assert!(
+        why.message()
+            .contains("gpu_module: the server lends no GPU: a test's server lends none")
+            || why.message().contains("it was built without its kernels"),
+        "{why}"
+    );
+    assert!(why.message().contains("on the GPU: "), "{why}");
+    assert_eq!(stack.reads, [0; 5], "refused before reading a frame");
+    let why = stack.map(json!({ "device": "tpu" })).unwrap_err();
+    assert!(why.message().contains("unknown variant `tpu`"), "{why}");
+}
+
+#[cfg(feature = "cuda")]
+mod on_the_gpu {
+    use super::*;
+    use crate::HostGpu;
+    use tetera_compute::budget::VramBudgets;
+
+    /// The host's GPU, the extensions' budget `limit` bytes; or the test skipped.
+    macro_rules! gpu_or_skip {
+        ($limit:expr) => {{
+            let backend = tetera_compute::cuda_or_skip!();
+            let budgets = VramBudgets::new(1 << 30);
+            HostGpu::new(backend, budgets.reserve("extensions", $limit).unwrap())
+        }};
+    }
+
+    /// The artifact kept as `name`, in 8-bit colour: its samples.
+    fn colour<'s>(stack: &'s Stack<'_>, name: &str) -> &'s [u8] {
+        let Pixels::U8(samples) = stack.kept(name).1 else {
+            panic!("{name} isn't 8-bit");
+        };
+        samples
+    }
+
+    #[test]
+    fn on_the_gpu_its_maps_are_the_cpus_twins() {
+        let gpu = gpu_or_skip!(64 << 20);
+        let never = AtomicBool::new(false);
+        let mut stack = Stack::new(1, 9, 3, &never);
+        stack.gpu = Ok(gpu.clone());
+        for asked in [
+            json!({ "window_radius": 4, "min_confidence": 0.5 }),
+            json!({}),
+            json!({ "spacing": 3, "min_confidence": 0 }),
+        ] {
+            let mut on = |device: &str| {
+                let mut params = asked.clone();
+                params["device"] = device.into();
+                let got = stack.map(params).unwrap();
+                assert_eq!(got["device"], device);
+                let kept = ["depth", "confidence"].map(|n| stack.floats(n).to_vec());
+                (got, kept, colour(&stack, "all in focus").to_vec())
+            };
+            let (cpu, [depth, sure], picture) = on("cpu");
+            let (gpu_got, [gpu_depth, gpu_sure], gpu_picture) = on("gpu");
+            assert_eq!(gpu_got["cpu_because"], Json::Null);
+            for key in ["marked", "at_edge", "unsure", "spacing", "window_radius"] {
+                assert_eq!(gpu_got[key], cpu[key], "{key}");
+            }
+            // Within a hundredth of a step, the spec's; the same marked.
+            let mut most = 0.0f32;
+            for (c, g) in depth.iter().zip(&gpu_depth) {
+                assert_eq!(c.is_nan(), g.is_nan(), "{c} and {g}");
+                if !c.is_nan() {
+                    most = most.max((c - g).abs());
+                }
+            }
+            assert!(f64::from(most) <= 0.01 * STEP, "{most} µm apart: {asked}");
+            assert_eq!(sure, gpu_sure, "the confidence, bit for bit: {asked}");
+            let off = picture.iter().zip(&gpu_picture);
+            let most = off.map(|(c, g)| c.abs_diff(*g)).max().unwrap();
+            assert!(most <= 1, "the picture {most} levels apart: {asked}");
+        }
+        assert_eq!(
+            gpu.budget().used(),
+            0,
+            "every buffer freed as its run ended"
+        );
+    }
+
+    #[test]
+    fn a_stack_too_big_for_the_budget_runs_on_the_cpu_unless_the_gpu_is_asked_for() {
+        // 120 × 80 pixels at 33 bytes each are 309 KiB: past a budget of 256.
+        let gpu = gpu_or_skip!(256 << 10);
+        let never = AtomicBool::new(false);
+        let mut stack = Stack::new(1, 5, 8, &never);
+        stack.gpu = Ok(gpu.clone());
+        let got = stack.map(json!({})).unwrap();
+        assert_eq!(got["device"], "cpu");
+        let why = got["cpu_because"].as_str().unwrap();
+        assert!(
+            why.starts_with("its buffers, 0.3 MiB for 120 × 80 pixels, weren't granted: "),
+            "{why}"
+        );
+        let why = stack.map(json!({ "device": "gpu" })).unwrap_err();
+        assert!(why.message().contains("gpu_alloc: "), "{why}");
+        assert!(why.message().contains("on the GPU: its buffers"), "{why}");
+        assert_eq!(stack.reads, [0; 5], "refused before reading a frame");
+        assert_eq!(gpu.budget().used(), 0);
+    }
+
+    #[test]
+    fn a_cancel_on_the_gpu_frees_its_buffers() {
+        let gpu = gpu_or_skip!(64 << 20);
+        let cancel = AtomicBool::new(false);
+        let mut stack = Stack::new(1, 7, 5, &cancel);
+        stack.gpu = Ok(gpu.clone());
+        stack.cancel_at = Some(0.6);
+        let why = stack.map(json!({ "device": "gpu" })).unwrap_err();
+        assert_eq!(why.kind(), ErrorKind::Cancelled, "{why}");
+        assert!(stack.kept.is_empty());
+        assert_eq!(gpu.budget().used(), 0, "freed at the cancel");
+    }
 }

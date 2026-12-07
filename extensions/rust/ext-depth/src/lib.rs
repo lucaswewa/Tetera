@@ -17,13 +17,16 @@
 //!    how near each is; a marked pixel from its peak's plane.
 //!
 //! The workflow reads the stack twice, a plane at a time: once for the peaks, keeping 18 bytes
-//! a pixel, and once for the picture.
+//! a pixel, and once for the picture. Both passes run on the GPU when it can, its kernels the
+//! CPU's code's twins, [`gpu`], and else on the CPU (P3.06b): [`passes`].
 
 pub mod depth;
 pub mod focus;
+pub mod gpu;
+pub mod passes;
 pub mod workflow;
 
-pub use workflow::{DepthMap, Params, Stack, stack};
+pub use workflow::{DepthMap, Device, Params, Stack, stack};
 
 tetera_ext_sdk::export!(workflows: [DepthMap]);
 

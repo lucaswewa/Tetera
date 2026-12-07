@@ -617,6 +617,13 @@ impl<'a> Instrument<'a> {
         crate::artifact::Artifacts::new(self.table, self.ctx)
     }
 
+    /// The host's GPU, for this run (P3.06b), as a node's [`Host::gpu`]: each of its functions
+    /// needs the `gpu` permission, and a server with a GPU, or is refused with why. Its
+    /// buffers are the run's, freed when it ends, and its modules and kernels the extension's.
+    pub fn gpu(&self) -> crate::gpu::Gpu<'_> {
+        crate::gpu::Gpu::new(self.table, self.ctx)
+    }
+
     /// Writes `message` into the server's log.
     pub fn log(&self, level: Level, message: &str) {
         let (table, ctx) = (self.table, self.ctx);

@@ -131,7 +131,7 @@ fn call(access: Option<Access>) -> Call<'static> {
 }
 
 #[test]
-fn outside_a_nodes_prepare_and_run_the_gpu_isnt_lent() {
+fn outside_a_nodes_prepare_and_run_or_a_workflows_run_the_gpu_isnt_lent() {
     let mut call = call(None);
     let mut address = 0;
     // SAFETY: the host's own table, with a call it keeps for the call.
@@ -139,7 +139,7 @@ fn outside_a_nodes_prepare_and_run_the_gpu_isnt_lent() {
     assert_eq!(status, Status::FAILED);
     assert_eq!(
         call.why(),
-        "gpu_alloc: the GPU is lent to a node's `prepare` and `run` alone"
+        "gpu_alloc: the GPU is lent to a node's `prepare` and `run`, and a workflow's run, alone"
     );
 }
 

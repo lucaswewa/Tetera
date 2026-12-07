@@ -1,6 +1,6 @@
 [package]
 name = "ext-depth"
-description = "Tetera's depth from focus (P3.06a): from a z-stack, where each pixel is sharpest, how sure that is, and one picture sharp everywhere."
+description = "Tetera's depth from focus (P3.06a, P3.06b): from a z-stack, where each pixel is sharpest, how sure that is, and one picture sharp everywhere, on the CPU or the GPU."
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true

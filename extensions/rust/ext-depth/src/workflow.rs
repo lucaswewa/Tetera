@@ -2,13 +2,17 @@
 //! the stack's picture all in focus, kept with its dataset.
 //!
 //! The stack is read twice, a plane at a time: once to find each pixel's peak, and once to
-//! blend the picture from each pixel's sharpest planes.
+//! blend the picture from each pixel's sharpest planes. Both passes run on the GPU when it can,
+//! and else on the CPU (P3.06b), with the same results.
 
-use crate::depth::{self, Depths, MOST_PLANES, Peaks};
-use crate::focus::{luma, sum_modified_laplacian};
+use crate::depth::MOST_PLANES;
+use crate::gpu;
+use crate::passes::{Cpu, Passes};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::cell::Cell;
+use std::time::{Duration, Instant};
 use tetera_ext_sdk::artifact::{Contents, NewArtifact, Pixels, SampleType};
 use tetera_ext_sdk::instrument::DatasetAbout;
 use tetera_ext_sdk::{Input, Instrument, Stop, Workflow, WorkflowDescriptor};
@@ -31,6 +35,9 @@ pub const LEAST: f64 = 0.2;
 
 /// How far apart a stack's frames may be across, µm.
 pub const ACROSS_UM: f64 = 1.0;
+
+/// Why `auto` runs on the CPU in a library built without its kernels.
+pub const NOT_BUILT: &str = "it was built without its kernels: `nvcc` wasn't there";
 
 /// The share of the progress that finding the peaks takes; blending takes the rest.
 const PEAKS: f64 = 0.5;
@@ -61,6 +68,24 @@ pub struct Params {
     /// The recipe each plane is read through: one that gives 8-bit colour.
     #[serde(default = "raw_to_colour")]
     pub recipe: String,
+    /// Where it runs: `auto`, the GPU when it can, else the CPU; `cpu`; or `gpu`, else it
+    /// fails. `auto` when not given.
+    #[serde(default)]
+    pub device: Device,
+}
+
+/// Where `depth.map` runs (P3.06b).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Device {
+    /// The GPU, if the library was built with its kernels and the server lends one with room
+    /// for the stack's buffers; else the CPU, the result saying why.
+    #[default]
+    Auto,
+    /// The CPU.
+    Cpu,
+    /// The GPU; else the run fails, saying why.
+    Gpu,
 }
 
 fn least() -> f64 {
@@ -115,42 +140,62 @@ impl Workflow for DepthMap {
     }
 
     fn run(&self, instrument: &Instrument<'_>, params: Params) -> Result<Value, Stop> {
+        let began = Instant::now();
         let about = instrument.dataset_info(&params.dataset)?;
         let stack = stack(&about, params.tile.as_deref())?;
         let reader = Reader {
             instrument,
             about: &about,
             recipe: &params.recipe,
+            took: Cell::default(),
         };
         let n = stack.frames.len();
-        let width = about.width as usize;
         let spacing = params.spacing.unwrap_or_else(|| spacing(&about));
         let window = params.window_radius.unwrap_or(RADIUS * spacing);
-        let radius = window as usize;
-        let mut peaks = Peaks::new(width * about.height as usize);
-        let mut before: Option<Vec<f32>> = None;
+        let size = [about.width, about.height];
+        let on_gpu = || gpu::Engine::new(instrument.gpu(), size, spacing, window);
+        let on_cpu = || Passes::Cpu(Box::new(Cpu::new(size, spacing, window)));
+        let (mut passes, cpu_because) = match params.device {
+            Device::Cpu => (on_cpu(), None),
+            Device::Gpu => (
+                Passes::Gpu(Box::new(
+                    on_gpu().map_err(|why| format!("on the GPU: {why}"))?,
+                )),
+                None,
+            ),
+            Device::Auto if !gpu::built() => (on_cpu(), Some(NOT_BUILT.to_owned())),
+            Device::Auto => match on_gpu() {
+                Ok(engine) => (Passes::Gpu(Box::new(engine)), None),
+                Err(why) => (on_cpu(), Some(why)),
+            },
+        };
         for (k, &frame) in stack.frames.iter().enumerate() {
-            let brightness = luma(&reader.colour(frame)?);
-            let measure = sum_modified_laplacian(&brightness, width, spacing as usize, radius);
-            peaks.add(&measure, before.as_deref());
-            before = Some(measure);
+            passes.measure(&reader.colour(frame)?)?;
             let message = format!("measuring: plane {} of {n}", k + 1);
             instrument.progress(PEAKS * (k + 1) as f64 / n as f64, &message)?;
         }
-        drop(before);
-        let depths = peaks.depths(&stack.z, params.min_confidence);
-        let at_edge = peaks.at_edge();
-        drop(peaks);
-        let mut sums = vec![0.0f32; 3 * depths.plane.len()];
+        let (depth_um, confidence, at_edge) = passes.depths(&stack.z, params.min_confidence)?;
         for (k, &frame) in stack.frames.iter().enumerate() {
-            depth::blend(&mut sums, &reader.colour(frame)?, k, &depths.plane);
+            passes.blend(k, &reader.colour(frame)?)?;
             let message = format!("blending: plane {} of {n}", k + 1);
             let done = PEAKS + (1.0 - PEAKS) * (k + 1) as f64 / n as f64;
             instrument.progress(done, &message)?;
         }
-        let ids = keep(instrument, &about, &stack, &depths, &depth::picture(&sums))?;
-        let marked = depths.marked();
-        let (lowest, median, highest) = spread(&depths.depth_um);
+        let picture = passes.picture()?;
+        let device = passes.device();
+        drop(passes);
+        let keeping = Instant::now();
+        let ids = keep(
+            instrument,
+            &about,
+            &stack,
+            [&depth_um, &confidence],
+            &picture,
+        )?;
+        let (all, kept) = (began.elapsed(), keeping.elapsed());
+        let reading = reader.took.get();
+        let marked = depth_um.iter().filter(|d| d.is_nan()).count();
+        let (lowest, median, highest) = spread(&depth_um);
         Ok(json!({
             "depth": ids[0],
             "confidence": ids[1],
@@ -164,11 +209,19 @@ impl Workflow for DepthMap {
             "spacing": spacing,
             "window_radius": window,
             "min_confidence": params.min_confidence,
-            "pixels": depths.depth_um.len(),
+            "pixels": depth_um.len(),
             "marked": marked,
             "at_edge": at_edge,
             "unsure": marked - at_edge,
             "depth_um": { "lowest": lowest, "median": median, "highest": highest },
+            "device": device,
+            "cpu_because": cpu_because,
+            "seconds": {
+                "all": all.as_secs_f64(),
+                "reading": reading.as_secs_f64(),
+                "computing": all.saturating_sub(reading + kept).as_secs_f64(),
+                "keeping": kept.as_secs_f64(),
+            },
         }))
     }
 }
@@ -281,16 +334,24 @@ fn is_number(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// What reads the stack's planes.
+/// What reads the stack's planes, and how long it has taken.
 struct Reader<'a> {
     instrument: &'a Instrument<'a>,
     about: &'a DatasetAbout,
     recipe: &'a str,
+    took: Cell<Duration>,
 }
 
 impl Reader<'_> {
     /// Frame `i`, through the recipe, in 8-bit colour, row by row.
     fn colour(&self, i: u64) -> Result<Vec<u8>, Stop> {
+        let began = Instant::now();
+        let read = self.read(i);
+        self.took.set(self.took.get() + began.elapsed());
+        read
+    }
+
+    fn read(&self, i: u64) -> Result<Vec<u8>, Stop> {
         let (dataset, recipe) = (&self.about.id, self.recipe);
         let frame = self.instrument.read_frame_through(dataset, i, recipe)?;
         let Input::U8(image) = frame.image()? else {
@@ -322,7 +383,7 @@ fn keep(
     instrument: &Instrument<'_>,
     about: &DatasetAbout,
     stack: &Stack,
-    depths: &Depths,
+    [depth_um, sure]: [&[f32]; 2],
     picture: &[u8],
 ) -> Result<[String; 3], Stop> {
     let (width, height) = (about.width, about.height);
@@ -355,7 +416,7 @@ fn keep(
         "confidence",
         1,
         SampleType::F32,
-        "How far each pixel's sharpness peaks above its mean along the stack, as a fraction of the mean.",
+        "How far each pixel's sharpness peaks above its least along the stack, as a fraction of the peak: from 0 to 1.",
     );
     let focused = made(
         "all in focus",
@@ -369,11 +430,11 @@ fn keep(
     Ok([
         artifacts
             .begin(&depth)?
-            .part(0, Pixels::F32(&depths.depth_um))?
+            .part(0, Pixels::F32(depth_um))?
             .finish()?,
         artifacts
             .begin(&confidence)?
-            .part(0, Pixels::F32(&depths.confidence))?
+            .part(0, Pixels::F32(sure))?
             .finish()?,
         artifacts
             .begin(&focused)?
