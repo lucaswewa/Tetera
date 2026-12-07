@@ -38,4 +38,4 @@ The [plan's §10](../implementation-plan.md#10-planned-adrs) lists the ADRs stil
 | [0030](0030-artifacts-and-ui-panels-from-extensions.md) | Artifacts and UI panels from extensions | Accepted | P2.07a |
 | [0031](0031-stitching.md) | Stitching | Accepted | P3.02c |
 | [0032](0032-deep-zoom-serving.md) | Deep-zoom serving | Accepted | P3.03a; amended in P3.03a′ and P3.03b |
-| [0033](0033-volumes-on-the-media-plane.md) | Volumes on the media plane | Accepted | P3.07a |
+| [0033](0033-volumes-on-the-media-plane.md) | Volumes on the media plane | Accepted | P3.07a; amended in P3.07a′ |

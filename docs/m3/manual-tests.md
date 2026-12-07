@@ -248,3 +248,28 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
   - Expect the smoke run to stop, its levels not the ones expected.
   - Put it back.
 - **Result:** see the [notes](notes/P3.07a-volumes-in-levels.md#manual-test).
+
+## P3.07a′: Volumes over HTTP
+
+- **Prerequisites:** a build.
+- [ ] `cargo test -p tetera-api --lib volume` — expect 5 to pass. They check:
+  - the header's every field in its place, read back, and what isn't one refused;
+  - a box cut at the volume's edge, and the finest level that holds it in so many voxels, each end rounded out;
+  - `meta`; a slice along each axis and of a coarser level; a brick of the whole, and one past its budget at the next level; and a box past the edge, cut: each against the voxels kept;
+  - 16-bit voxels through the look and as they are, and floats;
+  - a volume still being written, an image, and slices, boxes, budgets and looks not in the volume or not right, refused.
+- [ ] `cargo test -p tetera-store volume` — expect 6 to pass, the reader's own.
+- [ ] `cargo run --release -p tetera-api --example volume-routes` — expect:
+  - a 512 × 512 × 512 colour volume written, of 3 levels: 512 × 512 × 512, 256 × 256 × 512 and 128 × 128 × 256;
+  - a slice along each axis, each voxel as written;
+  - a brick of the whole at up to 512³ voxels, 403 MB, each voxel as written, in under a second;
+  - the whole at the default budget at level 2, and a box past the edge cut to 40 × 30 × 20, each checked at 9 points.
+
+  About a minute with the build.
+- [ ] The same with `-- --smoke` — expect 2 levels, the whole asked for in the second's voxels coming at level 1, and `smoke: ok`.
+- [ ] **Broken on purpose, the brick's level choice:**
+  - In `crates/tetera-api/src/volume.rs`, in `level_for`, change `levels.iter().enumerate().find_map(` to `levels.iter().enumerate().rev().find_map(`, so that the coarsest level that holds the box is taken, not the finest.
+  - Expect `cargo test -p tetera-api --lib volume` to fail `a_box_is_cut_at_the_edge_and_served_at_the_finest_level_that_holds_it` and `slices_and_bricks_are_the_voxels_kept`.
+  - Expect the smoke run to stop at the brick of 512³ voxels, served at level 1, not 0.
+  - Put it back.
+- **Result:** see the [notes](notes/P3.07a2-volumes-over-http.md#manual-test).

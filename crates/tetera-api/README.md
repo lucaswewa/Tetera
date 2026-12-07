@@ -47,6 +47,7 @@ Tetera's HTTP interface, L5 (plan §6.2, [ADR-0017](../../docs/adr/0017-control-
   - `/api/v1/datasets/{id}/files/{path}`, a dataset's file, its exports among them, streamed to download: only a file its files list, or one in an OME-Zarr folder they list, a 404 otherwise;
   - `/api/v1/logs/files/{name}`, one of the log's files, streamed to download: only one `logs/files` lists, a 404 otherwise.
 - **`zoom`** (P3.03a, [ADR-0032](../../docs/adr/0032-deep-zoom-serving.md)): any pyramid in Deep Zoom's format, found by its artifact's ID alone. `/api/v1/zoom/{artifact}/image.dzi` is its DZI file, and `…/image_files/{level}/{col}_{row}.jpg` its tiles: 256 pixels square, no overlap, JPEG at quality 85. Deep Zoom's levels go down to a pixel; those the pyramid lacks are made by averaging, as the store makes its levels. `?black=&white=&gamma=` is the look, for 16-bit and float pyramids above all. A path that isn't one, a tile past the edge, or an artifact that isn't a finished pyramid is a 404; a look that isn't one is a 400. What is read is kept (P3.03a′): decoded blocks of 512 in memory, 256 MiB by default, and tiles as files in the scratch root's `zoom`, 2 GiB by default, emptied at the start; both limits are in `Options::zoom`, and the least lately used go first. Each answer's `Server-Timing` says how long it took and where the tile came from: `kept`, `chunk` (cut from a block in memory), or `read`. `datasets/export` with the format `dzi` writes a pyramid as Deep Zoom's files (P3.03b): a zip of `image.dzi` and every tile, the same bytes as served; `ext-deepzoom`'s workflow `zoom.pyramid` makes a pyramid of any frame.
+- **`volume`** (P3.07a′, [ADR-0033](../../docs/adr/0033-volumes-on-the-media-plane.md)): any volume, found by its artifact's ID alone, as slices and boxes of voxels that VTK.js can draw. `/api/v1/volume/{artifact}/meta` is its levels, each its size and scale, its channels, its samples' type and its voxel's size, in JSON. `…/slice?axis=&at=&level=` is a slice along `x`, `y` or `z`, `at` in the level's voxels, of level 0 by default. `…/brick?x=&y=&z=&w=&h=&d=&voxels=` is a box in the finest level's voxels, its corner 0 and its sides to the far side by default, cut at the volume's edge, at the finest level that holds it in `voxels` or fewer: 256³ by default, 512³ at most. Each is a 64-byte header, `volume::Header`, then the voxels, x first, then y, then z, a voxel's channels together: in 8 bits through the look, `black`, `white` and `gamma` as deep zoom's, or with `raw=true` the volume's own samples, little-endian. The planes are read in parallel, each into its place in the answer. What isn't a finished volume is a 404; a query that isn't one, a slice or box not in the volume, or a box no level holds in so few voxels, a 400.
 - **`extensions`** (P2.01c, [ADR-0025](../../docs/adr/0025-extension-packages.md)): the `extensions` Thing over `tetera-ext`'s installed extensions, opened from the data root's `extensions/` when the server is built, and `POST /extensions/packages`:
   - **the upload** streams the body into the incoming folder, refusing it past `Options::upload_limit` (2 GiB) with a 413, then installs it for the next start: 200 with its id, version, SHA-256 and whether it changed anything;
   - **a refused package** is a 422 with why, led by its guard's words; a version still in use until the next start is a 409; each answer's body is JSON, `kind` and `error`;
@@ -509,6 +510,22 @@ cargo run --release -p tetera-api --features cuda --example depth
 `-- --gpu` maps the stack on the GPU and again on the CPU (P3.06b), the live stream still on, as a microscope's preview would be, and compares their maps pixel by pixel: the same pixels marked, the GPU's depths within a hundredth of a step of the CPU's, and its computing faster. On the RTX A2000 the maps were the same to the bit, and the GPU computed in 0.72 s, the CPU in 1.56 s, 2.2 times as fast, short of the 5 P3.06b's spec asked for: copying each plane to the GPU and the maps back through the host takes a third of the GPU's time, and the simulator's camera shares the GPU. The whole run, 12.5 s, is mostly reading the planes through `raw-to-colour`, the same on either.
 
 `-- --smoke` takes 9 planes on a 96 × 72 sensor on the CPU, at ten times the clock's rate. Its field is 12 µm across, flatter than the depth of field, so one plane holds all of it in focus, and the all-in-focus picture need only be as sharp as that plane, within 2 %. It has no GPU, so `--gpu` does nothing more.
+
+## Volumes over HTTP
+
+```bash
+cargo run --release -p tetera-api --example volume-routes
+```
+
+A volume's routes (P3.07a′, [ADR-0033](../../docs/adr/0033-volumes-on-the-media-plane.md)), as VTK.js would ask for them:
+
+1. `ext-fixture-artifacts` is installed, and its workflow writes a 512 × 512 × 512 colour volume plane by plane: sample `c` at (x, y, z) is x + 2y + 3z + 85c, modulo 256, and a voxel is 0.25 µm wide and 0.5 deep.
+2. Its `meta`, and its 3 levels: 512 × 512 × 512; 256 × 256 × 512, z kept as its voxels are twice as deep as wide; and 128 × 128 × 256.
+3. A slice along each axis through the middle, every voxel against the planes written.
+4. A brick of the whole at up to 512³ voxels: the finest level, its header printed, and every voxel checked. It must come back in under a second; on this PC its 403 MB took 65 ms on the server and 227 ms for the round trip, though the fixture's pattern compresses far better than a stack would.
+5. The whole at the default, 256³ voxels: level 2, the finest that holds it in so few. And a box past the volume's edge, cut. Each is checked at its corners and middle against the volume halved.
+
+`-- --smoke` writes a 512 × 128 × 64 volume, of two levels, asks for the whole in its second level's voxels, and only prints the times. The page that shows a volume's slices comes with P3.07b.
 
 ## The live view
 

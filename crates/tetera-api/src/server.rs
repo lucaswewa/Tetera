@@ -296,6 +296,7 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
         logs.clone(),
     );
     let zoom = crate::zoom::routes(store.clone(), &roots.scratch, zoom)?;
+    let volumes = crate::volume::routes(store.clone());
     let server = ThingServer::builder()
         .api_info("Tetera", env!("CARGO_PKG_VERSION"))
         .settings_folder(roots.settings())
@@ -335,6 +336,7 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
         )
         .merge(media)
         .merge(zoom)
+        .merge(volumes)
         .merge(uploads)
         .build()
         .map_err(|e| Error::internal(format!("the server won't build: {e}")))?;
