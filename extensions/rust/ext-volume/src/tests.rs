@@ -144,6 +144,7 @@ fn a_plane_is_cropped_row_by_row() {
         cropped(&rgb, 4, &c),
         [5, 5, 5, 6, 6, 6, 9, 9, 9, 10, 10, 10]
     );
+    assert_eq!(c.size(), [2, 2, 1]);
     let whole = Cut {
         x: [0, 4],
         y: [0, 3],
