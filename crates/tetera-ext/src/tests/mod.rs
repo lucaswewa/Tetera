@@ -4,6 +4,7 @@ mod artifacts;
 mod calls;
 mod colour;
 mod deepzoom;
+mod depth;
 mod environment;
 mod gpu;
 mod installed;
