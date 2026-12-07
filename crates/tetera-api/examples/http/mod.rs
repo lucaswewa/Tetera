@@ -147,6 +147,11 @@ pub fn put(addr: SocketAddr, path: &str, body: Value) -> Fallible<u16> {
 
 /// `GET path`: its bytes.
 pub fn download(addr: SocketAddr, path: &str) -> Fallible<Vec<u8>> {
+    Ok(download_with_head(addr, path)?.1)
+}
+
+/// `GET path`: its head, the status line and the headers, and its bytes.
+pub fn download_with_head(addr: SocketAddr, path: &str) -> Fallible<(String, Vec<u8>)> {
     let mut s = std::net::TcpStream::connect(addr)?;
     write!(
         s,
@@ -156,10 +161,12 @@ pub fn download(addr: SocketAddr, path: &str) -> Fallible<Vec<u8>> {
     s.read_to_end(&mut answer)?;
     let end = answer.windows(4).position(|w| w == b"\r\n\r\n");
     let end = end.ok_or("an answer")?;
+    let head = String::from_utf8_lossy(&answer[..end]).into_owned();
     if !answer.starts_with(b"HTTP/1.1 200") {
-        return Err(String::from_utf8_lossy(&answer[..end]).into());
+        return Err(head.into());
     }
-    Ok(answer[end + 4..].to_vec())
+    answer.drain(..end + 4);
+    Ok((head, answer))
 }
 
 /// Invokes `path` with `body`, waiting for it to end: its output.

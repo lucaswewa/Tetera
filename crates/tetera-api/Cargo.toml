@@ -19,6 +19,7 @@ cuda = ["tetera-acquire/cuda", "tetera-compute/cuda", "tetera-ext/cuda", "tetera
 [dependencies]
 anyhow.workspace = true
 futures-util.workspace = true
+rayon.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true

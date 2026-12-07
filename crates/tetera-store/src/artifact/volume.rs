@@ -96,7 +96,8 @@ pub struct Brick {
     pub voxels: Pixels,
 }
 
-/// A volume's levels, to read by boxes.
+/// A volume's levels, to read by boxes: each level's array opened once, so that a box may be read
+/// a plane at a time, from many threads.
 #[derive(Debug)]
 pub struct VolumeReader {
     id: String,
@@ -105,7 +106,7 @@ pub struct VolumeReader {
     sample: SampleType,
     pixel_size_um: Option<f64>,
     z_step_um: Option<f64>,
-    store: Arc<FilesystemStore>,
+    arrays: Vec<Array<FilesystemStore>>,
 }
 
 impl VolumeReader {
@@ -152,6 +153,9 @@ impl VolumeReader {
             });
         }
         let store = Arc::new(FilesystemStore::new(dir.join(IMAGE)).map_err(zarr)?);
+        let arrays = (0..levels.len())
+            .map(|k| Array::open(store.clone(), &format!("/{k}")).map_err(zarr))
+            .collect::<Result<_>>()?;
         Ok(Self {
             id: id.clone(),
             levels,
@@ -159,7 +163,7 @@ impl VolumeReader {
             sample,
             pixel_size_um,
             z_step_um,
-            store,
+            arrays,
         })
     }
 
@@ -214,7 +218,7 @@ impl VolumeReader {
                 "{w} × {h} × {d} voxels at ({x}, {y}, {z}): not in level {level}'s {lw} × {lh} × {ld}"
             )));
         }
-        let array = Array::open(self.store.clone(), &format!("/{level}")).map_err(zarr)?;
+        let array = &self.arrays[level];
         let boxed = subset(self.channels, at, size);
         let c = usize::from(self.channels);
         let voxels = match self.sample {
