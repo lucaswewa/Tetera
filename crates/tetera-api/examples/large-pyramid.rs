@@ -19,6 +19,14 @@
 //! in `examples/python/mosaic.py`, whose memory is read too: it must also grow by less than
 //! 512 MiB. Each tile goes through shared memory made for it. With `--smoke`, the Python
 //! workflow runs only with `TETERA_PYTHON=1`.
+//!
+//! `-- --volume` (P3.07a) writes a 2,048 × 2,048 × 200 colour volume instead, plane by plane:
+//! 2.5 GB of voxels, more than a run may hold at once. Sample `c` at (x, y, z) is
+//! `x + 2 y + 3 z + 85 c`, modulo 256; a voxel is 0.25 µm wide and 1 µm deep. The host writes
+//! each plane as it comes, and makes the smaller levels at the finish: x and y halved at each,
+//! and z too once the voxels are near cubes. The server's memory must grow by less than
+//! 512 MiB, and each level is checked as the pyramid's are. With `--smoke`, it is
+//! 1,200 × 800 × 24.
 
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -27,6 +35,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use tetera_api::instrument::{Instrument, ObjectivesConfig, SensorSize, SimulatorConfig};
 use tetera_ext::Writer;
+use tetera_store::artifact::kinds::VolumeLevel;
 use zarrs::array::{Array, ArraySubset};
 use zarrs::filesystem::FilesystemStore;
 
@@ -63,15 +72,32 @@ library = "lib/libext_fixture_artifacts.so"
 /// The most the server's memory may grow by, MiB.
 const MOST_MIB: f64 = 512.0;
 
+/// A volume's voxel: its side and its depth, µm.
+const VOXEL_UM: [f64; 2] = [0.25, 1.0];
+
+/// What the workflow writes.
+#[derive(Clone, Copy)]
+enum Writes {
+    /// A pyramid of this size, in tiles of this side.
+    Pyramid([u32; 2], u32),
+    /// A volume of this size, plane by plane.
+    Volume([u32; 3]),
+}
+
 fn main() -> Fallible<()> {
     let asked = |flag: &str| std::env::args().any(|a| a == flag);
     let smoke = asked("--smoke");
     let with_python = std::env::var("TETERA_PYTHON").is_ok_and(|v| v == "1");
-    let python = asked("--python") || smoke && with_python;
-    let (size, tile) = if smoke {
-        ([3_000, 2_000], 512)
-    } else {
-        ([40_000, 30_000], 2_048)
+    let volume = asked("--volume");
+    let python = asked("--python") || smoke && with_python && !volume;
+    if python && volume {
+        return Err("a volume is written from Rust alone".into());
+    }
+    let writes = match (volume, smoke) {
+        (true, true) => Writes::Volume([1_200, 800, 24]),
+        (true, false) => Writes::Volume([2_048, 2_048, 200]),
+        (false, true) => Writes::Pyramid([3_000, 2_000], 512),
+        (false, false) => Writes::Pyramid([40_000, 30_000], 2_048),
     };
     let simulator = SimulatorConfig {
         gpu: false,
@@ -82,7 +108,7 @@ fn main() -> Fallible<()> {
     let root = std::env::temp_dir().join(format!("tetera-large-pyramid-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let runtime = tokio::runtime::Runtime::new()?;
-    let result = run(&runtime, &instrument, &root, size, tile, python);
+    let result = run(&runtime, &instrument, &root, writes, python);
     let _ = std::fs::remove_dir_all(&root);
     result?;
     if smoke {
@@ -95,8 +121,7 @@ fn run(
     runtime: &tokio::runtime::Runtime,
     instrument: &Arc<Instrument>,
     root: &Path,
-    size: [u32; 2],
-    tile: u32,
+    writes: Writes,
     python: bool,
 ) -> Fallible<()> {
     // Installed, then loaded at the next start, as any extension is.
@@ -123,25 +148,52 @@ fn run(
         .ok_or("the capture made no dataset")?
         .to_owned();
 
-    // The pyramid, the server's memory read as it goes.
+    // The pyramid or the volume, the server's memory read as it goes.
     let before = memory()?.0;
     let peak_reset = std::fs::write("/proc/self/clear_refs", "5").is_ok();
-    let [w, h] = size;
-    let pixels = f64::from(w) * f64::from(h) * 3.0;
-    let (workflow, parameters) = if python {
-        let asked = json!({ "width": w, "height": h, "tile": tile, "dataset": dataset });
-        ("fixture.py_mosaic", asked)
-    } else {
-        let pyramid = json!({
-            "name": "mosaic", "size": size, "channels": 3, "sample": "u8", "tiles": tile,
-            "dataset": dataset,
-        });
-        ("fixture.keeps", json!({ "acts": [{ "regions": pyramid }] }))
+    let (workflow, parameters, what) = match writes {
+        Writes::Pyramid([w, h], tile) if python => {
+            let asked = json!({ "width": w, "height": h, "tile": tile, "dataset": dataset });
+            let what = format!("a {w} × {h} colour pyramid in tiles of {tile}");
+            ("fixture.py_mosaic", asked, what)
+        }
+        Writes::Pyramid(size, tile) => {
+            let pyramid = json!({
+                "name": "mosaic", "size": size, "channels": 3, "sample": "u8", "tiles": tile,
+                "dataset": dataset,
+            });
+            let what = format!(
+                "a {} × {} colour pyramid in tiles of {tile}",
+                size[0], size[1]
+            );
+            (
+                "fixture.keeps",
+                json!({ "acts": [{ "regions": pyramid }] }),
+                what,
+            )
+        }
+        Writes::Volume(size) => {
+            let volume = json!({
+                "name": "stack", "size": size, "channels": 3, "sample": "u8",
+                "pixel_size_um": VOXEL_UM[0], "z_step_um": VOXEL_UM[1], "dataset": dataset,
+            });
+            let [w, h, d] = size;
+            let what = format!("a {w} × {h} × {d} colour volume plane by plane");
+            (
+                "fixture.keeps",
+                json!({ "acts": [{ "planes": volume }] }),
+                what,
+            )
+        }
+    };
+    let samples: f64 = match writes {
+        Writes::Pyramid(size, _) => size.iter().map(|&s| f64::from(s)).product(),
+        Writes::Volume(size) => size.iter().map(|&s| f64::from(s)).product(),
     };
     println!(
-        "\n`{workflow}` writes a {w} × {h} colour pyramid in tiles of {tile}: {:.2} GB of \
-         pixels. The server holds {before:.0} MiB before it.\n",
-        pixels / 1e9
+        "\n`{workflow}` writes {what}: {:.2} GB of samples. The server holds {before:.0} MiB \
+         before it.\n",
+        samples * 3.0 / 1e9
     );
     let asked = json!({ "workflow": workflow, "parameters": parameters });
     let began = Instant::now();
@@ -160,7 +212,7 @@ fn run(
     let grew = peak - before;
     let made = ended["result"]["result"][0]
         .as_str()
-        .ok_or("the workflow made no pyramid")?
+        .ok_or("the workflow made nothing")?
         .to_owned();
 
     // What was kept.
@@ -169,19 +221,31 @@ fn run(
         .as_array()
         .and_then(|a| a.iter().find(|i| i["info"]["id"] == made))
         .map(|i| i["info"].clone())
-        .ok_or("the pyramid isn't listed with its dataset")?;
-    let levels: Vec<[u32; 2]> = serde_json::from_value(info["about"]["levels"].clone())?;
+        .ok_or("what was made isn't listed with its dataset")?;
+    let sides = |s: &[u32]| s.iter().map(u32::to_string).collect::<Vec<_>>().join(" × ");
+    let levels: Vec<Vec<u32>> = match writes {
+        Writes::Pyramid(..) => serde_json::from_value(info["about"]["levels"].clone())?,
+        Writes::Volume(_) => {
+            let levels: Vec<VolumeLevel> = serde_json::from_value(info["about"]["levels"].clone())?;
+            levels.iter().map(|l| l.size.to_vec()).collect()
+        }
+    };
     let on_disk: u64 = info["files"]
         .as_array()
         .map(|f| f.iter().filter_map(|f| f["bytes"].as_u64()).sum())
         .unwrap_or(0);
-    let (last_w, last_h) = (levels[levels.len() - 1][0], levels[levels.len() - 1][1]);
     println!(
-        "\nWritten in {took:.1} s: the tiles in {tiled:.1} s, then the finish, which made the \
-         smaller levels, in {:.1} s. {} levels, from {w} × {h} to {last_w} × {last_h}; {:.1} MB \
-         on disk.",
+        "\nWritten in {took:.1} s: the {} in {tiled:.1} s, then the finish, which made the \
+         smaller levels, in {:.1} s. {} levels, from {} to {}; {:.1} MB on disk.",
+        if matches!(writes, Writes::Volume(_)) {
+            "planes"
+        } else {
+            "tiles"
+        },
         took - tiled,
         levels.len(),
+        sides(&levels[0]),
+        sides(&levels[levels.len() - 1]),
         on_disk as f64 / 1e6
     );
     println!(
@@ -202,15 +266,31 @@ fn run(
     instrument.unload()?;
 
     // Each level, against halving.
-    if levels != halving(size) {
-        return Err(format!("levels {levels:?}, not {:?}", halving(size)).into());
-    }
     let image = find(root, &made)?.join("image.ome.zarr");
-    let checked = check_levels(&image, &levels)?;
-    println!(
-        "Each level checked at {checked} points, in each channel: all as halving the picture \
-         makes them."
-    );
+    let checked = match writes {
+        Writes::Pyramid(size, _) => {
+            let levels: Vec<[u32; 2]> = serde_json::from_value(info["about"]["levels"].clone())?;
+            if levels != halving(size) {
+                return Err(format!("levels {levels:?}, not {:?}", halving(size)).into());
+            }
+            check_levels(&image, &levels)?
+        }
+        Writes::Volume(size) => {
+            let levels: Vec<VolumeLevel> = serde_json::from_value(info["about"]["levels"].clone())?;
+            for level in &levels {
+                println!(
+                    "  {:<18} each voxel {} of the finest",
+                    sides(&level.size),
+                    sides(&level.scale)
+                );
+            }
+            if levels != volume_levels(size) {
+                return Err(format!("levels {levels:?}, not {:?}", volume_levels(size)).into());
+            }
+            check_volume(&image, &levels)?
+        }
+    };
+    println!("Each level checked at {checked} points, in each channel: all as halving makes them.");
     if grew >= MOST_MIB {
         return Err(format!("the server's memory grew by {grew:.0} MiB").into());
     }
@@ -322,6 +402,93 @@ fn halving(size: [u32; 2]) -> Vec<[u32; 2]> {
         levels.push([w.div_ceil(2), h.div_ceil(2)]);
     }
     levels
+}
+
+/// The levels of a volume of `size` voxels 0.25 µm wide and 1 µm deep, as the example's sizes
+/// make them: x and y halved, and z too from the level whose voxels are 1 µm wide.
+fn volume_levels([w, h, d]: [u32; 3]) -> Vec<VolumeLevel> {
+    let level = |k: u32, deeper: bool| {
+        let z = u32::from(deeper);
+        VolumeLevel {
+            size: [w >> k, h >> k, d.div_ceil(1 << z)],
+            scale: [1 << k, 1 << k, 1 << z],
+        }
+    };
+    vec![
+        level(0, false),
+        level(1, false),
+        level(2, false),
+        level(3, true),
+    ]
+}
+
+/// Sample `c` at (x, y, z) of level `k` of `levels`, as halving the volume makes it: the mean of
+/// the two by two it halves, and of two planes too where z is halved, rounded, or of fewer at an
+/// odd edge.
+fn voxel(levels: &[VolumeLevel], k: usize, [x, y, z]: [u32; 3], c: u32) -> u8 {
+    if k == 0 {
+        return ((x + 2 * y + 3 * z + 85 * c) % 256) as u8;
+    }
+    let VolumeLevel {
+        size: [w, h, d],
+        scale,
+    } = levels[k - 1];
+    let deep = if levels[k].scale[2] > scale[2] { 2 } else { 1 };
+    let (mut sum, mut n) = (0.0, 0.0);
+    for zz in deep * z..(deep * z + deep).min(d) {
+        for yy in 2 * y..(2 * y + 2).min(h) {
+            for xx in 2 * x..(2 * x + 2).min(w) {
+                sum += f64::from(voxel(levels, k - 1, [xx, yy, zz], c));
+                n += 1.0;
+            }
+        }
+    }
+    (sum / n).round() as u8
+}
+
+/// Checks each level of a colour volume in `image`, an OME-Zarr folder, at its corners, its
+/// middle and 8 points between: how many points.
+fn check_volume(image: &Path, levels: &[VolumeLevel]) -> Fallible<usize> {
+    let store = Arc::new(FilesystemStore::new(image)?);
+    let mut checked = 0;
+    let mut seed = 0x2545_f491_u64;
+    for (k, level) in levels.iter().enumerate() {
+        let array = Array::open(store.clone(), &format!("/{k}"))?;
+        let [w, h, d] = level.size;
+        let shape = [3, d, h, w].map(u64::from);
+        if array.shape() != shape {
+            return Err(format!("level {k} is {:?}, not {shape:?}", array.shape()).into());
+        }
+        let corners = (0..8).map(|i| {
+            [
+                (w - 1) * (i & 1),
+                (h - 1) * (i >> 1 & 1),
+                (d - 1) * (i >> 2),
+            ]
+        });
+        let mut points: Vec<[u32; 3]> = corners.chain([[w / 2, h / 2, d / 2]]).collect();
+        for _ in 0..8 {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            let (a, b, c) = (
+                (seed >> 33) as u32,
+                (seed >> 17) as u32 & 0xffff,
+                seed as u32 & 0xffff,
+            );
+            points.push([a % w, b % h, c % d]);
+        }
+        for [x, y, z] in points {
+            let [x64, y64, z64] = [x, y, z].map(u64::from);
+            let at =
+                ArraySubset::new_with_ranges(&[0..3, z64..z64 + 1, y64..y64 + 1, x64..x64 + 1]);
+            let read: Vec<u8> = array.retrieve_array_subset(&at)?;
+            let want: Vec<u8> = (0..3).map(|c| voxel(levels, k, [x, y, z], c)).collect();
+            if read != want {
+                return Err(format!("level {k} at ({x}, {y}, {z}): {read:?}, not {want:?}").into());
+            }
+            checked += 1;
+        }
+    }
+    Ok(checked)
 }
 
 /// Sample `c` at (x, y) of level `k` of `levels`, as halving the picture makes it: the mean of

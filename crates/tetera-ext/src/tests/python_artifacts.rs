@@ -1,7 +1,9 @@
 //! P2.07a″: artifacts from Python. Each kind from a node and a workflow, checked as Rust's are;
 //! a wrong one refused; and what isn't finished dropped, also when its worker dies.
 
-use super::artifacts::{Keeps, Stores, check_each, each, loaded_id, make_each, table};
+use super::artifacts::{
+    Keeps, Stores, check_each, check_each_kept, each, loaded_id, make_each, table,
+};
 use super::process::interpreter;
 use super::{Scratch, python, python_or_skip};
 use crate::nodes::PythonNode;
@@ -50,7 +52,7 @@ def one(artifact, parts, ids):
         sizes = enumerate(contents["levels"])
         return artifacts.pyramid(name, [samples[n].reshape(h, w) for n, (w, h) in sizes], **more)
     if kind == "volume":
-        size = (contents["height"], contents["width"])
+        size = (contents["height"], contents["width"], contents.get("channels", 1))
         planes = [samples[n].reshape(size) for n in range(contents["planes"])]
         return artifacts.volume(name, planes, **more)
     if kind == "table":
@@ -274,11 +276,12 @@ fn a_workflow_makes_each_kind_each_kept_when_it_is_finished() {
     let scratch = Scratch::new();
     let worker = extension(&scratch, NAMED);
     let params = params(&make_each(), "");
-    let mut keeps = Keeps::default();
+    let mut keeps = Keeps {
+        stores: Some(Stores::new(&scratch)),
+        ..Keeps::default()
+    };
     let ids = work(&worker, &params, &mut keeps, false).unwrap();
-    check_each(&keeps.kept, WORKFLOW, &params);
-    let kept: Vec<&str> = keeps.kept.iter().map(|m| m.id.as_str()).collect();
-    assert_eq!(ids, json!(kept));
+    check_each_kept(&mut keeps, &ids, WORKFLOW, &params);
 }
 
 #[test]

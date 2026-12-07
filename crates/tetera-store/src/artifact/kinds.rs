@@ -23,8 +23,11 @@ pub const TILE: u32 = 256;
 /// The side of an image's and a pyramid's chunks, pixels, with all their channels: a deep-zoom
 /// tile reads one.
 pub const CHUNK: u32 = 2 * TILE;
-/// The most levels of a pyramid.
+/// The most levels of a pyramid, or of a volume.
 pub const MAX_LEVELS: usize = 24;
+/// A volume has levels down to the first whose sides are each this many voxels or fewer
+/// (P3.07a).
+pub const VOLUME_SIDE: u32 = 256;
 /// The most columns of a table.
 pub const MAX_COLUMNS: usize = 256;
 /// The most rows of a table.
@@ -118,7 +121,8 @@ pub enum Contents {
         #[serde(default)]
         pixel_size_um: Option<f64>,
     },
-    /// A volume, its planes a part each, from the lowest z.
+    /// A volume, its planes a part each, from the lowest z. The store makes its smaller levels
+    /// when it is finished (P3.07a).
     Volume {
         /// Its width, pixels.
         width: u32,
@@ -126,6 +130,9 @@ pub enum Contents {
         height: u32,
         /// Its planes.
         planes: u32,
+        /// Its channels, interleaved: 1 for grey, as before P3.07a; 3 for red, green and blue.
+        #[serde(default = "grey")]
+        channels: u8,
         /// Its samples' type.
         sample: SampleType,
         /// A pixel's side at the sample, µm, if it is known.
@@ -134,6 +141,10 @@ pub enum Contents {
         /// From one plane to the next, µm, if it is known.
         #[serde(default)]
         z_step_um: Option<f64>,
+        /// Its levels, the finest first, as [`volume_levels`] makes them: never given, as the
+        /// store makes them. A volume kept before P3.07a has none.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        levels: Vec<VolumeLevel>,
     },
     /// A table.
     Table {
@@ -159,6 +170,21 @@ pub enum Contents {
         #[serde(default)]
         shows: Vec<String>,
     },
+}
+
+/// A volume's channels when they aren't given.
+fn grey() -> u8 {
+    1
+}
+
+/// One of a volume's levels (P3.07a).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VolumeLevel {
+    /// Its width, height and depth, voxels.
+    pub size: [u32; 3],
+    /// How many of the finest level's voxels each of its own spans, across, down and deep.
+    pub scale: [u32; 3],
 }
 
 /// A table's column.
@@ -253,8 +279,7 @@ pub enum Place {
     },
 }
 
-/// A part's samples: an image's or a level's row by row, its channels interleaved; a plane's
-/// row by row.
+/// A part's samples: an image's, a level's or a plane's, row by row, its channels interleaved.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Pixels {
     /// 8 bits.
@@ -481,6 +506,44 @@ pub fn halving(size: [u32; 2]) -> Vec<[u32; 2]> {
     levels
 }
 
+/// The levels of a volume of `size` voxels, the finest first: x and y halved at each level,
+/// rounded up, and z too once the voxels are near cubes, their depth less than √2 times their
+/// side; down to the first level whose sides are each [`VOLUME_SIDE`] or fewer, or to
+/// [`MAX_LEVELS`]. A voxel whose side, `pixel_um`, or depth, `z_step_um`, isn't known is taken
+/// for a cube.
+pub fn volume_levels(
+    size: [u32; 3],
+    pixel_um: Option<f64>,
+    z_step_um: Option<f64>,
+) -> Vec<VolumeLevel> {
+    let (side, depth) = pixel_um.zip(z_step_um).unwrap_or((1.0, 1.0));
+    let mut levels = vec![VolumeLevel {
+        size,
+        scale: [1, 1, 1],
+    }];
+    while let Some(&VolumeLevel {
+        size: [w, h, d],
+        scale: [sx, sy, sz],
+    }) = levels.last()
+    {
+        if [w, h, d].iter().all(|&n| n <= VOLUME_SIDE) || levels.len() == MAX_LEVELS {
+            break;
+        }
+        // Halving the depth too keeps its ratio to the side nearer 1 once it is under √2.
+        let cube = depth * f64::from(sz) < std::f64::consts::SQRT_2 * side * f64::from(sx);
+        let deeper = cube && d > 1;
+        levels.push(VolumeLevel {
+            size: [
+                w.div_ceil(2),
+                h.div_ceil(2),
+                if deeper { d.div_ceil(2) } else { d },
+            ],
+            scale: [2 * sx, 2 * sy, if deeper { 2 * sz } else { sz }],
+        });
+    }
+    levels
+}
+
 impl Contents {
     /// A pyramid's size, if it is written by regions.
     pub fn by_regions(&self) -> Option<[u32; 2]> {
@@ -490,24 +553,29 @@ impl Contents {
         }
     }
 
-    /// The same, a pyramid written by regions described by its levels instead of its size.
-    pub(crate) fn with_levels(self) -> Self {
-        match self {
-            Self::Pyramid {
-                size: Some(size),
-                channels,
-                sample,
+    /// The same with the levels that the store makes: a pyramid written by regions described by
+    /// its levels instead of its size, and a volume's levels (P3.07a).
+    pub(crate) fn with_levels(mut self) -> Self {
+        match &mut self {
+            Self::Pyramid { levels, size, .. } => {
+                if let Some(size) = size.take() {
+                    *levels = halving(size);
+                }
+            }
+            Self::Volume {
+                width,
+                height,
+                planes,
                 pixel_size_um,
+                z_step_um,
+                levels,
                 ..
-            } => Self::Pyramid {
-                levels: halving(size),
-                size: None,
-                channels,
-                sample,
-                pixel_size_um,
-            },
-            other => other,
+            } if levels.is_empty() => {
+                *levels = volume_levels([*width, *height, *planes], *pixel_size_um, *z_step_um);
+            }
+            _ => {}
         }
+        self
     }
 
     /// Its kind.
@@ -571,16 +639,23 @@ impl Contents {
                 width,
                 height,
                 planes,
+                channels,
                 pixel_size_um,
                 z_step_um,
+                levels,
                 ..
             } => {
                 check_length("a pixel", *pixel_size_um)?;
                 check_length("a z step", *z_step_um)?;
+                if !levels.is_empty() {
+                    return Err(bad(
+                        "a volume is given without its levels: the store makes them",
+                    ));
+                }
                 if !(1..=MAX_SIDE).contains(planes) {
                     return Err(bad(format!("{planes} planes: 1 to {MAX_SIDE}")));
                 }
-                check_size(*width, *height, 1)
+                check_size(*width, *height, *channels)
             }
             Self::Table { columns, rows } => check_table(columns, rows),
             Self::Annotations {
@@ -643,9 +718,10 @@ impl Contents {
             Self::Volume {
                 width,
                 height,
+                channels,
                 sample,
                 ..
-            } => Ok(([*width, *height], 1, *sample)),
+            } => Ok(([*width, *height], *channels, *sample)),
             _ => Err(none()),
         }
     }

@@ -8,10 +8,13 @@
 //! - **It is listed once it is finished.** One that is dropped unfinished, or left by a crash,
 //!   leaves nothing behind.
 //! - **A pyramid is read back by regions** ([`read`]), for deep zoom (P3.03a).
+//! - **A volume is kept in levels,** made when it is finished, and read back by boxes
+//!   ([`volume`]), for the browser (P3.07a).
 
 pub mod kinds;
 pub mod read;
 mod regions;
+pub mod volume;
 pub mod write;
 
 use crate::index::FileInfo;
@@ -21,6 +24,7 @@ use tetera_core::UtcTime;
 
 pub use kinds::{Contents, Kind, NewArtifact, Pixels};
 pub use read::{PyramidReader, Region};
+pub use volume::{Brick, VolumeReader};
 pub use write::ArtifactWriter;
 
 /// The artifacts' folder in a dataset's.

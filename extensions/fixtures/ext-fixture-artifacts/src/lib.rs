@@ -1,8 +1,10 @@
 //! A fixture for the artifacts' tests (P2.07a′): a node and a workflow that make the artifacts
-//! their parameters say, well or badly. The workflow also writes pyramids by regions (P3.02d).
+//! their parameters say, well or badly. The workflow also writes pyramids by regions (P3.02d),
+//! and volumes plane by plane (P3.07a).
 //!
 //! Sample `i` of part `n`, or of region `n`, is `7 i + n`, as its type holds it. A pyramid
-//! written in tiles has sample `c` at (x, y) `x + 2 y + 85 c`, modulo 256.
+//! written in tiles has sample `c` at (x, y) `x + 2 y + 85 c`, modulo 256; a volume written by
+//! planes, at (x, y, z), `x + 2 y + 3 z + 85 c`, modulo 256.
 
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -49,6 +51,32 @@ struct ByRegions {
     /// Or tiles of this side over the whole picture, row by row, as the progress says.
     #[serde(default)]
     tiles: Option<u32>,
+    /// Leaves it open until the run ends, and never finishes it.
+    #[serde(default)]
+    leave: bool,
+}
+
+/// A volume to write plane by plane.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ByPlanes {
+    /// Its name.
+    name: String,
+    /// Its width, height and planes.
+    size: [u32; 3],
+    /// Its channels.
+    channels: u8,
+    /// Its samples' type.
+    sample: String,
+    /// A pixel's side, µm, if it is known.
+    #[serde(default)]
+    pixel_size_um: Option<f64>,
+    /// From one plane to the next, µm, if it is known.
+    #[serde(default)]
+    z_step_um: Option<f64>,
+    /// The dataset it names, if it names one.
+    #[serde(default)]
+    dataset: Option<String>,
     /// Leaves it open until the run ends, and never finishes it.
     #[serde(default)]
     leave: bool,
@@ -102,6 +130,42 @@ fn by_regions(instrument: &Instrument<'_>, pyramid: &ByRegions) -> Result<Option
         }
     }
     if pyramid.leave {
+        std::mem::forget(artifact);
+        return Ok(None);
+    }
+    artifact.finish().map(Some)
+}
+
+/// Writes `volume`, a plane at a time, as the progress says: its id, or none for one that is left.
+fn by_planes(instrument: &Instrument<'_>, volume: &ByPlanes) -> Result<Option<String>, Stop> {
+    let sample: SampleType =
+        serde_json::from_value(json!(volume.sample)).map_err(|e| e.to_string())?;
+    let ([w, h, d], c) = (volume.size, u32::from(volume.channels));
+    let contents = Contents::Volume {
+        width: w,
+        height: h,
+        planes: d,
+        channels: volume.channels,
+        sample,
+        pixel_size_um: volume.pixel_size_um,
+        z_step_um: volume.z_step_um,
+    };
+    let mut new = NewArtifact::new(&volume.name, contents);
+    if let Some(dataset) = &volume.dataset {
+        new = new.dataset(dataset);
+    }
+    let mut artifact = instrument.artifacts().begin(&new)?;
+    for z in 0..d {
+        let pixel = (0..h).flat_map(|y| (0..w).map(move |x| (x, y)));
+        let samples = pixel
+            .flat_map(|(x, y)| (0..c).map(move |c| ((x + 2 * y + 3 * z + 85 * c) % 256) as usize));
+        artifact = lent(sample, samples, |pixels| artifact.part(z, pixels))?;
+        instrument.progress(
+            f64::from(z + 1) / f64::from(d),
+            &format!("plane {} of {d}", z + 1),
+        )?;
+    }
+    if volume.leave {
         std::mem::forget(artifact);
         return Ok(None);
     }
@@ -238,6 +302,8 @@ enum Act {
     Make(Make),
     /// Writes a pyramid by regions.
     Regions(ByRegions),
+    /// Writes a volume plane by plane.
+    Planes(ByPlanes),
     /// Fails.
     Fail,
 }
@@ -274,6 +340,7 @@ impl Workflow for Does {
                     finished.extend(made(instrument.artifacts(), &make, &finished)?);
                 }
                 Act::Regions(pyramid) => finished.extend(by_regions(instrument, &pyramid)?),
+                Act::Planes(volume) => finished.extend(by_planes(instrument, &volume)?),
                 Act::Fail => return Err("it is meant to fail".into()),
             }
         }

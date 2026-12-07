@@ -3,7 +3,9 @@
 //!
 //! - **Begin** one with what it holds, a [`NewArtifact`]. It is checked at once.
 //! - **Give its pixels,** if its kind has some: an image in one part, a pyramid's levels, a
-//!   volume's planes.
+//!   volume's planes. A workflow's volume is written to disk plane by plane, as each is given,
+//!   so it may be larger than memory; the host makes its smaller levels when it is finished
+//!   (P3.07a).
 //! - **Or, for a pyramid larger than memory,** begin it by its size alone, a [`NewPyramid`],
 //!   and give it by regions of its largest level, in any order (API 1.1). The host writes each
 //!   as it comes, and makes the smaller levels when it is finished. Only a workflow may.
@@ -234,6 +236,9 @@ pub enum Contents {
         height: u32,
         /// Its planes.
         planes: u32,
+        /// Its channels, interleaved: 1 for grey; 3 for red, green and blue (API 1.1).
+        #[serde(default = "grey", skip_serializing_if = "is_grey")]
+        channels: u8,
         /// Its samples' type.
         sample: SampleType,
         /// A pixel's side at the sample, µm, if it is known.
@@ -267,6 +272,20 @@ pub enum Contents {
         #[serde(default)]
         shows: Vec<String>,
     },
+}
+
+/// A volume's channels when they aren't given.
+fn grey() -> u8 {
+    1
+}
+
+/// Whether a volume is grey: as a host of API 1.0 took it, without its channels.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's `skip_serializing_if` passes a reference"
+)]
+fn is_grey(channels: &u8) -> bool {
+    *channels == 1
 }
 
 /// The type of an image's samples.

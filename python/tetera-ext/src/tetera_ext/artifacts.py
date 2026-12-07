@@ -20,6 +20,9 @@
               mosaic.region(x, y, tile)
 
   Tetera writes each region as it comes, and makes the smaller levels at the end.
+- **A volume,** grey or in colour, is given a plane at a time (P3.07a): `planes` may be a sequence
+  that reads each plane as it is indexed. A workflow's is written to disk plane by plane, and
+  Tetera makes its smaller levels at the end.
 - **In a test,** `with collected() as made:` gives those that were made. They aren't checked.
 """
 
@@ -114,7 +117,7 @@ class _Host:
         except HostError as e:
             raise ArtifactError(str(e)) from None
 
-    def make(self, artifact: dict[str, Any], parts: list[np.ndarray]) -> str:
+    def make(self, artifact: dict[str, Any], parts: Iterable[np.ndarray]) -> str:
         id = self.begin(artifact)
         try:
             for n, samples in enumerate(parts):
@@ -159,7 +162,7 @@ class _Collector:
         # Pyramids written by regions, each whole.
         self._open: dict[str, tuple[dict[str, Any], np.ndarray]] = {}
 
-    def make(self, artifact: dict[str, Any], parts: list[np.ndarray]) -> str:
+    def make(self, artifact: dict[str, Any], parts: Iterable[np.ndarray]) -> str:
         id = self.begin(artifact)
         kept = [samples.copy() for samples in parts]
         self._keep(id, artifact, kept)
@@ -373,25 +376,38 @@ def volume(
     frame: int | None = None,
     dataset: str | None = None,
 ) -> str:
-    """A volume: grey planes of one size and type, from the lowest z."""
-    made = [_image(plane, f"plane {n}") for n, plane in enumerate(planes)]
-    if not made:
+    """A volume: planes from the lowest z, each as `image`'s, grey or in colour, all of one size,
+    channels and type. Each is taken from `planes` and given in turn."""
+    count = len(planes)
+    if count == 0:
         raise ArtifactError("a volume without a plane")
-    kinds = [(samples.shape, kind) for samples, kind in made]
-    _same(kinds, "planes")
-    if made[0][1]["channels"] != 1:
-        raise ArtifactError("a volume's planes are grey")
-    height, width = made[0][0].shape
+    first, kind = _image(planes[0], "plane 0")
+    height, width = first.shape[:2]
     contents = {
         "kind": "volume",
         "width": width,
         "height": height,
-        "planes": len(made),
-        "sample": made[0][1]["sample"],
+        "planes": count,
+        "sample": kind["sample"],
         "pixel_size_um": _number(pixel_size_um),
         "z_step_um": _number(z_step_um),
     }
-    return _make(name, contents, summary, frame, dataset, [samples for samples, _ in made])
+    # A grey volume is described as a host of API 1.0 took it.
+    if kind["channels"] != 1:
+        contents["channels"] = kind["channels"]
+
+    def each() -> Iterator[np.ndarray]:
+        yield first
+        for n in range(1, count):
+            samples, its = _image(planes[n], f"plane {n}")
+            if (samples.shape, its) != (first.shape, kind):
+                raise ArtifactError(
+                    f"its planes aren't all alike: {n} is {(samples.shape, its)}, not "
+                    f"{(first.shape, kind)}"
+                )
+            yield samples
+
+    return _make(name, contents, summary, frame, dataset, each())
 
 
 def table(
@@ -463,7 +479,7 @@ def _make(
     summary: str,
     frame: int | None,
     dataset: str | None,
-    parts: list[np.ndarray],
+    parts: Iterable[np.ndarray],
 ) -> str:
     maker = _MAKER.get()
     if maker is None:

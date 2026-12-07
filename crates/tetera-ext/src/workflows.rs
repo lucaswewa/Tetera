@@ -53,9 +53,9 @@ pub trait Instrument {
         )))
     }
 
-    /// Begins `new`, a pyramid written by regions (P3.02d), made by `maker`, in the store: kept
-    /// with the dataset that [`keep`](Self::keep) would keep it with. Each region is written to
-    /// the store's writer as it comes.
+    /// Begins `new`, a pyramid written by regions (P3.02d) or a volume (P3.07a), made by `maker`,
+    /// in the store: kept with the dataset that [`keep`](Self::keep) would keep it with. Each
+    /// region, or plane, is written to the store's writer as it comes.
     fn begin(
         &mut self,
         new: NewArtifact,

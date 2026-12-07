@@ -15,10 +15,11 @@ use serde_json::{Value as Json, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tetera_core::frame::format::PixelFormat;
-use tetera_core::{ErrorKind, Result};
+use tetera_core::{Error, ErrorKind, Result};
 use tetera_ext_sdk::abi::{Kind, Status, Str, Value};
 use tetera_ext_sdk::artifact::{MAX_ARTIFACTS, Request};
 use tetera_ext_sdk::instrument;
+use tetera_store::artifact::kinds::{SampleType, VolumeLevel, volume_levels};
 use tetera_store::{
     ArtifactWriter, Contents, DatasetSpec, DatasetWriter, MadeArtifact, Maker, NewArtifact, Pixels,
     Samples, Store,
@@ -128,11 +129,11 @@ pub(super) fn each() -> Vec<(Json, Json, Vec<Pixels>)> {
         ),
         (
             json!({ "name": "depth", "contents": {
-                "kind": "volume", "width": 2, "height": 2, "planes": 2, "sample": "f32",
-                "z_step_um": 1.5,
+                "kind": "volume", "width": 2, "height": 2, "planes": 2, "channels": 3,
+                "sample": "f32", "z_step_um": 1.5,
             }}),
-            json!([[0, "f32", 4], [1, "f32", 4]]),
-            vec![f32s(0, 4), f32s(1, 4)],
+            json!([[0, "f32", 12], [1, "f32", 12]]),
+            vec![f32s(0, 12), f32s(1, 12)],
         ),
         (table(), json!([]), vec![]),
         (
@@ -167,12 +168,64 @@ pub(super) fn make_each() -> Json {
     Json::Array(makes.collect())
 }
 
+/// Where the volume is in [`each`].
+const VOLUME: usize = 2;
+
 /// Whether `made` are [`each`], made by `id`.
 pub(super) fn check_each(made: &[MadeArtifact], id: &str, params: &Json) {
-    let each = each();
-    assert_eq!(made.len(), each.len());
-    let table = &made[3].id;
-    for (made, (artifact, _, parts)) in made.iter().zip(&each) {
+    check_these(made, &each(), id, params);
+}
+
+/// Whether a workflow's run, of `keeps`, made [`each`], by `id`, and gave their ids, `ids`, in
+/// turn: each kept when it was finished, but the volume, written to the store plane by plane
+/// (P3.07a).
+pub(super) fn check_each_kept(keeps: &mut Keeps, ids: &Json, id: &str, params: &Json) {
+    let mut these = each();
+    let (_, _, planes) = these.remove(VOLUME);
+    check_these(&keeps.kept, &these, id, params);
+    let stores = keeps.stores.as_mut().expect("a store for the volume");
+    stores.finish();
+    let volumes = stores.store.artifacts(&stores.dataset).unwrap();
+    assert_eq!(volumes.len(), 1);
+    let volume = &volumes[0];
+    assert_eq!(volume.name, "depth");
+    assert_eq!(volume.maker, made_by(id, params));
+    let brick = stores.store.volume(&volume.id).unwrap();
+    let brick = brick.read(0, [0, 0, 0], [2, 2, 2]).unwrap();
+    let samples = |p: &Pixels| match p {
+        Pixels::F32(s) => s.clone(),
+        _ => unreachable!("the volume's samples are floats"),
+    };
+    // A plane's voxels, each its channels together, as they were given.
+    assert_eq!(
+        brick.voxels,
+        Pixels::F32(planes.iter().flat_map(samples).collect())
+    );
+    let mut kept: Vec<&str> = keeps.kept.iter().map(|m| m.id.as_str()).collect();
+    kept.insert(VOLUME, &volume.id);
+    assert_eq!(*ids, json!(kept));
+}
+
+/// What made `id`'s artifacts, with `params`.
+fn made_by(id: &str, params: &Json) -> Maker {
+    Maker {
+        extension: Some(loaded_id().into()),
+        version: "0.1.0".into(),
+        id: id.into(),
+        parameters: params.clone(),
+    }
+}
+
+/// Whether `made` are `these` of [`each`], made by `id`.
+fn check_these(
+    made: &[MadeArtifact],
+    these: &[(Json, Json, Vec<Pixels>)],
+    id: &str,
+    params: &Json,
+) {
+    assert_eq!(made.len(), these.len());
+    let table = &made.iter().find(|m| m.new.name == "cells").unwrap().id;
+    for (made, (artifact, _, parts)) in made.iter().zip(these) {
         let mut want: NewArtifact = serde_json::from_value(artifact.clone()).unwrap();
         // The report shows the table, by its id.
         if let Contents::Report { shows, .. } = &mut want.contents {
@@ -185,15 +238,7 @@ pub(super) fn check_each(made: &[MadeArtifact], id: &str, params: &Json) {
             (&want.summary, want.frame)
         );
         assert_eq!(made.new.contents, want.contents);
-        assert_eq!(
-            made.maker,
-            Maker {
-                extension: Some(loaded_id().into()),
-                version: "0.1.0".into(),
-                id: id.into(),
-                parameters: params.clone(),
-            }
-        );
+        assert_eq!(made.maker, made_by(id, params));
     }
     let ids: std::collections::BTreeSet<&str> = made.iter().map(|m| m.id.as_str()).collect();
     assert_eq!(ids.len(), made.len(), "each its own id");
@@ -433,9 +478,11 @@ fn a_call_that_isnt_abi_1s_is_refused() {
     assert_eq!(call.why(), "artifact: no place for its answer");
 }
 
-/// A pretend instrument that keeps artifacts, and may be cancelled.
+/// A pretend instrument that keeps artifacts, and may be cancelled. With a store, it begins a
+/// workflow's volumes in it.
 #[derive(Default)]
 pub(super) struct Keeps {
+    pub(super) stores: Option<Stores>,
     pub(super) kept: Vec<MadeArtifact>,
     /// The dataset each one named, if it did.
     pub(super) named: Vec<Option<String>>,
@@ -456,6 +503,21 @@ impl Instrument for Keeps {
             self.cancel.store(true, Ordering::Relaxed);
         }
         Ok(())
+    }
+
+    fn begin(
+        &mut self,
+        new: NewArtifact,
+        maker: Maker,
+        dataset: Option<String>,
+    ) -> Result<ArtifactWriter> {
+        match &mut self.stores {
+            Some(stores) => stores.begin(new, maker, dataset),
+            None => Err(Error::invalid_argument(format!(
+                "there is nowhere to keep artifact {:?}",
+                new.name
+            ))),
+        }
     }
 }
 
@@ -485,11 +547,13 @@ fn a_workflow_makes_each_kind_each_kept_when_it_is_finished() {
         .collect();
     acts.push(json!({ "make": { "artifact": table(), "leave": true } }));
     let params = json!({ "acts": acts });
-    let mut keeps = Keeps::default();
+    let scratch = Scratch::new();
+    let mut keeps = Keeps {
+        stores: Some(Stores::new(&scratch)),
+        ..Keeps::default()
+    };
     let ids = work("\"instrument\"", &params, &mut keeps, &|| false).unwrap();
-    check_each(&keeps.kept, ID, &params);
-    let kept: Vec<&str> = keeps.kept.iter().map(|m| m.id.as_str()).collect();
-    assert_eq!(ids, json!(kept));
+    check_each_kept(&mut keeps, &ids, ID, &params);
     // One that fails keeps those it finished, as it keeps its datasets.
     let acts = json!({ "acts": [{ "make": { "artifact": table() } }, "fail"] });
     let mut keeps = Keeps::default();
@@ -804,6 +868,136 @@ fn a_workflows_regions_go_to_the_store_as_they_come() {
         finish.message().contains("there is no artifact"),
         "{finish}"
     );
+}
+
+#[test]
+fn a_workflows_volume_goes_to_the_store_a_plane_at_a_time() {
+    let scratch = Scratch::new();
+    let mut stores = Stores::new(&scratch);
+    let volume = |leave: bool| {
+        json!({ "planes": {
+            "name": "stack", "size": [300, 20, 6], "channels": 3, "sample": "u8",
+            "pixel_size_um": 1.0, "z_step_um": 2.0, "leave": leave,
+        }})
+    };
+    // The second is left open, so it goes when the run ends.
+    let acts = json!({ "acts": [volume(false), volume(true)] });
+    let ids = work("", &acts, &mut stores, &|| false).unwrap();
+    stores.finish();
+    let kept = stores.store.artifacts(&stores.dataset).unwrap();
+    assert_eq!(ids, json!([kept[0].id]));
+    assert_eq!(kept.len(), 1);
+    let levels = volume_levels([300, 20, 6], Some(1.0), Some(2.0));
+    // Deep voxels: z isn't halved at the first level.
+    assert_eq!(
+        levels,
+        [
+            VolumeLevel {
+                size: [300, 20, 6],
+                scale: [1, 1, 1]
+            },
+            VolumeLevel {
+                size: [150, 10, 6],
+                scale: [2, 2, 1]
+            },
+        ]
+    );
+    assert_eq!(kept[0].about["channels"], 3);
+    assert_eq!(kept[0].about["levels"], json!(levels));
+    let reader = stores.store.volume(&kept[0].id).unwrap();
+    let brick = reader.read(0, [0, 0, 0], [300, 20, 6]).unwrap();
+    let voxel =
+        |x: u32, y: u32, z: u32| (0..3).map(move |c| ((x + 2 * y + 3 * z + 85 * c) % 256) as u8);
+    let all =
+        (0..6).flat_map(|z| (0..20).flat_map(move |y| (0..300).flat_map(move |x| voxel(x, y, z))));
+    assert_eq!(brick.voxels, Pixels::U8(all.collect()));
+    let info = stores.store.dataset(&stores.dataset).unwrap();
+    let folder = scratch.0.join(&info.path).join("artifacts");
+    let left = || std::fs::read_dir(&folder).unwrap().count();
+    assert_eq!(left(), 1);
+
+    // A plane is held only while it is written, within the run's bytes.
+    let stack = json!({
+        "name": "s", "contents": {
+            "kind": "volume", "width": 2, "height": 2, "planes": 2, "channels": 3, "sample": "u16",
+        },
+    });
+    let mut making = Making::new(maker());
+    making.workflow = true;
+    let Did::Begins(new, None) = making
+        .ask(
+            Ok(Request::Begin {
+                artifact: stack.clone(),
+            }),
+            None,
+        )
+        .unwrap()
+    else {
+        panic!("a workflow's volume is begun in the store");
+    };
+    let id = making.hold(stores.begin(*new, maker(), None).unwrap());
+    assert_eq!(left(), 2);
+    assert_eq!(making.room(&id, 1).unwrap(), (SampleType::U16, 12, 24));
+    let why = making.room(&id, 2).unwrap_err();
+    assert!(
+        why.message().contains("part 2 of volume, which has 2"),
+        "{why}"
+    );
+    let part = |part| {
+        Ok(Request::Part {
+            id: id.clone(),
+            part,
+        })
+    };
+    let plane = || Some(Pixels::U16(vec![9; 12]));
+    making.most_bytes = 23;
+    let why = making.ask(part(0), plane()).unwrap_err();
+    assert_eq!(why.kind(), ErrorKind::Busy, "{why}");
+    making.most_bytes = 24;
+    making.ask(part(0), plane()).unwrap();
+    // Held no longer: the next plane fits too.
+    making.ask(part(1), plane()).unwrap();
+    let why = making.ask(part(1), plane()).unwrap_err();
+    assert!(why.message().contains("written already"), "{why}");
+    let region = Request::Region {
+        id: id.clone(),
+        at: [0, 0],
+        size: [1, 1],
+    };
+    let why = making.ask(Ok(region), plane()).unwrap_err();
+    assert!(
+        why.message().contains("a part at a time, not by regions"),
+        "{why}"
+    );
+    // One that lacks a plane is refused at its finish, and leaves nothing.
+    let id = making.hold(
+        stores
+            .begin(
+                serde_json::from_value(stack.clone()).unwrap(),
+                maker(),
+                None,
+            )
+            .unwrap(),
+    );
+    making
+        .ask(
+            Ok(Request::Part {
+                id: id.clone(),
+                part: 1,
+            }),
+            plane(),
+        )
+        .unwrap();
+    let why = making.ask(Ok(Request::Finish { id }), None).unwrap_err();
+    assert!(why.message().contains("lacks 1 of its 2 parts"), "{why}");
+    assert_eq!(left(), 2);
+    // A node's is kept once its run ends, as before.
+    let mut node = Making::new(maker());
+    assert!(matches!(
+        node.ask(Ok(Request::Begin { artifact: stack }), None)
+            .unwrap(),
+        Did::To(_)
+    ));
 }
 
 #[test]

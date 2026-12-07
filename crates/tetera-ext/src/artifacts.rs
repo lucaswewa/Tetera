@@ -6,7 +6,8 @@
 //! - **It stays in memory** until it is finished, and only then is it kept. What is left open at
 //!   the end of a run is dropped.
 //! - **But a pyramid written by regions** (P3.02d), a workflow's only, is begun in the store at
-//!   once, and each region is written as it comes, so a run holds no more than a region.
+//!   once, and each region is written as it comes, so a run holds no more than a region. So is
+//!   a workflow's volume, each plane as it comes (P3.07a).
 //! - **A workflow's may name the dataset it is kept with** (API 1.1). A node's may not: it is
 //!   kept with its frames'.
 
@@ -16,7 +17,7 @@ use tetera_ext_sdk::Input;
 use tetera_ext_sdk::artifact::{MAX_ARTIFACTS, Request};
 use tetera_store::artifact::Pixels;
 use tetera_store::artifact::kinds::SampleType;
-use tetera_store::{ArtifactWriter, MadeArtifact, Maker, NewArtifact};
+use tetera_store::{ArtifactWriter, Contents, MadeArtifact, Maker, NewArtifact};
 
 /// The most bytes of pixels that a run holds at once.
 const MAX_BYTES: usize = 2 << 30;
@@ -35,7 +36,7 @@ struct Open {
 pub(crate) struct Making {
     maker: Maker,
     open: BTreeMap<String, Open>,
-    /// Pyramids written by regions, in the store as they come.
+    /// Pyramids written by regions, and a workflow's volumes, in the store as they come.
     writing: BTreeMap<String, ArtifactWriter>,
     /// A node's, until its run ends.
     finished: Vec<MadeArtifact>,
@@ -53,8 +54,8 @@ pub(crate) enum Did {
     To(String),
     /// Finished one, and the dataset it names, if it does.
     Finished(Box<MadeArtifact>, Option<String>),
-    /// Is to begin a pyramid written by regions, with the dataset it names, if it does: the
-    /// store's writer is to be [held](Making::hold).
+    /// Is to begin a pyramid written by regions, or a workflow's volume, with the dataset it
+    /// names, if it does: the store's writer is to be [held](Making::hold).
     Begins(Box<NewArtifact>, Option<String>),
 }
 
@@ -99,7 +100,7 @@ impl Making {
         &self.maker
     }
 
-    /// Holds `writer`, a pyramid written by regions just begun: its id.
+    /// Holds `writer`, a pyramid written by regions or a volume, just begun: its id.
     pub(crate) fn hold(&mut self, writer: ArtifactWriter) -> String {
         let id = writer.id().to_owned();
         self.writing.insert(id.clone(), writer);
@@ -119,7 +120,7 @@ impl Making {
                 self.push(*made);
                 Ok(id)
             }
-            Did::Begins(..) => Err(Error::internal("a node began a pyramid by regions")),
+            Did::Begins(..) => Err(Error::internal("a node began an artifact in the store")),
         }
     }
 
@@ -139,10 +140,10 @@ impl Making {
     /// Part `part` of artifact `id`, if there is room for it: its samples' type, how many it
     /// takes, and their bytes.
     pub(crate) fn room(&mut self, id: &str, part: u32) -> Result<(SampleType, usize, usize)> {
-        if self.writing.contains_key(id) {
-            return Err(by_regions(id));
-        }
-        let ([w, h], channels, sample) = find(&mut self.open, id)?.new.contents.part(part)?;
+        let ([w, h], channels, sample) = match self.writing.get(id) {
+            Some(writer) => writer.part(part)?,
+            None => find(&mut self.open, id)?.new.contents.part(part)?,
+        };
         let count = w as usize * h as usize * usize::from(channels);
         let bytes = count * sample.bytes() as usize;
         self.fits(bytes)?;
@@ -165,7 +166,7 @@ impl Making {
         Ok((sample, count, bytes))
     }
 
-    /// The writer of artifact `id`, a pyramid written by regions.
+    /// The writer of artifact `id`, a pyramid written by regions or a workflow's volume.
     fn writer(&mut self, id: &str) -> Result<&mut ArtifactWriter> {
         if !self.writing.contains_key(id) {
             find(&mut self.open, id)?;
@@ -216,6 +217,11 @@ impl Making {
                     }
                     return Ok(Did::Begins(Box::new(new), dataset));
                 }
+                // A workflow's volume is written plane by plane; a node's is kept once its run
+                // ends, as before.
+                if self.workflow && matches!(new.contents, Contents::Volume { .. }) {
+                    return Ok(Did::Begins(Box::new(new), dataset));
+                }
                 let id = uuid::Uuid::now_v7().to_string();
                 let parts = vec![None; new.contents.parts() as usize];
                 self.open.insert(
@@ -228,7 +234,14 @@ impl Making {
                 );
                 Ok(Did::To(id))
             }
-            Request::Part { id, .. } if self.writing.contains_key(&id) => Err(by_regions(&id)),
+            Request::Part { id, part } if self.writing.contains_key(&id) => {
+                let pixels =
+                    pixels.ok_or_else(|| Error::invalid_argument("a part without its pixels"))?;
+                // Held only while it is written.
+                self.fits(bytes(&pixels))?;
+                self.writer(&id)?.pixels(part, pixels)?;
+                Ok(Did::To(id))
+            }
             Request::Part { id, part } => {
                 let pixels =
                     pixels.ok_or_else(|| Error::invalid_argument("a part without its pixels"))?;
@@ -312,12 +325,6 @@ impl Making {
 
 fn find<'a>(open: &'a mut BTreeMap<String, Open>, id: &str) -> Result<&'a mut Open> {
     open.get_mut(id).ok_or_else(|| none(id))
-}
-
-fn by_regions(id: &str) -> Error {
-    Error::invalid_argument(format!(
-        "artifact {id:?} is written by regions, not a part at a time"
-    ))
 }
 
 fn none(id: &str) -> Error {
