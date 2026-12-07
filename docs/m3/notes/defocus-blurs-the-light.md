@@ -1,7 +1,7 @@
 # Defocus blurs the light
 
-- **Status:** In review
-- **Branch / pull request:** `m3/fix-defocus-blurs-the-light`
+- **Status:** Done
+- **Branch / pull request:** `m3/fix-defocus-blurs-the-light`, [#102](https://github.com/lucaswewa/Tetera/pull/102)
 - **Found in:** P3.05a's manual test, the `scans` example's full run, 2026-12-06
 - **Size:** no estimate (not a phase) → **measured 426** (code 124 · tests 185 · docs-as-code 2 · glue 115) ([by part](#size))
 

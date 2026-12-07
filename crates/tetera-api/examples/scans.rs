@@ -14,7 +14,8 @@
 //!    `scans.positions` takes each, autofocused. Two are given a z out of focus. Each frame must
 //!    be in focus: within half the depth of field of the simulator's true focus, the section's
 //!    middle where the frame was taken, on its tilted and bowed surface (P3.05a), so that the
-//!    depth of field holds it.
+//!    depth of field holds it. The true focus is read over HTTP, the simulation's ground truth
+//!    (P3.05a′).
 //!
 //! Run it with `cargo run --release -p tetera-api --features cuda --example scans`, for tiles of
 //! the MIChrome 20's 5,472 × 3,648 on the GPU. `-- --smoke` takes 2 × 2 tiles and three places,
@@ -40,7 +41,7 @@ mod libraries;
 #[allow(dead_code, reason = "each example takes what it needs of the helpers")]
 #[path = "http/mod.rs"]
 mod http;
-use http::{Fallible, invoke};
+use http::{Fallible, focus, invoke};
 
 #[allow(dead_code, reason = "each example takes what it needs of the helpers")]
 #[path = "stitched/mod.rs"]
@@ -194,11 +195,9 @@ fn run(
     }
 
     // Places on tissue, autofocused but in the smoke run. The true focus is the section's
-    // middle where each is, on its surface (P3.05a).
-    let surface = instrument.surface().ok_or("no sample on the stage")?;
+    // middle where each is, on its surface (P3.05a): the ground truth's (P3.05a′).
     let middle =
         SimulatorConfig::default().section_z + f64::from(Sample::default().thickness) / 2.0;
-    let truth = |x: f64, y: f64| middle + surface.height(x, y);
     let d = depth(instrument)?;
     let csv = match places {
         Some(file) => std::fs::read_to_string(file)?,
@@ -206,7 +205,7 @@ fn run(
             let wanted = if smoke { 3 } else { 10 };
             let file = root.join("places.csv");
             let written = write_places(&rastered, &on_tissue, rectangle.field, wanted, |x, y| {
-                truth(x, y) + 2.0 * d
+                Ok(focus(addr, x, y)? + 2.0 * d)
             })?;
             std::fs::write(&file, &written)?;
             println!(
@@ -222,6 +221,10 @@ fn run(
     let began = Instant::now();
     let ended = stitched::workflow(addr, "scans.positions", asked)?;
     let at = frames(addr, ended["dataset"].as_str().ok_or("no dataset")?)?;
+    let truths = at
+        .iter()
+        .map(|t| focus(addr, t.truth[0], t.truth[1]))
+        .collect::<Fallible<Vec<f64>>>()?;
     let how = if smoke {
         "none focused, each at the start's z".to_string()
     } else {
@@ -231,20 +234,16 @@ fn run(
         "Took {} places in {:.1} s, {how}. The true focus is the section's middle, {middle} µm at the start and {:.2} to {:.2} µm here; the depth of field {d:.2} µm.",
         at.len(),
         began.elapsed().as_secs_f64(),
-        at.iter()
-            .map(|t| truth(t.truth[0], t.truth[1]))
-            .fold(f64::INFINITY, f64::min),
-        at.iter()
-            .map(|t| truth(t.truth[0], t.truth[1]))
-            .fold(f64::NEG_INFINITY, f64::max),
+        truths.iter().copied().fold(f64::INFINITY, f64::min),
+        truths.iter().copied().fold(f64::NEG_INFINITY, f64::max),
     );
     for missed in ended["unfocused"].as_array().into_iter().flatten() {
         println!("  No focus at {}: {}", missed["at"], missed["why"]);
     }
     println!("  place        x µm      y µm      z µm   from the focus");
     let mut worst: f64 = 0.0;
-    for (taken, asked) in at.iter().zip(&list) {
-        let off = taken.truth[2] - truth(taken.truth[0], taken.truth[1]);
+    for ((taken, asked), truth) in at.iter().zip(&list).zip(&truths) {
+        let off = taken.truth[2] - truth;
         worst = worst.max(off.abs() / d);
         println!(
             "  {:<8} {:>9.1} {:>9.1} {:>9.2}   {off:+.2} µm, {:+.2} d{}",
@@ -350,7 +349,7 @@ fn write_places(
     on_tissue: &[usize],
     field: [f64; 2],
     wanted: usize,
-    off: impl Fn(f64, f64) -> f64,
+    off: impl Fn(f64, f64) -> Fallible<f64>,
 ) -> Fallible<String> {
     let count = wanted.min(on_tissue.len());
     if count < wanted.min(3) {
@@ -364,7 +363,7 @@ fn write_places(
             tile.position[1] + field[1] / 10.0,
         );
         let z = if k % 4 == 3 {
-            format!("{:.2}", off(x, y))
+            format!("{:.2}", off(x, y)?)
         } else {
             String::new()
         };

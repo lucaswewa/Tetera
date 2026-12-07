@@ -194,10 +194,17 @@ impl HeSample {
         }
     }
 
+    /// How much of the column at (`x`, `y`) is tissue (P3.05a′): 0 over glass, 1 over
+    /// tissue, and between them over the few micrometres of its edge. A vessel's lumen is
+    /// tissue: the section holds it.
+    pub fn tissue(&self, x: f64, y: f64) -> f32 {
+        smoothstep(-0.152, -0.148, fbm(self.seed, MASK, x, y, 800.0, 4))
+    }
+
     /// The column at (`x`, `y`).
     pub fn column(&self, x: f64, y: f64) -> Column {
         let s = self.seed;
-        let tissue = smoothstep(-0.152, -0.148, fbm(s, MASK, x, y, 800.0, 4));
+        let tissue = self.tissue(x, y);
         if tissue == 0.0 {
             return Column::default();
         }
@@ -516,6 +523,43 @@ mod tests {
         assert!(
             glass > 0 && vessel > 0 && fat_or_lumen > 0,
             "{glass} {vessel} {fat_or_lumen}"
+        );
+    }
+
+    #[test]
+    fn its_tissue_is_0_over_glass_1_over_tissue_and_between_at_its_edge() {
+        let s = sample();
+        let (mut glass, mut inside) = (None, None);
+        for k in 0..40_000 {
+            let (x, y) = (f64::from(k % 200) * 20.0, f64::from(k / 200) * 20.0);
+            let t = s.tissue(x, y);
+            assert!((0.0..=1.0).contains(&t), "{t} at ({x}, {y})");
+            if t == 0.0 {
+                assert_eq!(s.column(x, y), Column::default(), "glass at ({x}, {y})");
+            }
+            if t == 0.0 {
+                glass.get_or_insert((x, y));
+            } else if t == 1.0 {
+                inside.get_or_insert((x, y));
+            }
+        }
+        let (mut a, mut b) = (glass.expect("glass"), inside.expect("tissue"));
+        // Halved between glass and tissue down to 0.01 µm: its edge between, and narrow.
+        let mut between = 0.0;
+        while (a.0 - b.0).hypot(a.1 - b.1) > 0.01 {
+            let m = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
+            let t = s.tissue(m.0, m.1);
+            if t > 0.0 && t < 1.0 {
+                between = t;
+            }
+            if t < 0.5 { a = m } else { b = m }
+        }
+        assert!(between > 0.0 && between < 1.0, "an edge between: {between}");
+        let at = |p: (f64, f64), dx: f64| s.tissue(p.0 + dx, p.1);
+        assert!(
+            (-20..=20).any(|k| at(a, f64::from(k)) == 0.0)
+                && (-20..=20).any(|k| at(a, f64::from(k)) == 1.0),
+            "glass and tissue within 20 µm of the edge, across it or along"
         );
     }
 
