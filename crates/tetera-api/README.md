@@ -490,6 +490,22 @@ cargo run --release -p tetera-api --features cuda --example tiled-stack
 
 `-- --smoke` takes 3 × 2 tiles of 5 planes on a 96 × 72 sensor on the CPU, at ten times the clock's rate. Its tiles are 12 µm across, too small for the tilt to show, so each stack's focus is in its middle third whichever way.
 
+## Depth from focus
+
+```bash
+cargo run --release -p tetera-api --features cuda --example depth
+```
+
+`ext-depth`'s workflow (P3.06a, [its README](../../extensions/rust/ext-depth/README.md)): from a z-stack, each pixel's depth, where it is sharpest; how sure that is; and one picture sharp everywhere.
+
+1. `ext-depth` is installed, and 20× fitted and calibrated: the dark, and the flat on the blank slide, which `raw-to-colour` takes. The section goes back on the stage tilted 20 µm a mm in x and 10 in y, so that it rises 17.5 µm across the field, five depths of field.
+2. The field nearest the simulator's start that is 60 to 90 % tissue, so that it has some glass. Autofocus there, then a stock z-scan of 21 planes half a depth of field apart, 1.7 µm, about the focus.
+3. `depth.map` on its dataset, with its defaults: second differences 11 pixels apart at 20×, a window of 45 × 45, and a least confidence of 0.2.
+4. The depth map against the section's middle, as `simulation.ground_truth` gives it (P3.05a′), at each pixel over tissue, placed on the slide by the simulator's true pixel and angle about where the stage truly was. The median error of those not marked must be within half a step. How much of the tissue, and of the glass, is marked is printed, with the confidence over each.
+5. The all-in-focus picture's normalised variance, its luma's variance over its mean, against each plane's, read through `raw-to-colour` by a batch: it must be higher than any one plane's.
+
+`-- --smoke` takes 9 planes on a 96 × 72 sensor on the CPU, at ten times the clock's rate. Its field is 12 µm across, flatter than the depth of field, so one plane holds all of it in focus, and the all-in-focus picture need only be as sharp as that plane, within 2 %.
+
 ## The live view
 
 With the server running, open `http://localhost:8310/live-view` in a browser on Windows and press *Start*. The page shows the camera live, with its rate and its time from each frame's exposure to the page's paint, and a histogram of the frame. Hold an arrow to jog the stage. The MJPEG stream plays on its own at `http://localhost:8310/api/v1/preview/mjpeg?width=960&height=640`.

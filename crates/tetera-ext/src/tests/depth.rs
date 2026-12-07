@@ -268,7 +268,10 @@ fn a_stack_s_depth_follows_the_section_and_the_glass_is_marked() {
     assert_eq!(told.len(), 18);
     assert!(told.windows(2).all(|w| w[0] < w[1]), "{told:?}");
     assert!(
-        (told[8] - 0.5).abs() < 1e-12 && (told[17] - 1.0).abs() < 1e-12,
+        (told[0] - 0.5 / 9.0).abs() < 1e-12
+            && (told[8] - 0.5).abs() < 1e-12
+            && (told[9] - 0.5 - 0.5 / 9.0).abs() < 1e-12
+            && (told[17] - 1.0).abs() < 1e-12,
         "{told:?}"
     );
     assert_eq!(got["planes"], 9);
@@ -389,6 +392,12 @@ fn a_tiled_stack_s_tile_is_mapped_alone() {
             &got["min_confidence"]
         ],
         [&json!(1), &json!(2), &json!(0.2)]
+    );
+    // A spacing asked for, and the window twice it.
+    let got = stack.map(json!({ "tile": "r1c1", "spacing": 3 })).unwrap();
+    assert_eq!(
+        [&got["spacing"], &got["window_radius"]],
+        [&json!(3), &json!(6)]
     );
 }
 

@@ -271,12 +271,14 @@ fn an_uneven_step_turns_the_refinement_into_micrometres_by_the_step_on_its_side(
 
 #[test]
 fn a_peak_at_either_end_or_one_too_low_is_marked() {
-    // Rising to the last plane, falling from the first, and a peak whose floor is a quarter of
-    // it.
+    // Rising to the last plane, falling from the first, a peak whose floor is a quarter of it,
+    // a curve of 0s, and a peak whose floor is a ninth of it.
     let curves: Vec<Vec<f32>> = (0..5)
         .map(|k| {
             let k = k as f32;
-            vec![1.0 + k, 5.0 - k, if k == 2.0 { 8.0 } else { 2.0 }, 0.0]
+            let middle = if k == 2.0 { 8.0 } else { 2.0 };
+            let sure = [1.0, 3.0, 9.0, 3.0, 1.0][k as usize];
+            vec![1.0 + k, 5.0 - k, middle, 0.0, sure]
         })
         .collect();
     let peaks = peaks(&curves);
@@ -288,12 +290,13 @@ fn a_peak_at_either_end_or_one_too_low_is_marked() {
     let z = [0.0, 1.0, 2.0, 3.0, 4.0];
     let depths = peaks.depths(&z, 0.76);
     assert!(
-        depths.depth_um.iter().all(|d| d.is_nan()),
+        depths.depth_um[..4].iter().all(|d| d.is_nan()),
         "{:?}",
         depths.depth_um
     );
+    assert_eq!(depths.depth_um[4], 2.0);
     assert_eq!(depths.marked(), 4);
-    assert_eq!(depths.plane, [4.0, 0.0, 2.0, 0.0]);
+    assert_eq!(depths.plane, [4.0, 0.0, 2.0, 0.0, 2.0]);
     // Its confidence: 8 over a floor of 2, three quarters of it above.
     assert_eq!(depths.confidence[2], 0.75);
     assert_eq!(depths.confidence[0], 0.8, "5 over a floor of 1");
@@ -577,9 +580,15 @@ fn a_stack_is_at_one_place_with_its_planes_at_different_heights() {
     );
     let near = [(0.0, 0.0, 0.0), (0.7, 0.7, 1.0), (0.0, 0.0, 2.0)];
     assert!(stack(&dataset(&near, &[], None), None).is_ok());
+    // At exactly the micrometre across, still one place.
+    let just = [(0.0, 0.0, 0.0), (1.0, 0.0, 1.0), (0.0, 0.0, 2.0)];
+    assert!(stack(&dataset(&just, &[], None), None).is_ok());
     let twice = [(0.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, 0.0, 1.0)];
     let err = stack(&dataset(&twice, &[], None), None).unwrap_err();
     assert!(err.contains("both at z 1"), "{err}");
+    // A picometre apart, two heights.
+    let close = [(0.0, 0.0, 0.0), (0.0, 0.0, 1e-6), (0.0, 0.0, 1.0)];
+    assert!(stack(&dataset(&close, &[], None), None).is_ok());
     let mut about = dataset(
         &[(0.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, 0.0, 2.0)],
         &[],
@@ -600,6 +609,13 @@ fn a_stack_is_at_one_place_with_its_planes_at_different_heights() {
     let many: Vec<(f64, f64, f64)> = (0..1001).map(|k| (0.0, 0.0, f64::from(k))).collect();
     let err = stack(&dataset(&many, &[], None), None).unwrap_err();
     assert!(err.contains("a stack of 1001 planes"), "{err}");
+    assert_eq!(
+        stack(&dataset(&many[..1000], &[], None), None)
+            .unwrap()
+            .frames
+            .len(),
+        1000
+    );
 }
 
 #[test]
