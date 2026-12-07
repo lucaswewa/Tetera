@@ -281,6 +281,8 @@ fn a_peak_at_either_end_or_one_too_low_is_marked() {
             vec![1.0 + k, 5.0 - k, middle, 0.0, sure]
         })
         .collect();
+    let falling = peaks(&[vec![3.0, 2.0], vec![2.0, 1.0], vec![1.0, 0.5]]);
+    assert_eq!(falling.at_edge(), 2, "both peak at the first plane");
     let peaks = peaks(&curves);
     assert_eq!(
         peaks.at_edge(),
