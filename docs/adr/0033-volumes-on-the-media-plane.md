@@ -1,8 +1,8 @@
 # ADR-0033: Volumes on the media plane
 
 - Status: Accepted
-- Date: 2026-12-07
-- Phase: P3.07a, volumes in levels; P3.07a′ adds the routes
+- Date: 2026-12-07; amended 2026-12-07
+- Phase: P3.07a, volumes in levels; P3.07a′ the routes, items 9 to 12
 
 ## Context
 
@@ -40,6 +40,16 @@
 8. **The extension API stays 1.1.**
    - A volume's `channels` is a field of its description. It is left out for grey, so that a grey volume is described as a host of API 1.0 takes it.
    - Python's `artifacts.volume` takes colour planes. It takes each plane from its sequence only when the plane before has been given, so a sequence that reads planes as it is indexed holds one at a time.
+9. **Three routes** (P3.07a′), under `/api/v1/volume/{artifact}/`, an artifact found by its ID alone, as deep zoom's are (ADR-0032):
+   - **`meta`:** the volume's levels, each its size and scale; its channels and samples' type; and its voxel's side and depth, in JSON.
+   - **`slice`:** a slice along `axis`, `x`, `y` or `z`, at `at`, of level `level`, `at` in that level's voxels.
+   - **`brick`:** a box in the finest level's voxels, cut at the volume's edge, at the finest level that holds it in `voxels` or fewer, 256³ by default and 512³ at most. Each end is rounded out to the level's voxels. A box that holds no voxel of the volume, or that no level holds in so few, is refused.
+   - A 404 for what isn't a finished volume; a 400 for a query that isn't one.
+10. **Slices and bricks are binary:** a header of 64 bytes, little-endian, then the voxels, x first, then y, then z, a voxel's channels together.
+    - The header: `TVOL`; its version, 1; the samples' type, 0 for 8 bits, 1 for 16 and 2 for floats; the channels; the level; the voxels' size, and where they are in the level; the level's scale; a voxel's width, height and depth at the level in µm, 0 where it isn't known; and 4 bytes of 0.
+    - `tetera_api::volume::Header` writes it and reads it, for the routes, their tests and the example.
+11. **8 bits by default,** through a look, `black`, `white` and `gamma`, deep zoom's own with its defaults (ADR-0032). With `raw=true`, the volume's own samples, little-endian.
+12. **A slice or a brick is read a plane at a time,** the planes in parallel on rayon's threads, each into its place in the answer. A brick holds its answer and a plane a thread: a brick of 512³ colour voxels, 403 MB.
 
 ## Consequences
 
@@ -47,9 +57,12 @@
   - A volume may be larger than memory, as a mosaic may. `large-pyramid -- --volume` writes 2.5 GB of colour voxels plane by plane. The server's memory grew by at most 78 MiB.
   - The 50× stack's levels halve x and y three times, keeping all 21 planes, and then halve z with them: 5,472 × 3,648 × 21 down to 171 × 114 × 6.
   - Other OME-Zarr tools see each level with its scale.
+  - VTK.js asks for a box and a budget, and is given the finest level that holds it: it needs to know nothing of how the levels were made (P3.07a′).
+  - A brick of 512³ colour voxels, 403 MB, took 65 ms on the server and 227 ms for the round trip, though its test pattern compresses far better than a stack would.
 - **Costs:**
   - The finish reads the volume back once, to make the levels. For the 2.5 GB volume this took 6.0 s, against 12.3 s for writing its planes.
   - A box across planes reads a chunk per plane. A slice along x or y reads a column of chunks in every plane.
+  - Bricks aren't kept: each is read again. Two bricks of 512³ in colour at once hold 806 MB.
   - An extension that builds the Rust SDK's `Contents::Volume` field by field gains a field, `channels`. Its source changes; what crosses the boundary doesn't.
 - **To watch:**
   - Voxels flatter than cubes stay as flat at every level, as z is halved with x and y and never more often. No stack in M3 has them.
@@ -62,3 +75,7 @@
 - **Never halving z.** A deep stack's coarse levels keep every plane, and a box's budget goes on depth.
 - **Halving z at every level.** That is right for cubes, but a thin stack loses its depth within a level or two.
 - **Every volume written to the store at once, a node's too.** A node's artifacts are kept with its batch's result, which isn't made until its run ends.
+- **The chunks themselves, to a viewer that reads OME-Zarr in the browser** (P3.07a′). It needs zstd in the browser, a new class of JavaScript dependency (Q71), and the look in the browser; and VTK.js would still want a voxel's channels together. M4 may revisit it.
+- **The header in HTTP's headers, or in JSON before the voxels.** A page would read two places, and a page of another origin may read only the headers it is allowed. Fixed binary fields take a few lines in any language.
+- **A brick's box in a level's voxels,** the level the client's choice, from `meta`. A budget leaves the choice to the server, which knows the levels, and keeps VTK.js's side to one number.
+- **The coarsest level when none holds the box in the voxels asked for.** A client given more than it asked for may not have room for it; the refusal says what the coarsest needs.

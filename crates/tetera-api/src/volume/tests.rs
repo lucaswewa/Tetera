@@ -252,6 +252,22 @@ async fn slices_and_bricks_are_the_voxels_kept() {
     let header = Header::from_bytes(&body).unwrap();
     assert_eq!((header.level, header.size), (0, size));
     assert_eq!(body[HEADER..], reference([0; 3], size));
+    // Each answer says how long it took on the server, in ms: some, and no longer than its round
+    // trip.
+    for (route, from) in [("meta", "meta"), ("brick", "read")] {
+        let began = std::time::Instant::now();
+        let answer = client.get(&volume_path(&id, route)).await;
+        let trip = began.elapsed().as_secs_f64() * 1e3;
+        let timing = answer.header("server-timing").unwrap();
+        let (named, took) = timing.split_once(";dur=").unwrap();
+        assert_eq!(named, from);
+        let took: f64 = took.parse().unwrap();
+        // Above 0: each reads the index, which takes more than the µs its three decimals show.
+        assert!(took > 0.0 && took <= trip, "{timing} in a {trip} ms trip");
+    }
+    // The most a brick may ask for, 512³, is allowed.
+    let path = format!("{}?voxels={MOST_VOXELS}", volume_path(&id, "brick"));
+    assert_eq!(fetch(&client, &path).await.0, 200);
     let path = format!("{}?voxels={}", volume_path(&id, "brick"), 600 * 40 * 9 - 1);
     let (_, body) = fetch(&client, &path).await;
     let header = Header::from_bytes(&body).unwrap();

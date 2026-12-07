@@ -511,6 +511,22 @@ cargo run --release -p tetera-api --features cuda --example depth
 
 `-- --smoke` takes 9 planes on a 96 × 72 sensor on the CPU, at ten times the clock's rate. Its field is 12 µm across, flatter than the depth of field, so one plane holds all of it in focus, and the all-in-focus picture need only be as sharp as that plane, within 2 %. It has no GPU, so `--gpu` does nothing more.
 
+## Volumes over HTTP
+
+```bash
+cargo run --release -p tetera-api --example volume-routes
+```
+
+A volume's routes (P3.07a′, [ADR-0033](../../docs/adr/0033-volumes-on-the-media-plane.md)), as VTK.js would ask for them:
+
+1. `ext-fixture-artifacts` is installed, and its workflow writes a 512 × 512 × 512 colour volume plane by plane: sample `c` at (x, y, z) is x + 2y + 3z + 85c, modulo 256, and a voxel is 0.25 µm wide and 0.5 deep.
+2. Its `meta`, and its 3 levels: 512 × 512 × 512; 256 × 256 × 512, z kept as its voxels are twice as deep as wide; and 128 × 128 × 256.
+3. A slice along each axis through the middle, every voxel against the planes written.
+4. A brick of the whole at up to 512³ voxels: the finest level, its header printed, and every voxel checked. It must come back in under a second; on this PC its 403 MB took 65 ms on the server and 227 ms for the round trip, though the fixture's pattern compresses far better than a stack would.
+5. The whole at the default, 256³ voxels: level 2, the finest that holds it in so few. And a box past the volume's edge, cut. Each is checked at its corners and middle against the volume halved.
+
+`-- --smoke` writes a 512 × 128 × 64 volume, of two levels, asks for the whole in its second level's voxels, and only prints the times. The page that shows a volume's slices comes with P3.07b.
+
 ## The live view
 
 With the server running, open `http://localhost:8310/live-view` in a browser on Windows and press *Start*. The page shows the camera live, with its rate and its time from each frame's exposure to the page's paint, and a histogram of the frame. Hold an arrow to jog the stage. The MJPEG stream plays on its own at `http://localhost:8310/api/v1/preview/mjpeg?width=960&height=640`.

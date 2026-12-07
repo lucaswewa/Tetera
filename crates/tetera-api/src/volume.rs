@@ -247,7 +247,8 @@ pub struct BrickQuery {
 pub fn cut(at: [u32; 3], size: [Option<u32>; 3], whole: [u32; 3]) -> Option<([u32; 3], [u32; 3])> {
     let mut cut = [0; 3];
     for i in 0..3 {
-        let room = whole[i].checked_sub(at[i]).filter(|&room| room > 0)?;
+        // Nothing left past the edge, or nothing asked for, is none.
+        let room = whole[i].checked_sub(at[i])?;
         cut[i] = size[i].unwrap_or(room).min(room);
         if cut[i] == 0 {
             return None;
