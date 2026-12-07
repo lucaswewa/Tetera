@@ -145,19 +145,21 @@ impl Instrument for &mut Pretend {
                     y: [0.0, 75_000.0],
                     z: [0.0, 10_000.0],
                 },
+                depth_of_field_um: Some(7.87),
             }),
             Request::Move { to } => {
                 self.at = [nm(to.x), nm(to.y), nm(to.z)];
                 self.did.push(Did::Move(self.at));
                 Answer::of(&to)
             }
-            Request::Autofocus => {
+            Request::Autofocus(_) => {
                 self.did.push(Did::Focus);
                 let found = self.focuses.pop().expect("an autofocus the test gave");
                 self.at[2] = found.unwrap_or(LOST);
                 Answer::of(&Focused {
                     z: found,
                     why: found.is_none().then(|| "too dark".to_owned()),
+                    sharpness: None,
                 })
             }
             Request::Snap(how) => {

@@ -70,6 +70,7 @@ impl Instrument for Pretend {
                     y: [0.0, 75_000.0],
                     z: [0.0, 10_000.0],
                 },
+                depth_of_field_um: Some(7.87),
             }),
             Request::Move { to } => {
                 self.at = to;
@@ -97,9 +98,10 @@ impl Instrument for Pretend {
                 });
                 Ok(answer)
             }
-            Request::Autofocus => Answer::of(&Focused {
+            Request::Autofocus(_) => Answer::of(&Focused {
                 z: Some(12.0),
                 why: None,
+                sharpness: Some(0.4),
             }),
             Request::Finish => Answer::of(&Made {
                 id: "pretend".into(),

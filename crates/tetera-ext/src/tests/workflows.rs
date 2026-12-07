@@ -125,6 +125,7 @@ impl Instrument for &mut Pretend {
                     y: [0.0, 75_000.0],
                     z: [0.0, 10_000.0],
                 },
+                depth_of_field_um: Some(7.87),
             }),
             Request::Move { to } => Answer::of(&to),
             Request::Light(light) => Answer::of(&light),
@@ -160,9 +161,10 @@ impl Instrument for &mut Pretend {
                 assert_eq!(self.out.len() + 1, had, "frame {frame} released twice");
                 Answer::of(&())
             }
-            Request::Autofocus => Answer::of(&Focused {
+            Request::Autofocus(_) => Answer::of(&Focused {
                 z: Some(7.5),
                 why: None,
+                sharpness: Some(0.4),
             }),
             Request::Dataset(_) | Request::Progress { .. } => Answer::of(&()),
             Request::Add { .. } => Answer::of(&1),
@@ -182,6 +184,7 @@ impl Instrument for &mut Pretend {
                 pixel_size_um: 0.5,
                 objective: None,
                 geometry: geometry(0.5, 4, 2),
+                plan: Some(serde_json::json!({ "kind": "raster" })),
                 each: vec![
                     Place {
                         position: Some(at),
@@ -274,6 +277,7 @@ fn each_call_reaches_the_instrument_and_its_answer_the_workflow() {
                     "camera_to_stage": [[0.65, -0.0068], [0.0068, 0.65]], "calibration": 3,
                 },
                 "travel": { "x": [0.0, 100_000.0], "y": [0.0, 75_000.0], "z": [0.0, 10_000.0] },
+                "depth_of_field_um": 7.87,
             },
             "moved": { "x": 40.0, "y": 2.0, "z": 3.0 },
             "light": { "channel": "white", "on": true, "intensity": 0.5 },
@@ -283,7 +287,7 @@ fn each_call_reaches_the_instrument_and_its_answer_the_workflow() {
             "sums": [8, 60_000],
             "at": { "x": 1.0, "y": 2.0, "z": 3.0 },
             "numbers": { "mean": 2.5 },
-            "focused": { "z": 7.5, "why": null },
+            "focused": { "z": 7.5, "why": null, "sharpness": 0.4 },
             "made": { "id": "d1", "frames": 1 },
         })
     );
@@ -326,7 +330,7 @@ fn each_call_reaches_the_instrument_and_its_answer_the_workflow() {
                 frame: 1,
                 name: None
             },
-            Request::Autofocus,
+            Request::Autofocus(FocusOptions::default()),
             Request::Finish,
             // Dropped in reverse.
             Request::Release { frame: 2 },
