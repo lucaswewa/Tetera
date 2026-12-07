@@ -527,6 +527,24 @@ A volume's routes (P3.07a′, [ADR-0033](../../docs/adr/0033-volumes-on-the-medi
 
 `-- --smoke` writes a 512 × 128 × 64 volume, of two levels, asks for the whole in its second level's voxels, and only prints the times. The page that shows a volume's slices comes with P3.07b′.
 
+## 3D volumes
+
+```bash
+cargo run --release -p tetera-api --features cuda --example volume
+```
+
+A z-stack made into volumes by `ext-volume`'s `volume.make` (P3.07b), and read back through the volume's routes:
+
+1. `ext-volume` is installed, and 50× fitted and calibrated: the dark, and the flat on the blank slide, as `raw-to-colour` needs.
+2. The section back, a field near the simulator's start that is all tissue; autofocus there, then a stock z-scan of 21 planes 0.5 µm apart about the focus.
+3. `volume.make` on it as absorbance, and in colour. Each one's `meta`: its voxel must be the dataset's pixel across and the scan's step deep, and its size the frame's by the planes.
+4. The nuclei in the field, from the simulator's ground truth, those with 4 planes to spare either side of their depth, at most 40, the nearest the field's middle first. About each, a brick of absorbance through every plane, at the finest level; in each plane, how sharp the nucleus's edge is, the mean squared gradient from 0.8 to 1.2 times its size. Its slice at its true depth must show it sharper than 4 planes either side for nine in ten of them, and three in four must be sharpest within a plane of it.
+5. A slice along z through the colour volume at the first nucleus's depth, and the whole at the routes' default budget: their times.
+
+On this PC, the simulator on the GPU: a field of 265 × 176 µm, its pixel 0.048 µm, and each volume of 5,472 × 3,648 × 21 voxels made in about 20 s, of 6 levels, its voxel 0.048 × 0.5 µm. All 40 nuclei were sharper at their true depth than 4 planes either side, 1.67 times at the median and 1.15 at the least; 36 were sharpest within a plane of it, and all within 2. A slice along z of the colour volume, 60 MB, came back in 147 ms; the whole at the default budget, level 3, in 19 ms. About a minute and a quarter.
+
+`-- --smoke` takes 9 planes on a 96 × 72 sensor on the CPU: its field, 4.6 × 3.5 µm, is too small for a nucleus, so it checks the voxel and the routes. [`ext-volume`'s README](../../extensions/rust/ext-volume/README.md) says what the workflow does.
+
 ## The live view
 
 With the server running, open `http://localhost:8310/live-view` in a browser on Windows and press *Start*. The page shows the camera live, with its rate and its time from each frame's exposure to the page's paint, and a histogram of the frame. Hold an arrow to jog the stage. The MJPEG stream plays on its own at `http://localhost:8310/api/v1/preview/mjpeg?width=960&height=640`.

@@ -273,3 +273,34 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
   - Expect the smoke run to stop at the brick of 512³ voxels, served at level 1, not 0.
   - Put it back.
 - **Result:** see the [notes](notes/P3.07a2-volumes-over-http.md#manual-test).
+
+## P3.07b: 3D volume
+
+- **Prerequisites:** as P3.06a's. The full run wants the GPU, for the camera; the workflow runs on the CPU. The tests and the smoke run need neither.
+- [ ] `cargo test -p ext-volume` — expect 7 to pass. They check:
+  - absorbance on known values: white 0, black 3, mid-grey 0.6658, sRGB's curve either side of its knee, and the cap;
+  - a pixel's density the mean of its channels';
+  - the step, even within 5 % or refused;
+  - the crop: rounded out to the pixels it touches, its planes those within it, cut at the sides, and refused when it keeps nothing;
+  - a plane cropped, and the parameters.
+- [ ] `cargo test -p tetera-ext --lib tests::volume` — expect 5 to pass, `volume.make` run from its library on a pretend stack taken from the top down and read back from a real store:
+  - in colour, every voxel its frame's pixel from the lowest plane, the voxel 0.25 µm across and 0.5 deep;
+  - as absorbance, each voxel its pixel's mean density;
+  - a tile's stack, cropped;
+  - an uneven stack, one plane and a crop that keeps nothing refused before a plane is read;
+  - a plane of the wrong size, and a cancel, keeping no volume.
+- [ ] `cargo test -p ext-depth` — expect 21 to pass, its stack now the SDK's.
+- [ ] `cargo run --release -p tetera-api --features cuda --example volume` — expect:
+  - a field of 265 × 176 µm, all tissue, its pixel 0.048 µm, and a stack of 21 planes 0.5 µm apart about the focus;
+  - each volume, absorbance and colour, of 5,472 × 3,648 × 21 voxels made in about 20 s, of 6 levels down to 171 × 114 × 6, its voxel 0.048 × 0.5 µm;
+  - 40 nuclei, each sharper at its true depth than 4 planes either side, about 1.7 times at the median, and some 36 sharpest within a plane of it;
+  - a slice along z, 60 MB, in about 150 ms, and the whole at the default budget at level 3.
+
+  `exit 0`. About a minute and a half with the build.
+- [ ] The same with `-- --smoke` — expect 9 planes on a 96 × 72 sensor, each volume's voxel 0.048 × 0.5 µm, the nuclei skipped as the field is too small, and `smoke: ok`.
+- [ ] **Broken on purpose, the voxel's depth:**
+  - In `extensions/rust/ext-volume/src/workflow.rs`, in `MakeVolume::run`, change `z_step_um: Some(step),` to `z_step_um: Some(about.pixel_size_um),`, so that the voxel is made a cube.
+  - Expect `cargo test -p tetera-ext --lib tests::volume` to fail `a_stack_becomes_a_volume_from_its_lowest_plane_its_voxel_the_pixel_by_the_step`, the volume's voxel 0.25 µm deep, not 0.5.
+  - Expect the smoke run to stop at the absorbance volume, *a voxel Some(0.048) × 0.048 µm, not the stack's 0.048 × 0.5*.
+  - Put it back.
+- **Result:** see the [notes](notes/P3.07b-3d-volume.md#manual-test).

@@ -27,6 +27,7 @@ mod raw;
 mod scans;
 mod stitch;
 mod supervised;
+mod volume;
 mod worker;
 mod workflows;
 mod zstack;
