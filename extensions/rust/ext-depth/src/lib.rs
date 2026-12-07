@@ -3,17 +3,20 @@
 //! focus, by the workflow `depth.map`.
 //!
 //! 1. **The focus measure,** [`focus`]: each plane's brightness, its Rec. 709 luma, and at
-//!    each pixel the sum-modified-Laplacian over a window, `(2r + 1)²` pixels about it.
+//!    each pixel the sum-modified-Laplacian over a window, `(2r + 1)²` pixels about it, its
+//!    second differences a spacing apart: by default `λ / NA` at the sample, the detail that
+//!    defocus changes most, and the window's radius twice that.
 //! 2. **The depth,** [`depth`]: the plane where a pixel's measure peaks, refined between planes
 //!    by the Gaussian through the peak and its two neighbours, within half a plane, and turned
 //!    into µm along the planes' own z.
-//! 3. **The confidence:** how far the peak rises above the mean of the pixel's measures, as a
-//!    fraction of the mean. A pixel whose confidence is below the least asked, or whose peak
-//!    is at the stack's first or last plane, is marked: its depth is not a number.
+//! 3. **The confidence:** how far the peak rises above the curve's floor, the least of the
+//!    pixel's measures, as a fraction of the peak, from 0 to 1. A pixel whose confidence is
+//!    below the least asked, 0.2 by default, or whose peak is at the stack's first or last
+//!    plane, is marked: its depth is not a number.
 //! 4. **All in focus:** each pixel blended from the two planes either side of its depth, by
 //!    how near each is; a marked pixel from its peak's plane.
 //!
-//! The workflow reads the stack twice, a plane at a time: once for the peaks, keeping 20 bytes
+//! The workflow reads the stack twice, a plane at a time: once for the peaks, keeping 18 bytes
 //! a pixel, and once for the picture.
 
 pub mod depth;

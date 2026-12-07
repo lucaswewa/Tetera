@@ -13,14 +13,21 @@ use tetera_ext_sdk::artifact::{Contents, NewArtifact, Pixels, SampleType};
 use tetera_ext_sdk::instrument::DatasetAbout;
 use tetera_ext_sdk::{Input, Instrument, Stop, Workflow, WorkflowDescriptor};
 
-/// The window's radius, pixels, when not given: a window of 9 × 9.
-pub const RADIUS: u32 = 4;
+/// The window's radius, when not given, in spacings: two.
+pub const RADIUS: u32 = 2;
 
 /// The largest window's radius, pixels.
-pub const MOST_RADIUS: u32 = 50;
+pub const MOST_RADIUS: u32 = 100;
 
-/// The least confidence of a depth that isn't marked, when not given.
-pub const LEAST: f64 = 1.0;
+/// The largest spacing, pixels.
+pub const MOST_SPACING: u32 = 50;
+
+/// The light's wavelength the spacing is worked out at, µm: as autofocus's depth of field.
+pub const WAVELENGTH_UM: f64 = 0.55;
+
+/// The least confidence of a depth that isn't marked, when not given: chosen on the
+/// simulator's tissue and glass (P3.06a's notes).
+pub const LEAST: f64 = 0.2;
 
 /// How far apart a stack's frames may be across, µm.
 pub const ACROSS_UM: f64 = 1.0;
@@ -38,21 +45,22 @@ pub struct Params {
     /// those named for it.
     #[serde(default)]
     pub tile: Option<String>,
-    /// The focus measure's window: this many pixels either side of each pixel, from 1 to 50;
-    /// 4 when not given.
-    #[serde(default = "radius")]
-    pub window_radius: u32,
-    /// The least confidence of a depth: a pixel whose peak rises less than this above its
-    /// measures' mean, as a fraction of the mean, is marked.
+    /// The pixels between those each second difference takes, from 1 to 50: when not given,
+    /// `λ / NA` at the sample, with λ 0.55 µm and NA the objective's, in pixels, rounded; or
+    /// 1 if the dataset doesn't say its objective.
+    #[serde(default)]
+    pub spacing: Option<u32>,
+    /// The focus measure's window: this many pixels either side of each pixel, from 1 to 100;
+    /// twice the spacing when not given.
+    #[serde(default)]
+    pub window_radius: Option<u32>,
+    /// The least confidence of a depth, from 0 to 1: a pixel whose peak rises above its
+    /// curve's floor by less than this fraction of the peak is marked. 0.2 when not given.
     #[serde(default = "least")]
     pub min_confidence: f64,
     /// The recipe each plane is read through: one that gives 8-bit colour.
     #[serde(default = "raw_to_colour")]
     pub recipe: String,
-}
-
-fn radius() -> u32 {
-    RADIUS
 }
 
 fn least() -> f64 {
@@ -77,16 +85,27 @@ impl Workflow for DepthMap {
     }
 
     fn check(&self, params: &Params) -> Result<(), String> {
-        if !(1..=MOST_RADIUS).contains(&params.window_radius) {
+        if let Some(r) = params
+            .window_radius
+            .filter(|r| !(1..=MOST_RADIUS).contains(r))
+        {
             return Err(format!(
-                "a window's radius of {} pixels: from 1 to {MOST_RADIUS}",
-                params.window_radius
+                "a window's radius of {r} pixels: from 1 to {MOST_RADIUS}"
             ));
         }
-        if !(params.min_confidence.is_finite() && params.min_confidence >= 0.0) {
+        if !(0.0..=1.0).contains(&params.min_confidence) {
             return Err(format!(
-                "a least confidence of {}: 0 or more",
+                "a least confidence of {}: from 0 to 1",
                 params.min_confidence
+            ));
+        }
+        if params
+            .spacing
+            .is_some_and(|s| !(1..=MOST_SPACING).contains(&s))
+        {
+            return Err(format!(
+                "a spacing of {} pixels: from 1 to {MOST_SPACING}",
+                params.spacing.unwrap_or_default()
             ));
         }
         if params.tile.as_deref().is_some_and(|t| t.trim().is_empty()) {
@@ -105,11 +124,14 @@ impl Workflow for DepthMap {
         };
         let n = stack.frames.len();
         let width = about.width as usize;
-        let radius = params.window_radius as usize;
+        let spacing = params.spacing.unwrap_or_else(|| spacing(&about));
+        let window = params.window_radius.unwrap_or(RADIUS * spacing);
+        let radius = window as usize;
         let mut peaks = Peaks::new(width * about.height as usize);
         let mut before: Option<Vec<f32>> = None;
         for (k, &frame) in stack.frames.iter().enumerate() {
-            let measure = sum_modified_laplacian(&luma(&reader.colour(frame)?), width, radius);
+            let brightness = luma(&reader.colour(frame)?);
+            let measure = sum_modified_laplacian(&brightness, width, spacing as usize, radius);
             peaks.add(&measure, before.as_deref());
             before = Some(measure);
             let message = format!("measuring: plane {} of {n}", k + 1);
@@ -139,7 +161,8 @@ impl Workflow for DepthMap {
             "z_um": stack.z,
             "size": [about.width, about.height],
             "pixel_size_um": about.pixel_size_um,
-            "window_radius": params.window_radius,
+            "spacing": spacing,
+            "window_radius": window,
             "min_confidence": params.min_confidence,
             "pixels": depths.depth_um.len(),
             "marked": marked,
@@ -235,6 +258,22 @@ pub fn stack(about: &DatasetAbout, tile: Option<&str>) -> Result<Stack, String> 
         frames: planes.iter().map(|(i, _)| *i).collect(),
         z: planes.iter().map(|(_, p)| p.z).collect(),
     })
+}
+
+/// The spacing for dataset `about`, when not asked: `λ / NA` at the sample, in its pixels,
+/// rounded, from 1 to [`MOST_SPACING`]; or 1 if it doesn't say its objective. A depth of field
+/// from focus, the blur's radius is about the depth of field times NA, `λ / NA²` times NA: the
+/// detail that size is what defocus changes most over a step of the stack.
+pub fn spacing(about: &DatasetAbout) -> u32 {
+    let Some(objective) = &about.objective else {
+        return 1;
+    };
+    let pixels = WAVELENGTH_UM / (objective.numerical_aperture * about.pixel_size_um);
+    if pixels.is_finite() {
+        pixels.round().clamp(1.0, f64::from(MOST_SPACING)) as u32
+    } else {
+        1
+    }
 }
 
 /// Whether `text` is a plane's number: digits only.

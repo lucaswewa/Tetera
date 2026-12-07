@@ -18,18 +18,18 @@ pub fn luma(rgb: &[u8]) -> Vec<f32> {
 }
 
 /// The modified Laplacian of `image`, `width` pixels wide, at each pixel: the second
-/// differences across x and across y, as magnitudes, added. A missing neighbour at the edge
-/// repeats the edge's pixel.
-pub fn modified_laplacian(image: &[f32], width: usize) -> Vec<f32> {
+/// differences across x and across y, as magnitudes, added, each between the pixel and those
+/// `spacing` pixels either side of it. A neighbour past the edge is the edge's pixel.
+pub fn modified_laplacian(image: &[f32], width: usize, spacing: usize) -> Vec<f32> {
     let height = image.len() / width.max(1);
     let mut out = vec![0.0f32; image.len()];
     out.par_chunks_mut(width.max(1))
         .enumerate()
         .for_each(|(y, row)| {
             let at = |x: usize, y: usize| image[y * width + x];
-            let (up, down) = (y.saturating_sub(1), (y + 1).min(height - 1));
+            let (up, down) = (y.saturating_sub(spacing), (y + spacing).min(height - 1));
             for (x, out) in row.iter_mut().enumerate() {
-                let (left, right) = (x.saturating_sub(1), (x + 1).min(width - 1));
+                let (left, right) = (x.saturating_sub(spacing), (x + spacing).min(width - 1));
                 let here = 2.0 * at(x, y);
                 *out = (here - at(left, y) - at(right, y)).abs()
                     + (here - at(x, up) - at(x, down)).abs();
@@ -89,8 +89,14 @@ fn running(row: &[f32], out: &mut [f32], radius: usize) {
     }
 }
 
-/// The sum-modified-Laplacian of `image`, `width` pixels wide, over a window of `radius`
-/// pixels either side: the focus measure at each pixel.
-pub fn sum_modified_laplacian(image: &[f32], width: usize, radius: usize) -> Vec<f32> {
-    window_sum(&modified_laplacian(image, width), width, radius)
+/// The sum-modified-Laplacian of `image`, `width` pixels wide, its second differences
+/// `spacing` pixels apart, over a window of `radius` pixels either side: the focus measure at
+/// each pixel.
+pub fn sum_modified_laplacian(
+    image: &[f32],
+    width: usize,
+    spacing: usize,
+    radius: usize,
+) -> Vec<f32> {
+    window_sum(&modified_laplacian(image, width, spacing), width, radius)
 }

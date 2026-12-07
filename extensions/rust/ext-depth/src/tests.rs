@@ -1,9 +1,9 @@
-use crate::depth::{Peaks, blend, gaussian_peak, picture, weight};
+use crate::depth::{Peaks, blend, confidence_of, gaussian_peak, picture, weight};
 use crate::focus::{luma, modified_laplacian, sum_modified_laplacian, window_sum};
-use crate::workflow::{DepthMap, LEAST, Params, RADIUS, spread, stack};
+use crate::workflow::{DepthMap, LEAST, Params, spacing, spread, stack};
 use serde_json::json;
 use tetera_ext_sdk::Workflow;
-use tetera_ext_sdk::instrument::{DatasetAbout, Geometry, Place, Position};
+use tetera_ext_sdk::instrument::{DatasetAbout, Geometry, Objective, Place, Position};
 
 /// Numbers from 0 to 1 that look random, from `seed`.
 fn noise(seed: u64, n: usize) -> Vec<f32> {
@@ -34,7 +34,7 @@ fn the_modified_laplacian_adds_both_second_differences_as_magnitudes() {
     let stripes: Vec<f32> = (0..width * height)
         .map(|i| (i % width % 2) as f32)
         .collect();
-    let ml = modified_laplacian(&stripes, width);
+    let ml = modified_laplacian(&stripes, width, 1);
     for y in 0..height {
         for x in 1..width - 1 {
             assert_eq!(ml[y * width + x], 2.0, "({x}, {y})");
@@ -46,11 +46,37 @@ fn the_modified_laplacian_adds_both_second_differences_as_magnitudes() {
     // The same stripes across, which a sum of signed differences would also find: the two
     // directions are alike.
     let across: Vec<f32> = (0..width * width).map(|i| (i / width % 2) as f32).collect();
-    let ml = modified_laplacian(&across, width);
+    let ml = modified_laplacian(&across, width, 1);
     assert_eq!(ml[2 * width + 2], 2.0);
     // A saddle, +1 across and −1 down: signed, the two would cancel.
     let saddle = [0.0, -1.0, 0.0, 1.0, 0.0, 1.0, 0.0, -1.0, 0.0];
-    assert_eq!(modified_laplacian(&saddle, 3)[4], 4.0);
+    assert_eq!(modified_laplacian(&saddle, 3, 1)[4], 4.0);
+}
+
+#[test]
+fn a_spacing_matched_to_the_detail_s_size_finds_more_of_it() {
+    // Stripes two pixels wide: across one, the second difference spans a stripe's edge only;
+    // across two, it spans the stripes either side.
+    let (width, height) = (16, 3);
+    let wide: Vec<f32> = (0..width * height)
+        .map(|i| (i % width / 2 % 2) as f32)
+        .collect();
+    let near = modified_laplacian(&wide, width, 1);
+    let apart = modified_laplacian(&wide, width, 2);
+    for x in 2..width - 2 {
+        assert_eq!(near[width + x], 1.0, "{x}");
+        assert_eq!(apart[width + x], 2.0, "{x}");
+    }
+    // Past the edge, the edge's pixel: at x 1, three either side reaches x 0 and x 4.
+    let ramp: Vec<f32> = (0..8).map(|x| x as f32).collect();
+    let ml = modified_laplacian(&ramp, 8, 3);
+    assert_eq!(ml[1], (2.0f32 - 0.0 - 4.0).abs());
+    assert_eq!(ml[7], (14.0f32 - 4.0 - 7.0).abs());
+    // A spacing past the whole frame takes its edges.
+    assert_eq!(
+        modified_laplacian(&ramp, 8, 50)[3],
+        (6.0f32 - 0.0 - 7.0).abs()
+    );
 }
 
 #[test]
@@ -58,17 +84,17 @@ fn the_sum_modified_laplacian_of_a_point_is_8_at_it() {
     let width = 7;
     let mut point = vec![0.0f32; width * width];
     point[3 * width + 3] = 1.0;
-    let ml = modified_laplacian(&point, width);
+    let ml = modified_laplacian(&point, width, 1);
     assert_eq!(ml[3 * width + 3], 4.0);
     assert_eq!(ml[3 * width + 2], 1.0);
     assert_eq!(ml[2 * width + 3], 1.0);
     assert_eq!(ml[2 * width + 2], 0.0);
-    let sml = sum_modified_laplacian(&point, width, 1);
+    let sml = sum_modified_laplacian(&point, width, 1, 1);
     assert_eq!(sml[3 * width + 3], 8.0);
     assert_eq!(sml[2 * width + 2], 6.0);
     assert_eq!(sml[0], 0.0);
     // The whole frame's window holds all of it.
-    assert_eq!(sum_modified_laplacian(&point, width, 10)[0], 8.0);
+    assert_eq!(sum_modified_laplacian(&point, width, 1, 10)[0], 8.0);
 }
 
 #[test]
@@ -159,8 +185,8 @@ fn the_planes_one_at_a_time_give_what_the_whole_curve_does() {
         let curve: Vec<f32> = curves.iter().map(|c| c[p]).collect();
         // The first of the largest.
         let m = (0..planes).fold(0, |m, k| if curve[k] > curve[m] { k } else { m });
-        let mean = curve.iter().map(|&f| f64::from(f)).sum::<f64>() / planes as f64;
-        let confidence = (f64::from(curve[m]) / mean - 1.0) as f32;
+        let floor = curve.iter().copied().fold(f32::INFINITY, f32::min);
+        let confidence = (1.0 - f64::from(floor) / f64::from(curve[m])) as f32;
         assert!(
             (depths.confidence[p] - confidence).abs() < 1e-5,
             "pixel {p}"
@@ -245,11 +271,12 @@ fn an_uneven_step_turns_the_refinement_into_micrometres_by_the_step_on_its_side(
 
 #[test]
 fn a_peak_at_either_end_or_one_too_low_is_marked() {
-    // Rising to the last plane, falling from the first, and a peak twice its mean above it.
+    // Rising to the last plane, falling from the first, and a peak whose floor is a quarter of
+    // it.
     let curves: Vec<Vec<f32>> = (0..5)
         .map(|k| {
             let k = k as f32;
-            vec![1.0 + k, 5.0 - k, if k == 2.0 { 6.0 } else { 1.0 }, 0.0]
+            vec![1.0 + k, 5.0 - k, if k == 2.0 { 8.0 } else { 2.0 }, 0.0]
         })
         .collect();
     let peaks = peaks(&curves);
@@ -259,7 +286,7 @@ fn a_peak_at_either_end_or_one_too_low_is_marked() {
         "a curve of 0s peaks at its first plane"
     );
     let z = [0.0, 1.0, 2.0, 3.0, 4.0];
-    let depths = peaks.depths(&z, 2.01);
+    let depths = peaks.depths(&z, 0.76);
     assert!(
         depths.depth_um.iter().all(|d| d.is_nan()),
         "{:?}",
@@ -267,13 +294,48 @@ fn a_peak_at_either_end_or_one_too_low_is_marked() {
     );
     assert_eq!(depths.marked(), 4);
     assert_eq!(depths.plane, [4.0, 0.0, 2.0, 0.0]);
-    // Its confidence: 6 over a mean of 2.
-    assert_eq!(depths.confidence[2], 2.0);
+    // Its confidence: 8 over a floor of 2, three quarters of it above.
+    assert_eq!(depths.confidence[2], 0.75);
+    assert_eq!(depths.confidence[0], 0.8, "5 over a floor of 1");
     assert_eq!(depths.confidence[3], 0.0, "no measure, no confidence");
     // At exactly its confidence it is kept.
-    let kept = peaks.depths(&z, 2.0);
+    let kept = peaks.depths(&z, 0.75);
     assert_eq!(kept.depth_um[2], 2.0, "{:?}", kept.depth_um);
     assert_eq!(kept.marked(), 3);
+}
+
+#[test]
+fn the_confidence_is_how_far_the_peak_rises_above_its_floor() {
+    assert_eq!(confidence_of(8.0, 2.0), 0.75);
+    assert_eq!(confidence_of(3.0, 3.0), 0.0, "flat");
+    assert_eq!(confidence_of(5.0, 0.0), 1.0, "a floor of nothing");
+    assert_eq!(confidence_of(0.0, 0.0), 0.0, "nothing at all");
+}
+
+#[test]
+fn the_spacing_is_lambda_over_na_in_pixels() {
+    let mut about = dataset(&[(0.0, 0.0, 0.0)], &[], None);
+    assert_eq!(spacing(&about), 1, "no objective");
+    let objective = |na| Objective {
+        name: "20x".into(),
+        magnification: 20.0,
+        numerical_aperture: na,
+    };
+    // 20×, NA 0.42, 0.12 µm pixels: 1.31 µm, 10.9 pixels.
+    about.objective = Some(objective(0.42));
+    about.pixel_size_um = 0.12;
+    assert_eq!(spacing(&about), 11);
+    // 10×, NA 0.28, 0.24 µm: 8.2.
+    about.objective = Some(objective(0.28));
+    about.pixel_size_um = 0.24;
+    assert_eq!(spacing(&about), 8);
+    // Held from 1 to 50.
+    about.pixel_size_um = 0.01;
+    assert_eq!(spacing(&about), 50);
+    about.pixel_size_um = 100.0;
+    assert_eq!(spacing(&about), 1);
+    about.pixel_size_um = 0.0;
+    assert_eq!(spacing(&about), 1, "a pixel of nothing");
 }
 
 #[test]
@@ -334,7 +396,7 @@ fn each_half_s_depth_and_picture_come_from_its_sharp_plane() {
     let mut peaks = Peaks::new(size * size);
     let mut before: Option<Vec<f32>> = None;
     for plane in &planes {
-        let measure = sum_modified_laplacian(&luma(plane), size, radius);
+        let measure = sum_modified_laplacian(&luma(plane), size, 1, radius);
         peaks.add(&measure, before.as_deref());
         before = Some(measure);
     }
@@ -360,8 +422,8 @@ fn each_half_s_depth_and_picture_come_from_its_sharp_plane() {
                 &from[3 * p..3 * p + 3],
                 "({x}, {y})"
             );
-            // Its neighbours' measures are 0: the peak is 3 above a mean of a quarter of it.
-            assert_eq!(depths.confidence[p], 3.0, "({x}, {y})");
+            // The planes either side have no detail: the floor is 0.
+            assert_eq!(depths.confidence[p], 1.0, "({x}, {y})");
         }
     }
 }
@@ -369,7 +431,8 @@ fn each_half_s_depth_and_picture_come_from_its_sharp_plane() {
 #[test]
 fn the_params_have_their_defaults_and_are_checked() {
     let p: Params = serde_json::from_value(json!({ "dataset": "d" })).unwrap();
-    assert_eq!((p.window_radius, p.min_confidence), (RADIUS, LEAST));
+    assert_eq!((p.spacing, p.window_radius), (None, None));
+    assert_eq!(p.min_confidence, LEAST);
     assert_eq!(
         (p.recipe.as_str(), p.tile.as_deref()),
         ("raw-to-colour", None)
@@ -379,15 +442,21 @@ fn the_params_have_their_defaults_and_are_checked() {
     for (bad, why) in [
         (
             json!({ "dataset": "d", "window_radius": 0 }),
-            "from 1 to 50",
+            "from 1 to 100",
         ),
         (
-            json!({ "dataset": "d", "window_radius": 51 }),
-            "from 1 to 50",
+            json!({ "dataset": "d", "window_radius": 101 }),
+            "from 1 to 100",
         ),
+        (json!({ "dataset": "d", "spacing": 0 }), "from 1 to 50"),
+        (json!({ "dataset": "d", "spacing": 51 }), "from 1 to 50"),
         (
             json!({ "dataset": "d", "min_confidence": -0.1 }),
-            "0 or more",
+            "from 0 to 1",
+        ),
+        (
+            json!({ "dataset": "d", "min_confidence": 1.01 }),
+            "from 0 to 1",
         ),
         (json!({ "dataset": "d", "tile": " " }), "blank"),
     ] {
@@ -395,8 +464,12 @@ fn the_params_have_their_defaults_and_are_checked() {
         let err = DepthMap.check(&p).unwrap_err();
         assert!(err.contains(why), "{err}");
     }
-    let mut p: Params =
-        serde_json::from_value(json!({ "dataset": "d", "window_radius": 50 })).unwrap();
+    let mut p: Params = serde_json::from_value(
+        json!({ "dataset": "d", "window_radius": 100, "spacing": 50, "min_confidence": 1.0 }),
+    )
+    .unwrap();
+    assert!(DepthMap.check(&p).is_ok());
+    p.min_confidence = 0.0;
     assert!(DepthMap.check(&p).is_ok());
     p.min_confidence = f64::NAN;
     assert!(DepthMap.check(&p).is_err());

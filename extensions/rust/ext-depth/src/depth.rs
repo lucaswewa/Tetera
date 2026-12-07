@@ -1,10 +1,10 @@
 //! Each pixel's depth from its focus measure along the stack (Nayar and Nakagawa, 1994): the
 //! plane where it peaks, refined by the Gaussian through the peak and its neighbours; how far
-//! the peak rises above the curve's mean; and the picture blended from each pixel's sharpest
+//! the peak rises above the curve's floor; and the picture blended from each pixel's sharpest
 //! planes.
 //!
 //! The planes come one at a time, so that a stack is never held whole: [`Peaks`] keeps, for
-//! each pixel, its peak's plane and measure, the measures either side of it, and the sum of
+//! each pixel, its peak's plane and measure, the measures either side of it, and the least of
 //! its measures.
 
 use rayon::prelude::*;
@@ -35,8 +35,8 @@ pub struct Peaks {
     /// The measure at the plane before it, and at the one after, if there is one yet.
     below: Vec<f32>,
     above: Vec<f32>,
-    /// The sum of its measures.
-    sum: Vec<f32>,
+    /// The least of its measures: its curve's floor.
+    floor: Vec<f32>,
 }
 
 /// The most planes a stack has: a pixel's peak is kept in 16 bits.
@@ -51,7 +51,7 @@ impl Peaks {
             top: vec![0.0; pixels],
             below: vec![0.0; pixels],
             above: vec![0.0; pixels],
-            sum: vec![0.0; pixels],
+            floor: vec![0.0; pixels],
         }
     }
 
@@ -70,13 +70,13 @@ impl Peaks {
             top,
             below,
             above,
-            sum,
+            floor,
             ..
         } = self;
-        (best, top, below, above, sum, measure, before)
+        (best, top, below, above, floor, measure, before)
             .into_par_iter()
-            .for_each(|(best, top, below, above, sum, &f, &prev)| {
-                *sum += f;
+            .for_each(|(best, top, below, above, floor, &f, &prev)| {
+                *floor = if k == 0 { f } else { floor.min(f) };
                 if k == 0 {
                     *top = f;
                 } else if f > *top {
@@ -115,18 +115,13 @@ impl Peaks {
             &self.top,
             &self.below,
             &self.above,
-            &self.sum,
+            &self.floor,
         )
             .into_par_iter()
             .for_each(
-                |(depth, confidence, plane, &best, &top, &below, &above, &sum)| {
+                |(depth, confidence, plane, &best, &top, &below, &above, &floor)| {
                     let m = usize::from(best);
-                    let mean = f64::from(sum) / n as f64;
-                    let c = if mean > 0.0 {
-                        f64::from(top) / mean - 1.0
-                    } else {
-                        0.0
-                    };
+                    let c = confidence_of(top, floor);
                     *confidence = c as f32;
                     let inside = m > 0 && m + 1 < n;
                     let refined = if inside {
@@ -151,12 +146,24 @@ impl Peaks {
     }
 }
 
+/// How sure a peak of `top` over a floor of `floor` is: how far it rises above the floor, as a
+/// fraction of the peak, `1 − floor / top`; from 0, a flat curve, to 1, a floor of nothing. A
+/// curve of 0s has none.
+pub fn confidence_of(top: f32, floor: f32) -> f64 {
+    if top > 0.0 {
+        1.0 - f64::from(floor) / f64::from(top)
+    } else {
+        0.0
+    }
+}
+
 /// Each pixel's depth, how sure it is, and where among the planes it is sharpest.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Depths {
     /// Its depth, µm: NaN where it is marked, its peak unclear or at the stack's edge.
     pub depth_um: Vec<f32>,
-    /// How far its peak rises above its measures' mean, as a fraction of the mean.
+    /// How far its peak rises above its curve's floor, the least of its measures, as a
+    /// fraction of the peak: from 0 to 1.
     pub confidence: Vec<f32>,
     /// Where it is sharpest, in planes from the first: refined as its depth is, and its peak's
     /// plane where it is marked.

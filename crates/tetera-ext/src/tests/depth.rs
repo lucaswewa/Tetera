@@ -258,7 +258,10 @@ fn variance(rgb: &[u8]) -> f64 {
 fn a_stack_s_depth_follows_the_section_and_the_glass_is_marked() {
     let never = AtomicBool::new(false);
     let mut stack = Stack::new(1, 9, 3, &never);
-    let got = stack.map(json!({})).unwrap();
+    // Its window small for its noise, so that a curve over glass may still rise to a third:
+    // its least confidence above that.
+    let asked = json!({ "window_radius": 4, "min_confidence": 0.5 });
+    let got = stack.map(asked).unwrap();
     // Each frame read twice: once for the peaks, once for the picture.
     assert_eq!(stack.reads, [2; 9]);
     let told = stack.told.clone();
@@ -271,9 +274,14 @@ fn a_stack_s_depth_follows_the_section_and_the_glass_is_marked() {
     assert_eq!(got["planes"], 9);
     assert_eq!(got["frames"], json!([0, 1, 2, 3, 4, 5, 6, 7, 8]));
     assert_eq!(got["z_um"][8], LOWEST + 8.0 * STEP);
+    // The dataset doesn't say its objective: second differences a pixel apart.
     assert_eq!(
-        (&got["window_radius"], &got["min_confidence"]),
-        (&json!(4), &json!(1.0))
+        [
+            &got["spacing"],
+            &got["window_radius"],
+            &got["min_confidence"]
+        ],
+        [&json!(1), &json!(4), &json!(0.5)]
     );
     assert_eq!(got["tile"], Json::Null);
     let names: Vec<&str> = stack.kept.iter().map(|m| m.new.name.as_str()).collect();
@@ -284,11 +292,11 @@ fn a_stack_s_depth_follows_the_section_and_the_glass_is_marked() {
         [&got["depth"], &got["confidence"], &got["all_in_focus"]].map(|v| v.as_str().unwrap())
     );
     // Over the section, away from the glass and the frame's edge by more than the window:
-    // within a tenth of the step of its height. At the frame's edge the window is cut to the
-    // side of it that the slope takes up, as much as its half's rise, 0.27 µm.
+    // within a tenth of the step of its height, and sure. At the frame's edge the window is
+    // cut to the side of it that the slope takes up, as much as its half's rise, 0.27 µm.
     let depth = stack.floats("depth");
     let confidence = stack.floats("confidence");
-    let (mut inside, mut edge) = ((0.0f64, 0, 0), 0.0f64);
+    let (mut inside, mut edge, mut least) = ((0.0f64, 0, 0), 0.0f64, 1.0f32);
     for y in 0..SIZE[1] {
         for x in 0..GLASS - 6 {
             let p = y * SIZE[0] + x;
@@ -298,19 +306,23 @@ fn a_stack_s_depth_follows_the_section_and_the_glass_is_marked() {
             } else if off > inside.0 {
                 inside = (off, x, y);
             }
-            assert!(confidence[p] > 1.5, "({x}, {y}): {}", confidence[p]);
+            least = least.min(confidence[p]);
         }
     }
     assert!(inside.0 < 0.1 * STEP, "a depth {inside:?} µm off");
     assert!(edge < 0.3, "a depth at the edge {edge} µm off");
-    // Over the glass, there is only noise: each pixel marked, its confidence far below 1.
-    for y in 0..SIZE[1] {
-        for x in GLASS + 6..SIZE[0] {
+    assert!(least > 0.8, "a confidence of {least} over the section");
+    // Over the glass, there is only noise: each pixel marked, its confidence low. At the
+    // frame's edge its window is cut, its noise less averaged, and it may be kept.
+    let mut most = 0.0f32;
+    for y in 6..SIZE[1] - 6 {
+        for x in GLASS + 6..SIZE[0] - 6 {
             let p = y * SIZE[0] + x;
             assert!(depth[p].is_nan(), "({x}, {y}): {}", depth[p]);
-            assert!(confidence[p] < 0.5, "({x}, {y}): {}", confidence[p]);
+            most = most.max(confidence[p]);
         }
     }
+    assert!(most < 0.5, "a confidence of {most} over the glass");
     let marked = got["marked"].as_u64().unwrap() as usize;
     let glass = (SIZE[0] - GLASS) * SIZE[1];
     assert!(
@@ -354,18 +366,29 @@ fn a_tiled_stack_s_tile_is_mapped_alone() {
     );
     assert_eq!(stack.reads, [0; 10], "refused before reading a frame");
     let got = stack
-        .map(json!({ "tile": "r1c2", "window_radius": 2 }))
+        .map(json!({ "tile": "r1c2", "spacing": 2, "window_radius": 3 }))
         .unwrap();
     assert_eq!(stack.reads, [0, 0, 0, 0, 0, 2, 2, 2, 2, 2]);
     assert_eq!(got["frames"], json!([5, 6, 7, 8, 9]));
     assert_eq!(
-        (&got["tile"], &got["window_radius"]),
-        (&json!("r1c2"), &json!(2))
+        [&got["tile"], &got["spacing"], &got["window_radius"]],
+        [&json!("r1c2"), &json!(2), &json!(3)]
     );
     let names: Vec<&str> = stack.kept.iter().map(|m| m.new.name.as_str()).collect();
     assert_eq!(
         names,
         ["r1c2, depth", "r1c2, confidence", "r1c2, all in focus"]
+    );
+    // Without its objective, the second differences a pixel apart, and the window twice that.
+    let got = stack.map(json!({ "tile": "r1c1" })).unwrap();
+    assert_eq!(stack.reads, [2, 2, 2, 2, 2, 0, 0, 0, 0, 0]);
+    assert_eq!(
+        [
+            &got["spacing"],
+            &got["window_radius"],
+            &got["min_confidence"]
+        ],
+        [&json!(1), &json!(2), &json!(0.2)]
     );
 }
 
