@@ -42,7 +42,8 @@ pub fn serve(
     serve_with(runtime, instrument, root, &["ext-stitch"])
 }
 
-/// The same, with each of `extensions`, crates of the workspace's, installed and loaded.
+/// The same, with each of `extensions`, crates of the workspace's, installed and loaded; the
+/// objective fitted already.
 pub fn serve_with(
     runtime: &tokio::runtime::Runtime,
     instrument: &Arc<Instrument>,
@@ -58,11 +59,13 @@ pub fn serve_with(
     let server = Server::start(runtime, instrument, root)?;
     let compute = instrument.compute().clone();
     let truths = instrument.truths();
+    let fitted = instrument.objectives.fitted().ok_or("no objective")?;
     println!(
-        "The virtual instrument: the camera on the {} ({} × {}), at 10×; the stage's backlash {} µm, and each move off by σ {} µm.",
+        "The virtual instrument: the camera on the {} ({} × {}), at {}×; the stage's backlash {} µm, and each move off by σ {} µm.",
         compute.backend,
         compute.sensor[0],
         compute.sensor[1],
+        fitted.magnification,
         truths.truths.stage_backlash_um,
         truths.truths.stage_move_um
     );

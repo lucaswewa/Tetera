@@ -59,6 +59,11 @@ fn the_focus_is_none_before_one_is_found_then_the_nearest_tiles_then_a_planes() 
     assert_eq!(t.predict([700.0, -400.0]), Some(1_003.0));
     // Equally near both: the first found.
     assert_eq!(t.predict([500.0, 0.0]), Some(1_000.0));
+    // Nearest by both x and y: (0, 1,000) is 1,000 µm from the first, 906 from the second.
+    let mut apart = Tracker::new(4, 3.4);
+    apart.keep([0.0, 0.0], 1_000.0, None);
+    apart.keep([900.0, 900.0], 1_003.0, None);
+    assert_eq!(apart.predict([0.0, 1_000.0]), Some(1_003.0));
     // Three or more, not on a line: the plane through them, exact on a plane.
     let mut many = Tracker::new(4, 3.4);
     for at in [
@@ -113,6 +118,32 @@ fn foci_on_a_line_predict_along_it_and_level_across_it_and_at_a_point_their_mean
         .collect();
     let z = plane(&diagonal, [1_800.0, 3_600.0]);
     assert!((z - tilted([1_800.0, 3_600.0])).abs() < 1e-9, "{z}");
+    let across = plane(&diagonal, [1_800.0 + 200.0, 3_600.0 - 100.0]);
+    assert!((across - z).abs() < 1e-9, "level across: {across} {z}");
+    // Nearly on a line, a row with one focus off it: a line while it is off by less than about
+    // a five-hundredth of the row, level across within a tenth of the 1.2 µm the tilt across
+    // would add; and a plane when by more. A row a millimetre long, or ten.
+    for length in [1_200.0, 12_000.0] {
+        let off = |by: f64| -> Vec<Found> {
+            [0.0, 0.5, 1.0]
+                .iter()
+                .zip([0.0, 0.0, by * length])
+                .map(|(&s, dy)| ([s * length, 50.0 + dy], tilted([s * length, 50.0 + dy])))
+                .collect()
+        };
+        let beyond = [1.5 * length, 650.0];
+        let level = tilted([1.5 * length, 50.0]);
+        let line = plane(&off(5e-4), beyond);
+        assert!(
+            (line - level).abs() < 0.1,
+            "{length}: a line, level across: {line}"
+        );
+        let tilt = plane(&off(5e-3), beyond);
+        assert!(
+            (tilt - tilted(beyond)).abs() < 1e-6,
+            "{length}: a plane: {tilt}"
+        );
+    }
     // All at one place: their mean.
     let one = [([5.0, 5.0], 1.0), ([5.0, 5.0], 2.0), ([5.0, 5.0], 6.0)];
     assert_eq!(plane(&one, [100.0, 100.0]), 3.0);
@@ -175,6 +206,8 @@ fn its_parameters_are_checked_before_its_run() {
         "check_range": 20.0, "approach_um": 0.0, "settle_ms": 0.0, "z": 1_002.0,
     });
     assert_eq!(params(edges), Ok(()));
+    let most = serde_json::json!({ "tiles": [100, 100], "planes": 1 });
+    assert_eq!(params(most), Ok(()), "10,000 frames");
     for (change, why) in [
         (serde_json::json!({ "name": " " }), "aren't blank"),
         (serde_json::json!({ "project": "" }), "aren't blank"),
@@ -185,6 +218,10 @@ fn its_parameters_are_checked_before_its_run() {
         (serde_json::json!({ "planes": 103 }), "odd, from 1 to 101"),
         (
             serde_json::json!({ "tiles": [1, 100], "planes": 101 }),
+            "10000 at most",
+        ),
+        (
+            serde_json::json!({ "tiles": [10, 10], "planes": 101 }),
             "10000 at most",
         ),
         (

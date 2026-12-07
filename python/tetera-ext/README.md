@@ -58,7 +58,7 @@ def stack(
 | `move_to(x, y, z)` | Moves the stage, and waits until it is still |
 | `light(channel, on=…, intensity=…)`, `camera(exposure_ms=…, gain=…)` | Sets a light, or the camera |
 | `snap(recipe)` | Takes a frame: raw, or through a recipe. It has an `image`, a `position` and `numbers`. A recipe may take the calibration's `dark` and `flat` |
-| `autofocus()` | Finds the focus |
+| `autofocus(around=…, range=…, step=…, measure=…)` | Finds the focus: about a z, over a range and by a step in depths of field, with a focus measure, each only if it is given (P3.05b). It gives the `z`, or `None` and `why`, and the `sharpness` |
 | `dataset(project, name, frames=…, plan=…)`, `add(frame, name)`, `finish()` | Makes a dataset, with a plan if it is given; adds a frame to it, named if it is given; finishes it |
 | `progress(done, message)` | Says how far the run has got |
 | `dataset_info(id)` | Says what a saved dataset holds: its frames, their size, Bayer layout and bits, the pixel size, the objective, the geometry, and where and when each frame was taken |
@@ -69,6 +69,7 @@ def stack(
 - **Calibrated frames** (P3.02b): `snap("raw-to-colour")` gives an 8-bit sRGB picture, with the dark, the flat, white balance and the colour matrix applied. The host fills a recipe's `dark` and `flat` from the calibration: the set in use for a snap, and the dataset's own for a frame read. The dark is the one taken at the frame's exposure and gain.
 - **The geometry** (P3.02b): `geometry.to_stage(dx, dy)` says where a pixel `dx` columns and `dy` rows from the frame's middle lies, in µm from where the stage was. It comes from the calibration, or is nominal when there is none (`geometry.calibration` is `None`).
 - **What a dataset records** (P3.04a): a frame added is written behind the run, so `add` returns at once, and a write that fails is said at the next `add`, or at `finish`. With `extension-api = "^1.1"`, `add(frame, "A1")` names a frame (up to 64 characters, not blank), and `dataset(…, plan={…})` keeps the workflow's plan, anything JSON can hold, in the dataset's metadata. `dataset_info` gives each frame's `name`. `state().travel.check(position)` says why a place is beyond the stage's travel, or `None`.
+- **Autofocus with options** (P3.05b): with `extension-api = "^1.1"`, `autofocus(around=1002.0, range=2.0, step=0.5, measure="brenner")` searches ±2 depths of field about 1,002 µm, by half of one, with Brenner's measure; `state().depth_of_field_um` is the depth of field, or `None` without an objective. The range is more than 0 and at most 20; the step from 0.1 to the range. The measures are `"brenner"`, `"laplacian_variance"`, `"normalised_variance"` and `"tenengrad"`. `sharpness` is the search's highest measure. `dataset_info(id).plan` is the plan the dataset was made with, or `None`.
 - **A frame read from a dataset that didn't record where it was taken** has NaN for x, y and z in its `position`. It has no `numbers`, and it can't be added to a dataset.
 - **A call that fails** raises `InstrumentError`, saying why.
 - **Once the run is cancelled,** every call raises `Cancelled`, which ends the workflow. `except Exception` doesn't catch it.

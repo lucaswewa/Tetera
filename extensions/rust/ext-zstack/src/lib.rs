@@ -4,9 +4,12 @@
 //!
 //! 1. **The grid:** tiles of the camera's field, sharing an overlap, row by row up y and each row
 //!    along +x from its start, come to from below in x and y, as `scans.raster`'s.
-//! 2. **The focus is tracked** ([`Tracker`]): an autofocus at each tile until three foci are
-//!    found; at each next, the focus predicted from the foci found so far, and checked by a short
-//!    autofocus about the prediction every so many tiles, and after a check that missed.
+//! 2. **The focus is tracked** ([`Tracker`]): the stock autofocus at each tile until three foci
+//!    are found, about the nearest's; at each next, the focus predicted from the foci found so
+//!    far, a plane, and checked by a short autofocus about the prediction every so many tiles,
+//!    and after a check that missed. A short check that finds nothing is followed by the stock
+//!    search about the prediction: at high power the focus curve is broad, and a short search
+//!    over a tile of little structure can find it too flat to call.
 //! 3. **Each stack** has its planes a step apart, from below the focus to above it, each come
 //!    to from below.
 //! 4. **The dataset** has each tile's planes from the lowest, tile by tile: frame `f` is tile
@@ -283,22 +286,39 @@ impl Workflow for Tiled {
             }
             instrument.move_to(at)?;
             let checked = tracker.due(i);
+            let mut searches = 0u64;
             let focus = if checked {
-                runs += 1;
-                let options = FocusOptions {
-                    around: Some(guess),
-                    range: predicted.map(|_| reach),
-                    ..FocusOptions::default()
+                // A short search about a plane's prediction, and the stock search after one
+                // that finds nothing; the stock search alone about a guess that doesn't follow
+                // the tilt.
+                let ranges: &[Option<f64>] = if tracker.found().len() >= 3 {
+                    &[Some(reach), None]
+                } else {
+                    &[None]
                 };
-                let found = instrument.autofocus_with(options)?;
-                match found.z {
+                let (mut found, mut why) = (None, None);
+                for &range in ranges {
+                    searches += 1;
+                    let options = FocusOptions {
+                        around: Some(guess),
+                        range,
+                        ..FocusOptions::default()
+                    };
+                    let got = instrument.autofocus_with(options)?;
+                    (found, why) = (got.z, got.why);
+                    if found.is_some() {
+                        break;
+                    }
+                }
+                runs += searches;
+                match found {
                     Some(z) => {
                         tracker.keep(tile.at, z, predicted);
                         z
                     }
                     None => {
                         tracker.none();
-                        let why = found.why.unwrap_or_else(|| "none was found".into());
+                        let why = why.unwrap_or_else(|| "none was found".into());
                         instrument.log(
                             Level::Warn,
                             &format!(
@@ -319,6 +339,7 @@ impl Workflow for Tiled {
                 "focus": focus,
                 "predicted": predicted,
                 "checked": checked,
+                "searches": searches,
             }));
             let zs = planes(focus, z_step, n);
             instrument.move_to(Position {

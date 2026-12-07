@@ -84,6 +84,10 @@ fn nearest(found: &[Found], at: [f64; 2]) -> Option<f64> {
         .map(|(_, z)| z)
 }
 
+/// How thin foci are as a line, as the determinant against the spread's square: about the
+/// square of their spread across against their spread along, so a thousandth of it or less.
+const LINE: f64 = 1e-6;
+
 /// The z at `at` of the plane through `found`, three or more, by least squares. Where they lie
 /// on a line, as a first row's do, it is the line through them along it, level across it; at a
 /// single point, their mean.
@@ -109,9 +113,10 @@ pub fn plane(found: &[Found], at: [f64; 2]) -> f64 {
         return mz;
     }
     // The normal equations' determinant, against the spread's square: near 0 for points on a
-    // line, where the plane's tilt across it is anyone's guess.
+    // line, where the plane's tilt across it is anyone's guess, and for points so nearly on one
+    // that it is a guess from a sliver.
     let det = sxx * syy - sxy * sxy;
-    if det > 1e-9 * spread * spread {
+    if det > LINE * spread * spread {
         let a = (sxz * syy - syz * sxy) / det;
         let b = (syz * sxx - sxz * sxy) / det;
         return mz + a * dx + b * dy;

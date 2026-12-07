@@ -47,8 +47,12 @@ struct Pretend {
     did: Vec<Did>,
     at: [f64; 3],
     focus: Box<dyn Fn([f64; 2]) -> Option<f64>>,
+    /// Whether a short search, over a range of its own, finds the curve too flat to call.
+    flat_when_short: bool,
     objective: bool,
     dataset: Option<NewDataset>,
+    /// How much was done, as each progress said.
+    progress: Vec<f64>,
     out: Vec<u64>,
     taken: u64,
     added: u64,
@@ -64,8 +68,10 @@ impl Pretend {
             did: Vec::new(),
             at: START,
             focus: Box::new(focus),
+            flat_when_short: false,
             objective: true,
             dataset: None,
+            progress: Vec::new(),
             out: Vec::new(),
             taken: 0,
             added: 0,
@@ -156,13 +162,18 @@ impl Instrument for &mut Pretend {
             }
             Request::Autofocus(options) => {
                 self.did.push(Did::Focus(options));
-                let found = (self.focus)([self.at[0], self.at[1]]).map(nm);
+                let flat = self.flat_when_short && options.range.is_some();
+                let found = (self.focus)([self.at[0], self.at[1]])
+                    .filter(|_| !flat)
+                    .map(nm);
                 if let Some(z) = found {
                     self.at[2] = z;
                 }
                 Answer::of(&Focused {
                     z: found,
-                    why: found.is_none().then(|| "too dark".to_owned()),
+                    why: found
+                        .is_none()
+                        .then(|| if flat { "too flat" } else { "too dark" }.to_owned()),
                     sharpness: found.map(|_| 0.4),
                 })
             }
@@ -197,7 +208,10 @@ impl Instrument for &mut Pretend {
                 self.added += 1;
                 Answer::of(&self.added)
             }
-            Request::Progress { .. } => Answer::of(&()),
+            Request::Progress { done, .. } => {
+                self.progress.push(done);
+                Answer::of(&())
+            }
             Request::Finish => {
                 self.finished = true;
                 Answer::of(&Made {
@@ -255,8 +269,9 @@ fn each_tiles_stack_is_about_its_focus_tracked_with_fewer_autofocus_runs_than_ti
         (0..16).map(|i| due.contains(&i)).collect::<Vec<_>>()
     );
     assert_eq!(result["autofocus_runs"], 7);
-    // The first, the stock search about the start's z; the rest, 2 depths of field either side
-    // of their predictions.
+    // The first, the stock search about the start's z; the second and third, the stock search
+    // about the nearest's focus, which doesn't follow the tilt; the rest, 2 depths of field
+    // either side of a line's or a plane's prediction.
     let asked = pretend.focuses();
     assert_eq!(
         asked[0],
@@ -267,11 +282,8 @@ fn each_tiles_stack_is_about_its_focus_tracked_with_fewer_autofocus_runs_than_ti
     );
     for (o, f) in asked[1..].iter().zip(due[1..].iter()) {
         let predicted = result["foci"][*f]["predicted"].as_f64().unwrap();
-        assert_eq!(
-            (o.around, o.range),
-            (Some(predicted), Some(2.0)),
-            "tile {f}"
-        );
+        let range = (*f >= 3).then_some(2.0);
+        assert_eq!((o.around, o.range), (Some(predicted), range), "tile {f}");
     }
     // Every stack about its tile's true focus: found where checked, and on the plane through
     // those found elsewhere, exact on a tilted section.
@@ -313,7 +325,14 @@ fn each_tiles_stack_is_about_its_focus_tracked_with_fewer_autofocus_runs_than_ti
             &Did::Add("r1c1 z01".into()),
         ]
     );
-    // Each row's start come to from 20 µm below, in x and y.
+    // Each row's start come to from 20 µm below, in x and y, and no other tile.
+    let rows: Vec<f64> = (0..4).map(|r| START[1] + f64::from(r) * dy).collect();
+    let below = pretend
+        .did
+        .iter()
+        .filter(|d| matches!(d, Did::Move(p) if rows.iter().all(|y| (p[1] - y).abs() > 1e-3)))
+        .count();
+    assert_eq!(below, 4);
     assert_eq!(
         pretend.did[0],
         Did::Move([START[0] - 20.0, START[1] - 20.0, START[2]])
@@ -327,6 +346,9 @@ fn each_tiles_stack_is_about_its_focus_tracked_with_fewer_autofocus_runs_than_ti
     assert_eq!(plan["z_step_um"], json!(step));
     assert_eq!(plan["tiles"], json!([4, 4]));
     assert_eq!(result["frames"], 176);
+    // Progress at each tile's start, then at its end.
+    let progress: Vec<f64> = (0..16).map(|i| f64::from(i) / 16.0).chain([1.0]).collect();
+    assert_eq!(pretend.progress, progress);
     assert!(pretend.finished && pretend.out.is_empty());
 }
 
@@ -346,11 +368,13 @@ fn a_tile_without_a_focus_takes_its_stack_about_its_guess_and_the_next_searches_
     let frames = pretend.frames();
     let zs: Vec<f64> = frames[..3].iter().map(|f| f.0[2]).collect();
     assert_eq!(zs, [98.0, 100.0, 102.0], "about the start's z");
-    // The second still has no focus to go by: the stock search again.
+    // The second still has no focus to go by, and the third only one: the stock search again.
     let asked = pretend.focuses();
     assert_eq!(asked.len(), 3);
-    assert_eq!(asked[1].range, None);
-    assert_eq!(asked[2].range, Some(2.0));
+    assert_eq!(asked[1].around, Some(START[2]));
+    assert!(asked.iter().all(|o| o.range.is_none()));
+    let first = result["foci"][1]["focus"].as_f64().unwrap();
+    assert_eq!(asked[2].around, Some(first));
     assert_eq!(result["foci"][1]["predicted"], Json::Null);
 }
 
@@ -360,7 +384,7 @@ fn a_check_that_misses_forces_the_next_tile_to_be_checked() {
     let mut pretend = Pretend::new(|at| Some(if at[0] > 9_000.0 { 105.0 } else { 100.0 }));
     let result = pretend
         .run(stacks(
-            json!({ "tiles": [8, 1], "planes": 1, "check_every": 3 }),
+            json!({ "tiles": [8, 1], "planes": 1, "check_every": 3, "approach_um": 0.0 }),
         ))
         .unwrap();
     // The first three, to find three; the fourth by its schedule. The step is unseen at the
@@ -376,6 +400,40 @@ fn a_check_that_misses_forces_the_next_tile_to_be_checked() {
     assert_eq!((focus(4), focus(5)), (100.0, 100.0), "the step unseen");
     assert_eq!((focus(6), focus(7)), (105.0, 105.0), "found");
     assert_eq!(foci[6]["predicted"], 100.0);
+    // Without an approach, the row's start is moved to once, and focused there.
+    assert_eq!(pretend.did[0], Did::Move(START));
+    assert!(
+        matches!(pretend.did[1], Did::Focus(_)),
+        "{:?}",
+        pretend.did[1]
+    );
+}
+
+#[test]
+fn a_short_check_that_finds_nothing_is_followed_by_the_stock_search_about_its_prediction() {
+    let mut pretend = Pretend::new(|at| Some(tilted(at)));
+    pretend.flat_when_short = true;
+    let result = pretend
+        .run(stacks(
+            json!({ "tiles": [5, 1], "planes": 1, "check_every": 1 }),
+        ))
+        .unwrap();
+    // Three stock searches to find three; then at each tile a short one, too flat, and the
+    // stock search about the same prediction, which finds the focus.
+    let asked: Vec<Option<f64>> = pretend.focuses().iter().map(|o| o.range).collect();
+    assert_eq!(asked, [None, None, None, Some(2.0), None, Some(2.0), None]);
+    assert_eq!(result["autofocus_runs"], 7);
+    assert_eq!(result["unfocused"], json!([]));
+    let foci = result["foci"].as_array().unwrap();
+    for (t, f) in foci.iter().enumerate() {
+        assert_eq!(f["searches"], if t < 3 { 1 } else { 2 }, "tile {t}");
+        let at = [START[0] + t as f64 * 1_179.0, START[1]];
+        let focus = f["focus"].as_f64().unwrap();
+        assert!((focus - tilted(at)).abs() < 2e-3, "tile {t}: {focus}");
+    }
+    let around: Vec<Option<f64>> = pretend.focuses().iter().map(|o| o.around).collect();
+    assert_eq!(around[3], around[4], "both about the prediction");
+    assert_eq!(around[3], foci[3]["predicted"].as_f64());
 }
 
 #[test]
