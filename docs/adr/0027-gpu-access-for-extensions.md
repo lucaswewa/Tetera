@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-02
-- Phase: P2.03b; amended in P2.03c, device values in the pipeline
+- Phase: P2.03b; amended in P2.03c, device values in the pipeline, and in P3.06b, the GPU for workflows
 
 ## Context
 
@@ -95,3 +95,13 @@
   - an extension's node isn't fused with the stock nodes (P1.08c's fusion stays theirs);
   - a pitch is always a row's samples, as the pipeline's device values are packed;
   - a node on the GPU of a server that has one, but couldn't lend it to extensions, fails its runs, saying why.
+
+## Amendment, P3.06b: the GPU for workflows
+
+- **A Rust workflow's run is lent the GPU** when its extension's manifest names `gpu`, as a node's `prepare` and `run` are: for the whole run, through the same seven functions of the host's table. The table doesn't change; neither does the extension API, 1.1. Its check isn't lent it, nor is a Python workflow.
+- **Its buffers are the run's:** granted from the extensions' one budget, and freed by the extension or else by the host when the run ends, whether it finished, failed or was cancelled. A run that holds the GPU for minutes holds its buffers that long, and other extensions' nodes share what is left of the budget.
+- **The SDK's `Instrument::gpu`** gives the run its `Gpu`, as `Host::gpu` gives a node's call.
+- **The extensions' budget is 1,024 MiB by default,** not 512: `depth.map` holds 45 bytes a pixel on the GPU, 857 MiB for a full frame of the MIChrome 20. The GPU's budgets share 9 GB of its 12; the camera's, the compute jobs' and the extensions' reserve 5 of them.
+- **An extension can't see why the host refused it.** The host says why in the call's failure, which a run that fails reports; a run that goes on without the GPU, as `depth.map` does on the CPU, can only say which of its steps was refused.
+- **Its copies go through the host,** as a node's do: a frame the workflow reads comes to its memory, and goes up to the GPU again. For `depth.map` on a full frame they are a third of the GPU's time; a frame lent on the device would save both, a change to the API left for later.
+- **Costs:** a workflow's buffers live as long as its run, so a long run can starve the nodes of the budget; and the budget is reserved whether or not anything uses it.

@@ -3,9 +3,10 @@ name = "Depth from focus"
 publisher = "Tetera"
 version = "0.1.0"
 license = "MIT"
-description = "From a z-stack, a map of where each pixel is sharpest, how sure that is, and one picture sharp everywhere."
+description = "From a z-stack, a map of where each pixel is sharpest, how sure that is, and one picture sharp everywhere, on the CPU or the GPU."
 extension-api = "^1.1"
 kind = "rust"
+permissions = ["gpu"]
 
 [provides]
 workflows = ["depth.map"]

@@ -33,6 +33,16 @@ enum Params {
     Panics,
     /// Only logs, and gives its result.
     Nothing,
+    /// On the GPU (P3.06b): a buffer of `bytes`, the first of them written and read back; the
+    /// buffer never freed, if it `leaks`, for the host to free at the run's end; and held
+    /// until the run is cancelled, if it `holds`.
+    Gpu {
+        bytes: usize,
+        #[serde(default)]
+        leaks: bool,
+        #[serde(default)]
+        holds: bool,
+    },
 }
 
 /// The workflow.
@@ -76,8 +86,42 @@ impl Workflow for Does {
                 instrument.log(Level::Info, "nothing to do");
                 Ok(json!({ "did": "nothing" }))
             }
+            Params::Gpu {
+                bytes,
+                leaks,
+                holds,
+            } => on_the_gpu(instrument, bytes, leaks, holds),
         }
     }
+}
+
+fn on_the_gpu(
+    instrument: &Instrument<'_>,
+    bytes: usize,
+    leaks: bool,
+    holds: bool,
+) -> Result<Value, Stop> {
+    let gpu = instrument.gpu();
+    let mut buffer = gpu.alloc(bytes)?;
+    let written: Vec<u8> = (1..=bytes.min(4) as u8).collect();
+    buffer.upload(0, &written)?;
+    let mut back = vec![0_u8; written.len()];
+    buffer.download(0, &mut back)?;
+    if holds {
+        // Each call says *cancelled* once the run is.
+        loop {
+            if let Err(stop) = instrument.progress(0.5, "holding a buffer") {
+                if leaks {
+                    std::mem::forget(buffer);
+                }
+                return Err(stop);
+            }
+        }
+    }
+    if leaks {
+        std::mem::forget(buffer);
+    }
+    Ok(json!({ "back": back }))
 }
 
 fn until_stopped(instrument: &Instrument<'_>) -> Result<(), Stop> {

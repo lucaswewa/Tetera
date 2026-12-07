@@ -6,6 +6,9 @@
 //!   with the `instrument` permission. Reading a saved dataset needs none (API 1.1).
 //! - **Frames** it takes, or reads from datasets, are the run's memory, lent to the workflow
 //!   until it releases them, or the run ends.
+//! - **The GPU** is lent to a Rust workflow's run whose extension names the `gpu` permission
+//!   (P3.06b), as to a node's `prepare` and `run`: its buffers are the run's, freed when it
+//!   ends, and counted against the extensions' budget while they live.
 //! - **In Rust or in Python:** `Calls` checks and answers each call the same way. A Rust
 //!   workflow runs in the server; a Python one in a worker of its own (`worker/work.rs`).
 //! - **Cancelled,** every call says so. A Rust workflow that still runs after a while is
@@ -339,6 +342,9 @@ impl Loaded {
             grace,
         } = run;
         let mut call = Call::to(&self.id);
+        // The GPU, for the whole run, to an extension whose manifest names `gpu` (P3.06b): its
+        // buffers are the call's, freed when the run ends, cancelled or not.
+        call.gpu = Some(self.gpu.clone());
         let maker = Maker {
             extension: Some(self.id.clone()),
             version: self.version.clone(),

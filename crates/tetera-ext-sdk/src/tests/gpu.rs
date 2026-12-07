@@ -298,6 +298,26 @@ fn a_kernel_runs_on_a_buffer_that_frees_itself() {
 }
 
 #[test]
+fn a_workflows_run_reaches_the_hosts_gpu_as_a_node_does() {
+    let mut fake = Fake::default();
+    // SAFETY: the table is static, and the fake outlives the instrument, on this thread.
+    let instrument = unsafe { crate::Instrument::new(&FAKE, (&raw mut fake).cast()) };
+    let gpu = instrument.gpu();
+    let mut buffer = gpu.upload(&[1.0_f32, 2.0]).unwrap();
+    buffer.upload(4, &[3.0_f32]).unwrap();
+    let mut back = [0.0_f32; 2];
+    buffer.download(0, &mut back).unwrap();
+    assert_eq!(back, [1.0, 3.0]);
+    drop(buffer);
+    assert_eq!(
+        fake.freed.len(),
+        1,
+        "freed through the host when it dropped"
+    );
+    assert!(fake.buffers.is_empty());
+}
+
+#[test]
 fn a_launch_is_counted_and_its_grid_checked_before_the_host_is_asked() {
     let mut fake = Fake::default();
     let gpu = Gpu::new(&FAKE, (&raw mut fake).cast());

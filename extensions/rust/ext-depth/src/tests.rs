@@ -1,6 +1,6 @@
-use crate::depth::{Peaks, blend, confidence_of, gaussian_peak, picture, weight};
-use crate::focus::{luma, modified_laplacian, sum_modified_laplacian, window_sum};
-use crate::workflow::{DepthMap, LEAST, Params, spacing, spread, stack};
+use crate::depth::{Peaks, confidence_of, gaussian_peak, rounded, weight};
+use crate::focus::{fixed, luma, modified_laplacian, sum_modified_laplacian, unfixed, window_sum};
+use crate::workflow::{DepthMap, Device, LEAST, Params, spacing, spread, stack};
 use serde_json::json;
 use tetera_ext_sdk::Workflow;
 use tetera_ext_sdk::instrument::{DatasetAbout, Geometry, Objective, Place, Position};
@@ -106,25 +106,56 @@ fn the_window_sum_is_the_sum_over_the_window_cut_to_the_frame() {
         (70, 5, 4),
         (130, 3, 1),
         (4, 4, 9),
+        // Taller than a band of rows, and than two with a window across their seams.
+        (7, 150, 3),
+        (3, 200, 70),
     ] {
         let values = noise((width * height + radius) as u64, width * height);
         let got = window_sum(&values, width, radius);
+        let columns = |x: usize| x.saturating_sub(radius)..=(x + radius).min(width - 1);
+        let rows = |y: usize| y.saturating_sub(radius)..=(y + radius).min(height - 1);
+        // Each row's sum by hand, in fixed point, as a float.
+        let across =
+            |x: usize, y: usize| unfixed(columns(x).map(|xx| fixed(values[y * width + xx])).sum());
         for y in 0..height {
             for x in 0..width {
-                let mut want = 0.0f64;
-                for yy in y.saturating_sub(radius)..=(y + radius).min(height - 1) {
-                    for xx in x.saturating_sub(radius)..=(x + radius).min(width - 1) {
-                        want += f64::from(values[yy * width + xx]);
+                let mut near = 0.0f64;
+                for yy in rows(y) {
+                    for xx in columns(x) {
+                        near += f64::from(values[yy * width + xx]);
                     }
                 }
-                let g = f64::from(got[y * width + x]);
+                let exact = unfixed(rows(y).map(|yy| fixed(across(x, yy))).sum());
+                let g = got[y * width + x];
+                assert_eq!(g, exact, "{width} × {height}, r {radius}, ({x}, {y})");
                 assert!(
-                    (g - want).abs() < 1e-4,
-                    "{width} × {height}, r {radius}, ({x}, {y}): {g} for {want}"
+                    (f64::from(g) - near).abs() < 1e-4,
+                    "{width} × {height}, r {radius}, ({x}, {y}): {g} for {near}"
                 );
             }
         }
     }
+}
+
+#[test]
+fn the_window_s_fixed_point_is_2_to_the_minus_40() {
+    assert_eq!(fixed(1.0), 1 << 40);
+    assert_eq!(fixed(0.0), 0);
+    assert_eq!(fixed(2f32.powi(-40)), 1);
+    assert_eq!(fixed(0.75 * 2f32.powi(-40)), 0, "under a unit, dropped");
+    assert_eq!(fixed(f32::MIN_POSITIVE), 0);
+    assert_eq!(fixed(4.0), 1 << 42);
+    assert_eq!(unfixed(1 << 40), 1.0);
+    assert_eq!(unfixed(3), 3.0 * 2f32.powi(-40));
+    // A float of 2⁻¹⁷ or more comes back as it was.
+    for v in noise(5, 1_000) {
+        let v = 4.0 * v + 2f32.powi(-17);
+        assert_eq!(unfixed(fixed(v)), v, "{v}");
+    }
+    // The nearest float: 2⁴⁰ + 1 units is 1 to 24 bits.
+    assert_eq!(unfixed((1 << 40) + 1), 1.0);
+    // The most a window holds: 4 at each of 201 × 201 pixels.
+    assert_eq!(unfixed(201 * 201 * fixed(4.0)), 161_604.0);
 }
 
 /// A Gaussian of `sigma` planes peaking at `mu`, at plane `k`.
@@ -157,15 +188,43 @@ fn the_gaussian_through_three_points_finds_a_gaussian_s_peak() {
     assert_eq!(gaussian_peak(2.5, 2.0, 1.0), -0.5);
 }
 
-/// Pixels' measures along a stack, one row a plane, through [`Peaks`].
+/// Pixels' measures along a stack, one row a plane, through [`Peaks`], in black.
 fn peaks(curves: &[Vec<f32>]) -> Peaks {
+    let black = vec![vec![0; 3 * curves[0].len()]; curves.len()];
+    coloured(curves, &black)
+}
+
+/// Pixels' measures along a stack, one row a plane, and their colours, through [`Peaks`].
+fn coloured(curves: &[Vec<f32>], colours: &[Vec<u8>]) -> Peaks {
     let pixels = curves[0].len();
     let mut peaks = Peaks::new(pixels);
-    for (k, plane) in curves.iter().enumerate() {
+    for (k, (plane, rgb)) in curves.iter().zip(colours).enumerate() {
         assert_eq!(peaks.planes(), k as u32);
-        peaks.add(plane, k.checked_sub(1).map(|b| curves[b].as_slice()));
+        let before = k.checked_sub(1);
+        peaks.add(
+            plane,
+            rgb,
+            before.map(|b| (curves[b].as_slice(), colours[b].as_slice())),
+        );
     }
     peaks
+}
+
+/// P3.06a's picture all in focus, made in a second pass: every plane, `colours`, blended in
+/// turn by its weight at each pixel's plane, `plane`.
+fn blended(colours: &[Vec<u8>], plane: &[f32]) -> Vec<u8> {
+    let mut sums = vec![0.0f32; 3 * plane.len()];
+    for (k, rgb) in colours.iter().enumerate() {
+        for (p, &at) in plane.iter().enumerate() {
+            let w = weight(k, at);
+            if w > 0.0 {
+                for c in 0..3 {
+                    sums[3 * p + c] += w * f32::from(rgb[3 * p + c]);
+                }
+            }
+        }
+    }
+    sums.into_iter().map(rounded).collect()
 }
 
 #[test]
@@ -357,14 +416,62 @@ fn each_plane_weighs_by_how_near_it_is_to_the_pixel_s_depth() {
         let sum: f32 = (0..10).map(|k| weight(k, p)).sum();
         assert!((sum - 1.0).abs() < 1e-6, "{p}");
     }
-    let plane = [4.3, 0.0];
-    let mut sums = vec![0.0; 6];
-    for k in 0..7 {
-        let colour = [10 * k as u8, 200, 255, 9, 99, 250];
-        blend(&mut sums, &colour, k, &plane);
+    // Two pixels, peaking at planes 4 and 0, the first sharpest at 4.3.
+    let curves: Vec<Vec<f32>> = (0..7)
+        .map(|k| vec![10.0 - (k as f32 - 4.0).abs(), 10.0 - k as f32])
+        .collect();
+    let colours: Vec<Vec<u8>> = (0..7)
+        .map(|k| vec![10 * k as u8, 200, 255, 9, 99, 250])
+        .collect();
+    let peaks = coloured(&curves, &colours);
+    assert_eq!(peaks.picture(&[4.3, 0.0]), [43, 200, 255, 9, 99, 250]);
+    assert_eq!(rounded(-3.0), 0);
+    assert_eq!(rounded(255.6), 255);
+    assert_eq!(rounded(0.5), 1);
+    assert_eq!(rounded(254.49), 254);
+}
+
+#[test]
+fn one_pass_s_picture_is_the_blend_of_every_plane_bit_for_bit() {
+    let (planes, pixels) = (9, 600);
+    let mut curves: Vec<Vec<f32>> = (0..planes).map(|k| noise(k as u64 + 3, pixels)).collect();
+    // Peaks at every plane, the ends too, and ties.
+    for p in 0..pixels {
+        curves[p % planes][p] += 1.0;
     }
-    assert_eq!(picture(&sums), [43, 200, 255, 9, 99, 250]);
-    assert_eq!(picture(&[-3.0, 255.6, 0.5]), [0, 255, 1]);
+    for p in (0..pixels).step_by(13) {
+        curves[2][p] = 5.0;
+        curves[6][p] = 5.0;
+    }
+    let colours: Vec<Vec<u8>> = (0..planes)
+        .map(|k| {
+            noise(k as u64 + 40, 3 * pixels)
+                .into_iter()
+                .map(|v| (v * 255.0) as u8)
+                .collect()
+        })
+        .collect();
+    let peaks = coloured(&curves, &colours);
+    // Marked and not, and planes rounded to the peak's, or between it and either side.
+    for least in [0.0, 0.5] {
+        let z: Vec<f64> = (0..planes).map(|k| k as f64).collect();
+        let depths = peaks.depths(&z, least);
+        assert!(depths.marked() > 0 || least == 0.0);
+        assert_eq!(
+            peaks.picture(&depths.plane),
+            blended(&colours, &depths.plane),
+            "least {least}"
+        );
+    }
+    // A pixel's plane anywhere within half a plane of its peak's.
+    let plane: Vec<f32> = (0..pixels)
+        .map(|p| {
+            let m = (0..planes).fold(0, |m, k| if curves[k][p] > curves[m][p] { k } else { m });
+            m as f32 + noise(p as u64, 1)[0] - 0.5
+        })
+        .map(|p| p.clamp(0.0, (planes - 1) as f32))
+        .collect();
+    assert_eq!(peaks.picture(&plane), blended(&colours, &plane));
 }
 
 /// A `size` × `size` picture in colour: a checkerboard of `cell` pixels in the left half if
@@ -398,19 +505,13 @@ fn each_half_s_depth_and_picture_come_from_its_sharp_plane() {
         half(size, 3, Some(false)),
         half(size, 3, None),
     ];
-    let mut peaks = Peaks::new(size * size);
-    let mut before: Option<Vec<f32>> = None;
-    for plane in &planes {
-        let measure = sum_modified_laplacian(&luma(plane), size, 1, radius);
-        peaks.add(&measure, before.as_deref());
-        before = Some(measure);
-    }
+    let measures: Vec<Vec<f32>> = planes
+        .iter()
+        .map(|plane| sum_modified_laplacian(&luma(plane), size, 1, radius))
+        .collect();
+    let peaks = coloured(&measures, &planes);
     let depths = peaks.depths(&[5.0, 6.0, 7.0, 8.0], LEAST);
-    let mut sums = vec![0.0; size * size * 3];
-    for (k, plane) in planes.iter().enumerate() {
-        blend(&mut sums, plane, k, &depths.plane);
-    }
-    let focused = picture(&sums);
+    let focused = peaks.picture(&depths.plane);
     // Away from the seam, by more than the window and the Laplacian's reach.
     let reach = radius + 2;
     for y in 0..size {
@@ -442,7 +543,22 @@ fn the_params_have_their_defaults_and_are_checked() {
         (p.recipe.as_str(), p.tile.as_deref()),
         ("raw-to-colour", None)
     );
+    assert_eq!(p.device, Device::Auto);
     assert!(DepthMap.check(&p).is_ok());
+    for (named, device) in [
+        ("auto", Device::Auto),
+        ("cpu", Device::Cpu),
+        ("gpu", Device::Gpu),
+    ] {
+        let p: Params = serde_json::from_value(json!({ "dataset": "d", "device": named })).unwrap();
+        assert_eq!(p.device, device);
+    }
+    let err = serde_json::from_value::<Params>(json!({ "dataset": "d", "device": "GPU" }));
+    assert!(
+        err.unwrap_err()
+            .to_string()
+            .contains("unknown variant `GPU`")
+    );
     assert!(serde_json::from_value::<Params>(json!({ "dataset": "d", "radius": 3 })).is_err());
     for (bad, why) in [
         (
