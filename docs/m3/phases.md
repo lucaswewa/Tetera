@@ -71,8 +71,8 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 | [P3.06a](#p306a-depth-from-focus) | Depth from focus *(spec-first)* | P3.05b | 1,210 | 1,570 | G1, G2 |
 | [P3.06b](#p306b-depth-from-focus-on-the-gpu) | Depth from focus on the GPU | P3.06a | 1,070 | 1,390 | G1, G1c |
 | [P3.07a](#p307a-volumes-in-levels) | Volumes in levels | P3.06b | 940 | 1,220 | G1, G1p |
-| [P3.07a′](#p307a-volumes-over-http) | Volumes over HTTP | P3.07a | 895 | 1,160 | G1 |
-| [P3.07b](#p307b-3d-volume) | 3D volume | P3.07a′ | 790 | 1,030 | G1, G2 |
+| [P3.07a′](#p307a-volumes-over-http) | Volumes over HTTP | P3.07a | 785 | 1,020 | G1 |
+| [P3.07b](#p307b-3d-volume) | 3D volume | P3.07a′ | 900 | 1,170 | G1, G2 |
 | [P3.08](#p308-object-recognition) | Object recognition *(spec-first)* | P3.07b | 1,120 | 1,460 | G1, G1p |
 | [P3.09a](#p309a-histo-scan-the-overview-the-tissue-and-the-focus-map) | Histo scan: the overview, the tissue and the focus map *(spec-first)* | P3.08 | 1,290 | 1,680 | G1, G1p, G2 |
 | [P3.09b](#p309b-the-histo-scan) | The histo scan. **Checkpoint D** | P3.09a | 1,160 | 1,510 | G1, **G2** |
@@ -717,24 +717,22 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 | Depends on | P3.07a |
 | ADRs | 0033, amended |
 | Gates | G1 |
-| First estimate | code 300 (the three routes, found by ID, a 404 for what isn't a finished volume 60; `meta` 30; the header 40; `slice` along x, y or z at a level 50; `brick`: the box cut at the edge, the finest level that holds the voxels asked for 60; 8 bits through a look, or the volume's own samples 40; the routes registered 20) · tests 300 · examples 260 (`volume-routes` 150; the page 110) · docs-as-code 20 · glue 15 = **895** (1,160 at ×1.3). From P3.07a's split, before its code |
+| First estimate | code 300 (the three routes, found by ID, a 404 for what isn't a finished volume 60; `meta` 30; the header 40; `slice` along x, y or z at a level 50; `brick`: the box cut at the edge, the finest level that holds the voxels asked for 60; 8 bits through a look, or the volume's own samples 40; the routes registered 20) · tests 300 · examples 150 (`volume-routes`) · docs-as-code 20 · glue 15 = **785** (1,020 at ×1.3). From P3.07a's split, before its code; the page, 110, moved to P3.07b at its second estimate |
 
 **Goal.** A volume served as slices and boxes of voxels that VTK.js can draw.
 
 **Scope.**
 
 - **Three routes,** under `/api/v1/volume/{artifact}/`: `meta`; `slice`, along x, y or z, at a level; `brick`, a box of voxels, at the finest level that holds a set number of voxels. Binary: a 64-byte header, then the voxels, 8-bit by default.
-- **A page,** written for the example without a library: slices through the volume on a canvas (Q71). VTK.js comes with M4.
+**Out of scope.** Drawing in 3D (M4). The page (P3.07b).
 
-**Out of scope.** Drawing in 3D (M4).
-
-**Try it.** `volume-routes` (`tetera-api`): a test extension's volume, its slices on the page, and a brick's header and size printed.
+**Try it.** `volume-routes` (`tetera-api`): a test extension's volume, its slices along each axis checked, and a brick's header, size and time printed.
 
 **Done when.** A brick of up to 512³ voxels comes back in under a second. Slices along each axis match the planes written.
 
 **Tests.** Slices and bricks against the voxels written; a box past the edge, cut; the header's fields; the look and the volume's own samples. **Broken on purpose:** the brick's level choice.
 
-**Open questions.** Q71.
+**Open questions.** None.
 
 ---
 
@@ -746,7 +744,7 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 | Depends on | P3.07a′ |
 | ADRs | — |
 | Gates | G1, G2 (the lock file) |
-| First estimate | code 300 · tests 300 · examples 120 · docs-as-code 30 · glue 40 = **790** (1,030 at ×1.3) |
+| First estimate | code 300 · tests 300 · examples 230 (`volume` 120; the page, from P3.07a′, 110) · docs-as-code 30 · glue 40 = **900** (1,170 at ×1.3) |
 
 **Goal.** A z-stack becomes a 3D volume, with its true voxel size.
 
@@ -755,16 +753,17 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 - **`volume.make`,** a compute workflow: a z-stack dataset, or one tile of a tiled z-stack, to a volume. Its voxel is the pixel size across and the stack's step deep.
 - **In colour,** or as **absorbance** (optical density, −log₁₀ of the light let through), which shows stained tissue brightest in 3D.
 - **A crop,** to a box given in µm.
+- **A page,** written for the example without a library: a volume's slices through a point, on canvases, from P3.07a′'s routes (Q71). VTK.js comes with M4.
 
 **Out of scope.** Deconvolving the stack first. Volumes of a whole tiled scan.
 
-**Try it.** `volume` (`tetera-api`): a 21-plane stack at 50× made into a volume, its slices on P3.07a′'s page.
+**Try it.** `volume` (`tetera-api`): a 21-plane stack at 50× made into a volume, its slices on the page.
 
 **Done when.** The volume's voxel size matches the stack's geometry, and its slice along z at a nucleus's true depth shows that nucleus.
 
 **Tests.** The voxel size; absorbance on known values; the crop's edges. **Broken on purpose:** the voxel's depth.
 
-**Open questions.** None.
+**Open questions.** Q71.
 
 ---
 

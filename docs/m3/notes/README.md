@@ -23,7 +23,7 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P3.05b | Tiled z-stack | Done | [P3.05b](P3.05b-tiled-z-stack.md) |
 | P3.06a | Depth from focus | Done | [P3.06a](P3.06a-depth-from-focus.md) |
 | P3.06b | Depth from focus on the GPU | Done | [P3.06b](P3.06b-depth-from-focus-on-the-gpu.md) |
-| P3.07a | Volumes in levels | In review | [P3.07a](P3.07a-volumes-in-levels.md) |
+| P3.07a | Volumes in levels | Done | [P3.07a](P3.07a-volumes-in-levels.md) |
 | P3.07a′ | Volumes over HTTP | Not started | — |
 | P3.07b | 3D volume | Not started | — |
 | P3.08 | Object recognition | Not started | — |
