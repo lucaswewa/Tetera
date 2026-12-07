@@ -1,0 +1,21 @@
+[package]
+name = "ext-zstack"
+description = "Tetera's tiled z-stack (P3.05b): a z-stack at every tile of a grid, each centred on that tile's own focus, the focus tracked from tile to tile."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tetera-ext-sdk.workspace = true
+
+[lints]
+workspace = true
