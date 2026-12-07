@@ -306,6 +306,28 @@ pyramid.finish()?;
 - **When it is finished,** every pixel must have been given. The host makes the smaller levels: each half the one before, rounded up, until one fits a 256-pixel tile.
 - **A workflow's only.** A node's artifacts are kept once its run ends, so a node can't write one as it goes.
 
+### Volumes
+
+A volume's planes are its parts, from the lowest z, grey or in colour (P3.07a, [ADR-0033](../../docs/adr/0033-volumes-on-the-media-plane.md)):
+
+```rust
+use tetera_ext_sdk::artifact::{Contents, NewArtifact, Pixels, SampleType};
+
+let contents = Contents::Volume {
+    width, height, planes: 21, channels: 3, sample: SampleType::U8,
+    pixel_size_um: Some(0.048), z_step_um: Some(0.5),
+};
+let mut volume = instrument.artifacts().begin(&NewArtifact::new("stack", contents).dataset(&scan))?;
+for (z, plane) in planes.enumerate() {
+    volume = volume.part(z as u32, Pixels::U8(&plane))?;
+}
+volume.finish()?;
+```
+
+- **`channels`,** 1 or 3 (API 1.1): a plane's channels are interleaved, as an image's.
+- **A workflow's is written to disk plane by plane,** as each is given, so it may be larger than memory. A node's is kept once its run ends, as its other artifacts are.
+- **When it is finished,** every plane must have been given. The host makes its smaller levels: x and y halved at each, and z too once the voxels are near cubes, down to a level of 256 voxels a side or fewer.
+
 ## Testing a node without Tetera
 
 ```rust

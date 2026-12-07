@@ -400,6 +400,8 @@ It takes about half a minute. `-- --smoke` writes a 3,000 × 2,000 pyramid, in t
 
 `-- --python` writes the same pyramid from a Python workflow, `fixture.py_mosaic` in [`examples/python/mosaic.py`](examples/python/mosaic.py) (P3.02d′). Each tile goes through shared memory made for it alone. The Python worker's memory is read too, and must also stay under 512 MiB: it holds about 150, its own tiles' arrays among it. It takes about 30 s. With `--smoke`, the Python workflow runs only with `TETERA_PYTHON=1`.
 
+`-- --volume` writes a 2,048 × 2,048 × 200 colour volume instead, plane by plane: 2.5 GB, more than a run may hold at once (P3.07a). Its voxels are 0.25 µm wide and 1 µm deep. The server writes each plane as it comes, then makes the smaller levels: x and y halved at each, and z too from the level whose voxels are as wide as they are deep, 256 × 256 × 100 at the last. The server's memory grows by about 80 MiB. Each level's size and scale is printed and checked, and 17 of its voxels against halving. It takes about 20 s once built; `--smoke` writes 1,200 × 800 × 24.
+
 ## The stitch workflow
 
 ```bash

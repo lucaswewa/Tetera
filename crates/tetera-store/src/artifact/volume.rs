@@ -239,17 +239,14 @@ impl VolumeReader {
     }
 }
 
-/// The samples of `channels`, one after the other, as each voxel's together.
+/// The samples of `channels`, one after the other, as each voxel's together. One channel's are
+/// already so, and aren't copied.
 fn together<T: Copy>(apart: Vec<T>, channels: usize) -> Vec<T> {
-    if channels == 1 || apart.is_empty() {
+    if channels == 1 {
         return apart;
     }
-    let n = apart.len() / channels;
-    let mut voxels = vec![apart[0]; apart.len()];
-    for (c, samples) in apart.chunks_exact(n).enumerate() {
-        for (voxel, &sample) in voxels.chunks_exact_mut(channels).zip(samples) {
-            voxel[c] = sample;
-        }
-    }
-    voxels
+    let (apart, n) = (&apart, apart.len() / channels);
+    (0..n)
+        .flat_map(|i| (0..channels).map(move |c| apart[c * n + i]))
+        .collect()
 }

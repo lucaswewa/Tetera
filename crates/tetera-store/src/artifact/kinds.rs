@@ -570,7 +570,7 @@ impl Contents {
                 z_step_um,
                 levels,
                 ..
-            } if levels.is_empty() => {
+            } => {
                 *levels = volume_levels([*width, *height, *planes], *pixel_size_um, *z_step_um);
             }
             _ => {}

@@ -35,6 +35,13 @@ fn z_is_halved_once_the_voxels_are_near_cubes() {
     assert_eq!(deep[2], level([250, 250, 50], [4, 4, 2]));
     let near = volume_levels([1_000, 1_000, 100], Some(1.0), Some(1.414));
     assert_eq!(near[1], level([500, 500, 50], [2, 2, 2]));
+    // At √2 exactly, either leaves the next voxel as near a cube: z waits, being not less.
+    let at = volume_levels(
+        [1_000, 1_000, 100],
+        Some(1.0),
+        Some(std::f64::consts::SQRT_2),
+    );
+    assert_eq!(at[1], level([500, 500, 100], [2, 2, 1]));
     // A voxel whose side or depth isn't known is taken for a cube: z is halved with x and y.
     let cubes = [
         level([600, 40, 9], [1, 1, 1]),

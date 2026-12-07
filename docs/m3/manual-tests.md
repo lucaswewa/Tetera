@@ -217,3 +217,34 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] The same with `-- --smoke --gpu` — expect *`--gpu` needs the GPU, which the smoke run hasn't*, and P3.06a's smoke run, `smoke: ok`.
 - [ ] **Broken on purpose, the buffers' release:** in `crates/tetera-ext/src/workflows.rs`, `run_workflow`, after `let work = call.work.take()…`, add `std::mem::forget(std::mem::take(&mut call.buffers));`, the run's buffers never freed. Expect `TETERA_CUDA=1 cargo test -p tetera-ext --features cuda --lib workflows` to fail `lent_the_gpu_a_workflow_uses_its_buffers_and_the_run_frees_them`, 1,024 bytes left in use, and `a_runs_buffers_live_until_it_ends_and_are_freed_when_it_is_cancelled`, 4,096. Put it back.
 - **Result:** see the [notes](notes/P3.06b-depth-from-focus-on-the-gpu.md#manual-test).
+
+## P3.07a: Volumes in levels
+
+- **Prerequisites:** a build; `uv` for Python's tests.
+- [ ] `cargo test -p tetera-store volume` — expect 6 to pass. They check:
+  - the levels' rule at 50×, just either side of √2, for voxels of unknown size, for a single plane, down to 256 a side, and at most 24 levels;
+  - a colour volume written plane by plane, last plane first, each level as halving makes it, its axes `c, z, y, x` and its chunks a plane deep;
+  - 16-bit and float volumes, of deep voxels and of cubes;
+  - boxes at an edge, and boxes not in their level refused;
+  - other kinds of artifact refused, and so are levels given and 2 channels.
+- [ ] `cargo test -p tetera-ext --lib artifact` — expect 26 to pass. Among them:
+  - a workflow's colour volume, written plane by plane into the store, with its levels and voxels;
+  - a plane held only while it is written, and a plane given twice refused;
+  - a region refused, and a volume short of a plane refused at its finish, leaving nothing;
+  - a node's volume kept when its run ends.
+- [ ] `TETERA_PYTHON=1 cargo test -p tetera-ext --lib python_artifacts` — expect 9 to pass, a Python workflow's colour volume in the store among them.
+- [ ] `cd python/tetera-ext && uv run --frozen pytest -q tests/test_artifacts.py` — expect 26 to pass. Among them: a colour volume, each plane taken only once the one before was given; and a plane unlike the first, which drops the volume.
+- [ ] `cargo run --release -p tetera-api --example large-pyramid -- --volume` — expect:
+  - 2.52 GB written plane by plane, the server's memory growing by about 80 MiB, under 512;
+  - 4 levels: 2048 × 2048 × 200, 1024 × 1024 × 200, 512 × 512 × 200 and 256 × 256 × 100, the last with each voxel 8 × 8 × 2 of the finest;
+  - each level checked at 17 points.
+
+  About a minute with the build.
+- [ ] The same with `-- --smoke --volume` — expect 4 levels down to 150 × 100 × 12, and `smoke: ok`.
+- [ ] **Broken on purpose, the z-halving rule:**
+  - In `crates/tetera-store/src/artifact/kinds.rs`, in `volume_levels`, change `let deeper = cube && d > 1;` to `let deeper = d > 1;`, so that z is halved at every level.
+  - Expect `cargo test -p tetera-store volume` to fail `z_is_halved_once_the_voxels_are_near_cubes` and `each_samples_type_is_halved_to_its_nearest_through_planes_and_levels`.
+  - Expect `cargo test -p tetera-ext --lib artifact` to fail `a_workflows_volume_goes_to_the_store_a_plane_at_a_time`.
+  - Expect the smoke run to stop, its levels not the ones expected.
+  - Put it back.
+- **Result:** see the [notes](notes/P3.07a-volumes-in-levels.md#manual-test).

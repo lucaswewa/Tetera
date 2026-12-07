@@ -438,9 +438,8 @@ fn arrays(
     };
     let names: Vec<&str> = axes.iter().map(|(name, _)| *name).collect();
     let array = |(level, (shape, _)): (usize, &(Vec<u64>, Vec<f64>))| {
-        // All the channels together, a volume's planes apart.
+        // A volume's planes apart; the channels together, as they are never more than 3.
         let chunk = names.iter().zip(shape).map(|(name, &n)| match *name {
-            "c" => n,
             "z" => 1,
             _ => n.min(u64::from(CHUNK)),
         });
