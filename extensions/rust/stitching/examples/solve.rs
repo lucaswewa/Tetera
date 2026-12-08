@@ -6,14 +6,14 @@
 //! common shift is taken out; each tile over glass where the stage put it; and the wrong pair
 //! dropped.
 //!
-//! Run it with `cargo run --release -p ext-stitch --example solve`. `-- --seed N` makes
+//! Run it with `cargo run --release -p stitching --example solve`. `-- --seed N` makes
 //! another scan; `-- --smoke` takes smaller tiles, overlapping by 25 %, with stage errors of 5
 //! pixels and less tissue.
 
-use ext_stitch::synthetic::Grid;
-use ext_stitch::{Fate, Frame, Options, Tile, shifts, solve};
 use std::process::ExitCode;
 use std::time::Instant;
+use stitching::synthetic::Grid;
+use stitching::{Fate, Frame, Options, Tile, shifts, solve};
 
 /// The most a tile on tissue may be off, in pixels.
 const WITHIN: f64 = 0.5;

@@ -1,6 +1,6 @@
 [package]
 name = "ext-stitch"
-description = "Tetera's stitching (P3.02c, P3.02e): where each tile of a scan lies, from how it overlaps its neighbours, and the tiles blended into one picture."
+description = "Tetera's stitching as an extension (P3.02e, P3.09b): the workflow stitch.mosaic, from the library stitching."
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
@@ -9,14 +9,10 @@ repository.workspace = true
 publish.workspace = true
 
 [lib]
-crate-type = ["cdylib", "rlib"]
+crate-type = ["cdylib"]
 
 [dependencies]
-rayon.workspace = true
-rustfft.workspace = true
-schemars.workspace = true
-serde.workspace = true
-serde_json.workspace = true
+stitching.workspace = true
 tetera-ext-sdk.workspace = true
 
 [lints]

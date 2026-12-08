@@ -57,8 +57,59 @@ fn radius() -> f64 {
     Options::default().radius
 }
 
+/// What a stitch says of its progress: the share of it done, from 0 to 1, and what it is
+/// doing. [`Mosaic`]'s own run says it as the run's progress; a workflow that stitches within
+/// its own run gives the stitch a share of its progress.
+pub type Progress<'a> = &'a dyn Fn(f64, &str) -> Result<(), Stop>;
+
 /// The workflow.
 pub struct Mosaic;
+
+impl Mosaic {
+    /// Stitches as the workflow's run does, within another workflow's run: `params` checked as
+    /// the host checks the workflow's, and the progress said through `progress`.
+    pub fn run_with(
+        instrument: &Instrument<'_>,
+        params: Params,
+        progress: Progress<'_>,
+    ) -> Result<Value, Stop> {
+        Mosaic.check(&params)?;
+        let about = instrument.dataset_info(&params.dataset)?;
+        let options = Options {
+            radius: params.radius_px,
+            ..Options::default()
+        };
+        let frames = expected(&about)?;
+        let reader = Reader {
+            instrument,
+            about: &about,
+            recipe: &params.recipe,
+            progress,
+        };
+        let shifts = place(&reader, &frames, &options)?;
+        let placed = solve(&frames, &shifts, &options);
+        let layout = Layout::new(&placed.places, frames[0].size)?;
+        let name = params
+            .name
+            .unwrap_or_else(|| format!("{}, stitched", about.name));
+        let (mosaic, bands) = blend(&reader, &layout, &name, params.band_rows)?;
+        let (tiles, pairs) = tables(instrument, &about, &frames, &layout, &placed.ties)?;
+        let count = |f: fn(&Fate) -> bool| placed.ties.iter().filter(|t| f(&t.fate)).count();
+        Ok(json!({
+            "mosaic": mosaic,
+            "tiles": tiles,
+            "pairs": pairs,
+            "size": layout.size,
+            "pixel_size_um": about.geometry.pixel_size_um,
+            "radius_px": options.radius,
+            "places": layout.places,
+            "used": count(|f| matches!(f, Fate::Used { .. })),
+            "unsure": count(|f| matches!(f, Fate::Unsure)),
+            "missed": count(|f| matches!(f, Fate::Missed { .. })),
+            "bands": bands,
+        }))
+    }
+}
 
 impl Workflow for Mosaic {
     type Params = Params;
@@ -84,39 +135,9 @@ impl Workflow for Mosaic {
     }
 
     fn run(&self, instrument: &Instrument<'_>, params: Params) -> Result<Value, Stop> {
-        let about = instrument.dataset_info(&params.dataset)?;
-        let options = Options {
-            radius: params.radius_px,
-            ..Options::default()
-        };
-        let frames = expected(&about)?;
-        let reader = Reader {
-            instrument,
-            about: &about,
-            recipe: &params.recipe,
-        };
-        let shifts = place(&reader, &frames, &options)?;
-        let placed = solve(&frames, &shifts, &options);
-        let layout = Layout::new(&placed.places, frames[0].size)?;
-        let name = params
-            .name
-            .unwrap_or_else(|| format!("{}, stitched", about.name));
-        let (mosaic, bands) = blend(&reader, &layout, &name, params.band_rows)?;
-        let (tiles, pairs) = tables(instrument, &about, &frames, &layout, &placed.ties)?;
-        let count = |f: fn(&Fate) -> bool| placed.ties.iter().filter(|t| f(&t.fate)).count();
-        Ok(json!({
-            "mosaic": mosaic,
-            "tiles": tiles,
-            "pairs": pairs,
-            "size": layout.size,
-            "pixel_size_um": about.geometry.pixel_size_um,
-            "radius_px": options.radius,
-            "places": layout.places,
-            "used": count(|f| matches!(f, Fate::Used { .. })),
-            "unsure": count(|f| matches!(f, Fate::Unsure)),
-            "missed": count(|f| matches!(f, Fate::Missed { .. })),
-            "bands": bands,
-        }))
+        Self::run_with(instrument, params, &|done, message| {
+            instrument.progress(done, message)
+        })
     }
 }
 
@@ -154,6 +175,7 @@ struct Reader<'a> {
     instrument: &'a Instrument<'a>,
     about: &'a DatasetAbout,
     recipe: &'a str,
+    progress: Progress<'a>,
 }
 
 impl Reader<'_> {
@@ -234,9 +256,7 @@ fn place(
             }
         }
         let message = format!("placing: tile {} of {n} read", i + 1);
-        reader
-            .instrument
-            .progress(PLACING * (i + 1) as f64 / n as f64, &message)?;
+        (reader.progress)(PLACING * (i + 1) as f64 / n as f64, &message)?;
     }
     Ok(pairs.into_iter().zip(shifts).collect())
 }
@@ -314,7 +334,7 @@ fn blend(
         bands += 1;
         let done = f64::from(band_rows.end) / f64::from(height);
         let message = format!("blending: {} of {height} rows", band_rows.end);
-        instrument.progress(PLACING + (1.0 - PLACING) * done, &message)?;
+        (reader.progress)(PLACING + (1.0 - PLACING) * done, &message)?;
     }
     Ok((mosaic.finish()?, bands))
 }

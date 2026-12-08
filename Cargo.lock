@@ -764,11 +764,7 @@ dependencies = [
 name = "ext-stitch"
 version = "0.1.0"
 dependencies = [
- "rayon",
- "rustfft",
- "schemars",
- "serde",
- "serde_json",
+ "stitching",
  "tetera-ext-sdk",
 ]
 
@@ -2094,6 +2090,18 @@ checksum = "a6cd504cecbfe7eef649988840f9a6cb768d11085efec138f8e99f160632d867"
 dependencies = [
  "cc",
  "rsqlite-vfs",
+]
+
+[[package]]
+name = "stitching"
+version = "0.1.0"
+dependencies = [
+ "rayon",
+ "rustfft",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tetera-ext-sdk",
 ]
 
 [[package]]
