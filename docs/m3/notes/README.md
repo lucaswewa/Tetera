@@ -25,7 +25,7 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P3.06b | Depth from focus on the GPU | Done | [P3.06b](P3.06b-depth-from-focus-on-the-gpu.md) |
 | P3.07a | Volumes in levels | Done | [P3.07a](P3.07a-volumes-in-levels.md) |
 | P3.07a′ | Volumes over HTTP | Done | [P3.07a′](P3.07a2-volumes-over-http.md) |
-| P3.07b | 3D volume | In review | [P3.07b](P3.07b-3d-volume.md) |
+| P3.07b | 3D volume | Done | [P3.07b](P3.07b-3d-volume.md) |
 | P3.07b′ | The volume's page | Not started | — |
 | P3.08 | Object recognition | Not started | — |
 | P3.09a | Histo scan: the overview, the tissue and the focus map | Not started | — |
