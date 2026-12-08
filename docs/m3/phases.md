@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approval** of 2026-12-04, with the owner's answers to Q63–Q66 and the agent's to Q67–Q73 |
-| Covers | Every phase of Milestone 3, extension nodes and workflows: P3.01 to P3.10, the plan's ten phases split into 19, and P3.02a′, P3.02c′, P3.02d′, P3.03a′, P3.04b, P3.05a′, P3.07a′ and P3.07b′ from splits before their code: 27 |
+| Covers | Every phase of Milestone 3, extension nodes and workflows: P3.01 to P3.10, the plan's ten phases split into 19, and P3.02a′, P3.02c′, P3.02d′, P3.03a′, P3.04b, P3.05a′, P3.07a′, P3.07b′ and P3.09a′ from splits before their code: 28 |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.12](../implementation-plan.md#612-extensions) gives the design, its [§9](../implementation-plan.md#milestone-3-extension-nodes-and-workflows) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | M2 as merged (`b8fd2bb`); [M2's retrospective](../m2/retrospective.md), what M3 inherits and how estimates went; OScope's documents on stitching, deep zoom and volumes (its ADRs 0027–0029), read for their ideas under ADR-0002 |
 
@@ -75,8 +75,9 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 | [P3.07b](#p307b-3d-volume) | 3D volume | P3.07a′ | 790 | 1,030 | G1, G2 |
 | [P3.07b′](#p307b-the-volumes-page) | The volume's page | P3.07b | 110 | 140 | G1 |
 | [P3.08](#p308-object-recognition) | Object recognition *(spec-first)* | P3.07b | 1,120 | 1,460 | G1, G1p |
-| [P3.09a](#p309a-histo-scan-the-overview-the-tissue-and-the-focus-map) | Histo scan: the overview, the tissue and the focus map *(spec-first)* | P3.08 | 1,290 | 1,680 | G1, G1p, G2 |
-| [P3.09b](#p309b-the-histo-scan) | The histo scan. **Checkpoint D** | P3.09a | 1,160 | 1,510 | G1, **G2** |
+| [P3.09a](#p309a-histo-scan-the-overview-and-the-tissue) | Histo scan: the overview and the tissue *(spec-first)* | P3.08 | 1,340 | 1,740 | G1, G1p, G2 |
+| [P3.09a′](#p309a-histo-scan-the-focus-map) | Histo scan: the focus map *(spec-first)* | P3.09a | 580 | 755 | G1 |
+| [P3.09b](#p309b-the-histo-scan) | The histo scan. **Checkpoint D** | P3.09a′ | 1,160 | 1,510 | G1, **G2** |
 | [P3.10](#p310-milestone-3-close) | Milestone 3 close | All of M3 | 930 | 1,210 | **G3** |
 | | **In all** | | **23,740** | **30,870** | |
 
@@ -833,37 +834,69 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 
 ---
 
-## P3.09a: Histo scan: the overview, the tissue and the focus map
+## P3.09a: Histo scan: the overview and the tissue
 
 | | |
 |---|---|
-| Crates | `extensions/rust/ext-histo` (new), `tetera-workflows`, `tetera-ext-sdk`, `python/tetera-ext` |
+| Crates | `extensions/rust/ext-histo` (new), `tetera-workflows`, `tetera-imaging`, `tetera-ext-sdk`, `python/tetera-ext` |
 | Depends on | P3.08 |
 | ADRs | 0029, amended |
 | Gates | G1, G1p, G2 (the lock file) |
-| First estimate | code 560 (binning for workflows 120; the overview 120; the tissue and its regions 140; the focus map 180) · tests 520 · examples 140 · docs-as-code 30 · glue 40 = **1,290** (1,680 at ×1.3) |
+| First estimate | code 485 (binning for workflows, and a dark chosen by its bits too 105; the overview 180; the tissue and its regions 150; its artifacts 50) · tests 490 · examples 260 · docs-as-code 70 · glue 35 = **1,340** (1,740 at ×1.3), after the focus map's split into P3.09a′ |
 
 *Spec-first: the notes open with the method and its literature.*
 
-**Goal.** Find the tissue on a slide quickly, and where its surface lies.
+**Goal.** Find the tissue on a slide quickly.
 
 **Scope.**
 
 - **Binning for workflows:** the camera call takes one of the camera's binned modes. Frames come smaller and faster, and are put back at the end.
 - **The overview:** a fast, binned pass over the slide's rectangle at the fitted objective (Q73), with a small overlap, at one z. Its tiles are placed by the stage's positions and the geometry, which is close enough at this scale.
 - **The tissue:** the overview's optical density, thresholded (Otsu, 1979), its holes filled and specks removed. Its regions are its connected parts, each as a box with a margin; boxes close together are merged.
-- **The focus map:** autofocus at points spread over the tissue, then a smooth surface fitted to them by least squares (a plane while there are few points, then a quadratic), the worst-fitting point dropped while it misses by more than half the depth of field.
-- **Its artifacts:** the overview, the tissue mask, the regions, and the focus points.
+- **Its artifacts:** the overview, the tissue mask and the regions.
 
-**Literature.** Otsu (1979); Montalto et al. (2011), *Autofocus methods of whole slide imaging systems*.
+**Literature.** Otsu (1979).
+
+**Out of scope.** The focus map (P3.09a′). The scan of the tissue (P3.09b). Changing objectives in a run (Q73).
+
+**Try it.** `histo-overview` (`tetera-api`): a 10 × 8 mm rectangle on the simulator, its tissue against the ground truth.
+
+**Done when.** The tissue mask agrees with the ground truth on 95 % of the overview.
+
+**Tests.** Binning, and its return at a run's end and at a fault; a dark chosen by its bits; the threshold on made-up pictures; holes and specks at their sizes' edges; regions merged; tiles placed by their positions. **Broken on purpose:** the camera's return after binning, and the tissue's level.
+
+**Open questions.** Q73.
+
+---
+
+## P3.09a′: Histo scan: the focus map
+
+| | |
+|---|---|
+| Crates | `extensions/rust/ext-histo` |
+| Depends on | P3.09a |
+| ADRs | — |
+| Gates | G1 |
+| First estimate | code 200 (points spread over the tissue 50; autofocus at each, those on glass skipped 40; a plane or a quadratic by least squares 60; the worst point dropped 20; its artifacts 30) · tests 230 · examples 120 · docs-as-code 25 · glue 5 = **580** (755 at ×1.3), split from P3.09a |
+
+*Spec-first: the notes open with the method and its literature.*
+
+**Goal.** Know where the tissue's surface lies before its tiles are taken.
+
+**Scope.**
+
+- **The focus map:** autofocus at points spread over the tissue, then a smooth surface fitted to them by least squares (a plane while there are few points, then a quadratic), the worst-fitting point dropped while it misses by more than half the depth of field.
+- **Its artifacts:** the focus points, and the surface.
+
+**Literature.** Montalto et al. (2011), *Autofocus methods of whole slide imaging systems*.
 
 **Out of scope.** The scan of the tissue (P3.09b). Changing objectives in a run (Q73).
 
-**Try it.** `histo-overview` (`tetera-api`): a 10 × 8 mm rectangle on the simulator, its tissue and focus map against the ground truth.
+**Try it.** `histo-overview` (`tetera-api`) gains the focus map, against the true surface over tissue.
 
-**Done when.** The tissue mask agrees with the ground truth on 95 % of the overview, and the focus map is within a quarter of the depth of field of the true surface over tissue.
+**Done when.** The focus map is within a quarter of the depth of field of the true surface over tissue.
 
-**Tests.** Binning, and its return at a run's end and at a fault; the threshold on made-up pictures; regions merged; the surface's fit with outliers; points on glass skipped. **Broken on purpose:** the outlier's rejection, and the camera's return after binning.
+**Tests.** The surface's fit with outliers; a plane while there are few points; points over tissue only; points on glass skipped. **Broken on purpose:** the outlier's rejection.
 
 **Open questions.** Q73.
 
@@ -874,7 +907,7 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 | | |
 |---|---|
 | Crates | `extensions/rust/ext-histo`, `tetera-api` |
-| Depends on | P3.09a |
+| Depends on | P3.09a′ |
 | ADRs | — |
 | Gates | G1, **G2** (Checkpoint D) |
 | First estimate | code 480 (the tiles over tissue 140; the stitch in the run 160; the stages, progress and cancel 120; wiring 60) · tests 440 · examples 160 · docs-as-code 40 · glue 40 = **1,160** (1,510 at ×1.3) |
@@ -883,7 +916,7 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 
 **Scope.**
 
-- **`histo.scan`:** the overview, the tissue and the focus map (P3.09a); then tiles over the tissue only, each at the focus map's z; then each region stitched (P3.02c to P3.02e) into a large pyramid, which the tile route serves (P3.03a).
+- **`histo.scan`:** the overview and the tissue (P3.09a) and the focus map (P3.09a′); then tiles over the tissue only, each at the focus map's z; then each region stitched (P3.02c to P3.02e) into a large pyramid, which the tile route serves (P3.03a).
 - **Its progress, by stages.** A cancel at any time keeps what is done.
 - **Checkpoint D,** which the owner runs: a histo scan on the simulator, opened in a browser and zoomed from the whole slide to single nuclei.
 

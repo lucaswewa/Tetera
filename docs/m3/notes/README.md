@@ -27,8 +27,9 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P3.07a′ | Volumes over HTTP | Done | [P3.07a′](P3.07a2-volumes-over-http.md) |
 | P3.07b | 3D volume | Done | [P3.07b](P3.07b-3d-volume.md) |
 | P3.07b′ | The volume's page | Done | [P3.07b′](P3.07b2-the-volumes-page.md) |
-| P3.08 | Object recognition | In review | [P3.08](P3.08-object-recognition.md) |
-| P3.09a | Histo scan: the overview, the tissue and the focus map | Not started | — |
+| P3.08 | Object recognition | Done | [P3.08](P3.08-object-recognition.md) |
+| P3.09a | Histo scan: the overview and the tissue | Not started | — |
+| P3.09a′ | Histo scan: the focus map | Not started | — |
 | P3.09b | The histo scan | Not started | — |
 | P3.10 | Milestone 3 close | Not started | — |
 
