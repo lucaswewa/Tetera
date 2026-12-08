@@ -434,7 +434,7 @@ The stitched scan, served a tile at a time in Deep Zoom's format (P3.03a), kept,
 5. The same tiles are fetched again, each now kept on the disk and the same bytes. Their median must be 1 ms or less; it is about 0.07 ms.
 6. The page, [`deep-zoom.html`](examples/deep-zoom.html), is served on a port the system picks, with the service's routes behind it, and its address printed.
 
-`-- --page` holds the page open until Enter: open its address in a browser on Windows. The picture opens fit to the window; drag to pan, and the wheel or a double click zooms about the pointer; 0 fits it again, and + and − zoom about the middle. `?black=&white=&gamma=` in the page's address are passed on to each tile.
+`-- --page` holds the page open until Enter: open its address in a browser on Windows. The picture opens fit to the window; drag to pan, and the wheel or a double click zooms about the pointer; 0 fits it again, and + and − zoom about the middle. `?black=&white=&gamma=` in the page's address are passed on to each tile. `?dzi=` given again lays more pictures over the first (P3.09b′), each placed by an `?at=` of the same order: `a,b,c,d,e,f`, the transform from its pixels to the first's, as a canvas's `setTransform` takes it; [`histo-scan`](#histo-scan) lays each region's mosaic over the slide.
 
 `-- --smoke` stitches 2 × 2 tiles of 912 × 608 on the CPU, and only prints the times, as it isn't optimised.
 
@@ -589,6 +589,27 @@ runs `ext-histo`'s `histo.overview` (P3.09a, P3.09a′) on the virtual instrumen
 On this PC, the simulator on the GPU: 8 × 10 tiles of 2,736 × 1,824 and 16 focus points in 101 s; tissue 68.4 % of the overview, above an optical density of 0.073; one region, the rectangle. It agrees with the truth at 96.4 % of 200,000 points: tissue it calls glass 1.6 %, glass it calls tissue 2.0 %. The truth's tissue holds fat and the lumens of vessels and glands, which take little or no stain. The closing finds them by the tissue about them: without it, the overview agreed at 94.6 % on the simulator's own surface, under the bar. The map is a quadratic through all 16 points, which miss it by 0.21 µm root mean square; against the truth at 5,452 points of tissue it misses by 0.26 µm at most, 0.03 of the depth of field of 7.87 µm, where the overview's one z would miss by 15.05 µm. About two minutes with the build.
 
 `-- --smoke` takes 0.6 × 0.4 mm on a 912 × 608 sensor on the CPU, its pixel 5 µm, at the truth's focus, and its focus map at 3 points, each searched ±1 depth of field: 3 × 3 tiles, and the same checks, in some 75 s unoptimised, as the gate runs it. [`ext-histo`'s README](../../extensions/rust/ext-histo/README.md) says what the workflow does.
+
+## Histo scan
+
+```bash
+cargo run --release -p tetera-api --features cuda --example histo-scan
+```
+
+runs `ext-histo`'s `histo.scan` (P3.09b′) on the virtual instrument: a slide from its rectangle to a stitched picture of each region of its tissue, against the simulator's truth, and shown on a page from the whole slide down to its nuclei. It becomes Checkpoint D's run in P3.09b″, its section in pieces.
+
+1. `ext-histo` is installed, and 10× calibrated: the dark, the flat, the pixel and the angle, the colour.
+2. The section is loaded again with the stronger surface of [the overview](#histo-overview)'s.
+3. A rectangle of 10 × 8 mm from (2,000, 2,000) µm, its focus found once, by autofocus, at the tissue nearest its middle.
+4. `histo.scan` over it: its overview binned 2 × 2, its pixel 10 µm, and its focus map at 16 points; then, a region at a time, the tiles over the tissue at 10 % overlap, unbinned, each at the map's z, and their stitch. Its progress is printed as it goes, and its log at the end.
+5. The tiles taken, against the whole grid's: there must be fewer for a smoke run. The simulator's tissue reaches every 10× field over the whole slide, its glass in patches smaller than a field, so the full run takes them all.
+6. Each tile's z against the truth's focus, the section's middle, at the tissue nearest the tile's middle within its field, on a grid of 11 points across it. Each must be within a quarter of the depth of field.
+7. Each region's tiles, as the stitch placed them, against where the simulator says each truly was. Those in a pair the stitch used must be within a pixel.
+8. The page, [`deep-zoom.html`](examples/deep-zoom.html), served on a port the system picks with the service behind it: the slide beneath, and each region's mosaic over it, placed by its corner on the stage and its geometry. Each mosaic's corners must lie on the slide, give or take a field, and each picture's DZI file must come through the page's server.
+
+On this PC, the simulator on the GPU: the scan of 10 × 8 mm in 8.7 min, its overview 8 × 10 tiles binned and its focus map a quadratic through 16 points; one region, the rectangle, 68.5 % tissue; 90 tiles over the tissue, of 90 in the whole grid, as the simulator's tissue reaches every field; a mosaic of 41,458 × 33,293 pixels, 152 pairs used, 9 unsure and 0 missed, its 90 tiles within 0.05 pixel of their truths, and within 10.1 pixels of where the stage put them, its backlash and its moves' errors; each tile's z within 0.53 µm of the truth's focus, 0.07 of the depth of field. The whole run took 11 min with the calibration, its data 5.2 GB, removed at the end.
+
+`-- --page` holds the page open until Enter: open its address in a browser on Windows, and zoom from the whole slide to single nuclei, as Checkpoint D asks. `-- --smoke` takes 0.6 × 0.27 mm, two fifths of it tissue, on a 912 × 608 sensor on the CPU, its pixel 5 µm, at the truth's focus, and its focus map at 1 point searched ±1 depth of field, so that it keeps within the gate's two minutes unoptimised. [`ext-histo`'s README](../../extensions/rust/ext-histo/README.md) says what the workflow does.
 
 ## The live view
 
