@@ -13,7 +13,7 @@
 //!    in so many, and a box past the volume's edge, cut. Each is checked at points against the
 //!    volume halved.
 //!
-//! The page that shows a volume's slices comes with P3.07b.
+//! The page that shows a volume's slices comes with P3.07b′.
 //!
 //! Run it with `cargo run --release -p tetera-api --example volume-routes`. `-- --smoke` writes
 //! a 512 × 128 × 64 volume, of two levels; asks for the whole in its second level's voxels, as

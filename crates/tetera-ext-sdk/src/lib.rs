@@ -30,6 +30,7 @@
 //!   and the host keeps (P2.07a′).
 //! - [`gpu`]: the host's GPU, for an extension with the `gpu` permission: device buffers,
 //!   modules, kernels and launches, through the host's table (P2.03b).
+//! - [`stack`]: a z-stack in a dataset, its frames from the lowest and the z of each (P3.07b).
 
 pub mod abi;
 pub mod artifact;
@@ -38,6 +39,7 @@ pub mod instrument;
 pub mod memory;
 pub mod node;
 pub mod owned;
+pub mod stack;
 pub mod values;
 pub mod workflow;
 

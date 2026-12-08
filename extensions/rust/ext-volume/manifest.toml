@@ -1,0 +1,14 @@
+id = "org.tetera.volume"
+name = "3D volumes"
+publisher = "Tetera"
+version = "0.1.0"
+license = "MIT"
+description = "A z-stack made into a volume, its voxel the stack's pixel across and its step deep, in colour or as absorbance, cropped to a box if asked."
+extension-api = "^1.1"
+kind = "rust"
+
+[provides]
+workflows = ["volume.make"]
+
+[rust]
+library = "lib/libext_volume.so"
