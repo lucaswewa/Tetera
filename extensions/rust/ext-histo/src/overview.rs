@@ -51,6 +51,15 @@ pub struct Overview {
 }
 
 impl Overview {
+    /// The middle of its pixel `i`, row by row, on the stage, µm.
+    pub fn middle(&self, i: usize) -> [f64; 2] {
+        let w = self.size[0];
+        [
+            self.origin[0] + ((i % w) as f64 + 0.5) * self.pixel,
+            self.origin[1] + ((i / w) as f64 + 0.5) * self.pixel,
+        ]
+    }
+
     /// An empty overview of `rect`, of pixels `pixel` µm, as many as cover it: refused if more
     /// than [`MOST_PIXELS`].
     pub fn new(rect: Rect, pixel: f64) -> Result<Self, String> {
