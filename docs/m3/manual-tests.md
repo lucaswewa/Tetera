@@ -422,3 +422,30 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] `cargo run --release -p tetera-api --features cuda --example stitch` — expect 5 × 5 tiles of 1313 × 876 µm stitched into a mosaic of about 25,325 × 16,997 pixels, 36 pairs used, 4 unsure and 0 missed, and the 25 tiles on tissue within 0.05 pixel of their truths, stitched.
 - [ ] `cargo run --release -p tetera-api --example stitch -- --smoke` — expect 2 × 2 tiles into 1,737 × 1,155, 2 pairs used and 2 unsure, and the 3 tiles on tissue within a quarter of a pixel of their truths, as on `main`. No run is the same twice: the camera's noise moves the calibration's angle by some 0.01°, and the stitch with it.
 - [ ] **Broken on purpose:** in `extensions/rust/stitching/src/workflow.rs`, in `Mosaic`'s `run`, pass `&|_, _| Ok(())` to `run_with`, so that the progress isn't passed on. Expect 2 of `cargo test -p tetera-ext --lib stitch`'s 4 to fail: the stitch's progress, and the cancel half-way, which the pretend says at the progress. Put it back.
+
+## P3.09b′: The histo scan
+
+- **Prerequisites:** as P3.09a′'s. The full run wants the GPU, for the camera, and some 6 GB of disk for its frames and the mosaic.
+- [ ] `cargo test -p ext-histo` — expect 41 to pass, P3.09a′'s 34 and 7 more, `histo.scan`'s own (`tests/scan.rs`):
+  - a field holds tissue when a mask pixel's middle lies within it, its edges counted;
+  - the tiles kept over masks drawn by hand, a blob, two parts and a strip, against a search the long way; none on glass;
+  - a mosaic's corner on the stage, square and turned;
+  - each region's share of the progress;
+  - the slide in bands of whole rows, and a tile's name by its region's extent;
+  - the parameters' defaults and refusals.
+- [ ] `cargo test -p stitching` — expect 36 to pass, among them `a_tile_a_hair_under_a_whole_pixel_reaches_no_pixel_past_its_own`.
+- [ ] `cargo test -p tetera-ext --lib histo` — expect 8 to pass, among them `histo::scan`'s 4: the scan of the pretend's disc, 26 tiles of the grid's 36, each at the surface's z, stitched where the stage put them, and its progress by stages; parameters refused before the first move; glass alone; and a cancel in each of four stages, keeping what was done before it.
+- [ ] `cargo run --release -p tetera-api --features cuda --example histo-scan -- --page` — expect:
+  10× calibrated; a rectangle of 10 × 8 mm from (2,000, 2,000) µm, focused at the tissue nearest its middle; the scan's progress as it goes, in some 9 min: the overview's 8 × 10 tiles, its tissue some 68 % in 1 region, its focus map a quadratic through 16 points; 90 tiles over the tissue, of 90 in the whole grid, as the simulator's section has no edge until P3.09b″; a mosaic of about 41,458 × 33,293, some 152 pairs used and 0 missed, its 90 tiles within 0.1 pixel of their truths, stitched; each tile's z within 1 µm of the truth's focus; the page's address; and its data root, some 5.2 GB, removed.
+
+  Open the page's address in a browser on Windows: the slide, its region's mosaic over it; zoom in to a single nucleus. Press Enter to end. `exit 0`.
+- [ ] The same with `-- --smoke`, without `--release` — expect 0.6 × 0.27 mm from (3800, 2000) µm: 3 × 2 tiles of the overview, its tissue some 45 % in 1 region, its focus map flat through 1 point; 4 tiles over the tissue, of 6 in the whole grid; a mosaic of about 1,624 × 1,112, its 4 pairs used, its tiles within 0.1 pixel of their truths, stitched; each tile's z within 0.3 µm of the truth's focus; the page; and `smoke: ok`.
+- [ ] **Broken on purpose, the choice of tiles over tissue:**
+  - In `extensions/rust/ext-histo/src/scan.rs`, in `over_tissue`, change `.filter(|t| holds_tissue(t.at, field, overview, mask))` to `.filter(|t| holds_tissue(t.at, field, overview, mask) || true)`, so that every tile of a region's grid is kept.
+  - Expect `cargo test -p ext-histo` to fail 1, the tiles against the search, and `cargo test -p tetera-ext --lib histo` to fail `a_scan_takes_the_tiles_over_the_tissue_alone_each_at_the_maps_z_and_stitches_them`: a tile on glass.
+  - Put it back.
+- [ ] **Broken on purpose, a cancel's keeping what is done:**
+  - In `extensions/rust/ext-histo/src/workflow.rs`, in `survey`, move `let kept = keep_found(instrument, &made.id, &overview, &found)?;` from before the focus map to after it, just before `keep_map`.
+  - Expect `cargo test -p tetera-ext --lib histo` to fail `a_scan_cancelled_in_each_stage_keeps_what_was_done_before_it`: cancelled during the focus map, nothing kept, not the overview, the tissue and the regions.
+  - Put it back.
+- **Result:** see the [notes](notes/P3.09b2-the-histo-scan.md#manual-test).

@@ -248,6 +248,55 @@ pub fn focus(addr: SocketAddr, x: f64, y: f64) -> Fallible<f64> {
         .ok_or_else(|| format!("no focus at ({x}, {y}): {truth}").into())
 }
 
+/// The truth's tissue (P3.09a; shared since P3.09b′) on a grid `step` µm apart over the rectangle `[x0, y0, x1, y1]`: its
+/// width, and its points row by row from the least y.
+pub fn truth(
+    addr: SocketAddr,
+    [x0, y0, x1, y1]: [f64; 4],
+    step: f64,
+) -> Fallible<(usize, Vec<f64>)> {
+    let region = json!({ "x": [x0, x1], "y": [y0, y1] });
+    let truth = invoke(
+        addr,
+        "/simulation/ground_truth",
+        json!({ "region": region, "step": step, "nuclei": false }),
+    )?;
+    let width = truth["size"][0]
+        .as_u64()
+        .ok_or_else(|| format!("no size: {truth}"))? as usize;
+    let tissue: Vec<f64> = truth["tissue"]
+        .as_array()
+        .ok_or("no mask")?
+        .iter()
+        .filter_map(Value::as_f64)
+        .collect();
+    Ok((width, tissue))
+}
+
+/// The tissue nearest `middle`, on the truth's grid 50 µm apart within 1 mm of it: wholly
+/// tissue, so that autofocus has something to find.
+pub fn nearest_tissue(addr: SocketAddr, middle: [f64; 2]) -> Fallible<[f64; 2]> {
+    let [mx, my] = middle;
+    let step = 50.0;
+    let (width, tissue) = truth(
+        addr,
+        [mx - 1_000.0, my - 1_000.0, mx + 1_000.0, my + 1_000.0],
+        step,
+    )?;
+    (0..tissue.len())
+        .filter(|&i| tissue[i] >= 0.99)
+        .map(|i| {
+            let x = mx - 1_000.0 + (i % width) as f64 * step;
+            let y = my - 1_000.0 + (i / width) as f64 * step;
+            [x, y]
+        })
+        .min_by(|a, b| {
+            let d = |p: &[f64; 2]| (p[0] - mx).hypot(p[1] - my);
+            d(a).total_cmp(&d(b))
+        })
+        .ok_or_else(|| format!("no tissue within 1 mm of {middle:?}").into())
+}
+
 /// Job `id`, once it has ended, within two minutes.
 pub fn wait_job(addr: SocketAddr, id: &str) -> Fallible<Value> {
     for _ in 0..12_000 {

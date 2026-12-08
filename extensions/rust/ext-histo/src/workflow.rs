@@ -8,11 +8,12 @@ use crate::tissue::{self, Region};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use stitching::Progress;
 use tetera_ext_sdk::artifact::{
     Cell, CellType, Column, Contents, NewArtifact, Pixels, Place, SampleType, Shape,
 };
 use tetera_ext_sdk::instrument::{
-    Camera, FocusOptions, MOST_FOCUS_RANGE, NewDataset, Position, Snap, State,
+    Camera, FocusOptions, MOST_FOCUS_RANGE, Made, NewDataset, Position, Snap, State,
 };
 use tetera_ext_sdk::{Input, Instrument, Level, Stop, Workflow, WorkflowDescriptor};
 
@@ -121,7 +122,7 @@ fn a_hundred_thousand() -> f64 {
 }
 
 /// Whether `v`, `what`, is within `lo` to `hi`: what's wrong if not.
-fn between(what: &str, v: f64, lo: f64, hi: f64) -> Result<(), String> {
+pub(crate) fn between(what: &str, v: f64, lo: f64, hi: f64) -> Result<(), String> {
     if v.is_finite() && (lo..=hi).contains(&v) {
         Ok(())
     } else {
@@ -208,76 +209,50 @@ impl Workflow for HistoOverview {
     }
 
     fn run(&self, instrument: &Instrument<'_>, p: OverviewParams) -> Result<Value, Stop> {
-        let before = instrument.state()?;
-        let z = p.z.unwrap_or(before.position.z);
-        let depth = match before.depth_of_field_um {
-            Some(d) => d,
-            None if p.focus_points == 0 => f64::NAN,
-            None => {
-                return Err("a focus map needs the objective's depth of field: fit an objective, or ask for no focus points"
-                    .to_owned()
-                    .into());
-            }
-        };
-        let rect = p.rect();
-        for (x, y) in [(rect.x[0], rect.y[0]), (rect.x[1], rect.y[1])] {
-            before
-                .travel
-                .check(Position { x, y, z })
-                .map_err(|why| format!("the rectangle's corner: {why}"))?;
-        }
-        instrument.camera(Camera {
-            exposure_ms: p.exposure_ms,
-            gain: None,
-            binning: Some(p.binning),
+        let said = survey(instrument, &p, &|done, message| {
+            instrument.progress(done, message)
         })?;
-        let state = instrument.state()?;
-        let frame_pixel = state.geometry.pixel_size_um;
-        if p.pixel_um < frame_pixel {
-            return Err(format!(
-                "the overview's pixel, {} µm, is smaller than a frame's binned {}, {frame_pixel} µm",
-                p.pixel_um, p.binning
-            )
-            .into());
-        }
-        let tiles = grid::tiles(rect, state.field, p.overlap)?;
-        let mut overview = Overview::new(rect, p.pixel_um)?;
-        let rows = tiles.iter().map(|t| t.row).max().map_or(0, |r| r + 1);
-        let cols = tiles.iter().map(|t| t.col).max().map_or(0, |c| c + 1);
-        let plan = json!({
-            "rectangle": { "x": rect.x, "y": rect.y },
-            "tiles": [cols, rows],
-            "binning": p.binning,
-            "z": z,
-        });
-        instrument.dataset(NewDataset::new(&p.project, &p.name, tiles.len() as u64).plan(plan))?;
-        take(instrument, &p, &state, &tiles, z, &mut overview)?;
-        let made = instrument.finish()?;
-        instrument.progress(0.8, "finding the tissue")?;
-        let found = find(&overview, &p, rect)?;
-        let map = if p.focus_points > 0 {
-            let z_travel = state.travel.z;
-            Some(map(instrument, &p, &overview, &found, z, depth, z_travel)?)
-        } else {
-            None
-        };
-        let ids = keep(instrument, &made.id, &overview, &found, map.as_ref())?;
-        instrument.log(
-            Level::Info,
-            &format!(
-                "{} tiles; tissue {:.1} % of the overview, above {:.3}; {} regions{}",
-                tiles.len(),
-                found.share * 100.0,
-                found.level,
-                found.regions.len(),
-                map.as_ref()
-                    .map_or(String::new(), |m| format!("; {}", m.said()))
-            ),
-        );
-        Ok(json!({
-            "dataset": made.id,
-            "tiles": [cols, rows],
-            "frames": made.frames,
+        Ok(said.result())
+    }
+}
+
+/// What an overview found: its dataset of tiles; the state of the instrument with the camera
+/// binned, and the overview's z; the tiles across and down; the overview itself, the tissue in
+/// it, and the focus map, if one was asked for; and the ids of the artifacts it kept.
+pub struct Surveyed {
+    /// The dataset of the overview's tiles.
+    pub made: Made,
+    /// The instrument's state, the camera binned.
+    pub state: State,
+    /// The overview's z, µm.
+    pub z: f64,
+    /// The tiles across and down.
+    pub tiles: [usize; 2],
+    /// The overview.
+    pub overview: Overview,
+    /// The tissue in it.
+    pub found: Found,
+    /// The focus map, if one was asked for.
+    pub map: Option<FocusMap>,
+    /// The artifacts kept.
+    pub ids: Vec<String>,
+}
+
+impl Surveyed {
+    /// The overview's surface's z at `(x, y)`, within the stage's travel: the focus map's, or
+    /// the overview's one z without one.
+    pub fn z_at(&self, x: f64, y: f64) -> f64 {
+        let z = self.map.as_ref().map_or(self.z, |m| m.surface.at(x, y));
+        z.clamp(self.state.travel.z[0], self.state.travel.z[1])
+    }
+
+    /// `histo.overview`'s result.
+    pub fn result(&self) -> Value {
+        let (found, overview) = (&self.found, &self.overview);
+        json!({
+            "dataset": self.made.id,
+            "tiles": self.tiles,
+            "frames": self.made.frames,
             "level": found.level,
             "glass": found.glass,
             "tissue_share": found.share,
@@ -289,10 +264,99 @@ impl Workflow for HistoOverview {
                 "pixel_um": overview.pixel,
                 "size": overview.size,
             },
-            "focus": map.as_ref().map(FocusMap::result),
-            "artifacts": ids,
-        }))
+            "focus": self.map.as_ref().map(FocusMap::result),
+            "artifacts": self.ids,
+        })
     }
+}
+
+/// The overview of `p`'s rectangle, the tissue in it, and the focus map, each as `p` says,
+/// their artifacts kept: the run of `histo.overview`, and the first stage of `histo.scan`. Its
+/// progress, from 0 to 1, is said through `say`.
+pub fn survey(
+    instrument: &Instrument<'_>,
+    p: &OverviewParams,
+    say: Progress<'_>,
+) -> Result<Surveyed, Stop> {
+    let before = instrument.state()?;
+    let z = p.z.unwrap_or(before.position.z);
+    let depth = match before.depth_of_field_um {
+        Some(d) => d,
+        None if p.focus_points == 0 => f64::NAN,
+        None => {
+            return Err("a focus map needs the objective's depth of field: fit an objective, or ask for no focus points"
+                .to_owned()
+                .into());
+        }
+    };
+    let rect = p.rect();
+    for (x, y) in [(rect.x[0], rect.y[0]), (rect.x[1], rect.y[1])] {
+        before
+            .travel
+            .check(Position { x, y, z })
+            .map_err(|why| format!("the rectangle's corner: {why}"))?;
+    }
+    instrument.camera(Camera {
+        exposure_ms: p.exposure_ms,
+        gain: None,
+        binning: Some(p.binning),
+    })?;
+    let state = instrument.state()?;
+    let frame_pixel = state.geometry.pixel_size_um;
+    if p.pixel_um < frame_pixel {
+        return Err(format!(
+            "the overview's pixel, {} µm, is smaller than a frame's binned {}, {frame_pixel} µm",
+            p.pixel_um, p.binning
+        )
+        .into());
+    }
+    let tiles = grid::tiles(rect, state.field, p.overlap)?;
+    let mut overview = Overview::new(rect, p.pixel_um)?;
+    let rows = tiles.iter().map(|t| t.row).max().map_or(0, |r| r + 1);
+    let cols = tiles.iter().map(|t| t.col).max().map_or(0, |c| c + 1);
+    let plan = json!({
+        "rectangle": { "x": rect.x, "y": rect.y },
+        "tiles": [cols, rows],
+        "binning": p.binning,
+        "z": z,
+    });
+    instrument.dataset(NewDataset::new(&p.project, &p.name, tiles.len() as u64).plan(plan))?;
+    take(instrument, p, &state, &tiles, z, &mut overview, say)?;
+    let made = instrument.finish()?;
+    say(0.8, "finding the tissue")?;
+    let found = find(&overview, p, rect)?;
+    let kept = keep_found(instrument, &made.id, &overview, &found)?;
+    let map = if p.focus_points > 0 {
+        let z_travel = state.travel.z;
+        Some(map(
+            instrument, p, &overview, &found, z, depth, z_travel, say,
+        )?)
+    } else {
+        None
+    };
+    let ids = keep_map(instrument, &made.id, &overview, &found, map.as_ref(), kept)?;
+    instrument.log(
+        Level::Info,
+        &format!(
+            "{} tiles; tissue {:.1} % of the overview, above {:.3}; {} regions{}",
+            tiles.len(),
+            found.share * 100.0,
+            found.level,
+            found.regions.len(),
+            map.as_ref()
+                .map_or(String::new(), |m| format!("; {}", m.said()))
+        ),
+    );
+    Ok(Surveyed {
+        made,
+        state,
+        z,
+        tiles: [cols, rows],
+        overview,
+        found,
+        map,
+        ids,
+    })
 }
 
 /// Takes each of `tiles` at `z`, through [`RECIPE`], adds it to the dataset, and places it in
@@ -304,6 +368,7 @@ fn take(
     tiles: &[Tile],
     z: f64,
     overview: &mut Overview,
+    say: Progress<'_>,
 ) -> Result<(), Stop> {
     let snap = Snap {
         recipe: Some(RECIPE.into()),
@@ -334,7 +399,7 @@ fn take(
         let name = format!("r{:0high$}c{:0wide$}", tile.row + 1, tile.col + 1);
         instrument.add_named(&frame, &name)?;
         let done = (i + 1) as f64 / tiles.len() as f64;
-        instrument.progress(0.8 * done, &format!("tile {} of {}", i + 1, tiles.len()))?;
+        say(0.8 * done, &format!("tile {} of {}", i + 1, tiles.len()))?;
     }
     Ok(())
 }
@@ -477,7 +542,11 @@ impl FocusMap {
 
 /// The focus map over `found`'s tissue in `overview`, as `p` says: autofocus at each point,
 /// about the surface's z there so far, within `z_travel`, over `p`'s range; the overview's `z`
-/// where there is none; `depth` the depth of field, µm.
+/// where there is none; `depth` the depth of field, µm. Its progress is said through `say`.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the map's inputs, each from a different step of the survey"
+)]
 fn map(
     instrument: &Instrument<'_>,
     p: &OverviewParams,
@@ -486,6 +555,7 @@ fn map(
     z: f64,
     depth: f64,
     z_travel: [f64; 2],
+    say: Progress<'_>,
 ) -> Result<FocusMap, Stop> {
     let chosen = focus::points(
         &found.mask,
@@ -518,7 +588,7 @@ fn map(
             used: false,
         });
         let done = (i + 1) as f64 / chosen.len() as f64;
-        instrument.progress(
+        say(
             0.8 + 0.15 * done,
             &format!("focus point {} of {}", i + 1, chosen.len()),
         )?;
@@ -526,23 +596,28 @@ fn map(
     Ok(FocusMap::new(points, z, depth))
 }
 
-/// Keeps the overview, the tissue's mask, its regions, the focus map's points and surface if
-/// there is one, and a report, with dataset `dataset`: their ids.
-fn keep(
-    instrument: &Instrument<'_>,
-    dataset: &str,
-    overview: &Overview,
-    found: &Found,
-    map: Option<&FocusMap>,
-) -> Result<Vec<String>, Stop> {
+/// `overview`'s size, as an image of `channels` of `sample`, its pixel the overview's.
+fn image_of(overview: &Overview, channels: u8, sample: SampleType) -> Contents {
     let [width, height] = overview.size.map(|s| s as u32);
-    let image = |channels, sample| Contents::Image {
+    Contents::Image {
         width,
         height,
         channels,
         sample,
         pixel_size_um: Some(overview.pixel),
-    };
+    }
+}
+
+/// Keeps the overview, the tissue's mask and its regions with dataset `dataset`, as soon as
+/// they are found, so that a cancel during the focus map keeps them: their ids.
+fn keep_found(
+    instrument: &Instrument<'_>,
+    dataset: &str,
+    overview: &Overview,
+    found: &Found,
+) -> Result<Vec<String>, Stop> {
+    let [width, height] = overview.size.map(|s| s as u32);
+    let image = |channels, sample| image_of(overview, channels, sample);
     let artifacts = instrument.artifacts();
     let picture = NewArtifact::new("overview", image(3, SampleType::U8))
         .summary(
@@ -597,6 +672,21 @@ fn keep(
     .summary("Each region of tissue's box on the overview, numbered, with its tissue's area, µm².")
     .dataset(dataset);
     let regions = artifacts.begin(&regions)?.finish()?;
+    Ok(vec![picture, tissue, regions])
+}
+
+/// Keeps the focus map's points and surface, if there is one, and a report of the overview and
+/// the map, with dataset `dataset`: `ids`, the overview's, and theirs.
+fn keep_map(
+    instrument: &Instrument<'_>,
+    dataset: &str,
+    overview: &Overview,
+    found: &Found,
+    map: Option<&FocusMap>,
+    mut ids: Vec<String>,
+) -> Result<Vec<String>, Stop> {
+    let [width, height] = overview.size;
+    let artifacts = instrument.artifacts();
     let mut markdown = format!(
         "# The overview\n\n{width} × {height} pixels of {} µm. Tissue is {:.1} % of it, above an optical density of {:.3}, in {} regions.\n",
         overview.pixel,
@@ -604,7 +694,6 @@ fn keep(
         found.level,
         found.regions.len()
     );
-    let mut ids = vec![picture, tissue, regions];
     if let Some(map) = map {
         let table = NewArtifact::new("focus_points", focus_table(map))
             .summary("Each point the focus map focused at, in the order focused: its focus, the surface's z there, and whether the surface used it.")
@@ -616,7 +705,7 @@ fn keep(
                 map.surface.at(x, y) as f32
             })
             .collect();
-        let surface = NewArtifact::new("focus_map", image(1, SampleType::F32))
+        let surface = NewArtifact::new("focus_map", image_of(overview, 1, SampleType::F32))
             .summary(
                 "The focus map: the surface's z, µm, at each of the overview's pixels' middles.",
             )

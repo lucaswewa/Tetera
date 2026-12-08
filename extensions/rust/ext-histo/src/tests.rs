@@ -1,8 +1,10 @@
 //! `ext-histo`'s own tests: the grid, the tiles placed in the overview, the glass and the
 //! density, the level, the distances and the closing, the holes and specks at their sizes'
-//! edges, the regions, and the parameters.
+//! edges, the regions, and the parameters; the focus map's in `focus`, and the scan's in
+//! `scan`.
 
 mod focus;
+mod scan;
 
 use crate::grid::{MOST_TILES, Rect, Tile, tiles};
 use crate::overview::{self, Overview, densities, encoded, glass, linear};

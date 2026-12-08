@@ -641,6 +641,27 @@ fn a_bands_tiles_are_those_over_its_rows() {
 }
 
 #[test]
+fn a_tile_a_hair_under_a_whole_pixel_reaches_no_pixel_past_its_own() {
+    use crate::mosaic::{Band, Colour, Layout};
+    // 108 less an ulp: its tile of 120 × 80 covers from 108 to 226 whole, but the sum of its
+    // place and 119 rounds to 227, as it did in the histo scan's test (P3.09b′).
+    let at = 108f64.next_down();
+    assert_eq!(at + 119.0, 227.0);
+    let layout = Layout::new(&[[0.0, 0.0], [at, at]], [120, 80]).unwrap();
+    assert_eq!(layout.size, [227, 187]);
+    assert_eq!(layout.rows(1), 108..187);
+    // A band wider and taller than the tile reaches: it covers its own pixels, and no more.
+    let tile = Colour::new(120, 80, vec![200; 120 * 80 * 3]).unwrap();
+    let mut band = Band::new(100..190, 230);
+    band.add(&tile, [at, at]);
+    for (k, p) in band.pixels(0..230).chunks(3).enumerate() {
+        let (x, y) = (k % 230, 100 + k / 230);
+        let over = (108..227).contains(&x) && (108..187).contains(&y);
+        assert_eq!(p[0], if over { 200 } else { 0 }, "at ({x}, {y})");
+    }
+}
+
+#[test]
 fn a_bands_regions_are_as_wide_as_a_region_may_be() {
     use crate::workflow::regions;
     use tetera_ext_sdk::artifact::MAX_REGION_BYTES;

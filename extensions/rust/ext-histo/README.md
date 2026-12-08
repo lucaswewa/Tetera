@@ -1,8 +1,8 @@
 # ext-histo
 
-Tetera's histo scan (P3.09a): a slide's tissue, found quickly, and where its surface lies (P3.09a′). It is the first step of a scan of a section; the scan of the tissue is P3.09b's.
+Tetera's histo scan: a slide's tissue, found quickly (P3.09a), and where its surface lies (P3.09a′); then the tissue alone scanned, each tile in focus, and stitched into a picture of each region to zoom into (P3.09b′).
 
-It is an extension, `org.tetera.histo`, with one workflow, `histo.overview`. It needs the `instrument` permission, and so runs as the microscope's job.
+It is an extension, `org.tetera.histo`, with two workflows, `histo.overview` and `histo.scan`. Each needs the `instrument` permission, and so runs as the microscope's job. It links the library [`stitching`](../stitching/README.md), whose stitch is `stitch.mosaic`'s ([ADR-0034](../../../docs/adr/0034-code-that-extensions-share.md)).
 
 ## The workflow `histo.overview`
 
@@ -64,6 +64,30 @@ A point (x, y) µm lies at z = a + b·u + c·v + d·u² + e·u·v + f·v², wher
 
 **Its plan,** in the dataset: `{ "rectangle": { "x", "y" }, "tiles", "binning", "z" }`.
 
+## The workflow `histo.scan`
+
+A slide from its rectangle to a stitched picture of each region of its tissue (P3.09b′): `histo.overview`'s run first, then the tiles over the tissue alone, each at the focus map's z, and each region stitched.
+
+| Parameter | Default | What it is |
+|---|---|---|
+| `overview` | | `histo.overview`'s parameters, all of them: the dataset's project and name, the rectangle, and the rest |
+| `overlap` | 0.1 | The least share of a tile's field that overlaps its neighbour's, 0.05 to 0.5: the stitch matches the overlaps |
+| `exposure_ms` | the camera's | The tiles' exposure |
+| `radius_px` | the stitch's 64 | How far the stitch looks for each pair's shift from where the stage put it, pixels |
+
+1. **The overview, the tissue and the focus map,** as `histo.overview` finds them, and kept with its dataset as it keeps them, each as soon as it is found.
+2. **The slide:** the overview's picture again, as a pyramid, `slide`, kept with the same dataset, for deep zoom: the regions' mosaics lie over it.
+3. **The camera unbinned,** at `exposure_ms` if given.
+4. **Each region's tiles:** as few as cover its box at the overlap, as the overview's cover the rectangle, in the same snake; then only those whose field holds tissue, a pixel of the mask whose middle lies within the field, edges and all.
+5. **Each tile's z** is the focus map's at its middle, kept within the stage's travel; the overview's z without a map.
+6. **Each region, in turn,** its tiles taken into a dataset of its own, `<name>, region <n>`, each named by its row and column in the region's grid (`r01c03`), raw: the stitch reads them through `raw-to-colour`. The dataset is finished, then stitched as `stitch.mosaic` stitches, into a large pyramid named as the dataset, with its tables `tiles` and `pairs`.
+
+**Its progress, by stages:** the overview takes the first quarter, its messages beginning `the overview:`; each region then takes a share of the rest by its tiles, its messages `region 1 of 3: …`, its tiles 60 % of its share and its stitch the rest.
+
+**A cancel at any time keeps what is done:** the overview's artifacts and the slide, as each is kept; each region's dataset, finished before its stitch; each region's mosaic and tables, once whole. The host finishes the dataset being taken with the tiles it has, and drops a mosaic half written.
+
+**Its result:** `overview`, `histo.overview`'s result; `slide`, its ID; `grid`, the tiles of the whole rectangle at the overlap; `tiles`, how many were taken; `overlap`; and `regions`, each with its number; its box, `x` and `y`; its `tiles` and `dataset`; its `mosaic` and `tables`; the mosaic's `size` and `pixel_size_um`; `corner_um`, where the mosaic's first pixel's corner lies on the stage, by all its tiles on average; `camera_to_stage`, the geometry from its pixels to µm on the stage; each tile's place in it, `places`, and z, `z_um`; and its pairs `used`, `unsure` and `missed`. A mosaic's pixel (u, v) lies on the stage at `corner_um` plus `camera_to_stage` times (u, v). A region whose box holds no tile's worth of tissue has only its number and `tiles`, 0.
+
 ## Binning
 
 `camera(binning=…)` (P3.09a) is an extension's: a whole factor, the camera's mode whose frame is the whole sensor's divided by it each way. `state` then says the binned frame's pixel and size, and a dataset's pixel is its frames'. The camera is put back at the run's end. See [ADR-0029](../../../docs/adr/0029-workflow-extensions.md#amendment-p309a-binning).
@@ -72,8 +96,9 @@ A point (x, y) µm lies at z = a + b·u + c·v + d·u² + e·u·v + f·v², wher
 
 ```bash
 cargo run --release -p tetera-api --features cuda --example histo-overview
+cargo run --release -p tetera-api --features cuda --example histo-scan -- --page
 ```
 
-The [`tetera-api` README](../../../crates/tetera-api/README.md#histo-overview) says what it does: 10 × 8 mm of the simulator's section at 10×, tilted and bowed, binned 2 × 2, and the tissue and the focus map found against the simulator's truth.
+The [`tetera-api` README](../../../crates/tetera-api/README.md#histo-overview) says what each does: 10 × 8 mm of the simulator's section at 10×, tilted and bowed, binned 2 × 2, and the tissue and the focus map found against the simulator's truth; then [the scan](../../../crates/tetera-api/README.md#histo-scan) of its tissue, each tile's focus and place against the truth, and the page, held open with `--page`.
 
-`cargo test -p ext-histo` runs the crate's own tests: the grid, a tile's pixels placed and averaged, the glass and the density, Otsu's level and its floor, the distances against a search, the closing against its definition, the holes and specks at their sizes' edges, the regions, and the parameters refused; and the focus map's: the surface's kind by its points, its fit exact on planes and quadratics and its misses orthogonal to its terms, singular fits, the worst points dropped and no more, and the points against a search. The run is tested in `tetera-ext` (`tests/histo.rs`): the library loaded, the workflow run on a pretend instrument with a disc of tissue, the camera binned as asked, and the tissue found where it lies; the focus map through points over the disc, the pretend's surface found, a point without a focus skipped and one focused 30 µm high dropped; a slide of glass alone, its map flat; and what it can't do refused before the first move. Putting the camera back is the host's, tested in `tetera-workflows`.
+`cargo test -p ext-histo` runs the crate's own tests: the grid, a tile's pixels placed and averaged, the glass and the density, Otsu's level and its floor, the distances against a search, the closing against its definition, the holes and specks at their sizes' edges, the regions, and the parameters refused; and the focus map's: the surface's kind by its points, its fit exact on planes and quadratics and its misses orthogonal to its terms, singular fits, the worst points dropped and no more, and the points against a search. The run is tested in `tetera-ext` (`tests/histo.rs`): the library loaded, the workflow run on a pretend instrument with a disc of tissue, the camera binned as asked, and the tissue found where it lies; the focus map through points over the disc, the pretend's surface found, a point without a focus skipped and one focused 30 µm high dropped; a slide of glass alone, its map flat; and what it can't do refused before the first move. Putting the camera back is the host's, tested in `tetera-workflows`. `histo.scan`'s own: the tiles kept over masks drawn by hand, a blob, two parts and a strip, against a search the long way, and none on glass; a field's edges, and the overview's; a mosaic's corner, square and turned; each region's share of the progress; the slide's bands; a tile's name; and its parameters. Through the host, on the pretend, its datasets and artifacts in a real store: the scan of the disc, only the tiles over it, each at the surface's z, its region's dataset, its stitch where the stage put the tiles, and its progress by stages; its parameters refused before the first move; glass alone; and a cancel in each stage, keeping what was done before it.

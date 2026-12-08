@@ -3,13 +3,13 @@ name = "Histo scan"
 publisher = "Tetera"
 version = "0.1.0"
 license = "MIT"
-description = "A slide's tissue, found quickly: an overview of its rectangle, binned, the tissue and its regions found in it, and a focus map over it."
+description = "A slide's tissue, found quickly and scanned: an overview of its rectangle, binned, the tissue and its regions found in it, and a focus map over it; then the tiles over the tissue alone, each at the map's z, stitched region by region into large pyramids."
 extension-api = "^1.1"
 kind = "rust"
 permissions = ["instrument"]
 
 [provides]
-workflows = ["histo.overview"]
+workflows = ["histo.overview", "histo.scan"]
 
 [rust]
 library = "lib/libext_histo.so"

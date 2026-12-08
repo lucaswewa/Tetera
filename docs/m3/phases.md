@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approval** of 2026-12-04, with the owner's answers to Q63–Q66 and the agent's to Q67–Q73 |
-| Covers | Every phase of Milestone 3, extension nodes and workflows: P3.01 to P3.10, the plan's ten phases split into 19, and P3.02a′, P3.02c′, P3.02d′, P3.03a′, P3.04b, P3.05a′, P3.07a′, P3.07b′, P3.09a′ and P3.09b′ from splits before their code: 29 |
+| Covers | Every phase of Milestone 3, extension nodes and workflows: P3.01 to P3.10, the plan's ten phases split into 19, and P3.02a′, P3.02c′, P3.02d′, P3.03a′, P3.04b, P3.05a′, P3.07a′, P3.07b′, P3.09a′, P3.09b′ and P3.09b″ from splits before their code: 30 |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.12](../implementation-plan.md#612-extensions) gives the design, its [§9](../implementation-plan.md#milestone-3-extension-nodes-and-workflows) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | M2 as merged (`b8fd2bb`); [M2's retrospective](../m2/retrospective.md), what M3 inherits and how estimates went; OScope's documents on stitching, deep zoom and volumes (its ADRs 0027–0029), read for their ideas under ADR-0002 |
 
@@ -78,7 +78,8 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 | [P3.09a](#p309a-histo-scan-the-overview-and-the-tissue) | Histo scan: the overview and the tissue *(spec-first)* | P3.08 | 1,340 | 1,740 | G1, G1p, G2 |
 | [P3.09a′](#p309a-histo-scan-the-focus-map) | Histo scan: the focus map *(spec-first)* | P3.09a | 580 | 755 | G1 |
 | [P3.09b](#p309b-stitching-as-a-library) | Stitching as a library | P3.09a′ | 140 | 180 | G1, G2 |
-| [P3.09b′](#p309b-the-histo-scan) | The histo scan. **Checkpoint D** | P3.09b | 1,495 | 1,945 | G1, **G2** |
+| [P3.09b′](#p309b-the-histo-scan) | The histo scan | P3.09b | 1,495 | 1,945 | G1 |
+| [P3.09b″](#p309b-the-slides-section-and-checkpoint-d) | The slide's section. **Checkpoint D** | P3.09b′ | 350 | 455 | G1, **G2** |
 | [P3.10](#p310-milestone-3-close) | Milestone 3 close | All of M3 | 930 | 1,210 | **G3** |
 | | **In all** | | **23,740** | **30,870** | |
 
@@ -935,11 +936,11 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 
 | | |
 |---|---|
-| Crates | `extensions/rust/ext-histo`, `extensions/rust/stitching`, `tetera-api` |
+| Crates | `extensions/rust/ext-histo`, `extensions/rust/stitching`, `tetera-ext` (its tests), `tetera-api` (the example and the page) |
 | Depends on | P3.09b |
 | ADRs | — |
-| Gates | G1, **G2** (Checkpoint D) |
-| First estimate | code 480 (the tiles over tissue 140; the stitch in the run 160; the stages, progress and cancel 120; wiring 60) · tests 440 · examples 160 · docs-as-code 40 · glue 40 = **1,160** (1,510 at ×1.3), before P3.09b was split from it |
+| Gates | G1 |
+| First estimate | code 480 (the tiles over tissue 140; the stitch in the run 160; the stages, progress and cancel 120; wiring 60) · tests 440 · examples 160 · docs-as-code 40 · glue 40 = **1,160** (1,510 at ×1.3), before P3.09b was split from it; Checkpoint D split from it as P3.09b″ |
 
 **Goal.** One workflow, from a slide to a stitched deep-zoom picture of its tissue.
 
@@ -947,17 +948,46 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 
 - **`histo.scan`:** the overview and the tissue (P3.09a) and the focus map (P3.09a′); then tiles over the tissue only, each at the focus map's z; then each region stitched (P3.02c to P3.02e, through P3.09b's library) into a large pyramid, which the tile route serves (P3.03a).
 - **Its progress, by stages.** A cancel at any time keeps what is done.
-- **Checkpoint D,** which the owner runs: a histo scan on the simulator, opened in a browser and zoomed from the whole slide to single nuclei.
+- **The deep-zoom page given layers:** each region's mosaic over the slide, placed where the stage put its tiles.
 
-**Out of scope.** Several slides in a run. Changing objectives in a run (Q73).
+**Out of scope.** Several slides in a run. Changing objectives in a run (Q73). A slide whose section has an edge, and Checkpoint D (P3.09b″).
 
 **Try it.** `histo-scan` (`tetera-api`): a 10 × 8 mm rectangle at 10×, from start to its page.
 
-**Done when.** Only tiles over tissue are taken, fewer than the whole grid. Every tile is in focus, within a quarter of the depth of field. Every tile is within one pixel of its truth. The page shows every region. G2 passes.
+**Done when.** Only tiles over tissue are taken: fewer than the whole grid, on the pretend and in the smoke run's window. Every tile is in focus, within a quarter of the depth of field. Every tile is within one pixel of its truth. The page shows every region.
 
 **Tests.** Tiles chosen from the mask; z from the map; the stages' order and progress; a cancel in each stage; a slide with no tissue. **Broken on purpose:** the choice of tiles over tissue, and a cancel's keeping what is done.
 
 **Open questions.** Q73.
+
+---
+
+## P3.09b″: The slide's section, and Checkpoint D
+
+| | |
+|---|---|
+| Crates | `tetera-sim`, `tetera-compute` (the H&E kernels), `tetera-api` |
+| Depends on | P3.09b′ |
+| ADRs | — |
+| Gates | G1 with `--cuda`, **G2** (Checkpoint D) |
+| First estimate | code 150 (the section's pieces on the CPU 40; in the GPU's kernels, and their launch, 60; `simulation/load`'s pieces and their checks 50) · tests 120 · examples 40 · docs-as-code 30 · glue 10 = **350** (455 at ×1.3), split from P3.09b′ |
+
+**Goal.** A slide whose section has an edge, as a real one's: a scan of it skips the glass about it, and Checkpoint D shows it.
+
+**Scope.**
+
+- **The simulator's section in pieces,** each an ellipse whose edge is roughened by noise: tissue only within them, on the CPU and the GPU alike, and in the ground truth. With none, the tissue is everywhere, as now.
+- **`simulation/load`'s pieces,** checked before the sample is made.
+- **`histo-scan` on a section of two pieces** within its rectangle.
+- **Checkpoint D,** which the owner runs: a histo scan on the simulator, opened in a browser and zoomed from the whole slide to single nuclei.
+
+**Out of scope.** Sections of other shapes. Several slides.
+
+**Try it.** `histo-scan` (`tetera-api`), as P3.09b′'s, its section in two pieces.
+
+**Done when.** The CPU and the GPU draw the same section. The scan of 10 × 8 mm takes fewer tiles than the whole grid, each in focus within a quarter of the depth of field and within a pixel of its truth. The page shows every region. G2 passes.
+
+**Tests.** The pieces' tissue against their ellipses, their edge within its width; the CPU against the GPU (`TETERA_CUDA=1`); the pieces refused out of range. **Broken on purpose:** the GPU's kernels without the pieces.
 
 ---
 
