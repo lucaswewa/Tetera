@@ -15,9 +15,10 @@ ignore = [
     # reaches Tetera only through zarrs, whose newest, 0.23.14, takes it. The owner approved
     # the ignore on 2026-11-29, in P1.19a, until zarrs drops it.
     { id = "RUSTSEC-2024-0436", reason = "paste, unmaintained, only through zarrs 0.23.14 at compile time; until zarrs drops it" },
-    # serde_json before 1.0.157, two advisories, both fixed by 1.0.157, released on 2026-12-07:
-    # ADR-0002's two weeks bar it until 2026-12-21, when serde_json is bumped and both entries
-    # dropped. The owner approved both ignores on 2026-12-07.
+    # serde_json before 1.0.157, three advisories, all fixed by 1.0.157, released on
+    # 2026-12-07: ADR-0002's two weeks bar it until 2026-12-21, when serde_json is bumped and
+    # the three entries dropped. The owner approved the first two ignores on 2026-12-07, and
+    # the third on 2026-12-08.
     # - A `RawValue` deserialized from a `Map` can hold what isn't one JSON value. Tetera never
     #   deserializes a `RawValue`; axum turns on `raw_value` for its own tests alone.
     { id = "RUSTSEC-2026-0649", reason = "serde_json RawValue from a Map; never deserialized in Tetera; until 1.0.157 is two weeks old, 2026-12-21" },
@@ -26,6 +27,10 @@ ignore = [
     #   127.0.0.1 by default, so only the PC's own processes can send one; nothing runs on the
     #   instrument yet.
     { id = "RUSTSEC-2026-0650", reason = "serde_json Value nesting past its limit; the service is on 127.0.0.1 by default; until 1.0.157 is two weeks old, 2026-12-21" },
+    # - JSON text deserialized straight into a map with `bool` keys, a key beginning with a
+    #   character beyond ASCII, makes an error message that isn't UTF-8: undefined behaviour.
+    #   Fixed in 1.0.156, released on 2026-12-06. No map in Tetera's own code has `bool` keys.
+    { id = "RUSTSEC-2026-0659", reason = "serde_json bool map keys from JSON text; no such map in Tetera; until 1.0.157 is two weeks old, 2026-12-21" },
 ]
 
 [licenses]
