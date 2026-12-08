@@ -927,7 +927,7 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 
 **Done when.** `stitch.mosaic` stitches as it did: `stitch`'s tiles within a pixel of their truth. The library's tests pass where they are now. G2 passes, as the lock file changes.
 
-**Tests.** The library's own, moved with it; the mosaic's progress within the span its caller gives. **Broken on purpose:** the span, the run's progress said as its own.
+**Tests.** The library's own, moved with it. `stitch.mosaic`'s through the host, as before, its progress now said through its caller's; the share a caller gives is P3.09b′'s to test, with the first caller. **Broken on purpose:** the run's progress not passed on.
 
 ---
 
