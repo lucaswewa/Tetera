@@ -1,0 +1,28 @@
+[project]
+name = "ext-py-nuclei"
+version = "0.1.0"
+description = "Tetera's object recognition (P3.08): the nuclei and cells of an H&E picture, found and measured."
+license = "MIT"
+requires-python = ">=3.12"
+# Q65: scikit-image and SciPy, and what scikit-image needs.
+dependencies = ["numpy>=2.3", "scipy>=1.16", "scikit-image>=0.25"]
+
+[dependency-groups]
+dev = ["pytest>=8.4"]
+
+[tool.uv]
+package = false
+# Versions at least two weeks old (plan §5.2): moved on when the lock is made again.
+exclude-newer = "2026-11-23T00:00:00Z"
+
+[tool.pytest.ini_options]
+# The SDK as the host gives it to the extension's environment (P2.04d).
+pythonpath = [".", "../../../python/tetera-ext/src"]
+testpaths = ["tests"]
+addopts = ["-q", "--strict-markers"]
+filterwarnings = [
+    "error",
+    # scikit-image 0.26.0's reconstruction sets an array's shape, which NumPy 2.5 deprecates;
+    # outside the tests, Python shows no DeprecationWarning from a library.
+    "ignore:Setting the shape on a NumPy array:DeprecationWarning:skimage",
+]

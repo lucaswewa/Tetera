@@ -1,0 +1,15 @@
+id = "org.tetera.nuclei"
+name = "Nuclei"
+publisher = "Tetera"
+version = "0.1.0"
+license = "MIT"
+description = "Finds the nuclei and cells of an H&E picture, and measures them."
+extension-api = "^1"
+kind = "python"
+
+[provides]
+nodes = ["nuclei.find"]
+
+[python]
+requires-python = ">=3.12"
+entry = "nuclei"

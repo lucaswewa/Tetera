@@ -19,7 +19,11 @@ pub const REACHES_EVERYTHING: &[&str] = &[
 
 /// The folders of Python code, which no package holds: a change there reaches the Python steps
 /// (G1p, P2.04a).
-pub const REACHES_PYTHON: &[&str] = &["python/", "extensions/samples/python/"];
+pub const REACHES_PYTHON: &[&str] = &[
+    "python/",
+    "extensions/python/",
+    "extensions/samples/python/",
+];
 
 /// A workspace member and its folder, as reach sees them.
 #[derive(Debug, Clone)]
@@ -232,6 +236,7 @@ mod tests {
             "python/tetera-ext/src/tetera_ext/shm.py",
             "python/tetera-ext/uv.lock",
             "extensions/samples/python/ext-py-threshold/pyproject.toml",
+            "extensions/python/ext-py-nuclei/segment.py",
         ] {
             let r = reached(&[path, "docs/README.md"], true);
             assert_eq!(r.python, Some(format!("changed: `{path}`")));
