@@ -5,7 +5,9 @@
 use super::{close, mask};
 use crate::grid::{Rect, Tile, tiles};
 use crate::overview::Overview;
-use crate::scan::{SURVEY, ScanParams, corner, holds_tissue, over_tissue, shares};
+use crate::scan::{
+    SURVEY, ScanParams, bands, corner, extent, holds_tissue, over_tissue, shares, tile_name,
+};
 use serde_json::json;
 
 /// An overview of `size` pixels of 10 µm from (1,000, 500) µm.
@@ -162,6 +164,47 @@ fn each_regions_share_of_the_progress_follows_its_tiles_after_the_overview() {
     assert_eq!(SURVEY, 0.25);
     assert!(shares(&[]).is_empty());
     assert_eq!(shares(&[0, 0]), [[SURVEY, SURVEY]; 2]);
+}
+
+#[test]
+fn the_slide_goes_in_bands_of_whole_rows_each_within_the_bytes_allowed() {
+    // 4 pixels of 3 samples a row, 12 bytes; 7 rows.
+    let picture: Vec<u8> = (0..84).collect();
+    let got = bands(&picture, [4, 7], 30);
+    let rows: Vec<(u32, u32)> = got.iter().map(|b| (b.0, b.1)).collect();
+    assert_eq!(rows, [(0, 2), (2, 2), (4, 2), (6, 1)]);
+    assert!(
+        got.iter()
+            .all(|b| b.2.len() == 12 * b.1 as usize && b.2.len() <= 30)
+    );
+    let joined: Vec<u8> = got.iter().flat_map(|b| b.2.iter().copied()).collect();
+    assert_eq!(joined, picture);
+    // A row more than the bytes allowed goes a row at a time; all of it in one if it fits.
+    assert_eq!(bands(&picture, [4, 7], 5).len(), 7);
+    assert_eq!(bands(&picture, [4, 7], 84), [(0, 7, &picture[..])]);
+    assert!(bands(&[], [0, 0], 30).is_empty());
+}
+
+#[test]
+fn a_tiles_name_is_its_row_and_column_as_wide_as_its_regions_extent() {
+    let all = tiles(Rect::new(0.0, 0.0, 1_000.0, 450.0), [100.0, 50.0], 0.1).unwrap();
+    // 11 columns of 100 µm over 1,000 at 10 % overlap, and 10 rows over 450.
+    assert_eq!(extent(&all), [10, 11]);
+    let some: Vec<Tile> = all
+        .iter()
+        .copied()
+        .filter(|t| t.row < 3 && t.col < 9)
+        .collect();
+    assert_eq!(extent(&some), [3, 9]);
+    assert_eq!(extent(&[]), [0, 0]);
+    let tile = |row, col| Tile {
+        row,
+        col,
+        at: [0.0, 0.0],
+    };
+    assert_eq!(tile_name(&tile(0, 9), [10, 11]), "r01c10");
+    assert_eq!(tile_name(&tile(9, 0), [10, 11]), "r10c01");
+    assert_eq!(tile_name(&tile(2, 8), [3, 9]), "r3c9");
 }
 
 fn scan_params(more: serde_json::Value) -> Result<ScanParams, String> {

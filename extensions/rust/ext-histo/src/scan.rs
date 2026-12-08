@@ -226,14 +226,43 @@ fn slide(instrument: &Instrument<'_>, surveyed: &Surveyed) -> Result<String, Sto
         .dataset(&surveyed.made.id)
         .pixel_size_um(overview.pixel);
     let slide = instrument.artifacts().begin_by_regions(&pyramid)?;
-    let row = 3 * w as usize;
-    let rows = (MAX_REGION_BYTES / row.max(1)).max(1) as u32;
-    for top in (0..h).step_by(rows as usize) {
-        let end = (top + rows).min(h);
-        let samples = &surveyed.found.picture[top as usize * row..end as usize * row];
-        slide.region([0, top], [w, end - top], Pixels::U8(samples))?;
+    for (top, high, samples) in bands(&surveyed.found.picture, [w, h], MAX_REGION_BYTES) {
+        slide.region([0, top], [w, high], Pixels::U8(samples))?;
     }
     slide.finish()
+}
+
+/// `picture`, `size` pixels of 3 samples, in bands of whole rows, each of at most `most` bytes
+/// but a row at least: each band's top row, its rows, and its samples.
+pub fn bands(picture: &[u8], size: [u32; 2], most: usize) -> Vec<(u32, u32, &[u8])> {
+    let [w, h] = size;
+    let row = 3 * w as usize;
+    let rows = (most / row.max(1)).max(1) as u32;
+    (0..h)
+        .step_by(rows as usize)
+        .map(|top| {
+            let end = (top + rows).min(h);
+            (
+                top,
+                end - top,
+                &picture[top as usize * row..end as usize * row],
+            )
+        })
+        .collect()
+}
+
+/// The rows and columns `tiles` reach, counted from the grid's first.
+pub fn extent(tiles: &[Tile]) -> [usize; 2] {
+    tiles
+        .iter()
+        .fold([0, 0], |[r, c], t| [r.max(t.row + 1), c.max(t.col + 1)])
+}
+
+/// A tile's name in its region's dataset, `r01c03`: its row and column from 1, as wide as the
+/// region's `extent` needs.
+pub fn tile_name(tile: &Tile, extent: [usize; 2]) -> String {
+    let [high, wide] = extent.map(|n| n.to_string().len());
+    format!("r{:0high$}c{:0wide$}", tile.row + 1, tile.col + 1)
 }
 
 /// A region to scan: its number, from 1, of how many; its tiles over the tissue; and its share
@@ -278,19 +307,14 @@ impl Region<'_> {
             recipe: None,
             settle_ms: p.overview.settle_ms,
         };
-        let (rows, cols) = self
-            .tiles
-            .iter()
-            .fold((0, 0), |(r, c), t| (r.max(t.row + 1), c.max(t.col + 1)));
-        let (high, wide) = (rows.to_string().len(), cols.to_string().len());
+        let reach = extent(self.tiles);
         let mut were = Vec::with_capacity(self.tiles.len());
         for (k, (tile, &[x, y, z])) in self.tiles.iter().zip(&at).enumerate() {
             instrument.move_to(Position { x, y, z })?;
             let frame = instrument.snap(&snap)?;
             let was = frame.position();
             were.push([was.x, was.y]);
-            let label = format!("r{:0high$}c{:0wide$}", tile.row + 1, tile.col + 1);
-            instrument.add_named(&frame, &label)?;
+            instrument.add_named(&frame, &tile_name(tile, reach))?;
             let done = (k + 1) as f64 / self.tiles.len() as f64;
             let message = format!("tile {} of {}", k + 1, self.tiles.len());
             self.say(instrument, TILES * done, &message)?;

@@ -197,6 +197,20 @@ fn a_scan_takes_the_tiles_over_the_tissue_alone_each_at_the_maps_z_and_stitches_
 }
 
 #[test]
+fn a_scans_parameters_out_of_range_are_refused_before_the_first_move() {
+    let mut pretend = Pretend::new(true);
+    let e = pretend
+        .run_as("histo.scan", scan(json!({ "overlap": 0.6 })))
+        .unwrap_err();
+    assert!(
+        e.message()
+            .contains("the tiles' overlap is 0.05 to 0.5, not 0.6"),
+        "{e}"
+    );
+    assert!(pretend.did.is_empty() && pretend.datasets.is_empty());
+}
+
+#[test]
 fn a_scan_of_glass_alone_takes_no_tile_and_keeps_the_slide() {
     let mut pretend = Pretend::new(false);
     let done = pretend.run_as("histo.scan", scan(json!({}))).unwrap();

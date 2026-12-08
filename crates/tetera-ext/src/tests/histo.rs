@@ -724,6 +724,11 @@ fn what_it_cant_do_is_refused_before_the_first_move() {
         "{e}"
     );
     assert_eq!(pretend.did, [Did::Camera(Some(4))]);
+    // A pixel as large as a binned frame's is the overview's to take.
+    let mut equal = Pretend::new(true);
+    equal
+        .run(overview(json!({ "binning": 4, "pixel_um": 4.0 })))
+        .unwrap();
     // Parameters out of range: before the instrument is asked anything.
     let e = pretend
         .run(overview(json!({ "overlap": 0.9 })))
