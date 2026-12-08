@@ -1387,6 +1387,37 @@ fn a_run_bins_the_camera_as_asked_and_says_what_its_frames_are() {
 }
 
 #[test]
+fn a_mode_is_a_binning_only_when_both_its_sides_are_the_whole_sensors_divided() {
+    let _cpu = alone();
+    let b = bench(FOCUS);
+    let mut capabilities = b.camera.capabilities();
+    let whole = capabilities.modes[0].clone();
+    assert_eq!([whole.width, whole.height], [192, 128]);
+    let mode = |id, width, height| CameraMode {
+        id,
+        name: format!("{width} × {height}"),
+        width,
+        height,
+        ..whole.clone()
+    };
+    // A crop as wide as a binning's but not as high, listed first; and one wider than the
+    // sensor, no binning at all.
+    capabilities.modes = vec![
+        mode(0, 192, 128),
+        mode(5, 96, 40),
+        mode(6, 96, 64),
+        mode(7, 400, 300),
+    ];
+    assert_eq!(binned_mode(&capabilities, 2).unwrap(), 6);
+    assert_eq!(binned_mode(&capabilities, 1).unwrap(), 0);
+    let e = binned_mode(&capabilities, 3).unwrap_err();
+    assert!(e.message().contains("its binnings are 1, 2"), "{e}");
+    capabilities.modes.clear();
+    let e = binned_mode(&capabilities, 1).unwrap_err();
+    assert!(e.message().contains("no modes"), "{e}");
+}
+
+#[test]
 fn a_datasets_frames_are_one_size_and_its_pixel_theirs() {
     let _cpu = alone();
     let b = bench(FOCUS);

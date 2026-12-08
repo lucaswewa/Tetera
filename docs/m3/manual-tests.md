@@ -361,7 +361,7 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
   - holes and specks at their sizes' edges, the parts against union and find, each edge, and the regions merged;
   - the parameters, and the tissue found in made overviews: closed by its disc, its hole filled and its speck gone, its sizes through the pixel's area, and a pixel at the level glass.
 - [ ] `cargo test -p tetera-ext --lib histo` — expect 3 to pass: the library loaded, and the workflow run on a pretend instrument, binned 2 × 2, a disc of tissue found where it lies; a slide of glass alone, with no tissue; and what it can't do refused before the first move.
-- [ ] `cargo test -p tetera-workflows --lib` — expect 112 to pass, among them `the_default_darks_are_the_live_views_and_each_mode_at_12_bits_each_once`, `a_run_bins_the_camera_as_asked_and_says_what_its_frames_are`, `a_datasets_frames_are_one_size_and_its_pixel_theirs`, and `after_a_run_that_fails_or_is_cancelled_the_camera_is_as_it_was`, binned 3 × 3 as well.
+- [ ] `cargo test -p tetera-workflows --lib` — expect 113 to pass, among them `the_default_darks_are_the_live_views_and_each_mode_at_12_bits_each_once`, `a_mode_is_a_binning_only_when_both_its_sides_are_the_whole_sensors_divided`, `a_run_bins_the_camera_as_asked_and_says_what_its_frames_are`, `a_datasets_frames_are_one_size_and_its_pixel_theirs`, and `after_a_run_that_fails_or_is_cancelled_the_camera_is_as_it_was`, binned 3 × 3 as well.
 - [ ] In `python/tetera-ext`, `uv run --locked pytest` — expect 243 to pass, `test_each_call_and_its_answer` with `camera(binning=…)` among them.
 - [ ] `cargo run --release -p tetera-api --features cuda --example histo-overview` — expect:
   - `org.tetera.histo` installed, and 10× calibrated;
