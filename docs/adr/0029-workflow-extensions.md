@@ -175,3 +175,15 @@ The calls drive the real instrument now, in `tetera-workflows`' `run_workflow`.
 - **Gain:** a workflow that tracks the focus, as `ext-zstack`'s tiled stack does, checks it with a short search about its prediction: ±2 depths of field, 14 frames, against the stock search's 26.
 - **Costs:** a search narrower than the defocus misses the focus and says so, and so may a short one about the focus: the search calls a peak less than 5 % above its coarse sweep's median flat, and at 20× over a tile of little tissue ±2 depths of field saw 4 %. The workflow chooses its range, and with it that risk; `ext-zstack` follows a short search that finds nothing with the stock one.
 - **Alternative considered: a call of its own,** `focus_near`, beside `autofocus`. Two calls that differ only in their defaults are one call with options; an enum of requests that grows a variant for each is harder to keep to 1.1.
+
+## Amendment: P3.09a, binning
+
+1. **The camera call takes `binning`,** a whole factor: the camera's mode whose frame is its whole sensor's, its first mode's, divided by that factor each way, rounded down. The field is the same, in fewer, larger pixels. 1 is the whole sensor, as before, and what a run starts with. A factor the camera has no such mode for is refused before the camera is touched, naming the factors it has. A binned frame is 12-bit, as every run's (decision 1 of P2.06a′).
+2. **`state` says what a frame is as binned:** `camera.binning`; the field unchanged; the geometry's pixel, width and height the binned frame's. The depth of field stays as autofocus counts it, from the sensor's own pixel.
+3. **A dataset's frames are one size:** its pixel is its frames', and a change of binning while it is open is refused.
+4. **The camera is put back at the run's end,** its mode with the rest, as it always was (decision 1 of P2.06a′).
+5. **`binning` is an optional field,** which the host leaves out of its answers when it is 1, so an extension built before P3.09a reads them, and the extension API stays 1.1. An extension sends it only when it is given: a host before P3.09a refuses it, as a field it doesn't know, and takes the camera call without it as before. Python has the same: `camera(binning=…)` and `Camera.binning`.
+
+- **Gain:** a pass over a slide at 10× binned 2 × 2 takes a quarter of the pixels a frame, read faster, through recipes that each do a quarter of the work; the overview of P3.09a needs no more.
+- **Costs:** the camera's modes are named by their sizes, not their binning, so a mode that crops as well as bins would be taken for a binning; the simulator's don't, and the Tucsen driver (M5) is to be checked against it.
+- **Alternative considered: the mode's id,** as the camera's own routes take it. A workflow would need the camera's list of modes, and a different id on each camera; a factor means the same on any.

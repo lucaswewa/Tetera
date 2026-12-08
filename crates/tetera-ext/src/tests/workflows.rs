@@ -320,7 +320,8 @@ fn each_call_reaches_the_instrument_and_its_answer_the_workflow() {
             }),
             Request::Camera(Camera {
                 exposure_ms: Some(4.0),
-                gain: None
+                gain: None,
+                binning: None
             }),
             recipe("missing", None),
             Request::Dataset(NewDataset::new("p", "d", 2)),

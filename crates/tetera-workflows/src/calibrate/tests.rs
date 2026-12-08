@@ -279,6 +279,49 @@ fn a_master_dark_is_each_pixels_mean_with_the_light_off_and_finds_its_hot_pixels
 }
 
 #[test]
+fn the_default_darks_are_the_live_views_and_each_mode_at_12_bits_each_once() {
+    let _cpu = shared();
+    let b = bench("10x", 96, 64, 0.0);
+    let modes: Vec<u32> = b
+        .camera
+        .capabilities()
+        .modes
+        .iter()
+        .filter(|m| m.bit_depths.contains(&12))
+        .map(|m| m.id)
+        .collect();
+    assert_eq!(modes, [0, 1, 2]);
+    let made = |live: &CameraConfig| {
+        b.camera.configure(live).unwrap();
+        let request = DarkRequest {
+            frames: Some(1),
+            configurations: None,
+        };
+        let result = master_dark(&b.rig(), &request, &mut quiet).unwrap();
+        assert_eq!(&b.camera.config(), live, "put back");
+        result
+            .darks
+            .iter()
+            .map(|d| (d.mode, d.mosaic.layout().significant_bits))
+            .collect::<Vec<_>>()
+    };
+    // The live view binned at 8 bits, as the server's: its own, and then each mode's.
+    let binned = CameraConfig {
+        mode: 1,
+        bit_depth: 8,
+        ..b.camera.config()
+    };
+    assert_eq!(made(&binned), [(1, 8), (0, 12), (1, 12), (2, 12)]);
+    // The live view the whole sensor at 12 bits: that one once.
+    let whole = CameraConfig {
+        mode: 0,
+        bit_depth: 12,
+        ..b.camera.config()
+    };
+    assert_eq!(made(&whole), [(0, 12), (1, 12), (2, 12)]);
+}
+
+#[test]
 fn a_master_flat_evens_the_blank_field_to_within_one_percent() {
     let _cpu = shared();
     let b = bench("10x", 192, 128, 0.0);

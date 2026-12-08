@@ -349,7 +349,8 @@ impl CalibrationThing {
     }
 
     /// Master darks, as a hardware job: `frames` frames with the light off, 16 when not
-    /// given, in the live view's configuration and at full resolution. Its result, the next
+    /// given, in the live view's configuration and in each of the camera's modes at 12 bits,
+    /// so that a workflow's frame, binned or not, has its dark (P3.09a). Its result, the next
     /// version and what the dark found. Refused at once without an objective fitted.
     #[action(global_lock = false)]
     async fn dark(&self, #[param(default)] frames: Option<u32>) -> Result<Job, ActionError> {

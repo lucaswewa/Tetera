@@ -18,6 +18,7 @@ Positions are in µm, and times in ms.
 """
 
 import math
+import numbers
 import weakref
 from collections import deque
 from dataclasses import dataclass
@@ -70,6 +71,9 @@ class Camera:
 
     exposure_ms: float | None = None
     gain: float | None = None
+    binning: int | None = None
+    """The binning (P3.09a): the camera's mode whose frame is the whole sensor's divided by this
+    each way, the same field in fewer, larger pixels; none for 1, the whole sensor."""
 
 
 @dataclass(frozen=True)
@@ -303,9 +307,21 @@ class Instrument:
         )
         return Light(**answer)
 
-    def camera(self, *, exposure_ms: float | None = None, gain: float | None = None) -> Camera:
-        """Sets the camera, for this run: as it is then. What is left out stays as it is."""
-        answer = self._ask("camera", exposure_ms=_number(exposure_ms), gain=_number(gain))
+    def camera(
+        self,
+        *,
+        exposure_ms: float | None = None,
+        gain: float | None = None,
+        binning: int | None = None,
+    ) -> Camera:
+        """Sets the camera, for this run: as it is then. What is left out stays as it is.
+        `binning` is a whole factor the camera has a mode for, 1 for the whole sensor."""
+        fields = {"exposure_ms": _number(exposure_ms), "gain": _number(gain)}
+        if binning is not None:
+            if isinstance(binning, bool) or not isinstance(binning, numbers.Integral):
+                raise TypeError(f"a binning is a whole number, not {binning!r}")
+            fields["binning"] = int(binning)
+        answer = self._ask("camera", **fields)
         return Camera(**answer)
 
     def snap(self, recipe: str | None = None, *, settle_ms: float | None = None) -> Frame:
