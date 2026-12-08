@@ -554,6 +554,23 @@ cargo run --release -p tetera-api --features cuda --example volume -- --page
 
 holds the page open after the run until Enter: open either address it prints in a browser on Windows. It is written without a library (Q71), and shows a volume's three slices through a point: along z, x across and y down, at the top left; along x beside it, z across; along y beneath it, z down. Each is drawn at its voxels' true shape, at one scale, so that the three line up; *z stretched* draws z 2, 5 or 10 times as deep, as the 50× stack is 265 µm wide and 10 µm deep. A click on a slice moves the other two to that point; the sliders move each; *level* shows any of the volume's levels, from the coarsest, where it begins. `?black=`, `?white=` and `?gamma=` are the look, as deep zoom's. In a headless Chromium on this PC, the three slices of the finest level, 5,472 × 3,648 × 21, came in 0.4 s; of the coarser levels, in about 60 ms.
 
+## Object recognition
+
+```bash
+cargo run --release -p tetera-api --features cuda --example nuclei
+```
+
+runs `ext-py-nuclei`'s `nuclei.find` (P3.08) in a batch on frames of the virtual instrument, its nuclei against the simulator's ground truth:
+
+1. `ext-py-nuclei` is installed: uv makes its environment, from the network the first time.
+2. A field near the simulator's start that is all tissue, at 20×'s size.
+3. At 20× and at 50×: the objective fitted, and calibrated as `raw-to-colour` needs, the dark and the flat; autofocus on the field, and a frame of it. A recipe of `raw-to-colour` then the node, given the dataset's pixel, run in a batch over the frame, whole; its table read back.
+4. The truth's nuclei placed on the frame. Those in focus, within half a depth of field of the focal plane, are matched with those found, within 4 µm, the nearest pairs first, leaving out those within 4 µm of the frame's edge; a nucleus found that matches none of the truth's, in focus or not, is a false one. F1 must be 0.8 or more at each magnification, and the median area found within 25 % of the truth's.
+
+On this PC, the simulator on the GPU: of the nuclei in focus, 642 of 644 found at 20× and 64 of 64 at 50×, none found that isn't a nucleus, F1 0.998 and 1.000. The median area found is about a fifth under the truth's πab, 22 % and 19 %: the simulator's nuclei fade toward their rims. Each frame's batch takes 11 to 13 s. About a minute.
+
+`-- --smoke` runs only with `TETERA_PYTHON=1`, on a 96 × 72 sensor on the CPU: its frames hold a nucleus or none, so it checks the batch and the artifacts, not the truth. [`ext-py-nuclei`'s README](../../extensions/python/ext-py-nuclei/README.md) says what the node does.
+
 ## The live view
 
 With the server running, open `http://localhost:8310/live-view` in a browser on Windows and press *Start*. The page shows the camera live, with its rate and its time from each frame's exposure to the page's paint, and a histogram of the frame. Hold an arrow to jog the stage. The MJPEG stream plays on its own at `http://localhost:8310/api/v1/preview/mjpeg?width=960&height=640`.

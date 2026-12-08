@@ -323,3 +323,29 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
   - Expect `volume -- --smoke` and `deep-zoom -- --smoke` each to stop, *the page's server doesn't serve the page and the service*.
   - Put it back.
 - **Result:** see the [notes](notes/P3.07b2-the-volumes-page.md#manual-test).
+
+## P3.08: Object recognition
+
+- **Prerequisites:** as P3.07b's, and uv; the network the first time, for the extension's libraries. The full run wants the GPU, for the camera.
+- [ ] `uv run --locked pytest` in `extensions/python/ext-py-nuclei` — expect 45 to pass. They check:
+  - the stains: sRGB's curve, the density's cap, the matrix, and each stain's amount from colours made of known amounts;
+  - the nuclei a step at a time on pictures made by hand: Otsu's level and its floor, a hole filled and a speck removed at their sizes' edges, two touching discs split along their neck, and a part without a marker; the cells;
+  - the measures in µm on a disc and an ellipse, the edge, and the outlines;
+  - the node: its artifacts, fields drawn from known nuclei found against their own truth, sizes in µm², glass alone, too many nuclei, and parameters out of range.
+- [ ] `cargo run --release -p tetera-api --features cuda --example nuclei` — expect:
+  - `org.tetera.nuclei` installed, and a field of 653 × 435 µm, all tissue;
+  - at 20×: some 840 nuclei found in about 13 s; of some 640 in focus, all but a few matched, none found that isn't a nucleus, F1 near 1; the median area some 20 % under the truth's;
+  - at 50×: some 150 found in about 11 s; of some 64 in focus, all matched; the median area some 20 % under.
+
+  `exit 0`. About a minute with the build.
+- [ ] The same with `-- --smoke` and `TETERA_PYTHON=1` — expect a nucleus or none at each magnification, *too few nuclei to judge*, and `smoke: ok`; without `TETERA_PYTHON=1`, *Python skipped*.
+- [ ] **Broken on purpose, the watershed's markers:**
+  - In `extensions/python/ext-py-nuclei/segment.py`, in `nuclei`, change `seeds = markers(far, h_um)` to `seeds = measure.label(inside, connectivity=EIGHT)`, so that touching nuclei aren't split.
+  - Expect the pytest run to fail 5, `test_two_touching_discs_are_split_along_their_neck` among them.
+  - Expect the example still to pass, F1 a little lower: the simulator's nuclei seldom touch.
+  - Put it back.
+- [ ] **Broken on purpose, the area's units:**
+  - In `extensions/python/ext-py-nuclei/measures.py`, change `area=float(region.area) * pixel_um**2,` to `area=float(region.area) * pixel_um,`.
+  - Expect the pytest run to fail 6, `test_a_discs_measures_are_in_um_through_the_pixel` among them, and the example to stop, *at 20×, the median area … +547 %*.
+  - Put it back.
+- **Result:** see the [notes](notes/P3.08-object-recognition.md#manual-test).

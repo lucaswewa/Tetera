@@ -189,6 +189,8 @@ pub const SMOKE_LIMIT_SECS: u64 = 120;
 pub const PYTEST_LIMIT_SECS: u64 = 300;
 /// The Python SDK's folder.
 pub const PYTHON_SDK: &str = "python/tetera-ext";
+/// The first-party Python extensions' folders, each with its own tests (P3.08).
+pub const PYTHON_EXTENSIONS: &[&str] = &["extensions/python/ext-py-nuclei"];
 
 /// The steps a gate with `opts` runs, for a change that reaches `reach`.
 pub fn plan(opts: &Options, reach: &Reach, packages: &[PackageInfo]) -> Vec<Step> {
@@ -234,7 +236,7 @@ pub fn plan(opts: &Options, reach: &Reach, packages: &[PackageInfo]) -> Vec<Step
             steps.push(deny_step());
             steps.extend(python_steps(opts, reach, packages, &reached));
         } else if let Some(why) = &reach.python {
-            steps.push(python_sdk_step(why));
+            steps.extend(pytest_steps(why));
         }
         return steps;
     }
@@ -249,7 +251,7 @@ pub fn plan(opts: &Options, reach: &Reach, packages: &[PackageInfo]) -> Vec<Step
             steps.push(unit_tests(p));
         }
         if let Some(why) = &reach.python {
-            steps.push(python_sdk_step(why));
+            steps.extend(pytest_steps(why));
         }
         return steps;
     }
@@ -460,16 +462,29 @@ fn cuda_steps(opts: &Options, reached: &[&PackageInfo]) -> Vec<Step> {
     steps
 }
 
-fn python_sdk_step(why: &str) -> Step {
-    let args = ["run", "--locked", "--directory", PYTHON_SDK, "pytest"];
-    Step::new(
+/// The Python SDK's tests, and each first-party Python extension's own, by pytest in its own
+/// environment.
+fn pytest_steps(why: &str) -> Vec<Step> {
+    let pytest = |dir: &str| Action::Uv {
+        args: ["run", "--locked", "--directory", dir, "pytest"]
+            .map(str::to_string)
+            .to_vec(),
+        limit_secs: PYTEST_LIMIT_SECS,
+    };
+    let mut steps = vec![Step::new(
         "python sdk",
         format!("the Python SDK's tests; {why}"),
-        Action::Uv {
-            args: args.map(str::to_string).to_vec(),
-            limit_secs: PYTEST_LIMIT_SECS,
-        },
-    )
+        pytest(PYTHON_SDK),
+    )];
+    for dir in PYTHON_EXTENSIONS {
+        let name = dir.rsplit('/').next().unwrap_or(dir);
+        steps.push(Step::new(
+            format!("python {name}"),
+            format!("`{name}`'s own tests; {why}"),
+            pytest(dir),
+        ));
+    }
+    steps
 }
 
 /// G1p: the Python SDK's tests; and with `TETERA_PYTHON=1`, the tests of the packages whose
@@ -504,7 +519,7 @@ fn python_steps(
         }
         None => format!("reached, and its tests run Python: {}", names.join(", ")),
     };
-    let mut steps = vec![python_sdk_step(&why)];
+    let mut steps = pytest_steps(&why);
     if names.is_empty() {
         return steps;
     }
@@ -792,6 +807,7 @@ mod tests {
                 "cuda tests",
                 "cuda smoke tetera-compute/info",
                 "python sdk",
+                "python ext-py-nuclei",
                 "mutants"
             ]
         );
@@ -799,12 +815,12 @@ mod tests {
             panic!()
         };
         assert_eq!(args, &["test", "--locked", "--workspace"]);
-        assert!(matches!(steps[12].action, Action::Skip(_)));
+        assert!(matches!(steps[13].action, Action::Skip(_)));
 
         opts.mutants_diff = Some(PathBuf::from("/tmp/change.diff"));
         let steps = plan(&opts, &reach(&[]), &workspace());
         assert_eq!(
-            steps[12].action,
+            steps[13].action,
             Action::Mutants {
                 args: ["--in-diff", "/tmp/change.diff", "--jobs", MUTANTS_JOBS]
                     .iter()
@@ -822,19 +838,26 @@ mod tests {
             python_names(&steps),
             [
                 "python sdk",
+                "python ext-py-nuclei",
                 "python tests",
                 "python smoke tetera-shm/segment"
             ]
         );
-        assert_eq!(
-            *action(&steps, "python sdk"),
-            Action::Uv {
-                args: ["run", "--locked", "--directory", PYTHON_SDK, "pytest"]
-                    .map(str::to_string)
-                    .to_vec(),
-                limit_secs: PYTEST_LIMIT_SECS,
-            }
-        );
+        // The SDK's tests, and each first-party extension's own, each in its own environment.
+        for (name, dir) in [
+            ("python sdk", PYTHON_SDK),
+            ("python ext-py-nuclei", "extensions/python/ext-py-nuclei"),
+        ] {
+            assert_eq!(
+                *action(&steps, name),
+                Action::Uv {
+                    args: ["run", "--locked", "--directory", dir, "pytest"]
+                        .map(str::to_string)
+                        .to_vec(),
+                    limit_secs: PYTEST_LIMIT_SECS,
+                }
+            );
+        }
         let switch = [("TETERA_PYTHON".to_string(), "1".to_string())];
         let Action::Cargo { args, env, .. } = action(&steps, "python tests") else {
             panic!()
@@ -870,6 +893,7 @@ mod tests {
         change.python = Some("changed: `python/a.py`".into());
         let every = [
             "python sdk",
+            "python ext-py-nuclei",
             "python tests",
             "python smoke tetera-shm/segment",
         ];
@@ -888,7 +912,11 @@ mod tests {
         for packages in [&["tetera-core"][..], &[]] {
             change.packages = reach(packages).packages;
             let steps = plan(&Options::new(Level::Quick), &change, &with_python());
-            assert_eq!(python_names(&steps), ["python sdk"], "{packages:?}");
+            assert_eq!(
+                python_names(&steps),
+                ["python sdk", "python ext-py-nuclei"],
+                "{packages:?}"
+            );
         }
         let steps = plan(
             &Options::new(Level::Quick),
@@ -910,6 +938,7 @@ mod tests {
                 python_names(&steps),
                 [
                     "python sdk",
+                    "python ext-py-nuclei",
                     "python tests",
                     "python smoke tetera-shm/segment"
                 ],
