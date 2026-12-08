@@ -30,6 +30,6 @@ It is an extension, `org.tetera.volume`, with one workflow, `volume.make`. It is
 cargo run --release -p tetera-api --features cuda --example volume
 ```
 
-The [`tetera-api` README](../../../crates/tetera-api/README.md#3d-volumes) says what it does: a 21-plane stack at 50× made into volumes, their voxels checked through P3.07a′'s routes, and the simulator's nuclei found at their true depths.
+The [`tetera-api` README](../../../crates/tetera-api/README.md#3d-volumes) says what it does: a 21-plane stack at 50× made into volumes, their voxels checked through P3.07a′'s routes, and the simulator's nuclei found at their true depths. With `-- --page`, it holds a page open on the volumes, their three slices through a point (P3.07b′).
 
 `cargo test -p ext-volume` runs the crate's own tests: absorbance on known values, sRGB's curve on either side of its knee, and its cap; a pixel's density the mean of its channels'; the step, even or refused; the crop's edges, rounded out, cut at the sides, and refused when it keeps nothing; a plane cropped; the parameters. The runs are tested in `tetera-ext` (`tests/volume.rs`): the library loaded and the workflow run on a pretend stack taken from the top down, written to a real store and read back, in colour and as absorbance; a tile's stack, cropped; stacks refused before a plane is read; and a plane not in colour, or a cancel, keeping no volume.

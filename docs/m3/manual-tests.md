@@ -304,3 +304,22 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
   - Expect the smoke run to stop at the absorbance volume, *a voxel Some(0.048) × 0.048 µm, not the stack's 0.048 × 0.5*.
   - Put it back.
 - **Result:** see the [notes](notes/P3.07b-3d-volume.md#manual-test).
+
+## P3.07b′: The volume's page
+
+- **Prerequisites:** as P3.07b's, and a browser on Windows. The full run wants the GPU, for the camera.
+- [ ] `cargo run --release -p tetera-api --features cuda --example volume -- --page` — expect P3.07b's run, then the page's two addresses, in colour and as absorbance, its densities from about 0.8 to 1.4 shown black to white, and *press Enter to stop*.
+- [ ] Open the colour address in a browser on Windows. Expect:
+  - three slices of the coarsest level, 171 × 114 × 6, through its middle: along z at the top left, along x beside it, along y beneath it, each line where the other two cross it;
+  - the slices along x and y thin, the stack's true 10 µm against its 265 µm; *z stretched* at 10× makes them some 300 pixels deep;
+  - a click on the slice along z moving the crosshairs there, and the slices along x and y drawn through that point; a click on either of those moving z;
+  - *level* 0, the finest, 5,472 × 3,648 × 21, drawn in under a second, the point kept where it was;
+  - the sliders moving each.
+- [ ] Open the absorbance address. Expect the same, in grey, the nuclei brightest, as densest, and the palest tissue dark. Remove `&black=…&white=…` from it: the tissue grey and washed out, a density of 1 at white.
+- [ ] Press Enter in the terminal — expect `exit 0`, and the page gone.
+- [ ] The same with `-- --smoke` — expect `smoke: ok`, the page and a slice through its server checked.
+- [ ] **Broken on purpose, the page's server's passing on:**
+  - In `crates/tetera-api/examples/http/mod.rs`, in `pass_on`, change `if path == "/" || path.starts_with("/?") {` to `if path.starts_with('/') {`, so that the page is served for every path and nothing is passed on.
+  - Expect `volume -- --smoke` and `deep-zoom -- --smoke` each to stop, *the page's server doesn't serve the page and the service*.
+  - Put it back.
+- **Result:** see the [notes](notes/P3.07b2-the-volumes-page.md#manual-test).

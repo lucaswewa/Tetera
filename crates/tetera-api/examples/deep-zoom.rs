@@ -336,7 +336,7 @@ fn compare(addr: std::net::SocketAddr, id: &str, zipped: Vec<u8>) -> Fallible<us
 /// The page, with the service at `addr` behind it, for pyramid `id` whose DZI file is `dzi`:
 /// its address printed, and held open until Enter if `hold`.
 fn show(addr: std::net::SocketAddr, id: &str, dzi: &str, hold: bool) -> Fallible<()> {
-    let page = serve_page(addr)?;
+    let page = http::serve_page(addr, PAGE)?;
     let html = fetch(page, "/")?.body;
     let through = fetch(page, &dzi_path(id))?.body;
     if html != PAGE.as_bytes() || through != dzi.as_bytes() {
@@ -361,50 +361,6 @@ fn print_times(from: &str, fetched: &[&Fetched]) {
         median(&mut server),
         median(&mut trip)
     );
-}
-
-/// The page at `/` on a port the system picks, and anything else passed on to the service at
-/// `service`: the page reads the DZI file, so it must be of the same origin. Each connection
-/// answers one request, then closes.
-fn serve_page(service: std::net::SocketAddr) -> Fallible<std::net::SocketAddr> {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
-    let addr = listener.local_addr()?;
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            std::thread::spawn(move || {
-                if let Err(e) = pass_on(stream, service) {
-                    eprintln!("the page's server: {e}");
-                }
-            });
-        }
-    });
-    Ok(addr)
-}
-
-/// Answers `stream`'s request: the page, or the service's answer to its `GET`.
-fn pass_on(mut stream: std::net::TcpStream, service: std::net::SocketAddr) -> Fallible<()> {
-    let mut head = Vec::new();
-    let mut byte = [0u8];
-    while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte)? == 1 {
-        head.push(byte[0]);
-    }
-    let head = String::from_utf8_lossy(&head);
-    let path = head.split(' ').nth(1).unwrap_or("/");
-    if path == "/" || path.starts_with("/?") {
-        write!(
-            stream,
-            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{PAGE}",
-            PAGE.len()
-        )?;
-        return Ok(());
-    }
-    let mut upstream = std::net::TcpStream::connect(service)?;
-    write!(
-        upstream,
-        "GET {path} HTTP/1.1\r\nHost: {service}\r\nConnection: close\r\n\r\n"
-    )?;
-    std::io::copy(&mut upstream, &mut stream)?;
-    Ok(())
 }
 
 /// An answer to a `GET`.
