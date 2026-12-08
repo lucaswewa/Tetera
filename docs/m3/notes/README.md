@@ -29,8 +29,9 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P3.07b′ | The volume's page | Done | [P3.07b′](P3.07b2-the-volumes-page.md) |
 | P3.08 | Object recognition | Done | [P3.08](P3.08-object-recognition.md) |
 | P3.09a | Histo scan: the overview and the tissue | Done | [P3.09a](P3.09a-the-overview-and-the-tissue.md) |
-| P3.09a′ | Histo scan: the focus map | In review | [P3.09a′](P3.09a2-the-focus-map.md) |
-| P3.09b | The histo scan | Not started | — |
+| P3.09a′ | Histo scan: the focus map | Done | [P3.09a′](P3.09a2-the-focus-map.md) |
+| P3.09b | Stitching as a library | In review | [P3.09b](P3.09b-stitching-as-a-library.md) |
+| P3.09b′ | The histo scan | Not started | — |
 | P3.10 | Milestone 3 close | Not started | — |
 
 Between phases:
