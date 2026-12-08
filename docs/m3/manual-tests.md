@@ -349,3 +349,38 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
   - Expect the pytest run to fail 6, `test_a_discs_measures_are_in_um_through_the_pixel` among them, and the example to stop, *at 20×, the median area … +547 %*.
   - Put it back.
 - **Result:** see the [notes](notes/P3.08-object-recognition.md#manual-test).
+
+## P3.09a: Histo scan: the overview and the tissue
+
+- **Prerequisites:** as P3.07b's, and uv. The full run wants the GPU, for the camera.
+- [ ] `cargo test -p ext-histo` — expect 23 to pass. They check:
+  - the grid: as few tiles as cover the rectangle with the overlap, row by row, every other row backwards, from a corner away from the origin too; one across a rectangle narrower than a field; exactly 2,500, and more refused;
+  - the overview: sRGB's curve both ways, a tile's pixels placed by the stage and the geometry from the overview's own corner, what falls before it left out, and overlaps averaged;
+  - the glass's percentile, the density against it, and Otsu's level with its floor and against the long way;
+  - the distances against a search; the closing against its definition at five radii, a gap and a bay at its width's edge, and no tissue lost;
+  - holes and specks at their sizes' edges, the parts against union and find, each edge, and the regions merged;
+  - the parameters, and the tissue found in made overviews: closed by its disc, its hole filled and its speck gone, its sizes through the pixel's area, and a pixel at the level glass.
+- [ ] `cargo test -p tetera-ext --lib histo` — expect 3 to pass: the library loaded, and the workflow run on a pretend instrument, binned 2 × 2, a disc of tissue found where it lies; a slide of glass alone, with no tissue; and what it can't do refused before the first move.
+- [ ] `cargo test -p tetera-workflows --lib` — expect 112 to pass, among them `the_default_darks_are_the_live_views_and_each_mode_at_12_bits_each_once`, `a_run_bins_the_camera_as_asked_and_says_what_its_frames_are`, `a_datasets_frames_are_one_size_and_its_pixel_theirs`, and `after_a_run_that_fails_or_is_cancelled_the_camera_is_as_it_was`, binned 3 × 3 as well.
+- [ ] In `python/tetera-ext`, `uv run --locked pytest` — expect 243 to pass, `test_each_call_and_its_answer` with `camera(binning=…)` among them.
+- [ ] `cargo run --release -p tetera-api --features cuda --example histo-overview` — expect:
+  - `org.tetera.histo` installed, and 10× calibrated;
+  - a rectangle of 10.0 × 8.0 mm from (2000, 2000) µm, the focus found at (7000, 6000) µm;
+  - the overview in about 33 s: 8 × 10 tiles binned 2 × 2, 1000 × 800 pixels of 10 µm; tissue 68.5 % of it, above an optical density of 0.073; 1 region, the rectangle;
+  - against the truth's tissue at 200,000 points 20 µm apart: they agree at 96.5 %; tissue the overview calls glass 1.5 %, glass it calls tissue 2.0 %.
+
+  `exit 0`. About a minute with the build.
+- [ ] The same with `-- --smoke` — expect 3 × 3 tiles, 120 × 80 pixels of 5 µm, agreement at 98.7 % of 2,400 points, and `smoke: ok`.
+- [ ] **Broken on purpose, the camera put back:**
+  - In `crates/tetera-workflows/src/capture.rs`, in `restore`, change `camera.configure(before)?;` to `camera.configure(&CameraConfig { mode: camera.config().mode, ..before.clone() })?;`, so that a run's mode stays.
+  - Expect `cargo test -p tetera-workflows --lib` to fail 12, `a_run_bins_the_camera_as_asked_and_says_what_its_frames_are` (*put back*, mode 2 for 1), `after_a_run_that_fails_or_is_cancelled_the_camera_is_as_it_was` and `the_default_darks_are_the_live_views_and_each_mode_at_12_bits_each_once` among them.
+  - Put it back.
+- [ ] **Broken on purpose, the level's floor:**
+  - In `extensions/rust/ext-histo/src/tissue.rs`, in `level`, change `otsu(densities).max(least)` to `otsu(densities)`.
+  - Expect `cargo test -p ext-histo` to fail 2, and `cargo test -p tetera-ext --lib histo` to fail `a_slide_of_glass_alone_has_no_tissue`: Otsu's level splits the glass's own noise. The example still passes: its level, 0.073, is above the floor.
+  - Put it back.
+- [ ] **Broken on purpose, the closing:**
+  - In `extensions/rust/ext-histo/src/workflow.rs`, in `find`, delete the line `tissue::close(&mut mask, overview.size, p.close_um / overview.pixel);`.
+  - Expect `cargo test -p ext-histo` to fail `the_tissue_is_closed_by_its_disc_before_its_holes_are_filled`, and the example to stop, *agrees with the truth at 94.62 % of its points, under 95 %*: tissue called glass 4.6 %. The smoke stops too, at 94.92 %.
+  - Put it back.
+- **Result:** see the [notes](notes/P3.09a-the-overview-and-the-tissue.md#manual-test).

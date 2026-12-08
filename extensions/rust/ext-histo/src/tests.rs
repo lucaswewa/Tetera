@@ -154,6 +154,11 @@ fn a_tiles_pixels_land_where_the_stage_and_the_geometry_put_them() {
     );
     assert_eq!(red(&turned, 3, 4), Some(0.75));
     assert_eq!(red(&turned, 2, 4), Some(1.0));
+    assert_eq!(
+        turned.light().iter().flatten().count(),
+        4,
+        "x 20 to 40, y 40 to 60"
+    );
 }
 
 #[test]
@@ -895,7 +900,9 @@ fn the_tissues_sizes_are_through_the_pixels_area_and_its_level_is_glass() {
     assert_eq!(count(&gone), 64, "the hole filled, the speck removed");
     // The stain's own density as the floor: the level is it, and a pixel at the level is glass.
     let d = densities(&o.light(), kept.glass)[2 * 20 + 2];
-    let at = found(json!({ "least": f64::from(d) }));
+    let at = found(json!({ "least": f64::from(d), "smallest_um2": 0.0 }));
     assert_eq!(at.level, d);
     assert_eq!(count(&at), 0);
+    let below = found(json!({ "least": f64::from(d) * 0.999, "smallest_um2": 0.0 }));
+    assert_eq!(count(&below), 64 + 3);
 }

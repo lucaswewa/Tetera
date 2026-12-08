@@ -270,7 +270,8 @@ pub struct DarkRequest {
     pub frames: Option<u32>,
     /// The camera's configurations, a master of each: when not given, the live view's, and
     /// each of the camera's modes' at 12 bits at the live view's exposure and gain, the whole
-    /// sensor first, so that a workflow's frame, binned or not, has its dark (P3.09a).
+    /// sensor first, so that a workflow's frame, binned or not, has its dark (P3.09a); each
+    /// once.
     pub configurations: Option<Vec<CameraConfig>>,
 }
 
@@ -322,14 +323,16 @@ pub fn master_dark(
         let configurations = request.configurations.clone().unwrap_or_else(|| {
             let modes = rig.camera.capabilities().modes;
             let deep = modes.iter().filter(|m| m.bit_depths.contains(&12));
+            let each = deep.map(|m| CameraConfig {
+                mode: m.id,
+                bit_depth: 12,
+                roi: None,
+                binning: Default::default(),
+                ..live.clone()
+            });
+            // The live view's may be one of them already: a master of each once.
             std::iter::once(live.clone())
-                .chain(deep.map(|m| CameraConfig {
-                    mode: m.id,
-                    bit_depth: 12,
-                    roi: None,
-                    binning: Default::default(),
-                    ..live.clone()
-                }))
+                .chain(each.filter(|c| c != live))
                 .collect()
         });
         let total = f64::from(n) * configurations.len() as f64;
