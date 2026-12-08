@@ -5,7 +5,8 @@
 use crate::grid::{MOST_TILES, Rect, Tile, tiles};
 use crate::overview::{self, Overview, densities, encoded, glass, linear};
 use crate::tissue::{
-    Part, close as close_by, distances, fill_holes, level, otsu, parts, regions, remove_specks,
+    BINS, Part, close as close_by, distances, fill_holes, level, otsu, parts, regions,
+    remove_specks,
 };
 use crate::{OverviewParams, find};
 use serde_json::json;
@@ -47,6 +48,26 @@ fn the_tiles_cover_the_rectangle_with_at_least_the_overlap_row_by_row() {
 }
 
 #[test]
+fn the_tiles_are_counted_and_placed_from_the_rectangles_own_corner() {
+    // 300 × 200 µm from (1,000, 2,000), a field of 100 × 80 sharing at least a tenth. Across,
+    // steps of at most 90 over 200: 4 tiles, 66.7 apart. Down, of at most 72 over 120: 3, 60
+    // apart.
+    let rect = Rect::new(1_300.0, 2_200.0, 1_000.0, 2_000.0);
+    assert_eq!(rect.size(), [300.0, 200.0]);
+    let found = tiles(rect, [100.0, 80.0], 0.1).unwrap();
+    assert_eq!(found.len(), 12);
+    let xs: Vec<f64> = found[..4].iter().map(|t| t.at[0]).collect();
+    let pitch = 200.0 / 3.0;
+    for (i, x) in xs.iter().enumerate() {
+        assert!(close(*x, 1_050.0 + pitch * i as f64, 1e-9), "{xs:?}");
+    }
+    let ys: Vec<f64> = [0, 4, 8].iter().map(|&i| found[i].at[1]).collect();
+    assert_eq!(ys, [2_040.0, 2_100.0, 2_160.0]);
+    // Sharing at least a half: steps of at most 50 across, 5 tiles; of 40 down, 4.
+    assert_eq!(tiles(rect, [100.0, 80.0], 0.5).unwrap().len(), 5 * 4);
+}
+
+#[test]
 fn a_rectangle_narrower_than_a_field_takes_one_tile_across_its_middle() {
     let found = tiles(Rect::new(0.0, 0.0, 100.0, 900.0), [300.0, 200.0], 0.05).unwrap();
     assert!(found.iter().all(|t| t.at[0] == 50.0 && t.col == 0));
@@ -67,6 +88,9 @@ fn too_many_tiles_or_no_field_are_refused() {
     let side = (MOST_TILES as f64).sqrt().ceil() * 100.0 + 100.0;
     let e = tiles(Rect::new(0.0, 0.0, side, side), [100.0, 100.0], 0.0).unwrap_err();
     assert!(e.contains(&format!("more than {MOST_TILES}")), "{e}");
+    // Exactly the most: 50 × 50 tiles of 100 µm over 5,000, none shared.
+    let most = tiles(Rect::new(0.0, 0.0, 5_000.0, 5_000.0), [100.0, 100.0], 0.0).unwrap();
+    assert_eq!(most.len(), MOST_TILES);
     for field in [[0.0, 100.0], [100.0, f64::NAN]] {
         let e = tiles(Rect::new(0.0, 0.0, 10.0, 10.0), field, 0.0).unwrap_err();
         assert!(e.contains("can't cover"), "{e}");
@@ -130,6 +154,38 @@ fn a_tiles_pixels_land_where_the_stage_and_the_geometry_put_them() {
     );
     assert_eq!(red(&turned, 3, 4), Some(0.75));
     assert_eq!(red(&turned, 2, 4), Some(1.0));
+}
+
+#[test]
+fn a_tile_is_placed_from_the_overviews_own_corner_and_what_falls_before_it_left_out() {
+    // 100 × 100 µm from (1,000, 2,000), its pixel 10 µm.
+    let rect = Rect::new(1_000.0, 2_000.0, 1_100.0, 2_100.0);
+    let mut o = Overview::new(rect, 10.0).unwrap();
+    // 4 × 4 pixels, 5 µm across and 10 down, about (1,030, 2,050): its columns at x 1,022.5
+    // to 1,037.5, in the overview's columns 2 and 3; its rows at y 2,035 to 2,065, each in a
+    // row of its own, 3 to 6. Its first pixel black, with one white one in (2, 3).
+    add(
+        &mut o,
+        &frame(4, 4, &[(0, 0)]),
+        [1_030.0, 2_050.0],
+        [[5.0, 0.0], [0.0, 10.0]],
+    );
+    assert_eq!(red(&o, 2, 3), Some(0.5));
+    for (c, r) in [(2, 4), (3, 3), (2, 6), (3, 6)] {
+        assert_eq!(red(&o, c, r), Some(1.0), "{c}, {r}");
+    }
+    assert_eq!(o.light().iter().flatten().count(), 8);
+    // The same about (1,000, 2,050): its first two columns fall before the overview's first,
+    // and are left out, not piled into it; its black pixel among them.
+    let mut before = Overview::new(rect, 10.0).unwrap();
+    add(
+        &mut before,
+        &frame(4, 4, &[(0, 0)]),
+        [1_000.0, 2_050.0],
+        [[5.0, 0.0], [0.0, 10.0]],
+    );
+    assert_eq!(red(&before, 0, 3), Some(1.0));
+    assert_eq!(before.light().iter().flatten().count(), 4);
 }
 
 #[test]
@@ -197,6 +253,12 @@ fn the_glass_is_the_99th_percentile_and_the_density_is_against_it() {
     assert!(glass(&[None]).unwrap_err().contains("no frame"));
     let e = glass(&[Some([0.5, 0.0, 0.5])]).unwrap_err();
     assert!(e.contains("too dark for glass"), "{e}");
+    let least = overview::LEAST_LIGHT;
+    assert_eq!(
+        glass(&[Some([least; 3])]),
+        Ok([least; 3]),
+        "as dark as glass may be"
+    );
 }
 
 #[test]
@@ -219,6 +281,54 @@ fn otsus_level_splits_two_classes_and_never_falls_below_its_floor() {
     assert_eq!(otsu(&[0.3; 10]), 0.3);
     assert_eq!(otsu(&[0.0; 10]), 0.0);
     assert_eq!(otsu(&[]), 0.0);
+}
+
+/// Otsu's level the long way: at each edge between bins, the two classes' sizes and means
+/// counted afresh; the first edge that most separates them.
+fn otsu_by_search(values: &[f32]) -> f32 {
+    let most = values.iter().copied().fold(0.0_f32, f32::max);
+    let width = most / BINS as f32;
+    let bin = |v: f32| ((v / width) as usize).min(BINS - 1);
+    let mut best = (f64::NEG_INFINITY, BINS - 1);
+    for edge in 1..BINS {
+        let (below, above): (Vec<usize>, Vec<usize>) =
+            values.iter().map(|&v| bin(v)).partition(|&b| b < edge);
+        if below.is_empty() || above.is_empty() {
+            continue;
+        }
+        let mean = |c: &[usize]| c.iter().sum::<usize>() as f64 / c.len() as f64;
+        let (w0, w1) = (below.len() as f64, above.len() as f64);
+        let between = w0 * w1 * (mean(&below) - mean(&above)).powi(2);
+        if between > best.0 {
+            best = (between, edge - 1);
+        }
+    }
+    (best.1 + 1) as f32 * width
+}
+
+#[test]
+fn otsus_level_is_the_long_ways_on_classes_near_and_far() {
+    // Three classes of 500, 120 and 300 about 0.02, 0.15 and 0.4, and two that overlap.
+    let mut x = 0x2545_f491_4f6c_dd1d_u64;
+    let mut noise = move || {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        (x >> 40) as f32 / (1_u64 << 24) as f32 - 0.5
+    };
+    let mut three: Vec<f32> = Vec::new();
+    for (n, mean, spread) in [(500, 0.02, 0.02), (120, 0.15, 0.05), (300, 0.4, 0.1)] {
+        three.extend((0..n).map(|_| (mean + spread * noise()).max(0.0)));
+    }
+    let overlap: Vec<f32> = (0..400)
+        .map(|i| if i % 4 == 0 { 0.3 } else { 0.2 } + 0.2 * noise())
+        .collect();
+    // Two values a bin apart: they split, though their classes' separation is 1.
+    let two = [254.5 / 256.0, 1.0];
+    for values in [&three[..], &overlap[..], &two[..]] {
+        assert_eq!(otsu(values), otsu_by_search(values), "{:?}", &values[..2]);
+    }
+    assert_eq!(otsu(&two), 255.0 / 256.0);
 }
 
 /// A mask from rows of `#` and `.`.
@@ -472,6 +582,102 @@ fn parts_are_labelled_with_their_boxes_4_or_8_connected() {
 }
 
 #[test]
+fn a_part_is_at_the_edge_when_it_touches_any_one_of_the_four() {
+    let size = [10, 8];
+    for (cols, rows, at) in [
+        ([0, 2], [3, 5], true),
+        ([3, 5], [0, 2], true),
+        ([8, 10], [3, 5], true),
+        ([3, 5], [6, 8], true),
+        ([1, 9], [1, 7], false),
+    ] {
+        let part = Part {
+            pixels: 4,
+            cols,
+            rows,
+        };
+        assert_eq!(part.at_edge(size), at, "{cols:?}, {rows:?}");
+    }
+}
+
+/// The parts of `mask` the other way: every pair of neighbours that are both `of` joined, by
+/// union and find; each part's pixels and box, in the order of its first pixel.
+fn parts_by_union(mask: &[bool], [w, h]: [usize; 2], of: bool, eight: bool) -> Vec<Part> {
+    let mut root: Vec<usize> = (0..mask.len()).collect();
+    fn find(root: &mut [usize], mut i: usize) -> usize {
+        while root[i] != i {
+            root[i] = root[root[i]];
+            i = root[i];
+        }
+        i
+    }
+    let mut join = |a: usize, b: usize| {
+        let (ra, rb) = (find(&mut root, a), find(&mut root, b));
+        root[ra.max(rb)] = ra.min(rb);
+    };
+    for r in 0..h {
+        for c in 0..w {
+            let i = r * w + c;
+            if mask[i] != of {
+                continue;
+            }
+            let mut ahead = vec![(c + 1 < w).then(|| i + 1), (r + 1 < h).then(|| i + w)];
+            if eight {
+                ahead.push((c + 1 < w && r + 1 < h).then(|| i + w + 1));
+                ahead.push((c > 0 && r + 1 < h).then(|| i + w - 1));
+            }
+            for j in ahead.into_iter().flatten() {
+                if mask[j] == of {
+                    join(i, j);
+                }
+            }
+        }
+    }
+    let mut found: Vec<(usize, Part)> = Vec::new();
+    for (i, &m) in mask.iter().enumerate() {
+        if m != of {
+            continue;
+        }
+        let (c, r, top) = (i % w, i / w, find(&mut root, i));
+        match found.iter_mut().find(|(t, _)| *t == top) {
+            Some((_, p)) => {
+                p.pixels += 1;
+                p.cols = [p.cols[0].min(c), p.cols[1].max(c + 1)];
+                p.rows = [p.rows[0].min(r), p.rows[1].max(r + 1)];
+            }
+            None => found.push((
+                top,
+                Part {
+                    pixels: 1,
+                    cols: [c, c + 1],
+                    rows: [r, r + 1],
+                },
+            )),
+        }
+    }
+    found.into_iter().map(|(_, p)| p).collect()
+}
+
+#[test]
+fn parts_are_the_same_found_by_union_on_masks_thin_and_thick() {
+    for (n, share) in [0.2, 0.45, 0.6, 0.8].into_iter().enumerate() {
+        let size = [23, 19];
+        let m = scattered(size, share, 31 + n as u64);
+        for (of, eight) in [(true, true), (true, false), (false, true), (false, false)] {
+            let (labels, found) = parts(&m, size, of, eight);
+            assert_eq!(
+                found,
+                parts_by_union(&m, size, of, eight),
+                "{share} {of} {eight}"
+            );
+            for (i, &l) in labels.iter().enumerate() {
+                assert_eq!(l == 0, m[i] != of, "{share} {of} {eight} at {i}");
+            }
+        }
+    }
+}
+
+#[test]
 fn regions_are_boxes_grown_by_the_margin_and_merged_where_they_meet() {
     let part = |cols, rows, pixels| Part { pixels, cols, rows };
     let within = Rect::new(0.0, 0.0, 1_000.0, 1_000.0);
@@ -548,6 +754,9 @@ fn its_parameters_default_and_are_refused_out_of_range() {
     );
     assert_eq!((p.z, p.exposure_ms, p.settle_ms), (None, None, None));
     p.check().unwrap();
+    params(json!({ "exposure_ms": 10.0, "settle_ms": 0.0, "close_um": 500.0 }))
+        .check()
+        .unwrap();
     for (more, said) in [
         (json!({ "binning": 0 }), "binning is 1 to 8"),
         (json!({ "binning": 9 }), "binning is 1 to 8"),
@@ -649,4 +858,44 @@ fn the_tissue_is_closed_by_its_disc_before_its_holes_are_filled() {
         (false, 50, 2),
         "a disc of 0.9 pixels is the pixel alone"
     );
+}
+
+#[test]
+fn the_tissues_sizes_are_through_the_pixels_area_and_its_level_is_glass() {
+    // 200 × 200 µm at 10 µm: a block of 8 × 8 pixels with a hole of 2, and a speck of 3.
+    let rect = Rect::new(0.0, 0.0, 200.0, 200.0);
+    let mut o = Overview::new(rect, 10.0).unwrap();
+    let mut rows = frame(20, 20, &[]);
+    let stain = |rows: &mut Vec<Vec<u8>>, x: usize, y: usize| {
+        rows[y][x * 3..x * 3 + 3].copy_from_slice(&[150, 90, 160])
+    };
+    for y in 2..10 {
+        for x in 2..10 {
+            if y != 5 || !(5..7).contains(&x) {
+                stain(&mut rows, x, y);
+            }
+        }
+    }
+    for x in 14..17 {
+        stain(&mut rows, x, 15);
+    }
+    add(&mut o, &rows, [100.0, 100.0], [[10.0, 0.0], [0.0, 10.0]]);
+    let found = |more: serde_json::Value| {
+        let mut p = json!({ "close_um": 0.0, "margin_um": 0.0 });
+        p.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        find(&o, &params(p), rect).unwrap()
+    };
+    let count = |f: &crate::Found| f.mask.iter().filter(|&&m| m).count();
+    // A pixel is 100 µm²: a hole of 2 is 200, a speck of 3 is 300.
+    let kept = found(json!({ "holes_um2": 100.0, "smallest_um2": 300.0 }));
+    assert_eq!(count(&kept), 62 + 3, "the hole left, the speck kept");
+    let gone = found(json!({ "holes_um2": 200.0, "smallest_um2": 301.0 }));
+    assert_eq!(count(&gone), 64, "the hole filled, the speck removed");
+    // The stain's own density as the floor: the level is it, and a pixel at the level is glass.
+    let d = densities(&o.light(), kept.glass)[2 * 20 + 2];
+    let at = found(json!({ "least": f64::from(d) }));
+    assert_eq!(at.level, d);
+    assert_eq!(count(&at), 0);
 }

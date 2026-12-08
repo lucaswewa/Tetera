@@ -83,10 +83,11 @@ pub fn parts(
         }
         let label = found.len() as u32 + 1;
         let (c, r) = (start % width, start / width);
+        // Its box grows from the first pixel's corner, as each pixel is taken from the stack.
         let mut part = Part {
             pixels: 0,
-            cols: [c, c + 1],
-            rows: [r, r + 1],
+            cols: [c, c],
+            rows: [r, r],
         };
         labels[start] = label;
         stack.push(start);
@@ -236,13 +237,11 @@ impl Envelope {
 /// Closes `mask`, `width` × `height`, by a disc of `radius` pixels (Serra, 1982; Soille, 2003):
 /// dilated by it, then eroded by it, so that gaps and bays in the tissue narrower than the
 /// disc are filled and nothing of the tissue is lost. Beyond the mask's edge is glass, as if
-/// the slide went on: the mask is padded by more than the disc, closed, and cut back, so that
-/// tissue near the edge isn't joined to it.
+/// the slide went on: the mask is padded by the disc, closed, and cut back, so that tissue near
+/// the edge isn't joined to it. A pixel farther beyond the edge than the disc can't change one
+/// within it.
 pub fn close(mask: &mut [bool], [width, height]: [usize; 2], radius: f64) {
-    if radius <= 0.0 || !mask.contains(&true) {
-        return;
-    }
-    let pad = radius.ceil() as usize + 1;
+    let pad = radius.ceil() as usize;
     let size = [width + 2 * pad, height + 2 * pad];
     let mut padded = vec![false; size[0] * size[1]];
     for (r, row) in mask.chunks_exact(width).enumerate() {
