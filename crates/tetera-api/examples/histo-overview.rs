@@ -162,7 +162,7 @@ fn overview(addr: SocketAddr, root: &Path, smoke: bool) -> Fallible<()> {
         .collect();
     let regions = result["regions"].as_array().ok_or("no regions")?;
     println!(
-        "The overview in {took:.1} s: {} × {} tiles binned 2 × 2, {} × {} pixels of {} µm. Tissue {:.1} % of it, above an optical density of {:.3}, the glass's light {}; {} regions.",
+        "The overview and its focus map in {took:.1} s: {} × {} tiles binned 2 × 2, {} × {} pixels of {} µm. Tissue {:.1} % of it, above an optical density of {:.3}, the glass's light {}; {} regions.",
         tiles[0],
         tiles[1],
         size[0],

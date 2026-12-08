@@ -59,6 +59,7 @@ struct Pretend {
     at: [f64; 3],
     binning: u32,
     did: Vec<Did>,
+    progress: Vec<(f64, String)>,
     names: Vec<String>,
     dataset: Option<NewDataset>,
     kept: Vec<MadeArtifact>,
@@ -76,6 +77,7 @@ impl Pretend {
             at: [1_000.0, 1_000.0, 100.0],
             binning: 1,
             did: Vec::new(),
+            progress: Vec::new(),
             names: Vec::new(),
             dataset: None,
             kept: Vec::new(),
@@ -235,7 +237,11 @@ impl Instrument for Pretend {
                     sharpness: Some(1.0),
                 })
             }
-            Request::Release { .. } | Request::Progress { .. } => Answer::of(&()),
+            Request::Progress { done, message } => {
+                self.progress.push((done, message));
+                Answer::of(&())
+            }
+            Request::Release { .. } => Answer::of(&()),
             Request::Dataset(new) => {
                 self.dataset = Some(new);
                 Answer::of(&())
@@ -451,6 +457,7 @@ fn a_focus_map_finds_the_surface_through_points_over_the_tissue() {
     };
     let names: Vec<&str> = columns.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(names, ["x", "y", "z", "map_z", "miss", "used", "why"]);
+    assert!(columns.iter().all(|c| !c.summary.is_empty()), "{columns:?}");
     assert_eq!(rows.len(), 16);
     assert_eq!(
         (&rows[2][2], &rows[2][5], &rows[2][6]),
@@ -485,6 +492,22 @@ fn a_focus_map_finds_the_surface_through_points_over_the_tissue() {
         "{markdown}"
     );
     assert_eq!(shows.len(), 5);
+    // Its progress: the tiles to 0.8, then the tissue, then each point to 0.95.
+    let tiles = &pretend.progress[..36];
+    for (i, (done, message)) in tiles.iter().enumerate() {
+        assert!((done - 0.8 * (i + 1) as f64 / 36.0).abs() < 1e-12, "{done}");
+        assert_eq!(message, &format!("tile {} of 36", i + 1));
+    }
+    assert_eq!(pretend.progress[36], (0.8, "finding the tissue".to_owned()));
+    let focused = &pretend.progress[37..];
+    assert_eq!(focused.len(), 16);
+    for (i, (done, message)) in focused.iter().enumerate() {
+        assert!(
+            (done - (0.8 + 0.15 * (i + 1) as f64 / 16.0)).abs() < 1e-12,
+            "{done}"
+        );
+        assert_eq!(message, &format!("focus point {} of 16", i + 1));
+    }
 }
 
 #[test]

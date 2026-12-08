@@ -54,6 +54,10 @@ fn a_surface_is_flat_for_few_points_a_plane_for_some_and_a_quadratic_for_many() 
         [Kind::Flat, Kind::Plane, Kind::Quadratic].map(Kind::unknowns),
         [1, 3, 6]
     );
+    assert_eq!(
+        [Kind::Flat, Kind::Plane, Kind::Quadratic].map(Kind::name),
+        ["flat", "plane", "quadratic"]
+    );
     assert_eq!(fit(&[]), None);
     // One point, and two: flat at their mean, about their middle.
     let one = fit(&[[100.0, 200.0, 7.0]]).unwrap();
@@ -135,6 +139,15 @@ fn a_singular_fit_falls_back_to_the_next_simpler_surface() {
         .collect();
     let found = fit(&line).unwrap();
     assert_eq!((found.kind, found.coefficients[0]), (Kind::Flat, 1.5));
+    // Four within 10 nm of a line count as on it: the plane's last pivot, 3.2 × 10⁻¹⁰, is
+    // under 10⁻¹⁰ of its largest diagonal, 125.
+    let near: Vec<[f64; 3]> = (0..4)
+        .map(|i| {
+            let x = f64::from(i) * 5_000.0;
+            [x, if i % 2 == 0 { 0.01 } else { -0.01 }, x / 1e3]
+        })
+        .collect();
+    assert_eq!(fit(&near).unwrap().kind, Kind::Flat);
     // Twelve on a circle: u² + v² is the same at each, so no quadratic; a plane.
     let tilted = |x: f64, y: f64| 10.0 + 2.0 * x / 1e3 - y / 1e3;
     let circle: Vec<[f64; 3]> = (0..12)
@@ -196,6 +209,17 @@ fn a_point_is_dropped_only_past_the_most_and_while_more_than_three_are_used() {
     assert_eq!(used, [true; 3]);
     let (surface, used) = fit_dropping(&[], 1.0);
     assert_eq!((surface, used), (None, Vec::new()));
+    // Four along a line, so flat: each misses the mean of the other three by exactly 4, and
+    // the first of them goes.
+    let line = [
+        [0.0, 0.0, 0.0],
+        [1_000.0, 0.0, 0.0],
+        [2_000.0, 0.0, 6.0],
+        [3_000.0, 0.0, 6.0],
+    ];
+    let (surface, used) = fit_dropping(&line, 3.9);
+    assert_eq!(used, [false, true, true, true]);
+    assert_eq!(surface.unwrap().coefficients[0], 4.0);
 }
 
 #[test]
@@ -230,6 +254,28 @@ fn a_maps_points_without_a_focus_are_skipped_and_it_is_flat_at_the_z_without_any
     assert_eq!(map.surface.kind, Kind::Plane);
     assert!((map.surface.at(3_000.0, 7_000.0) - 13.0).abs() < 1e-9);
     assert!(map.rms().unwrap() < 1e-9);
+    // Four at a square's corners, ±1 at alternate ones: a plane flat at 0, each missing it by
+    // 1, none dropped.
+    let square: Vec<FocusPoint> = [
+        [-1e3, -1e3, 1.0],
+        [1e3, -1e3, -1.0],
+        [1e3, 1e3, 1.0],
+        [-1e3, 1e3, -1.0],
+    ]
+    .iter()
+    .map(|&[x, y, z]| point(x, y, Some(z)))
+    .collect();
+    let map = FocusMap::new(square, 0.0, 100.0);
+    assert_eq!(map.counts(), [4, 4, 0, 0]);
+    assert_eq!(map.rms(), Some(1.0));
+    assert_eq!(
+        map.said(),
+        "a plane focus map through 4 of 4 points, 0 skipped and 0 dropped, missing them by 1.00 µm root mean square"
+    );
+    assert_eq!(
+        none.said(),
+        "a flat focus map through 0 of 1 points, 1 skipped and 0 dropped, missing them by nothing root mean square"
+    );
 }
 
 /// Each pixel's squared distance to the nearest glass, beyond the edge too, the long way.
@@ -344,7 +390,7 @@ fn the_points_lie_over_the_tissue_past_the_inset_the_deepest_first_then_the_fart
     for seed in 1..=4 {
         let size = [23, 15];
         let m = scattered(size, 0.85, seed);
-        for inset in [0.0, 1.5, 2.0] {
+        for inset in [0.0, 1.5, 2.0, 2.5, 3.0] {
             assert_eq!(
                 points(&m, size, 9, inset),
                 points_by_search(&m, size, 9, inset),

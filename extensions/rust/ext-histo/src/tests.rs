@@ -127,6 +127,15 @@ fn red(o: &Overview, col: usize, row: usize) -> Option<f64> {
 }
 
 #[test]
+fn a_pixels_middle_is_on_the_stage_from_the_overviews_own_corner() {
+    let o = Overview::new(Rect::new(1_100.0, 560.0, 1_000.0, 500.0), 10.0).unwrap();
+    assert_eq!(o.size, [10, 6]);
+    assert_eq!(o.middle(0), [1_005.0, 505.0]);
+    assert_eq!(o.middle(13), [1_035.0, 515.0]);
+    assert_eq!(o.middle(59), [1_095.0, 555.0]);
+}
+
+#[test]
 fn a_tiles_pixels_land_where_the_stage_and_the_geometry_put_them() {
     let rect = Rect::new(0.0, 0.0, 100.0, 100.0);
     let mut o = Overview::new(rect, 10.0).unwrap();

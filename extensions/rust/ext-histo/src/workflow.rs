@@ -449,8 +449,8 @@ impl FocusMap {
         })
     }
 
-    /// What it is, in a phrase.
-    fn said(&self) -> String {
+    /// What it is, in a phrase, for the run's log.
+    pub(crate) fn said(&self) -> String {
         let [_, used, skipped, dropped] = self.counts();
         format!(
             "a {} focus map through {used} of {} points, {skipped} skipped and {dropped} dropped, missing them by {} root mean square",
