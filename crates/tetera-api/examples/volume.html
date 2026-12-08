@@ -1,0 +1,178 @@
+<!doctype html>
+<!--
+  A volume's page (P3.07b′): its three slices through a point, written without a library.
+
+  ?volume= names the artifact, its routes on the same origin; ?black=, ?white= and ?gamma= are
+  the look, passed on to each slice. Across the top, the slice along z, x across and y down;
+  beside it, the slice along x, z across and y down; beneath it, the slice along y, x across and
+  z down. Each is drawn at its voxels' true shape, at one scale for all three, so that they line
+  up; z may be stretched, as a stack is often far wider than it is deep. A click on one moves
+  the other two to the point clicked; the sliders move each; the level is any of the volume's.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A volume's slices</title>
+<style>
+  body { margin: 12px; background: #1d1f21; color: #ddd; font: 13px system-ui, sans-serif; }
+  #about { margin-bottom: 6px; }
+  #views { display: grid; grid-template-columns: auto auto; gap: 6px; align-items: start; justify-content: start; }
+  canvas { image-rendering: pixelated; background: #000; cursor: crosshair; }
+  label { display: inline-block; margin: 0 14px 6px 0; }
+  input[type=range] { width: 200px; vertical-align: middle; }
+</style>
+</head>
+<body>
+<div id="controls">
+  <label>x <input id="x" type="range" min="0" value="0"> <span id="xv"></span></label>
+  <label>y <input id="y" type="range" min="0" value="0"> <span id="yv"></span></label>
+  <label>z <input id="z" type="range" min="0" value="0"> <span id="zv"></span></label>
+  <label>level <select id="level"></select></label>
+  <label>z stretched <select id="stretch">
+    <option value="1">1×, true</option><option value="2">2×</option>
+    <option value="5">5×</option><option value="10">10×</option>
+  </select></label>
+</div>
+<div id="about">Loading…</div>
+<div id="views">
+  <canvas id="along-z"></canvas><canvas id="along-x"></canvas>
+  <canvas id="along-y"></canvas>
+</div>
+<script>
+"use strict";
+const query = new URLSearchParams(location.search);
+const base = "/api/v1/volume/" + encodeURIComponent(query.get("volume")) + "/";
+const look = new URLSearchParams();
+for (const key of ["black", "white", "gamma"]) {
+  if (query.has(key)) look.set(key, query.get(key));
+}
+const $ = (id) => document.getElementById(id);
+// The volume, as `meta` gives it; the level shown; the point, in its voxels.
+let meta, level = 0, point = [0, 0, 0];
+// The widest the slice along z is drawn, CSS pixels.
+const FIT = 720;
+
+/** A slice's answer: its header's fields, and its voxels. */
+function parse(buffer) {
+  const view = new DataView(buffer);
+  const magic = String.fromCharCode(...new Uint8Array(buffer, 0, 4));
+  if (magic !== "TVOL" || view.getUint16(4, true) !== 1) throw new Error("not a volume's slice");
+  if (view.getUint8(6) !== 0) throw new Error("not 8-bit");
+  const words = (at) => [0, 1, 2].map((k) => view.getUint32(at + 4 * k, true));
+  const floats = (at) => [0, 1, 2].map((k) => view.getFloat32(at + 4 * k, true));
+  return {
+    channels: view.getUint8(7),
+    size: words(12),
+    // A voxel's width, height and depth at its level, µm; a side not known as 1.
+    voxel: floats(48).map((um) => um || 1),
+    voxels: new Uint8Array(buffer, 64),
+  };
+}
+
+/** CSS pixels a µm: the finest level's x and y fitted to `FIT`. */
+function scale() {
+  const top = meta.levels[0].size;
+  const side = meta.pixel_size_um || 1;
+  return FIT / (Math.max(top[0], top[1]) * side);
+}
+
+/** The slice along `axis` through the point, drawn on its canvas: the slice along x turned so
+ * that z runs across. */
+async function draw(axis) {
+  const params = new URLSearchParams(look);
+  params.set("axis", axis);
+  params.set("at", point["xyz".indexOf(axis)]);
+  params.set("level", level);
+  const answer = await fetch(base + "slice?" + params);
+  if (!answer.ok) throw new Error(await answer.text());
+  const slice = parse(await answer.arrayBuffer());
+  const [w, h, d] = slice.size;
+  const stretch = Number($("stretch").value);
+  const [vx, vy, vz] = [slice.voxel[0], slice.voxel[1], slice.voxel[2] * stretch];
+  // Across and down: in voxels, and in µm a voxel.
+  const [across, down, ua, ud] = { z: [w, h, vx, vy], y: [w, d, vx, vz], x: [d, h, vz, vy] }[axis];
+  const canvas = $("along-" + axis);
+  canvas.width = across;
+  canvas.height = down;
+  const s = scale();
+  canvas.style.width = across * ua * s + "px";
+  canvas.style.height = down * ud * s + "px";
+  const context = canvas.getContext("2d");
+  const image = context.createImageData(across, down);
+  const c = slice.channels;
+  for (let j = 0; j < down; j++) {
+    for (let i = 0; i < across; i++) {
+      // The voxel at this pixel: the slice along x has z across and y down, its voxels y first.
+      const k = axis === "x" ? i * h + j : j * across + i;
+      const p = 4 * (j * across + i);
+      for (let n = 0; n < 3; n++) image.data[p + n] = slice.voxels[k * c + (c === 3 ? n : 0)];
+      image.data[p + 3] = 255;
+    }
+  }
+  context.putImageData(image, 0, 0);
+  // Where the other two slices cross it: a voxel wide, or a CSS pixel if that is wider.
+  const [ci, cj] = { z: [point[0], point[1]], y: [point[0], point[2]], x: [point[2], point[1]] }[axis];
+  const [ti, tj] = [Math.max(1, 1 / (ua * s)), Math.max(1, 1 / (ud * s))];
+  context.fillStyle = "#f0c67488";
+  context.fillRect(ci + 0.5 - ti / 2, 0, ti, down);
+  context.fillRect(0, cj + 0.5 - tj / 2, across, tj);
+}
+
+async function drawAll() {
+  for (const n of [0, 1, 2]) $("xyz"[n] + "v").textContent = point[n];
+  try {
+    await Promise.all(["z", "y", "x"].map(draw));
+    const l = meta.levels[level];
+    const um = [0, 1, 2].map((n) => (meta[n < 2 ? "pixel_size_um" : "z_step_um"] || 0) * l.scale[n]);
+    $("about").textContent = `level ${level}: ${l.size.join(" × ")} voxels` +
+      (um[0] && um[2] ? `, each ${um[0].toFixed(3)} × ${um[1].toFixed(3)} × ${um[2].toFixed(3)} µm` : "");
+  } catch (e) {
+    $("about").textContent = "Couldn't draw it: " + e.message;
+  }
+}
+
+/** Level `to`, the point kept where it was in the volume. */
+function choose(to) {
+  const from = meta.levels[level], into = meta.levels[to];
+  point = point.map((p, n) => Math.min(Math.floor(p * from.scale[n] / into.scale[n]), into.size[n] - 1));
+  level = to;
+  for (const n of [0, 1, 2]) {
+    const range = $("xyz"[n]);
+    range.max = into.size[n] - 1;
+    range.value = point[n];
+  }
+  drawAll();
+}
+
+for (const n of [0, 1, 2]) {
+  $("xyz"[n]).addEventListener("input", (e) => { point[n] = Number(e.target.value); drawAll(); });
+}
+$("level").addEventListener("change", (e) => choose(Number(e.target.value)));
+$("stretch").addEventListener("change", drawAll);
+for (const axis of ["x", "y", "z"]) {
+  $("along-" + axis).addEventListener("click", (e) => {
+    const canvas = e.target;
+    const i = Math.floor(e.offsetX / canvas.clientWidth * canvas.width);
+    const j = Math.floor(e.offsetY / canvas.clientHeight * canvas.height);
+    if (axis === "z") [point[0], point[1]] = [i, j];
+    if (axis === "y") [point[0], point[2]] = [i, j];
+    if (axis === "x") [point[2], point[1]] = [i, j];
+    for (const n of [0, 1, 2]) $("xyz"[n]).value = point[n];
+    drawAll();
+  });
+}
+
+fetch(base + "meta").then((r) => r.ok ? r.json() : r.text().then((t) => { throw new Error(t); }))
+  .then((m) => {
+    meta = m;
+    // The coarsest level first, the point at its middle.
+    meta.levels.forEach((l, k) => $("level").add(new Option(`${k}: ${l.size.join(" × ")}`, k)));
+    level = meta.levels.length - 1;
+    $("level").value = level;
+    point = meta.levels[level].size.map((s) => Math.floor(s / 2));
+    choose(level);
+  })
+  .catch((e) => { $("about").textContent = "Couldn't read the volume: " + e.message; });
+</script>
+</body>
+</html>

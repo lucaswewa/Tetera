@@ -15,10 +15,14 @@
 //!    of it.
 //! 5. A slice along z through the colour volume, at the first nucleus's depth, and the whole
 //!    at the routes' default budget: their times.
+//! 6. The page (P3.07b′), on a port of its own with the routes behind it on the same origin:
+//!    it, and the colour volume's `meta` through it, checked; its addresses printed, for the
+//!    colour volume and for the absorbance. `-- --page` holds it open until Enter, for a look
+//!    in a browser on Windows.
 //!
 //! Run it with `cargo run --release -p tetera-api --features cuda --example volume`, for the
 //! MIChrome 20's 5,472 × 3,648 on the GPU. `-- --smoke` takes 9 planes on a 96 × 72 sensor on
-//! the CPU, its field too small for a nucleus: it checks the voxel and the routes.
+//! the CPU, its field too small for a nucleus: it checks the voxel, the routes and the page.
 
 use serde_json::{Value, json};
 use std::net::SocketAddr;
@@ -62,8 +66,12 @@ const NEAR: f64 = 0.75;
 /// A nucleus's edge, from its centre, as a fraction of its semi-axes.
 const EDGE: [f64; 2] = [0.8, 1.2];
 
+/// The page, written without a library.
+const PAGE: &str = include_str!("volume.html");
+
 fn main() -> Fallible<()> {
     let smoke = std::env::args().any(|a| a == "--smoke");
+    let hold = std::env::args().any(|a| a == "--page");
     let simulator = SimulatorConfig {
         gpu: !smoke,
         sensor: if smoke {
@@ -81,7 +89,7 @@ fn main() -> Fallible<()> {
     let root = std::env::temp_dir().join(format!("tetera-volume-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let runtime = tokio::runtime::Runtime::new()?;
-    let result = run(&runtime, &instrument, &root, smoke);
+    let result = run(&runtime, &instrument, &root, [smoke, hold]);
     let _ = std::fs::remove_dir_all(&root);
     result?;
     if smoke {
@@ -94,16 +102,16 @@ fn run(
     runtime: &tokio::runtime::Runtime,
     instrument: &Arc<Instrument>,
     root: &Path,
-    smoke: bool,
+    [smoke, hold]: [bool; 2],
 ) -> Fallible<()> {
     let server = stitched::serve_with(runtime, instrument, root, &["ext-volume"])?;
-    let result = volume(server.addr, instrument, smoke);
+    let result = volume(server.addr, instrument, [smoke, hold]);
     let stopped = server.stop(runtime);
     result.and(stopped)
 }
 
-/// The stack, its volumes, and both checked.
-fn volume(addr: SocketAddr, instrument: &Instrument, smoke: bool) -> Fallible<()> {
+/// The stack, its volumes, and both checked; then the page, held open if `hold`.
+fn volume(addr: SocketAddr, instrument: &Instrument, [smoke, hold]: [bool; 2]) -> Fallible<()> {
     // 50× calibrated: the dark at the scan's exposure, and the flat on the blank slide.
     put(addr, "/camera/exposure", json!(5.0))?;
     invoke(addr, "/camera/start_streaming", json!({}))?;
@@ -225,6 +233,8 @@ fn volume(addr: SocketAddr, instrument: &Instrument, smoke: bool) -> Fallible<()
         took[1]
     );
 
+    show(addr, [&colour, &absorbance], hold)?;
+
     match shown {
         Some(s) if (s.sharper as f64) < SHARPER * s.of as f64 => Err(format!(
             "{} of {} nuclei sharper at their true depth than {SPARE} planes either side: fewer than {:.0} %",
@@ -242,6 +252,48 @@ fn volume(addr: SocketAddr, instrument: &Instrument, smoke: bool) -> Fallible<()
         .into()),
         _ => Ok(()),
     }
+}
+
+/// The page, with the service at `addr` behind it, for volumes `colour` and `absorbance`: it
+/// and a volume's `meta` checked through its server, its addresses printed, and held open
+/// until Enter if `hold`.
+fn show(addr: SocketAddr, [colour, absorbance]: [&str; 2], hold: bool) -> Fallible<()> {
+    let page = http::serve_page(addr, PAGE)?;
+    let meta = volume_path(colour, "meta");
+    if download(page, "/")? != PAGE.as_bytes() || download(page, &meta)? != download(addr, &meta)? {
+        return Err("the page's server doesn't serve the page and the service".into());
+    }
+    // The absorbance's look: black and white at its 1st and 99th percentiles, through the
+    // middle of its coarsest level.
+    let meta: Meta = serde_json::from_slice(&download(addr, &volume_path(absorbance, "meta"))?)?;
+    let coarsest = meta.levels.len() - 1;
+    let middle = format!(
+        "{}?axis=z&at={}&level={coarsest}&raw=true",
+        volume_path(absorbance, "slice"),
+        meta.levels[coarsest].size[2] / 2
+    );
+    if download(page, &middle)? != download(addr, &middle)? {
+        return Err("the page's server doesn't pass a slice on whole".into());
+    }
+    let (_, voxels, _) = fetched(addr, &middle)?;
+    let samples = voxels.as_chunks::<4>().0;
+    let mut densities: Vec<f32> = samples.iter().map(|&b| f32::from_le_bytes(b)).collect();
+    densities.sort_by(f32::total_cmp);
+    let at = |q: f64| densities[((densities.len() - 1) as f64 * q).round() as usize];
+    let [black, white] = [at(0.01), at(0.99)];
+    let url = |query: &str| format!("http://localhost:{}/?{query}", page.port());
+    println!(
+        "\nThe page: {} in colour, and {} as absorbance, its densities from {black:.2} to {white:.2} shown black to white.",
+        url(&format!("volume={colour}")),
+        url(&format!(
+            "volume={absorbance}&black={black:.2}&white={white:.2}"
+        ))
+    );
+    if hold {
+        println!("Open it in a browser; press Enter to stop.");
+        std::io::stdin().read_line(&mut String::new())?;
+    }
+    Ok(())
 }
 
 /// The field nearest the start, on square rings a field's width apart, at most 30 out, all

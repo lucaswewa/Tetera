@@ -540,10 +540,19 @@ A z-stack made into volumes by `ext-volume`'s `volume.make` (P3.07b), and read b
 3. `volume.make` on it as absorbance, and in colour. Each one's `meta`: its voxel must be the dataset's pixel across and the scan's step deep, and its size the frame's by the planes.
 4. The nuclei in the field, from the simulator's ground truth, those with 4 planes to spare either side of their depth, at most 40, the nearest the field's middle first. About each, a brick of absorbance through every plane, at the finest level; in each plane, how sharp the nucleus's edge is, the mean squared gradient from 0.8 to 1.2 times its size. Its slice at its true depth must show it sharper than 4 planes either side for nine in ten of them, and three in four must be sharpest within a plane of it.
 5. A slice along z through the colour volume at the first nucleus's depth, and the whole at the routes' default budget: their times.
+6. The page (P3.07b′), on a port of its own with the routes behind it on the same origin: it, and a volume's `meta` and a slice through it, checked against the service's own, and its addresses printed, for the colour volume and for the absorbance. The absorbance is shown from its 1st percentile, black, to its 99th, white, through the middle of its coarsest level.
 
 On this PC, the simulator on the GPU: a field of 265 × 176 µm, its pixel 0.048 µm, and each volume of 5,472 × 3,648 × 21 voxels made in about 20 s, of 6 levels, its voxel 0.048 × 0.5 µm. All 40 nuclei were sharper at their true depth than 4 planes either side, 1.67 times at the median and 1.15 at the least; 36 were sharpest within a plane of it, and all within 2. A slice along z of the colour volume, 60 MB, came back in 147 ms; the whole at the default budget, level 3, in 19 ms. About a minute and a quarter.
 
-`-- --smoke` takes 9 planes on a 96 × 72 sensor on the CPU: its field, 4.6 × 3.5 µm, is too small for a nucleus, so it checks the voxel and the routes. [`ext-volume`'s README](../../extensions/rust/ext-volume/README.md) says what the workflow does.
+`-- --smoke` takes 9 planes on a 96 × 72 sensor on the CPU: its field, 4.6 × 3.5 µm, is too small for a nucleus, so it checks the voxel, the routes and the page. [`ext-volume`'s README](../../extensions/rust/ext-volume/README.md) says what the workflow does.
+
+### The volume's page
+
+```bash
+cargo run --release -p tetera-api --features cuda --example volume -- --page
+```
+
+holds the page open after the run until Enter: open either address it prints in a browser on Windows. It is written without a library (Q71), and shows a volume's three slices through a point: along z, x across and y down, at the top left; along x beside it, z across; along y beneath it, z down. Each is drawn at its voxels' true shape, at one scale, so that the three line up; *z stretched* draws z 2, 5 or 10 times as deep, as the 50× stack is 265 µm wide and 10 µm deep. A click on a slice moves the other two to that point; the sliders move each; *level* shows any of the volume's levels, from the coarsest, where it begins. `?black=`, `?white=` and `?gamma=` are the look, as deep zoom's. In a headless Chromium on this PC, the three slices of the finest level, 5,472 × 3,648 × 21, came in 0.4 s; of the coarser levels, in about 60 ms.
 
 ## The live view
 

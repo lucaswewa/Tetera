@@ -54,6 +54,50 @@ impl Server {
     }
 }
 
+/// `page` at `/` on a port the system picks, and anything else passed on to the service at
+/// `service` (P3.03a′; shared since P3.07b′): a page that reads the service with `fetch` must be
+/// of its origin. Each connection answers one request, then closes.
+pub fn serve_page(service: SocketAddr, page: &'static str) -> Fallible<SocketAddr> {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+    let addr = listener.local_addr()?;
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            std::thread::spawn(move || {
+                if let Err(e) = pass_on(stream, service, page) {
+                    eprintln!("the page's server: {e}");
+                }
+            });
+        }
+    });
+    Ok(addr)
+}
+
+/// Answers `stream`'s request: `page`, or the service's answer to its `GET`.
+fn pass_on(mut stream: std::net::TcpStream, service: SocketAddr, page: &str) -> Fallible<()> {
+    let mut head = Vec::new();
+    let mut byte = [0u8];
+    while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte)? == 1 {
+        head.push(byte[0]);
+    }
+    let head = String::from_utf8_lossy(&head);
+    let path = head.split(' ').nth(1).unwrap_or("/");
+    if path == "/" || path.starts_with("/?") {
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}",
+            page.len()
+        )?;
+        return Ok(());
+    }
+    let mut upstream = std::net::TcpStream::connect(service)?;
+    write!(
+        upstream,
+        "GET {path} HTTP/1.1\r\nHost: {service}\r\nConnection: close\r\n\r\n"
+    )?;
+    std::io::copy(&mut upstream, &mut stream)?;
+    Ok(())
+}
+
 /// The first JPEG of the MJPEG stream at `path`.
 pub fn mjpeg_frame(addr: SocketAddr, path: &str) -> Fallible<Vec<u8>> {
     let mut s = std::net::TcpStream::connect(addr)?;
