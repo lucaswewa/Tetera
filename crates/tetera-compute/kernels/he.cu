@@ -22,7 +22,10 @@
 #define CHROMATIN 22u
 #define RED_CELLS 23u
 #define FOLDS 24u
+#define OUTLINE 25u
 
+#define EDGE_UM 120.0
+#define EDGE_WAVELENGTH 700.0
 #define NUCLEUS_CELL 10.0
 #define RED_CELL_CELL 7.0
 #define RED_CELL_RADIUS 3.6f
@@ -192,7 +195,27 @@ __device__ float collagen(u32 seed, double x, double y)
     return 0.16f * (0.45f + 0.55f * f) * grain * (1.0f - cleft);
 }
 
-__device__ Column column(u32 seed, double x, double y)
+// How much of (x, y) is within a piece of the section (P3.09b″): the most of any, each an
+// ellipse its edge roughened by noise; 1 with none. Each piece is 4 doubles: its middle's x
+// and y, and its half-widths.
+__device__ float within_pieces(u32 seed, const double* pieces, int count, double x, double y)
+{
+    if (count == 0) {
+        return 1.0f;
+    }
+    float most = 0.0f;
+    for (int k = 0; k < count; k++) {
+        const double* p = pieces + 4 * k;
+        double u = (x - p[0]) / p[2], v = (y - p[1]) / p[3];
+        double d = (sqrt(u * u + v * v) - 1.0) * fmin(p[2], p[3]);
+        float noise = fmaxf(-1.0f, fminf(1.0f, improved(seed, OUTLINE, x, y, EDGE_WAVELENGTH)));
+        double rough = EDGE_UM * (double)noise;
+        most = fmaxf(most, 1.0f - smoothstep_f(-2.0f, 2.0f, (float)(d + rough)));
+    }
+    return most;
+}
+
+__device__ Column column(u32 seed, double x, double y, const double* pieces, int count)
 {
     Column out;
     out.h = 0.0f;
@@ -200,7 +223,11 @@ __device__ Column column(u32 seed, double x, double y)
     out.nuclei = 0.0f;
     out.vessel = 0.0f;
     out.angle = 0.0f;
-    float tissue = smoothstep_f(-0.152f, -0.148f, fbm(seed, MASK, x, y, 800.0, 4u));
+    float within = within_pieces(seed, pieces, count, x, y);
+    if (within == 0.0f) {
+        return out;
+    }
+    float tissue = within * smoothstep_f(-0.152f, -0.148f, fbm(seed, MASK, x, y, 800.0, 4u));
     if (tissue == 0.0f) {
         return out;
     }
@@ -250,7 +277,7 @@ __device__ Column column(u32 seed, double x, double y)
 // A nucleus: centre (double2), and depth, a, b, c, angle, darkness, present, in 8 floats.
 extern "C" __global__ void he_nuclei(
     double* centres, float* params, int i0, int j0, int columns, int n,
-    u32 seed, float thickness, u32 folds)
+    u32 seed, float thickness, u32 folds, const double* pieces, int piece_count)
 {
     int k = blockIdx.x * blockDim.x + threadIdx.x;
     if (k >= n) {
@@ -264,7 +291,7 @@ extern "C" __global__ void he_nuclei(
     }
     double cx = ((double)i + 0.5 + 0.35 * (double)(2.0f * u[0] - 1.0f)) * NUCLEUS_CELL;
     double cy = ((double)j + 0.5 + 0.35 * (double)(2.0f * u[1] - 1.0f)) * NUCLEUS_CELL;
-    Column col = column(seed, cx, cy);
+    Column col = column(seed, cx, cy, pieces, piece_count);
     float* p = params + 8 * k;
     centres[2 * k] = cx;
     centres[2 * k + 1] = cy;
@@ -286,7 +313,7 @@ extern "C" __global__ void he_nuclei(
 // A red cell: centre (double2), and depth, present, in 2 floats.
 extern "C" __global__ void he_red_cells(
     double* centres, float* params, int i0, int j0, int columns, int n,
-    u32 seed, float thickness, u32 folds)
+    u32 seed, float thickness, u32 folds, const double* pieces, int piece_count)
 {
     int k = blockIdx.x * blockDim.x + threadIdx.x;
     if (k >= n) {
@@ -302,7 +329,7 @@ extern "C" __global__ void he_red_cells(
     centres[2 * k] = cx;
     centres[2 * k + 1] = cy;
     float* p = params + 2 * k;
-    if (u[0] >= 0.7f * column(seed, cx, cy).vessel) {
+    if (u[0] >= 0.7f * column(seed, cx, cy, pieces, piece_count).vessel) {
         p[1] = 0.0f;
         return;
     }
@@ -368,7 +395,7 @@ extern "C" __global__ void he_render(
     const double* r_centres, const float* r_params, int r_i0, int r_j0, int r_columns,
     double x0, double y0, int width, int height, double pixel, int points,
     int whole, float from_depth, float to_depth,
-    u32 seed, float thickness, u32 folds)
+    u32 seed, float thickness, u32 folds, const double* pieces, int piece_count)
 {
     int col = blockIdx.x * blockDim.x + threadIdx.x;
     int row = blockIdx.y * blockDim.y + threadIdx.y;
@@ -380,7 +407,7 @@ extern "C" __global__ void he_render(
     for (int k = 0; k < points * points; k++) {
         double x = x0 + ((double)col + ((double)(k % points) + 0.5) / (double)points) * pixel;
         double y = y0 + ((double)row + ((double)(k / points) + 0.5) / (double)points) * pixel;
-        Column c = column(seed, x, y);
+        Column c = column(seed, x, y, pieces, piece_count);
         float t = thickness_at(seed, thickness, folds, x, y);
         float from = whole ? 0.0f : fmaxf(from_depth, 0.0f);
         float to = whole ? t : fminf(to_depth, t);

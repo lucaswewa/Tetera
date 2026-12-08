@@ -275,7 +275,8 @@ mod tests {
                 seed: 3,
                 thickness: 3.5,
                 folds: true,
-                surface: None
+                surface: None,
+                pieces: Vec::new(),
             })
         );
         assert_eq!(

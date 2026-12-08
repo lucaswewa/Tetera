@@ -140,6 +140,7 @@ pub fn ground_truth(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tetera_sim::he::Pieces;
     use tetera_sim::{SectionConfig, Surface};
 
     fn tilted() -> HeSample {
@@ -155,6 +156,7 @@ mod tests {
                     bow_width: 5.0,
                     bow_centre: (2_500.0, 2_300.0),
                 },
+                pieces: Pieces::NONE,
             },
         )
         .unwrap()
@@ -218,6 +220,7 @@ mod tests {
                 thickness: 4.0,
                 folds: true,
                 surface: Surface::FLAT,
+                pieces: Pieces::NONE,
             },
         )
         .unwrap();

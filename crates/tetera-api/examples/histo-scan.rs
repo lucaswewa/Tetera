@@ -1,4 +1,4 @@
-//! Histo scan (P3.09b′): `ext-histo`'s `histo.scan` on the virtual instrument, a slide from its
+//! Histo scan (P3.09b′, P3.09b″): `ext-histo`'s `histo.scan` on the virtual instrument, a slide from its
 //! rectangle to a stitched picture of each region of its tissue, against the simulator's truth,
 //! and shown on a page from the whole slide down to its nuclei: Checkpoint D's run.
 //!
@@ -6,15 +6,15 @@
 //!    the colour.
 //! 2. The section loaded again with a stronger surface than the simulator's own, as
 //!    `histo-overview`'s: tilted 2 µm a mm in x and −1 in y, and bowed 6 µm over a σ of 8 mm
-//!    about (8,000, 5,000) µm.
+//!    about (8,000, 5,000) µm. For the full run, in two pieces with glass about and between
+//!    them (P3.09b″): about (5,000, 6,000) µm, 5 × 6 mm, and (10,000, 6,000) µm, 3 × 5 mm.
 //! 3. A rectangle of 10 × 8 mm from (2,000, 2,000) µm, its focus found once, by autofocus, at
 //!    the tissue nearest its middle.
 //! 4. `histo.scan` over it: its overview binned 2 × 2, its pixel 10 µm, and its focus map at 16
 //!    points; then, a region at a time, the tiles over the tissue at 10 % overlap, unbinned, each
 //!    at the map's z, and their stitch. Its progress is printed as it goes.
-//! 5. The tiles taken, against the whole grid's: fewer, for a smoke run. The simulator's tissue
-//!    reaches every field of 10× over the whole slide, its glass in patches smaller than a
-//!    field, so the full run's are all of them.
+//! 5. The tiles taken, against the whole grid's: fewer. The smoke run keeps the section whole,
+//!    its window chosen on the whole section's tissue, two fifths of it.
 //! 6. Each tile's z against the truth's focus, the section's middle, at the tissue nearest the
 //!    tile's middle within its field: within a quarter of the depth of field.
 //! 7. Each region's tiles, as the stitch placed them, against where the simulator says each
@@ -123,11 +123,11 @@ fn scan(addr: SocketAddr, instrument: &Instrument, smoke: bool, hold: bool) -> F
         "tilt_um_per_mm": [2.0, -1.0], "bow_um": 6.0, "bow_width_mm": 8.0,
         "bow_centre_um": [8_000.0, 5_000.0],
     });
-    invoke(
-        addr,
-        "/simulation/load",
-        json!({ "seed": 7, "surface": surface }),
-    )?;
+    let mut sample = json!({ "seed": 7, "surface": surface });
+    if !smoke {
+        sample["pieces"] = pieces();
+    }
+    invoke(addr, "/simulation/load", sample)?;
     let plan = if smoke {
         Plan {
             rect: [SMOKE[0], SMOKE[1], SMOKE[0] + 600.0, SMOKE[1] + 270.0],
@@ -200,7 +200,7 @@ fn scan(addr: SocketAddr, instrument: &Instrument, smoke: bool, hold: bool) -> F
         overview["focus"]["points"],
         100.0 * taken as f64 / grid as f64,
     );
-    if taken == 0 || taken > grid || (smoke && taken == grid) {
+    if taken == 0 || taken >= grid {
         return Err(
             format!("{taken} tiles taken, of {grid}: more than none, fewer than all").into(),
         );
@@ -265,6 +265,16 @@ fn scan(addr: SocketAddr, instrument: &Instrument, smoke: bool, hold: bool) -> F
         return Err(format!("a tile on tissue {worst:.2} pixel off its truth, stitched").into());
     }
     page(addr, &result, sensor, hold)
+}
+
+/// The full run's section, in two pieces within its rectangle (P3.09b″): about (5,000, 6,000)
+/// µm, 5 × 6 mm, and about (10,000, 6,000) µm, 3 × 5 mm, with 1 mm of glass between them, less
+/// their edges' wandering.
+fn pieces() -> Value {
+    json!([
+        { "centre_um": [5_000.0, 6_000.0], "radii_um": [2_500.0, 3_000.0] },
+        { "centre_um": [10_000.0, 6_000.0], "radii_um": [1_500.0, 2_500.0] },
+    ])
 }
 
 /// Where the smoke run's rectangle, 0.6 × 0.27 mm, starts, µm: the truth's tissue is two fifths

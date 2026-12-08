@@ -391,6 +391,48 @@ async fn simulation_loads_and_unloads_a_sample() {
     assert_eq!(steep["status"], "error", "{steep}");
     assert!(steep["error"].to_string().contains("20 µm/mm"), "{steep}");
     assert_eq!(instrument.sample().map(|s| s.seed), Some(9));
+    // A section in pieces (P3.09b″), and one in too many, refused.
+    let pieces = json!([{"centre_um": [1_000.0, 2_000.0], "radii_um": [600.0, 400.0]}]);
+    let done = invoke(
+        &client,
+        "/simulation/load",
+        json!({"seed": 10, "pieces": pieces}),
+    )
+    .await;
+    assert_eq!(done["status"], "completed", "{done}");
+    assert_eq!(done["output"]["pieces"], pieces);
+    assert_eq!(
+        client.get("/simulation/sample").await.json()["pieces"],
+        pieces
+    );
+    let seen = instrument.camera.sample().unwrap();
+    assert_eq!(seen.section().pieces.as_slice().len(), 1);
+    assert_eq!(seen.tissue(3_000.0, 2_000.0), 0.0, "glass beyond it");
+    // The ground truth reads it: glass beyond the piece, and no nucleus there.
+    let beyond = json!({"x": [1_800.0, 2_400.0], "y": [1_900.0, 2_100.0]});
+    let truth = invoke(
+        &client,
+        "/simulation/ground_truth",
+        json!({"region": beyond, "step": 50.0}),
+    )
+    .await;
+    assert_eq!(truth["status"], "completed", "{truth}");
+    let tissue: Vec<f64> = serde_json::from_value(truth["output"]["tissue"].clone()).unwrap();
+    assert!(
+        !tissue.is_empty() && tissue.iter().all(|t| *t == 0.0),
+        "{truth}"
+    );
+    assert_eq!(truth["output"]["nuclei"], json!([]));
+    let piece = json!({"centre_um": [0.0, 0.0], "radii_um": [500.0, 500.0]});
+    let many = invoke(
+        &client,
+        "/simulation/load",
+        json!({"seed": 1, "pieces": [piece, piece, piece, piece, piece]}),
+    )
+    .await;
+    assert_eq!(many["status"], "error", "{many}");
+    assert!(many["error"].to_string().contains("at most 4"), "{many}");
+    assert_eq!(instrument.sample().map(|s| s.seed), Some(10));
     // Not a seed at all: refused before it runs.
     let invalid = client
         .post_json("/simulation/load", Some(&json!({"seed": "seven"})))

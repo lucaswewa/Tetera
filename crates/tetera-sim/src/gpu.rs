@@ -23,15 +23,25 @@ use tetera_compute::sensor::SensorParams;
 use tetera_compute::{CudaBackend, DeviceBuffer};
 use tetera_core::Result;
 
+// The kernels hold as many pieces as a section is in.
+const _: () = assert!(tetera_compute::he::MOST_PIECES == crate::he::MOST_PIECES);
+
 /// A tile's bytes on the GPU: two half-precision stains a pixel.
 pub const TILE_BYTES: u64 = TILE as u64 * TILE as u64 * 2 * 2;
 
 impl HeSample {
     fn kernel_params(&self) -> HeParams {
+        let mut pieces = [[0.0; 4]; tetera_compute::he::MOST_PIECES];
+        let mine = self.section.pieces.as_slice();
+        for (to, from) in pieces.iter_mut().zip(mine) {
+            *to = [from.centre[0], from.centre[1], from.radii[0], from.radii[1]];
+        }
         HeParams {
             seed: self.seed.0,
             thickness: self.section.thickness,
             folds: self.section.folds,
+            pieces,
+            piece_count: mine.len(),
         }
     }
 
@@ -545,7 +555,7 @@ fn terms(surface: &Surface) -> SurfaceTerms {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::he::SectionConfig;
+    use crate::he::{Piece, Pieces, SectionConfig};
     use crate::render::render;
     use crate::tiles::TileDepth;
     use tetera_compute::budget::VramBudgets;
@@ -627,6 +637,72 @@ mod tests {
                 "tissue in {region:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_section_in_pieces_is_drawn_on_the_gpu_as_its_cpu_twin_edges_and_all() {
+        let gpu = tetera_compute::cuda_or_skip!();
+        let pieces = [
+            Piece {
+                centre: [0.0, 0.0],
+                radii: [300.0, 400.0],
+            },
+            Piece {
+                centre: [900.0, 0.0],
+                radii: [250.0, 250.0],
+            },
+        ];
+        let s = HeSample::new(
+            7,
+            SectionConfig {
+                pieces: Pieces::new(&pieces).unwrap(),
+                ..SectionConfig::default()
+            },
+        )
+        .unwrap();
+        // Across the first piece's edge and the second's, at a coarse pixel and a fine one,
+        // and beyond both.
+        for region in [
+            region((150.0, -128.0), 128, 2.0, Depth::Whole),
+            region((-128.0, 270.0), 128, 2.0, Depth::Whole),
+            region((560.0, -64.0), 128, 1.0, Depth::Whole),
+            region((280.0, 0.0), 128, 0.25, Depth::Whole),
+            region((-2_000.0, -2_000.0), 64, 4.0, Depth::Whole),
+        ] {
+            let (cpu, on_gpu) = (
+                render(&s, &region).unwrap(),
+                s.render_gpu(&gpu, &region).unwrap(),
+            );
+            let (worst, beyond, ok) = within(&cpu, &on_gpu);
+            eprintln!(
+                "pieces at {:?}: worst {worst:.2e} OD, {beyond} beyond the first bound",
+                region.origin
+            );
+            assert!(ok, "{region:?}: worst {worst}, {beyond} beyond 2e-3");
+            // Glass where the CPU has it, but for a pixel in a thousand on an edge's threshold.
+            let (c, g) = (glass_of(&cpu), glass_of(&on_gpu));
+            assert!(
+                c.abs_diff(g) <= cpu.stains.len() / 1_000,
+                "{region:?}: {c} and {g}"
+            );
+        }
+        let far = region((-2_000.0, -2_000.0), 64, 4.0, Depth::Whole);
+        assert_eq!(glass_of(&s.render_gpu(&gpu, &far).unwrap()), 64 * 64);
+        // Across an edge, more glass than the whole section has there, and tissue still.
+        let edge = region((150.0, -128.0), 128, 2.0, Depth::Whole);
+        let cut = glass_of(&s.render_gpu(&gpu, &edge).unwrap());
+        let whole = glass_of(&sample(false).render_gpu(&gpu, &edge).unwrap());
+        assert!(
+            cut > whole && cut < 128 * 128,
+            "{cut} glass cut, {whole} whole"
+        );
+    }
+
+    fn glass_of(r: &Rendered) -> usize {
+        r.stains
+            .iter()
+            .filter(|p| p.haematoxylin == 0.0 && p.eosin == 0.0)
+            .count()
     }
 
     #[test]

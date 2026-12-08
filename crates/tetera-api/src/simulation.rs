@@ -5,7 +5,9 @@
 
 use crate::error;
 use crate::ground_truth::{GroundTruth, SlideRegion};
-use crate::instrument::{Instrument, LoadedTarget, Sample, SurfaceTruth, TargetKind, TruthsReport};
+use crate::instrument::{
+    Instrument, LoadedTarget, PieceTruth, Sample, SurfaceTruth, TargetKind, TruthsReport,
+};
 use anyhow::Context;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -76,7 +78,8 @@ impl Simulation {
 
     /// Puts an H&E sample on the stage, grown from `seed`: a section `thickness` µm thick,
     /// 3 to 5, folded in places if `folds`, its lower face `surface` if given, else the
-    /// simulator's truths' (P3.05a). The camera sees it from its next frame.
+    /// simulator's truths' (P3.05a), in `pieces` if given, else over the whole slide (P3.09b″).
+    /// The camera sees it from its next frame.
     #[action(global_lock = false)]
     async fn load(
         &self,
@@ -84,20 +87,23 @@ impl Simulation {
         #[param(default = 4.0)] thickness: f32,
         #[param(default = false)] folds: bool,
         #[param(default)] surface: Option<SurfaceTruth>,
+        #[param(default)] pieces: Vec<PieceTruth>,
     ) -> Result<Sample, ActionError> {
         let sample = Sample {
             seed,
             thickness,
             folds,
             surface,
+            pieces,
         };
         sample.check().map_err(error::action)?;
         let instrument = self.instrument()?.clone();
-        tokio::task::spawn_blocking(move || instrument.load(sample))
+        let loaded = sample.clone();
+        tokio::task::spawn_blocking(move || instrument.load(loaded))
             .await
             .map_err(anyhow::Error::from)?
             .map_err(error::action)?;
-        self.sample.set(Some(sample))?;
+        self.sample.set(Some(sample.clone()))?;
         self.target.set(None)?;
         Ok(sample)
     }
