@@ -146,6 +146,12 @@ def test_each_call_and_its_answer(host, instrument):
     instrument.light("white", on=False, intensity=0.5, colour_temperature_k=3000)
     assert instrument.camera(exposure_ms=np.float32(4)) == Camera(4.0)
     instrument.camera(gain=2)
+    # A binning is sent only when given, as a whole number (P3.09a).
+    host.answers["camera"] = camera | {"binning": 2}
+    assert instrument.camera(binning=np.int64(2)) == Camera(4.0, None, 2)
+    for wrong in [2.0, True, "2"]:
+        with pytest.raises(TypeError, match="a binning is a whole number"):
+            instrument.camera(binning=wrong)
     assert instrument.autofocus() == Focused(7.5, None, 0.4)
     instrument.autofocus(around=np.float32(1002.5), range=2, step=0.5, measure="brenner")
     instrument.dataset("p", "d", frames=np.int64(2))
@@ -175,6 +181,7 @@ def test_each_call_and_its_answer(host, instrument):
         },
         {"call": "camera", "exposure_ms": 4.0, "gain": None},
         {"call": "camera", "exposure_ms": None, "gain": 2.0},
+        {"call": "camera", "exposure_ms": None, "gain": None, "binning": 2},
         {"call": "autofocus"},
         {
             "call": "autofocus",
@@ -193,8 +200,9 @@ def test_each_call_and_its_answer(host, instrument):
     ]
     assert [type(n) for n in host.asked[2]["to"].values()] == [float] * 3
     assert type(host.asked[3]["on"]) is bool
-    assert type(host.asked[9]["frames"]) is int
-    assert [type(host.asked[8][k]) for k in ("around", "range", "step")] == [float] * 3
+    assert type(host.asked[10]["frames"]) is int
+    assert type(host.asked[7]["binning"]) is int
+    assert [type(host.asked[9][k]) for k in ("around", "range", "step")] == [float] * 3
 
 
 def test_a_frame_is_its_samples_where_and_with_what_numbers(host, instrument):

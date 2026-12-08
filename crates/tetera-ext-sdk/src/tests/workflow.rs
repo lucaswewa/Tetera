@@ -123,8 +123,16 @@ fn each_request_has_one_json() {
             Request::Camera(Camera {
                 exposure_ms: None,
                 gain: Some(2.0),
+                binning: None,
             }),
             json!({ "call": "camera", "gain": 2.0 }),
+        ),
+        (
+            Request::Camera(Camera {
+                binning: Some(3),
+                ..Camera::default()
+            }),
+            json!({ "call": "camera", "binning": 3 }),
         ),
         (Request::Snap(Snap::default()), json!({ "call": "snap" })),
         (
@@ -254,6 +262,22 @@ fn each_answer_is_read_as_the_host_gives_it() {
 }
 
 #[test]
+fn a_camera_without_its_binning_is_the_whole_sensor() {
+    // A host's answer from before P3.09a, and one binned.
+    let before: Camera = serde_json::from_str(r#"{"exposure_ms":12,"gain":2}"#).unwrap();
+    assert_eq!((before.binning, before.binning()), (None, 1));
+    let binned: Camera = serde_json::from_str(r#"{"exposure_ms":12,"binning":2}"#).unwrap();
+    assert_eq!(binned.binning(), 2);
+    // A binning left out isn't sent, so a host from before P3.09a takes the call.
+    assert_eq!(
+        serde_json::to_value(before).unwrap(),
+        json!({ "exposure_ms": 12.0, "gain": 2.0 })
+    );
+    let e = serde_json::from_str::<Camera>(r#"{"binning":2.5}"#).unwrap_err();
+    assert!(e.to_string().contains("invalid type"), "{e}");
+}
+
+#[test]
 fn each_call_asks_for_its_own_and_gives_the_hosts_answer() {
     let answers = [
         r#"{"x":1,"y":2,"z":3.5}"#,
@@ -277,6 +301,7 @@ fn each_call_asks_for_its_own_and_gives_the_hosts_answer() {
     let camera = Camera {
         exposure_ms: Some(12.0),
         gain: Some(2.0),
+        binning: None,
     };
     let new = NewDataset::new("p", "d", 9).plan(json!({ "places": ["A1"] }));
     let asked = asking(&answers, |i| {

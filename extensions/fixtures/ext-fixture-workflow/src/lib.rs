@@ -17,8 +17,14 @@ enum Params {
         /// Where to, in x, µm: 0 or more.
         x: f64,
     },
-    /// Takes `count` frames, keeping `kept` of them.
-    Frames { count: usize, kept: usize },
+    /// Takes `count` frames, keeping `kept` of them, the camera binned `binning` times if
+    /// given (P3.09a).
+    Frames {
+        count: usize,
+        kept: usize,
+        #[serde(default)]
+        binning: Option<u32>,
+    },
     /// Moves until it is cancelled, then ends as it should.
     Moves,
     /// Moves until it is cancelled, then says that all is well.
@@ -65,7 +71,11 @@ impl Workflow for Does {
     fn run(&self, instrument: &Instrument<'_>, params: Params) -> Result<Value, Stop> {
         match params {
             Params::Tour { x } => tour(instrument, x),
-            Params::Frames { count, kept } => frames(instrument, count, kept),
+            Params::Frames {
+                count,
+                kept,
+                binning,
+            } => frames(instrument, count, kept, binning),
             Params::Moves => until_stopped(instrument).map(|()| json!(null)),
             Params::Glosses => {
                 let _ = until_stopped(instrument);
@@ -156,6 +166,7 @@ fn tour(instrument: &Instrument<'_>, x: f64) -> Result<Value, Stop> {
     let camera = instrument.camera(Camera {
         exposure_ms: Some(4.0),
         gain: None,
+        binning: None,
     })?;
     let refused = instrument
         .snap(&Snap {
@@ -183,7 +194,18 @@ fn tour(instrument: &Instrument<'_>, x: f64) -> Result<Value, Stop> {
     }))
 }
 
-fn frames(instrument: &Instrument<'_>, count: usize, kept: usize) -> Result<Value, Stop> {
+fn frames(
+    instrument: &Instrument<'_>,
+    count: usize,
+    kept: usize,
+    binning: Option<u32>,
+) -> Result<Value, Stop> {
+    if binning.is_some() {
+        instrument.camera(Camera {
+            binning,
+            ..Camera::default()
+        })?;
+    }
     let mut held = Vec::new();
     let mut total = 0;
     for _ in 0..count {

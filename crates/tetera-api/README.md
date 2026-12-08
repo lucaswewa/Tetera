@@ -571,6 +571,23 @@ On this PC, the simulator on the GPU: of the nuclei in focus, 642 of 644 found a
 
 `-- --smoke` runs only with `TETERA_PYTHON=1`, on a 96 × 72 sensor on the CPU: its frames hold a nucleus or none, so it checks the batch and the artifacts, not the truth. [`ext-py-nuclei`'s README](../../extensions/python/ext-py-nuclei/README.md) says what the node does.
 
+## Histo overview
+
+```bash
+cargo run --release -p tetera-api --features cuda --example histo-overview
+```
+
+runs `ext-histo`'s `histo.overview` (P3.09a) on the virtual instrument: a slide's rectangle in one binned pass, and the tissue it finds against the simulator's truth.
+
+1. `ext-histo` is installed, and 10× calibrated: the dark, of the live view's mode and of each of the camera's modes at 12 bits, so that a binned frame has its own; the flat; the pixel and the angle; the colour.
+2. A rectangle of 10 × 8 mm from (2,000, 2,000) µm. The focus is found once, by autofocus, at the tissue nearest its middle, by the truth's mask.
+3. `histo.overview` over it at that z, binned 2 × 2, its pixel 10 µm.
+4. Its `tissue`, read back from the dataset's artifacts, against the truth's tissue over the rectangle on a grid 20 µm apart from the middle of its first pixel, tissue where the truth's is a half or more. They must agree at 95 % of the points or more.
+
+On this PC, the simulator on the GPU: 8 × 10 tiles of 2,736 × 1,824 in 33 s; tissue 68.5 % of the overview, above an optical density of 0.073; one region, the rectangle. It agrees with the truth at 96.5 % of 200,000 points: tissue it calls glass 1.5 %, glass it calls tissue 2.0 %. The truth's tissue holds fat and the lumens of vessels and glands, which take little or no stain. The closing finds them by the tissue about them: without it, the overview agrees at 94.6 %, under the bar. About a minute with the build.
+
+`-- --smoke` takes 0.6 × 0.4 mm on a 912 × 608 sensor on the CPU, its pixel 5 µm, at the truth's focus: 3 × 3 tiles, and the same check. [`ext-histo`'s README](../../extensions/rust/ext-histo/README.md) says what the workflow does.
+
 ## The live view
 
 With the server running, open `http://localhost:8310/live-view` in a browser on Windows and press *Start*. The page shows the camera live, with its rate and its time from each frame's exposure to the page's paint, and a histogram of the frame. Hold an arrow to jog the stage. The MJPEG stream plays on its own at `http://localhost:8310/api/v1/preview/mjpeg?width=960&height=640`.

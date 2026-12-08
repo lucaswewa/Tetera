@@ -28,7 +28,7 @@ use tetera_core::{Error, Result, StagePos, Timestamp, Um};
 use tetera_ext::{Answer, ExtensionWorkflow, Instrument, Run};
 use tetera_ext_sdk::instrument as calls;
 use tetera_ext_sdk::instrument::Request;
-use tetera_hal::camera::{Camera, CameraConfig, FrameSink};
+use tetera_hal::camera::{Camera, CameraCapabilities, CameraConfig, CameraMode, FrameSink};
 use tetera_hal::illumination::Illumination;
 use tetera_hal::objective::Objective;
 use tetera_hal::stage::{Axis, Stage, StageCapabilities, StageReading};
@@ -60,8 +60,7 @@ const MAX_SETTLE_MS: f64 = 60_000.0;
 /// be, and the light's own rise.
 const LIGHT: Duration = Duration::from_millis(100);
 
-/// The camera's mode and bits for a run's frames: the whole sensor, 12 bits.
-const MODE: u32 = 0;
+/// The bits of a run's frames. Their mode is the whole sensor's, or one binned (P3.09a).
 const BITS: u8 = 12;
 
 /// What a run works with.
@@ -247,7 +246,16 @@ impl<'a> Driver<'a> {
             .unwrap_or(rig.sensor_pixel_um / magnification)
     }
 
-    /// The camera as the run's frames are taken: full resolution, with what was `asked`.
+    /// A pixel at the sample, µm, of a frame `width` pixels wide: larger than the sensor's
+    /// own when it is binned, the first mode being the whole sensor.
+    fn frame_pixel(&self, width: u32) -> f64 {
+        let modes = self.rig.camera.capabilities().modes;
+        let whole = modes.first().map_or(width, |m| m.width);
+        self.pixel() * f64::from(whole) / f64::from(width.max(1))
+    }
+
+    /// The camera as the run's frames are taken: the whole sensor, or binned as `asked`, with
+    /// what else was asked.
     fn config(&self, asked: &calls::Camera) -> Result<CameraConfig> {
         let base = match (&self.full, &self.before) {
             (Some(full), _) => full.clone(),
@@ -259,8 +267,9 @@ impl<'a> Driver<'a> {
                 .map_err(|e| Error::invalid_argument(format!("an exposure of {ms} ms: {e}")))?,
             None => base.exposure,
         };
+        let capabilities = self.rig.camera.capabilities();
         let config = CameraConfig {
-            mode: MODE,
+            mode: binned_mode(&capabilities, asked.binning())?,
             bit_depth: BITS,
             roi: None,
             binning: Default::default(),
@@ -268,7 +277,7 @@ impl<'a> Driver<'a> {
             gain: asked.gain.unwrap_or(base.gain),
             ..base
         };
-        self.rig.camera.capabilities().check(&config)?;
+        capabilities.check(&config)?;
         Ok(config)
     }
 
@@ -276,7 +285,7 @@ impl<'a> Driver<'a> {
         let rig = self.rig;
         let config = self.config(&self.asked)?;
         let layout = rig.camera.capabilities().layout(&config)?;
-        let pixel = self.pixel();
+        let pixel = self.frame_pixel(layout.width);
         let lights = rig.light.capabilities().channels;
         Ok(calls::State {
             position: position(rig.stage.reading()?.position),
@@ -289,7 +298,7 @@ impl<'a> Driver<'a> {
                 .iter()
                 .map(|c| self.lamp(&c.name))
                 .collect::<Result<_>>()?,
-            camera: camera(&config),
+            camera: camera(&config, self.asked.binning()),
             field: [
                 f64::from(layout.width) * pixel,
                 f64::from(layout.height) * pixel,
@@ -335,13 +344,24 @@ impl<'a> Driver<'a> {
         let asked = calls::Camera {
             exposure_ms: set.exposure_ms.or(self.asked.exposure_ms),
             gain: set.gain.or(self.asked.gain),
+            binning: set.binning.or(self.asked.binning),
         };
         let config = self.config(&asked)?;
+        if let Some(open) = &self.writer
+            && asked.binning() != self.asked.binning()
+        {
+            return Err(Error::busy(format!(
+                "dataset {} is open, its frames all one size: finish it before binning {} × {}",
+                open.id(),
+                asked.binning(),
+                asked.binning()
+            )));
+        }
         self.asked = asked;
         if self.full.take().is_some() {
             self.stream(config.clone())?;
         }
-        Ok(camera(&config))
+        Ok(camera(&config, self.asked.binning()))
     }
 
     /// The camera streaming into the bus as `config` says.
@@ -489,7 +509,7 @@ impl<'a> Driver<'a> {
             width: layout.width,
             height: layout.height,
             frames: new.frames,
-            pixel_size_um: self.pixel(),
+            pixel_size_um: self.frame_pixel(layout.width),
             interval_s: 0.0,
             z_step_um: None,
             instrument: serde_json::json!({
@@ -649,11 +669,42 @@ fn focus_request(options: calls::FocusOptions) -> Result<AutofocusRequest> {
     })
 }
 
-fn camera(config: &CameraConfig) -> calls::Camera {
+/// The camera as `config` takes frames, binned `binning` times each way: the binning left out
+/// when it is 1, so that an extension from before P3.09a reads the answer.
+fn camera(config: &CameraConfig, binning: u32) -> calls::Camera {
     calls::Camera {
         exposure_ms: Some(ms(config.exposure)),
         gain: Some(config.gain),
+        binning: (binning != 1).then_some(binning),
     }
+}
+
+/// The camera's mode binned `factor` times each way: its frame the first mode's, the whole
+/// sensor's, divided by `factor` each way, rounded down. A factor it has no mode for is
+/// refused, naming those it has.
+fn binned_mode(capabilities: &CameraCapabilities, factor: u32) -> Result<u32> {
+    let Some(whole) = capabilities.modes.first() else {
+        return Err(Error::hardware("the camera has no modes"));
+    };
+    let factor_of = |mode: &CameraMode| {
+        let f = (f64::from(whole.width) / f64::from(mode.width.max(1))).round() as u32;
+        (f >= 1 && whole.width / f == mode.width && whole.height / f == mode.height).then_some(f)
+    };
+    if let Some(mode) = capabilities
+        .modes
+        .iter()
+        .find(|m| factor_of(m) == Some(factor))
+    {
+        return Ok(mode.id);
+    }
+    let mut factors: Vec<u32> = capabilities.modes.iter().filter_map(factor_of).collect();
+    factors.sort_unstable();
+    factors.dedup();
+    let has: Vec<String> = factors.iter().map(u32::to_string).collect();
+    Err(Error::invalid_argument(format!(
+        "the camera has no mode binned {factor} × {factor}: its binnings are {}",
+        has.join(", ")
+    )))
 }
 
 impl Instrument for Driver<'_> {

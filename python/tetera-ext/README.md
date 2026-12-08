@@ -56,7 +56,7 @@ def stack(
 |---|---|
 | `state()` | Says where the stage is, the objective, the lights, the camera, the size of the view, the `geometry`: how a frame's pixels lie on the stage, and the stage's `travel` (P3.04a) |
 | `move_to(x, y, z)` | Moves the stage, and waits until it is still |
-| `light(channel, on=…, intensity=…)`, `camera(exposure_ms=…, gain=…)` | Sets a light, or the camera |
+| `light(channel, on=…, intensity=…)`, `camera(exposure_ms=…, gain=…, binning=…)` | Sets a light, or the camera: `binning`, a whole factor the camera has a mode for, 1 the whole sensor (P3.09a) |
 | `snap(recipe)` | Takes a frame: raw, or through a recipe. It has an `image`, a `position` and `numbers`. A recipe may take the calibration's `dark` and `flat` |
 | `autofocus(around=…, range=…, step=…, measure=…)` | Finds the focus: about a z, over a range and by a step in depths of field, with a focus measure, each only if it is given (P3.05b). It gives the `z`, or `None` and `why`, and the `sharpness` |
 | `dataset(project, name, frames=…, plan=…)`, `add(frame, name)`, `finish()` | Makes a dataset, with a plan if it is given; adds a frame to it, named if it is given; finishes it |

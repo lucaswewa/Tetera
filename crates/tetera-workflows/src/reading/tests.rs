@@ -397,7 +397,7 @@ fn a_frame_read_through_a_recipe_takes_the_masters_of_the_calibration_its_datase
     };
     let other = saved(&b.store, other, |_, _, _| 100);
     let why = read(&other, 0, "less dark").unwrap_err();
-    let said = "no master dark for mode 0, binning 1 × 1, gain 2, 30.000 ms and 8 × 4";
+    let said = "no master dark for mode 0, binning 1 × 1, gain 2, 30.000 ms, 8 × 4 and 12 bits";
     assert!(why.message().contains(said), "{why}");
     // A dataset that names no calibration has no masters.
     let unnamed = saved(&b.store, Taken::named(None), |_, _, _| 100);

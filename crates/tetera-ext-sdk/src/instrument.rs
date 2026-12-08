@@ -127,9 +127,10 @@ pub struct State {
     pub lights: Vec<Light>,
     /// The camera.
     pub camera: Camera,
-    /// A frame's width and height at the sample, µm.
+    /// A frame's width and height at the sample, µm, binned or not.
     pub field: [f64; 2],
-    /// How a frame's pixels lie on the stage (P3.02b).
+    /// How a frame's pixels lie on the stage (P3.02b): a binned frame's, its pixel larger and
+    /// its width and height smaller, when the camera is binned (P3.09a).
     pub geometry: Geometry,
     /// How far the stage goes (P3.04a).
     pub travel: Travel,
@@ -225,6 +226,18 @@ pub struct Camera {
     /// The gain.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gain: Option<f64>,
+    /// The binning (P3.09a): the camera's mode whose frame is the whole sensor's divided by
+    /// this each way, the same field in fewer, larger pixels. 1, the whole sensor, when not
+    /// given; the host leaves it out of its answers when it is 1, as a host before P3.09a does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub binning: Option<u32>,
+}
+
+impl Camera {
+    /// The binning, 1 when not given.
+    pub fn binning(&self) -> u32 {
+        self.binning.unwrap_or(1)
+    }
 }
 
 /// How a frame is taken.

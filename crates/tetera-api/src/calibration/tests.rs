@@ -61,8 +61,8 @@ async fn each_routine_makes_the_next_version_which_the_preview_and_datasets_take
     );
     assert_eq!(
         dark["result"]["result"].as_array().unwrap().len(),
-        2,
-        "two configurations"
+        4,
+        "the live view's, and each of the camera's 3 modes at 12 bits"
     );
     assert_eq!(
         done(&client.get("/calibration/steps").await.json()),
@@ -73,7 +73,7 @@ async fn each_routine_makes_the_next_version_which_the_preview_and_datasets_take
     let live = source().expect("20×'s calibration");
     assert_eq!(
         (live.name.as_str(), live.darks.darks().len()),
-        ("20x v1", 2)
+        ("20x v1", 4)
     );
     // The flat, on the blank field.
     invoke(&client, "/simulation/unload", json!({})).await;
@@ -133,7 +133,7 @@ async fn each_routine_makes_the_next_version_which_the_preview_and_datasets_take
             && current["geometry"].is_object()
             && current["colour"].is_object()
     );
-    assert_eq!(current["darks"].as_array().unwrap().len(), 2);
+    assert_eq!(current["darks"].as_array().unwrap().len(), 4);
     assert_eq!(
         done(&client.get("/calibration/steps").await.json()),
         [true; 4]

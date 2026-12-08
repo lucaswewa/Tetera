@@ -58,9 +58,10 @@ impl DarkLibrary {
         &self.darks
     }
 
-    /// The dark for a frame of `meta` and `layout`: the same mode, binning, gain and size,
-    /// and an exposure within [`Self::EXPOSURE_TOLERANCE`]; the nearest exposure, the first of
-    /// equals, if several match.
+    /// The dark for a frame of `meta` and `layout`: the same mode, binning, gain, size and
+    /// bits, and an exposure within [`Self::EXPOSURE_TOLERANCE`]; the nearest exposure, the
+    /// first of equals, if several match. The bits matter as a mode may be read at several
+    /// (P3.09a): the simulator's live view reads its binned mode at 8, a workflow at 12.
     pub fn select(&self, meta: &FrameMeta, layout: &MosaicLayout) -> Result<&MasterDark> {
         let close = |dark: &MasterDark| {
             let (a, b) = (dark.exposure.as_secs_f64(), meta.exposure.as_secs_f64());
@@ -70,20 +71,24 @@ impl DarkLibrary {
             .iter()
             .filter(|d| d.mode == meta.mode && d.binning == meta.binning && d.gain == meta.gain)
             .filter(|d| {
-                (d.mosaic.layout().width, d.mosaic.layout().height) == (layout.width, layout.height)
+                let had = d.mosaic.layout();
+                (had.width, had.height, had.significant_bits)
+                    == (layout.width, layout.height, layout.significant_bits)
             })
             .filter(|d| close(d))
             .min_by_key(|d| d.exposure.abs_diff(meta.exposure))
             .ok_or_else(|| {
                 Error::not_found(format!(
-                    "no master dark for mode {}, binning {} × {}, gain {}, {:.3} ms and {} × {}",
+                    "no master dark for mode {}, binning {} × {}, gain {}, {:.3} ms, {} × {} \
+                     and {} bits",
                     meta.mode,
                     meta.binning.x,
                     meta.binning.y,
                     meta.gain,
                     meta.exposure.as_secs_f64() * 1e3,
                     layout.width,
-                    layout.height
+                    layout.height,
+                    layout.significant_bits
                 ))
             })
     }
@@ -299,7 +304,7 @@ mod tests {
     }
 
     #[test]
-    fn a_dark_is_chosen_by_mode_binning_gain_size_and_the_nearest_exposure() {
+    fn a_dark_is_chosen_by_mode_binning_gain_size_bits_and_the_nearest_exposure() {
         let library = DarkLibrary::new(vec![
             dark(100, 1.0, 0, 1),
             dark(101, 1.0, 0, 2),
@@ -333,7 +338,7 @@ mod tests {
         assert_eq!(err.kind(), tetera_core::ErrorKind::NotFound);
         assert_eq!(
             err.to_string(),
-            "no master dark for mode 0, binning 1 × 1, gain 1, 150.000 ms and 4 × 4"
+            "no master dark for mode 0, binning 1 × 1, gain 1, 150.000 ms, 4 × 4 and 12 bits"
         );
         assert!(pick(&meta(100, 1.5, 0)).is_err());
         let binned = FrameMeta {
@@ -345,12 +350,47 @@ mod tests {
             library.select(&meta(100, 1.0, 0), &layout(8, 4)).is_err(),
             "by size"
         );
+        let eight = MosaicLayout {
+            significant_bits: 8,
+            ..layout(4, 4)
+        };
+        assert!(
+            library.select(&meta(100, 1.0, 0), &eight).is_err(),
+            "by bits"
+        );
         assert_eq!(library.darks().len(), 5);
         assert!(
             DarkLibrary::default()
                 .select(&meta(100, 1.0, 0), &layout(4, 4))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn a_mode_read_at_two_depths_has_a_dark_for_each() {
+        // The live view's dark, 8 bits, and a workflow's, 12, of one binned mode (P3.09a).
+        let at = |bits: u8, value: u16| MasterDark {
+            mosaic: Mosaic::new(
+                MosaicLayout {
+                    significant_bits: bits,
+                    ..layout(4, 4)
+                },
+                vec![value; 16],
+            )
+            .unwrap(),
+            ..dark(100, 1.0, 1, 0)
+        };
+        for darks in [vec![at(8, 6), at(12, 96)], vec![at(12, 96), at(8, 6)]] {
+            let library = DarkLibrary::new(darks);
+            for (bits, value) in [(8, 6), (12, 96)] {
+                let frame = MosaicLayout {
+                    significant_bits: bits,
+                    ..layout(4, 4)
+                };
+                let chosen = library.select(&meta(100, 1.0, 1), &frame).unwrap();
+                assert_eq!(chosen.mosaic.sites()[0], value, "{bits} bits");
+            }
+        }
     }
 
     #[test]

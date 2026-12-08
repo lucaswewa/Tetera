@@ -481,6 +481,7 @@ fn exposure(d: &mut Driver<'_>, exposure: Duration) {
     let camera = calls::Camera {
         exposure_ms,
         gain: None,
+        binning: None,
     };
     ask(d, Request::Camera(camera)).unwrap();
 }
@@ -638,6 +639,7 @@ fn a_frame_after_the_light_or_the_camera_is_set_shows_it() {
             let camera = calls::Camera {
                 exposure_ms,
                 gain: None,
+                binning: None,
             };
             ask(d, Request::Camera(camera)).unwrap()
         };
@@ -652,6 +654,7 @@ fn a_frame_after_the_light_or_the_camera_is_set_shows_it() {
         let bad = calls::Camera {
             exposure_ms: Some(-1.0),
             gain: None,
+            binning: None,
         };
         let e = ask(d, Request::Camera(bad)).unwrap_err();
         assert_eq!(e.kind(), ErrorKind::InvalidArgument);
@@ -662,6 +665,7 @@ fn a_frame_after_the_light_or_the_camera_is_set_shows_it() {
         let louder = calls::Camera {
             exposure_ms: None,
             gain: Some(2.0),
+            binning: None,
         };
         let set = ask(d, Request::Camera(louder)).unwrap();
         assert_eq!(set, json!({ "exposure_ms": 3.0, "gain": 2.0 }));
@@ -674,6 +678,7 @@ fn a_frame_after_the_light_or_the_camera_is_set_shows_it() {
         let camera = calls::Camera {
             exposure_ms: Some(4.0),
             gain: None,
+            binning: None,
         };
         ask(d, Request::Camera(camera)).unwrap();
         assert!(d.before.is_none(), "the camera isn't switched for it");
@@ -1310,6 +1315,110 @@ fn an_extensions_workflow_drives_it_through_every_call() {
     b.camera.stop().unwrap();
 }
 
+/// Bins the camera `factor` times each way, or `None` to leave it.
+fn bin(d: &mut Driver<'_>, factor: Option<u32>) -> Result<Json> {
+    let camera = calls::Camera {
+        binning: factor,
+        ..calls::Camera::default()
+    };
+    ask(d, Request::Camera(camera))
+}
+
+#[test]
+fn a_run_bins_the_camera_as_asked_and_says_what_its_frames_are() {
+    let _cpu = alone();
+    let b = bench(FOCUS);
+    let live = b.camera.config();
+    drive(&b, &Heard::default(), |d| {
+        let whole = ask(d, Request::State).unwrap();
+        // Unbinned, the answer has no binning, as a host's before P3.09a.
+        assert!(whole["camera"].get("binning").is_none(), "{whole}");
+        let pixel = whole["geometry"]["pixel_size_um"].as_f64().unwrap();
+        assert_eq!(whole["geometry"]["width"], 192);
+        // The bench's sensor is 192 × 128: binned 2, 96 × 64; 3, 64 × 42, rounded down.
+        for (factor, mode, [width, height]) in [(2, 1, [96, 64]), (3, 2, [64, 42])] {
+            let set = bin(d, Some(factor)).unwrap();
+            assert_eq!(set["binning"], factor, "{set}");
+            let state = ask(d, Request::State).unwrap();
+            assert_eq!(state["camera"]["binning"], factor);
+            let geometry = &state["geometry"];
+            assert_eq!([&geometry["width"], &geometry["height"]], [width, height]);
+            let binned = geometry["pixel_size_um"].as_f64().unwrap();
+            assert!((binned - pixel * 192.0 / f64::from(width)).abs() < 1e-12);
+            assert_eq!(state["field"][0], whole["field"][0], "the same field");
+            assert_eq!(state["depth_of_field_um"], whole["depth_of_field_um"]);
+            snap(d, 0.0).unwrap();
+            let taken = d.originals.keys().last().unwrap();
+            let (mosaic, meta) = &d.originals[taken];
+            assert_eq!(meta.mode, mode);
+            let layout = mosaic.layout();
+            assert_eq!([layout.width, layout.height], [width, height]);
+            assert_eq!(layout.significant_bits, 12);
+        }
+        // What is left out stays: the exposure asked keeps the binning.
+        let camera = calls::Camera {
+            exposure_ms: Some(5.0),
+            ..calls::Camera::default()
+        };
+        assert_eq!(ask(d, Request::Camera(camera)).unwrap()["binning"], 3);
+        // Back to the whole sensor: the binning left out again.
+        let set = bin(d, Some(1)).unwrap();
+        assert!(set.get("binning").is_none(), "{set}");
+        snap(d, 0.0).unwrap();
+        let taken = d.originals.keys().last().unwrap();
+        assert_eq!(d.originals[taken].1.mode, 0);
+        // A binning the camera has no mode for is refused, and nothing changes.
+        for factor in [0, 4] {
+            let e = bin(d, Some(factor)).unwrap_err();
+            assert_eq!(e.kind(), ErrorKind::InvalidArgument);
+            let said = format!("no mode binned {factor} × {factor}: its binnings are 1, 2, 3");
+            assert!(e.message().contains(&said), "{e}");
+        }
+        assert!(
+            ask(d, Request::State).unwrap()["camera"]
+                .get("binning")
+                .is_none()
+        );
+        // Left binned 3 × 3 at the end, a mode the live view's isn't: the camera is put back
+        // all the same, its mode with the rest.
+        bin(d, Some(3)).unwrap();
+    });
+    assert_eq!(b.camera.config(), live, "put back");
+}
+
+#[test]
+fn a_datasets_frames_are_one_size_and_its_pixel_theirs() {
+    let _cpu = alone();
+    let b = bench(FOCUS);
+    let ids = drive(&b, &Heard::default(), |d| {
+        bin(d, Some(2)).unwrap();
+        let state = ask(d, Request::State).unwrap();
+        let pixel = state["geometry"]["pixel_size_um"].as_f64().unwrap();
+        ask(d, new_dataset(1)).unwrap();
+        // The same binning again is no change; another is refused while it is open.
+        bin(d, Some(2)).unwrap();
+        let e = bin(d, Some(3)).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::Busy);
+        assert!(e.message().contains("its frames all one size"), "{e}");
+        assert_eq!(ask(d, Request::State).unwrap()["camera"]["binning"], 2);
+        let (snapped, _) = snap(d, 0.0).unwrap();
+        ask(d, add(snapped.frame)).unwrap();
+        let made = ask(d, Request::Finish).unwrap();
+        // Once it is finished, the camera may be binned again.
+        bin(d, Some(3)).unwrap();
+        (made["id"].as_str().unwrap().to_owned(), pixel)
+    });
+    let (id, pixel) = ids;
+    let read = b.store.read(&id).unwrap();
+    let spec = &read.metadata().spec;
+    assert_eq!([spec.width, spec.height], [96, 64]);
+    assert!(
+        (spec.pixel_size_um - pixel).abs() < 1e-12,
+        "{}",
+        spec.pixel_size_um
+    );
+}
+
 #[test]
 fn after_a_run_that_fails_or_is_cancelled_the_camera_is_as_it_was() {
     let _cpu = alone();
@@ -1319,6 +1428,13 @@ fn after_a_run_that_fails_or_is_cancelled_the_camera_is_as_it_was() {
     // Nine frames kept: the ninth is refused, so the run fails with the camera switched.
     let heard = Heard::default();
     let params = json!({ "does": "frames", "count": 9, "kept": 9 });
+    let e = run(&b, &heard, params).unwrap_err();
+    assert!(e.message().contains("frames are lent already"), "{e}");
+    assert_eq!(b.camera.config(), live);
+    assert!(b.camera.is_streaming());
+    // The same, binned 3 × 3 (P3.09a): the camera back in the live view's mode and bits.
+    let heard = Heard::default();
+    let params = json!({ "does": "frames", "count": 9, "kept": 9, "binning": 3 });
     let e = run(&b, &heard, params).unwrap_err();
     assert!(e.message().contains("frames are lent already"), "{e}");
     assert_eq!(b.camera.config(), live);

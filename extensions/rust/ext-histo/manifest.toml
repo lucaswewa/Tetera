@@ -1,0 +1,15 @@
+id = "org.tetera.histo"
+name = "Histo scan"
+publisher = "Tetera"
+version = "0.1.0"
+license = "MIT"
+description = "A slide's tissue, found quickly: an overview of its rectangle, binned, and the tissue and its regions found in it."
+extension-api = "^1.1"
+kind = "rust"
+permissions = ["instrument"]
+
+[provides]
+workflows = ["histo.overview"]
+
+[rust]
+library = "lib/libext_histo.so"

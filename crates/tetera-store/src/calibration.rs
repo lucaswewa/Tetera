@@ -359,8 +359,12 @@ impl Calibrations {
             Measurement::Darks(darks) => {
                 for (dark, report) in darks {
                     let exposure_ms = dark.exposure.as_secs_f64() * 1e3;
+                    // A dark replaces one it would be chosen in place of: the same mode,
+                    // binning, gain and bits (P3.09a), and an exposure within tolerance.
+                    let bits = dark.mosaic.layout().significant_bits;
                     set.darks.retain(|d| {
-                        (d.mode, d.binning, d.gain) != (dark.mode, dark.binning, dark.gain)
+                        (d.mode, d.binning, d.gain, d.file.significant_bits)
+                            != (dark.mode, dark.binning, dark.gain, bits)
                             || (d.exposure_ms - exposure_ms).abs()
                                 > DarkLibrary::EXPOSURE_TOLERANCE * exposure_ms
                     });

@@ -7,6 +7,7 @@ mod deepzoom;
 mod depth;
 mod environment;
 mod gpu;
+mod histo;
 mod installed;
 mod libraries;
 mod loader;

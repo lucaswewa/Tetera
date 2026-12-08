@@ -261,6 +261,20 @@ let (x_um, y_um) = (m[0][0] * dx + m[0][1] * dy, m[1][0] * dx + m[1][1] * dy);
 - **Without a calibration, it is nominal:** the pixel size from the objective's magnification, and the camera square to the stage (`calibration` is `None`).
 - **A dataset gives the geometry it recorded.** An older one takes it from the calibration it names, or else it is nominal.
 
+### Binning
+
+A workflow can bin the camera (P3.09a): the same field in fewer, larger pixels, such as for a quick pass over a whole slide.
+
+```rust
+instrument.camera(Camera { binning: Some(2), ..Camera::default() })?;
+let g = instrument.state()?.geometry; // the binned frame's pixel, width and height
+```
+
+- **A factor** is the camera's mode whose frame is the whole sensor's divided by it each way. One the camera has no mode for is refused, with the factors it has; the simulator has 1, 2 and 3. 1 is the whole sensor, as before.
+- **`state`** says `camera.binning`, and the binned frame's pixel and size in the geometry. The field is the same, and so is the depth of field.
+- **A dataset's frames are one size:** its pixel is theirs, and a change of binning while it is open is refused. The camera is put back at the run's end.
+- **`binning` is sent only when it is given:** a host before P3.09a refuses it, as a field it doesn't know. A host since leaves it out of its answers when it is 1. The extension API is 1.1 either way ([ADR-0029](../../docs/adr/0029-workflow-extensions.md#amendment-p309a-binning)).
+
 ## Making artifacts
 
 An artifact is something a node or a workflow found or made: an image, a pyramid, a volume, a table, annotations or a section of a report (P2.07a′, [ADR-0030](../../docs/adr/0030-artifacts-and-ui-panels-from-extensions.md)).

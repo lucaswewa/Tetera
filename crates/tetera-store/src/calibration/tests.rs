@@ -209,6 +209,35 @@ fn a_dark_replaces_the_one_for_its_configuration_and_masters_read_back() {
             .iter()
             .any(|d| d.mode == 0 && (d.exposure_ms - 5.05).abs() < 1e-9)
     );
+    // Mode 1 at 5 ms read at 8 bits, as the live view reads it, beside the 12-bit one: both
+    // kept, as each is chosen for its own frames (P3.09a).
+    let eight = MasterDark {
+        mosaic: Mosaic::new(
+            MosaicLayout {
+                significant_bits: 8,
+                ..*mosaic(8, 6, 0).layout()
+            },
+            vec![6; 48],
+        )
+        .unwrap(),
+        ..dark(1, 5, 0)
+    };
+    let v4 = again
+        .record(
+            "10x",
+            Measurement::Darks(vec![(eight, serde_json::json!({}))]),
+        )
+        .unwrap();
+    assert_eq!(v4.darks.len(), 4, "{:?}", v4.darks);
+    let masters = again.masters(&v4).unwrap();
+    let mode1_5ms: Vec<u8> = masters
+        .darks
+        .darks()
+        .iter()
+        .filter(|d| d.mode == 1 && d.exposure == Duration::from_millis(5))
+        .map(|d| d.mosaic.layout().significant_bits)
+        .collect();
+    assert_eq!(mode1_5ms, [12, 8]);
 }
 
 #[test]
