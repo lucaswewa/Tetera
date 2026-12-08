@@ -115,3 +115,12 @@
 - **Each tile at its nearest whole pixel,** with no resampling. Up to half a pixel off: details in the overlaps would double.
 - **Seams cut between tiles,** each pixel from its nearest tile alone (Voronoi). No blur, but any difference in brightness shows as an edge.
 - **One table of tiles and pairs,** as the spec said. Their rows are different things; two tables are simpler to read and to plot.
+
+## Amendment: P3.09b, a library
+
+- Date: 2026-12-08
+
+### Decision
+
+1. **Stitching lives in `extensions/rust/stitching`,** a library, no longer in `ext-stitch`: the histo scan (P3.09b′) stitches within its own run, and one extension's library can't link another's ([ADR-0034](0034-code-that-extensions-share.md)). `ext-stitch` is the extension alone, its workflow the library's.
+2. **The mosaic's run says its progress through its caller** (`Mosaic::run_with`). As an extension's workflow, its progress is the run's, as before.

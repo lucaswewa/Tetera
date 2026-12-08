@@ -36,6 +36,7 @@ The [plan's §10](../implementation-plan.md#10-planned-adrs) lists the ADRs stil
 | [0028](0028-the-python-extension-runtime.md) | The Python extension runtime | Accepted | P2.04a |
 | [0029](0029-workflow-extensions.md) | Workflow extensions | Accepted | P2.06a; amended in P3.02a, P3.02a′, P3.02b, P3.04a, P3.05b and P3.09a |
 | [0030](0030-artifacts-and-ui-panels-from-extensions.md) | Artifacts and UI panels from extensions | Accepted | P2.07a |
-| [0031](0031-stitching.md) | Stitching | Accepted | P3.02c |
+| [0031](0031-stitching.md) | Stitching | Accepted | P3.02c; amended in P3.02c′, P3.02e and P3.09b |
 | [0032](0032-deep-zoom-serving.md) | Deep-zoom serving | Accepted | P3.03a; amended in P3.03a′ and P3.03b |
 | [0033](0033-volumes-on-the-media-plane.md) | Volumes on the media plane | Accepted | P3.07a; amended in P3.07a′ |
+| [0034](0034-code-that-extensions-share.md) | Code that extensions share | Accepted | P3.09b |

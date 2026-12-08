@@ -4,14 +4,14 @@
 //! aim: each pair over tissue is within 0.25 pixel of its truth, and each pair over glass is
 //! dropped.
 //!
-//! Run it with `cargo run --release -p ext-stitch --example shifts`. `-- --seed N` makes
+//! Run it with `cargo run --release -p stitching --example shifts`. `-- --seed N` makes
 //! another scan; `-- --smoke` takes smaller tiles, overlapping by 25 %, with stage errors of 5
 //! pixels and less tissue.
 
-use ext_stitch::synthetic::Grid;
-use ext_stitch::{Options, shifts};
 use std::process::ExitCode;
 use std::time::Instant;
+use stitching::synthetic::Grid;
+use stitching::{Options, shifts};
 
 /// The most a pair over tissue may be off, in pixels.
 const WITHIN: f64 = 0.25;

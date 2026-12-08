@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approval** of 2026-12-04, with the owner's answers to Q63–Q66 and the agent's to Q67–Q73 |
-| Covers | Every phase of Milestone 3, extension nodes and workflows: P3.01 to P3.10, the plan's ten phases split into 19, and P3.02a′, P3.02c′, P3.02d′, P3.03a′, P3.04b, P3.05a′, P3.07a′, P3.07b′ and P3.09a′ from splits before their code: 28 |
+| Covers | Every phase of Milestone 3, extension nodes and workflows: P3.01 to P3.10, the plan's ten phases split into 19, and P3.02a′, P3.02c′, P3.02d′, P3.03a′, P3.04b, P3.05a′, P3.07a′, P3.07b′, P3.09a′ and P3.09b′ from splits before their code: 29 |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.12](../implementation-plan.md#612-extensions) gives the design, its [§9](../implementation-plan.md#milestone-3-extension-nodes-and-workflows) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | M2 as merged (`b8fd2bb`); [M2's retrospective](../m2/retrospective.md), what M3 inherits and how estimates went; OScope's documents on stitching, deep zoom and volumes (its ADRs 0027–0029), read for their ideas under ADR-0002 |
 
@@ -77,7 +77,8 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 | [P3.08](#p308-object-recognition) | Object recognition *(spec-first)* | P3.07b | 1,120 | 1,460 | G1, G1p |
 | [P3.09a](#p309a-histo-scan-the-overview-and-the-tissue) | Histo scan: the overview and the tissue *(spec-first)* | P3.08 | 1,340 | 1,740 | G1, G1p, G2 |
 | [P3.09a′](#p309a-histo-scan-the-focus-map) | Histo scan: the focus map *(spec-first)* | P3.09a | 580 | 755 | G1 |
-| [P3.09b](#p309b-the-histo-scan) | The histo scan. **Checkpoint D** | P3.09a′ | 1,160 | 1,510 | G1, **G2** |
+| [P3.09b](#p309b-stitching-as-a-library) | Stitching as a library | P3.09a′ | 140 | 180 | G1, G2 |
+| [P3.09b′](#p309b-the-histo-scan) | The histo scan. **Checkpoint D** | P3.09b | 1,495 | 1,945 | G1, **G2** |
 | [P3.10](#p310-milestone-3-close) | Milestone 3 close | All of M3 | 930 | 1,210 | **G3** |
 | | **In all** | | **23,740** | **30,870** | |
 
@@ -357,7 +358,7 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 - **Its results:** the mosaic as a large pyramid (P3.02d), in 8-bit sRGB (Q72), and a table of each tile's offset and each pair's shift and confidence.
 - **Memory stays bounded:** the mosaic is made in bands, each from only the tiles over it.
 
-**Out of scope.** Evening out the brightness of tiles (the flat field does most of it). Stacks of tiles (P3.05b's tiles are stitched plane by plane in P3.09b only if needed).
+**Out of scope.** Evening out the brightness of tiles (the flat field does most of it). Stacks of tiles (P3.05b's tiles are stitched plane by plane in P3.09b′ only if needed).
 
 **Try it.** `stitch` (`tetera-api`): a 5 × 5 snake at 10× on the simulator, with the stage's errors, stitched; each tile's error against its truth printed.
 
@@ -602,7 +603,7 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 - **The stacks:** planes from below the focus to above it, by a step, with their place and their tile.
 - **The dataset** records the step, and each frame's tile and plane.
 
-**Out of scope.** Stitching the stacks (only the tiles' best planes are stitched, in P3.09b's way, if needed).
+**Out of scope.** Stitching the stacks (only the tiles' best planes are stitched, in P3.09b′'s way, if needed).
 
 **Try it.** `tiled-stack` (`tetera-api`): a 4 × 4 grid of 11-plane stacks on a tilted section at 20×, and how many autofocus runs it took.
 
@@ -857,7 +858,7 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 
 **Literature.** Otsu (1979).
 
-**Out of scope.** The focus map (P3.09a′). The scan of the tissue (P3.09b). Changing objectives in a run (Q73).
+**Out of scope.** The focus map (P3.09a′). The scan of the tissue (P3.09b′). Changing objectives in a run (Q73).
 
 **Try it.** `histo-overview` (`tetera-api`): a 10 × 8 mm rectangle on the simulator, its tissue against the ground truth.
 
@@ -890,7 +891,7 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 
 **Literature.** Montalto et al. (2011), *Autofocus methods of whole slide imaging systems*.
 
-**Out of scope.** The scan of the tissue (P3.09b). Changing objectives in a run (Q73).
+**Out of scope.** The scan of the tissue (P3.09b′). Changing objectives in a run (Q73).
 
 **Try it.** `histo-overview` (`tetera-api`) gains the focus map, against the true surface over tissue.
 
@@ -902,21 +903,49 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 
 ---
 
-## P3.09b: The histo scan
+## P3.09b: Stitching as a library
 
 | | |
 |---|---|
-| Crates | `extensions/rust/ext-histo`, `tetera-api` |
+| Crates | `extensions/rust/stitching` (new, from `ext-stitch`), `extensions/rust/ext-stitch` |
 | Depends on | P3.09a′ |
+| ADRs | 0034 |
+| Gates | G1, G2 (the lock file) |
+| First estimate | code 45 (the library's root, without an extension's entry; `ext-stitch`, the extension alone; the mosaic's run saying its progress through its caller 25) · tests 30 · examples 5 · docs-as-code 30 · glue 30 = **140** (180 at ×1.3), split from P3.09b; the code moved isn't counted |
+
+**Goal.** The histo scan stitches each region with `stitch.mosaic`'s own code.
+
+**Scope.**
+
+- **`stitching`,** a library beside the extensions, holds what `ext-stitch` held: the pairs and their shifts, the solve, the blend, and the mosaic's run. `ext-stitch` is the extension alone: its manifest, and the workflow from the library. Each extension's library is still whole: the library is linked into it.
+- **The mosaic's run says its progress through its caller,** so that a workflow that stitches within its own run gives it a share of its progress.
+- **ADR-0034:** code that first-party extensions share is a library beside them, without an extension's entry. One extension's library can't link another's: each exports `tetera_extension`, and two don't link.
+
+**Out of scope.** The histo scan (P3.09b′). A run that calls another extension's workflow.
+
+**Try it.** `stitch` (`tetera-api`), as before.
+
+**Done when.** `stitch.mosaic` stitches as it did: `stitch`'s tiles within a pixel of their truth. The library's tests pass where they are now. G2 passes, as the lock file changes.
+
+**Tests.** The library's own, moved with it. `stitch.mosaic`'s through the host, as before, its progress now said through its caller's; the share a caller gives is P3.09b′'s to test, with the first caller. **Broken on purpose:** the run's progress not passed on.
+
+---
+
+## P3.09b′: The histo scan
+
+| | |
+|---|---|
+| Crates | `extensions/rust/ext-histo`, `extensions/rust/stitching`, `tetera-api` |
+| Depends on | P3.09b |
 | ADRs | — |
 | Gates | G1, **G2** (Checkpoint D) |
-| First estimate | code 480 (the tiles over tissue 140; the stitch in the run 160; the stages, progress and cancel 120; wiring 60) · tests 440 · examples 160 · docs-as-code 40 · glue 40 = **1,160** (1,510 at ×1.3) |
+| First estimate | code 480 (the tiles over tissue 140; the stitch in the run 160; the stages, progress and cancel 120; wiring 60) · tests 440 · examples 160 · docs-as-code 40 · glue 40 = **1,160** (1,510 at ×1.3), before P3.09b was split from it |
 
 **Goal.** One workflow, from a slide to a stitched deep-zoom picture of its tissue.
 
 **Scope.**
 
-- **`histo.scan`:** the overview and the tissue (P3.09a) and the focus map (P3.09a′); then tiles over the tissue only, each at the focus map's z; then each region stitched (P3.02c to P3.02e) into a large pyramid, which the tile route serves (P3.03a).
+- **`histo.scan`:** the overview and the tissue (P3.09a) and the focus map (P3.09a′); then tiles over the tissue only, each at the focus map's z; then each region stitched (P3.02c to P3.02e, through P3.09b's library) into a large pyramid, which the tile route serves (P3.03a).
 - **Its progress, by stages.** A cancel at any time keeps what is done.
 - **Checkpoint D,** which the owner runs: a histo scan on the simulator, opened in a browser and zoomed from the whole slide to single nuclei.
 
