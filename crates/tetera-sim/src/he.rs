@@ -836,6 +836,51 @@ mod tests {
     }
 
     #[test]
+    fn a_pieces_edge_is_4_um_wide_wherever_the_noise_moves_it() {
+        // A round piece, its edge crossed along 16 rays from its middle a twentieth of a µm at a
+        // time: within it, wholly; beyond, not at all; and between, falling, over 4 µm of the
+        // edge's own distance, which the noise's slope along a ray squeezes or stretches.
+        let pieces = Pieces::new(&[Piece {
+            centre: [3_000.0, 2_000.0],
+            radii: [1_000.0, 1_000.0],
+        }])
+        .unwrap();
+        let seed = Seed::new(7);
+        let mut moved = Vec::new();
+        for ray in 0..16 {
+            let angle = f64::from(ray) * std::f64::consts::TAU / 16.0;
+            let (c, s) = (angle.cos(), angle.sin());
+            let at = |r: f64| pieces.within(seed, 3_000.0 + r * c, 2_000.0 + r * s);
+            assert_eq!(at(1_000.0 - EDGE_UM - 2.5), 1.0);
+            assert_eq!(at(1_000.0 + EDGE_UM + 2.5), 0.0);
+            let steps: Vec<f64> = (0..=5_000)
+                .map(|k| 1_000.0 - EDGE_UM - 2.5 + 0.05 * f64::from(k))
+                .collect();
+            let partly: Vec<f64> = steps
+                .iter()
+                .copied()
+                .filter(|&r| {
+                    let w = at(r);
+                    w > 0.0 && w < 1.0
+                })
+                .collect();
+            let (first, last) = (partly[0], partly[partly.len() - 1]);
+            assert!(
+                (2.5..=8.0).contains(&(last - first)),
+                "ray {ray}: {first} to {last}"
+            );
+            assert!(steps.windows(2).all(|w| at(w[1]) <= at(w[0])), "ray {ray}");
+            moved.push(f64::midpoint(first, last) - 1_000.0);
+        }
+        // The noise moves the edge in and out, by no more than its reach.
+        assert!(moved.iter().all(|m| m.abs() <= EDGE_UM), "{moved:?}");
+        assert!(
+            moved.iter().any(|m| *m > 10.0) && moved.iter().any(|m| *m < -10.0),
+            "{moved:?}"
+        );
+    }
+
+    #[test]
     fn a_sections_pieces_are_refused_too_many_too_small_too_large_or_nowhere() {
         let piece = |centre: [f64; 2], radii: [f64; 2]| Piece { centre, radii };
         let ok = piece([0.0, 0.0], [200.0, 50_000.0]);
