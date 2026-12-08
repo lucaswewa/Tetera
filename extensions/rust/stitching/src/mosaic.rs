@@ -71,6 +71,18 @@ impl Colour {
     }
 }
 
+/// The mosaic's pixels along an axis that a tile `n` pixels long, its first at `at`, covers
+/// whole, before `end`: from its first whole pixel to its last. Both from `at`'s floor, as
+/// [`Band::add`] reads the tile, since `at` a hair under a whole pixel plus `n − 1` may round
+/// up to the next, one pixel past the tile (P3.09b′).
+fn reach(at: f64, n: usize, end: u32) -> Range<u32> {
+    let whole = at.floor();
+    let first = whole + if at > whole { 1.0 } else { 0.0 };
+    let from = first.max(0.0) as u32;
+    let to = (whole + n as f64).clamp(0.0, f64::from(end)) as u32;
+    from..to.max(from)
+}
+
 /// Where each tile lies in the mosaic.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Layout {
@@ -104,10 +116,12 @@ impl Layout {
             .iter()
             .map(|p| [p[0] - least[0], p[1] - least[1]])
             .collect();
+        // A tile's last pixel is `tile − 1` past its first whole one: from the place's floor, as
+        // a place a hair under a whole pixel plus `tile − 1` may round up to the next.
         let size = [0, 1].map(|k| {
             let last = places
                 .iter()
-                .map(|p| (p[k] + (tile[k] - 1) as f64).floor())
+                .map(|p| p[k].floor() + (tile[k] - 1) as f64)
                 .fold(0.0, f64::max);
             last as u32 + 1
         });
@@ -116,8 +130,7 @@ impl Layout {
 
     /// The mosaic's rows tile `i` reaches: from the first its pixels cover whole to the last.
     pub fn rows(&self, i: usize) -> Range<u32> {
-        let y = self.places[i][1];
-        y.ceil() as u32..(y + (self.tile[1] - 1) as f64).floor() as u32 + 1
+        reach(self.places[i][1], self.tile[1], u32::MAX)
     }
 
     /// The tiles over `rows` of the mosaic: those that reach any of them, in order.
@@ -175,11 +188,6 @@ impl Band {
         // Mosaic pixel x is the tile's x − at: between its pixels x − ix − 1 and x − ix.
         let (ix, iy) = (at[0].floor(), at[1].floor());
         let (fx, fy) = ((at[0] - ix) as f32, (at[1] - iy) as f32);
-        let reach = |a: f64, n: usize, end: u32| {
-            let from = a.ceil().max(0.0) as u32;
-            let to = ((a + (n - 1) as f64).floor() + 1.0).clamp(0.0, f64::from(end)) as u32;
-            from..to.max(from)
-        };
         let columns = reach(at[0], w, self.width);
         let rows = reach(at[1], h, u32::MAX);
         let top = self.rows.start;

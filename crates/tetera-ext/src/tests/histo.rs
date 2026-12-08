@@ -3,17 +3,26 @@
 //! taken at one z and placed by where the stage was, the tissue found where it lies, glass
 //! alone finding none, and what is refused before the first move. Its focus map (P3.09a′):
 //! points over the tissue, the pretend's surface found through them, a point without a focus
-//! skipped and one focused wrongly dropped.
+//! skipped and one focused wrongly dropped. Its datasets and artifacts are kept in a real store,
+//! so that `histo.scan` (P3.09b′) can read its tiles back and write its pyramids.
 
+use super::Scratch;
 use super::libraries::{library, workspace};
 use crate::loader::{Loaded, load_library};
 use crate::workflows::{Answer, GRACE, Instrument, Run};
 use crate::{Data, Manifest};
 use serde_json::{Value as Json, json};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use tetera_core::frame::format::PixelFormat;
 use tetera_core::{Error, Result};
 use tetera_ext_sdk::instrument::*;
-use tetera_store::Contents;
-use tetera_store::MadeArtifact;
+use tetera_store::{
+    ArtifactWriter, Contents, DatasetSpec, DatasetWriter, MadeArtifact, Maker, NewArtifact,
+    Samples, Store,
+};
+
+mod scan;
 
 /// The extension, loaded from its library.
 fn loaded() -> Loaded {
@@ -27,6 +36,9 @@ const SENSOR: [u32; 2] = [120, 80];
 
 /// The disc of tissue: its middle and radius, µm.
 const DISC: ([f64; 2], f64) = ([300.0, 200.0], 150.0);
+
+/// A second disc, for a slide with two regions: its middle and radius, µm.
+const SECOND: ([f64; 2], f64) = ([900.0, 200.0], 100.0);
 
 /// The pretend's depth of field, µm.
 const DEPTH: f64 = 8.0;
@@ -46,12 +58,21 @@ enum Did {
     Focus,
 }
 
+/// A dataset the pretend was asked to make: what it was asked, its id in the store, its writer
+/// until it is finished, and each frame added, in colour, with where the stage was.
+struct Taken {
+    new: NewDataset,
+    id: String,
+    writer: Option<DatasetWriter>,
+    frames: Vec<(Vec<u8>, Position)>,
+}
+
 /// A pretend instrument: a stage at (1,000, 1,000, 100) µm, a camera that bins 1, 2 or 4, and
-/// a slide of glass with, if `tissue`, a disc of stain. Its autofocus finds the surface's z on
-/// the disc and nothing on glass, but nothing at its `blank`th search and 30 µm too high at its
-/// `dust`th, counted from 1.
+/// a slide of glass with `discs` of stain. Its autofocus finds the surface's z on a disc and
+/// nothing on glass, but nothing at its `blank`th search and 30 µm too high at its `dust`th,
+/// counted from 1. The run is cancelled once it says a progress whose message holds `cancel_at`.
 struct Pretend {
-    tissue: bool,
+    discs: Vec<([f64; 2], f64)>,
     depth: Option<f64>,
     blank: usize,
     dust: usize,
@@ -65,12 +86,23 @@ struct Pretend {
     dataset: Option<NewDataset>,
     kept: Vec<MadeArtifact>,
     taken: u64,
+    datasets: Vec<Taken>,
+    snapped: Option<(Vec<u8>, Position)>,
+    begun: Vec<String>,
+    lent: u64,
+    cancel_at: Option<&'static str>,
+    cancel: Arc<AtomicBool>,
+    store: Store,
+    _scratch: Scratch,
 }
 
 impl Pretend {
     fn new(tissue: bool) -> Self {
+        let scratch = Scratch::new();
+        let store = Store::open(&scratch.0).unwrap();
+        store.create_project("p").unwrap();
         Self {
-            tissue,
+            discs: if tissue { vec![DISC] } else { Vec::new() },
             depth: Some(DEPTH),
             blank: 0,
             dust: 0,
@@ -84,17 +116,43 @@ impl Pretend {
             dataset: None,
             kept: Vec::new(),
             taken: 0,
+            datasets: Vec::new(),
+            snapped: None,
+            begun: Vec::new(),
+            lent: 0,
+            cancel_at: None,
+            cancel: Arc::new(AtomicBool::new(false)),
+            store,
+            _scratch: scratch,
         }
     }
 
     fn run(&mut self, params: Json) -> Result<Json> {
+        self.run_as("histo.overview", params)
+    }
+
+    fn run_as(&mut self, workflow: &str, params: Json) -> Result<Json> {
+        let cancel = Arc::clone(&self.cancel);
         let run = Run {
             instrument: self,
-            cancelled: &|| false,
+            cancelled: &|| cancel.load(Ordering::Relaxed),
             overdue: &|| {},
             grace: GRACE,
         };
-        loaded().run_workflow("histo.overview", &params, run)
+        loaded().run_workflow(workflow, &params, run)
+    }
+
+    /// The artifacts the store holds with dataset `id`, finished: their names.
+    fn finished(&self, id: &str) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .store
+            .artifacts(id)
+            .unwrap()
+            .into_iter()
+            .map(|a| a.name)
+            .collect();
+        names.sort();
+        names
     }
 
     /// A binned frame's size, and its pixel, µm.
@@ -104,8 +162,9 @@ impl Pretend {
 
     /// Whether there is tissue at `(x, y)`.
     fn on_tissue(&self, x: f64, y: f64) -> bool {
-        let ([cx, cy], r) = DISC;
-        self.tissue && (x - cx).hypot(y - cy) < r
+        self.discs
+            .iter()
+            .any(|&([cx, cy], r)| (x - cx).hypot(y - cy) < r)
     }
 
     /// The colour of the slide at `(x, y)`: stain within the disc, else white glass.
@@ -190,7 +249,9 @@ impl Instrument for Pretend {
                 Answer::of(&to)
             }
             Request::Snap(how) => {
-                assert_eq!(how.recipe.as_deref(), Some("raw-to-colour"));
+                // The overview's tiles through the recipe, binned; the scan's raw.
+                let recipe = (self.binning != 1).then_some("raw-to-colour");
+                assert_eq!(how.recipe.as_deref(), recipe);
                 self.did.push(Did::Snap);
                 self.taken += 1;
                 let mut samples = Vec::with_capacity((w * h * 3) as usize);
@@ -206,6 +267,7 @@ impl Instrument for Pretend {
                     y: self.at[1],
                     z: self.at[2],
                 };
+                self.snapped = Some((samples.clone(), at));
                 Ok(Answer {
                     frame: Some(Data::U8 {
                         width: w,
@@ -248,32 +310,145 @@ impl Instrument for Pretend {
                 })
             }
             Request::Progress { done, message } => {
+                if self.cancel_at.is_some_and(|at| message.contains(at)) {
+                    self.cancel.store(true, Ordering::Relaxed);
+                }
                 self.progress.push((done, message));
                 Answer::of(&())
             }
             Request::Release { .. } => Answer::of(&()),
             Request::Dataset(new) => {
+                let spec = DatasetSpec {
+                    name: new.name.clone(),
+                    kind: "scan".into(),
+                    format: PixelFormat::Mono8,
+                    width: 4,
+                    height: 4,
+                    frames: 1,
+                    pixel_size_um: pixel,
+                    interval_s: 0.0,
+                    z_step_um: None,
+                    instrument: json!({}),
+                };
+                let writer = self.store.create_dataset("p", spec)?;
+                self.datasets.push(Taken {
+                    new: new.clone(),
+                    id: writer.id().to_owned(),
+                    writer: Some(writer),
+                    frames: Vec::new(),
+                });
                 self.dataset = Some(new);
                 Answer::of(&())
             }
             Request::Add { name, .. } => {
                 self.names.push(name.unwrap_or_default());
-                Answer::of(&(self.names.len() as u64))
+                let frame = self.snapped.clone().expect("a frame snapped");
+                let taken = self.datasets.last_mut().expect("a dataset made");
+                taken.frames.push(frame);
+                Answer::of(&(taken.frames.len() as u64))
             }
-            Request::Finish => Answer::of(&Made {
-                id: "d1".into(),
-                frames: self.names.len() as u64,
-            }),
+            Request::Finish => {
+                let taken = self.datasets.last_mut().expect("a dataset made");
+                let mut writer = taken.writer.take().expect("not finished yet");
+                let meta = tetera_core::FrameMeta::default();
+                writer.append_samples(Samples::U8(vec![0; 16]), meta)?;
+                writer.finish()?;
+                Answer::of(&Made {
+                    id: taken.id.clone(),
+                    frames: taken.frames.len() as u64,
+                })
+            }
+            Request::DatasetInfo { dataset } => {
+                let taken = self.made(&dataset);
+                let [w, h] = SENSOR;
+                Answer::of(&DatasetAbout {
+                    id: taken.id.clone(),
+                    name: taken.new.name.clone(),
+                    frames: taken.frames.len() as u64,
+                    width: w,
+                    height: h,
+                    bayer: None,
+                    bits: 8,
+                    pixel_size_um: 1.0,
+                    objective: None,
+                    each: taken
+                        .frames
+                        .iter()
+                        .map(|(_, at)| Place {
+                            position: Some(*at),
+                            time_ms: 0.0,
+                            name: None,
+                        })
+                        .collect(),
+                    geometry: Geometry {
+                        pixel_size_um: 1.0,
+                        width: w,
+                        height: h,
+                        angle_deg: 0.0,
+                        camera_to_stage: [[1.0, 0.0], [0.0, 1.0]],
+                        calibration: None,
+                    },
+                    plan: taken.new.plan.clone(),
+                })
+            }
+            Request::ReadFrame {
+                dataset,
+                index,
+                recipe,
+                ..
+            } => {
+                assert_eq!(recipe.as_deref(), Some("raw-to-colour"));
+                let (samples, at) = self.made(&dataset).frames[index as usize].clone();
+                self.lent += 1;
+                let [w, h] = SENSOR;
+                Ok(Answer {
+                    frame: Some(Data::U8 {
+                        width: w,
+                        height: h,
+                        channels: 3,
+                        samples,
+                    }),
+                    ..Answer::of(&Read {
+                        frame: self.lent,
+                        position: Some(at),
+                        numbers: Default::default(),
+                    })?
+                })
+            }
             other => Err(Error::internal(format!(
-                "an overview doesn't ask {other:?}"
+                "a histo workflow doesn't ask {other:?}"
             ))),
         }
     }
 
     fn keep(&mut self, made: MadeArtifact, dataset: Option<String>) -> Result<()> {
-        assert_eq!(dataset.as_deref(), Some("d1"));
+        let dataset = dataset.expect("kept with a dataset");
+        self.made(&dataset);
+        self.store.keep_artifact(&dataset, made.clone(), None)?;
         self.kept.push(made);
         Ok(())
+    }
+
+    fn begin(
+        &mut self,
+        new: NewArtifact,
+        maker: Maker,
+        dataset: Option<String>,
+    ) -> Result<ArtifactWriter> {
+        let dataset = dataset.expect("kept with a dataset");
+        self.made(&dataset);
+        self.begun.push(new.name.clone());
+        self.store.create_artifact(&dataset, new, maker, None)
+    }
+}
+
+impl Pretend {
+    /// The dataset it made with id `id`.
+    fn made(&self, id: &str) -> &Taken {
+        self.datasets
+            .iter()
+            .find(|d| d.id == id)
+            .unwrap_or_else(|| panic!("no dataset {id}"))
     }
 }
 

@@ -718,6 +718,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "stitching",
  "tetera-ext-sdk",
 ]
 

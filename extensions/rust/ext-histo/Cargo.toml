@@ -1,6 +1,6 @@
 [package]
 name = "ext-histo"
-description = "Tetera's histo scan (P3.09a, P3.09a′): a slide's overview, binned, the tissue found in it, and its focus map."
+description = "Tetera's histo scan (P3.09a, P3.09a′, P3.09b′): a slide's overview, binned, the tissue found in it, and its focus map; and the tiles over the tissue, each at the map's z, stitched region by region."
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
@@ -15,6 +15,7 @@ crate-type = ["cdylib", "rlib"]
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+stitching.workspace = true
 tetera-ext-sdk.workspace = true
 
 [lints]
