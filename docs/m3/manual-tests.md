@@ -384,3 +384,31 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
   - Expect `cargo test -p ext-histo` to fail `the_tissue_is_closed_by_its_disc_before_its_holes_are_filled`, and the example to stop, *agrees with the truth at 94.62 % of its points, under 95 %*: tissue called glass 4.6 %. The smoke stops too, at 94.92 %.
   - Put it back.
 - **Result:** see the [notes](notes/P3.09a-the-overview-and-the-tissue.md#manual-test).
+
+## P3.09a′: Histo scan: the focus map
+
+- **Prerequisites:** as P3.09a's. The full run wants the GPU, for the camera.
+- [ ] `cargo test -p ext-histo` — expect 34 to pass, P3.09a's 23 and 11 more, 10 of them the focus map's (`tests/focus.rs`):
+  - the surface's kind by its points: flat for fewer than 3, a plane to 9, a quadratic from 10; a plane through 9 points of a bowed surface;
+  - planes and quadratics fitted exactly through points on them, the quadratic's coefficients those of the surface moved to the points' mean; the misses orthogonal to each term of the fit;
+  - singular fits: points along a line, and within 10 nm of one, flat; points on a circle a plane;
+  - the worst points dropped, two of 14, and the surface the fit of the other 12; a point that misses by the most kept, and past it dropped; with 3 left, none dropped; of four that tie, the first;
+  - a map's points without a focus skipped, and the map flat at the overview's z without any; its root mean square and its phrase for the log;
+  - the depths into the tissue, the edge counted as glass, and the points, past the inset, deepest first, then farthest, each against a search the long way; a tissue thinner than the inset;
+  - an overview's pixel's middle on the stage.
+- [ ] `cargo test -p tetera-ext --lib histo` — expect 4 to pass, among them `a_focus_map_finds_the_surface_through_points_over_the_tissue`: 16 points over the pretend's disc, each moved to at the surface so far and focused, the third finding nothing and skipped, the seventh 30 µm too high and dropped, the pretend's quadratic found through the other 14, the run's progress, and a narrower search when asked; and a slide of glass alone, its map flat.
+- [ ] `cargo run --release -p tetera-api --features cuda --example histo-overview` — expect:
+  - `org.tetera.histo` installed, and 10× calibrated;
+  - the section tilted 2 µm a mm in x and −1 in y, and bowed 6 µm; the focus found at (7000, 6000) µm;
+  - the overview and its focus map in about 100 s: 8 × 10 tiles binned 2 × 2, 1000 × 800 pixels of 10 µm; tissue 68.4 % of it; 1 region;
+  - against the truth's tissue at 200,000 points: they agree at 96.4 %;
+  - the focus map: a quadratic through 16 of 16 points, 0 without a focus and 0 dropped, missing them by some 0.2 µm root mean square; the depth of field 7.87 µm;
+  - against the truth's focus at 5,452 points of tissue 100 µm apart: the map misses by about 0.3 µm at most, 0.03 of the depth of field; the overview's one z by 15 µm at most.
+
+  `exit 0`. About two minutes with the build.
+- [ ] The same with `-- --smoke` — expect 3 × 3 tiles, agreement at 98.7 %, a plane through 3 of 3 points each searched ±1 depth of field, the map within about 0.3 µm of the truth at 410 points, and `smoke: ok`.
+- [ ] **Broken on purpose, the worst point dropped:**
+  - In `extensions/rust/ext-histo/src/focus.rs`, in `fit_dropping`, change `Some((i, miss)) if miss > most => used[i] = false,` to `Some((i, miss)) if miss > most && false => used[i] = false,`, so that no point is dropped.
+  - Expect `cargo test -p ext-histo` to fail 3, and `cargo test -p tetera-ext --lib histo` to fail `a_focus_map_finds_the_surface_through_points_over_the_tissue`: 15 points used and none dropped, the one 30 µm high among them.
+  - Put it back.
+- **Result:** see the [notes](notes/P3.09a2-the-focus-map.md#manual-test).

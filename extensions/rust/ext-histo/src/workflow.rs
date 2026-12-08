@@ -1,14 +1,19 @@
 //! `histo.overview`: a slide's rectangle, binned, in one pass at one z; the tissue found in
-//! what it saw.
+//! what it saw, and the focus map over it (P3.09a′).
 
+use crate::focus::{self, Surface};
 use crate::grid::{self, Rect, Tile};
 use crate::overview::{self, Overview};
 use crate::tissue::{self, Region};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tetera_ext_sdk::artifact::{Cell, Contents, NewArtifact, Pixels, Place, SampleType, Shape};
-use tetera_ext_sdk::instrument::{Camera, NewDataset, Position, Snap, State};
+use tetera_ext_sdk::artifact::{
+    Cell, CellType, Column, Contents, NewArtifact, Pixels, Place, SampleType, Shape,
+};
+use tetera_ext_sdk::instrument::{
+    Camera, FocusOptions, MOST_FOCUS_RANGE, NewDataset, Position, Snap, State,
+};
 use tetera_ext_sdk::{Input, Instrument, Level, Stop, Workflow, WorkflowDescriptor};
 
 /// The recipe each tile goes through: the dark, the flat and the colour (P3.02b).
@@ -66,6 +71,25 @@ pub struct OverviewParams {
     /// How long the stage has been still when a frame's exposure starts, ms: 50 when not given.
     #[serde(default)]
     pub settle_ms: Option<f64>,
+    /// How many points the focus map focuses at, at most, 0 to 100: 0 for no map. 16 when not
+    /// given (P3.09a′).
+    #[serde(default = "sixteen")]
+    pub focus_points: u32,
+    /// How far into the tissue each focus point lies from its glass, at least, µm, 0 to 5,000:
+    /// 100 when not given.
+    #[serde(default = "a_hundred")]
+    pub focus_inset_um: f64,
+    /// How far each focus point's search reaches either side of the surface so far, in depths
+    /// of field, more than 0 and at most 20: the stock search's 8 when not given.
+    #[serde(default)]
+    pub focus_range: Option<f64>,
+}
+
+/// The most points a focus map focuses at.
+pub const MOST_FOCUS_POINTS: u32 = 100;
+
+fn sixteen() -> u32 {
+    16
 }
 
 fn two() -> u32 {
@@ -137,6 +161,20 @@ impl OverviewParams {
         between("its holes' size", self.holes_um2, 0.0, 1e8)?;
         between("its smallest part's size", self.smallest_um2, 0.0, 1e8)?;
         between("its margin", self.margin_um, 0.0, 5_000.0)?;
+        if self.focus_points > MOST_FOCUS_POINTS {
+            return Err(format!(
+                "its focus points are 0 to {MOST_FOCUS_POINTS}, not {}",
+                self.focus_points
+            ));
+        }
+        between("its focus points' inset", self.focus_inset_um, 0.0, 5_000.0)?;
+        if let Some(r) = self.focus_range
+            && !(r.is_finite() && r > 0.0 && r <= MOST_FOCUS_RANGE)
+        {
+            return Err(format!(
+                "its focus range is more than 0 and at most {MOST_FOCUS_RANGE} depths of field, not {r}"
+            ));
+        }
         if let Some(e) = self.exposure_ms
             && !(e.is_finite() && e > 0.0)
         {
@@ -161,7 +199,7 @@ impl Workflow for HistoOverview {
     fn descriptor(&self) -> WorkflowDescriptor {
         WorkflowDescriptor::new(
             "histo.overview",
-            "A slide's rectangle in one binned pass at one z, and the tissue found in it: a mask and its regions.",
+            "A slide's rectangle in one binned pass at one z, the tissue found in it, a mask and its regions, and a focus map over it.",
         )
     }
 
@@ -172,6 +210,15 @@ impl Workflow for HistoOverview {
     fn run(&self, instrument: &Instrument<'_>, p: OverviewParams) -> Result<Value, Stop> {
         let before = instrument.state()?;
         let z = p.z.unwrap_or(before.position.z);
+        let depth = match before.depth_of_field_um {
+            Some(d) => d,
+            None if p.focus_points == 0 => f64::NAN,
+            None => {
+                return Err("a focus map needs the objective's depth of field: fit an objective, or ask for no focus points"
+                    .to_owned()
+                    .into());
+            }
+        };
         let rect = p.rect();
         for (x, y) in [(rect.x[0], rect.y[0]), (rect.x[1], rect.y[1])] {
             before
@@ -206,17 +253,25 @@ impl Workflow for HistoOverview {
         instrument.dataset(NewDataset::new(&p.project, &p.name, tiles.len() as u64).plan(plan))?;
         take(instrument, &p, &state, &tiles, z, &mut overview)?;
         let made = instrument.finish()?;
-        instrument.progress(0.95, "finding the tissue")?;
+        instrument.progress(0.8, "finding the tissue")?;
         let found = find(&overview, &p, rect)?;
-        let ids = keep(instrument, &made.id, &overview, &found)?;
+        let map = if p.focus_points > 0 {
+            let z_travel = state.travel.z;
+            Some(map(instrument, &p, &overview, &found, z, depth, z_travel)?)
+        } else {
+            None
+        };
+        let ids = keep(instrument, &made.id, &overview, &found, map.as_ref())?;
         instrument.log(
             Level::Info,
             &format!(
-                "{} tiles; tissue {:.1} % of the overview, above {:.3}; {} regions",
+                "{} tiles; tissue {:.1} % of the overview, above {:.3}; {} regions{}",
                 tiles.len(),
                 found.share * 100.0,
                 found.level,
-                found.regions.len()
+                found.regions.len(),
+                map.as_ref()
+                    .map_or(String::new(), |m| format!("; {}", m.said()))
             ),
         );
         Ok(json!({
@@ -234,6 +289,7 @@ impl Workflow for HistoOverview {
                 "pixel_um": overview.pixel,
                 "size": overview.size,
             },
+            "focus": map.as_ref().map(FocusMap::result),
             "artifacts": ids,
         }))
     }
@@ -278,7 +334,7 @@ fn take(
         let name = format!("r{:0high$}c{:0wide$}", tile.row + 1, tile.col + 1);
         instrument.add_named(&frame, &name)?;
         let done = (i + 1) as f64 / tiles.len() as f64;
-        instrument.progress(0.9 * done, &format!("tile {} of {}", i + 1, tiles.len()))?;
+        instrument.progress(0.8 * done, &format!("tile {} of {}", i + 1, tiles.len()))?;
     }
     Ok(())
 }
@@ -324,24 +380,171 @@ pub fn find(overview: &Overview, p: &OverviewParams, rect: Rect) -> Result<Found
     })
 }
 
-/// Keeps the overview, the tissue's mask, its regions and a report with dataset `dataset`:
-/// their ids.
+/// A point the focus map focused at.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FocusPoint {
+    /// Where, on the stage, µm.
+    pub at: [f64; 2],
+    /// Its focus, µm, if autofocus found one.
+    pub z: Option<f64>,
+    /// Why autofocus found none.
+    pub why: Option<String>,
+    /// Whether the surface used it.
+    pub used: bool,
+}
+
+/// The focus map: its points, and the surface fitted to them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FocusMap {
+    /// The points, in the order focused.
+    pub points: Vec<FocusPoint>,
+    /// The surface.
+    pub surface: Surface,
+    /// The depth of field, µm.
+    pub depth: f64,
+}
+
+impl FocusMap {
+    /// The surface fitted to the points of `points` that autofocus found a focus at, the
+    /// worst dropped while it misses by more than half of `depth`, µm; flat at `z` if there are
+    /// none.
+    pub fn new(mut points: Vec<FocusPoint>, z: f64, depth: f64) -> Self {
+        let (focused, xyz): (Vec<usize>, Vec<[f64; 3]>) = points
+            .iter()
+            .enumerate()
+            .filter_map(|(i, p)| p.z.map(|z| (i, [p.at[0], p.at[1], z])))
+            .unzip();
+        let (surface, used) = focus::fit_dropping(&xyz, depth / 2.0);
+        for (&i, u) in focused.iter().zip(used) {
+            points[i].used = u;
+        }
+        Self {
+            points,
+            surface: surface.unwrap_or(Surface::flat(z)),
+            depth,
+        }
+    }
+
+    /// How many points autofocus found a focus at, the surface used, were skipped, and were
+    /// dropped.
+    pub fn counts(&self) -> [usize; 4] {
+        let focused = self.points.iter().filter(|p| p.z.is_some()).count();
+        let used = self.points.iter().filter(|p| p.used).count();
+        [focused, used, self.points.len() - focused, focused - used]
+    }
+
+    /// How far the used points miss the surface, root mean square, µm: none if none is used.
+    pub fn rms(&self) -> Option<f64> {
+        let misses: Vec<f64> = self
+            .points
+            .iter()
+            .filter(|p| p.used)
+            .filter_map(|p| p.z.map(|z| z - self.surface.at(p.at[0], p.at[1])))
+            .collect();
+        (!misses.is_empty())
+            .then(|| (misses.iter().map(|m| m * m).sum::<f64>() / misses.len() as f64).sqrt())
+    }
+
+    /// The run's result's `focus`.
+    fn result(&self) -> Value {
+        let [focused, used, skipped, dropped] = self.counts();
+        json!({
+            "kind": self.surface.kind.name(),
+            "centre_um": self.surface.centre,
+            "coefficients": self.surface.coefficients,
+            "points": self.points.len(),
+            "focused": focused,
+            "used": used,
+            "skipped": skipped,
+            "dropped": dropped,
+            "rms_um": self.rms(),
+            "depth_of_field_um": self.depth,
+        })
+    }
+
+    /// What it is, in a phrase, for the run's log.
+    pub(crate) fn said(&self) -> String {
+        let [_, used, skipped, dropped] = self.counts();
+        format!(
+            "a {} focus map through {used} of {} points, {skipped} skipped and {dropped} dropped, missing them by {} root mean square",
+            self.surface.kind.name(),
+            self.points.len(),
+            self.rms()
+                .map_or("nothing".to_owned(), |r| format!("{r:.2} µm"))
+        )
+    }
+}
+
+/// The focus map over `found`'s tissue in `overview`, as `p` says: autofocus at each point,
+/// about the surface's z there so far, within `z_travel`, over `p`'s range; the overview's `z`
+/// where there is none; `depth` the depth of field, µm.
+fn map(
+    instrument: &Instrument<'_>,
+    p: &OverviewParams,
+    overview: &Overview,
+    found: &Found,
+    z: f64,
+    depth: f64,
+    z_travel: [f64; 2],
+) -> Result<FocusMap, Stop> {
+    let chosen = focus::points(
+        &found.mask,
+        overview.size,
+        p.focus_points as usize,
+        p.focus_inset_um / overview.pixel,
+    );
+    let mut points: Vec<FocusPoint> = Vec::with_capacity(chosen.len());
+    for (i, &pixel) in chosen.iter().enumerate() {
+        let at = overview.middle(pixel);
+        let so_far = FocusMap::new(points.clone(), z, depth).surface;
+        let guess = so_far.at(at[0], at[1]).clamp(z_travel[0], z_travel[1]);
+        instrument.move_to(Position {
+            x: at[0],
+            y: at[1],
+            z: guess,
+        })?;
+        let got = instrument.autofocus_with(FocusOptions {
+            range: p.focus_range,
+            ..FocusOptions::default()
+        })?;
+        let why = got
+            .z
+            .is_none()
+            .then(|| got.why.unwrap_or_else(|| "none found".to_owned()));
+        points.push(FocusPoint {
+            at,
+            z: got.z,
+            why,
+            used: false,
+        });
+        let done = (i + 1) as f64 / chosen.len() as f64;
+        instrument.progress(
+            0.8 + 0.15 * done,
+            &format!("focus point {} of {}", i + 1, chosen.len()),
+        )?;
+    }
+    Ok(FocusMap::new(points, z, depth))
+}
+
+/// Keeps the overview, the tissue's mask, its regions, the focus map's points and surface if
+/// there is one, and a report, with dataset `dataset`: their ids.
 fn keep(
     instrument: &Instrument<'_>,
     dataset: &str,
     overview: &Overview,
     found: &Found,
+    map: Option<&FocusMap>,
 ) -> Result<Vec<String>, Stop> {
     let [width, height] = overview.size.map(|s| s as u32);
-    let image = |channels| Contents::Image {
+    let image = |channels, sample| Contents::Image {
         width,
         height,
         channels,
-        sample: SampleType::U8,
+        sample,
         pixel_size_um: Some(overview.pixel),
     };
     let artifacts = instrument.artifacts();
-    let picture = NewArtifact::new("overview", image(3))
+    let picture = NewArtifact::new("overview", image(3, SampleType::U8))
         .summary(
             "The slide's rectangle in 8-bit sRGB, its glass white; its first row at the least y.",
         )
@@ -355,7 +558,7 @@ fn keep(
         .iter()
         .map(|&m| if m { 255 } else { 0 })
         .collect();
-    let tissue = NewArtifact::new("tissue", image(1))
+    let tissue = NewArtifact::new("tissue", image(1, SampleType::U8))
         .summary("The tissue: 255 where there is tissue, 0 on glass.")
         .dataset(dataset);
     let tissue = artifacts
@@ -394,21 +597,112 @@ fn keep(
     .summary("Each region of tissue's box on the overview, numbered, with its tissue's area, µm².")
     .dataset(dataset);
     let regions = artifacts.begin(&regions)?.finish()?;
-    let markdown = format!(
+    let mut markdown = format!(
         "# The overview\n\n{width} × {height} pixels of {} µm. Tissue is {:.1} % of it, above an optical density of {:.3}, in {} regions.\n",
         overview.pixel,
         found.share * 100.0,
         found.level,
         found.regions.len()
     );
+    let mut ids = vec![picture, tissue, regions];
+    if let Some(map) = map {
+        let table = NewArtifact::new("focus_points", focus_table(map))
+            .summary("Each point the focus map focused at, in the order focused: its focus, the surface's z there, and whether the surface used it.")
+            .dataset(dataset);
+        ids.push(artifacts.begin(&table)?.finish()?);
+        let zs: Vec<f32> = (0..overview.size[0] * overview.size[1])
+            .map(|i| {
+                let [x, y] = overview.middle(i);
+                map.surface.at(x, y) as f32
+            })
+            .collect();
+        let surface = NewArtifact::new("focus_map", image(1, SampleType::F32))
+            .summary(
+                "The focus map: the surface's z, µm, at each of the overview's pixels' middles.",
+            )
+            .dataset(dataset);
+        ids.push(
+            artifacts
+                .begin(&surface)?
+                .part(0, Pixels::F32(&zs))?
+                .finish()?,
+        );
+        let [_, used, skipped, dropped] = map.counts();
+        markdown.push_str(&format!(
+            "\nThe focus map is {} through {used} of {} points; {skipped} found no focus and {dropped} missed it by more than half the depth of field, {:.2} µm. The points it used miss it by {}, root mean square.\n",
+            match map.surface.kind {
+                focus::Kind::Flat => "flat",
+                focus::Kind::Plane => "a plane",
+                focus::Kind::Quadratic => "a quadratic",
+            },
+            map.points.len(),
+            map.depth,
+            map.rms()
+                .map_or("nothing".to_owned(), |r| format!("{r:.2} µm"))
+        ));
+    }
     let report = NewArtifact::new(
         "summary",
         Contents::Report {
             markdown,
-            shows: vec![picture.clone(), tissue.clone(), regions.clone()],
+            shows: ids.clone(),
         },
     )
     .dataset(dataset);
-    let report = artifacts.begin(&report)?.finish()?;
-    Ok(vec![picture, tissue, regions, report])
+    ids.push(artifacts.begin(&report)?.finish()?);
+    Ok(ids)
+}
+
+/// The focus map's points as a table.
+fn focus_table(map: &FocusMap) -> Contents {
+    let about = |column: Column, summary: &str| Column {
+        summary: summary.to_owned(),
+        ..column
+    };
+    let columns = vec![
+        about(Column::number("x", "µm"), "Its x on the stage."),
+        about(Column::number("y", "µm"), "Its y on the stage."),
+        about(
+            Column::number("z", "µm"),
+            "The focus autofocus found, or none.",
+        ),
+        about(Column::number("map_z", "µm"), "The surface's z there."),
+        about(
+            Column::number("miss", "µm"),
+            "Its focus less the surface's z.",
+        ),
+        about(
+            Column::new("used", CellType::Boolean),
+            "Whether the surface used it.",
+        ),
+        about(
+            Column::new("why", CellType::Text),
+            "Why the surface didn't use it.",
+        ),
+    ];
+    let rows = map
+        .points
+        .iter()
+        .map(|p| {
+            let at = map.surface.at(p.at[0], p.at[1]);
+            let why = match (&p.why, p.used) {
+                (Some(why), _) => Some(format!("no focus: {why}")),
+                (None, false) => Some(
+                    "dropped: it missed the surface by more than half the depth of field"
+                        .to_owned(),
+                ),
+                (None, true) => None,
+            };
+            vec![
+                Cell::from(p.at[0]),
+                Cell::from(p.at[1]),
+                p.z.map_or(Cell::Null, Cell::from),
+                Cell::from(at),
+                p.z.map_or(Cell::Null, |z| Cell::from(z - at)),
+                Cell::from(p.used),
+                why.map_or(Cell::Null, Cell::from),
+            ]
+        })
+        .collect();
+    Contents::Table { columns, rows }
 }

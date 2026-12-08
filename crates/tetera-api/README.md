@@ -577,16 +577,18 @@ On this PC, the simulator on the GPU: of the nuclei in focus, 642 of 644 found a
 cargo run --release -p tetera-api --features cuda --example histo-overview
 ```
 
-runs `ext-histo`'s `histo.overview` (P3.09a) on the virtual instrument: a slide's rectangle in one binned pass, and the tissue it finds against the simulator's truth.
+runs `ext-histo`'s `histo.overview` (P3.09a, P3.09a′) on the virtual instrument: a slide's rectangle in one binned pass, and the tissue it finds and its focus map against the simulator's truth.
 
 1. `ext-histo` is installed, and 10× calibrated: the dark, of the live view's mode and of each of the camera's modes at 12 bits, so that a binned frame has its own; the flat; the pixel and the angle; the colour.
-2. A rectangle of 10 × 8 mm from (2,000, 2,000) µm. The focus is found once, by autofocus, at the tissue nearest its middle, by the truth's mask.
-3. `histo.overview` over it at that z, binned 2 × 2, its pixel 10 µm.
-4. Its `tissue`, read back from the dataset's artifacts, against the truth's tissue over the rectangle on a grid 20 µm apart from the middle of its first pixel, tissue where the truth's is a half or more. They must agree at 95 % of the points or more.
+2. The section is loaded again with a stronger surface than the simulator's own: tilted 2 µm a mm in x and −1 in y, and bowed 6 µm over a σ of 8 mm about (8,000, 5,000) µm.
+3. A rectangle of 10 × 8 mm from (2,000, 2,000) µm. The focus is found once, by autofocus, at the tissue nearest its middle, by the truth's mask.
+4. `histo.overview` over it at that z, binned 2 × 2, its pixel 10 µm, and its focus map at 16 points.
+5. Its `tissue`, read back from the dataset's artifacts, against the truth's tissue over the rectangle on a grid 20 µm apart from the middle of its first pixel, tissue where the truth's is a half or more. They must agree at 95 % of the points or more.
+6. Its `focus_map`, read back, against the truth's focus, the section's middle, on a grid 100 µm apart where the truth has tissue. It must be within a quarter of the depth of field at every point.
 
-On this PC, the simulator on the GPU: 8 × 10 tiles of 2,736 × 1,824 in 33 s; tissue 68.5 % of the overview, above an optical density of 0.073; one region, the rectangle. It agrees with the truth at 96.5 % of 200,000 points: tissue it calls glass 1.5 %, glass it calls tissue 2.0 %. The truth's tissue holds fat and the lumens of vessels and glands, which take little or no stain. The closing finds them by the tissue about them: without it, the overview agrees at 94.6 %, under the bar. About a minute with the build.
+On this PC, the simulator on the GPU: 8 × 10 tiles of 2,736 × 1,824 and 16 focus points in 101 s; tissue 68.4 % of the overview, above an optical density of 0.073; one region, the rectangle. It agrees with the truth at 96.4 % of 200,000 points: tissue it calls glass 1.6 %, glass it calls tissue 2.0 %. The truth's tissue holds fat and the lumens of vessels and glands, which take little or no stain. The closing finds them by the tissue about them: without it, the overview agreed at 94.6 % on the simulator's own surface, under the bar. The map is a quadratic through all 16 points, which miss it by 0.21 µm root mean square; against the truth at 5,452 points of tissue it misses by 0.26 µm at most, 0.03 of the depth of field of 7.87 µm, where the overview's one z would miss by 15.05 µm. About two minutes with the build.
 
-`-- --smoke` takes 0.6 × 0.4 mm on a 912 × 608 sensor on the CPU, its pixel 5 µm, at the truth's focus: 3 × 3 tiles, and the same check. [`ext-histo`'s README](../../extensions/rust/ext-histo/README.md) says what the workflow does.
+`-- --smoke` takes 0.6 × 0.4 mm on a 912 × 608 sensor on the CPU, its pixel 5 µm, at the truth's focus, and its focus map at 3 points, each searched ±1 depth of field: 3 × 3 tiles, and the same checks, in some 75 s unoptimised, as the gate runs it. [`ext-histo`'s README](../../extensions/rust/ext-histo/README.md) says what the workflow does.
 
 ## The live view
 

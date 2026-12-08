@@ -2,6 +2,8 @@
 //! density, the level, the distances and the closing, the holes and specks at their sizes'
 //! edges, the regions, and the parameters.
 
+mod focus;
+
 use crate::grid::{MOST_TILES, Rect, Tile, tiles};
 use crate::overview::{self, Overview, densities, encoded, glass, linear};
 use crate::tissue::{
@@ -122,6 +124,15 @@ fn add(o: &mut Overview, rows: &[Vec<u8>], at: [f64; 2], to_stage: [[f64; 2]; 2]
 /// The mean light of `o`'s pixel at `col`, `row`, in red, or none.
 fn red(o: &Overview, col: usize, row: usize) -> Option<f64> {
     o.light()[row * o.size[0] + col].map(|p| p[0])
+}
+
+#[test]
+fn a_pixels_middle_is_on_the_stage_from_the_overviews_own_corner() {
+    let o = Overview::new(Rect::new(1_100.0, 560.0, 1_000.0, 500.0), 10.0).unwrap();
+    assert_eq!(o.size, [10, 6]);
+    assert_eq!(o.middle(0), [1_005.0, 505.0]);
+    assert_eq!(o.middle(13), [1_035.0, 515.0]);
+    assert_eq!(o.middle(59), [1_095.0, 555.0]);
 }
 
 #[test]
@@ -758,7 +769,14 @@ fn its_parameters_default_and_are_refused_out_of_range() {
         (50.0, 100_000.0, 10_000.0, 100.0)
     );
     assert_eq!((p.z, p.exposure_ms, p.settle_ms), (None, None, None));
+    assert_eq!(
+        (p.focus_points, p.focus_inset_um, p.focus_range),
+        (16, 100.0, None)
+    );
     p.check().unwrap();
+    params(json!({ "focus_points": 100, "focus_inset_um": 5_000.0, "focus_range": 20.0 }))
+        .check()
+        .unwrap();
     params(json!({ "exposure_ms": 10.0, "settle_ms": 0.0, "close_um": 500.0 }))
         .check()
         .unwrap();
@@ -774,6 +792,23 @@ fn its_parameters_default_and_are_refused_out_of_range() {
         (json!({ "margin_um": 6_000.0 }), "margin is 0 to 5000"),
         (json!({ "exposure_ms": 0.0 }), "exposure is more than 0 ms"),
         (json!({ "settle_ms": -1.0 }), "settle is 0 ms or more"),
+        (json!({ "focus_points": 101 }), "focus points are 0 to 100"),
+        (
+            json!({ "focus_inset_um": -1.0 }),
+            "focus points' inset is 0 to 5000",
+        ),
+        (
+            json!({ "focus_inset_um": 5_001.0 }),
+            "focus points' inset is 0 to 5000",
+        ),
+        (
+            json!({ "focus_range": 0.0 }),
+            "focus range is more than 0 and at most 20",
+        ),
+        (
+            json!({ "focus_range": 20.5 }),
+            "focus range is more than 0 and at most 20",
+        ),
         (json!({ "x1": 0.0 }), "it has no area"),
         (
             json!({ "x1": 100_000.0, "y1": 75_000.0, "pixel_um": 10.0 }),

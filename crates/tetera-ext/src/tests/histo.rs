@@ -1,7 +1,9 @@
 //! The workflow `histo.overview` (P3.09a), from `ext-histo`'s library, on a pretend instrument
 //! whose slide holds a disc of tissue: the camera binned before the first frame, the tiles
 //! taken at one z and placed by where the stage was, the tissue found where it lies, glass
-//! alone finding none, and what is refused before the first move.
+//! alone finding none, and what is refused before the first move. Its focus map (P3.09a′):
+//! points over the tissue, the pretend's surface found through them, a point without a focus
+//! skipped and one focused wrongly dropped.
 
 use super::libraries::{library, workspace};
 use crate::loader::{Loaded, load_library};
@@ -26,21 +28,39 @@ const SENSOR: [u32; 2] = [120, 80];
 /// The disc of tissue: its middle and radius, µm.
 const DISC: ([f64; 2], f64) = ([300.0, 200.0], 150.0);
 
+/// The pretend's depth of field, µm.
+const DEPTH: f64 = 8.0;
+
+/// The slide's surface under the disc, µm: 50 at its middle, tilted and bowed, in mm from it.
+fn surface(x: f64, y: f64) -> f64 {
+    let (u, v) = ((x - DISC.0[0]) / 1e3, (y - DISC.0[1]) / 1e3);
+    50.0 + 20.0 * u - 10.0 * v + 30.0 * u * u + 10.0 * u * v - 20.0 * v * v
+}
+
 /// What it did, in order.
 #[derive(Debug, Clone, PartialEq)]
 enum Did {
     Camera(Option<u32>),
     Move([f64; 3]),
     Snap,
+    Focus,
 }
 
 /// A pretend instrument: a stage at (1,000, 1,000, 100) µm, a camera that bins 1, 2 or 4, and
-/// a slide of glass with, if `tissue`, a disc of stain.
+/// a slide of glass with, if `tissue`, a disc of stain. Its autofocus finds the surface's z on
+/// the disc and nothing on glass, but nothing at its `blank`th search and 30 µm too high at its
+/// `dust`th, counted from 1.
 struct Pretend {
     tissue: bool,
+    depth: Option<f64>,
+    blank: usize,
+    dust: usize,
+    searches: usize,
     at: [f64; 3],
     binning: u32,
     did: Vec<Did>,
+    ranges: Vec<Option<f64>>,
+    progress: Vec<(f64, String)>,
     names: Vec<String>,
     dataset: Option<NewDataset>,
     kept: Vec<MadeArtifact>,
@@ -51,9 +71,15 @@ impl Pretend {
     fn new(tissue: bool) -> Self {
         Self {
             tissue,
+            depth: Some(DEPTH),
+            blank: 0,
+            dust: 0,
+            searches: 0,
             at: [1_000.0, 1_000.0, 100.0],
             binning: 1,
             did: Vec::new(),
+            ranges: Vec::new(),
+            progress: Vec::new(),
             names: Vec::new(),
             dataset: None,
             kept: Vec::new(),
@@ -76,10 +102,15 @@ impl Pretend {
         (SENSOR.map(|s| s / self.binning), f64::from(self.binning))
     }
 
+    /// Whether there is tissue at `(x, y)`.
+    fn on_tissue(&self, x: f64, y: f64) -> bool {
+        let ([cx, cy], r) = DISC;
+        self.tissue && (x - cx).hypot(y - cy) < r
+    }
+
     /// The colour of the slide at `(x, y)`: stain within the disc, else white glass.
     fn colour(&self, x: f64, y: f64) -> [u8; 3] {
-        let ([cx, cy], r) = DISC;
-        if self.tissue && (x - cx).hypot(y - cy) < r {
+        if self.on_tissue(x, y) {
             [150, 90, 160]
         } else {
             [255, 255, 255]
@@ -89,6 +120,14 @@ impl Pretend {
     /// The artifact kept as `name`.
     fn kept(&self, name: &str) -> &MadeArtifact {
         self.kept.iter().find(|m| m.new.name == name).unwrap()
+    }
+
+    /// The focus map kept, µm, row by row.
+    fn map(&self) -> Vec<f32> {
+        let tetera_store::Pixels::F32(zs) = &self.kept("focus_map").parts[0] else {
+            panic!("the focus map isn't 32-bit floating point");
+        };
+        zs.clone()
     }
 
     /// The tissue's mask kept, and its width.
@@ -134,7 +173,7 @@ impl Instrument for Pretend {
                     y: [0.0, 75_000.0],
                     z: [0.0, 10_000.0],
                 },
-                depth_of_field_um: None,
+                depth_of_field_um: self.depth,
             }),
             Request::Camera(camera) => {
                 self.did.push(Did::Camera(camera.binning));
@@ -181,7 +220,38 @@ impl Instrument for Pretend {
                     })?
                 })
             }
-            Request::Release { .. } | Request::Progress { .. } => Answer::of(&()),
+            Request::Autofocus(options) => {
+                assert_eq!(
+                    options,
+                    FocusOptions {
+                        range: options.range,
+                        ..FocusOptions::default()
+                    },
+                    "the stock search, but its range"
+                );
+                self.ranges.push(options.range);
+                self.did.push(Did::Focus);
+                self.searches += 1;
+                let [x, y, _] = self.at;
+                let z = match self.searches {
+                    n if n == self.blank || !self.on_tissue(x, y) => None,
+                    n if n == self.dust => Some(surface(x, y) + 30.0),
+                    _ => Some(surface(x, y)),
+                };
+                if let Some(z) = z {
+                    self.at[2] = z;
+                }
+                Answer::of(&Focused {
+                    z,
+                    why: z.is_none().then(|| "no peak".to_owned()),
+                    sharpness: Some(1.0),
+                })
+            }
+            Request::Progress { done, message } => {
+                self.progress.push((done, message));
+                Answer::of(&())
+            }
+            Request::Release { .. } => Answer::of(&()),
             Request::Dataset(new) => {
                 self.dataset = Some(new);
                 Answer::of(&())
@@ -222,7 +292,7 @@ fn overview(more: Json) -> Json {
 #[test]
 fn an_overview_bins_the_camera_and_finds_the_tissue_where_it_lies() {
     let mut pretend = Pretend::new(true);
-    let done = pretend.run(overview(json!({}))).unwrap();
+    let done = pretend.run(overview(json!({ "focus_points": 0 }))).unwrap();
     // Binned before the first move; 6 × 6 tiles of a 120 × 80 µm field, at z 50.
     assert_eq!(pretend.did[0], Did::Camera(Some(2)));
     let moves: Vec<[f64; 3]> = pretend
@@ -289,6 +359,8 @@ fn an_overview_bins_the_camera_and_finds_the_tissue_where_it_lies() {
     }
     let names: Vec<&str> = pretend.kept.iter().map(|m| m.new.name.as_str()).collect();
     assert_eq!(names, ["overview", "tissue", "regions", "summary"]);
+    assert_eq!(done["focus"], Json::Null);
+    assert!(!pretend.did.contains(&Did::Focus));
     let Contents::Image {
         channels,
         pixel_size_um,
@@ -316,6 +388,143 @@ fn a_slide_of_glass_alone_has_no_tissue() {
         "the floor"
     );
     assert!(pretend.mask().0.iter().all(|&t| !t));
+    // No tissue, no points: the map is flat at the overview's z, and nothing is focused.
+    assert_eq!(done["focus"]["kind"], "flat");
+    assert_eq!(
+        (&done["focus"]["points"], &done["focus"]["rms_um"]),
+        (&json!(0), &Json::Null)
+    );
+    assert_eq!(
+        done["focus"]["coefficients"],
+        json!([50.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+    );
+    assert!(!pretend.did.contains(&Did::Focus));
+    let Contents::Table { ref rows, .. } = pretend.kept("focus_points").new.contents else {
+        panic!("the focus points aren't a table");
+    };
+    assert!(rows.is_empty());
+    assert!(pretend.map().iter().all(|&z| z == 50.0));
+}
+
+#[test]
+fn a_focus_map_finds_the_surface_through_points_over_the_tissue() {
+    let mut pretend = Pretend::new(true);
+    (pretend.blank, pretend.dust) = (3, 7);
+    let done = pretend
+        .run(overview(json!({ "focus_inset_um": 20.0 })))
+        .unwrap();
+    // After the tiles, each of 16 points moved to, then focused.
+    let snapped = pretend.did.iter().rposition(|d| *d == Did::Snap).unwrap();
+    let after = &pretend.did[snapped + 1..];
+    assert_eq!(after.len(), 32, "{after:?}");
+    let points: Vec<[f64; 3]> = after
+        .chunks(2)
+        .map(|pair| match pair {
+            [Did::Move(at), Did::Focus] => *at,
+            other => panic!("not a move and a search: {other:?}"),
+        })
+        .collect();
+    // Over the tissue, 20 µm in from its edge at least, but for a pixel; the first the
+    // deepest, at the overview's z; the next at the first's focus; and spread apart.
+    let ([cx, cy], r) = DISC;
+    let from = |p: &[f64; 3]| (p[0] - cx).hypot(p[1] - cy);
+    assert!(
+        points.iter().all(|p| from(p) <= r - 20.0 + 5.0),
+        "{points:?}"
+    );
+    assert!(from(&points[0]) <= 5.0, "{:?}", points[0]);
+    assert_eq!(points[0][2], 50.0);
+    assert_eq!(points[1][2], surface(points[0][0], points[0][1]));
+    for (i, a) in points.iter().enumerate() {
+        for b in &points[i + 1..] {
+            assert!((a[0] - b[0]).hypot(a[1] - b[1]) >= 30.0, "{a:?} {b:?}");
+        }
+    }
+    // The third found no focus and was skipped; the seventh, 30 µm too high, dropped; the
+    // surface through the other 14 is the pretend's.
+    let focus = &done["focus"];
+    assert_eq!(focus["kind"], "quadratic");
+    assert_eq!(
+        ["points", "focused", "used", "skipped", "dropped"].map(|k| focus[k].as_u64().unwrap()),
+        [16, 15, 14, 1, 1]
+    );
+    assert_eq!(focus["depth_of_field_um"], DEPTH);
+    assert!(focus["rms_um"].as_f64().unwrap() < 1e-6, "{focus}");
+    let centre: Vec<f64> = serde_json::from_value(focus["centre_um"].clone()).unwrap();
+    let c: Vec<f64> = serde_json::from_value(focus["coefficients"].clone()).unwrap();
+    for [x, y] in [[300.0, 200.0], [180.0, 250.0], [420.0, 120.0], [0.0, 400.0]] {
+        let (u, v) = ((x - centre[0]) / 1e3, (y - centre[1]) / 1e3);
+        let z = c[0] + c[1] * u + c[2] * v + c[3] * u * u + c[4] * u * v + c[5] * v * v;
+        assert!((z - surface(x, y)).abs() < 1e-6, "at ({x}, {y}): {z}");
+    }
+    // The points' table says so.
+    let Contents::Table {
+        ref columns,
+        ref rows,
+    } = pretend.kept("focus_points").new.contents
+    else {
+        panic!("the focus points aren't a table");
+    };
+    let names: Vec<&str> = columns.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["x", "y", "z", "map_z", "miss", "used", "why"]);
+    assert!(columns.iter().all(|c| !c.summary.is_empty()), "{columns:?}");
+    assert_eq!(rows.len(), 16);
+    assert_eq!(
+        (&rows[2][2], &rows[2][5], &rows[2][6]),
+        (&Json::Null, &json!(false), &json!("no focus: no peak"))
+    );
+    assert_eq!(rows[6][5], false);
+    assert!(rows[6][6].as_str().unwrap().starts_with("dropped"));
+    assert!((rows[6][4].as_f64().unwrap() - 30.0).abs() < 1e-6);
+    for (i, row) in rows.iter().enumerate().filter(|(i, _)| ![2, 6].contains(i)) {
+        assert_eq!((&row[5], &row[6]), (&json!(true), &Json::Null), "row {i}");
+        assert!(row[4].as_f64().unwrap().abs() < 1e-6, "row {i}");
+    }
+    // The map is the surface at each of the overview's pixels' middles.
+    let map = pretend.map();
+    assert_eq!(map.len(), 120 * 80);
+    for (i, &z) in map.iter().enumerate() {
+        let (x, y) = ((i % 120) as f64 * 5.0 + 2.5, (i / 120) as f64 * 5.0 + 2.5);
+        assert!(
+            (f64::from(z) - surface(x, y)).abs() < 1e-3,
+            "pixel {i}: {z}"
+        );
+    }
+    let Contents::Report {
+        ref markdown,
+        ref shows,
+    } = pretend.kept("summary").new.contents
+    else {
+        panic!("the summary isn't a report");
+    };
+    assert!(
+        markdown.contains("a quadratic through 14 of 16 points"),
+        "{markdown}"
+    );
+    assert_eq!(shows.len(), 5);
+    // The stock search at each point; or over a range asked for.
+    assert_eq!(pretend.ranges, [None; 16]);
+    let mut narrow = Pretend::new(true);
+    narrow
+        .run(overview(json!({ "focus_points": 2, "focus_range": 2.5 })))
+        .unwrap();
+    assert_eq!(narrow.ranges, [Some(2.5); 2]);
+    // Its progress: the tiles to 0.8, then the tissue, then each point to 0.95.
+    let tiles = &pretend.progress[..36];
+    for (i, (done, message)) in tiles.iter().enumerate() {
+        assert!((done - 0.8 * (i + 1) as f64 / 36.0).abs() < 1e-12, "{done}");
+        assert_eq!(message, &format!("tile {} of 36", i + 1));
+    }
+    assert_eq!(pretend.progress[36], (0.8, "finding the tissue".to_owned()));
+    let focused = &pretend.progress[37..];
+    assert_eq!(focused.len(), 16);
+    for (i, (done, message)) in focused.iter().enumerate() {
+        assert!(
+            (done - (0.8 + 0.15 * (i + 1) as f64 / 16.0)).abs() < 1e-12,
+            "{done}"
+        );
+        assert_eq!(message, &format!("focus point {} of 16", i + 1));
+    }
 }
 
 #[test]
@@ -346,4 +555,16 @@ fn what_it_cant_do_is_refused_before_the_first_move() {
         .unwrap_err();
     assert!(e.message().contains("overlap is 0 to 0.5"), "{e}");
     assert_eq!(pretend.did.len(), 1);
+    // A focus map without the objective's depth of field: before the camera is touched; and
+    // without a map, the run goes ahead.
+    let mut pretend = Pretend::new(true);
+    pretend.depth = None;
+    let e = pretend.run(overview(json!({}))).unwrap_err();
+    assert!(
+        e.message().contains("needs the objective's depth of field"),
+        "{e}"
+    );
+    assert!(pretend.did.is_empty());
+    let done = pretend.run(overview(json!({ "focus_points": 0 }))).unwrap();
+    assert_eq!(done["focus"], Json::Null);
 }
