@@ -53,6 +53,13 @@ fn a_field_holds_tissue_when_a_pixels_middle_lies_within_it_edges_and_all() {
         &o,
         &glass
     ));
+    // A field over the overview's right edge reads no pixel of the next row, and one over its
+    // bottom edge no pixel beyond the last row.
+    let (m, size) = mask(&["..........", "#........."]);
+    let o = overview(size);
+    assert!(!holds_tissue([1_100.0, 505.0], [20.0, 5.0], &o, &m));
+    assert!(!holds_tissue([1_015.0, 520.0], [5.0, 20.0], &o, &m));
+    assert!(holds_tissue([1_005.0, 520.0], [5.0, 20.0], &o, &m));
 }
 
 #[test]
@@ -192,6 +199,10 @@ fn its_parameters_default_and_are_refused_out_of_range_the_overviews_with_them()
     refused(
         json!({ "radius_px": -1.0 }),
         "the stitch's radius is more than 0 pixels, not -1",
+    );
+    refused(
+        json!({ "radius_px": 0.0 }),
+        "the stitch's radius is more than 0 pixels, not 0",
     );
     refused(json!({ "pixel_um": 5.0 }), "unknown field `pixel_um`");
     let mut overview = json!({

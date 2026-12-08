@@ -85,12 +85,35 @@ fn main() -> Fallible<()> {
         let stopped = server.stop(&runtime);
         result.and(stopped)
     })();
+    println!(
+        "Its data root held {:.2} GB; removed.",
+        held(&root) as f64 / 1e9
+    );
     let _ = std::fs::remove_dir_all(&root);
     result?;
     if smoke {
         println!("\nsmoke: ok");
     }
     Ok(())
+}
+
+/// `n` `thing`s, in words: "1 region", "2 regions".
+fn count(n: usize, thing: &str) -> String {
+    format!("{n} {thing}{}", if n == 1 { "" } else { "s" })
+}
+
+/// The bytes the files under `path` hold.
+fn held(path: &std::path::Path) -> u64 {
+    std::fs::read_dir(path).map_or(0, |entries| {
+        entries
+            .flatten()
+            .map(|e| match e.file_type() {
+                Ok(t) if t.is_dir() => held(&e.path()),
+                Ok(_) => e.metadata().map_or(0, |m| m.len()),
+                Err(_) => 0,
+            })
+            .sum()
+    })
 }
 
 /// The scan over the plan's rectangle, checked against the truth, and its page.
@@ -166,12 +189,12 @@ fn scan(addr: SocketAddr, instrument: &Instrument, smoke: bool, hold: bool) -> F
         result["grid"].as_u64().ok_or("no grid")?,
     );
     println!(
-        "Scanned in {:.1} min: the overview's {} × {} tiles binned 2 × 2, its tissue {:.1} % of the rectangle in {} regions, and its focus map a {} through {} of {} points; then {taken} tiles over the tissue, of {grid} in the whole grid, {:.0} %.",
+        "Scanned in {:.1} min: the overview's {} × {} tiles binned 2 × 2, its tissue {:.1} % of the rectangle in {}, and its focus map a {} through {} of {} points; then {taken} tiles over the tissue, of {grid} in the whole grid, {:.0} %.",
         took / 60.0,
         overview["tiles"][0],
         overview["tiles"][1],
         100.0 * overview["tissue_share"].as_f64().unwrap_or(f64::NAN),
-        regions.len(),
+        count(regions.len(), "region"),
         overview["focus"]["kind"].as_str().unwrap_or("?"),
         overview["focus"]["used"],
         overview["focus"]["points"],
@@ -391,8 +414,8 @@ fn page(addr: SocketAddr, result: &Value, sensor: [u32; 2], hold: bool) -> Falli
         }
     }
     println!(
-        "\nThe page, the slide and its {} regions over it: http://localhost:{}{address}",
-        ids.len() - 1,
+        "\nThe page, the slide and its {} over it: http://localhost:{}{address}",
+        count(ids.len() - 1, "region"),
         page.port()
     );
     if hold {
