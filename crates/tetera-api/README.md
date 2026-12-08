@@ -588,7 +588,7 @@ runs `ext-histo`'s `histo.overview` (P3.09a, P3.09a′) on the virtual instrumen
 
 On this PC, the simulator on the GPU: 8 × 10 tiles of 2,736 × 1,824 and 16 focus points in 101 s; tissue 68.4 % of the overview, above an optical density of 0.073; one region, the rectangle. It agrees with the truth at 96.4 % of 200,000 points: tissue it calls glass 1.6 %, glass it calls tissue 2.0 %. The truth's tissue holds fat and the lumens of vessels and glands, which take little or no stain. The closing finds them by the tissue about them: without it, the overview agreed at 94.6 % on the simulator's own surface, under the bar. The map is a quadratic through all 16 points, which miss it by 0.21 µm root mean square; against the truth at 5,452 points of tissue it misses by 0.26 µm at most, 0.03 of the depth of field of 7.87 µm, where the overview's one z would miss by 15.05 µm. About two minutes with the build.
 
-`-- --smoke` takes 0.6 × 0.4 mm on a 912 × 608 sensor on the CPU, its pixel 5 µm, at the truth's focus, and its focus map at 4 points: 3 × 3 tiles, and the same checks. [`ext-histo`'s README](../../extensions/rust/ext-histo/README.md) says what the workflow does.
+`-- --smoke` takes 0.6 × 0.4 mm on a 912 × 608 sensor on the CPU, its pixel 5 µm, at the truth's focus, and its focus map at 3 points, each searched ±1 depth of field: 3 × 3 tiles, and the same checks, in some 75 s unoptimised, as the gate runs it. [`ext-histo`'s README](../../extensions/rust/ext-histo/README.md) says what the workflow does.
 
 ## The live view
 

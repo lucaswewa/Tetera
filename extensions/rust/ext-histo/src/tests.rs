@@ -769,9 +769,12 @@ fn its_parameters_default_and_are_refused_out_of_range() {
         (50.0, 100_000.0, 10_000.0, 100.0)
     );
     assert_eq!((p.z, p.exposure_ms, p.settle_ms), (None, None, None));
-    assert_eq!((p.focus_points, p.focus_inset_um), (16, 100.0));
+    assert_eq!(
+        (p.focus_points, p.focus_inset_um, p.focus_range),
+        (16, 100.0, None)
+    );
     p.check().unwrap();
-    params(json!({ "focus_points": 100, "focus_inset_um": 5_000.0 }))
+    params(json!({ "focus_points": 100, "focus_inset_um": 5_000.0, "focus_range": 20.0 }))
         .check()
         .unwrap();
     params(json!({ "exposure_ms": 10.0, "settle_ms": 0.0, "close_um": 500.0 }))
@@ -797,6 +800,14 @@ fn its_parameters_default_and_are_refused_out_of_range() {
         (
             json!({ "focus_inset_um": 5_001.0 }),
             "focus points' inset is 0 to 5000",
+        ),
+        (
+            json!({ "focus_range": 0.0 }),
+            "focus range is more than 0 and at most 20",
+        ),
+        (
+            json!({ "focus_range": 20.5 }),
+            "focus range is more than 0 and at most 20",
         ),
         (json!({ "x1": 0.0 }), "it has no area"),
         (

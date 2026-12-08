@@ -23,7 +23,9 @@
 //! Run it with `cargo run --release -p tetera-api --features cuda --example histo-overview`, for
 //! the MIChrome 20's 5,472 × 3,648 on the GPU. `-- --smoke` takes 0.6 × 0.4 mm on a 912 × 608
 //! sensor on the CPU, its pixel 5 µm, at the truth's focus rather than autofocus's, and its
-//! focus map at 4 points.
+//! focus map at 3 points, each searched ±1 depth of field, so that it keeps within the gate's
+//! two minutes unoptimised: there, each frame takes some 2 s to draw on the CPU, and the stock
+//! search's 26 frames would take a minute a point. Its rectangle rises by under 1 µm.
 
 use serde_json::{Value, json};
 use std::net::SocketAddr;
@@ -57,13 +59,15 @@ const AGREE: f64 = 0.95;
 const MISS: f64 = 0.25;
 
 /// What a run covers: the rectangle's corners, µm; the overview's pixel, µm; the truth's step
-/// for the tissue and for the focus, µm; and how many focus points.
+/// for the tissue and for the focus, µm; how many focus points; and how far each point's
+/// search reaches, in depths of field, the stock search's if none.
 struct Plan {
     rect: [f64; 4],
     pixel: f64,
     step: f64,
     focus_step: f64,
     focus_points: u32,
+    focus_range: Option<f64>,
 }
 
 fn main() -> Fallible<()> {
@@ -104,7 +108,8 @@ fn overview(addr: SocketAddr, root: &Path, smoke: bool) -> Fallible<()> {
             pixel: 5.0,
             step: 10.0,
             focus_step: 20.0,
-            focus_points: 4,
+            focus_points: 3,
+            focus_range: Some(1.0),
         }
     } else {
         Plan {
@@ -113,6 +118,7 @@ fn overview(addr: SocketAddr, root: &Path, smoke: bool) -> Fallible<()> {
             step: 20.0,
             focus_step: 100.0,
             focus_points: 16,
+            focus_range: None,
         }
     };
     let [x0, y0, x1, y1] = plan.rect;
@@ -150,6 +156,7 @@ fn overview(addr: SocketAddr, root: &Path, smoke: bool) -> Fallible<()> {
         "project": "Example", "name": "an overview",
         "x0": x0, "y0": y0, "x1": x1, "y1": y1, "z": z,
         "binning": 2, "pixel_um": plan.pixel, "focus_points": plan.focus_points,
+        "focus_range": plan.focus_range,
     });
     let result = stitched::workflow(addr, "histo.overview", asked)?;
     let took = began.elapsed().as_secs_f64();

@@ -25,6 +25,7 @@ A slide's rectangle in one pass at one z, the camera binned, each tile through `
 | `settle_ms` | 50 | How long the stage has been still when a frame's exposure starts |
 | `focus_points` | 16 | How many points the focus map focuses at, at most, 0 to 100: 0 for no map |
 | `focus_inset_um` | 100 | How far into the tissue each focus point lies from its glass, at least, 0 to 5,000 µm |
+| `focus_range` | the stock 8 | How far each point's search reaches either side of the surface so far, in depths of field, more than 0 to 20 |
 
 1. **The tiles:** as few as cover the rectangle with at least the overlap, spread evenly so that the outer tiles' edges meet the rectangle's; row by row, every other row backwards. More than 2,500 are refused, as is a corner off the stage's travel, before the first move.
 2. **Each tile is placed by the stage:** where the stage was, plus the camera's geometry (`camera_to_stage`) times each pixel's offset from the frame's middle. Its light, sRGB's curve undone, is averaged into the overview's pixels. Nothing is registered: the stage's error is under a pixel of 10 µm.
@@ -36,7 +37,7 @@ A slide's rectangle in one pass at one z, the camera binned, each tile through `
 Then **the focus map** (P3.09a′), which needs an objective fitted for its depth of field:
 
 7. **The points:** the tissue's pixels at least `focus_inset_um` from its glass, the rectangle's edge counted as glass, or all of them if none is that deep; the deepest first, then each the farthest from those taken (Gonzalez, 1985).
-8. **Focused,** each in turn: the stage moved there at the surface's z so far, then the stock autofocus. A point where it finds no focus is skipped.
+8. **Focused,** each in turn: the stage moved there at the surface's z so far, then the stock autofocus, over `focus_range` if given. A point where it finds no focus is skipped.
 9. **The surface,** by least squares: flat for fewer than 3 points, a plane for 3 to 9, a quadratic for 10 or more, a simpler one where the points can't fix it, such as points along a line.
 10. **The worst point dropped,** while more than 3 are used and it misses by more than half the depth of field, its miss from the surface fitted to the others: a point focused wrongly pulls the surface through it toward itself.
 

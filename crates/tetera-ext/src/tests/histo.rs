@@ -59,6 +59,7 @@ struct Pretend {
     at: [f64; 3],
     binning: u32,
     did: Vec<Did>,
+    ranges: Vec<Option<f64>>,
     progress: Vec<(f64, String)>,
     names: Vec<String>,
     dataset: Option<NewDataset>,
@@ -77,6 +78,7 @@ impl Pretend {
             at: [1_000.0, 1_000.0, 100.0],
             binning: 1,
             did: Vec::new(),
+            ranges: Vec::new(),
             progress: Vec::new(),
             names: Vec::new(),
             dataset: None,
@@ -219,7 +221,15 @@ impl Instrument for Pretend {
                 })
             }
             Request::Autofocus(options) => {
-                assert_eq!(options, FocusOptions::default(), "the stock search");
+                assert_eq!(
+                    options,
+                    FocusOptions {
+                        range: options.range,
+                        ..FocusOptions::default()
+                    },
+                    "the stock search, but its range"
+                );
+                self.ranges.push(options.range);
                 self.did.push(Did::Focus);
                 self.searches += 1;
                 let [x, y, _] = self.at;
@@ -492,6 +502,13 @@ fn a_focus_map_finds_the_surface_through_points_over_the_tissue() {
         "{markdown}"
     );
     assert_eq!(shows.len(), 5);
+    // The stock search at each point; or over a range asked for.
+    assert_eq!(pretend.ranges, [None; 16]);
+    let mut narrow = Pretend::new(true);
+    narrow
+        .run(overview(json!({ "focus_points": 2, "focus_range": 2.5 })))
+        .unwrap();
+    assert_eq!(narrow.ranges, [Some(2.5); 2]);
     // Its progress: the tiles to 0.8, then the tissue, then each point to 0.95.
     let tiles = &pretend.progress[..36];
     for (i, (done, message)) in tiles.iter().enumerate() {

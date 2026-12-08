@@ -11,7 +11,9 @@ use serde_json::{Value, json};
 use tetera_ext_sdk::artifact::{
     Cell, CellType, Column, Contents, NewArtifact, Pixels, Place, SampleType, Shape,
 };
-use tetera_ext_sdk::instrument::{Camera, NewDataset, Position, Snap, State};
+use tetera_ext_sdk::instrument::{
+    Camera, FocusOptions, MOST_FOCUS_RANGE, NewDataset, Position, Snap, State,
+};
 use tetera_ext_sdk::{Input, Instrument, Level, Stop, Workflow, WorkflowDescriptor};
 
 /// The recipe each tile goes through: the dark, the flat and the colour (P3.02b).
@@ -77,6 +79,10 @@ pub struct OverviewParams {
     /// 100 when not given.
     #[serde(default = "a_hundred")]
     pub focus_inset_um: f64,
+    /// How far each focus point's search reaches either side of the surface so far, in depths
+    /// of field, more than 0 and at most 20: the stock search's 8 when not given.
+    #[serde(default)]
+    pub focus_range: Option<f64>,
 }
 
 /// The most points a focus map focuses at.
@@ -162,6 +168,13 @@ impl OverviewParams {
             ));
         }
         between("its focus points' inset", self.focus_inset_um, 0.0, 5_000.0)?;
+        if let Some(r) = self.focus_range
+            && !(r.is_finite() && r > 0.0 && r <= MOST_FOCUS_RANGE)
+        {
+            return Err(format!(
+                "its focus range is more than 0 and at most {MOST_FOCUS_RANGE} depths of field, not {r}"
+            ));
+        }
         if let Some(e) = self.exposure_ms
             && !(e.is_finite() && e > 0.0)
         {
@@ -463,7 +476,7 @@ impl FocusMap {
 }
 
 /// The focus map over `found`'s tissue in `overview`, as `p` says: autofocus at each point,
-/// the stage first at the surface's z there so far, within `z_travel`; the overview's `z`
+/// about the surface's z there so far, within `z_travel`, over `p`'s range; the overview's `z`
 /// where there is none; `depth` the depth of field, µm.
 fn map(
     instrument: &Instrument<'_>,
@@ -490,7 +503,10 @@ fn map(
             y: at[1],
             z: guess,
         })?;
-        let got = instrument.autofocus()?;
+        let got = instrument.autofocus_with(FocusOptions {
+            range: p.focus_range,
+            ..FocusOptions::default()
+        })?;
         let why = got
             .z
             .is_none()
