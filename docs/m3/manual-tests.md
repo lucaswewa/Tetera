@@ -476,3 +476,57 @@ The owner runs this; the agent ran its demo at P3.09b″, under the owner's stan
 - [ ] Pan across a region's edge onto the glass — expect the mosaic's tissue to end in the overview's glass, and between the regions the slide alone.
 - [ ] Press Enter in the terminal — expect `exit 0`, and the run's data removed.
 - **Result:** see [P3.09b″'s notes](notes/P3.09b3-the-sections-pieces.md#checkpoint-d).
+
+## P3.10: Milestone 3 close
+
+- **Prerequisites:** the phase's branch; the CUDA toolkit and the GPU; uv; 45 GB free on C:.
+- [ ] `cargo xtask perf` — expect every budget met or explained, Milestone 3's seven among them, and `docs/performance/m3-baseline.md` written. About 40 minutes.
+- [ ] `cargo xtask soak --minutes 20 --every 5` — expect each cycle's raster scan stitched, no cycle failed, the Python worker served again each time it was killed, each series flat, and `soak: pass`.
+- [ ] **Broken on purpose,** a stitch that never ends: with `stitching`'s workflow made to wait until it is cancelled, `cargo xtask soak --minutes 5 --every 5` — expect cycles failed with `/workflows/run: the job didn't end within 2 min 0 s; cancelled`, and `soak: FAIL`. Then the change undone.
+- [ ] `TETERA_PYTHON=1 cargo xtask gate milestone --cuda --python --mutants` — expect G3 to pass. Some three hours.
+- **Result:** see the [notes](notes/P3.10-milestone-3-close.md#manual-test).
+
+## Milestone 3's demo
+
+The owner runs this after G3, with [Checkpoint D](#checkpoint-d-a-histo-scan-zoomed-from-the-whole-slide-to-its-nuclei) if it hasn't been run. Each step is an example on the simulator, on the GPU, that starts its own server, checks what it made against the simulator's truth, and stops. Altogether some 40 minutes.
+
+**You need:** `main` after P3.10; the CUDA toolkit in WSL, and the GPU; uv; a browser on Windows. Run everything in Tetera's folder.
+
+### 1. The histo scan
+
+- [ ] Checkpoint D's run, if it hasn't been: `cargo run --release -p tetera-api --features cuda --example histo-scan -- --page`, and its page in a browser on Windows, zoomed from the whole slide to a nucleus.
+
+### 2. A tiled z-stack
+
+```bash
+cargo run --release -p tetera-api --features cuda --example tiled-stack
+```
+
+- [ ] Expect 4 × 4 tiles of 11 planes on a tilted section, each tile's true focus within its stack's middle third, and fewer autofocus runs than tiles.
+
+### 3. Its depth map, on the GPU and the CPU
+
+```bash
+cargo run --release -p tetera-api --features cuda --example depth -- --gpu
+```
+
+- [ ] Expect the depth map's median error within half a step of the section's true middle; the GPU's maps the CPU's to the bit; the picture all in focus sharper than any one plane; and each run's time, the GPU's within 15 s.
+
+### 4. Its volume, in a browser
+
+```bash
+cargo run --release -p tetera-api --features cuda --example volume -- --page
+```
+
+- [ ] Expect the volume's voxel the stack's pixel across and its step deep; nine in ten of the nuclei sharper at their true depth than 4 planes either side; then the page's addresses.
+- [ ] Open the colour volume's address in a browser on Windows — expect its three slices, each through the volume's middle, and moving through the planes along z bringing nuclei in and out of focus. Press Enter to end.
+
+### 5. Nuclei, in a batch
+
+```bash
+cargo run --release -p tetera-api --features cuda --example nuclei
+```
+
+- [ ] Expect `ext-py-nuclei` installed; at 20× and at 50×, the nuclei found against the truth's with F1 0.8 or more, and their median area within 25 % of the truth's.
+
+- **Result:** see [P3.10's notes](notes/P3.10-milestone-3-close.md#milestone-3s-demo).
