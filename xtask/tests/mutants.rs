@@ -5,9 +5,10 @@
 //! `cargo xtask mutants`.
 
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 use xtask::mutants;
 
 const LIB: &str = "//! A scratch crate.
@@ -82,8 +83,19 @@ impl Scratch {
         cmd
     }
 
+    /// Runs `program`. A wrapper just copied can't be run while a child that another test forked
+    /// still holds the copy open for writing, until that child's exec closes it: Linux says
+    /// "Text file busy" (ETXTBSY). It is tried again until it runs, for 10 s at most.
     fn run(&self, program: &Path, args: &[&str]) -> Output {
-        self.command(program).args(args).output().unwrap()
+        let until = Instant::now() + Duration::from_secs(10);
+        loop {
+            match self.command(program).args(args).output() {
+                Err(e) if e.kind() == ErrorKind::ExecutableFileBusy && Instant::now() < until => {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                out => return out.unwrap(),
+            }
+        }
     }
 }
 
