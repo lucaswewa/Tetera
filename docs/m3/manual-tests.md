@@ -480,10 +480,11 @@ The owner runs this. The agent ran its demo at P3.09b″, under the owner's stan
 ## P3.10: Milestone 3 close
 
 - **Prerequisites:** the phase's branch; the CUDA toolkit and the GPU; uv; 45 GB free on C:.
-- [ ] `cargo xtask perf` — expect every budget met or explained, Milestone 3's seven among them, and `docs/performance/m3-baseline.md` written. About 40 minutes.
+- [ ] `cargo xtask perf` — expect every budget met or explained, Milestone 3's seven among them, and `docs/performance/m3-baseline.md` written. Some 12 minutes.
 - [ ] `cargo xtask soak --minutes 20 --every 5` — expect each cycle's raster scan stitched, no cycle failed, the Python worker served again each time it was killed, each series flat, and `soak: pass`.
 - [ ] **Broken on purpose,** a stitch that never ends: with `stitching`'s workflow made to wait until it is cancelled, `cargo xtask soak --minutes 5 --every 5` — expect cycles failed with `/workflows/run: the job didn't end within 2 min 0 s; cancelled`, and `soak: FAIL`. Then the change undone.
-- [ ] `TETERA_PYTHON=1 cargo xtask gate milestone --cuda --python --mutants` — expect G3 to pass. Some three hours.
+- [ ] **Broken on purpose,** a node that leaks, the soak's server handing freed blocks back as it always does now: `cargo xtask soak --minutes 5 --every 5 --leak-node` — expect the memory to grow, by some thousands of MiB an hour, nothing else, and `soak: FAIL`.
+- [ ] `TETERA_PYTHON=1 cargo xtask gate milestone --cuda --python --mutants` — expect G3 to pass. Some 2¼ hours.
 - **Result:** see the [notes](notes/P3.10-milestone-3-close.md#manual-test).
 
 ## Milestone 3's demo

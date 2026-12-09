@@ -27,7 +27,7 @@ The host grew with them: workflows read datasets, calibrated through a recipe; a
 | Phases | 29 | 30 more |
 | Crates | 17 | 17 |
 | Extensions of Tetera's own | — | 9, and a library, `stitching` |
-| Tests in Rust | 1,381 | 1,675 |
+| Tests in Rust | 1,381 | 1,679 |
 | Tests in Python | 88 | 130 |
 | Examples | 49 | 64 |
 | Decision records (ADRs) | 30 | 34 |
@@ -102,6 +102,7 @@ Each phase's second estimate, made before its code, against the lines that it ad
 - **Three advisories against `serde_json`** are ignored until 2026-12-21, with the owner's word, when the version that fixes them, 1.0.157, is two weeks old: none touches what Tetera does with it ([#106](https://github.com/lucaswewa/Tetera/pull/106), [#114](https://github.com/lucaswewa/Tetera/pull/114)).
 - **The disk filled again:** C: was down to 38 GB before a G2, on 2026-12-08. Old builds were removed.
 - **The soak's memory verdict** failed two runs of the same code, an hour's and two hours', where a third had passed. Nothing leaked: glibc keeps the stitch's freed buffers in its heaps, and the server's memory rose some 250 MiB to a level it then held, at a time that varied from run to run. The soak now starts its server with glibc's mmap threshold fixed, and its memory follows what it holds; the node that leaks on purpose still fails it. Whether the server should do so as it really runs is offered to the owner.
+- **Tests that fail by chance** stopped gates again and again, most under the stress runs' load: a free port taken by another process, two latency tests, a clock test, the spiral's cancel, the jobs' cancel over HTTP. P3.10 mended two of its own, and M2's wrapper test, which ran a copy of a program while it was still open; the rest are offered to the owner as tasks.
 - **Mutants through another package's tests** timed out, as cargo-mutants' own limit is too short for them; `--timeout 300` is now given.
 - **Checkpoint D's page has two faults a person would see:** the regions' mosaics are darker than the slide beneath them, their glass grey against its white, and black margins run along their edges where no tile reached. Each example had checked its numbers, not its look: P3.10 found them by looking at the page in a headless Chromium, which P3.09b″'s notes had wrongly said wasn't at hand. A task to mend them is offered to the owner.
 
@@ -111,15 +112,15 @@ Each phase's second estimate, made before its code, against the lines that it ad
 
 | What | Goal | Measured |
 |---|---|---|
-| Stitching tiles of 5,472 × 3,648 | ≥ 0.30 a second: a 10 × 10 scan in 5.6 min, lowered from 0.33 when G3 missed it at 0.32 | 0.35 a second |
-| A deep-zoom tile, the median | ≤ 10 ms the first time, ≤ 1 ms kept | 1.11 ms, 0.080 ms |
-| Depth from focus on 21 full frames, from reading to keeping | ≤ 15 s on the GPU, ≤ 30 s on the CPU | 13.0 s, 13.6 s |
-| Nuclei in a full frame at 20×, in a batch | ≤ 20 s | 13.4 s |
-| A brick of 512³ colour voxels | ≤ 1 s | 238 ms |
+| Stitching tiles of 5,472 × 3,648 | ≥ 0.30 a second: a 10 × 10 scan in 5.6 min, lowered from 0.33 when G3 missed it at 0.32 | 0.33 a second |
+| A deep-zoom tile, the median | ≤ 10 ms the first time, ≤ 1 ms kept | 1.07 ms, 0.093 ms |
+| Depth from focus on 21 full frames, from reading to keeping | ≤ 15 s on the GPU, ≤ 30 s on the CPU | 12.5 s, 13.9 s |
+| Nuclei in a full frame at 20×, in a batch | ≤ 20 s | 13.1 s; 19.4 s once, in G3 |
+| A brick of 512³ colour voxels | ≤ 1 s | 260 ms |
 
-Milestones 1's and 2's goals still hold: fifteen are met, and one is missed and explained, the simulated camera while the stage moves.
+Milestones 1's and 2's goals still hold: fifteen are met, and one is missed and explained, the simulated camera while the stage moves. Milestone 1's preview missed its goal once, in G3, 1.45 s late in every frame, and met it in the run after: a task to find the backlog is offered to the owner.
 
-LONG_RUN
+**A long run:** in an hour, 133 cycles of a capture, a batch, a scan, an extension's workflow, and a raster scan of 2 × 2 tiles stitched ran, and none failed. 15,456 pictures came through a Rust and a Python node. The Python worker was killed 29 times, and served again each time. Nothing grew, once the soak's server handed freed blocks back: with glibc's defaults, its memory rose some 250 MiB to a level it then held, and two of three runs failed on it. [P3.10's notes](notes/P3.10-milestone-3-close.md#gate) have the hours' runs.
 
 ## What later milestones inherit
 
