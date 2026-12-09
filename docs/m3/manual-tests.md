@@ -466,13 +466,68 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 
 ## Checkpoint D: a histo scan, zoomed from the whole slide to its nuclei
 
-The owner runs this; the agent ran its demo at P3.09b″, under the owner's standing approval, all but the look in a browser.
+The owner runs this. The agent ran its demo at P3.09b″, under the owner's standing approval, and at P3.10 looked at its page in a headless Chromium ([what it found](notes/P3.10-milestone-3-close.md#checkpoint-ds-page-looked-at)).
 
 - **Prerequisites:** `main` after P3.09b″; the CUDA toolkit in WSL, and the GPU; some 45 GB free on C: for G2; a browser on Windows.
 - [ ] `cargo xtask gate checkpoint` — expect G2 to pass on a fresh clone.
 - [ ] `cargo run --release -p tetera-api --features cuda --example histo-scan -- --page` — expect, as [P3.09b″'s entry](#p309b-the-slides-section-and-checkpoint-d) says: 10× calibrated; the section in two pieces; the scan of 10 × 8 mm in some 7 min, its progress as it goes, the overview, the focus map, then each region's tiles and stitch; some 61 tiles over the tissue, of 90 in the whole grid; each region's tiles within a pixel of their truths, and each tile's z within a quarter of the depth of field; then the page's address, and `Open it in a browser; Enter ends.`
-- [ ] Open the address in a browser on Windows — expect the slide, the overview's picture, and over it the two regions' mosaics, each where its piece of tissue is, their edges meeting the slide's tissue without a step.
+- [ ] Open the address in a browser on Windows — expect the slide, the overview's picture, its glass white, and over it the two regions' mosaics, each where its piece of tissue is. **Known faults** (P3.10): the mosaics are darker than the slide, their glass grey against its white, and black margins run along their edges where no tile reached.
 - [ ] Zoom into a region, with the wheel or `+`, from the whole slide to a single nucleus — expect the picture sharpening level by level, its tiles loading as they come into view, down to single nuclei, each some 30 of the mosaic's pixels across; the zoom stops at 32 screen pixels to a mosaic's pixel.
-- [ ] Pan across a region's edge onto the glass — expect the mosaic's tissue to end in the overview's glass, and between the regions the slide alone.
+- [ ] Pan across a region's edge onto the glass — expect the mosaic's grey glass, its black margin, then the slide's white glass; and between the regions the slide alone.
 - [ ] Press Enter in the terminal — expect `exit 0`, and the run's data removed.
 - **Result:** see [P3.09b″'s notes](notes/P3.09b3-the-sections-pieces.md#checkpoint-d).
+
+## P3.10: Milestone 3 close
+
+- **Prerequisites:** the phase's branch; the CUDA toolkit and the GPU; uv; 45 GB free on C:.
+- [ ] `cargo xtask perf` — expect every budget met or explained, Milestone 3's seven among them, and `docs/performance/m3-baseline.md` written. Some 12 minutes.
+- [ ] `cargo xtask soak --minutes 20 --every 5` — expect each cycle's raster scan stitched, no cycle failed, the Python worker served again each time it was killed, each series flat, and `soak: pass`.
+- [ ] **Broken on purpose,** a stitch that never ends: with `stitching`'s workflow made to wait until it is cancelled, `cargo xtask soak --minutes 5 --every 5` — expect cycles failed with `/workflows/run: the job didn't end within 2 min 0 s; cancelled`, and `soak: FAIL`. Then the change undone.
+- [ ] **Broken on purpose,** a node that leaks, the soak's server handing freed blocks back as it always does now: `cargo xtask soak --minutes 5 --every 5 --leak-node` — expect the memory to grow, by some thousands of MiB an hour, nothing else, and `soak: FAIL`.
+- [ ] `TETERA_PYTHON=1 cargo xtask gate milestone --cuda --python --mutants` — expect G3 to pass. Some 2¼ hours.
+- **Result:** see the [notes](notes/P3.10-milestone-3-close.md#manual-test).
+
+## Milestone 3's demo
+
+The owner runs this after G3, with [Checkpoint D](#checkpoint-d-a-histo-scan-zoomed-from-the-whole-slide-to-its-nuclei) if it hasn't been run. Each step is an example on the simulator, on the GPU, that starts its own server, checks what it made against the simulator's truth, and stops. Altogether some 40 minutes.
+
+**You need:** `main` after P3.10; the CUDA toolkit in WSL, and the GPU; uv; a browser on Windows. Run everything in Tetera's folder.
+
+### 1. The histo scan
+
+- [ ] Checkpoint D's run, if it hasn't been: `cargo run --release -p tetera-api --features cuda --example histo-scan -- --page`, and its page in a browser on Windows, zoomed from the whole slide to a nucleus.
+
+### 2. A tiled z-stack
+
+```bash
+cargo run --release -p tetera-api --features cuda --example tiled-stack
+```
+
+- [ ] Expect 4 × 4 tiles of 11 planes on a tilted section, each tile's true focus within its stack's middle third, and fewer autofocus runs than tiles.
+
+### 3. Its depth map, on the GPU and the CPU
+
+```bash
+cargo run --release -p tetera-api --features cuda --example depth -- --gpu
+```
+
+- [ ] Expect the depth map's median error within half a step of the section's true middle; the GPU's maps the CPU's to the bit; the picture all in focus sharper than any one plane; and each run's time, the GPU's within 15 s.
+
+### 4. Its volume, in a browser
+
+```bash
+cargo run --release -p tetera-api --features cuda --example volume -- --page
+```
+
+- [ ] Expect the volume's voxel the stack's pixel across and its step deep; nine in ten of the nuclei sharper at their true depth than 4 planes either side; then the page's addresses.
+- [ ] Open the colour volume's address in a browser on Windows — expect its three slices, each through the volume's middle, and moving through the planes along z bringing nuclei in and out of focus. Press Enter to end.
+
+### 5. Nuclei, in a batch
+
+```bash
+cargo run --release -p tetera-api --features cuda --example nuclei
+```
+
+- [ ] Expect `ext-py-nuclei` installed; at 20× and at 50×, the nuclei found against the truth's with F1 0.8 or more, and their median area within 25 % of the truth's.
+
+- **Result:** see [P3.10's notes](notes/P3.10-milestone-3-close.md#milestone-3s-demo).

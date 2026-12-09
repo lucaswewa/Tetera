@@ -12,6 +12,7 @@
 //!    sRGB, with a table of the tiles and one of the pairs, kept with the scan.
 //! 5. Each tile's place is printed against its truth, beside where the stage put it: each tile
 //!    on tissue must be within a pixel.
+//! 6. The tiles stitched a second, as a `perf:` line for `cargo xtask perf` (P3.10).
 //!
 //! Run it with `cargo run --release -p tetera-api --features cuda --example stitch`, for tiles
 //! of the MIChrome 20's 5,472 × 3,648 on the GPU; without CUDA they are 912 × 608. `-- --smoke`
@@ -104,6 +105,10 @@ fn run(
     println!(
         "The server held {before:.0} MiB before it, and at most {grew:.0} MiB more while it ran, as sampled."
     );
+    if !smoke {
+        let tiles = stitched["places"].as_array().map_or(0, Vec::len);
+        println!("perf: stitch.tiles {:.3} tiles/s", tiles as f64 / seconds);
+    }
 
     let placed = stitched::placed(addr, instrument, &dataset, stitched)?;
     println!(

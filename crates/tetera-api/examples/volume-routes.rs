@@ -8,7 +8,8 @@
 //!    against the planes written, every voxel.
 //! 4. A brick of the whole, at up to 512³ voxels, comes at the finest level: its header is
 //!    printed, every voxel checked, and its time on the server and for the round trip. It must
-//!    come back in under a second in a release build.
+//!    come back in under a second in a release build. Both times are printed as `perf:` lines,
+//!    for `cargo xtask perf` (P3.10).
 //! 5. A brick of the whole at the default, 256³ voxels, comes at the finest level that holds it
 //!    in so many, and a box past the volume's edge, cut. Each is checked at points against the
 //!    volume halved.
@@ -180,6 +181,11 @@ fn run(
         "  {:.0} MB, each voxel as written: {on_server:.0} ms on the server, {trip:.0} ms the round trip.",
         voxels.len() as f64 / 1e6
     );
+    if !smoke {
+        println!(
+            "perf: volume.brick.512 {trip:.1} ms\nperf: volume.brick.512.server {on_server:.1} ms"
+        );
+    }
     if !smoke && trip > 1_000.0 {
         return Err(format!("a brick of 512³ voxels took {trip:.0} ms, not under 1,000").into());
     }

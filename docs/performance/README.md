@@ -6,6 +6,7 @@ Each milestone's budgets, measured, and what keeps the instrument from growing a
 |---|---|
 | [Milestone 1's baseline](m1-baseline.md) | Plan §6.15's budgets against what `cargo xtask perf` measured, the machine it ran on, and each miss explained |
 | [Milestone 2's baseline](m2-baseline.md) | The same, with the extensions' budgets |
+| [Milestone 3's baseline](m3-baseline.md) | The same, with the stitch, deep zoom, depth from focus, nuclei and volumes |
 
 ## `cargo xtask perf`
 
@@ -16,9 +17,10 @@ Runs the budget examples in release builds, with CUDA. Each example prints what 
 - `tetera-api`'s `preview-stream`, and `autofocus` with `--perf`;
 - `tetera-acquire`'s `recorder`;
 - `tetera-api`'s `ext-nodes` with `--perf`, what a Rust extension's node costs beyond its work;
-- `tetera-api`'s `mixed-recipe`, the way to Python and back, and the live view through a node of each language. It needs uv.
+- `tetera-api`'s `mixed-recipe`, the way to Python and back, and the live view through a node of each language. It needs uv;
+- `tetera-api`'s `stitch`, the tiles stitched a second; `deep-zoom`, a tile the first time and kept; `depth` with `--gpu`, depth from focus on the GPU and the CPU; `nuclei`, a frame's nuclei in a batch, which needs uv; and `volume-routes`, a brick of 512³ voxels.
 
-The task reads the lines and judges each budget in `xtask/src/perf.rs`: met, missed, or missed with the reason it is accepted. Then it writes [the milestone's baseline](m2-baseline.md). It passes when every budget is met or explained. The examples' logs are in `target/perf/`.
+The task reads the lines and judges each budget in `xtask/src/perf.rs`: met, missed, or missed with the reason it is accepted. Then it writes [the milestone's baseline](m3-baseline.md). It passes when every budget is met or explained. The examples' logs are in `target/perf/`.
 
 ```bash
 cargo xtask perf
@@ -26,10 +28,10 @@ cargo xtask perf
 
 ## `cargo xtask soak`
 
-Runs the release server, with CUDA, on a data root and a port of its own, its power actions dry runs:
+Runs the release server, with CUDA, on a data root and a port of its own, its power actions dry runs, and glibc's mmap threshold fixed at 1 MiB, so that each freed block of a mebibyte or more is handed back and the server's memory follows what it holds (P3.10):
 
-- **the extensions:** three samples are packed, installed, and loaded by a second start: a Rust node, a Python node and a workflow. It needs uv;
-- **the load:** a master dark first. Then two preview clients read the MJPEG stream throughout, one of them through both nodes. A loop captures a frame, runs `denoise and colour` over it, takes a z-scan of three planes, and runs the workflow, deleting the datasets each time. The Python worker is killed every two minutes, and must be back and serving within 30 s;
+- **the extensions:** three samples and `ext-stitch` are packed, installed, and loaded by a second start: a Rust node, a Python node, a workflow and the stitch. It needs uv;
+- **the load:** the camera's exposure set to 5 ms, then a master dark, and a master flat with the sample off the stage. Then two preview clients read the MJPEG stream throughout, one of them through both nodes. A loop captures a frame, runs `denoise and colour` over it, takes a z-scan of three planes, runs the workflow, and takes a raster scan of 2 × 2 tiles, which `stitch.mosaic` stitches, deleting the datasets each time. A job that doesn't end within its limit, 10 min, or 2 min for the stitch, fails its cycle, and is cancelled. The Python worker is killed every two minutes, and must be back and serving within 30 s;
 - **the watch:** every 10 s, the server's memory, threads and open handles, the GPU's memory, the disk its roots take, the Python workers' memory, and the shared memory;
 - **the verdict:** after a warm-up, a sixth of the run and at least a minute, each series' Theil–Sen slope. A series grows when its slope is past its limit an hour, and the lower end of its 95 % confidence interval is above zero. Growth fails the soak, and so do the server stopping, a cycle failing, a preview with no frames, or a killed worker that doesn't serve again.
 

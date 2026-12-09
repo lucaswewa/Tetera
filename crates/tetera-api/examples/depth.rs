@@ -16,7 +16,7 @@
 //! `depth.map` runs where it can, on the GPU when the server lends one (P3.06b). With
 //! `-- --gpu`, it runs on the GPU and then on the CPU: their maps compared pixel by pixel, the
 //! GPU's depths within a hundredth of a step of the CPU's, and each run's time, its reading,
-//! computing and keeping.
+//! computing and keeping, also as `perf:` lines for `cargo xtask perf` (P3.10).
 //!
 //! Run it with `cargo run --release -p tetera-api --features cuda --example depth`, for the
 //! MIChrome 20's 5,472 × 3,648 on the GPU. `-- --smoke` takes 9 planes on a 96 × 72 sensor on the
@@ -219,6 +219,10 @@ fn depth(
     };
     if let Some(twins) = &twins {
         twins.show(step);
+        for (i, device) in ["gpu", "cpu"].into_iter().enumerate() {
+            println!("perf: depth.{device}.all {:.2} s", twins.all[i]);
+            println!("perf: depth.{device}.computing {:.3} s", twins.computing[i]);
+        }
     }
 
     // All in focus, against each plane through `raw-to-colour`.

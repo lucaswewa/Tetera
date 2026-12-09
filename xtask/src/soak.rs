@@ -66,15 +66,18 @@ pub struct Limits {
     pub job: Duration,
     /// For an invocation to end.
     pub invocation: Duration,
+    /// For a stitch of 2 × 2 tiles to end, which takes some 15 s.
+    pub stitch: Duration,
 }
 
 impl Default for Limits {
-    /// 3 min for the server, 10 min for a job, 2 min for an invocation.
+    /// 3 min for the server, 10 min for a job, 2 min for an invocation and for a stitch.
     fn default() -> Self {
         Self {
             ready: Duration::from_secs(180),
             job: Duration::from_secs(600),
             invocation: Duration::from_secs(120),
+            stitch: Duration::from_secs(120),
         }
     }
 }
@@ -383,7 +386,7 @@ pub fn render(
     );
     let _ = writeln!(
         s,
-        "- **The load:** {} cycles of a capture, a batch, a z-scan and an extension's workflow, {} failed; the preview client got {} frames, and the clients connected again {} times.",
+        "- **The load:** {} cycles of a capture, a batch, a z-scan, an extension's workflow, and a raster scan of 2 × 2 tiles stitched, {} failed; the preview client got {} frames, and the clients connected again {} times.",
         load.cycles.load(Ordering::Relaxed),
         load.failed.load(Ordering::Relaxed),
         load.frames.load(Ordering::Relaxed),
@@ -470,9 +473,7 @@ pub fn run(root: &Path, opts: &Options) -> Result<bool, String> {
     .map_err(|e| e.to_string())?;
     let start = |log: &str| {
         let log = std::fs::File::create(dir.join(log)).map_err(|e| e.to_string())?;
-        Command::new(root.join("target/release/tetera-server"))
-            .args(["--config", &config.display().to_string()])
-            .args(["--data-root", &data.display().to_string()])
+        server_command(root, &config, &data)
             .stdin(Stdio::null())
             .stdout(Stdio::from(log.try_clone().map_err(|e| e.to_string())?))
             .stderr(Stdio::from(log))
@@ -507,6 +508,28 @@ pub fn run(root: &Path, opts: &Options) -> Result<bool, String> {
 
 /// How long the server may take to stop.
 const STOP: Duration = Duration::from_secs(30);
+
+/// The camera's exposure through the soak, ms.
+const EXPOSURE_MS: f64 = 5.0;
+
+/// glibc's mmap threshold for the soak's server, bytes. By default glibc raises it, up to
+/// 32 MiB, to the size of each large block freed, and keeps freed blocks below it in its heaps
+/// (mallopt(3), `M_MMAP_THRESHOLD`). Under the stitch's buffers the server's memory rose some
+/// 250 MiB within 30 to 50 minutes, to a level it then kept, which an hour can't tell from a leak
+/// beginning (P3.10). Fixed, every freed block of a mebibyte or more is handed back, and the
+/// memory follows what the server holds; a leak, never freed, still shows.
+const MMAP_THRESHOLD: &str = "1048576";
+
+/// The soak's server: the release build, with `config` and `data`, and glibc's
+/// [`MMAP_THRESHOLD`].
+fn server_command(root: &Path, config: &Path, data: &Path) -> Command {
+    let mut server = Command::new(root.join("target/release/tetera-server"));
+    server
+        .args(["--config", &config.display().to_string()])
+        .args(["--data-root", &data.display().to_string()])
+        .env("MALLOC_MMAP_THRESHOLD_", MMAP_THRESHOLD);
+    server
+}
 
 /// How a server is watched, by its process's number.
 struct Watch<'a> {
@@ -544,6 +567,15 @@ fn soak(
 ) -> Result<bool, String> {
     ready(addr, server, opts.limits.ready)?;
     let limits = opts.limits;
+    // The exposure the examples calibrate at: the camera's own puts the bare slide past the
+    // 90 % of full scale that a flat may reach. Read back, as a refused write answers too.
+    http(addr, "PUT", "/camera/exposure", Some(&json!(EXPOSURE_MS)))?;
+    let exposure = get(addr, "/camera/exposure")?;
+    if exposure.as_f64() != Some(EXPOSURE_MS) {
+        return Err(format!(
+            "the camera's exposure is {exposure}, not {EXPOSURE_MS} ms"
+        ));
+    }
     invoke(addr, "/camera/start_streaming", json!({}), limits)?;
     let _ = invoke(
         addr,
@@ -554,6 +586,13 @@ fn soak(
     // A master dark, as the batch's recipe takes one, and the soak's data root has none.
     job(addr, "/calibration/dark", json!({ "frames": 4 }), limits)
         .map_err(|e| format!("the master dark: {e}"))?;
+    // A master flat on the bare slide, as `raw-to-colour` takes one, which the stitch reads its
+    // tiles through; then the sample put back as it was.
+    let sample = get(addr, "/simulation/sample")?;
+    invoke(addr, "/simulation/unload", json!({}), limits)?;
+    let flat = job(addr, "/calibration/flat", json!({ "frames": 4 }), limits);
+    invoke(addr, "/simulation/load", sample, limits)?;
+    flat.map_err(|e| format!("the master flat: {e}"))?;
     extensions::save_recipe(addr, opts.leak_node, limits)?;
     let pid = server.id();
     let load = Load::default();
@@ -870,11 +909,13 @@ fn work(addr: SocketAddr, n: u64, made: &mut Vec<String>, limits: Limits) -> Res
         limits,
     )?;
     made.extend(scanned["dataset"]["id"].as_str().map(String::from));
-    extensions::workflow(addr, n, made, limits)
+    extensions::workflow(addr, n, made, limits)?;
+    extensions::stitch(addr, n, made, limits)
 }
 
 /// Invokes `path` with `body` and follows the job it answers with to its end, within
-/// `limits.job`: its result.
+/// `limits.job`: its result. A job past its limit is cancelled, so that the next cycle's doesn't
+/// wait behind it.
 fn job(addr: SocketAddr, path: &str, body: Value, limits: Limits) -> Result<Value, String> {
     let queued = invoke(addr, path, body, limits)?;
     let id = queued["id"]
@@ -893,8 +934,10 @@ fn job(addr: SocketAddr, path: &str, body: Value, limits: Limits) -> Result<Valu
                 ));
             }
             _ if asked.elapsed() > limits.job => {
+                let cancelled = invoke(addr, "/jobs/cancel", json!({ "id": id }), limits)
+                    .map_or_else(|e| format!("not cancelled: {e}"), |_| "cancelled".into());
                 return Err(format!(
-                    "{path}: the job didn't end within {}",
+                    "{path}: the job didn't end within {}; {cancelled}",
                     human(limits.job)
                 ));
             }
@@ -1339,10 +1382,13 @@ mod tests {
     }
 
     /// What the fake server does: its batches fail, it has no preview, it begins listening
-    /// only after `late`, or its jobs or its invocations take that long to end.
+    /// only after `late`, its jobs or its invocations take that long to end, its stitch never
+    /// ends, or it refuses the exposure.
     #[derive(Clone, Copy, Default)]
     pub(super) struct Behaves {
         batches_fail: bool,
+        endless_stitch: bool,
+        exposure_refused: bool,
         faulty: bool,
         no_preview: bool,
         late: Option<Duration>,
@@ -1409,6 +1455,10 @@ mod tests {
         invocations: std::collections::HashMap<String, (Value, bool, Instant)>,
         /// Each job's result, failure, whether it has been asked for once, and when it began.
         jobs: std::collections::HashMap<String, (Value, Option<String>, bool, Instant)>,
+        /// The jobs that never end, until cancelled.
+        endless: std::collections::HashSet<String>,
+        /// The camera's exposure, as last put.
+        exposure: Option<Value>,
     }
 
     fn answer(
@@ -1486,6 +1536,25 @@ mod tests {
                 "200 OK",
                 &json!({ "level": level, "subsystems": [camera, stage] }),
             );
+        } else if path == "/camera/exposure" {
+            if method == "PUT" && behaves.exposure_refused {
+                reply(&mut s, "422 No", &json!({ "error": "no such exposure" }));
+            } else if method == "PUT" {
+                st.exposure = Some(body);
+                reply(&mut s, "200 OK", &Value::Null);
+            } else {
+                reply(
+                    &mut s,
+                    "200 OK",
+                    &st.exposure.clone().unwrap_or(json!(20.0)),
+                );
+            }
+        } else if method == "GET" && path == "/simulation/sample" {
+            reply(
+                &mut s,
+                "200 OK",
+                &json!({ "seed": 3, "thickness": 4.0, "folds": false }),
+            );
         } else if method == "GET" && path == "/extensions/plan" {
             let plan = json!([
                 { "id": "org.example.a", "does": "load" },
@@ -1542,16 +1611,41 @@ mod tests {
                 }
                 "/workflows/run" => {
                     let id = job("workflow");
-                    let made = json!({ "datasets": [{ "id": format!("spiral-{n}") }] });
+                    // The spiral makes a dataset; the stitch, as a compute workflow, none: its
+                    // mosaic is artifacts of the dataset it read.
+                    let stitch = body["workflow"] == "stitch.mosaic";
+                    let made = if stitch {
+                        json!({ "datasets": [] })
+                    } else {
+                        json!({ "datasets": [{ "id": format!("spiral-{n}") }] })
+                    };
                     st.jobs
                         .insert(id.clone(), (made, None, false, Instant::now()));
+                    if stitch && behaves.endless_stitch {
+                        st.endless.insert(id.clone());
+                    }
                     json!({ "id": id })
                 }
-                "/calibration/dark" => {
-                    let id = job("dark");
+                "/calibration/dark" | "/calibration/flat" => {
+                    let id = job("calibration");
                     st.jobs
                         .insert(id.clone(), (json!({}), None, false, Instant::now()));
                     json!({ "id": id })
+                }
+                // A 10× field's plan: where the stage is, nothing moved.
+                "/scan/preview" => json!({ "field": [1_000.0, 800.0], "grid": [1, 1] }),
+                "/jobs/cancel" => {
+                    let id = body["id"].as_str().unwrap_or_default();
+                    if st.endless.remove(id)
+                        && let Some(job) = st.jobs.get_mut(id)
+                    {
+                        // Ended so, the next time it is asked for.
+                        (job.1, job.2) = (Some("cancelled".into()), true);
+                    }
+                    Value::Null
+                }
+                "/jobs/get" if st.endless.contains(body["id"].as_str().unwrap_or_default()) => {
+                    json!({ "id": body["id"], "state": "running" })
                 }
                 "/jobs/get" => {
                     let id = body["id"].as_str().unwrap_or_default().to_string();
@@ -1616,6 +1710,7 @@ mod tests {
         ready: Duration::from_secs(10),
         job: Duration::from_secs(10),
         invocation: Duration::from_secs(10),
+        stitch: Duration::from_secs(10),
     };
 
     fn quick() -> Options {
@@ -1713,20 +1808,81 @@ mod tests {
             "{scan}"
         );
         let deleted = fake.posted("/datasets/delete");
-        assert_eq!(deleted.len(), 3, "{deleted:?}");
+        // Four datasets, the raster's last, its mosaic with it.
+        assert_eq!(deleted.len(), 4, "{deleted:?}");
         assert!(
             deleted[0].contains("captured-1")
                 && deleted[1].contains("scanned-")
-                && deleted[2].contains("spiral-"),
+                && deleted[2].contains("spiral-")
+                && deleted[3].contains("scanned-"),
             "{deleted:?}"
         );
-        let workflow = &fake.posted("/workflows/run")[0];
+        let workflows = fake.posted("/workflows/run");
         assert!(
-            workflow.contains(r#""workflow":"samples.spiral_scan""#)
-                && workflow.contains(r#""name":"spiral 7""#)
-                && workflow.contains(r#""project":"soak""#),
-            "{workflow}"
+            workflows[0].contains(r#""workflow":"samples.spiral_scan""#)
+                && workflows[0].contains(r#""name":"spiral 7""#)
+                && workflows[0].contains(r#""project":"soak""#),
+            "{workflows:?}"
         );
+        // A raster of 2 × 2 tiles about the example's place, for the plan's field of 1,000 ×
+        // 800 µm; and the stitch of the dataset it made.
+        // Bodies are compared as JSON: the workspace's build keeps their keys' order, and
+        // xtask's alone sorts them.
+        let body = |request: &str| -> Value {
+            serde_json::from_str(request.splitn(3, ' ').nth(2).unwrap()).unwrap()
+        };
+        let raster = body(&fake.posted("/scan/scan")[1]);
+        assert_eq!(
+            raster,
+            json!({
+                "project": "soak",
+                "name": "raster 7",
+                "pattern": {
+                    "kind": "snake",
+                    "x0": 7050.0, "x1": 8950.0, "y0": 5240.0, "y1": 6760.0,
+                    "overlap": 0.1,
+                },
+            })
+        );
+        let id = |request: &str| body(request)["id"].as_str().unwrap().to_string();
+        let stitched = format!(r#""parameters":{{"dataset":"{}"}}"#, id(&deleted[3]));
+        assert!(
+            workflows[1].contains(r#""workflow":"stitch.mosaic""#)
+                && workflows[1].contains(&stitched),
+            "{workflows:?}"
+        );
+        assert!(fake.posted("/jobs/cancel").is_empty(), "nothing given up");
+    }
+
+    #[test]
+    fn a_stitch_that_never_ends_is_given_up_within_its_limit_cancelled_and_its_scan_deleted() {
+        let fake = Fake::start(Behaves {
+            endless_stitch: true,
+            ..Behaves::default()
+        });
+        let limits = Limits {
+            stitch: Duration::from_secs(1),
+            ..LIMITS
+        };
+        let asked = Instant::now();
+        let e = cycle(fake.addr, 4, limits).unwrap_err();
+        assert!(
+            e.contains("/workflows/run: the job didn't end within 1.0 s; cancelled"),
+            "{e}"
+        );
+        // Within the stitch's limit, not a job's.
+        assert!(asked.elapsed() < LIMITS.job, "{:?}", asked.elapsed());
+        let cancelled = fake.posted("/jobs/cancel");
+        assert_eq!(cancelled.len(), 1, "{cancelled:?}");
+        assert!(cancelled[0].contains("workflow-job-"), "{cancelled:?}");
+        // The cancelled job ended so.
+        let id = cancelled[0].split('"').nth(3).unwrap();
+        let ended = invoke(fake.addr, "/jobs/get", json!({ "id": id }), LIMITS).unwrap();
+        assert_eq!(ended["state"], "failed", "{ended}");
+        // What the cycle made is deleted, the raster's scan last.
+        let deleted = fake.posted("/datasets/delete");
+        assert_eq!(deleted.len(), 4, "{deleted:?}");
+        assert!(deleted[3].contains("scanned-"), "{deleted:?}");
     }
 
     #[test]
@@ -1825,7 +1981,15 @@ mod tests {
             "{}",
             std::fs::read_to_string(dir.join("summary.md")).unwrap()
         );
-        // First the camera, the project and a master dark; then the cycles.
+        // First the camera's exposure, read back; then the camera, the project and a master
+        // dark; then the cycles.
+        let requests = fake.requests();
+        let at = |r: &str| requests.iter().position(|q| q.starts_with(r)).unwrap();
+        assert!(
+            at("PUT /camera/exposure 5.0") < at("GET /camera/exposure")
+                && at("GET /camera/exposure") < at("POST /camera/start_streaming"),
+            "{requests:?}"
+        );
         let posted: Vec<String> = fake
             .requests()
             .into_iter()
@@ -1842,11 +2006,25 @@ mod tests {
         assert!(
             posted[2].starts_with("POST /calibration/dark") && posted[2].contains(r#""frames":4"#)
         );
+        // A master flat with the sample off the stage, then the sample put back as it was.
         assert!(
-            posted[3].starts_with("POST /pipeline/save_recipe"),
+            posted[3].starts_with("POST /simulation/unload")
+                && posted[4].starts_with("POST /calibration/flat")
+                && posted[4].contains(r#""frames":4"#),
             "{posted:?}"
         );
-        assert!(posted[4].starts_with("POST /capture/capture"), "{posted:?}");
+        // As JSON: the workspace's build keeps the keys' order, and xtask's alone sorts them.
+        let (load, sample) = posted[5].split_at(posted[5].find('{').unwrap());
+        assert_eq!(load, "POST /simulation/load ");
+        assert_eq!(
+            serde_json::from_str::<Value>(sample).unwrap(),
+            json!({ "seed": 3, "thickness": 4.0, "folds": false })
+        );
+        assert!(
+            posted[6].starts_with("POST /pipeline/save_recipe"),
+            "{posted:?}"
+        );
+        assert!(posted[7].starts_with("POST /capture/capture"), "{posted:?}");
         // Sampled every 100 ms for 3 s, into the CSV; the report says what the load did.
         let csv = std::fs::read_to_string(dir.join("samples.csv")).unwrap();
         let rows = csv.lines().count() - 1;
@@ -1988,7 +2166,12 @@ mod tests {
         });
         let asked = Instant::now();
         let e = job(slow.addr, "/calibration/dark", json!({}), short).unwrap_err();
-        assert!(e.contains("didn't end within 1.0 s"), "{e}");
+        assert!(e.contains("didn't end within 1.0 s; cancelled"), "{e}");
+        let cancelled = slow.posted("/jobs/cancel");
+        assert!(
+            cancelled.len() == 1 && cancelled[0].contains(r#""id":"calibration-job-1""#),
+            "{cancelled:?}"
+        );
         assert!(
             asked.elapsed() < Duration::from_millis(2_500),
             "{:?}",
@@ -2010,6 +2193,39 @@ mod tests {
             asked.elapsed()
         );
         assert!(invoke(pending.addr, "/camera/start_streaming", json!({}), LIMITS).is_ok());
+    }
+
+    #[test]
+    fn the_soaks_server_hands_freed_blocks_back() {
+        let server = server_command(Path::new("/r"), Path::new("/s.toml"), Path::new("/d"));
+        assert_eq!(server.get_program(), "/r/target/release/tetera-server");
+        let args: Vec<_> = server.get_args().collect();
+        assert_eq!(args, ["--config", "/s.toml", "--data-root", "/d"]);
+        let envs: Vec<_> = server.get_envs().collect();
+        assert_eq!(
+            envs,
+            [(
+                std::ffi::OsStr::new("MALLOC_MMAP_THRESHOLD_"),
+                Some(std::ffi::OsStr::new("1048576"))
+            )]
+        );
+    }
+
+    #[test]
+    fn a_soak_whose_exposure_isnt_taken_stops_at_its_start() {
+        let fake = Fake::start(Behaves {
+            exposure_refused: true,
+            ..Behaves::default()
+        });
+        let (dir, mut server) = (scratch("exposure"), sleeper());
+        let e = soaked(&dir, fake.addr, &mut server, &|_| [None; SERIES]).unwrap_err();
+        assert!(e.contains("the camera's exposure is 20.0, not 5 ms"), "{e}");
+        assert!(
+            fake.posted("/calibration/dark").is_empty(),
+            "nothing after it"
+        );
+        let _ = server.kill();
+        let _ = server.wait();
     }
 
     #[test]
