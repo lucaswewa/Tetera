@@ -487,7 +487,7 @@ GPU-first, with a bit-exact CPU reference on each backend, and the two backends 
 
   Each action is confirmed in the app, logged, and has a dry run that tests use.
 
-### 6.15 Performance budgets *(proposed; measured in M1, the extensions' in M2, tuned in M5)*
+### 6.15 Performance budgets *(proposed; measured in M1, the extensions' in M2, M3's paths in M3, tuned in M5)*
 
 | What | Budget |
 |---|---|
@@ -503,6 +503,11 @@ GPU-first, with a bit-exact CPU reference on each backend, and the two backends 
 | A Rust extension's node beyond its work, full frame in 8 bits, CPU | ≤ 20 ms |
 | To Python and back, in 8 bits | ≤ 3 ms at 1920 × 1280, ≤ 20 ms at full frame |
 | Live view through a Rust and a Python node, 1920 × 1280, binned 2 × 2 | ≥ 20 fps |
+| Stitching, tiles of 5,472 × 3,648, each read through `raw-to-colour` | ≥ 0.33 tiles a second: a 10 × 10 scan in 5 min |
+| A deep-zoom tile, as a median | ≤ 10 ms the first time, ≤ 1 ms kept |
+| Depth from focus on 21 full frames, from reading to keeping | ≤ 15 s on the GPU, ≤ 30 s on the CPU |
+| Nuclei found in a full frame at 20×, a batch through `raw-to-colour` | ≤ 20 s |
+| A brick of 512³ colour voxels, the round trip | ≤ 1 s |
 
 ## 7. How phases work
 

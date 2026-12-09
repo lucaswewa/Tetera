@@ -1,6 +1,7 @@
 //! The soak's extensions (P2.08b): a live view through a Rust node and a Python node, an
 //! extension's workflow in each cycle, and the Python worker killed now and then, which must be
-//! back and serve again.
+//! back and serve again. From P3.10, each cycle also takes a raster scan, which `ext-stitch`
+//! stitches.
 //!
 //! The extensions are the samples, packed by the extension kit and installed over HTTP on the
 //! soak's own server, which is then started again. `--leak-node` takes a node that leaks on
@@ -8,7 +9,7 @@
 
 use super::{Limits, Load, exchange, get, invoke};
 use crate::exec::{self, human, run_logged};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -16,12 +17,13 @@ use std::sync::PoisonError;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-/// The extensions' folders, from the repository's root: the Rust node's, the Python node's and
-/// the workflow's.
-const FOLDERS: [&str; 3] = [
+/// The extensions' folders, from the repository's root: the Rust node's, the Python node's, the
+/// workflow's and the stitch's.
+const FOLDERS: [&str; 4] = [
     "extensions/samples/rust/ext-invert",
     "extensions/samples/python/ext-py-threshold",
     "extensions/samples/rust/ext-spiral-scan",
+    "extensions/rust/ext-stitch",
 ];
 
 /// The leaking node's, in the Rust node's place.
@@ -43,9 +45,14 @@ pub fn kill_every(duration: Duration) -> Duration {
 }
 
 /// The folders to pack, the Rust node's one that leaks if `leak_node`.
-pub fn folders(leak_node: bool) -> [&'static str; 3] {
-    let [rust, python, workflow] = FOLDERS;
-    [if leak_node { LEAKING } else { rust }, python, workflow]
+pub fn folders(leak_node: bool) -> [&'static str; 4] {
+    let [rust, python, workflow, stitch] = FOLDERS;
+    [
+        if leak_node { LEAKING } else { rust },
+        python,
+        workflow,
+        stitch,
+    ]
 }
 
 /// Packs the extensions into `dir`, by the extension kit: the packages.
@@ -145,13 +152,64 @@ pub(super) fn workflow(
     let parameters = json!({ "project": "soak", "name": name, "frames": 3 });
     let body = json!({ "workflow": "samples.spiral_scan", "parameters": parameters });
     let ran = super::job(addr, "/workflows/run", body, limits)?;
+    made.extend(made_by(&ran));
+    Ok(())
+}
+
+/// The datasets a workflow's run made, by `ran`, its job's result.
+fn made_by(ran: &Value) -> impl Iterator<Item = String> + '_ {
     let datasets = ran["datasets"].as_array().map(Vec::as_slice);
-    made.extend(
-        datasets
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|d| d["id"].as_str().map(String::from)),
-    );
+    datasets
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|d| d["id"].as_str().map(String::from))
+}
+
+/// Where the raster scan is centred, µm: on the section, where the example `stitch` scans.
+pub const RASTER_AT: [f64; 2] = [8_000.0, 6_000.0];
+
+/// The corners of a raster of 2 × 2 tiles at 10 % overlap centred on `centre`, for a field of
+/// `field` µm: x0, y0, x1, y1. Two tiles cover a field and nine tenths of another.
+pub fn two_by_two(centre: [f64; 2], field: [f64; 2]) -> [f64; 4] {
+    let [hx, hy] = field.map(|f| 0.95 * f);
+    [
+        centre[0] - hx,
+        centre[1] - hy,
+        centre[0] + hx,
+        centre[1] + hy,
+    ]
+}
+
+/// A raster scan of 2 × 2 tiles at [`RASTER_AT`], then `ext-stitch`'s `stitch.mosaic` over it,
+/// within `limits.stitch`: the scan's dataset and the mosaic's go to `made`.
+pub(super) fn stitch(
+    addr: SocketAddr,
+    n: u64,
+    made: &mut Vec<String>,
+    limits: Limits,
+) -> Result<(), String> {
+    // The field of view, from a plan where the stage is: nothing moves.
+    let here = json!({ "kind": "z_around", "planes": 1, "step": 1.0 });
+    let plan = invoke(addr, "/scan/preview", json!({ "pattern": here }), limits)?;
+    let field: [f64; 2] = serde_json::from_value(plan["field"].clone())
+        .map_err(|e| format!("the plan's field, {}: {e}", plan["field"]))?;
+    let [x0, y0, x1, y1] = two_by_two(RASTER_AT, field);
+    let pattern =
+        json!({ "kind": "snake", "x0": x0, "y0": y0, "x1": x1, "y1": y1, "overlap": 0.1 });
+    let body = json!({ "project": "soak", "name": format!("raster {n}"), "pattern": pattern });
+    let scanned = super::job(addr, "/scan/scan", body, limits)?;
+    let dataset = scanned["dataset"]["id"]
+        .as_str()
+        .ok_or("the raster scan made no dataset")?
+        .to_string();
+    made.push(dataset.clone());
+    let body = json!({ "workflow": "stitch.mosaic", "parameters": { "dataset": dataset } });
+    let within = Limits {
+        job: limits.stitch,
+        ..limits
+    };
+    let ran = super::job(addr, "/workflows/run", body, within)?;
+    made.extend(made_by(&ran));
     Ok(())
 }
 

@@ -14,6 +14,7 @@
 //!    the nearest pairs first; those within 4 µm of the frame's edge left out. A nucleus found
 //!    that matches none of the truth's, in focus or not, is a false one. F1 must be 0.8 or
 //!    more, and the median area of those found within 25 % of their matches', πab.
+//! 5. The batch's time at each magnification, as `perf:` lines for `cargo xtask perf` (P3.10).
 //!
 //! Run it with `cargo run --release -p tetera-api --features cuda --example nuclei`, for the
 //! MIChrome 20's 5,472 × 3,648 on the GPU; it needs uv. `-- --smoke` runs only with
@@ -255,6 +256,9 @@ fn frame(
         .ok_or("no result")?;
     let found = table(addr, result)?;
     println!("The batch: {} nuclei found in {took:.1} s.", found.len());
+    if !smoke {
+        println!("perf: nuclei.{objective} {took:.2} s");
+    }
 
     // The truth, on the frame.
     let truths = instrument.truths();

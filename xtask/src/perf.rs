@@ -1,5 +1,5 @@
-//! `cargo xtask perf` (P1.21; the extension paths, P2.08b): Tetera against its budgets, plan
-//! §6.15.
+//! `cargo xtask perf` (P1.21; the extension paths, P2.08b; Milestone 3's, P3.10): Tetera against
+//! its budgets, plan §6.15.
 //!
 //! It runs the budget examples in release builds, with CUDA, each printing what it measured as
 //! `perf: <key> <value> <unit>` lines; reads the lines; judges each budget met, missed, or
@@ -180,10 +180,60 @@ pub const BUDGETS: &[Budget] = &[
         "fps",
         Better::Higher,
     ),
+    // Milestone 3's paths (P3.10).
+    budget(
+        "stitch.tiles",
+        "Stitching tiles of 5,472 × 3,648, each read through `raw-to-colour`: a 10 × 10 scan in 5 min",
+        0.33,
+        "tiles/s",
+        Better::Higher,
+    ),
+    budget(
+        "zoom.cold.median",
+        "A deep-zoom tile the first time, the median",
+        10.0,
+        "ms",
+        Better::Lower,
+    ),
+    budget(
+        "zoom.kept.median",
+        "A deep-zoom tile kept, the median",
+        1.0,
+        "ms",
+        Better::Lower,
+    ),
+    budget(
+        "depth.gpu.all",
+        "Depth from focus, 21 full frames, GPU, from reading to keeping",
+        15.0,
+        "s",
+        Better::Lower,
+    ),
+    budget(
+        "depth.cpu.all",
+        "Depth from focus, 21 full frames, CPU, from reading to keeping",
+        30.0,
+        "s",
+        Better::Lower,
+    ),
+    budget(
+        "nuclei.20x",
+        "Nuclei found in a full frame at 20×, a batch through `raw-to-colour`",
+        20.0,
+        "s",
+        Better::Lower,
+    ),
+    budget(
+        "volume.brick.512",
+        "A brick of 512³ colour voxels, the round trip",
+        1_000.0,
+        "ms",
+        Better::Lower,
+    ),
 ];
 
 /// The baseline this milestone writes: an earlier one's stays as it was.
-pub const BASELINE: &str = "docs/performance/m2-baseline.md";
+pub const BASELINE: &str = "docs/performance/m3-baseline.md";
 
 /// An example that measures budgets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -241,6 +291,31 @@ pub const RUNS: &[Run] = &[
     Run {
         package: "tetera-api",
         example: "mixed-recipe",
+        args: &[],
+    },
+    Run {
+        package: "tetera-api",
+        example: "stitch",
+        args: &[],
+    },
+    Run {
+        package: "tetera-api",
+        example: "deep-zoom",
+        args: &[],
+    },
+    Run {
+        package: "tetera-api",
+        example: "depth",
+        args: &["--gpu"],
+    },
+    Run {
+        package: "tetera-api",
+        example: "nuclei",
+        args: &[],
+    },
+    Run {
+        package: "tetera-api",
+        example: "volume-routes",
         args: &[],
     },
 ];
@@ -390,10 +465,10 @@ pub fn render(
     all: &BTreeMap<String, Measured>,
 ) -> String {
     let mut s = String::new();
-    let _ = writeln!(s, "# Milestone 2's performance baseline\n");
+    let _ = writeln!(s, "# Milestone 3's performance baseline\n");
     let _ = writeln!(
         s,
-        "Plan §6.15's budgets, measured by `cargo xtask perf` (P2.08b): each budget example in release, with CUDA. Written by the task; run it again to measure again.\n"
+        "Plan §6.15's budgets, measured by `cargo xtask perf` (P3.10): each budget example in release, with CUDA. Written by the task; run it again to measure again.\n"
     );
     let _ = writeln!(s, "| Measured on | |\n|---|---|");
     for (k, v) in [
@@ -590,7 +665,7 @@ mod tests {
 
     #[test]
     fn every_budget_of_plan_6_15_has_a_key_an_example_prints() {
-        assert_eq!(BUDGETS.len(), 16);
+        assert_eq!(BUDGETS.len(), 23);
         let mut keys: Vec<_> = BUDGETS.iter().map(|b| b.key).collect();
         keys.sort_unstable();
         keys.dedup();
@@ -631,6 +706,49 @@ mod tests {
                 "{}: no example prints `perf: {family}.`",
                 b.key
             );
+        }
+    }
+
+    #[test]
+    fn milestone_3s_budgets_judge_the_lines_its_examples_print() {
+        // As the examples print them, at the times P3.02e, P3.03a′, P3.06b, P3.08 and P3.07a′
+        // measured.
+        let text = "perf: stitch.tiles 0.369 tiles/s\nperf: zoom.cold.median 1.050 ms\n\
+                    perf: zoom.kept.median 0.0700 ms\nperf: depth.gpu.all 12.20 s\n\
+                    perf: depth.gpu.computing 0.720 s\nperf: depth.cpu.all 13.10 s\n\
+                    perf: depth.cpu.computing 1.560 s\nperf: nuclei.20x 12.60 s\n\
+                    perf: nuclei.50x 10.90 s\nperf: volume.brick.512 227.0 ms\n\
+                    perf: volume.brick.512.server 65.0 ms\n";
+        let found = parse(text);
+        assert_eq!(found.len(), 11, "{found:?}");
+        let m3 = &BUDGETS[16..];
+        let keys: Vec<_> = m3.iter().map(|b| b.key).collect();
+        assert_eq!(
+            keys,
+            [
+                "stitch.tiles",
+                "zoom.cold.median",
+                "zoom.kept.median",
+                "depth.gpu.all",
+                "depth.cpu.all",
+                "nuclei.20x",
+                "volume.brick.512"
+            ]
+        );
+        for b in m3 {
+            assert_eq!(judge(b, found.get(b.key)), Verdict::Met, "{}", b.key);
+        }
+        // A 10 × 10 scan stitched in more than 5 min misses; a brick in a second is within.
+        assert_eq!(judge(&m3[0], Some(&m(0.32, "tiles/s"))), Verdict::Missed);
+        assert_eq!(judge(&m3[6], Some(&m(1_000.0, "ms"))), Verdict::Met);
+        assert_eq!(judge(&m3[6], Some(&m(1_000.5, "ms"))), Verdict::Missed);
+        // The computing alone, 50×, and the brick's time on the server are kept, not judged.
+        for key in [
+            "depth.gpu.computing",
+            "nuclei.50x",
+            "volume.brick.512.server",
+        ] {
+            assert!(found.contains_key(key) && BUDGETS.iter().all(|b| b.key != key));
         }
     }
 
@@ -697,6 +815,10 @@ mod tests {
             ),
         ];
         let page = render(&machine, &results, &all);
+        assert!(
+            page.starts_with("# Milestone 3's performance baseline\n"),
+            "{page}"
+        );
         assert!(page.contains("| Commit | abc1234 |"), "{page}");
         assert!(page.contains("| GPU | NVIDIA RTX A2000 12GB"), "{page}");
         assert!(

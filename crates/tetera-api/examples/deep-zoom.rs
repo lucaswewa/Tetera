@@ -13,7 +13,8 @@
 //!    trip took. Each was read from the pyramid, or cut from a block that an earlier tile's read
 //!    left in memory: the median must be 10 ms or less in a release build.
 //! 5. The same tiles are fetched again: each is now kept, on the scratch disk, the same bytes,
-//!    and its median must be 1 ms or less.
+//!    and its median must be 1 ms or less. Both medians are printed as `perf:` lines, for
+//!    `cargo xtask perf` (P3.10).
 //! 6. The page, `deep-zoom.html`, is served on a port the system picks, with the service's
 //!    routes behind it on the same origin. `-- --page` holds it open until Enter, for a look in
 //!    a browser on Windows.
@@ -228,6 +229,9 @@ fn run(
     let [cold, kept] =
         [&firsts, &again].map(|f| median(&mut f.iter().map(|f| f.server).collect::<Vec<_>>()));
     println!("The first time, the median {cold:.2} ms; kept, {kept:.3} ms.");
+    if !smoke {
+        println!("perf: zoom.cold.median {cold:.3} ms\nperf: zoom.kept.median {kept:.4} ms");
+    }
     if !smoke && cold > 10.0 {
         return Err(format!("a cold tile's median is {cold:.2} ms: more than 10").into());
     }
