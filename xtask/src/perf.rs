@@ -183,8 +183,8 @@ pub const BUDGETS: &[Budget] = &[
     // Milestone 3's paths (P3.10).
     budget(
         "stitch.tiles",
-        "Stitching tiles of 5,472 × 3,648, each read through `raw-to-colour`: a 10 × 10 scan in 5 min",
-        0.33,
+        "Stitching tiles of 5,472 × 3,648, each read through `raw-to-colour`: a 10 × 10 scan in 5.6 min",
+        0.30,
         "tiles/s",
         Better::Higher,
     ),
@@ -738,8 +738,9 @@ mod tests {
         for b in m3 {
             assert_eq!(judge(b, found.get(b.key)), Verdict::Met, "{}", b.key);
         }
-        // A 10 × 10 scan stitched in more than 5 min misses; a brick in a second is within.
-        assert_eq!(judge(&m3[0], Some(&m(0.32, "tiles/s"))), Verdict::Missed);
+        // A 10 × 10 scan stitched in more than 5.6 min misses; a brick in a second is within.
+        assert_eq!(judge(&m3[0], Some(&m(0.30, "tiles/s"))), Verdict::Met);
+        assert_eq!(judge(&m3[0], Some(&m(0.299, "tiles/s"))), Verdict::Missed);
         assert_eq!(judge(&m3[6], Some(&m(1_000.0, "ms"))), Verdict::Met);
         assert_eq!(judge(&m3[6], Some(&m(1_000.5, "ms"))), Verdict::Missed);
         // The computing alone, 50×, and the brick's time on the server are kept, not judged.

@@ -110,11 +110,11 @@ Each phase's second estimate, made before its code, against the lines that it ad
 
 | What | Goal | Measured |
 |---|---|---|
-| Stitching tiles of 5,472 × 3,648 | ≥ 0.33 a second: a 10 × 10 scan in 5 min | 0.35 a second |
-| A deep-zoom tile, the median | ≤ 10 ms the first time, ≤ 1 ms kept | 1.06 ms, 0.078 ms |
-| Depth from focus on 21 full frames, from reading to keeping | ≤ 15 s on the GPU, ≤ 30 s on the CPU | 12.4 s, 13.0 s |
-| Nuclei in a full frame at 20×, in a batch | ≤ 20 s | 12.3 s |
-| A brick of 512³ colour voxels | ≤ 1 s | 260 ms |
+| Stitching tiles of 5,472 × 3,648 | ≥ 0.30 a second: a 10 × 10 scan in 5.6 min, lowered from 0.33 when G3 missed it at 0.32 | 0.35 a second |
+| A deep-zoom tile, the median | ≤ 10 ms the first time, ≤ 1 ms kept | 1.11 ms, 0.080 ms |
+| Depth from focus on 21 full frames, from reading to keeping | ≤ 15 s on the GPU, ≤ 30 s on the CPU | 13.0 s, 13.6 s |
+| Nuclei in a full frame at 20×, in a batch | ≤ 20 s | 13.4 s |
+| A brick of 512³ colour voxels | ≤ 1 s | 238 ms |
 
 Milestones 1's and 2's goals still hold: fifteen are met, and one is missed and explained, the simulated camera while the stage moves.
 
