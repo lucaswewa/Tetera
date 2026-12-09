@@ -1594,9 +1594,14 @@ mod tests {
                 }
                 "/workflows/run" => {
                     let id = job("workflow");
+                    // The spiral makes a dataset; the stitch, as a compute workflow, none: its
+                    // mosaic is artifacts of the dataset it read.
                     let stitch = body["workflow"] == "stitch.mosaic";
-                    let made = if stitch { "mosaic" } else { "spiral" };
-                    let made = json!({ "datasets": [{ "id": format!("{made}-{n}") }] });
+                    let made = if stitch {
+                        json!({ "datasets": [] })
+                    } else {
+                        json!({ "datasets": [{ "id": format!("spiral-{n}") }] })
+                    };
                     st.jobs
                         .insert(id.clone(), (made, None, false, Instant::now()));
                     if stitch && behaves.endless_stitch {
@@ -1786,13 +1791,13 @@ mod tests {
             "{scan}"
         );
         let deleted = fake.posted("/datasets/delete");
-        assert_eq!(deleted.len(), 5, "{deleted:?}");
+        // Four datasets, the raster's last, its mosaic with it.
+        assert_eq!(deleted.len(), 4, "{deleted:?}");
         assert!(
             deleted[0].contains("captured-1")
                 && deleted[1].contains("scanned-")
                 && deleted[2].contains("spiral-")
-                && deleted[3].contains("scanned-")
-                && deleted[4].contains("mosaic-"),
+                && deleted[3].contains("scanned-"),
             "{deleted:?}"
         );
         let workflows = fake.posted("/workflows/run");
@@ -1857,7 +1862,7 @@ mod tests {
         let id = cancelled[0].split('"').nth(3).unwrap();
         let ended = invoke(fake.addr, "/jobs/get", json!({ "id": id }), LIMITS).unwrap();
         assert_eq!(ended["state"], "failed", "{ended}");
-        // What the cycle made is deleted, the raster's scan last: no mosaic was made.
+        // What the cycle made is deleted, the raster's scan last.
         let deleted = fake.posted("/datasets/delete");
         assert_eq!(deleted.len(), 4, "{deleted:?}");
         assert!(deleted[3].contains("scanned-"), "{deleted:?}");

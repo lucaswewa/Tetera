@@ -181,7 +181,8 @@ pub fn two_by_two(centre: [f64; 2], field: [f64; 2]) -> [f64; 4] {
 }
 
 /// A raster scan of 2 × 2 tiles at [`RASTER_AT`], then `ext-stitch`'s `stitch.mosaic` over it,
-/// within `limits.stitch`: the scan's dataset and the mosaic's go to `made`.
+/// within `limits.stitch`: the scan's dataset goes to `made`. The stitch makes no dataset of its
+/// own: its mosaic and tables are artifacts of the scan's, deleted with it.
 pub(super) fn stitch(
     addr: SocketAddr,
     n: u64,
@@ -208,8 +209,7 @@ pub(super) fn stitch(
         job: limits.stitch,
         ..limits
     };
-    let ran = super::job(addr, "/workflows/run", body, within)?;
-    made.extend(made_by(&ran));
+    super::job(addr, "/workflows/run", body, within)?;
     Ok(())
 }
 
