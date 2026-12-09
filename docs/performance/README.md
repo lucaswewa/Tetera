@@ -28,7 +28,7 @@ cargo xtask perf
 
 ## `cargo xtask soak`
 
-Runs the release server, with CUDA, on a data root and a port of its own, its power actions dry runs:
+Runs the release server, with CUDA, on a data root and a port of its own, its power actions dry runs, and glibc's mmap threshold fixed at 1 MiB, so that each freed block of a mebibyte or more is handed back and the server's memory follows what it holds (P3.10):
 
 - **the extensions:** three samples and `ext-stitch` are packed, installed, and loaded by a second start: a Rust node, a Python node, a workflow and the stitch. It needs uv;
 - **the load:** the camera's exposure set to 5 ms, then a master dark, and a master flat with the sample off the stage. Then two preview clients read the MJPEG stream throughout, one of them through both nodes. A loop captures a frame, runs `denoise and colour` over it, takes a z-scan of three planes, runs the workflow, and takes a raster scan of 2 × 2 tiles, which `stitch.mosaic` stitches, deleting the datasets each time. A job that doesn't end within its limit, 10 min, or 2 min for the stitch, fails its cycle, and is cancelled. The Python worker is killed every two minutes, and must be back and serving within 30 s;

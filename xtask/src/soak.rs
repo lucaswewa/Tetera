@@ -473,9 +473,7 @@ pub fn run(root: &Path, opts: &Options) -> Result<bool, String> {
     .map_err(|e| e.to_string())?;
     let start = |log: &str| {
         let log = std::fs::File::create(dir.join(log)).map_err(|e| e.to_string())?;
-        Command::new(root.join("target/release/tetera-server"))
-            .args(["--config", &config.display().to_string()])
-            .args(["--data-root", &data.display().to_string()])
+        server_command(root, &config, &data)
             .stdin(Stdio::null())
             .stdout(Stdio::from(log.try_clone().map_err(|e| e.to_string())?))
             .stderr(Stdio::from(log))
@@ -513,6 +511,25 @@ const STOP: Duration = Duration::from_secs(30);
 
 /// The camera's exposure through the soak, ms.
 const EXPOSURE_MS: f64 = 5.0;
+
+/// glibc's mmap threshold for the soak's server, bytes. By default glibc raises it, up to
+/// 32 MiB, to the size of each large block freed, and keeps freed blocks below it in its heaps
+/// (mallopt(3), `M_MMAP_THRESHOLD`). Under the stitch's buffers the server's memory rose some
+/// 250 MiB within 30 to 50 minutes, to a level it then kept, which an hour can't tell from a leak
+/// beginning (P3.10). Fixed, every freed block of a mebibyte or more is handed back, and the
+/// memory follows what the server holds; a leak, never freed, still shows.
+const MMAP_THRESHOLD: &str = "1048576";
+
+/// The soak's server: the release build, with `config` and `data`, and glibc's
+/// [`MMAP_THRESHOLD`].
+fn server_command(root: &Path, config: &Path, data: &Path) -> Command {
+    let mut server = Command::new(root.join("target/release/tetera-server"));
+    server
+        .args(["--config", &config.display().to_string()])
+        .args(["--data-root", &data.display().to_string()])
+        .env("MALLOC_MMAP_THRESHOLD_", MMAP_THRESHOLD);
+    server
+}
 
 /// How a server is watched, by its process's number.
 struct Watch<'a> {
@@ -2176,6 +2193,22 @@ mod tests {
             asked.elapsed()
         );
         assert!(invoke(pending.addr, "/camera/start_streaming", json!({}), LIMITS).is_ok());
+    }
+
+    #[test]
+    fn the_soaks_server_hands_freed_blocks_back() {
+        let server = server_command(Path::new("/r"), Path::new("/s.toml"), Path::new("/d"));
+        assert_eq!(server.get_program(), "/r/target/release/tetera-server");
+        let args: Vec<_> = server.get_args().collect();
+        assert_eq!(args, ["--config", "/s.toml", "--data-root", "/d"]);
+        let envs: Vec<_> = server.get_envs().collect();
+        assert_eq!(
+            envs,
+            [(
+                std::ffi::OsStr::new("MALLOC_MMAP_THRESHOLD_"),
+                Some(std::ffi::OsStr::new("1048576"))
+            )]
+        );
     }
 
     #[test]
