@@ -118,7 +118,7 @@ Each phase's second estimate, made before its code, against the lines that it ad
 | Nuclei in a full frame at 20×, in a batch | ≤ 20 s | 13.1 s; 19.4 s once, in G3 |
 | A brick of 512³ colour voxels | ≤ 1 s | 260 ms |
 
-Milestones 1's and 2's goals still hold: fifteen are met, and one is missed and explained, the simulated camera while the stage moves. Milestone 1's preview missed its goal once, in G3, 1.45 s late in every frame, and met it in the run after: a task to find the backlog is offered to the owner.
+Milestones 1's and 2's goals still hold: fifteen are met, and one is missed and explained, the simulated camera while the stage moves. Milestone 1's preview missed its goal once, in G3, by 1.45 s in every frame, and nothing was late: its example timed receipts on the wall clock, which WSL2 steps forward by about 2 s every half a minute on this PC, and a step fell inside its run. It now times them on a monotonic clock. That clock itself runs about 6 % slow here, so the times measured in WSL2 are about 6 % short of Windows'; ADR-0019 leaves a clock source that keeps time to M5 and the owner.
 
 **A long run:** in an hour, 133 cycles of a capture, a batch, a scan, an extension's workflow, and a raster scan of 2 × 2 tiles stitched ran, and none failed. 15,456 pictures came through a Rust and a Python node. The Python worker was killed 29 times, and served again each time. Nothing grew, once the soak's server handed freed blocks back: with glibc's defaults, its memory rose some 250 MiB to a level it then held, and two of three runs failed on it. [P3.10's notes](notes/P3.10-milestone-3-close.md#gate) have the hours' runs.
 
