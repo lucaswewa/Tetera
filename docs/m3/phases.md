@@ -80,8 +80,8 @@ M3's extensions use only the public SDKs, as a stranger's would (D12). The surve
 | [P3.09b](#p309b-stitching-as-a-library) | Stitching as a library | P3.09a′ | 140 | 180 | G1, G2 |
 | [P3.09b′](#p309b-the-histo-scan) | The histo scan | P3.09b | 1,495 | 1,945 | G1 |
 | [P3.09b″](#p309b-the-slides-section-and-checkpoint-d) | The slide's section. **Checkpoint D** | P3.09b′ | 610 | 793 | G1, **G2** |
-| [P3.10](#p310-milestone-3-close) | Milestone 3 close | All of M3 | 930 | 1,210 | **G3** |
-| | **In all** | | **23,740** | **30,870** | |
+| [P3.10](#p310-milestone-3-close) | Milestone 3 close | All of M3 | 520 | 676 | **G3** |
+| | **In all** | | **23,330** | **30,336** | |
 
 **G2 for the lock file:** every new extension crate adds itself to `Cargo.lock`, and P3.08 adds scikit-image and SciPy to its own `uv.lock`.
 
