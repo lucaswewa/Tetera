@@ -25,8 +25,8 @@ use tetera_sim::targets::{
     MICROMETER_PITCH, PATCH, PATCH_PITCH,
 };
 use tetera_sim::{
-    FixedPattern, HeSample, Rate, SectionConfig, SensorModel, SimClock, StageErrors, Surface,
-    Target, VirtualIllumination, VirtualStage, VirtualStageConfig,
+    FixedPattern, HeSample, Piece, Pieces, Rate, SectionConfig, SensorModel, SimClock, StageErrors,
+    Surface, Target, VirtualIllumination, VirtualStage, VirtualStageConfig,
 };
 
 /// What the stage's errors are drawn from, beside the camera noise's seed.
@@ -38,9 +38,9 @@ pub const LIVE_MODE: u32 = 1;
 /// The objectives Tetera ships, `configs/objectives.toml`, used when no catalogue is named.
 pub const SHIPPED_OBJECTIVES: &str = include_str!("../../../configs/objectives.toml");
 
-/// The sample on the stage: H&E from a seed, a section of a thickness, folded or not, and
-/// its surface, its own or the simulator's.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+/// The sample on the stage: H&E from a seed, a section of a thickness, folded or not, its
+/// surface, its own or the simulator's, and the pieces it is in, if any.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Sample {
     /// The seed the sample grows from.
@@ -52,6 +52,10 @@ pub struct Sample {
     /// Its section's surface (P3.05a); the simulator's truths' when not given.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub surface: Option<SurfaceTruth>,
+    /// The pieces its section is in (P3.09b″), at most 4: none for a section over the whole
+    /// slide.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pieces: Vec<PieceTruth>,
 }
 
 impl Default for Sample {
@@ -61,8 +65,21 @@ impl Default for Sample {
             thickness: 4.0,
             folds: false,
             surface: None,
+            pieces: Vec::new(),
         }
     }
+}
+
+/// A piece of a section (P3.09b″), as a slide holds a section's pieces apart: an ellipse, its
+/// axes along the slide's, its edge roughened by up to 120 µm either way. Its tissue is the
+/// sample's, with its glass among it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PieceTruth {
+    /// Its middle on the slide, µm.
+    pub centre_um: [f64; 2],
+    /// Its half-widths along x and y, µm: 200 to 50,000.
+    pub radii_um: [f64; 2],
 }
 
 impl Sample {
@@ -76,12 +93,21 @@ impl Sample {
 
     /// Its H&E sample, its section's lower face `surface`.
     fn he(&self, surface: Surface) -> Result<HeSample> {
+        let pieces: Vec<Piece> = self
+            .pieces
+            .iter()
+            .map(|p| Piece {
+                centre: p.centre_um,
+                radii: p.radii_um,
+            })
+            .collect();
         HeSample::new(
             self.seed,
             SectionConfig {
                 thickness: self.thickness,
                 folds: self.folds,
                 surface,
+                pieces: Pieces::new(&pieces)?,
             },
         )
     }
@@ -567,7 +593,7 @@ impl Instrument {
                 colour_temperature_k: Some(tetera_sim::light::DEFAULT_KELVIN),
             },
         )?;
-        let first = simulator.sample.unwrap_or_default();
+        let first = simulator.sample.clone().unwrap_or_default();
         let (backend, compute, budgets) = backend(simulator)?;
         let sensor = simulator.sensor.sensor(compute.backend == "cuda");
         let scene = Scene {
@@ -620,7 +646,7 @@ impl Instrument {
             bus: FrameBus::new(),
             previews,
             budgets,
-            sample: Mutex::new(simulator.sample),
+            sample: Mutex::new(simulator.sample.clone()),
             target: Mutex::new(None),
             truths: simulator.truths.clone(),
             pivot: [x, y],
@@ -876,7 +902,10 @@ impl Instrument {
 
     /// The sample on the stage, if any.
     pub fn sample(&self) -> Option<Sample> {
-        *self.sample.lock().unwrap_or_else(PoisonError::into_inner)
+        self.sample
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Puts `sample` on the stage in place of what was there.
@@ -1057,9 +1086,10 @@ pub(crate) mod tests {
             thickness: 3.5,
             folds: true,
             surface: None,
+            pieces: Vec::new(),
         };
-        i.load(other).unwrap();
-        assert_eq!(i.sample(), Some(other));
+        i.load(other.clone()).unwrap();
+        assert_eq!(i.sample(), Some(other.clone()));
         assert!(i.camera.sample().is_some());
         i.unload().unwrap();
         assert_eq!(i.sample(), None);
@@ -1067,7 +1097,7 @@ pub(crate) mod tests {
         assert_eq!(i.surface(), None);
         let thick = Sample {
             thickness: 9.0,
-            ..other
+            ..other.clone()
         };
         assert!(thick.check().is_err());
         assert!(i.load(thick).is_err(), "a section 9 µm thick");
@@ -1079,9 +1109,9 @@ pub(crate) mod tests {
         };
         let tilted = Sample {
             surface: Some(own),
-            ..other
+            ..other.clone()
         };
-        i.load(tilted).unwrap();
+        i.load(tilted.clone()).unwrap();
         assert_eq!(i.surface(), Some(own.surface([2_000.0, 2_000.0])));
         assert_eq!(
             i.camera.sample().unwrap().section().surface,
@@ -1092,11 +1122,51 @@ pub(crate) mod tests {
                 tilt_um_per_mm: [0.0, 25.0],
                 ..own
             }),
-            ..other
+            ..other.clone()
         };
         assert!(steep.check().is_err());
         assert!(i.load(steep).is_err(), "too steep");
-        assert_eq!(i.sample(), Some(tilted), "nothing changed");
+        assert_eq!(i.sample(), Some(tilted.clone()), "nothing changed");
+        // A section in pieces (P3.09b″): the camera's sample is in them; too many, refused.
+        let piece = |x: f64| PieceTruth {
+            centre_um: [x, 2_000.0],
+            radii_um: [600.0, 400.0],
+        };
+        let cut = Sample {
+            pieces: vec![piece(1_000.0), piece(3_000.0)],
+            ..other.clone()
+        };
+        i.load(cut.clone()).unwrap();
+        assert_eq!(i.sample(), Some(cut));
+        let seen = i.camera.sample().unwrap();
+        let centres: Vec<[f64; 2]> = seen
+            .section()
+            .pieces
+            .as_slice()
+            .iter()
+            .map(|p| p.centre)
+            .collect();
+        assert_eq!(centres, [[1_000.0, 2_000.0], [3_000.0, 2_000.0]]);
+        assert_eq!(seen.tissue(2_000.0, 2_000.0), 0.0, "glass between them");
+        assert_eq!(seen.tissue(2_000.0, 5_000.0), 0.0, "glass beyond them");
+        let many = Sample {
+            pieces: vec![piece(0.0); 5],
+            ..other
+        };
+        let why = many.check().unwrap_err();
+        assert!(
+            why.message().contains("a section in 5 pieces: at most 4"),
+            "{why}"
+        );
+        assert!(i.load(many).is_err());
+        let too_small = Sample {
+            pieces: vec![PieceTruth {
+                centre_um: [0.0, 0.0],
+                radii_um: [100.0, 400.0],
+            }],
+            ..Sample::default()
+        };
+        assert!(too_small.check().is_err());
     }
 
     #[test]

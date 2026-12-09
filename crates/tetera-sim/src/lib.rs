@@ -56,7 +56,7 @@ pub mod tiles;
 
 pub use camera::{Backend, Scene, SdkProcessing, VirtualCamera, VirtualCameraConfig};
 pub use clock::{Rate, SimClock};
-pub use he::{HeSample, Nucleus, RedCell, SectionConfig, Stains};
+pub use he::{HeSample, Nucleus, Piece, Pieces, RedCell, SectionConfig, Stains};
 pub use light::VirtualIllumination;
 pub use motion::{AxisLimits, Profile};
 pub use optics::{Field, FieldOfView, Light, Motion, Optics};

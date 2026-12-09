@@ -71,6 +71,8 @@ pub struct SectionConfig {
     pub surface: Surface,
     /// Whether it lies folded in places.
     pub folds: bool,
+    /// The pieces it is in (P3.09b″): none, for a section over the whole slide.
+    pub pieces: Pieces,
 }
 
 impl Default for SectionConfig {
@@ -79,7 +81,103 @@ impl Default for SectionConfig {
             thickness: 4.0,
             surface: Surface::FLAT,
             folds: false,
+            pieces: Pieces::NONE,
         }
+    }
+}
+
+/// The most pieces a section is in.
+pub const MOST_PIECES: usize = 4;
+
+/// How far a piece's edge wanders from its ellipse, µm, at most, either way.
+pub const EDGE_UM: f64 = 120.0;
+
+/// The wavelength of the noise that roughens a piece's edge, µm.
+const EDGE_WAVELENGTH: f64 = 700.0;
+
+/// A piece of a section (P3.09b″), as a slide holds a section's pieces apart: an ellipse, its
+/// axes along the slide's, its edge roughened by noise. The tissue within it is the sample's,
+/// its glass among it.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Piece {
+    /// Its middle on the slide, µm.
+    pub centre: [f64; 2],
+    /// Its half-widths along x and y, µm: 200 to 50,000.
+    pub radii: [f64; 2],
+}
+
+impl Piece {
+    /// How much of (`x`, `y`) is within it, 0 to 1: its edge, `d` µm beyond the ellipse along
+    /// its smaller half-width, moved by up to [`EDGE_UM`] by noise, and 4 µm wide.
+    fn within(&self, seed: Seed, x: f64, y: f64) -> f32 {
+        let ([cx, cy], [a, b]) = (self.centre, self.radii);
+        let (u, v) = ((x - cx) / a, (y - cy) / b);
+        let d = ((u * u + v * v).sqrt() - 1.0) * a.min(b);
+        // The noise is about −1 to 1: held to it, so that the edge keeps within its reach.
+        let noise = improved(seed, OUTLINE, x, y, EDGE_WAVELENGTH).clamp(-1.0, 1.0);
+        let rough = EDGE_UM * f64::from(noise);
+        1.0 - smoothstep(-2.0, 2.0, (d + rough) as f32)
+    }
+}
+
+/// The pieces a section is in (P3.09b″): at most [`MOST_PIECES`], or none, for a section over
+/// the whole slide.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Pieces {
+    pieces: [Piece; MOST_PIECES],
+    len: usize,
+}
+
+impl Pieces {
+    /// None: the section covers the whole slide.
+    pub const NONE: Pieces = Pieces {
+        pieces: [Piece {
+            centre: [0.0, 0.0],
+            radii: [0.0, 0.0],
+        }; MOST_PIECES],
+        len: 0,
+    };
+
+    /// `pieces`, each checked: at most [`MOST_PIECES`], each in the slide's reach, its
+    /// half-widths 200 to 50,000 µm.
+    pub fn new(pieces: &[Piece]) -> Result<Self> {
+        if pieces.len() > MOST_PIECES {
+            return Err(Error::invalid_argument(format!(
+                "a section in {} pieces: at most {MOST_PIECES}",
+                pieces.len()
+            )));
+        }
+        let mut out = Self::NONE;
+        for (k, p) in pieces.iter().enumerate() {
+            let centre = p.centre.iter().all(|c| c.is_finite() && c.abs() <= 1e6);
+            if !centre || !p.radii.iter().all(|r| (200.0..=50_000.0).contains(r)) {
+                return Err(Error::invalid_argument(format!(
+                    "piece {} at {:?} µm, its half-widths {:?}: a middle on the slide, and half-widths of 200 to 50,000 µm",
+                    k + 1,
+                    p.centre,
+                    p.radii
+                )));
+            }
+            out.pieces[k] = *p;
+        }
+        out.len = pieces.len();
+        Ok(out)
+    }
+
+    /// Each piece.
+    pub fn as_slice(&self) -> &[Piece] {
+        &self.pieces[..self.len]
+    }
+
+    /// How much of (`x`, `y`) is within a piece, 0 to 1: the most of any; 1 with none.
+    pub(crate) fn within(&self, seed: Seed, x: f64, y: f64) -> f32 {
+        if self.len == 0 {
+            return 1.0;
+        }
+        self.as_slice()
+            .iter()
+            .map(|p| p.within(seed, x, y))
+            .fold(0.0, f32::max)
     }
 }
 
@@ -123,6 +221,7 @@ const NUCLEUS_EDGE: u32 = 21;
 const CHROMATIN: u32 = 22;
 const RED_CELLS: u32 = 23;
 const FOLDS: u32 = 24;
+const OUTLINE: u32 = 25;
 
 /// The nuclei's grid, µm.
 pub const NUCLEUS_CELL: f64 = 10.0;
@@ -196,9 +295,13 @@ impl HeSample {
 
     /// How much of the column at (`x`, `y`) is tissue (P3.05a′): 0 over glass, 1 over
     /// tissue, and between them over the few micrometres of its edge. A vessel's lumen is
-    /// tissue: the section holds it.
+    /// tissue: the section holds it. Only within its pieces, if it has any (P3.09b″).
     pub fn tissue(&self, x: f64, y: f64) -> f32 {
-        smoothstep(-0.152, -0.148, fbm(self.seed, MASK, x, y, 800.0, 4))
+        let within = self.section.pieces.within(self.seed, x, y);
+        if within == 0.0 {
+            return 0.0;
+        }
+        within * smoothstep(-0.152, -0.148, fbm(self.seed, MASK, x, y, 800.0, 4))
     }
 
     /// The column at (`x`, `y`).
@@ -448,7 +551,8 @@ mod tests {
                     SectionConfig {
                         thickness,
                         surface,
-                        folds: false
+                        folds: false,
+                        pieces: Pieces::NONE,
                     }
                 )
                 .is_err()
@@ -658,5 +762,146 @@ mod tests {
             }
         }
         assert!(found > 0, "no red cells in 2.8 mm²");
+    }
+
+    #[test]
+    fn a_section_in_pieces_has_tissue_only_within_them_its_edges_rough() {
+        let pieces = [
+            Piece {
+                centre: [2_000.0, 3_000.0],
+                radii: [800.0, 500.0],
+            },
+            Piece {
+                centre: [5_000.0, 3_000.0],
+                radii: [300.0, 1_200.0],
+            },
+        ];
+        let cut = HeSample::new(
+            7,
+            SectionConfig {
+                pieces: Pieces::new(&pieces).unwrap(),
+                ..SectionConfig::default()
+            },
+        )
+        .unwrap();
+        let whole = sample();
+        // On a grid 10 µm apart over both: beyond each ellipse by more than the edge's reach,
+        // glass; within it by more, the whole section's tissue; between, some of each.
+        let (mut inside, mut outside, mut edge_in, mut edge_out) = (0, 0, 0, 0);
+        for j in 0..400 {
+            for i in 0..600 {
+                let (x, y) = (1_000.0 + 10.0 * f64::from(i), 1_500.0 + 10.0 * f64::from(j));
+                let beyond = pieces
+                    .iter()
+                    .map(|p| {
+                        let (u, v) = (
+                            (x - p.centre[0]) / p.radii[0],
+                            (y - p.centre[1]) / p.radii[1],
+                        );
+                        ((u * u + v * v).sqrt() - 1.0) * p.radii[0].min(p.radii[1])
+                    })
+                    .fold(f64::INFINITY, f64::min);
+                let (t, w) = (cut.tissue(x, y), whole.tissue(x, y));
+                if beyond > EDGE_UM + 2.0 {
+                    assert_eq!(t, 0.0, "glass at ({x}, {y}), {beyond} µm out");
+                    outside += 1;
+                } else if beyond < -(EDGE_UM + 2.0) {
+                    assert_eq!(t, w, "the whole section's tissue at ({x}, {y})");
+                    inside += 1;
+                } else if w == 1.0 {
+                    if t == 1.0 {
+                        edge_in += 1
+                    } else if t == 0.0 {
+                        edge_out += 1
+                    }
+                }
+            }
+        }
+        assert!(
+            inside > 10_000 && outside > 10_000,
+            "{inside} in, {outside} out"
+        );
+        // The edge wanders: the whole section's tissue is cut within the edge's reach, and
+        // kept in places, both.
+        assert!(
+            edge_in > 500 && edge_out > 500,
+            "{edge_in} kept, {edge_out} cut"
+        );
+        // The column follows: no stain beyond the pieces.
+        assert_eq!(cut.column(500.0, 500.0), Column::default());
+        // With none, the section is the whole slide's.
+        assert_eq!(Pieces::new(&[]).unwrap(), Pieces::NONE);
+        assert_eq!(SectionConfig::default().pieces.as_slice(), []);
+        assert_eq!(Pieces::new(&pieces).unwrap().as_slice(), pieces);
+    }
+
+    #[test]
+    fn a_pieces_edge_is_4_um_wide_wherever_the_noise_moves_it() {
+        // A round piece, its edge crossed along 16 rays from its middle a twentieth of a µm at a
+        // time: within it, wholly; beyond, not at all; and between, falling, over 4 µm of the
+        // edge's own distance, which the noise's slope along a ray squeezes or stretches.
+        let pieces = Pieces::new(&[Piece {
+            centre: [3_000.0, 2_000.0],
+            radii: [1_000.0, 1_000.0],
+        }])
+        .unwrap();
+        let seed = Seed::new(7);
+        let mut moved = Vec::new();
+        for ray in 0..16 {
+            let angle = f64::from(ray) * std::f64::consts::TAU / 16.0;
+            let (c, s) = (angle.cos(), angle.sin());
+            let at = |r: f64| pieces.within(seed, 3_000.0 + r * c, 2_000.0 + r * s);
+            assert_eq!(at(1_000.0 - EDGE_UM - 2.5), 1.0);
+            assert_eq!(at(1_000.0 + EDGE_UM + 2.5), 0.0);
+            let steps: Vec<f64> = (0..=5_000)
+                .map(|k| 1_000.0 - EDGE_UM - 2.5 + 0.05 * f64::from(k))
+                .collect();
+            let partly: Vec<f64> = steps
+                .iter()
+                .copied()
+                .filter(|&r| {
+                    let w = at(r);
+                    w > 0.0 && w < 1.0
+                })
+                .collect();
+            let (first, last) = (partly[0], partly[partly.len() - 1]);
+            assert!(
+                (2.5..=8.0).contains(&(last - first)),
+                "ray {ray}: {first} to {last}"
+            );
+            assert!(steps.windows(2).all(|w| at(w[1]) <= at(w[0])), "ray {ray}");
+            moved.push(f64::midpoint(first, last) - 1_000.0);
+        }
+        // The noise moves the edge in and out, by no more than its reach.
+        assert!(moved.iter().all(|m| m.abs() <= EDGE_UM), "{moved:?}");
+        assert!(
+            moved.iter().any(|m| *m > 10.0) && moved.iter().any(|m| *m < -10.0),
+            "{moved:?}"
+        );
+    }
+
+    #[test]
+    fn a_sections_pieces_are_refused_too_many_too_small_too_large_or_nowhere() {
+        let piece = |centre: [f64; 2], radii: [f64; 2]| Piece { centre, radii };
+        let ok = piece([0.0, 0.0], [200.0, 50_000.0]);
+        assert!(Pieces::new(&[ok; MOST_PIECES]).is_ok());
+        let refused = |pieces: &[Piece], why: &str| {
+            let e = Pieces::new(pieces).unwrap_err();
+            assert!(e.message().contains(why), "{pieces:?}: {e}");
+        };
+        refused(&[ok; MOST_PIECES + 1], "a section in 5 pieces: at most 4");
+        refused(&[ok, piece([0.0, 0.0], [199.0, 500.0])], "piece 2 at");
+        refused(
+            &[piece([0.0, 0.0], [500.0, 50_001.0])],
+            "half-widths of 200 to 50,000 µm",
+        );
+        refused(
+            &[piece([f64::NAN, 0.0], [500.0, 500.0])],
+            "a middle on the slide",
+        );
+        refused(
+            &[piece([0.0, 2e6], [500.0, 500.0])],
+            "a middle on the slide",
+        );
     }
 }
