@@ -1804,18 +1804,25 @@ mod tests {
         );
         // A raster of 2 × 2 tiles about the example's place, for the plan's field of 1,000 ×
         // 800 µm; and the stitch of the dataset it made.
-        let raster = &fake.posted("/scan/scan")[1];
-        assert!(
-            raster.contains(r#""name":"raster 7""#)
-                && raster.contains(r#""kind":"snake""#)
-                && raster.contains(r#""x0":7050.0,"x1":8950.0,"y0":5240.0,"y1":6760.0"#)
-                && raster.contains(r#""overlap":0.1"#),
-            "{raster}"
-        );
-        let id = |request: &str| {
-            let body: Value = serde_json::from_str(request.splitn(3, ' ').nth(2).unwrap()).unwrap();
-            body["id"].as_str().unwrap().to_string()
+        // Bodies are compared as JSON: the workspace's build keeps their keys' order, and
+        // xtask's alone sorts them.
+        let body = |request: &str| -> Value {
+            serde_json::from_str(request.splitn(3, ' ').nth(2).unwrap()).unwrap()
         };
+        let raster = body(&fake.posted("/scan/scan")[1]);
+        assert_eq!(
+            raster,
+            json!({
+                "project": "soak",
+                "name": "raster 7",
+                "pattern": {
+                    "kind": "snake",
+                    "x0": 7050.0, "x1": 8950.0, "y0": 5240.0, "y1": 6760.0,
+                    "overlap": 0.1,
+                },
+            })
+        );
+        let id = |request: &str| body(request)["id"].as_str().unwrap().to_string();
         let stitched = format!(r#""parameters":{{"dataset":"{}"}}"#, id(&deleted[3]));
         assert!(
             workflows[1].contains(r#""workflow":"stitch.mosaic""#)
@@ -1984,9 +1991,12 @@ mod tests {
                 && posted[4].contains(r#""frames":4"#),
             "{posted:?}"
         );
+        // As JSON: the workspace's build keeps the keys' order, and xtask's alone sorts them.
+        let (load, sample) = posted[5].split_at(posted[5].find('{').unwrap());
+        assert_eq!(load, "POST /simulation/load ");
         assert_eq!(
-            posted[5],
-            r#"POST /simulation/load {"folds":false,"seed":3,"thickness":4.0}"#
+            serde_json::from_str::<Value>(sample).unwrap(),
+            json!({ "seed": 3, "thickness": 4.0, "folds": false })
         );
         assert!(
             posted[6].starts_with("POST /pipeline/save_recipe"),
