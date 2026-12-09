@@ -138,7 +138,13 @@ pub fn mjpeg_rate(addr: SocketAddr, path: &str, time: Duration) -> Fallible<f64>
     let (mut first, mut last, mut frames) = (None, None, 0_u32);
     let (mut tail, mut buffer) = (Vec::new(), [0_u8; 1 << 16]);
     while first.is_none_or(|first: std::time::Instant| first.elapsed() < time) {
-        let n = s.read(&mut buffer)?;
+        // A read with a timeout is ended by any signal to the process, SA_RESTART or not
+        // (signal(7)): it is read again, as `mjpeg_frame`'s is.
+        let n = match s.read(&mut buffer) {
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(format!("{path}: {e}").into()),
+        };
         if n == 0 {
             return Err(format!("{path}: the stream ended").into());
         }
