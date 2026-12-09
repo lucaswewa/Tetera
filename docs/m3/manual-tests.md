@@ -466,14 +466,14 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 
 ## Checkpoint D: a histo scan, zoomed from the whole slide to its nuclei
 
-The owner runs this; the agent ran its demo at P3.09b″, under the owner's standing approval, all but the look in a browser.
+The owner runs this. The agent ran its demo at P3.09b″, under the owner's standing approval, and at P3.10 looked at its page in a headless Chromium ([what it found](notes/P3.10-milestone-3-close.md#checkpoint-ds-page-looked-at)).
 
 - **Prerequisites:** `main` after P3.09b″; the CUDA toolkit in WSL, and the GPU; some 45 GB free on C: for G2; a browser on Windows.
 - [ ] `cargo xtask gate checkpoint` — expect G2 to pass on a fresh clone.
 - [ ] `cargo run --release -p tetera-api --features cuda --example histo-scan -- --page` — expect, as [P3.09b″'s entry](#p309b-the-slides-section-and-checkpoint-d) says: 10× calibrated; the section in two pieces; the scan of 10 × 8 mm in some 7 min, its progress as it goes, the overview, the focus map, then each region's tiles and stitch; some 61 tiles over the tissue, of 90 in the whole grid; each region's tiles within a pixel of their truths, and each tile's z within a quarter of the depth of field; then the page's address, and `Open it in a browser; Enter ends.`
-- [ ] Open the address in a browser on Windows — expect the slide, the overview's picture, and over it the two regions' mosaics, each where its piece of tissue is, their edges meeting the slide's tissue without a step.
+- [ ] Open the address in a browser on Windows — expect the slide, the overview's picture, its glass white, and over it the two regions' mosaics, each where its piece of tissue is. **Known faults** (P3.10): the mosaics are darker than the slide, their glass grey against its white, and black margins run along their edges where no tile reached.
 - [ ] Zoom into a region, with the wheel or `+`, from the whole slide to a single nucleus — expect the picture sharpening level by level, its tiles loading as they come into view, down to single nuclei, each some 30 of the mosaic's pixels across; the zoom stops at 32 screen pixels to a mosaic's pixel.
-- [ ] Pan across a region's edge onto the glass — expect the mosaic's tissue to end in the overview's glass, and between the regions the slide alone.
+- [ ] Pan across a region's edge onto the glass — expect the mosaic's grey glass, its black margin, then the slide's white glass; and between the regions the slide alone.
 - [ ] Press Enter in the terminal — expect `exit 0`, and the run's data removed.
 - **Result:** see [P3.09b″'s notes](notes/P3.09b3-the-sections-pieces.md#checkpoint-d).
 

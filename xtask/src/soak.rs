@@ -511,6 +511,9 @@ pub fn run(root: &Path, opts: &Options) -> Result<bool, String> {
 /// How long the server may take to stop.
 const STOP: Duration = Duration::from_secs(30);
 
+/// The camera's exposure through the soak, ms.
+const EXPOSURE_MS: f64 = 5.0;
+
 /// How a server is watched, by its process's number.
 struct Watch<'a> {
     /// What a look at it finds: each [`WATCHED`] series' value.
@@ -547,6 +550,15 @@ fn soak(
 ) -> Result<bool, String> {
     ready(addr, server, opts.limits.ready)?;
     let limits = opts.limits;
+    // The exposure the examples calibrate at: the camera's own puts the bare slide past the
+    // 90 % of full scale that a flat may reach. Read back, as a refused write answers too.
+    http(addr, "PUT", "/camera/exposure", Some(&json!(EXPOSURE_MS)))?;
+    let exposure = get(addr, "/camera/exposure")?;
+    if exposure.as_f64() != Some(EXPOSURE_MS) {
+        return Err(format!(
+            "the camera's exposure is {exposure}, not {EXPOSURE_MS} ms"
+        ));
+    }
     invoke(addr, "/camera/start_streaming", json!({}), limits)?;
     let _ = invoke(
         addr,
@@ -1353,12 +1365,13 @@ mod tests {
     }
 
     /// What the fake server does: its batches fail, it has no preview, it begins listening
-    /// only after `late`, its jobs or its invocations take that long to end, or its stitch never
-    /// ends.
+    /// only after `late`, its jobs or its invocations take that long to end, its stitch never
+    /// ends, or it refuses the exposure.
     #[derive(Clone, Copy, Default)]
     pub(super) struct Behaves {
         batches_fail: bool,
         endless_stitch: bool,
+        exposure_refused: bool,
         faulty: bool,
         no_preview: bool,
         late: Option<Duration>,
@@ -1427,6 +1440,8 @@ mod tests {
         jobs: std::collections::HashMap<String, (Value, Option<String>, bool, Instant)>,
         /// The jobs that never end, until cancelled.
         endless: std::collections::HashSet<String>,
+        /// The camera's exposure, as last put.
+        exposure: Option<Value>,
     }
 
     fn answer(
@@ -1504,6 +1519,19 @@ mod tests {
                 "200 OK",
                 &json!({ "level": level, "subsystems": [camera, stage] }),
             );
+        } else if path == "/camera/exposure" {
+            if method == "PUT" && behaves.exposure_refused {
+                reply(&mut s, "422 No", &json!({ "error": "no such exposure" }));
+            } else if method == "PUT" {
+                st.exposure = Some(body);
+                reply(&mut s, "200 OK", &Value::Null);
+            } else {
+                reply(
+                    &mut s,
+                    "200 OK",
+                    &st.exposure.clone().unwrap_or(json!(20.0)),
+                );
+            }
         } else if method == "GET" && path == "/simulation/sample" {
             reply(
                 &mut s,
@@ -1924,7 +1952,15 @@ mod tests {
             "{}",
             std::fs::read_to_string(dir.join("summary.md")).unwrap()
         );
-        // First the camera, the project and a master dark; then the cycles.
+        // First the camera's exposure, read back; then the camera, the project and a master
+        // dark; then the cycles.
+        let requests = fake.requests();
+        let at = |r: &str| requests.iter().position(|q| q.starts_with(r)).unwrap();
+        assert!(
+            at("PUT /camera/exposure 5.0") < at("GET /camera/exposure")
+                && at("GET /camera/exposure") < at("POST /camera/start_streaming"),
+            "{requests:?}"
+        );
         let posted: Vec<String> = fake
             .requests()
             .into_iter()
@@ -2125,6 +2161,23 @@ mod tests {
             asked.elapsed()
         );
         assert!(invoke(pending.addr, "/camera/start_streaming", json!({}), LIMITS).is_ok());
+    }
+
+    #[test]
+    fn a_soak_whose_exposure_isnt_taken_stops_at_its_start() {
+        let fake = Fake::start(Behaves {
+            exposure_refused: true,
+            ..Behaves::default()
+        });
+        let (dir, mut server) = (scratch("exposure"), sleeper());
+        let e = soaked(&dir, fake.addr, &mut server, &|_| [None; SERIES]).unwrap_err();
+        assert!(e.contains("the camera's exposure is 20.0, not 5 ms"), "{e}");
+        assert!(
+            fake.posted("/calibration/dark").is_empty(),
+            "nothing after it"
+        );
+        let _ = server.kill();
+        let _ = server.wait();
     }
 
     #[test]

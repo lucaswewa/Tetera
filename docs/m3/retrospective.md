@@ -102,16 +102,27 @@ Each phase's second estimate, made before its code, against the lines that it ad
 - **Three advisories against `serde_json`** are ignored until 2026-12-21, with the owner's word, when the version that fixes them, 1.0.157, is two weeks old: none touches what Tetera does with it ([#106](https://github.com/lucaswewa/Tetera/pull/106), [#114](https://github.com/lucaswewa/Tetera/pull/114)).
 - **The disk filled again:** C: was down to 38 GB before a G2, on 2026-12-08. Old builds were removed.
 - **Mutants through another package's tests** timed out, as cargo-mutants' own limit is too short for them; `--timeout 300` is now given.
-- **A note was wrong.** P3.09b″'s said no browser was at hand to look at the deep-zoom page, but Playwright's Chromium, on this PC, had checked it at P3.03a′. P3.10 looked at Checkpoint D's page in it, and corrected the note.
+- **Checkpoint D's page has two faults a person would see:** the regions' mosaics are darker than the slide beneath them, their glass grey against its white, and black margins run along their edges where no tile reached. Each example had checked its numbers, not its look: P3.10 found them by looking at the page in a headless Chromium, which P3.09b″'s notes had wrongly said wasn't at hand. A task to mend them is offered to the owner.
 
 ## What was measured
 
-SPEED_TABLE
+**Speed** ([the baseline](../performance/m3-baseline.md)):
+
+| What | Goal | Measured |
+|---|---|---|
+| Stitching tiles of 5,472 × 3,648 | ≥ 0.33 a second: a 10 × 10 scan in 5 min | 0.35 a second |
+| A deep-zoom tile, the median | ≤ 10 ms the first time, ≤ 1 ms kept | 1.06 ms, 0.078 ms |
+| Depth from focus on 21 full frames, from reading to keeping | ≤ 15 s on the GPU, ≤ 30 s on the CPU | 12.4 s, 13.0 s |
+| Nuclei in a full frame at 20×, in a batch | ≤ 20 s | 12.3 s |
+| A brick of 512³ colour voxels | ≤ 1 s | 260 ms |
+
+Milestones 1's and 2's goals still hold: fifteen are met, and one is missed and explained, the simulated camera while the stage moves.
 
 LONG_RUN
 
 ## What later milestones inherit
 
+- **Before Checkpoint D, or with M4's viewer:** a histo scan's mosaics as white as its slide, and nothing black where no tile reached.
 - **For M4, the app:**
   - the viewers: a slide's layers, a volume in 3D with VTK.js (Q71), and slices asked for only as far as the screen shows;
   - picking places in the live view, for a list of places to scan;
