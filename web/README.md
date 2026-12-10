@@ -77,6 +77,8 @@ The controls are in [`src/ui/`](src/ui/) ([ADR-0038](../docs/adr/0038-components
 - **Every control takes the same five props,** `id`, `label`, `disabled`, `readonly` and `invalid`, with its value as `v-model`. A read-only control stays reachable by keyboard.
 - **Put a control in a `Field`** for its label, a hint and an error: the field names and describes it. Alone, its `label` is its name.
 - **`TextField`** for a line of text; **`NumberField`** for a number, read with a point whatever the locale, committed on Enter or when it loses focus, refused with a reason when it is out of range or not a number, and stepped by the arrows.
+- **`Checkbox`** and **`Switch`,** on reka-ui, on or off as `v-model`: Space turns a checkbox, Space or Enter a switch.
+- **`Button`** in four kinds, `primary` (one to a task), `outlined`, `danger` and `bare`, its label its text, an icon before it if asked; **`IconButton`,** its label required, as nothing else names it. Buttons take `id`, `label` and `disabled`, and tell a press as `click`.
 - **reka-ui** only where the pattern is intricate; an HTML element as it is where it does the work.
 
 ## Its rules

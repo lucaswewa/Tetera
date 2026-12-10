@@ -1,6 +1,7 @@
 // Covers: src/ui/, src/features/dev/, src/app/
-// The fields in Chromium (ADR-0038): every page so far passes axe in both themes, the controls'
-// page with a refusal showing too; and each field is reached and used by keyboard alone.
+// The controls in Chromium (ADR-0038): every page so far passes axe in both themes, the
+// controls' page with a refusal showing too; and each control is reached and used by keyboard
+// alone.
 
 import type { Page } from '@playwright/test'
 import { axeFaults } from './axe.ts'
@@ -35,25 +36,27 @@ for (const scheme of ['light', 'dark'] as const) {
   })
 }
 
-test('the fields are reached in order by Tab, the disabled ones passed over', async ({ page }) => {
+test('the controls are reached in order by Tab, the disabled ones passed over', async ({
+  page,
+}) => {
   await page.goto(PAGES.controls)
   await expect(page.locator('h1')).toBeVisible()
+  const inStates = ['text', 'number', 'checkbox', 'switch'].flatMap((kind) =>
+    ['enabled', 'readonly', 'invalid'].map((state) => `${kind}-${state}`),
+  )
+  const expected = [
+    'a',
+    ...inStates,
+    ...['text', 'number', 'checkbox', 'switch'].map((kind) => `${kind}-alone`),
+    ...['primary', 'outlined', 'danger', 'bare'].map((kind) => `button-${kind}`),
+    'icon-button',
+  ]
   const order: (string | undefined)[] = []
-  for (let i = 0; i < 9; i++) {
+  while (order.length < expected.length) {
     await page.keyboard.press('Tab')
     order.push(await focused(page))
   }
-  expect(order).toEqual([
-    'a',
-    'text-enabled',
-    'text-readonly',
-    'text-invalid',
-    'number-enabled',
-    'number-readonly',
-    'number-invalid',
-    'text-alone',
-    'number-alone',
-  ])
+  expect(order).toEqual(expected)
 })
 
 test('a text field, typed into; read-only, reached and not changed', async ({ page }) => {
@@ -112,4 +115,66 @@ test('a number field, by keyboard alone: committed, stepped, refused and taken b
   await page.keyboard.type('5')
   await page.keyboard.press('Enter')
   await expect(value(page, 'number-readonly')).toHaveText('Value: 10')
+})
+
+test('a checkbox by Space alone, not Enter; read-only, reached and not changed; its label a target', async ({
+  page,
+}) => {
+  await page.goto(PAGES.controls)
+  const box = control(page, 'checkbox-enabled').getByRole('checkbox')
+  await box.focus()
+  await page.keyboard.press('Space')
+  await expect(box).toHaveAttribute('aria-checked', 'true')
+  await expect(value(page, 'checkbox-enabled')).toHaveText('Value: true')
+  await page.keyboard.press('Enter')
+  await expect(value(page, 'checkbox-enabled'), 'Enter is not for a checkbox').toHaveText(
+    'Value: true',
+  )
+  await page.keyboard.press('Space')
+  await expect(value(page, 'checkbox-enabled')).toHaveText('Value: false')
+
+  await page.keyboard.press('Tab')
+  expect(await focused(page)).toBe('checkbox-readonly')
+  for (const key of ['Space', 'Enter']) {
+    await page.keyboard.press(key)
+    await expect(value(page, 'checkbox-readonly'), key).toHaveText('Value: true')
+  }
+
+  // The field's label, pressed by the pointer, turns the checkbox it labels.
+  await control(page, 'checkbox-enabled').locator('label').click()
+  await expect(value(page, 'checkbox-enabled')).toHaveText('Value: true')
+})
+
+test('a switch by Space and by Enter; read-only, reached and not changed', async ({ page }) => {
+  await page.goto(PAGES.controls)
+  const toggle = control(page, 'switch-enabled').getByRole('switch')
+  await toggle.focus()
+  await page.keyboard.press('Space')
+  await expect(toggle).toHaveAttribute('aria-checked', 'true')
+  await expect(value(page, 'switch-enabled')).toHaveText('Value: true')
+  await page.keyboard.press('Enter')
+  await expect(value(page, 'switch-enabled')).toHaveText('Value: false')
+
+  await page.keyboard.press('Tab')
+  expect(await focused(page)).toBe('switch-readonly')
+  for (const key of ['Space', 'Enter']) {
+    await page.keyboard.press(key)
+    await expect(value(page, 'switch-readonly'), key).toHaveText('Value: true')
+    await expect(control(page, 'switch-readonly').getByRole('switch')).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+  }
+})
+
+test('each button pressed by Enter and by Space; the icon button named', async ({ page }) => {
+  await page.goto(PAGES.controls)
+  const pressed = control(page, 'pressed')
+  await expect(page.getByRole('button', { name: 'Close' })).toHaveCount(2)
+  await control(page, 'button-primary').focus()
+  for (const kind of ['primary', 'outlined', 'danger', 'bare', 'close']) {
+    await page.keyboard.press(kind === 'outlined' || kind === 'bare' ? 'Space' : 'Enter')
+    await expect(pressed, kind).toHaveText(`Value: "${kind}"`)
+    await page.keyboard.press('Tab')
+  }
 })
