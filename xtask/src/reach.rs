@@ -25,6 +25,9 @@ pub const REACHES_PYTHON: &[&str] = &[
     "extensions/samples/python/",
 ];
 
+/// The app's folder: a change there reaches the app's steps (G1w, P4.01a), and no package.
+pub const REACHES_WEB: &str = "web/";
+
 /// A workspace member and its folder, as reach sees them.
 #[derive(Debug, Clone)]
 pub struct PackageDir {
@@ -43,6 +46,8 @@ pub struct Reach {
     pub packages: BTreeMap<String, String>,
     /// Why the Python steps run, when the change reaches Python code.
     pub python: Option<String>,
+    /// Why the app's steps run, when the change reaches the app.
+    pub web: Option<String>,
 }
 
 /// Works out what `changed` reaches. `edges` are the members' dependencies as (dependent,
@@ -59,6 +64,11 @@ pub fn compute(
         if REACHES_PYTHON.iter().any(|dir| path.starts_with(dir)) {
             reach
                 .python
+                .get_or_insert_with(|| format!("changed: `{path}`"));
+        }
+        if path.starts_with(REACHES_WEB) {
+            reach
+                .web
                 .get_or_insert_with(|| format!("changed: `{path}`"));
         }
         let rule = REACHES_EVERYTHING
@@ -79,6 +89,9 @@ pub fn compute(
         }
     }
     if reach.everything.is_some() {
+        reach
+            .web
+            .get_or_insert_with(|| "everything is reached".to_string());
         reach.packages = packages
             .iter()
             .map(|p| (p.name.clone(), "everything is reached".to_string()))
@@ -250,6 +263,33 @@ mod tests {
     }
 
     #[test]
+    fn the_apps_files_reach_the_apps_steps_and_no_package() {
+        for path in [
+            "web/src/app/App.vue",
+            "web/package-lock.json",
+            "web/package.json",
+            "web/eslint.config.js",
+        ] {
+            let r = reached(&[path, "docs/README.md"], true);
+            assert_eq!(r.web, Some(format!("changed: `{path}`")));
+            assert!(r.packages.is_empty() && r.everything.is_none(), "{path}");
+        }
+        // The gates' code reaches the app's steps, as it reaches every check.
+        let r = reached(&["xtask/src/web.rs"], false);
+        assert_eq!(r.web.as_deref(), Some("everything is reached"));
+        // Another folder's name that only starts alike, and docs, reach nothing of it.
+        let r = reached(
+            &[
+                "webby/a.ts",
+                "docs/m4/phases.md",
+                "crates/tetera-api/web/x.ts",
+            ],
+            true,
+        );
+        assert_eq!(r.web, None);
+    }
+
+    #[test]
     fn docs_reach_nothing() {
         let r = reached(
             &[
@@ -261,6 +301,7 @@ mod tests {
         );
         assert!(r.everything.is_none());
         assert!(r.packages.is_empty());
+        assert!(r.web.is_none() && r.python.is_none());
     }
 
     #[test]

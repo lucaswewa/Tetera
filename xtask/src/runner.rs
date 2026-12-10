@@ -8,6 +8,7 @@ use crate::metadata::Metadata;
 use crate::mutants;
 use crate::reach::{self, PackageDir, Reach};
 use crate::stress;
+use crate::web;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -165,6 +166,7 @@ fn work_out_reach(
                 .map(|p| (p.name.clone(), "everything".to_string()))
                 .collect(),
             python: None,
+            web: Some(format!("{} runs everything", opts.level.gate())),
         };
         let merge_base = if opts.mutants && !opts.in_clone {
             Some(reach::changed_files(root, base)?.0)
@@ -257,6 +259,12 @@ fn execute(
             }
             run_command(cmd, "cargo", log, limit_secs.map(Duration::from_secs))
         }
+        Action::Npm { args, limit_secs } => {
+            let mut cmd = Command::new(web::npm());
+            cmd.args(args).current_dir(root.join(web::DIR));
+            run_command(cmd, "npm", log, Some(Duration::from_secs(*limit_secs)))
+        }
+        Action::NpmCi => npm_ci(&root.join(web::DIR), log),
         Action::Uv { args, limit_secs } => {
             let uv = std::env::var("TETERA_UV").unwrap_or_else(|_| "uv".to_string());
             let mut cmd = Command::new(uv);
@@ -284,6 +292,31 @@ fn execute(
             }
             Err(e) => failed(e),
         },
+    }
+}
+
+/// `npm ci` in the app's folder `dir`, when its `node_modules` wasn't made from its lock; then
+/// the lock it was made from is recorded.
+fn npm_ci(dir: &Path, log: &Path) -> StepResult {
+    let why = match web::ci_needed(dir) {
+        Ok(Some(why)) => why,
+        Ok(None) => {
+            let note = "`node_modules` was made from the lock";
+            let _ = std::fs::write(log, format!("{note}.\n"));
+            return StepResult::new(Status::Skip, Duration::ZERO, note);
+        }
+        Err(e) => return StepResult::new(Status::Fail, Duration::ZERO, e),
+    };
+    let mut cmd = Command::new(web::npm());
+    cmd.args(["ci", "--no-audit", "--no-fund"]).current_dir(dir);
+    let limit = Some(Duration::from_secs(gate::NPM_CI_LIMIT_SECS));
+    let result = run_command(cmd, "npm", log, limit);
+    if result.status != Status::Pass {
+        return result;
+    }
+    match web::record_lock(dir) {
+        Ok(()) => StepResult::new(Status::Pass, result.elapsed, why),
+        Err(e) => StepResult::new(Status::Fail, result.elapsed, e),
     }
 }
 
@@ -439,8 +472,8 @@ pub fn render(s: &Summary) -> String {
     out += "\n## What the change reaches\n\n";
     if let Some(why) = &s.reach.everything {
         out += &format!("Everything: {why}.\n");
-    } else if s.reach.packages.is_empty() && s.reach.python.is_none() {
-        out += "No package: no package holds a changed file.\n";
+    } else if s.reach.packages.is_empty() && s.reach.python.is_none() && s.reach.web.is_none() {
+        out += "Nothing: no package, and not the app, holds a changed file.\n";
     } else {
         if s.opts.level == Level::Quick {
             out += "The changed packages (the quick gate leaves out their dependents):\n\n";
@@ -450,6 +483,9 @@ pub fn render(s: &Summary) -> String {
         }
         if let Some(why) = &s.reach.python {
             out += &format!("- Python: {why}\n");
+        }
+        if let Some(why) = &s.reach.web {
+            out += &format!("- The app, in `web/`: {why}\n");
         }
     }
 
@@ -484,6 +520,7 @@ mod tests {
             )]
             .into(),
             python: Some("changed: `python/a.py`".into()),
+            web: Some("changed: `web/src/main.ts`".into()),
         };
         let step = |name: &str, status| {
             (
@@ -518,6 +555,7 @@ mod tests {
         assert!(text.contains("- **Result:** FAIL, 1 step(s)"));
         assert!(text.contains("- `tetera-core`: changed: `crates/tetera-core/src/lib.rs`"));
         assert!(text.contains("- Python: changed: `python/a.py`\n"));
+        assert!(text.contains("- The app, in `web/`: changed: `web/src/main.ts`\n"));
         assert!(text.contains("| 2 | tests | FAIL | 1.5 s | a / b |  |"));
         assert!(text.contains("| 3 | cuda | skip |"));
     }
@@ -561,6 +599,7 @@ mod tests {
             everything: None,
             packages: [("tetera-core".to_string(), "changed".to_string())].into(),
             python: None,
+            web: None,
         };
         let text = render(&Summary {
             opts: &opts,
