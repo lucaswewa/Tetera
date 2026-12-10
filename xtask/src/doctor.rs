@@ -170,7 +170,10 @@ fn checks(root: &Path) -> Vec<Check> {
     let browsers = root.join("web/node_modules/playwright-core/browsers.json");
     out.push(chromium_check(
         std::fs::read_to_string(browsers).ok().as_deref(),
-        &browsers_folder(),
+        &browsers_folder(
+            std::env::var_os("PLAYWRIGHT_BROWSERS_PATH"),
+            std::env::var_os("HOME"),
+        ),
     ));
     out.push(tool("uv", "uv", &["--version"], Need::Now));
     out
@@ -253,12 +256,15 @@ pub fn node_check(found: Option<String>) -> Check {
     }
 }
 
-/// Where Playwright keeps its browsers: `PLAYWRIGHT_BROWSERS_PATH`, or its cache in the home.
-pub fn browsers_folder() -> std::path::PathBuf {
-    match std::env::var_os("PLAYWRIGHT_BROWSERS_PATH") {
+/// Where Playwright keeps its browsers: `PLAYWRIGHT_BROWSERS_PATH`, given as `set`, or its
+/// cache in the `home` folder.
+pub fn browsers_folder(
+    set: Option<std::ffi::OsString>,
+    home: Option<std::ffi::OsString>,
+) -> std::path::PathBuf {
+    match set {
         Some(path) => path.into(),
-        None => std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
-            .join(".cache/ms-playwright"),
+        None => std::path::PathBuf::from(home.unwrap_or_default()).join(".cache/ms-playwright"),
     }
 }
 
@@ -477,15 +483,16 @@ mod tests {
     fn playwrights_chromium_is_the_build_its_browsers_json_names() {
         let folder = std::env::temp_dir().join(format!("xtask-chromium-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
+        // The two builds differ here, so one can't be taken for the other.
         let browsers = r#"{"browsers": [
+            {"name": "chromium-headless-shell", "revision": "1247"},
             {"name": "chromium", "revision": "1248"},
-            {"name": "chromium-headless-shell", "revision": "1248"},
             {"name": "firefox", "revision": "1555"}]}"#;
         let missing = chromium_check(Some(browsers), &folder);
         assert_eq!(missing.status, Status::Missing);
         assert!(missing.detail.contains("build 1248"), "{}", missing.detail);
         assert!(!passes(&[missing]), "needed now");
-        for dir in ["chromium-1248", "chromium_headless_shell-1248"] {
+        for dir in ["chromium-1248", "chromium_headless_shell-1247"] {
             std::fs::create_dir_all(folder.join(dir)).unwrap();
         }
         assert_eq!(
@@ -493,15 +500,23 @@ mod tests {
             Status::Missing,
             "a folder without its marker is a download cut short"
         );
-        for dir in ["chromium-1248", "chromium_headless_shell-1248"] {
-            std::fs::write(folder.join(dir).join("INSTALLATION_COMPLETE"), "").unwrap();
-        }
+        std::fs::write(folder.join("chromium-1248/INSTALLATION_COMPLETE"), "").unwrap();
+        assert_eq!(
+            chromium_check(Some(browsers), &folder).status,
+            Status::Missing,
+            "the browser without its headless shell"
+        );
+        std::fs::write(
+            folder.join("chromium_headless_shell-1247/INSTALLATION_COMPLETE"),
+            "",
+        )
+        .unwrap();
         let found = chromium_check(Some(browsers), &folder);
         assert_eq!(
             (found.status, found.detail.as_str()),
             (Status::Ok, "build 1248, for the app's specs")
         );
-        let other = browsers.replace("1248", "1250");
+        let other = browsers.replace("1247", "1250");
         assert_eq!(
             chromium_check(Some(&other), &folder).status,
             Status::Missing,
@@ -513,6 +528,14 @@ mod tests {
             "npm ci not yet run"
         );
         assert_eq!(chromium_check(Some("{}"), &folder).status, Status::Warn);
+        assert_eq!(
+            browsers_folder(Some("/opt/pw".into()), Some("/home/u".into())),
+            std::path::PathBuf::from("/opt/pw")
+        );
+        assert_eq!(
+            browsers_folder(None, Some("/home/u".into())),
+            std::path::PathBuf::from("/home/u/.cache/ms-playwright")
+        );
         std::fs::remove_dir_all(&folder).unwrap();
     }
 

@@ -1,7 +1,7 @@
 // Vite builds the app, and Vitest tests it (ADR-0035).
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vitest/config'
-import { recordPackages } from './vite/packages'
+import { recordPackages } from './vite/packages.ts'
 
 export default defineConfig({
   // Relative, so the same build runs at a server's root or under a folder.

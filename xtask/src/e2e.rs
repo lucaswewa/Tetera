@@ -252,6 +252,10 @@ mod tests {
         let web = std::env::temp_dir().join(format!("xtask-e2e-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&web);
         assert_eq!(read(&web).unwrap(), [], "no folder, no specs");
+        std::fs::create_dir_all(&web).unwrap();
+        std::fs::write(web.join(DIR), "").unwrap();
+        assert!(read(&web).is_err(), "a file where the folder should be");
+        std::fs::remove_file(web.join(DIR)).unwrap();
         std::fs::create_dir_all(web.join(DIR)).unwrap();
         std::fs::write(web.join("e2e/b.spec.ts"), "// Covers: src/b/\n").unwrap();
         std::fs::write(web.join("e2e/a.spec.ts"), "// Covers: src/a/, index.html\n").unwrap();

@@ -441,6 +441,8 @@ mod tests {
         assert_eq!(parse(&args(&["--smoke"])).unwrap().mode, Mode::Smoke);
         for (wrong, says) in [
             (&["--dev", "--smoke"][..], "one of"),
+            (&["--smoke", "--dev"], "one of"),
+            (&["--dev", "--dev"], "one of"),
             (&["--port"], "needs a value"),
             (&["--port", "eighty"], "eighty"),
             (&["--smoke", "--port", "8312"], "its own port"),
@@ -550,6 +552,10 @@ mod tests {
         );
         assert_eq!(expected("/assets/a.js"), "text/javascript");
         assert_eq!(expected("/assets/a.css"), "text/css");
+        assert_eq!(expected("/assets/a.mjs"), "text/javascript");
+        assert_eq!(expected("/assets/a.svg"), "image/svg+xml");
+        assert_eq!(expected("/assets/a.woff2"), "font/woff2");
+        assert_eq!(expected("/assets/a.png"), "image/png");
         assert_eq!(expected("/assets/a.bin"), "");
         assert_eq!(
             listening("tetera-server: listening on http://127.0.0.1:40123"),

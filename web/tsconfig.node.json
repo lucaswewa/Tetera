@@ -5,7 +5,8 @@
     "types": ["node"],
     "tsBuildInfoFile": "./node_modules/.tmp/node.tsbuildinfo",
     "allowJs": true,
-    "checkJs": true
+    "checkJs": true,
+    "allowImportingTsExtensions": true
   },
   "include": ["vite.config.ts", "eslint.config.js", "eslint/**/*.js", "vite/**/*.ts"],
   "exclude": ["vite/**/*.test.ts"]

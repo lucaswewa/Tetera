@@ -288,12 +288,22 @@ mod tests {
     #[test]
     fn each_type_comes_from_the_extension() {
         for (name, kind) in [
-            ("a.css", "text/css; charset=utf-8"),
+            ("a.html", "text/html; charset=utf-8"),
+            ("a.js", "text/javascript; charset=utf-8"),
             ("a.mjs", "text/javascript; charset=utf-8"),
+            ("a.css", "text/css; charset=utf-8"),
+            ("a.json", "application/json"),
+            ("a.js.map", "application/json"),
             ("a.svg", "image/svg+xml"),
             ("a.png", "image/png"),
-            ("a.json", "application/json"),
+            ("a.jpg", "image/jpeg"),
+            ("a.jpeg", "image/jpeg"),
+            ("a.webp", "image/webp"),
+            ("a.ico", "image/x-icon"),
+            ("a.woff2", "font/woff2"),
+            ("a.woff", "font/woff"),
             ("a.wasm", "application/wasm"),
+            ("a.txt", "text/plain; charset=utf-8"),
             ("a", "application/octet-stream"),
             ("a.unknown", "application/octet-stream"),
         ] {
