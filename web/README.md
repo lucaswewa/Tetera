@@ -66,6 +66,9 @@ The look is [`src/ui/tokens.css`](src/ui/tokens.css), the only file where a colo
 - **The scheme** follows the computer, unless the root's `data-theme` is `light` or `dark`. **The accent** is `data-accent`, on the root or any element, one of nine in [`src/ui/theme.ts`](src/ui/theme.ts).
 - **The pairs** that may meet are in [`src/ui/pairs.ts`](src/ui/pairs.ts): text at 4.5 to 1, a control's line at 3. A test measures each from the stylesheet, in both schemes with every accent. A new pair goes in that list, and passes, before a component uses it.
 - **Sizes** are in `rem`, and every `--control…` is at least 24 px; motion is `--motion-short` and `--motion-long`, zero for a reader who asks for less.
+- **The look the reader chose,** a theme (System, Light or Dark) and an accent, is the store in [`src/features/theme/look.ts`](src/features/theme/look.ts), kept by the browser under `tetera.look`. The lines in [`index.html`](index.html) apply it before the first paint; a test holds them to the store's reading, so a change to one is made to both.
+- **Icons** are Material Symbols, outlined, at weight 300: add a file from `@material-symbols/svg-300/outlined/` to [`src/ui/icons.ts`](src/ui/icons.ts) under the app's name for it, then `<Icon name="…" />`. Beside text it is hidden from screen readers; alone, give it a `label`.
+- **The gallery,** `#/dev/gallery`, shows every token, accent and icon, with the look's chooser.
 
 ## Its rules
 

@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { takeConsole } from '../../test/console'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, RouterView } from 'vue-router'
@@ -34,6 +34,38 @@ describe('the app', () => {
     await flushPromises()
     expect(window.location.hash).toBe('#/')
     expect(router.options.history.base).toContain('#')
+  })
+})
+
+describe("the app's look", () => {
+  it('is applied from the start, and the gallery chooses it', async () => {
+    const kept = new Map([['tetera.look', '{"theme":"dark","accent":"fern"}']])
+    const root = document.createElement('html')
+    const app = createTeteraApp(createMemoryHistory(), {
+      kept: { read: (key) => kept.get(key), keep: (key, value) => kept.set(key, value) },
+      computer: { scheme: () => 'light', onScheme: () => () => undefined },
+      root,
+    })
+    expect({ ...root.dataset }).toEqual({ theme: 'dark', accent: 'fern' })
+    const mounted = document.createElement('div')
+    document.body.append(mounted)
+    app.mount(mounted)
+    const router = app.config.globalProperties.$router
+    await router.push('/dev/gallery')
+    // The chooser is loaded when first shown.
+    const theme = await vi.waitFor(() => {
+      const select = mounted.querySelector('select')
+      if (select === null) throw new Error('the chooser is still loading')
+      return select
+    })
+    expect(mounted.querySelector('h1')?.textContent).toBe(en.gallery.title)
+    expect(theme?.value).toBe('dark')
+    theme.value = 'light'
+    theme.dispatchEvent(new Event('change'))
+    expect({ ...root.dataset }).toEqual({ theme: 'light', accent: 'fern' })
+    expect(kept.get('tetera.look')).toBe('{"theme":"light","accent":"fern"}')
+    app.unmount()
+    mounted.remove()
   })
 })
 

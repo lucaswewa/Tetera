@@ -107,6 +107,11 @@ export default defineConfig([
     },
   },
   {
+    // A component in `ui/` is named for what it is: `Icon`, `Button` (ADR-0037).
+    files: ['src/ui/**/*.vue'],
+    rules: { 'vue/multi-word-component-names': 'off' },
+  },
+  {
     files: ['src/**/*.{ts,vue}'],
     plugins: { tetera: layers },
     rules: { 'tetera/layers': ['error', { src }] },
