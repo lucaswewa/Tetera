@@ -19,6 +19,8 @@ export default defineConfig({
   use: {
     browserName: 'chromium',
     viewport: { width: 1440, height: 900 },
+    // Every spec asks for less motion, as a reader may (ADR-0035): nothing waits on a transition.
+    reducedMotion: 'reduce',
     trace: 'retain-on-failure',
   },
 })

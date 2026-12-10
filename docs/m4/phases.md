@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approval** of 2026-12-09 for P4.01 to P4.05, with the owner's answers on merging, specs and npm packages, and the agent's to Q74–Q81 |
-| Covers | The app's foundations, P4.01 to P4.05: the plan's five phases split into eleven, and P4.01a′ from P4.01a's split before its code: twelve. P4.06 to P4.12 are specified when the owner approves them |
+| Covers | The app's foundations, P4.01 to P4.05: the plan's five phases split into eleven, and P4.01a′ and P4.02a′ from splits before their code: thirteen. P4.06 to P4.12 are specified when the owner approves them |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.13](../implementation-plan.md#613-the-frontend-m4) gives the design, its [§9](../implementation-plan.md#milestone-4-frontend) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | M3 as merged (`5b45dc8`); [M3's retrospective](../m3/retrospective.md), how estimates went and what M4 inherits; [M1's](../m1/retrospective.md#what-later-milestones-inherit) and [M2's](../m2/retrospective.md) hand-offs to M4; OScope's documents on its app (its ADRs 0014, 0038–0049 and 0059, `look.md`, its M2 notes and retrospective), read for their ideas under ADR-0002 |
 
@@ -106,8 +106,9 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.01a](#p401a-the-apps-workspace) | The app's workspace | P3.10 | 920 | 1,200 | G1, G1w, G2 |
 | [P4.01a′](#p401a-the-apps-licences-and-advisories) | The app's licences and advisories | P4.01a | 640 | 830 | G1, G1w, G2 |
 | [P4.01b](#p401b-the-app-served-and-tested-end-to-end) | The app served, and tested end to end | P4.01a′ | 960 | 1,250 | G1, G1w, G2 |
-| [P4.02a](#p402a-tokens-and-themes) | Tokens and themes | P4.01b | 1,030 | 1,340 | G1, G1w |
-| [P4.02b](#p402b-the-controls) | The controls | P4.02a | 1,420 | 1,850 | G1, G1w |
+| [P4.02a](#p402a-tokens-and-their-contrast) | Tokens, and their contrast | P4.01b | 1,050 | 1,370 | G1, G1w |
+| [P4.02a′](#p402a-themes-icons-and-the-gallery) | Themes, icons and the gallery | P4.02a | 890 | 1,160 | G1, G1w |
+| [P4.02b](#p402b-the-controls) | The controls | P4.02a′ | 1,420 | 1,850 | G1, G1w |
 | [P4.02c](#p402c-choosers-and-what-floats) | Choosers, and what floats | P4.02b | 1,340 | 1,740 | G1, G1w |
 | [P4.03a](#p403a-the-typed-client) | The typed client | P4.02c | 1,140 | 1,480 | G1, G1w |
 | [P4.03b](#p403b-live-properties-and-the-connection) | Live properties, and the connection | P4.03a | 1,220 | 1,590 | G1, G1w |
@@ -115,7 +116,7 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.04b](#p404b-the-status-jobs-and-notifications) | The status, jobs and notifications | P4.04a | 1,160 | 1,510 | G1, G1w |
 | [P4.05a](#p405a-the-preview-client) | The preview client | P4.04b | 1,280 | 1,660 | G1, G1w |
 | [P4.05b](#p405b-zoom-pan-and-the-overlays) | Zoom, pan and the overlays | P4.05a | 1,400 | 1,820 | G1, G1w |
-| | **In all** | | **13,750** | **17,880** | |
+| | **In all** | | **14,660** | **19,070** | |
 
 **ADRs.** ADR-0034 went to M3's code that extensions share, so the plan's numbers for M4 and M5 move up by one, and P4.01b adds one:
 
@@ -123,7 +124,7 @@ Built in P4.01a and P4.01b, from plan §8:
 |---|---|---|
 | 0035 | The web app: its layers, state, routing and checks | P4.01a, amended in P4.01a′ |
 | 0036 | Serving the app, and testing it end to end | P4.01b |
-| 0037 | Design tokens and themes | P4.02a |
+| 0037 | Design tokens and themes | P4.02a, amended in P4.02a′ |
 | 0038 | Components on reka-ui | P4.02b, amended in P4.02c |
 | 0039 | The typed client and live properties | P4.03a, amended in P4.03b |
 | 0040 | The preview client | P4.05a, amended in P4.05b |
@@ -321,17 +322,17 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 
 ---
 
-## P4.02a: Tokens and themes
+## P4.02a: Tokens, and their contrast
 
 | | |
 |---|---|
-| Changes | `web/`: `ui/tokens.css`, `ui/icons.ts`, `ui/Icon.vue`, `features/theme/`, `features/dev/` |
+| Changes | `web/`: `ui/tokens.css`, `ui/base.css`, `ui/css.ts` (the stylesheet's reader and WCAG's contrast), `ui/pairs.ts`, the first page on the tokens; the specs' fixture |
 | Depends on | P4.01b |
 | ADRs | 0037 Design tokens and themes |
 | Gates | G1, G1w |
-| First estimate | code 560 (the tokens 270; the theme's store, kept through `host/`, 90; the icons' registry and `Icon` 60; the gallery's tokens and icons 140) · tests 450 (the contrast test and its reader of the stylesheet 260; the store 80; no colour outside the tokens 40; `Icon` 30; a spec 40) · examples 0 · docs-as-code 0 · glue 20 = **1,030** (1,340 at ×1.3) |
+| First estimate | From the spec's P4.02a, split before its code: code 580 (the tokens 240; the base styles 70; the stylesheet's reader and the contrast 170, in `ui/`, as P4.02a′'s gallery reads the stylesheet too; the pairs 70; the first page on the tokens 30) · tests 450 (the reader 140; every pair in each scheme with each accent, and the tokens' rules 110; no colour outside the tokens 60; the fixture, a page error failing a spec and reduced motion, 40; a spec, Chromium's values against the reader's, 100) · examples 0 · docs-as-code 0 · glue 20 = **1,050** (1,370 at ×1.3) |
 
-**Goal.** OScope's look, written fresh as tokens: two schemes and the computer's own, nine accents, compact sizes, every pair of colours the app uses readable.
+**Goal.** OScope's look, written fresh as tokens: two schemes and the computer's own, nine accents, compact sizes, and every pair of colours the app uses readable, proven from the stylesheet itself.
 
 **Scope.** From OScope's `look.md` and ADR-0041, its values taken as facts and written fresh:
 
@@ -347,16 +348,64 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 - **Compact density:** type, spacing and control sizes in rem; hairlines, corners and the focus ring in px. A target is never under 24 px.
 - **Type:** the system's typeface, its sizes and weights.
 - **Motion:** two durations and one curve, all zero when the reader asks for less.
-- **The theme:**
-  - `color-scheme` on the root; System, Light or Dark; System follows the computer while the page is open;
-  - the theme and the accent chosen in a store and kept through `host/`;
-  - a few lines in `index.html` apply them before the first paint. OScope's first frame showed the computer's theme until its store had read storage.
+- **The scheme:** `color-scheme: light dark` on the root, which follows the computer with no script; `data-theme` names one scheme. Choosing and keeping it is P4.02a′'s.
+- **The base styles:** a reset; the body's surface and type; the focus ring, 2 px of the accent's text colour 2 px away; the selection's tint; thin scrollbars; no animation or transition for a reader who asks for less.
 - **The contrast test:**
   - a list of allowed pairs: text at 4.5:1, a line that marks a control at 3:1;
   - each pair checked in both schemes with all nine accents;
   - read from the stylesheet itself, `var()`, `light-dark()` and `color-mix()` resolved.
   
   A colour written anywhere but `tokens.css` fails a test.
+- **The first page** takes its colours and type from the tokens.
+- **The specs' fixture,** as the app's shape asks: an uncaught page error fails a spec, and every spec asks for reduced motion.
+
+**Literature.** WCAG 2.2, success criteria 1.4.3 (contrast, minimum) and 1.4.11 (non-text contrast), with its relative luminance; 2.4.7 and 2.4.13 for the focus ring; 2.5.8 for targets. IEC 61966-2-1, sRGB's transfer function. CSS Color 5, `light-dark()` and `color-mix()`.
+
+**Ideas from OScope.** Its `look.md` (roles, values, accents, sizes) and ADR-0041 (colours in one file; roles, not shades; the theme as `color-scheme`; the accent as an attribute; pairs listed and tested). Its W0.2 notes: the pairs test found no fault in the look, and the rule on colours found one outside the tokens at once.
+
+**Out of scope.** Choosing and keeping the theme and the accent, icons, and the gallery (P4.02a′). Components (P4.02b, P4.02c). Densities other than compact. Screenshot baselines (P4.12).
+
+**Try it.** `cargo xtask app`, then the first page; switch the computer's own scheme in Windows' settings, and the page follows. In the browser's developer tools, set `data-theme` or `data-accent` on the root.
+
+**Done when.**
+
+- Every listed pair passes, in both schemes, with each accent.
+- A colour in a component fails the test.
+- Chromium's values for the tokens are the reader's.
+- The page follows the computer's scheme.
+
+**Tests.**
+
+- The stylesheet's reader: chains of `var()`, `light-dark()`, `color-mix()` with its percentages, and hex and `rgb()` colours; which rules reach the root.
+- Contrast: the luminance maths against known pairs; every role that is text in at least one listed pair.
+- The tokens' rules: the accents styled are those named; no target under 24 px; no motion for a reader who asks for less.
+- A spec: each colour token's value in Chromium, in both schemes and with each accent, against the reader's; the computer's scheme emulated.
+- **Broken on purpose:**
+  - muted text lightened below 4.5:1: the test names the pair, the scheme and the accent;
+  - `color-mix()`'s weights swapped in the reader: its unit test fails.
+
+**Open questions.** None.
+
+---
+
+## P4.02a′: Themes, icons and the gallery
+
+| | |
+|---|---|
+| Changes | `web/`: `features/theme/`, `host/` (storage, the computer's scheme), `index.html`, `ui/icons.ts`, `ui/Icon.vue`, `features/dev/` |
+| Depends on | P4.02a |
+| ADRs | 0037, amended |
+| Gates | G1, G1w |
+| First estimate | From the spec's P4.02a, split before its code: code 480 (the theme's store 80; `host/`'s storage and the computer's scheme 50; the lines in `index.html` 20; the chooser 50; the icons' registry and `Icon` 80; the gallery 170; its route and strings 30) · tests 400 (the store 110; the lines in `index.html` 40; `Icon` 60; the gallery 40; a spec 150) · examples 0 · docs-as-code 0 · glue 10 = **890** (1,160 at ×1.3) |
+
+**Goal.** The theme and the accent chosen and kept, and the first frame in them; icons drawn inline; and a page that shows every token.
+
+**Scope.**
+
+- **The theme:**
+  - System, Light or Dark; System follows the computer while the page is open;
+  - the theme and the accent chosen in a store and kept through `host/`; the store knows the scheme in use, for what the app draws itself;
+  - a few lines in `index.html` apply them before the first paint. OScope's first frame showed the computer's theme until its store had read storage.
 - **Icons:**
   - Material Symbols, outlined, weight 300, from `@material-symbols/svg-300`;
   - each one the app uses is imported as text into a registry, under the app's name for it;
@@ -368,31 +417,30 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
   - the accents, the type's sizes, and the icons;
   - a theme and accent switch.
 
-**Literature.** WCAG 2.2, success criteria 1.4.3 (contrast, minimum) and 1.4.11 (non-text contrast), with its relative luminance; CSS Color 5, `light-dark()` and `color-mix()`.
+**Literature.** WAI-ARIA 1.2, the `img` role and `aria-hidden`; Media Queries 5, `prefers-color-scheme`; CSSOM View, `matchMedia()` and its `change` event.
 
-**Ideas from OScope.** Its `look.md` (roles, values, accents, sizes) and ADR-0041 (colours in one file; roles, not shades; the theme as `color-scheme`; the accent as an attribute; pairs listed and tested; icons as a registry). Its W0.2 notes: the pairs test found no fault in the look.
+**Ideas from OScope.** Its ADR-0041: the theme and the accent as a store the browser keeps; icons as a registry; the gallery reading the stylesheet. Its first frame, which showed the computer's scheme.
 
-**Out of scope.** Components (P4.02b, P4.02c). Densities other than compact. Screenshot baselines (P4.12).
+**Out of scope.** The theme kept with an account. Components (P4.02b, P4.02c).
 
-**Try it.** `cargo xtask app`, then `#/dev/gallery`: switch the theme and the accent, and the computer's own scheme in Windows' settings.
+**Try it.** `cargo xtask app`, then `#/dev/gallery`: switch the theme and the accent, and the computer's own scheme in Windows' settings; reload.
 
 **Done when.**
 
-- Every listed pair passes, in both schemes, with each accent.
-- A colour in a component fails the test.
 - System follows the computer's scheme while the page is open.
 - A chosen theme is the first frame's.
+- A name not in the icons' registry fails the type check.
+- The gallery shows every token in the stylesheet, and fetches no icon.
 
 **Tests.**
 
-- The stylesheet's reader: chains of `var()`, `light-dark()`, `color-mix()` with its percentages, and hex and `rgb()` colours.
-- Contrast: the luminance maths against known pairs; every role that is text in at least one listed pair.
-- The store: kept, restored, and System.
-- `Icon`'s attributes for screen readers.
-- A spec: the theme and accent switched in the gallery; the computer's scheme emulated.
+- The store: kept, restored, a kept value not offered, storage that fails, and System.
+- The lines in `index.html`: what they apply for each kept value.
+- `Icon`'s attributes for screen readers; a file in another form refused.
+- A spec: the theme and accent switched in the gallery, and kept over a reload; the computer's scheme emulated; the first frame, with the app's script held back; nothing fetched but the app's own files.
 - **Broken on purpose:**
-  - muted text lightened below 4.5:1: the test names the pair, the scheme and the accent;
-  - `color-mix()`'s weights swapped in the reader: its unit test fails.
+  - the store's change not kept: its test fails;
+  - the lines in `index.html` removed: the spec's first frame is the computer's scheme.
 
 **Open questions.** Q77.
 
@@ -403,7 +451,7 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 | | |
 |---|---|
 | Changes | `web/`: `ui/` (the controls), `features/dev/` (the gallery's controls) |
-| Depends on | P4.02a |
+| Depends on | P4.02a′ |
 | ADRs | 0038 Components on reka-ui |
 | Gates | G1, G1w |
 | First estimate | code 640 (`Button` and its four kinds 90; `IconButton` 50; `Field` 70; `TextField` 70; `NumberField` 150; `Checkbox` 70; `Switch` 70; the gallery's page 70) · tests 760 (units 420; keyboard and axe in Chromium 300; the console rule 40) · examples 0 · docs-as-code 0 · glue 20 = **1,420** (1,850 at ×1.3) |

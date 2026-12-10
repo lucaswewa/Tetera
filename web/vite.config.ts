@@ -20,11 +20,21 @@ export default defineConfig({
   // Everything the build makes but index.html goes under assets/, the only folder the server
   // serves (ADR-0036): no public folder copied beside it.
   publicDir: false,
-  build: { target: 'es2023', sourcemap: true, assetsDir: 'assets' },
+  build: {
+    target: 'es2023',
+    // The browsers with light-dark() (ADR-0037), so the tokens ship as written and their reader
+    // reads what ships: for older ones, lightningcss would rewrite them, settled where each is
+    // declared rather than where it is used.
+    cssTarget: ['chrome123', 'edge123', 'firefox120', 'safari17.5'],
+    sourcemap: true,
+    assetsDir: 'assets',
+  },
   test: {
     environment: 'happy-dom',
     include: ['src/**/*.test.ts', 'eslint/**/*.test.ts', 'vite/**/*.test.ts'],
     setupFiles: ['test/setup.ts'],
     restoreMocks: true,
+    // The tokens' tests read the stylesheets as text: Vitest empties CSS it isn't told to keep.
+    css: { include: [/\.css(\?|$)/] },
   },
 })
