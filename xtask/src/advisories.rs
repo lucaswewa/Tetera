@@ -163,13 +163,15 @@ pub fn run(root: &Path) -> Result<bool, String> {
     let today = crate::exec::output("date", &["-u", "+%F"], None)
         .map(|d| d.trim().to_string())
         .ok_or("`date` didn't run")?;
-    run_with(root, &crate::web::npm(), &today)
+    run_with(root, &[crate::web::npm()], &today)
 }
 
-/// [`run`], with `npm` as the program and `today` as the date.
-pub fn run_with(root: &Path, npm: &str, today: &str) -> Result<bool, String> {
+/// [`run`], with `npm` as the program and any arguments before `audit`, and `today` as the date.
+pub fn run_with(root: &Path, npm: &[String], today: &str) -> Result<bool, String> {
     let web = root.join(crate::web::DIR);
-    let out = Command::new(npm)
+    let (program, first) = npm.split_first().ok_or("no npm to run")?;
+    let out = Command::new(program)
+        .args(first)
         .args(["audit", "--json"])
         .current_dir(&web)
         .output()
@@ -304,22 +306,22 @@ approved = "2026-12-01"
 
     #[test]
     fn the_command_runs_npm_audit_in_the_apps_folder_and_fails_on_a_refusal() {
-        use std::os::unix::fs::PermissionsExt;
         let root = std::env::temp_dir().join(format!("xtask-advisories-{}", std::process::id()));
         let web = root.join(crate::web::DIR);
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(web.join("dist")).unwrap();
-        // A stand-in for npm, which answers `audit --json` in its folder with the file there.
-        let npm = root.join("npm");
+        // A stand-in for npm, which answers `audit --json` in its folder with the file there. It
+        // is read by `sh`, not run itself: a file just written can't be run while another test
+        // forks, as the child holds it open for writing ("Text file busy"; G1's stress run).
+        let script = root.join("npm.sh");
         std::fs::write(
-            &npm,
-            "#!/bin/sh\n[ \"$1 $2\" = 'audit --json' ] && cat audit.json\n",
+            &script,
+            "[ \"$1 $2\" = 'audit --json' ] && cat audit.json\n",
         )
         .unwrap();
-        std::fs::set_permissions(&npm, std::fs::Permissions::from_mode(0o755)).unwrap();
         std::fs::write(web.join("audit.json"), AUDIT).unwrap();
         std::fs::write(web.join("dist/.packages.json"), "[]").unwrap();
-        let npm = npm.to_str().unwrap();
+        let npm = &["sh".to_string(), script.display().to_string()];
         let ignore = |id: &str| format!("[{id}]\nreason = \"x\"\napproved = \"2026-12-09\"\n");
         let all = ["GHSA-ghv9-86vm-4v8m", "GHSA-qxr8-q827-836c", "42"]
             .map(ignore)
@@ -330,7 +332,7 @@ approved = "2026-12-01"
         std::fs::write(web.join(LIST), ignore("GHSA-ghv9-86vm-4v8m")).unwrap();
         assert_eq!(run_with(&root, npm, "2026-12-10"), Ok(false));
         assert!(
-            run_with(&root, "no-such-npm-here", "2026-12-10")
+            run_with(&root, &["no-such-npm-here".to_string()], "2026-12-10")
                 .unwrap_err()
                 .contains("didn't start")
         );
