@@ -76,6 +76,10 @@ struct Shared {
     listeners: Mutex<Vec<Sender<Job>>>,
     budget: Option<Budget>,
     stopping: AtomicBool,
+    /// For a test: run once by `cancel` when the flag is set and the jobs' lock let go, so the
+    /// test can let the job end there.
+    #[cfg(test)]
+    after_flag: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 /// The job service. Dropping it cancels what is queued and running, and waits for the
@@ -360,6 +364,8 @@ impl JobService {
             budget,
             stopping: AtomicBool::new(false),
             config,
+            #[cfg(test)]
+            after_flag: Mutex::default(),
         });
         let mut workers = Vec::new();
         let kinds = std::iter::once(JobKind::Hardware).chain(std::iter::repeat_n(
@@ -453,8 +459,8 @@ impl JobService {
     /// its work next checks. One that has ended is refused.
     pub fn cancel(&self, id: &str) -> Result<Job> {
         {
-            let jobs = lock(&self.shared.jobs);
-            let Some(entry) = jobs.get(id).filter(|e| !e.job.state.is_finished()) else {
+            let mut jobs = lock(&self.shared.jobs);
+            let Some(entry) = jobs.get_mut(id).filter(|e| !e.job.state.is_finished()) else {
                 drop(jobs);
                 let job = self.get(id)?;
                 return Err(Error::invalid_argument(format!(
@@ -462,7 +468,17 @@ impl JobService {
                     job.state.name()
                 )));
             };
+            // The mark goes in with the flag, under one lock: a worker that sees the flag ends
+            // the job from this copy, so its record keeps the mark however soon it ends. It is
+            // told under the lock too, as `end` tells, so no listener hears it after the end.
+            entry.job.cancel_requested = true;
             entry.cancel.store(true, Ordering::Release);
+            let job = entry.job.clone();
+            self.shared.tell(&job);
+        }
+        #[cfg(test)]
+        if let Some(pause) = lock(&self.shared.after_flag).take() {
+            pause();
         }
         // Still in a queue: no worker has it, so it ends here.
         let taken = [&self.shared.hardware, &self.shared.compute]
@@ -476,11 +492,10 @@ impl JobService {
             });
         if taken {
             self.shared.end(id, JobState::Cancelled, |j| {
-                j.cancel_requested = true;
                 j.error = Some("cancelled before it ran".into());
             });
         } else {
-            self.shared.update(id, |j| j.cancel_requested = true);
+            // Saved unless it has ended meanwhile, when its end saved it with the mark.
             self.shared.save(id);
             // A compute job waiting for VRAM wakes to see it.
             self.shared.wake();
@@ -545,6 +560,11 @@ impl JobService {
     /// Stops it, keeping it, so a test can see what it does stopped.
     pub(crate) fn halt_for_tests(&mut self) {
         self.halt();
+    }
+
+    /// Runs `pause` in the next `cancel`, once the flag is set and the jobs' lock let go.
+    pub(crate) fn after_cancel_flag(&self, pause: impl FnOnce() + Send + 'static) {
+        *lock(&self.shared.after_flag) = Some(Box::new(pause));
     }
 }
 

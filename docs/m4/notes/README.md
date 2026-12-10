@@ -20,3 +20,7 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P4.04b | The status, jobs and notifications | Not started | — |
 | P4.05a | The preview client | Not started | — |
 | P4.05b | Zoom, pan and the overlays | Not started | — |
+
+Between phases:
+
+- [the race in cancelling a running job](the-cancel-race.md), found finishing P4.01a′: `cancel` marks a running job `cancel_requested` with its flag, under one lock, so a job that ends as soon as it sees the flag keeps the mark in its record.
