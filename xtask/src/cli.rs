@@ -13,8 +13,10 @@ usage: cargo xtask <task>
 tasks:
   layering                  check the layer rules (ADR-0005)
   gate <level> [options]    run a local gate (plan §8):
-                              quick (G0)       the changed packages: fmt, layering, clippy, unit tests
-                              phase (G1)       everything the change reaches, with stress runs
+                              quick (G0)       the changed packages: fmt, layering, clippy, unit tests;
+                                               the app in web/: its lint, types and tests
+                              phase (G1)       everything the change reaches, with stress runs, and
+                                               the app's build
                               checkpoint (G2)  everything, on a fresh clone of the commit
                               milestone (G3)   the checkpoint, and the release's checks
       --base <ref>          measure the change from this ref's merge base (default: origin/main,

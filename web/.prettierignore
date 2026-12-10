@@ -1,0 +1,3 @@
+# The lock is npm's; Markdown follows the repository's docs, not Prettier.
+package-lock.json
+*.md

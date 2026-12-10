@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approval** of 2026-12-09 for P4.01 to P4.05, with the owner's answers on merging, specs and npm packages, and the agent's to Q74–Q81 |
-| Covers | The app's foundations, P4.01 to P4.05: the plan's five phases split into eleven before their code. P4.06 to P4.12 are specified when the owner approves them |
+| Covers | The app's foundations, P4.01 to P4.05: the plan's five phases split into eleven, and P4.01a′ from P4.01a's split before its code: twelve. P4.06 to P4.12 are specified when the owner approves them |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.13](../implementation-plan.md#613-the-frontend-m4) gives the design, its [§9](../implementation-plan.md#milestone-4-frontend) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | M3 as merged (`5b45dc8`); [M3's retrospective](../m3/retrospective.md), how estimates went and what M4 inherits; [M1's](../m1/retrospective.md#what-later-milestones-inherit) and [M2's](../m2/retrospective.md) hand-offs to M4; OScope's documents on its app (its ADRs 0014, 0038–0049 and 0059, `look.md`, its M2 notes and retrospective), read for their ideas under ADR-0002 |
 
@@ -103,8 +103,9 @@ Built in P4.01a and P4.01b, from plan §8:
 
 | ID | Phase | Depends on | First estimate | ×1.3 | Gates |
 |---|---|---|---|---|---|
-| [P4.01a](#p401a-the-apps-workspace) | The app's workspace | P3.10 | 1,140 | 1,480 | G1, G1w, G2 |
-| [P4.01b](#p401b-the-app-served-and-tested-end-to-end) | The app served, and tested end to end | P4.01a | 960 | 1,250 | G1, G1w, G2 |
+| [P4.01a](#p401a-the-apps-workspace) | The app's workspace | P3.10 | 920 | 1,200 | G1, G1w, G2 |
+| [P4.01a′](#p401a-the-apps-licences-and-advisories) | The app's licences and advisories | P4.01a | 640 | 830 | G1, G1w, G2 |
+| [P4.01b](#p401b-the-app-served-and-tested-end-to-end) | The app served, and tested end to end | P4.01a′ | 960 | 1,250 | G1, G1w, G2 |
 | [P4.02a](#p402a-tokens-and-themes) | Tokens and themes | P4.01b | 1,030 | 1,340 | G1, G1w |
 | [P4.02b](#p402b-the-controls) | The controls | P4.02a | 1,420 | 1,850 | G1, G1w |
 | [P4.02c](#p402c-choosers-and-what-floats) | Choosers, and what floats | P4.02b | 1,340 | 1,740 | G1, G1w |
@@ -114,13 +115,13 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.04b](#p404b-the-status-jobs-and-notifications) | The status, jobs and notifications | P4.04a | 1,160 | 1,510 | G1, G1w |
 | [P4.05a](#p405a-the-preview-client) | The preview client | P4.04b | 1,280 | 1,660 | G1, G1w |
 | [P4.05b](#p405b-zoom-pan-and-the-overlays) | Zoom, pan and the overlays | P4.05a | 1,400 | 1,820 | G1, G1w |
-| | **In all** | | **13,330** | **17,330** | |
+| | **In all** | | **13,750** | **17,880** | |
 
 **ADRs.** ADR-0034 went to M3's code that extensions share, so the plan's numbers for M4 and M5 move up by one, and P4.01b adds one:
 
 | ADR | Title | Phase |
 |---|---|---|
-| 0035 | The web app: its layers, state, routing and checks | P4.01a |
+| 0035 | The web app: its layers, state, routing and checks | P4.01a, amended in P4.01a′ |
 | 0036 | Serving the app, and testing it end to end | P4.01b |
 | 0037 | Design tokens and themes | P4.02a |
 | 0038 | Components on reka-ui | P4.02b, amended in P4.02c |
@@ -135,11 +136,11 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 
 | | |
 |---|---|
-| Changes | `web/` (new); `xtask` (the web steps, their reach, licences, advisories, `doctor`) |
+| Changes | `web/` (new); `xtask` (the web steps, their reach, `doctor`) |
 | Depends on | P3.10 |
 | ADRs | 0035 The web app: its layers, state, routing and checks |
 | Gates | G1, G1w, G2 (the gates' own code) |
-| First estimate | code 430 (the web steps, their reach and the runner 170; licences 110; advisories 70; `doctor` 20; the app's first page 60) · tests 400 (`xtask` 340; the app's 60) · examples 0 · docs-as-code 60 (`web/README.md`) · glue 250 (`package.json`, three `tsconfig`s, Vite, Vitest, ESLint with the layers' rules, Prettier, `.gitignore`, `advisories.toml`) = **1,140** (1,480 at ×1.3) |
+| First estimate | code 430 (the web steps, their reach and the runner 170; licences 110; advisories 70; `doctor` 20; the app's first page 60) · tests 400 (`xtask` 340; the app's 60) · examples 0 · docs-as-code 60 (`web/README.md`) · glue 250 (`package.json`, three `tsconfig`s, Vite, Vitest, ESLint with the layers' rules, Prettier, `.gitignore`, `advisories.toml`) = **1,140** (1,480 at ×1.3). **Second, the whole: 1,560 (2,030 at ×1.3); split before its code,** the licences and advisories becoming P4.01a′: P4.01a is 920 (code 340 · tests 235 · docs-as-code 60 · glue 285; 1,200 at ×1.3) |
 
 **Goal.** The app's package, checked from its first commit by the same local gates as the Rust.
 
@@ -154,17 +155,14 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
   - `lint`: ESLint and Prettier's check;
   - `format`;
   - `test`: Vitest;
-  - `build`. A small Vite plugin of the app's own records the packages in the bundle, in `dist/.packages.json`, for the licence check.
+  - `build`. A small Vite plugin of the app's own records the packages in the bundle, in `dist/.packages.json`, for the licence check. **Moved to P4.01a′.**
 - **ESLint's layer rules,** as [The app's shape](#the-apps-shape) lists them.
 - **The gates' web steps,** at G0 and G1 ([above](#the-gates-web-steps)), less Playwright's, which P4.01b adds:
   - an `Npm` step, run in `web/`;
   - the app's reach;
   - `npm ci` when `node_modules`' record of the lock differs from the lock;
   - a line for the app in the summary's *What the change reaches*.
-- **`cargo xtask web licences` and `cargo xtask web advisories`,** also the gate's steps:
-  - each package's licence is read from its `package.json` in `node_modules`. An SPDX `OR` is met by any allowed licence, an `AND` by all;
-  - the bundle's list makes the two tiers;
-  - advisories come from `npm audit --json`, against `web/advisories.toml`.
+- **The licences and advisories,** moved to P4.01a′ when the phase was split before its code.
 - **`cargo xtask doctor`:**
   - Node 24 or later is needed now, not "from M4";
   - npm is checked too.
@@ -178,26 +176,74 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 **Done when.**
 
 - G0 and G1 run the web steps on a change to `web/`. On a change that doesn't reach the app, they say why the steps are skipped.
-- The bundle's packages are Vue's own, pinia, vue-router and vue-i18n, each under an allowed licence.
 - G1 passes.
 
 **Tests.**
 
 - `xtask`:
-  - the app's reach: from `web/`, from its lock, from the server's crates, and none;
+  - the app's reach: from `web/`, from its lock, from the gates' code, and none;
   - the steps planned at each level, with and without the app reached;
   - when `npm ci` runs;
-  - SPDX expressions: a single licence, `OR`, `AND`, brackets, `LicenseRef-`, none given, an unknown licence;
-  - the two tiers;
-  - `npm audit`'s output read: an advisory listed, one listed but no longer reported, one in what ships refused;
   - `doctor`'s Node check.
 - The app: the first page mounts and its strings are translated; the router is in hash mode.
 - **Broken on purpose:**
   - a `fetch` in a feature fails lint;
+  - an import of `api/` from `ui/` fails lint.
+
+**Open questions.** Q74.
+
+---
+
+## P4.01a′: The app's licences and advisories
+
+| | |
+|---|---|
+| Changes | `web/` (the bundle's packages recorded, `advisories.toml`); `xtask` (`web licences`, `web advisories`, their steps, Vitest's stress runs) |
+| Depends on | P4.01a |
+| ADRs | 0035, amended |
+| Gates | G1, G1w, G2 (the gates' own code) |
+| First estimate | From P4.01a's split: code 320 (licences, with SPDX expressions, 130; advisories 90; the commands 15; their steps and Vitest's stress runs 40; the bundle's packages recorded 45) · tests 300 (SPDX 70; the tiers 50; `npm audit`'s output 80; the list of ignores 40; the record 30; the steps 30) · examples 0 · docs-as-code 0 · glue 20 = **640** (830 at ×1.3) |
+
+**Goal.** What the app ships, and the tools that build it, under licences the owner allows and without known advisories, checked by the gate.
+
+**Scope.**
+
+- **The bundle's packages:** `npm run build` records them in `dist/.packages.json`, by a small Vite plugin of the app's own: each package one of the bundle's modules came from, with its version.
+- **`cargo xtask web licences`:**
+  - each package's licence is read from its `package.json` in `node_modules`. An SPDX `OR` is met by any allowed licence, an `AND` by all;
+  - the bundle's list makes the two tiers ([above](#the-gates-web-steps));
+  - a package outside the list is named, with its licence and its tier, and the step fails.
+- **`cargo xtask web advisories`:**
+  - advisories come from `npm audit --json`;
+  - none is allowed in what ships;
+  - a tool's advisory is ignored only when `web/advisories.toml` lists it, with a reason and the owner's date;
+  - a listed advisory no longer reported is said so.
+- **The gate's steps:**
+  - at G1 and above, after the build: the licences and the advisories;
+  - at G1, Vitest three times side by side, each on 2 CPUs, with the stress runs.
+
+**Ideas from OScope.** Its ADR-0040 §5–6: licences in two tiers, measured from the bundle rather than from the lock's dev flag, since Vue Router brought a build plugin with 60 packages as a production dependency, none of them in the bundle.
+
+**Try it.** `cargo xtask web licences`: each tier's packages, by licence. `cargo xtask web advisories`: none in what ships.
+
+**Done when.**
+
+- The bundle's packages are Vue's own, pinia, vue-router and vue-i18n, each under an allowed licence.
+- Every tool's licence is allowed, or named for the owner.
+- G1 passes.
+
+**Tests.**
+
+- SPDX expressions: a single licence, `OR`, `AND`, brackets, `WITH`, `LicenseRef-`, none given, an unknown licence.
+- The two tiers.
+- `npm audit`'s output read: an advisory listed, one listed but no longer reported, one in what ships refused.
+- The list of ignores read, and refused when it lacks a reason or a date.
+- The bundle's record.
+- **Broken on purpose:**
   - a lock with a GPL package fails the licence step;
   - an advisory in a package that ships fails the advisories' step.
 
-**Open questions.** Q74, Q80.
+**Open questions.** Q80.
 
 ---
 
@@ -206,7 +252,7 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 | | |
 |---|---|
 | Changes | `tetera-api` (serving the app); `tetera-server` (`[web] root`, `--web`, the listening line); `web/` (Playwright, its server fixture, the first specs, the screenshots' script); `xtask` (`app`, the specs' step, `doctor`) |
-| Depends on | P4.01a |
+| Depends on | P4.01a′ |
 | ADRs | 0036 Serving the app, and testing it end to end |
 | Gates | G1, G1w, G2 (the gates' own code) |
 | First estimate | code 360 (serving 170; the configuration and the flag 50; `cargo xtask app` 140) · tests 470 (serving 190; the configuration 40; `app` 60; the fixture 120; the first specs 60) · examples 0 · docs-as-code 40 · glue 90 (Playwright's configuration, the scripts) = **960** (1,250 at ×1.3) |

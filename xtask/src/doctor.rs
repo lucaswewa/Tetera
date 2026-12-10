@@ -166,6 +166,7 @@ fn checks(root: &Path) -> Vec<Check> {
         Need::From("from P1.04"),
     ));
     out.push(node_check(run("node", &["--version"])));
+    out.push(tool("npm", "npm", &["--version"], Need::Now));
     out.push(tool("uv", "uv", &["--version"], Need::Now));
     out
 }
@@ -237,12 +238,12 @@ pub fn memory_check(total_kb: Option<u64>, cpus: usize) -> Check {
     }
 }
 
-/// The check of `node --version`'s output: M4 needs 24 or newer.
+/// The check of `node --version`'s output: the app, in `web/`, needs 24 or newer (P4.01a).
 pub fn node_check(found: Option<String>) -> Check {
-    let need = Need::From("from M4");
+    let need = Need::Now;
     match found {
         Some(v) if node_major(&v).is_some_and(|m| m >= 24) => ok("node", v).needed(need),
-        Some(v) => warn("node", format!("{v}; M4 needs 24 or newer"), need),
+        Some(v) => warn("node", format!("{v}; the app needs 24 or newer"), need),
         None => missing("node", "install Node 24 LTS", need),
     }
 }
@@ -416,15 +417,17 @@ mod tests {
     }
 
     #[test]
-    fn node_24_is_needed_from_m4() {
+    fn node_24_is_needed_now() {
         let found = |v: &str| Some(v.to_string());
         let current = node_check(found("v24.0.0"));
-        assert_eq!(
-            (current.status, current.need),
-            (Status::Ok, Need::From("from M4"))
-        );
-        assert_eq!(node_check(found("v23.9.0")).status, Status::Warn);
-        assert_eq!(node_check(None).status, Status::Missing);
+        assert_eq!((current.status, current.need), (Status::Ok, Need::Now));
+        assert_eq!(node_check(found("v26.1.0")).status, Status::Ok);
+        let old = node_check(found("v23.9.0"));
+        assert_eq!(old.status, Status::Warn);
+        assert_eq!(old.detail, "v23.9.0; the app needs 24 or newer");
+        let none = node_check(None);
+        assert_eq!(none.status, Status::Missing);
+        assert!(!passes(&[none]), "Node is needed now");
     }
 
     #[test]

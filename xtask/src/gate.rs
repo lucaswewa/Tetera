@@ -120,6 +120,16 @@ pub enum Action {
         /// A time limit in seconds, after which it fails.
         limit_secs: u64,
     },
+    /// Runs npm in the app's folder, `web/` (P4.01a).
+    Npm {
+        /// Its arguments.
+        args: Vec<String>,
+        /// A time limit in seconds, after which it fails.
+        limit_secs: u64,
+    },
+    /// Runs `npm ci` in `web/` when `node_modules` wasn't made from the lock, and records the
+    /// lock it was made from.
+    NpmCi,
     /// Checks the layer rules.
     Layering,
     /// Runs the packages' test binaries several times side by side, two CPUs each.
@@ -191,6 +201,10 @@ pub const PYTEST_LIMIT_SECS: u64 = 300;
 pub const PYTHON_SDK: &str = "python/tetera-ext";
 /// The first-party Python extensions' folders, each with its own tests (P3.08).
 pub const PYTHON_EXTENSIONS: &[&str] = &["extensions/python/ext-py-nuclei"];
+/// How long `npm ci` may take, its downloads among it.
+pub const NPM_CI_LIMIT_SECS: u64 = 600;
+/// How long each of the app's other steps may take.
+pub const NPM_LIMIT_SECS: u64 = 300;
 
 /// The steps a gate with `opts` runs, for a change that reaches `reach`.
 pub fn plan(opts: &Options, reach: &Reach, packages: &[PackageInfo]) -> Vec<Step> {
@@ -238,6 +252,7 @@ pub fn plan(opts: &Options, reach: &Reach, packages: &[PackageInfo]) -> Vec<Step
         } else if let Some(why) = &reach.python {
             steps.extend(pytest_steps(why));
         }
+        steps.extend(web_steps(opts, reach));
         return steps;
     }
 
@@ -253,6 +268,7 @@ pub fn plan(opts: &Options, reach: &Reach, packages: &[PackageInfo]) -> Vec<Step
         if let Some(why) = &reach.python {
             steps.extend(pytest_steps(why));
         }
+        steps.extend(web_steps(opts, reach));
         return steps;
     }
 
@@ -306,6 +322,7 @@ pub fn plan(opts: &Options, reach: &Reach, packages: &[PackageInfo]) -> Vec<Step
 
     steps.extend(cuda_steps(opts, &reached));
     steps.extend(python_steps(opts, reach, packages, &reached));
+    steps.extend(web_steps(opts, reach));
 
     if whole {
         steps.push(match &opts.mutants_diff {
@@ -462,6 +479,37 @@ fn cuda_steps(opts: &Options, reached: &[&PackageInfo]) -> Vec<Step> {
     steps
 }
 
+/// G1w: the app's steps (P4.01a), when the change reaches it. `npm ci` when `node_modules`
+/// wasn't made from the lock; lint and Prettier's check; the type check; Vitest; and from the
+/// phase gate up, the build.
+fn web_steps(opts: &Options, reach: &Reach) -> Vec<Step> {
+    let why = match &reach.web {
+        _ if opts.level.on_fresh_clone() => "a checkpoint runs everything".to_string(),
+        Some(why) => why.clone(),
+        None => {
+            return vec![Step::new(
+                "web",
+                "the app's lint, types, tests and build",
+                Action::Skip("the change reaches no file of the app, in `web/`".to_string()),
+            )];
+        }
+    };
+    let npm = |script: &str| Action::Npm {
+        args: ["run", script].map(str::to_string).to_vec(),
+        limit_secs: NPM_LIMIT_SECS,
+    };
+    let mut steps = vec![
+        Step::new("web npm ci", why.clone(), Action::NpmCi),
+        Step::new("web lint", why.clone(), npm("lint")),
+        Step::new("web types", why.clone(), npm("typecheck")),
+        Step::new("web tests", why.clone(), npm("test")),
+    ];
+    if opts.level != Level::Quick {
+        steps.push(Step::new("web build", why, npm("build")));
+    }
+    steps
+}
+
 /// The Python SDK's tests, and each first-party Python extension's own, by pytest in its own
 /// environment.
 fn pytest_steps(why: &str) -> Vec<Step> {
@@ -609,6 +657,7 @@ mod tests {
                 .map(|n| (n.to_string(), "changed".to_string()))
                 .collect(),
             python: None,
+            web: None,
         }
     }
 
@@ -649,7 +698,7 @@ mod tests {
         );
         assert_eq!(
             names(&steps),
-            ["fmt", "layering", "clippy", "unit tests tetera-core"]
+            ["fmt", "layering", "clippy", "unit tests tetera-core", "web"]
         );
         assert_eq!(
             steps[3].action,
@@ -665,7 +714,7 @@ mod tests {
     #[test]
     fn quick_with_nothing_reached_still_checks_formatting_and_layers() {
         let steps = plan(&Options::new(Level::Quick), &reach(&[]), &workspace());
-        assert_eq!(names(&steps), ["fmt", "layering", "clippy", "tests"]);
+        assert_eq!(names(&steps), ["fmt", "layering", "clippy", "tests", "web"]);
         assert!(matches!(steps[2].action, Action::Skip(_)));
     }
 
@@ -691,7 +740,8 @@ mod tests {
                 "cuda clippy",
                 "cuda tests",
                 "cuda smoke tetera-compute/info",
-                "python"
+                "python",
+                "web"
             ]
         );
         let smoke = &steps[4].action;
@@ -775,9 +825,88 @@ mod tests {
         let steps = plan(&Options::new(Level::Phase), &reach(&[]), &workspace());
         assert_eq!(
             names(&steps),
-            ["fmt", "layering", "clippy", "tests", "deny", "python"]
+            [
+                "fmt", "layering", "clippy", "tests", "deny", "python", "web"
+            ]
         );
         assert!(matches!(steps[5].action, Action::Skip(_)));
+        assert_eq!(
+            steps[6].action,
+            Action::Skip("the change reaches no file of the app, in `web/`".to_string())
+        );
+    }
+
+    /// A reach of `names` and the app.
+    fn with_web(names: &[&str]) -> Reach {
+        Reach {
+            web: Some("changed: `web/src/main.ts`".to_string()),
+            ..reach(names)
+        }
+    }
+
+    #[test]
+    fn quick_on_the_app_alone_lints_types_and_tests_it_after_npm_ci() {
+        let steps = plan(&Options::new(Level::Quick), &with_web(&[]), &workspace());
+        assert_eq!(
+            names(&steps),
+            [
+                "fmt",
+                "layering",
+                "clippy",
+                "tests",
+                "web npm ci",
+                "web lint",
+                "web types",
+                "web tests"
+            ]
+        );
+        assert_eq!(steps[4].action, Action::NpmCi);
+        assert_eq!(
+            steps[5].action,
+            Action::Npm {
+                args: vec!["run".to_string(), "lint".to_string()],
+                limit_secs: NPM_LIMIT_SECS,
+            }
+        );
+        assert_eq!(steps[7].why, "changed: `web/src/main.ts`");
+    }
+
+    #[test]
+    fn quick_on_a_package_and_the_app_checks_both() {
+        let steps = plan(
+            &Options::new(Level::Quick),
+            &with_web(&["tetera-core"]),
+            &workspace(),
+        );
+        let found = names(&steps);
+        assert!(found.contains(&"unit tests tetera-core"));
+        assert_eq!(
+            found[found.len() - 4..],
+            ["web npm ci", "web lint", "web types", "web tests"]
+        );
+    }
+
+    #[test]
+    fn phase_builds_the_app_too() {
+        for reached in [&[][..], &["tetera-core"][..]] {
+            let steps = plan(
+                &Options::new(Level::Phase),
+                &with_web(reached),
+                &workspace(),
+            );
+            let found = names(&steps);
+            assert_eq!(
+                found[found.len() - 5..],
+                [
+                    "web npm ci",
+                    "web lint",
+                    "web types",
+                    "web tests",
+                    "web build"
+                ],
+                "{reached:?}"
+            );
+        }
     }
 
     #[test]
@@ -808,6 +937,11 @@ mod tests {
                 "cuda smoke tetera-compute/info",
                 "python sdk",
                 "python ext-py-nuclei",
+                "web npm ci",
+                "web lint",
+                "web types",
+                "web tests",
+                "web build",
                 "mutants"
             ]
         );
@@ -815,12 +949,12 @@ mod tests {
             panic!()
         };
         assert_eq!(args, &["test", "--locked", "--workspace"]);
-        assert!(matches!(steps[13].action, Action::Skip(_)));
+        assert!(matches!(steps.last().unwrap().action, Action::Skip(_)));
 
         opts.mutants_diff = Some(PathBuf::from("/tmp/change.diff"));
         let steps = plan(&opts, &reach(&[]), &workspace());
         assert_eq!(
-            steps[13].action,
+            steps.last().unwrap().action,
             Action::Mutants {
                 args: ["--in-diff", "/tmp/change.diff", "--jobs", MUTANTS_JOBS]
                     .iter()
