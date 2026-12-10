@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approval** of 2026-12-09 for P4.01 to P4.05, with the owner's answers on merging, specs and npm packages, and the agent's to Q74–Q81 |
-| Covers | The app's foundations, P4.01 to P4.05: the plan's five phases split into eleven, and P4.01a′ and P4.02a′ from splits before their code: thirteen. P4.06 to P4.12 are specified when the owner approves them |
+| Covers | The app's foundations, P4.01 to P4.05: the plan's five phases split into eleven, and P4.01a′, P4.02a′ and P4.02b′ from splits before their code: fourteen. P4.06 to P4.12 are specified when the owner approves them |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.13](../implementation-plan.md#613-the-frontend-m4) gives the design, its [§9](../implementation-plan.md#milestone-4-frontend) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | M3 as merged (`5b45dc8`); [M3's retrospective](../m3/retrospective.md), how estimates went and what M4 inherits; [M1's](../m1/retrospective.md#what-later-milestones-inherit) and [M2's](../m2/retrospective.md) hand-offs to M4; OScope's documents on its app (its ADRs 0014, 0038–0049 and 0059, `look.md`, its M2 notes and retrospective), read for their ideas under ADR-0002 |
 
@@ -108,15 +108,16 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.01b](#p401b-the-app-served-and-tested-end-to-end) | The app served, and tested end to end | P4.01a′ | 960 | 1,250 | G1, G1w, G2 |
 | [P4.02a](#p402a-tokens-and-their-contrast) | Tokens, and their contrast | P4.01b | 1,050 | 1,370 | G1, G1w |
 | [P4.02a′](#p402a-themes-icons-and-the-gallery) | Themes, icons and the gallery | P4.02a | 890 | 1,160 | G1, G1w |
-| [P4.02b](#p402b-the-controls) | The controls | P4.02a′ | 1,420 | 1,850 | G1, G1w |
-| [P4.02c](#p402c-choosers-and-what-floats) | Choosers, and what floats | P4.02b | 1,340 | 1,740 | G1, G1w |
+| [P4.02b](#p402b-the-fields) | The fields | P4.02a′ | 1,130 | 1,470 | G1, G1w |
+| [P4.02b′](#p402b-buttons-checkboxes-and-switches) | Buttons, checkboxes and switches | P4.02b | 720 | 940 | G1, G1w |
+| [P4.02c](#p402c-choosers-and-what-floats) | Choosers, and what floats | P4.02b′ | 1,340 | 1,740 | G1, G1w |
 | [P4.03a](#p403a-the-typed-client) | The typed client | P4.02c | 1,140 | 1,480 | G1, G1w |
 | [P4.03b](#p403b-live-properties-and-the-connection) | Live properties, and the connection | P4.03a | 1,220 | 1,590 | G1, G1w |
 | [P4.04a](#p404a-the-shell) | The shell | P4.03b | 1,240 | 1,610 | G1, G1w |
 | [P4.04b](#p404b-the-status-jobs-and-notifications) | The status, jobs and notifications | P4.04a | 1,160 | 1,510 | G1, G1w |
 | [P4.05a](#p405a-the-preview-client) | The preview client | P4.04b | 1,280 | 1,660 | G1, G1w |
 | [P4.05b](#p405b-zoom-pan-and-the-overlays) | Zoom, pan and the overlays | P4.05a | 1,400 | 1,820 | G1, G1w |
-| | **In all** | | **14,660** | **19,070** | |
+| | **In all** | | **15,090** | **19,630** | |
 
 **ADRs.** ADR-0034 went to M3's code that extensions share, so the plan's numbers for M4 and M5 move up by one, and P4.01b adds one:
 
@@ -125,7 +126,7 @@ Built in P4.01a and P4.01b, from plan §8:
 | 0035 | The web app: its layers, state, routing and checks | P4.01a, amended in P4.01a′ |
 | 0036 | Serving the app, and testing it end to end | P4.01b |
 | 0037 | Design tokens and themes | P4.02a, amended in P4.02a′ |
-| 0038 | Components on reka-ui | P4.02b, amended in P4.02c |
+| 0038 | Components on reka-ui | P4.02b, amended in P4.02b′ and P4.02c |
 | 0039 | The typed client and live properties | P4.03a, amended in P4.03b |
 | 0040 | The preview client | P4.05a, amended in P4.05b |
 
@@ -446,17 +447,73 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 
 ---
 
-## P4.02b: The controls
+## P4.02b: The fields
 
 | | |
 |---|---|
-| Changes | `web/`: `ui/` (the controls), `features/dev/` (the gallery's controls) |
+| Changes | `web/`: `ui/` (the five props, `Field`, `TextField`, `NumberField`), `features/dev/` (the gallery's controls page), `e2e/` (axe, the console rule) |
 | Depends on | P4.02a′ |
 | ADRs | 0038 Components on reka-ui |
 | Gates | G1, G1w |
-| First estimate | code 640 (`Button` and its four kinds 90; `IconButton` 50; `Field` 70; `TextField` 70; `NumberField` 150; `Checkbox` 70; `Switch` 70; the gallery's page 70) · tests 760 (units 420; keyboard and axe in Chromium 300; the console rule 40) · examples 0 · docs-as-code 0 · glue 20 = **1,420** (1,850 at ×1.3) |
+| First estimate | From the spec's P4.02b, split before its code: code 520 (the five props and the field's context 50; `Field` 80; `TextField` 70; `NumberField` 190, its reading, commits, refusals and steps; the gallery's controls page, its frame and the fields in each state, 90; its route and strings 40) · tests 590 (`Field`'s wiring 70; `TextField` 60; `NumberField`'s commits and refusals 160; the five props, for each control, 40; the page 30; in Chromium, the fields by keyboard 90, and axe in both themes with its helper 100; the console rule 40) · examples 0 · docs-as-code 10 · glue 10 = **1,130** (1,470 at ×1.3) |
 
-**Goal.** The controls a form needs, alike in how they are used, reached and read.
+**Goal.** The controls a form's values are typed into, and what every control shares: the same five props, and a field that labels and describes it.
+
+**Scope.**
+
+- **Every control takes the same five props,** `id`, `label`, `disabled`, `readonly` and `invalid`, with its value as `v-model`. A read-only control stays reachable by keyboard, and says it is read-only.
+- **`Field`:** a label, a hint and an error, wired to its control by provide and inject, so the control is described by them.
+- **`TextField`.**
+- **`NumberField`,** the app's own:
+  - it commits on Enter or when it loses focus;
+  - it refuses a value out of range, or not a number, and says why;
+  - a point is the only decimal separator;
+  - the arrows step it.
+- **The focus ring and sizes** come from P4.02a's tokens.
+- **The gallery's controls page,** each field in each state: enabled, disabled, read-only, invalid.
+- **The specs:** axe-core run in the page, in both themes; a console error or warning in the page fails a spec, as an uncaught error already does.
+
+**Ideas from OScope.** Its ADR-0042:
+
+- reka-ui only where the pattern is intricate;
+- the five props;
+- a number field of its own, since reka-ui's clamped a value silently and read numbers by locale.
+
+**Out of scope.** Buttons, checkboxes and switches (P4.02b′). Selects, toggle groups, tooltips, dialogs and notices (P4.02c). Sliders, radio groups and text areas, in the phase that first needs one (Q77).
+
+**Try it.** `#/dev/gallery`, its controls page: each field, by mouse and by keyboard alone.
+
+**Done when.**
+
+- Every field passes axe in both themes.
+- Every field can be reached and used by keyboard alone.
+- `NumberField` refuses what it should, and says why.
+
+**Tests.**
+
+- Each field: its value, its five props, its events.
+- `NumberField`'s commits and refusals.
+- `Field`'s wiring.
+- In Chromium: each field by keyboard alone, and axe in both themes; a console warning failing a spec.
+- **Broken on purpose:**
+  - with `NumberField`'s range check removed, a test fails;
+  - with `Field`'s description wiring removed, axe and a unit test fail.
+
+**Open questions.** Q77.
+
+---
+
+## P4.02b′: Buttons, checkboxes and switches
+
+| | |
+|---|---|
+| Changes | `web/`: `ui/` (`Button`, `IconButton`, `Checkbox`, `Switch`), `features/dev/` (the controls page) |
+| Depends on | P4.02b |
+| ADRs | 0038, amended |
+| Gates | G1, G1w |
+| First estimate | From the spec's P4.02b, split before its code: code 365 (`Button` and its four kinds 100; `IconButton` 50; `Checkbox` 80 and `Switch` 80, on reka-ui; their icons 5; the controls page's buttons, checkboxes and switches in each state 50) · tests 340 (`Button` 60; `IconButton` 40; `Checkbox` 55; `Switch` 55; the five props' table for them 20; in Chromium, each by keyboard 90, and axe 20) · examples 0 · docs-as-code 5 · glue 10 = **720** (940 at ×1.3) |
+
+**Goal.** The controls a form acts and toggles with, on the same five props.
 
 **Scope.**
 
@@ -466,25 +523,10 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
   - dangerous;
   - bare.
 - **`IconButton`,** labelled.
-- **`Field`:** a label, a hint and an error, wired to its control by provide and inject, so the control is described by them.
-- **`TextField`.**
-- **`NumberField`,** the app's own:
-  - it commits on Enter or when it loses focus;
-  - it refuses a value out of range, or not a number, and says why;
-  - a point is the only decimal separator;
-  - the arrows step it.
-- **`Checkbox` and `Switch`,** on reka-ui.
-- **Every control takes the same five props,** `id`, `label`, `disabled`, `readonly` and `invalid`, with its value as `v-model`. A read-only control stays reachable by keyboard, and says it is read-only.
-- **The focus ring and sizes** come from P4.02a's tokens.
-- **The gallery's controls page,** in each state: enabled, disabled, read-only, invalid.
+- **`Checkbox` and `Switch`,** on reka-ui, each on the five props.
+- **The controls page:** each of them in each state.
 
-**Ideas from OScope.** Its ADR-0042:
-
-- reka-ui only where the pattern is intricate;
-- the five props;
-- a number field of its own, since reka-ui's clamped a value silently and read numbers by locale.
-
-**Out of scope.** Selects, toggle groups, tooltips, dialogs and notices (P4.02c). Sliders, radio groups and text areas, in the phase that first needs one (Q77).
+**Out of scope.** As P4.02b's.
 
 **Try it.** `#/dev/gallery`, its controls page: every control, by mouse and by keyboard alone.
 
@@ -492,17 +534,12 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 
 - Every control passes axe in both themes.
 - Every control can be reached and used by keyboard alone.
-- `NumberField` refuses what it should, and says why.
 
 **Tests.**
 
 - Each control: its value, its five props, its events.
-- `NumberField`'s commits and refusals.
-- `Field`'s wiring.
 - In Chromium: each control by keyboard alone, and axe in both themes.
-- **Broken on purpose:**
-  - with `NumberField`'s range check removed, a test fails;
-  - with `Field`'s description wiring removed, axe and a unit test fail.
+- **Broken on purpose:** an `IconButton` without its label: axe and a unit test fail.
 
 **Open questions.** Q77.
 
@@ -513,7 +550,7 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 | | |
 |---|---|
 | Changes | `web/`: `ui/` (the components), `features/dev/` |
-| Depends on | P4.02b |
+| Depends on | P4.02b′ |
 | ADRs | 0038, amended |
 | Gates | G1, G1w |
 | First estimate | code 620 (`Select` 130; `ToggleGroup` 70; `Tooltip` 80; `Dialog` and `AlertDialog` 140; the notices 130; the stylesheet for what is drawn at the page's root 30; the gallery's page 40) · tests 720 (units 380; keyboard and axe 340) · examples 0 · docs-as-code 0 · glue 0 = **1,340** (1,740 at ×1.3) |

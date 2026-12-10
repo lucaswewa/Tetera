@@ -24,6 +24,9 @@ const swatch = (name: string) => ({ background: `var(${name})` })
   <main class="gallery">
     <h1>{{ t('gallery.title') }}</h1>
     <p class="intro">{{ t('gallery.intro') }}</p>
+    <p>
+      <a href="#/dev/gallery/controls">{{ t('gallery.controls') }}</a>
+    </p>
 
     <section v-if="chooser">
       <h2>{{ t('gallery.look') }}</h2>

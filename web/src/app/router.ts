@@ -22,6 +22,11 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
           chooser: defineAsyncComponent(() => import('../features/theme/LookChooser.vue')),
         },
       },
+      {
+        path: '/dev/gallery/controls',
+        name: 'controls',
+        component: () => import('../features/dev/ControlsPage.vue'),
+      },
     ],
   })
 }

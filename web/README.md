@@ -70,11 +70,20 @@ The look is [`src/ui/tokens.css`](src/ui/tokens.css), the only file where a colo
 - **Icons** are Material Symbols, outlined, at weight 300: add a file from `@material-symbols/svg-300/outlined/` to [`src/ui/icons.ts`](src/ui/icons.ts) under the app's name for it, then `<Icon name="…" />`. Beside text it is hidden from screen readers; alone, give it a `label`.
 - **The gallery,** `#/dev/gallery`, shows every token, accent and icon, with the look's chooser.
 
+## Its controls
+
+The controls are in [`src/ui/`](src/ui/) ([ADR-0038](../docs/adr/0038-components-on-reka-ui.md)), and on the gallery's controls page, `#/dev/gallery/controls`, in each state:
+
+- **Every control takes the same five props,** `id`, `label`, `disabled`, `readonly` and `invalid`, with its value as `v-model`. A read-only control stays reachable by keyboard.
+- **Put a control in a `Field`** for its label, a hint and an error: the field names and describes it. Alone, its `label` is its name.
+- **`TextField`** for a line of text; **`NumberField`** for a number, read with a point whatever the locale, committed on Enter or when it loses focus, refused with a reason when it is out of range or not a number, and stepped by the arrows.
+- **reka-ui** only where the pattern is intricate; an HTML element as it is where it does the work.
+
 ## Its rules
 
 - **Routes are hashes,** `#/…`, and the build's base is relative: the same build runs at a server's root or under a folder. Each tab is its own chunk, loaded when first opened.
 - **Every string goes through vue-i18n,** by its key, from [`src/app/strings/en.ts`](src/app/strings/en.ts).
 - **A colour is written only in `src/ui/tokens.css`;** a test reads every other file in `src/` and refuses one.
-- **A spec fails on an uncaught error in its page,** and asks for less motion ([`e2e/fixtures.ts`](e2e/fixtures.ts)).
+- **A spec fails on an uncaught error in its page, or an error or warning on its console,** and asks for less motion ([`e2e/fixtures.ts`](e2e/fixtures.ts)). **axe** checks a page with `axeFaults(page)` ([`e2e/axe.ts`](e2e/axe.ts)).
 - **A unit test fails on any console output,** as Vue and its libraries say there what is wrong, and what it mounts is unmounted after it ([`test/setup.ts`](test/setup.ts)).
 - **Packages are added** with `npm install --before=<two weeks ago>`, each under a licence the owner allows (ADR-0002), and named in the phase's notes.

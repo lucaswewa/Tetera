@@ -1,6 +1,7 @@
 // The specs' fixture (ADR-0036): each test has a server of its own, and its pages and requests
 // go to it. After the test the server is stopped by its id; its log is attached when the test
-// failed, and its folder removed. An uncaught error in the page fails the test (ADR-0035).
+// failed, and its folder removed. An uncaught error in the page fails the test (ADR-0035), and
+// so does an error or a warning on its console (ADR-0038).
 
 import { test as base, expect } from '@playwright/test'
 import { removeServer, startServer, type Server } from './server.ts'
@@ -27,8 +28,14 @@ export const test = base.extend<{ server: Server }>({
   page: async ({ page }, use) => {
     const errors: string[] = []
     page.on('pageerror', (error) => errors.push(error.message))
+    // What the page writes as an error or a warning is a fault too, Vue's warnings among them.
+    page.on('console', (message) => {
+      if (message.type() === 'error' || message.type() === 'warning') {
+        errors.push(`console ${message.type()}: ${message.text()}`)
+      }
+    })
     await use(page)
-    expect(errors, 'no uncaught error in the page').toEqual([])
+    expect(errors, 'no uncaught error, nor a console error or warning, in the page').toEqual([])
   },
 })
 

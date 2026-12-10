@@ -12,6 +12,7 @@ const PAGES: Record<string, Record<string, string>> = {
   'p4.01b': { welcome: '#/' },
   'p4.02a': { welcome: '#/' },
   'p4.02a2': { gallery: '#/dev/gallery' },
+  'p4.02b': { controls: '#/dev/gallery/controls' },
 }
 
 const THEMES = ['light', 'dark'] as const
