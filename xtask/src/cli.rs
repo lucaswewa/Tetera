@@ -2,7 +2,7 @@
 
 use crate::gate::{Level, Options};
 use crate::metadata::Metadata;
-use crate::{doctor, layering, mutants, perf, runner, soak};
+use crate::{advisories, doctor, layering, licences, mutants, perf, runner, soak};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -30,6 +30,11 @@ tasks:
                             for example: -p <crate> -f <file>, or --in-diff <diff>
   ext <new|pack|install>    make an extension of Tetera from a template, pack one, or install
                             one on a server (P2.08a); `ext help` says more
+  web licences              the app's packages, each under a licence the owner allows: what ships
+                            (in the built bundle) by deny.toml's list, the tools also MPL-2.0 and
+                            BlueOak-1.0.0
+  web advisories            npm audit: none in what ships; a tool's only if web/advisories.toml
+                            lists it, with a reason and the owner's date
   doctor                    check this machine's tools, disk and memory
   perf                      run the budget examples, and write docs/performance/m2-baseline.md
   soak [options]            the release server under load, watched for growth:
@@ -58,6 +63,16 @@ pub fn run(args: &[String]) -> Result<bool, String> {
         Some("mutants") => mutants::run(&cwd, &args[1..]),
         Some("doctor") => doctor::run(&cwd),
         Some("ext") => ext("cargo", &cwd, &args[1..]),
+        Some("web") => {
+            let root = Metadata::load(&cwd)?.workspace_root;
+            match args.get(1).map(String::as_str) {
+                Some("licences") => licences::run(&root),
+                Some("advisories") => advisories::run(&root),
+                _ => Err(format!(
+                    "usage: cargo xtask web <licences|advisories>\n\n{USAGE}"
+                )),
+            }
+        }
         Some("perf") => perf::run(&cwd),
         Some("soak") => soak::run(&cwd, &soak::parse(&args[1..])?),
         Some("help" | "--help" | "-h") => {

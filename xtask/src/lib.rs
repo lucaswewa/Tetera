@@ -8,16 +8,19 @@
 //! - `perf` measures Tetera against plan §6.15's budgets (P1.21, P2.08b);
 //! - `soak` runs the virtual instrument under load, watching for growth (P1.21).
 //!
-//! The gates check the app in `web/` too (P4.01a): its lint, types, tests and build.
+//! The gates check the app in `web/` too (P4.01a): its lint, types, tests and build; and
+//! `web licences` and `web advisories`, what it ships and the tools that build it (P4.01a′).
 //!
 //! Everything runs on Linux, in WSL. The local gates are the merge gate: GitHub runs
 //! nothing (ADR-0005).
 
+pub mod advisories;
 pub mod cli;
 pub mod doctor;
 pub mod exec;
 pub mod gate;
 pub mod layering;
+pub mod licences;
 pub mod metadata;
 pub mod mutants;
 pub mod perf;

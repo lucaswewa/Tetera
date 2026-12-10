@@ -130,6 +130,11 @@ pub enum Action {
     /// Runs `npm ci` in `web/` when `node_modules` wasn't made from the lock, and records the
     /// lock it was made from.
     NpmCi,
+    /// Runs the app's unit tests several times side by side, two CPUs each (P4.01a′).
+    WebStress {
+        /// How many runs.
+        repeats: usize,
+    },
     /// Checks the layer rules.
     Layering,
     /// Runs the packages' test binaries several times side by side, two CPUs each.
@@ -481,7 +486,8 @@ fn cuda_steps(opts: &Options, reached: &[&PackageInfo]) -> Vec<Step> {
 
 /// G1w: the app's steps (P4.01a), when the change reaches it. `npm ci` when `node_modules`
 /// wasn't made from the lock; lint and Prettier's check; the type check; Vitest; and from the
-/// phase gate up, the build.
+/// phase gate up, the build, the licences and the advisories (P4.01a′). The phase gate runs
+/// Vitest side by side too, as it does the test binaries.
 fn web_steps(opts: &Options, reach: &Reach) -> Vec<Step> {
     let why = match &reach.web {
         _ if opts.level.on_fresh_clone() => "a checkpoint runs everything".to_string(),
@@ -505,7 +511,27 @@ fn web_steps(opts: &Options, reach: &Reach) -> Vec<Step> {
         Step::new("web tests", why.clone(), npm("test")),
     ];
     if opts.level != Level::Quick {
-        steps.push(Step::new("web build", why, npm("build")));
+        let xtask = |task: &str| cargo(&["xtask", "web", task]);
+        steps.push(Step::new("web build", why.clone(), npm("build")));
+        steps.push(Step::new(
+            "web licences",
+            format!("{why}; what ships by deny.toml's list, the tools also MPL-2.0 or BlueOak"),
+            xtask("licences"),
+        ));
+        steps.push(Step::new(
+            "web advisories",
+            format!("{why}; none in what ships, a tool's only if listed"),
+            xtask("advisories"),
+        ));
+    }
+    if opts.level == Level::Phase {
+        steps.push(Step::new(
+            "web stress",
+            format!("{why}; Vitest {STRESS_REPEATS} times side by side, on 2 CPUs each"),
+            Action::WebStress {
+                repeats: STRESS_REPEATS,
+            },
+        ));
     }
     steps
 }
@@ -887,7 +913,7 @@ mod tests {
     }
 
     #[test]
-    fn phase_builds_the_app_too() {
+    fn phase_builds_checks_and_stresses_the_app_too() {
         for reached in [&[][..], &["tetera-core"][..]] {
             let steps = plan(
                 &Options::new(Level::Phase),
@@ -896,15 +922,28 @@ mod tests {
             );
             let found = names(&steps);
             assert_eq!(
-                found[found.len() - 5..],
+                found[found.len() - 8..],
                 [
                     "web npm ci",
                     "web lint",
                     "web types",
                     "web tests",
-                    "web build"
+                    "web build",
+                    "web licences",
+                    "web advisories",
+                    "web stress"
                 ],
                 "{reached:?}"
+            );
+            assert_eq!(
+                action(&steps, "web licences"),
+                &cargo(&["xtask", "web", "licences"])
+            );
+            assert_eq!(
+                action(&steps, "web stress"),
+                &Action::WebStress {
+                    repeats: STRESS_REPEATS
+                }
             );
         }
     }
@@ -942,6 +981,8 @@ mod tests {
                 "web types",
                 "web tests",
                 "web build",
+                "web licences",
+                "web advisories",
                 "mutants"
             ]
         );
