@@ -1,6 +1,8 @@
 // The icons the app uses (ADR-0037): Material Symbols, outlined, at weight 300, each imported
 // from its package as its file's text, under the app's own name for it. Nothing is fetched at
 // run time; a name not here fails the type check where `Icon` is given it.
+import check from '@material-symbols/svg-300/outlined/check.svg?raw'
+import close from '@material-symbols/svg-300/outlined/close.svg?raw'
 import contrast from '@material-symbols/svg-300/outlined/contrast.svg?raw'
 import darkMode from '@material-symbols/svg-300/outlined/dark_mode.svg?raw'
 import lightMode from '@material-symbols/svg-300/outlined/light_mode.svg?raw'
@@ -36,6 +38,8 @@ const FILES = {
   'theme-dark': darkMode,
   'theme-system': contrast,
   accent: palette,
+  check,
+  close,
 } as const
 
 /** The app's names for its icons. */

@@ -94,3 +94,20 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] **Broken on purpose:** in `e2e/fixtures.ts`, the console check taken out. Expect *Expected to fail, but passed* for the error and the warning. Put it back.
 - [ ] `npm run screenshots -- p4.02b` — expect the controls page, light and dark.
 - [ ] `cargo xtask gate phase`, and, as the lock file changed, `cargo xtask gate checkpoint`.
+
+## P4.02b′: Buttons, checkboxes and switches
+
+- **Prerequisites:** as P4.01b's.
+- [ ] `cargo xtask app --port 8311`, then `http://localhost:8311/#/dev/gallery/controls` in Windows' browser — expect the checkbox and the switch enabled, disabled, read-only and invalid, and each alone, on; then four kinds of button and an icon button, enabled and disabled.
+- [ ] By keyboard alone, Tab from the page's top — expect the fields, each checkbox and switch but the disabled, those alone, then *Start*, *Calibrate*, *Delete*, *Cancel* and the close button, each with the focus ring; no disabled one reached.
+- [ ] On *Checkbox, Enabled*: Space — expect it ticked and *Value: true*; Enter — expect no change. Tab to *Read-only*, Space — expect no change. Click the label *Enabled* — expect it unticked.
+- [ ] On *Switch, Enabled*: Space, then Enter — expect on, then off. *Read-only*: Space — expect no change.
+- [ ] On *Start*, Enter; on *Calibrate*, Space; click the close button — expect *Value* to name each in turn. Hover *Delete* — expect its line doubled.
+- [ ] With a screen reader (Narrator), on each: expect *checkbox* or *switch* with its label, its hint, and on or off; on *Read-only*, listen for *read-only*, and record whether it is said; on the close button, *Close, button*.
+- [ ] In Windows' contrast themes (Settings, Accessibility, Contrast themes) — expect every button's edge drawn.
+- [ ] In `web/`, `npm test` — expect every test to pass. `npm run e2e` — expect 21 passed.
+- [ ] `npx playwright test e2e/controls.spec.ts --repeat-each 10 --workers 10` — expect 80 passed.
+- [ ] **Broken on purpose:** in `src/ui/IconButton.vue`, the `:aria-label` taken out. Expect three unit tests to fail, and axe in both themes with *button-name (critical)*. Put it back.
+- [ ] **Broken on purpose:** in `src/ui/Switch.vue`, `if (!props.readonly)` taken out. Expect a unit test and the switch's spec to fail. Put it back.
+- [ ] `npm run screenshots -- p4.02b2` — expect the controls page, light and dark.
+- [ ] `cargo xtask gate phase`, and, as the lock file changed, `cargo xtask gate checkpoint`.

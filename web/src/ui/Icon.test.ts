@@ -30,7 +30,14 @@ describe('an icon', () => {
   })
 
   it("holds every name in the registry, each read from the package's file", () => {
-    expect(ICON_NAMES).toEqual(['theme-light', 'theme-dark', 'theme-system', 'accent'])
+    expect(ICON_NAMES).toEqual([
+      'theme-light',
+      'theme-dark',
+      'theme-system',
+      'accent',
+      'check',
+      'close',
+    ])
     for (const name of ICON_NAMES) {
       expect(ICONS[name].viewBox, name).toBe('0 -960 960 960')
       expect(ICONS[name].paths.length, name).toBe(1)

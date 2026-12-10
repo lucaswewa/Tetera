@@ -54,12 +54,13 @@
   --success: light-dark(#26732b, #6cc070);
   --danger: light-dark(#c42b2b, #ff7a7a);
 
-  /* What isn't measured against anything: the dimming behind a dialog, shadows, and a
-     scrollbar's track. */
+  /* What isn't measured against anything: the dimming behind a dialog, shadows, a scrollbar's
+     track, and a line kept but not drawn, which forced colours draw (a button's border). */
   --scrim: light-dark(rgb(0 0 0 / 0.4), rgb(0 0 0 / 0.6));
   --shadow-colour: light-dark(rgb(0 0 0 / 0.14), rgb(0 0 0 / 0.5));
   --scrollbar-thumb: var(--line-list);
   --scrollbar-track: transparent;
+  --line-clear: transparent;
 }
 
 /*

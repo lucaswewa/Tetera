@@ -61,8 +61,11 @@ test('the theme and the accent chosen in the gallery are drawn, and kept over a 
   expect(await root(page)).toEqual({ theme: 'dark', accent: 'fern' })
   expect(await drawn(page, 'dark', 'fern')).toEqual([])
 
-  // Every icon drawn, and none fetched: nothing but the app's own files.
-  await expect(page.locator('.icons svg')).toHaveCount(4)
+  // Every icon drawn, one to each name the gallery lists (its unit test holds the list to the
+  // registry), and none fetched: nothing but the app's own files.
+  const names = await page.locator('.icons code').count()
+  expect(names).toBeGreaterThanOrEqual(6)
+  await expect(page.locator('.icons svg')).toHaveCount(names)
   const own = new URL(server.url).origin
   expect(fetched.length).toBeGreaterThan(2)
   expect(fetched.filter((url) => new URL(url).origin !== own || url.endsWith('.svg'))).toEqual([])

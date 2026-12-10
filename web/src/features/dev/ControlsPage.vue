@@ -1,10 +1,15 @@
 <script setup lang="ts">
 // The gallery's controls (ADR-0038): each control in each state, in a field and without one,
-// its value shown beside it, for the eye, the keyboard and axe.
-import { reactive } from 'vue'
+// its value shown beside it, for the eye, the keyboard and axe; and each button's kind, enabled
+// and disabled, the last pressed shown.
+import { reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import Button, { type ButtonKind } from '../../ui/Button.vue'
+import Checkbox from '../../ui/Checkbox.vue'
 import Field from '../../ui/Field.vue'
+import IconButton from '../../ui/IconButton.vue'
 import NumberField from '../../ui/NumberField.vue'
+import Switch from '../../ui/Switch.vue'
 import TextField from '../../ui/TextField.vue'
 
 const { t } = useI18n()
@@ -23,7 +28,15 @@ const numbers = reactive<Record<State, number>>({
   readonly: 10,
   invalid: 120,
 })
-const alone = reactive({ search: '', zoom: 1 })
+/** Checkboxes and switches, each by its kind: the two that toggle, in each state. */
+const TOGGLES = { checkbox: Checkbox, switch: Switch } as const
+const toggles = reactive<Record<keyof typeof TOGGLES, Record<State, boolean>>>({
+  checkbox: { enabled: false, disabled: true, readonly: true, invalid: true },
+  switch: { enabled: false, disabled: true, readonly: true, invalid: true },
+})
+const alone = reactive({ search: '', zoom: 1, checkbox: true, switch: true })
+const KINDS: ButtonKind[] = ['primary', 'outlined', 'danger', 'bare']
+const pressed = ref('')
 const shown = (value: unknown) => t('controlsPage.value', { value: JSON.stringify(value) })
 </script>
 
@@ -78,6 +91,27 @@ const shown = (value: unknown) => t('controlsPage.value', { value: JSON.stringif
       </div>
     </section>
 
+    <section v-for="(toggle, kind) in TOGGLES" :key="kind">
+      <h2>{{ t(`controlsPage.${kind}`) }}</h2>
+      <div class="states">
+        <div v-for="state in STATES" :key="state" class="state" :data-control="`${kind}-${state}`">
+          <Field
+            :label="t(`controlsPage.states.${state}`)"
+            :hint="t(`controlsPage.${kind}Hint`)"
+            :error="state === 'invalid' ? t(`controlsPage.${kind}Error`) : undefined"
+          >
+            <component
+              :is="toggle"
+              v-model="toggles[kind][state]"
+              :disabled="state === 'disabled'"
+              :readonly="state === 'readonly'"
+            />
+          </Field>
+          <output class="value">{{ shown(toggles[kind][state]) }}</output>
+        </div>
+      </div>
+    </section>
+
     <section>
       <h2>{{ t('controlsPage.alone') }}</h2>
       <div class="states">
@@ -94,7 +128,39 @@ const shown = (value: unknown) => t('controlsPage.value', { value: JSON.stringif
           />
           <output class="value">{{ shown(alone.zoom) }}</output>
         </div>
+        <div class="state" data-control="checkbox-alone">
+          <Checkbox v-model="alone.checkbox" :label="t('controlsPage.autofocus')" />
+          <output class="value">{{ shown(alone.checkbox) }}</output>
+        </div>
+        <div class="state" data-control="switch-alone">
+          <Switch v-model="alone.switch" :label="t('controlsPage.live')" />
+          <output class="value">{{ shown(alone.switch) }}</output>
+        </div>
       </div>
+    </section>
+
+    <section>
+      <h2>{{ t('controlsPage.buttons') }}</h2>
+      <div v-for="disabled in [false, true]" :key="String(disabled)" class="buttons">
+        <Button
+          v-for="kind in KINDS"
+          :key="kind"
+          :data-control="`button-${kind}${disabled ? '-disabled' : ''}`"
+          :kind="kind"
+          :label="t(`controlsPage.kinds.${kind}`)"
+          :icon="kind === 'primary' ? 'check' : undefined"
+          :disabled="disabled"
+          @click="pressed = kind"
+        />
+        <IconButton
+          :data-control="`icon-button${disabled ? '-disabled' : ''}`"
+          icon="close"
+          :label="t('controlsPage.close')"
+          :disabled="disabled"
+          @click="pressed = 'close'"
+        />
+      </div>
+      <output class="value" data-control="pressed">{{ shown(pressed) }}</output>
     </section>
   </main>
 </template>
@@ -128,6 +194,13 @@ section {
 .state {
   display: grid;
   gap: var(--space-2);
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
 }
 
 .value {
