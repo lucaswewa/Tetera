@@ -458,7 +458,7 @@ GPU-first, with a bit-exact CPU reference on each backend, and the two backends 
 ### 6.13 The frontend (M4)
 
 - **Stack:** Vue 3, TypeScript, Vite, pinia, vue-router (hash routing), reka-ui, `@material-symbols/svg-300`, vue-i18n, VTK.js, OpenSeadragon for deep zoom, `openapi-typescript` and `openapi-fetch` for the typed client.
-- **The look:** OScope's look, with the tokens written fresh from its descriptions (ADR-0041, `look.md`):
+- **The look:** OScope's look, with the tokens written fresh from its descriptions (OScope's ADR-0041 and `look.md`):
   - light, dark and system themes;
   - nine accents, magenta (`#ce2283`) by default;
   - compact density;
@@ -735,16 +735,16 @@ Each phase is tried in the app, against the virtual instrument. Its notes have s
 
 | ID | Phase | Scope | ADRs |
 |---|---|---|---|
-| P4.01 | The app's workspace | Vite, Vue 3, TypeScript, pinia, router, vue-i18n; ESLint, Prettier, Vitest, Playwright; the npm licence and advisory checks; served by `tetera-server`; G0–G3 learn the web checks | 0034 |
-| P4.02 | Tokens, themes and components | Tokens, themes and nine accents from OScope's look, written fresh; the contrast tests; the Material Symbols registry; the base components on reka-ui; the dev gallery | 0035, 0036 |
-| P4.03 | The typed client and live properties | OpenAPI → TypeScript; the client; observing properties and events over WebSocket; the connection's state | 0037 |
+| P4.01 | The app's workspace | Vite, Vue 3, TypeScript, pinia, router, vue-i18n; ESLint, Prettier, Vitest, Playwright; the npm licence and advisory checks; served by `tetera-server`; G0–G3 learn the web checks | 0035, 0036 |
+| P4.02 | Tokens, themes and components | Tokens, themes and nine accents from OScope's look, written fresh; the contrast tests; the Material Symbols registry; the base components on reka-ui; the dev gallery | 0037, 0038 |
+| P4.03 | The typed client and live properties | OpenAPI → TypeScript; the client; observing properties and events over WebSocket; the connection's state | 0039 |
 | P4.04 | The shell | The navRail with the spec's tabs; the Status Indicator and its panel, jobs included; the rail → pane → view layout; notifications | — |
-| P4.05 | The live view | Preview client in a worker; WebGL or canvas; zoom and pan as an ROI; overlays (crosshair, ROI, histogram, saturation, profile) | 0038 |
+| P4.05 | The live view | Preview client in a worker; WebGL or canvas; zoom and pan as an ROI; overlays (crosshair, ROI, histogram, saturation, profile) | 0040 |
 | P4.06 | Camera and stage control | Camera panel; stage panel (position, move, jog from keys and buttons, home, stop); objective and illumination. **Checkpoint E:** control and live view | — |
 | P4.07 | The Scan workflow tab | XY snake, z-scan and autofocus; forms from schemas for extension workflows; progress | — |
 | P4.08 | The Gallery | Dataset cards; details and metadata; a viewer (deep zoom, stacks); import, export, delete. **Checkpoint F** | — |
 | P4.09 | Workspace I: processing | Recipes on datasets, edited as a list or a graph (Q39); runs as jobs; results with provenance | — |
-| P4.10 | Workspace II: analysis and reports | Measurements and annotations; object-recognition results; 3D in VTK.js; reports, with their server part | 0039 |
+| P4.10 | Workspace II: analysis and reports | Measurements and annotations; object-recognition results; 3D in VTK.js; reports, with their server part | 0041 |
 | P4.11 | Settings, Logging, About, Power | Settings (system, display, camera, stage, calibration and its wizard, simulated sample settings and load/unload, extensions); Logging; About; Power. **Checkpoint G** | — |
 | P4.12 | Milestone 4 close | Workflow tests of each checkpoint; axe and keyboard paths; screenshot baselines; the app's budgets; the user's guide; G3; the retrospective | — |
 
@@ -754,13 +754,13 @@ Each driver phase is *Done* only after the owner has run its manual test on the 
 
 | ID | Phase | Scope | ADRs |
 |---|---|---|---|
-| P5.01 | WSL2 device plumbing | usbipd-win auto-attach, udev rules, the service account's device permissions, the Windows boot task; `docs/hardware.md` brought up to date. If the spike failed: the Windows camera bridge | 0040 |
+| P5.01 | WSL2 device plumbing | usbipd-win auto-attach, udev rules, the service account's device permissions, the Windows boot task; `docs/hardware.md` brought up to date. If the spike failed: the Windows camera bridge | 0042 |
 | P5.02 | The grblHAL driver | `tetera-grbl`: the line protocol and real-time commands, `$J=` jog, `$H` homing, alarms, settings, position reports and their latency; a protocol fake and recorded sessions | — |
-| P5.03 | The Tucsen driver | `tetera-tucsen`: the TUCam Linux SDK, loaded at run time; modes and real rates; raw Bayer with the SDK's processing set explicitly; host timestamps; broken frames; reconnecting; a recorded-session fake | 0041 |
+| P5.03 | The Tucsen driver | `tetera-tucsen`: the TUCam Linux SDK, loaded at run time; modes and real rates; raw Bayer with the SDK's processing set explicitly; host timestamps; broken frames; reconnecting; a recorded-session fake | 0043 |
 | P5.04 | Objectives and calibration on real optics | Per-objective pixel size, darks and flats, CCM from a real chart, a measured PSF | — |
 | P5.05 | Workflows on the instrument | Autofocus tuning; snake and z-scans of real slides; M3's extension workflows on real hardware | — |
 | P5.06 | Performance | The raw path at the camera's rate to scratch; preview latency and rate; GPU tuning; memory; several clients; H.264 only if needed | — |
-| P5.07 | Packaging and release 1.0 | A `.deb` and the systemd unit for WSL; a Windows bootstrap (`.wslconfig`, the task, usbipd); a 24-hour soak; the user's guide; the release; the retrospective | 0042 |
+| P5.07 | Packaging and release 1.0 | A `.deb` and the systemd unit for WSL; a Windows bootstrap (`.wslconfig`, the task, usbipd); a 24-hour soak; the user's guide; the release; the retrospective | 0044 |
 
 **In all:** 117 phases, plus the spike: M1 49, as delivered; M2 29, as specified and split; M3 20, as specified and split; M4 12, M5 7.
 
@@ -771,6 +771,8 @@ Each driver phase is *Done* only after the owner has run its manual test on the 
 **Milestone 2's** are in [`m2/phases.md`](m2/phases.md), approved by the owner on 2026-11-30: about 20,900 lines by first estimates, 27,100 at ×1.3.
 
 **Milestone 3's** are in [`m3/phases.md`](m3/phases.md), written by the agent on 2026-12-04 under the owner's standing approval: about 22,600 lines by first estimates, 29,400 at ×1.3.
+
+**Milestone 4's first five,** P4.01 to P4.05, are in [`m4/phases.md`](m4/phases.md), written by the agent on 2026-12-09 under the owner's standing approval: split into eleven, about 13,300 lines by first estimates, 17,300 at ×1.3. P4.06 to P4.12 are specified when the owner approves them.
 
 ## 10. Planned ADRs
 
@@ -811,15 +813,17 @@ Numbered across the project. Each is written in the phase named.
 | 0031 | Stitching | P3.02 |
 | 0032 | Deep-zoom serving | P3.03 |
 | 0033 | Volumes on the media plane | P3.07 |
-| 0034 | The web app: layers, state and routing | P4.01 |
-| 0035 | Design tokens and themes | P4.02 |
-| 0036 | Components on reka-ui | P4.02 |
-| 0037 | The typed client and live properties | P4.03 |
-| 0038 | The preview client | P4.05 |
-| 0039 | Reports | P4.10 |
-| 0040 | Devices in WSL2 | P5.01 |
-| 0041 | The Tucsen driver | P5.03 |
-| 0042 | Packaging and release | P5.07 |
+| 0034 | Code that extensions share | P3.09b |
+| 0035 | The web app: its layers, state, routing and checks | P4.01a |
+| 0036 | Serving the app, and testing it end to end | P4.01b |
+| 0037 | Design tokens and themes | P4.02a |
+| 0038 | Components on reka-ui | P4.02b |
+| 0039 | The typed client and live properties | P4.03a |
+| 0040 | The preview client | P4.05a |
+| 0041 | Reports | P4.10 |
+| 0042 | Devices in WSL2 | P5.01 |
+| 0043 | The Tucsen driver | P5.03 |
+| 0044 | Packaging and release | P5.07 |
 
 ## 11. Documentation layout
 
@@ -1106,6 +1110,17 @@ Asked with Milestone 3's specs on 2026-12-04, each explained in [`m3/phases.md`]
 - **Q71. JavaScript libraries for the examples' pages.** **None in M3;** M4's app brings OpenSeadragon and VTK.js.
 - **Q72. The mosaic's samples.** **8-bit sRGB colour;** the raw tiles stay in the scan's dataset.
 - **Q73. Objectives in a histo scan.** **One objective; the overview is binned instead.**
+
+Asked with Milestone 4's specs on 2026-12-09, each explained in [`m4/phases.md`](m4/phases.md#questions-this-spec-answers). *The agent answered Q74–Q81 under the owner's standing approval of 2026-12-09 for P4.01–P4.05.*
+
+- **Q74. Where the app lives.** **`web/`,** its own npm package beside the cargo workspace.
+- **Q75. Vite's server and the API.** **Called directly at 8310, through the server's CORS,** not through a proxy.
+- **Q76. The servers in end-to-end tests.** **The debug `tetera-server`, one for each test,** the simulator on the CPU with the small sensor, its own configuration, data and scratch, port 0, power as dry runs.
+- **Q77. Which components P4.02 builds.** **Those P4.03 to P4.07 need;** others in the phase that first needs each.
+- **Q78. Screenshots in the notes.** **From a script, light and dark, not baselines;** the baselines are P4.12's (Q49).
+- **Q79. The connection's state.** **From the `status` Thing's socket,** which brings its status each second; no health route.
+- **Q80. Licences in the app.** **Two tiers:** what ships follows deny.toml's list, 0BSD and MIT-0 read as public domain; the tools may also be MPL-2.0; anything else goes to the owner.
+- **Q81. ADR numbers.** **Moved up by one,** ADR-0034 having gone to M3's shared code, and one more for serving and testing the app.
 
 ### F. Data and the Workspace
 
@@ -1429,3 +1444,4 @@ Asked with Milestone 3's specs on 2026-12-04, each explained in [`m3/phases.md`]
 | 2026-12-09 | **P3.10's second estimate, 520 (676 at ×1.3), against 930 first:** each of M3's paths already has an example that times itself, and G3 already measures the budgets and soaks for an hour, so the first estimate's G3 steps aren't needed. Code 230 (M3's seven budgets and their five examples in `perf`, the baseline's milestone 70; the soak's master flat, the sample put back after it, 30; a raster scan and its stitch in each cycle, counted, 70; a job past its limit cancelled 20; the summary's stitches and the rest 40) · tests 190 (the budgets and their keys 30; the fake server's calibration, preview and stitch 60; a cycle's raster and stitch, and their datasets deleted 40; a stitch that never ends, caught and cancelled 40; the soak's flat 20) · examples 50 (`perf:` lines in `stitch`, `deep-zoom`, `depth`, `nuclei` and `volume-routes`) · docs-as-code 30 (the page on performance, the baseline) · glue 20 |
 | 2026-12-09 | **P3.10: the stitch's budget is 0.30 tiles a second, not 0.33.** G3's `perf` measured 0.32 and missed it. The stitch's own spread over six runs, P3.02e's, two of `perf`'s and three alone, was 0.32 to 0.37, its median 0.345: 0.33 sat within it. 0.30, a 10 × 10 scan in 5.6 min, is 6 % below the slowest run and 13 % below the median, outside the spread and still near enough to catch a slower stitch. Making the reads through `raw-to-colour` quicker, most of the stitch's time, is a task offered to the owner |
 | 2026-12-09 | **P3.10 measured 473 lines against its second estimate of 520 (×0.91):** code 203, tests 237, examples 33. Milestone 3's seven budgets are met, the stitch's after it was lowered to 0.30; the soak stitches in each cycle, and starts its server with glibc's mmap threshold fixed, after two soaks failed on memory that glibc kept and nothing leaked. Checkpoint D's page has two faults, offered to the owner as a task |
+| 2026-12-09 | **Milestone 4's first five phase specs,** in `m4/phases.md`, written by the agent under the owner's standing approval of 2026-12-09 for P4.01–P4.05: the five split into eleven along their seams, about 13,330 lines by first estimates (17,330 at ×1.3), none over 2,000 at ×1.3. Surveys of the server found what a browser app lacks: serving files, a port a test can read, the OpenAPI document without a server, the connection's state, and the live statistics' region; each is closed in the phase that first needs it. ADRs from 0034 on move up by one, and ADR-0036 is added for serving and testing the app. Q74–Q81 added (§14) |

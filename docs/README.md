@@ -16,6 +16,9 @@
 | [Milestone 3 notes](m3/notes/README.md) | One file per phase, as M2's. The index shows each phase's status |
 | [Milestone 3 manual tests](m3/manual-tests.md) | How to try each phase by hand, Checkpoint D, and the milestone's demo |
 | [Milestone 3 retrospective](m3/retrospective.md) | Milestone 3 looked back on: estimates against measurements, what was found late, and what later milestones inherit |
+| [Milestone 4 phase specs](m4/phases.md) | P4.01 to P4.05 of Milestone 4, the app's foundations: scope, how to try each, criteria for done, tests, estimate. Written on 2026-12-09, under the owner's standing approval |
+| [Milestone 4 notes](m4/notes/README.md) | One file per phase, as M3's, with screenshots in both themes. The index shows each phase's status |
+| [Milestone 4 manual tests](m4/manual-tests.md) | How to try each phase by hand, in the app |
 | [Performance](performance/README.md) | Each milestone's budgets, measured by `cargo xtask perf`, and the soak, `cargo xtask soak` |
 | [Architecture decision records](adr/README.md) | One record per significant decision, numbered across the project |
 | [Write an extension](extensions/guide.md) | The extension guide: a first extension in ten minutes, then what else one can do |

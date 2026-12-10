@@ -1,0 +1,17 @@
+# Milestone 4: implementation notes
+
+One file per phase, from [M1's template](../../m1/notes/template.md): what was built, how to try it, deviations, tests and mutants, the gate, and the measured size against the estimate. From M4, each has screenshots of its pages in both themes, in [`img/`](img/). This index carries each phase's status: *Not started*, *In review* when its pull request opens, *Done* when it is merged.
+
+| Phase | Title | Status | Notes |
+|---|---|---|---|
+| P4.01a | The app's workspace | Not started | — |
+| P4.01b | The app served, and tested end to end | Not started | — |
+| P4.02a | Tokens and themes | Not started | — |
+| P4.02b | The controls | Not started | — |
+| P4.02c | Choosers, and what floats | Not started | — |
+| P4.03a | The typed client | Not started | — |
+| P4.03b | Live properties, and the connection | Not started | — |
+| P4.04a | The shell | Not started | — |
+| P4.04b | The status, jobs and notifications | Not started | — |
+| P4.05a | The preview client | Not started | — |
+| P4.05b | Zoom, pan and the overlays | Not started | — |
