@@ -32,6 +32,11 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
         name: 'choosers',
         component: () => import('../features/dev/ChoosersPage.vue'),
       },
+      {
+        path: '/dev/gallery/overlays',
+        name: 'overlays',
+        component: () => import('../features/dev/OverlaysPage.vue'),
+      },
     ],
   })
 }

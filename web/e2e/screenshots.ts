@@ -41,6 +41,36 @@ const PAGES: Record<string, Record<string, Shot>> = {
       },
     },
   },
+  'p4.02c2': {
+    notices: {
+      route: '#/dev/gallery/overlays',
+      then: async (page) => {
+        for (const level of ['success', 'warning', 'failure']) {
+          await page.locator(`[data-control="raise-${level}"]`).click()
+        }
+        await page.mouse.move(0, 0)
+      },
+    },
+    dialog: {
+      route: '#/dev/gallery/overlays',
+      then: async (page) => {
+        await page.locator('[data-control="raise-info"]').click()
+        await page.mouse.move(0, 0)
+        // From the keyboard, so the field's focus ring shows as a reader's would.
+        await tabTo(page, 'a[href="#/dev/gallery"]')
+        await page.keyboard.press('Enter')
+        await page.locator('.ui-dialog').waitFor()
+      },
+    },
+    alert: {
+      route: '#/dev/gallery/overlays',
+      then: async (page) => {
+        await page.locator('[data-control="delete"]').focus()
+        await page.keyboard.press('Enter')
+        await page.locator('.ui-dialog').waitFor()
+      },
+    },
+  },
 }
 
 const THEMES = ['light', 'dark'] as const
@@ -67,6 +97,8 @@ try {
     const page = await context.newPage()
     for (const [name, shot] of Object.entries(pages)) {
       const route = typeof shot === 'string' ? shot : shot.route
+      // A fresh page for each: a route that differs from the last only in its hash doesn't load.
+      await page.goto('about:blank')
       await page.goto(`${server.url}/${route}`)
       await page.waitForLoadState('networkidle')
       // The viewport made as tall as the page, and a plain picture of it: Playwright's whole-page

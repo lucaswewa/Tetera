@@ -130,3 +130,21 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] **Broken on purpose:** in `src/ui/Select.vue`, the field's text as reka-ui's `<SelectValue>`. Expect two unit tests to fail, and the flash spec, which saw *Choose one*, most runs. Put it back.
 - [ ] `npm run screenshots -- p4.02c` — expect the choosers page, its list open, and a tooltip, light and dark.
 - [ ] `cargo xtask gate phase`.
+
+## P4.02c′: Dialogs and notices
+
+- **Prerequisites:** as P4.01b's.
+- [ ] `cargo xtask app --port 8311`, then `http://localhost:8311/#/dev/gallery/overlays` in Windows' browser — expect *Rename the slide…* and *Delete the slide…*, then *Tell*, *Succeed*, *Warn* and *Fail*.
+- [ ] Tab to *Rename the slide…*, Enter — expect the page dimmed, the dialog in the middle, the focus in *Name*. Tab round it — expect *Cancel*, *Rename*, then *Name* again, never the page. Type a name, Enter on *Rename* — expect *Named:* to show it, and the focus back on *Rename the slide…*. Open it again, Escape — expect no change, the focus back.
+- [ ] Open it with the mouse, click beside it — expect it closed, the focus on its button.
+- [ ] Tab to *Delete the slide…*, Enter — expect the question, the focus on *Cancel*. Click beside it — expect nothing. Escape — expect *Deleted: 0*. Open it again, Tab, Enter on *Delete* — expect *Deleted: 1*, the focus back.
+- [ ] Click *Tell*, *Succeed*, *Warn* and *Fail* — expect three notices at the bottom right, each with its stripe and icon, and the fourth when one goes. Leave the pointer away — expect *Tell*'s and *Succeed*'s gone after six seconds, *Warn*'s and *Fail*'s staying. Rest the pointer on a new *Tell* — expect it to stay while the pointer does.
+- [ ] Raise two failures, press F8 — expect the focus on the first notice. Tab — its close button; Tab — the next notice; Escape — expect that one gone and the focus on the other; Escape — expect none left and the focus back where it was. With a notice shown, Escape on the page or in a dialog — expect it to stay.
+- [ ] With a screen reader (Narrator): raise each — expect each read out as it shows, *Warning:* and *Failed:* at once; open each dialog — expect its title and description read; on a notice, its level and its text.
+- [ ] In Windows' contrast themes — expect each notice's and each dialog's edge drawn.
+- [ ] In `web/`, `npm test` — expect every test to pass. `npm run e2e` — expect 39 passed.
+- [ ] `npx playwright test e2e/overlays.spec.ts --repeat-each 10 --workers 10` — expect 90 passed.
+- [ ] **Broken on purpose:** in `src/ui/opener.ts`, `opener.focus()` taken out. Expect four unit tests to fail, and three specs, the focus nowhere after a dialog closes. Put it back.
+- [ ] **Broken on purpose:** in `src/ui/NoticeRegion.vue`, every shown notice closed on any Escape, as reka-ui's did. Expect a unit test and two specs to fail. Put it back.
+- [ ] `npm run screenshots -- p4.02c2` — expect the notices, the dialog and the alert dialog, light and dark.
+- [ ] `cargo xtask gate phase`.
