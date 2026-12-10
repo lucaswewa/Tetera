@@ -17,7 +17,10 @@ export default defineConfig({
     __INTLIFY_PROD_DEVTOOLS__: false,
   },
   server: { port: 8380, strictPort: true },
-  build: { target: 'es2023', sourcemap: true },
+  // Everything the build makes but index.html goes under assets/, the only folder the server
+  // serves (ADR-0036): no public folder copied beside it.
+  publicDir: false,
+  build: { target: 'es2023', sourcemap: true, assetsDir: 'assets' },
   test: {
     environment: 'happy-dom',
     include: ['src/**/*.test.ts', 'eslint/**/*.test.ts', 'vite/**/*.test.ts'],

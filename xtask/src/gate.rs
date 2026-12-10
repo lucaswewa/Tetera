@@ -1,6 +1,7 @@
 //! The local gates of plan §8: the steps each level runs, and why. [`plan`] decides; the
 //! [`runner`](crate::runner) runs.
 
+use crate::e2e::Specs;
 use crate::reach::Reach;
 use std::path::{Path, PathBuf};
 
@@ -210,6 +211,9 @@ pub const PYTHON_EXTENSIONS: &[&str] = &["extensions/python/ext-py-nuclei"];
 pub const NPM_CI_LIMIT_SECS: u64 = 600;
 /// How long each of the app's other steps may take.
 pub const NPM_LIMIT_SECS: u64 = 300;
+
+/// How long the app's end-to-end specs may take, in seconds: each test starts a server.
+pub const E2E_LIMIT_SECS: u64 = 900;
 
 /// The steps a gate with `opts` runs, for a change that reaches `reach`.
 pub fn plan(opts: &Options, reach: &Reach, packages: &[PackageInfo]) -> Vec<Step> {
@@ -523,6 +527,7 @@ fn web_steps(opts: &Options, reach: &Reach) -> Vec<Step> {
             format!("{why}; none in what ships, a tool's only if listed"),
             xtask("advisories"),
         ));
+        steps.extend(e2e_steps(&reach.specs));
     }
     if opts.level == Level::Phase {
         steps.push(Step::new(
@@ -534,6 +539,42 @@ fn web_steps(opts: &Options, reach: &Reach) -> Vec<Step> {
         ));
     }
     steps
+}
+
+/// The app's end-to-end specs the change reaches, after its build: the debug server they run,
+/// then Playwright (P4.01b, ADR-0036).
+fn e2e_steps(specs: &Specs) -> Vec<Step> {
+    let (files, why) = match specs {
+        Specs::None => {
+            return vec![Step::new(
+                "web e2e",
+                "the app's end-to-end specs",
+                Action::Skip("the change reaches no spec".to_string()),
+            )];
+        }
+        Specs::All(why) => (&[][..], format!("{why}; every spec")),
+        Specs::Some(files, why) => (&files[..], format!("{why}; {}", files.join(", "))),
+    };
+    let mut args = vec!["run".to_string(), "e2e".to_string()];
+    if !files.is_empty() {
+        args.push("--".to_string());
+        args.extend(files.iter().cloned());
+    }
+    vec![
+        Step::new(
+            "web e2e server",
+            "the debug server the specs run, each test one of its own",
+            cargo(&["build", "--locked", "-p", crate::e2e::SERVER]),
+        ),
+        Step::new(
+            "web e2e",
+            why,
+            Action::Npm {
+                args,
+                limit_secs: E2E_LIMIT_SECS,
+            },
+        ),
+    ]
 }
 
 /// The Python SDK's tests, and each first-party Python extension's own, by pytest in its own
@@ -684,6 +725,7 @@ mod tests {
                 .collect(),
             python: None,
             web: None,
+            specs: Specs::None,
         }
     }
 
@@ -922,7 +964,7 @@ mod tests {
             );
             let found = names(&steps);
             assert_eq!(
-                found[found.len() - 8..],
+                found[found.len() - 9..],
                 [
                     "web npm ci",
                     "web lint",
@@ -931,9 +973,14 @@ mod tests {
                     "web build",
                     "web licences",
                     "web advisories",
+                    "web e2e",
                     "web stress"
                 ],
                 "{reached:?}"
+            );
+            assert_eq!(
+                action(&steps, "web e2e"),
+                &Action::Skip("the change reaches no spec".to_string())
             );
             assert_eq!(
                 action(&steps, "web licences"),
@@ -946,6 +993,57 @@ mod tests {
                 }
             );
         }
+    }
+
+    #[test]
+    fn the_specs_reached_run_after_the_apps_build_on_the_debug_server() {
+        let some = Reach {
+            specs: Specs::Some(
+                vec!["e2e/a.spec.ts".to_string(), "e2e/b.spec.ts".to_string()],
+                "changed: `web/src/a.ts`, which `e2e/a.spec.ts` covers".to_string(),
+            ),
+            ..with_web(&[])
+        };
+        let steps = plan(&Options::new(Level::Phase), &some, &workspace());
+        let found = names(&steps);
+        let at = |name: &str| found.iter().position(|n| *n == name).unwrap();
+        assert!(at("web build") < at("web e2e server") && at("web e2e server") < at("web e2e"));
+        assert_eq!(
+            action(&steps, "web e2e server"),
+            &cargo(&["build", "--locked", "-p", "tetera-server"])
+        );
+        assert_eq!(
+            action(&steps, "web e2e"),
+            &Action::Npm {
+                args: ["run", "e2e", "--", "e2e/a.spec.ts", "e2e/b.spec.ts"]
+                    .map(str::to_string)
+                    .to_vec(),
+                limit_secs: E2E_LIMIT_SECS,
+            }
+        );
+        let step = steps.iter().find(|s| s.name == "web e2e").unwrap();
+        assert!(
+            step.why.ends_with("covers; e2e/a.spec.ts, e2e/b.spec.ts"),
+            "{}",
+            step.why
+        );
+
+        let mut opts = Options::new(Level::Checkpoint);
+        opts.in_clone = true;
+        let all = Reach {
+            specs: Specs::All("G2 runs every spec".to_string()),
+            ..with_web(&[])
+        };
+        let steps = plan(&opts, &all, &workspace());
+        assert_eq!(
+            action(&steps, "web e2e"),
+            &Action::Npm {
+                args: vec!["run".to_string(), "e2e".to_string()],
+                limit_secs: E2E_LIMIT_SECS,
+            }
+        );
+        let quick = plan(&Options::new(Level::Quick), &all, &workspace());
+        assert!(!names(&quick).contains(&"web e2e"), "not at G0");
     }
 
     #[test]
@@ -983,6 +1081,7 @@ mod tests {
                 "web build",
                 "web licences",
                 "web advisories",
+                "web e2e",
                 "mutants"
             ]
         );

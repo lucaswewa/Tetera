@@ -1,0 +1,56 @@
+# ADR-0036: Serving the app, and testing it end to end
+
+- Status: Accepted
+- Date: 2026-12-10
+- Phase: P4.01b
+
+## Context
+
+- **The app is a folder of files after its build** (ADR-0035): `index.html` and what Vite makes beside it, with a relative base and hash routes. Something must serve it, and the browser should reach the API without crossing origins.
+- **teta-wot serves the Things at the root,** each at `/<thing>/…`, and takes routes of Tetera's own by `merge` (ADR-0017). Nothing answered `/` before this phase.
+- **A test that a browser runs needs a server.** Shared, one test's data shows in the next; on a fixed port, two runs can't go side by side; started in-process, the browser isn't testing what ships. The server picked its port from its configuration, and said where it listened only in its log.
+- **OScope** (its ADRs 0039 §7 and 0040, its W0.1 notes, read under ADR-0002) served its app from its server at the root, from a folder it was given; and found five copies of its suite side by side failing until each run had its own results folder and each server its own scratch.
+
+## Decision
+
+1. **The server serves the built app** from a folder, `[web] root` in the configuration (from the file's folder) or `--web <folder>` over it:
+   - the folder must hold `index.html`, or the server won't start, and says why;
+   - `/` and `/index.html` answer the page with `Cache-Control: no-cache`, so a new build is seen at once;
+   - `/assets/{*path}` answers the build's files with `Cache-Control: max-age=31536000, immutable`, as each name holds its content's hash;
+   - GET and HEAD only, the type from the extension, `X-Content-Type-Options: nosniff`; nothing lists a folder;
+   - without a folder, `/` answers 404, as before.
+2. **The build puts everything but `index.html` under `assets/`,** with Vite's public folder off, so these three routes are all the app needs, and none can hide a Thing. The bundle's record, `dist/.packages.json`, stays beside the page, unserved.
+3. **A path that could leave the folder is refused before the disk is asked,** from the request's own URI rather than the router's decoded capture: a part that is empty or begins with a dot (so `..` and hidden files), a backslash, or anything percent-encoded, which Vite's names never are. What is left is resolved, links and all, and must still be inside the folder. Each refusal is a 404, as a missing file is.
+4. **The listening line:** once its Things are built and its port bound, `tetera-server` prints `tetera-server: listening on http://<address>` on its standard output. A caller that asked for port 0 reads where it is from it.
+5. **`cargo xtask app`** builds the app and the release server and serves it with `configs/tetera.toml` on 8310, or `--port`. `--dev` runs the release server without the app, then Vite on 8380, which calls the server directly through its CORS (Q75), told where by `VITE_TETERA_SERVER`; Vite runs as itself, not through npm, so the process started is the one stopped. `--smoke` runs the debug server on port 0, on the CPU with the small sensor and its own data, loads the page and each file it names, checks each one's type, and stops the server by its id.
+6. **The specs are Playwright's,** 1.64.1 pinned, on its Chromium build 1248, in `web/e2e/`. **Each test has a server of its own** (Q76), started by the fixture:
+   - the debug `tetera-server`, with its own configuration, data root and scratch in a folder of its own: port 0, the simulator on the CPU with the small sensor, power as dry runs;
+   - ready when its listening line comes; stopped by its process's id after the test; its log attached when the test failed; its folder then removed;
+   - each run of Playwright writes into a results folder of its own.
+7. **Each spec names what it covers,** in a line `// Covers: <path>, …` of paths in `web/`. The gate's specs' step, at G1, runs the specs whose paths the change reaches, or every spec when it reaches the server (`tetera-server` and what it depends on), the fixture, Playwright's configuration, the app's packages, or `configs/`; it builds the debug server first. G2 runs every spec.
+8. **`npm run screenshots -- <phase>`** takes the pages a phase names, light and dark, at 1440 × 900, from a server of their own, into `docs/m4/notes/img/`: pictures for the notes, not baselines (Q78).
+9. **`cargo xtask doctor` checks Playwright's Chromium:** the build the installed Playwright's `browsers.json` names, the browser and its headless shell, each installed whole.
+
+## Consequences
+
+- **Gains:**
+  - The app and the API share an origin in what ships: no CORS for the app, and the server's own URL is the app's.
+  - A spec tests what ships, the built app on the real server, and its data is its own: specs and whole runs go side by side, ten copies of the suite at once in about three seconds here.
+  - A change to a feature runs only the specs that cover it; a change to the server runs them all.
+- **Costs:**
+  - A server per test costs some half a second on the CPU with the small sensor, and memory for each.
+  - The specs need the debug server and the app built first, and Chromium installed by hand, by the build Playwright names.
+  - `Covers:` lines are kept by hand: a spec that forgets a path it covers isn't run when only that path changes, until the server or the fixture changes.
+- **To watch:**
+  - **The listening line is printed before the Things start;** a request that arrives in between waits in the port's queue until they have.
+  - **`npx` fetching another Playwright** would bring another Chromium: the specs run through `npm run e2e`, the installed one.
+  - **A route added beside the app's** must not be `/`, `/index.html` or under `/assets/`.
+
+## Alternatives considered
+
+- **A static-file crate,** such as tower-http's `ServeDir`. A new dependency for three routes, whose refusals and caching would be its own, not the ones this ADR names.
+- **Vite's proxy in development.** The Things sit at the root, so a proxy would have to list each of them; the server's CORS already answers Vite's origin (Q75).
+- **History-mode routes with a fallback to the page** for every unknown path. The fallback would answer for any mistyped Thing, and hash routes need none (ADR-0035).
+- **One server for the whole suite,** started by Playwright's `webServer`. Tests would share data and order would matter; and two runs side by side would need two ports chosen by hand.
+- **The server in-process in Node,** or a stand-in of the API. Faster, but it tests neither the server's routes nor what the app is built against.
+- **A port chosen by the test** and passed to the server. Between choosing and binding, another process can take it; port 0 and the listening line leave that to the system.

@@ -1,17 +1,26 @@
 # Tetera's app
 
-The app in the browser (M4): Vue 3, TypeScript strict, Vite, pinia, vue-router and vue-i18n. Its decisions are [ADR-0035](../docs/adr/0035-the-web-app.md); its phases, [M4's specs](../docs/m4/phases.md).
+The app in the browser (M4): Vue 3, TypeScript strict, Vite, pinia, vue-router and vue-i18n. Its decisions are [ADR-0035](../docs/adr/0035-the-web-app.md) and, for serving and testing it, [ADR-0036](../docs/adr/0036-serving-the-app-and-testing-it-end-to-end.md); its phases, [M4's specs](../docs/m4/phases.md).
 
 ## Running it
 
-On Node 24 or later, in WSL, from `web/`:
+On Node 24 or later, in WSL, from the repository's root:
 
 ```bash
-npm ci
-npm run dev
+cargo xtask app
 ```
 
-Then `http://localhost:8380/` in Windows' browser. Vite serves the app on 8380 and reloads it as you edit.
+Then `http://localhost:8310/` in Windows' browser: the app, built and served by the release `tetera-server` with `configs/tetera.toml`, on the API's own origin. `--port <port>` serves it on another port.
+
+While editing:
+
+```bash
+cargo xtask app --dev
+```
+
+The release server on 8310, without the app, and Vite on 8380, which serves the app from its sources and reloads it as you edit: `http://localhost:8380/`. Vite calls the server directly, through its CORS. Ctrl-C stops both.
+
+`cargo xtask app --smoke` builds the app and the debug server, serves it on a port of its own, loads the page and each file it names, checks their types, and stops.
 
 ## Its checks
 
@@ -22,8 +31,18 @@ Then `http://localhost:8380/` in Windows' browser. Vite serves the app on 8380 a
 | `npm run typecheck` | vue-tsc over the app, the configuration and the tests |
 | `npm test` | Vitest, once |
 | `npm run build` | the app, built into `dist/` |
+| `npm run e2e` | the end-to-end specs, in `e2e/`, on Playwright's Chromium |
+| `npm run screenshots -- <phase>` | the pages a phase names, light and dark, into `docs/m4/notes/img/` |
 
-The gates run them when a change reaches `web/` (G1w): `cargo xtask gate quick` lints, type-checks and tests it, after `npm ci` when the lock changed since `node_modules` was made; `cargo xtask gate phase` builds it too. Tools run through these scripts or `npx --no-install`, never fetched on the fly.
+The gates run them when a change reaches `web/` (G1w): `cargo xtask gate quick` lints, type-checks and tests it, after `npm ci` when the lock changed since `node_modules` was made; `cargo xtask gate phase` builds it too, and runs the specs the change reaches. Tools run through these scripts or `npx --no-install`, never fetched on the fly.
+
+## Its end-to-end specs
+
+Playwright 1.64.1, on its Chromium build 1248 (`npx playwright install chromium` once; `cargo xtask doctor` checks it). The specs need the app built and the debug server: `npm run build`, and `cargo build -p tetera-server` from the root.
+
+- **Each test has a server of its own,** from the fixture in [`e2e/fixtures.ts`](e2e/fixtures.ts): the debug `tetera-server` (or `TETERA_SERVER`), on a port the system picks, read from its listening line; with its own configuration, data and scratch, the simulator on the CPU with the small sensor, power as dry runs. It is stopped by its id after the test, and its log attached when the test failed.
+- **Each run writes into its own results folder,** `test-results/<time>-<process>/`, so runs can go side by side.
+- **Each spec names what it covers** in its first lines, `// Covers: src/features/welcome/, index.html`, paths in `web/`, a folder ending in `/`. The phase gate runs the specs a change reaches, and every spec when the change reaches the server, the fixture, Playwright's configuration or the app's packages.
 
 ## Its layers
 

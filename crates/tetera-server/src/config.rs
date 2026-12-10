@@ -58,6 +58,14 @@ impl Data {
     }
 }
 
+/// The built app the server serves at `/`: `[web]` (P4.01b, ADR-0036).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Web {
+    /// Its folder, which must hold `index.html`; none, and `/` answers 404.
+    pub root: Option<PathBuf>,
+}
+
 /// The server's configuration.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -78,6 +86,8 @@ pub struct Config {
     pub power: PowerOptions,
     /// Python extensions (P2.04e).
     pub python: PythonOptions,
+    /// The built app (P4.01b).
+    pub web: Web,
     /// The settings folder, when a setting has moved the data root away from it (P1.20b):
     /// set at start, never from the file.
     #[serde(skip)]
@@ -121,7 +131,11 @@ impl Config {
             .python
             .python()
             .map_err(|why| Error::invalid_argument(format!("the configuration: python: {why}")))?;
-        for path in [&mut config.python.uv, &mut config.python.wheelhouse] {
+        for path in [
+            &mut config.python.uv,
+            &mut config.python.wheelhouse,
+            &mut config.web.root,
+        ] {
             if let Some(path) = path
                 && path.is_relative()
             {
@@ -304,6 +318,21 @@ mod tests {
             absolute.objectives.catalogue,
             Some(PathBuf::from("/opt/lenses.toml"))
         );
+    }
+
+    #[test]
+    fn the_apps_folder_is_from_the_files_folder() {
+        let relative =
+            Config::from_toml("[web]\nroot = \"../web/dist\"", Path::new("/opt/t/configs"));
+        assert_eq!(
+            relative.unwrap().web.root,
+            Some(PathBuf::from("/opt/t/configs/../web/dist"))
+        );
+        let absolute = Config::from_toml("[web]\nroot = \"/srv/app\"", Path::new("/etc/tetera"));
+        assert_eq!(absolute.unwrap().web.root, Some(PathBuf::from("/srv/app")));
+        assert_eq!(Config::default().web.root, None, "no app unless named");
+        let wrong = Config::from_toml("[web]\nfolder = \"dist\"", Path::new(".")).unwrap_err();
+        assert!(wrong.to_string().contains("folder"), "{wrong}");
     }
 
     #[test]

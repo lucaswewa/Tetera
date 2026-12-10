@@ -94,6 +94,11 @@ windows = "/mnt/c/Windows/System32"
 wsl_task = "Tetera restart WSL"
 delay_s = 5
 
+[web]
+# The built app, served at `/` (ADR-0036): a folder that holds `index.html`, from this file's
+# folder. `cargo xtask app` passes `--web web/dist`. Without one, `/` answers 404.
+# root = "../web/dist"
+
 [python]
 # Python extensions. uv is looked for in TETERA_UV, the path and ~/.local/bin when not set.
 # uv = "/usr/local/bin/uv"

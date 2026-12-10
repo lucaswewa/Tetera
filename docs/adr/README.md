@@ -41,3 +41,4 @@ The [plan's §10](../implementation-plan.md#10-planned-adrs) lists the ADRs stil
 | [0033](0033-volumes-on-the-media-plane.md) | Volumes on the media plane | Accepted | P3.07a; amended in P3.07a′ |
 | [0034](0034-code-that-extensions-share.md) | Code that extensions share | Accepted | P3.09b |
 | [0035](0035-the-web-app.md) | The web app: its layers, state, routing and checks | Accepted | P4.01a; amended in P4.01a′ |
+| [0036](0036-serving-the-app-and-testing-it-end-to-end.md) | Serving the app, and testing it end to end | Accepted | P4.01b |
