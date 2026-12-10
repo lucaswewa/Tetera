@@ -249,6 +249,13 @@ pub fn run(root: &Path) -> Result<bool, String> {
     let web = root.join(crate::web::DIR);
     let bundle = read_bundle(&web)?;
     let report = check(&read_lock(&web)?, &bundle);
+    print!("{}", render(&report));
+    Ok(report.refused.is_empty())
+}
+
+/// The report as text: each tier's packages by licence, then what is refused.
+pub fn render(report: &Report) -> String {
+    let mut out = String::new();
     for tier in [Tier::Ships, Tier::Tools] {
         let counts: Vec<String> = report
             .counts
@@ -262,17 +269,17 @@ pub fn run(root: &Path) -> Result<bool, String> {
             .filter(|((t, _), _)| *t == tier)
             .map(|(_, n)| n)
             .sum();
-        println!("{} ({total}): {}", tier.name(), counts.join(", "));
+        out += &format!("{} ({total}): {}\n", tier.name(), counts.join(", "));
     }
     if report.refused.is_empty() {
-        println!("Every licence is allowed.");
+        out += "Every licence is allowed.\n";
     } else {
-        println!("Not allowed; for the owner:");
+        out += "Not allowed; for the owner:\n";
         for line in &report.refused {
-            println!("  {line}");
+            out += &format!("  {line}\n");
         }
     }
-    Ok(report.refused.is_empty())
+    out
 }
 
 #[cfg(test)]
@@ -312,6 +319,8 @@ mod tests {
         assert!(ships("MIT OR").unwrap_err().contains("at the end"));
         assert!(ships("MIT ISC").unwrap_err().contains("`ISC` unexpected"));
         assert!(ships("AND MIT").is_err());
+        assert!(ships("MIT OR AND").is_err(), "an operator is no licence");
+        assert!(ships("MIT OR )").is_err());
     }
 
     #[test]
@@ -398,9 +407,31 @@ mod tests {
     }
 
     #[test]
+    fn the_report_gives_each_tiers_count_by_licence_then_whats_refused() {
+        let bundle: BTreeSet<(String, String)> = [("vue".to_string(), "3".to_string())].into();
+        let packages = [
+            locked("vue", "3", Some("MIT")),
+            locked("a", "1", Some("MIT")),
+            locked("b", "1", Some("MIT")),
+            locked("c", "1", None),
+        ];
+        assert_eq!(
+            render(&check(&packages, &bundle)),
+            "what ships (1): MIT 1\n\
+             the tools (3): (none) 1, MIT 2\n\
+             Not allowed; for the owner:\n  c@1: no licence given, in the tools\n"
+        );
+        assert_eq!(
+            render(&check(&packages[..1], &bundle)),
+            "what ships (1): MIT 1\nthe tools (0): \nEvery licence is allowed.\n"
+        );
+    }
+
+    #[test]
     fn the_lock_and_the_bundle_are_read_from_disk() {
-        let web = std::env::temp_dir().join(format!("xtask-licences-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&web);
+        let root = std::env::temp_dir().join(format!("xtask-licences-{}", std::process::id()));
+        let web = root.join(crate::web::DIR);
+        let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(web.join("node_modules/a")).unwrap();
         std::fs::create_dir_all(web.join("dist")).unwrap();
         let lock = r#"{"packages": {
@@ -433,6 +464,11 @@ mod tests {
         );
         let report = check(&packages, &read_bundle(&web).unwrap());
         assert!(report.refused.is_empty(), "{:?}", report.refused);
-        std::fs::remove_dir_all(&web).unwrap();
+        assert_eq!(run(&root), Ok(true));
+        // Broken on purpose: the installed package's licence, GPL; the command fails.
+        let gpl = r#"{"license": "GPL-3.0-only"}"#;
+        std::fs::write(web.join("node_modules/a/package.json"), gpl).unwrap();
+        assert_eq!(run(&root), Ok(false));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

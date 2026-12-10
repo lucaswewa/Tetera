@@ -160,8 +160,16 @@ pub fn check(
 
 /// `cargo xtask web advisories`: `npm audit` in the app's folder, checked against its list.
 pub fn run(root: &Path) -> Result<bool, String> {
+    let today = crate::exec::output("date", &["-u", "+%F"], None)
+        .map(|d| d.trim().to_string())
+        .ok_or("`date` didn't run")?;
+    run_with(root, &crate::web::npm(), &today)
+}
+
+/// [`run`], with `npm` as the program and `today` as the date.
+pub fn run_with(root: &Path, npm: &str, today: &str) -> Result<bool, String> {
     let web = root.join(crate::web::DIR);
-    let out = Command::new(crate::web::npm())
+    let out = Command::new(npm)
         .args(["audit", "--json"])
         .current_dir(&web)
         .output()
@@ -176,10 +184,7 @@ pub fn run(root: &Path) -> Result<bool, String> {
         .into_iter()
         .map(|(name, _)| name)
         .collect();
-    let today = crate::exec::output("date", &["-u", "+%F"], None)
-        .map(|d| d.trim().to_string())
-        .ok_or("`date` didn't run")?;
-    let report = check(&found, &list, &ships, &today);
+    let report = check(&found, &list, &ships, today);
     for line in report.ignored.iter().chain(&report.stale) {
         println!("{line}");
     }
@@ -295,5 +300,40 @@ approved = "2026-12-01"
         let report = check(&found[..1], &list, &ships, "2026-12-10");
         assert!(report.refused[0].ends_with("; it ships"), "{report:?}");
         assert!(report.ignored.is_empty());
+    }
+
+    #[test]
+    fn the_command_runs_npm_audit_in_the_apps_folder_and_fails_on_a_refusal() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("xtask-advisories-{}", std::process::id()));
+        let web = root.join(crate::web::DIR);
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(web.join("dist")).unwrap();
+        // A stand-in for npm, which answers `audit --json` in its folder with the file there.
+        let npm = root.join("npm");
+        std::fs::write(
+            &npm,
+            "#!/bin/sh\n[ \"$1 $2\" = 'audit --json' ] && cat audit.json\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&npm, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(web.join("audit.json"), AUDIT).unwrap();
+        std::fs::write(web.join("dist/.packages.json"), "[]").unwrap();
+        let npm = npm.to_str().unwrap();
+        let ignore = |id: &str| format!("[{id}]\nreason = \"x\"\napproved = \"2026-12-09\"\n");
+        let all = ["GHSA-ghv9-86vm-4v8m", "GHSA-qxr8-q827-836c", "42"]
+            .map(ignore)
+            .concat();
+        std::fs::write(web.join(LIST), &all).unwrap();
+        assert_eq!(run_with(&root, npm, "2026-12-10"), Ok(true));
+        // Broken on purpose: one taken off the list.
+        std::fs::write(web.join(LIST), ignore("GHSA-ghv9-86vm-4v8m")).unwrap();
+        assert_eq!(run_with(&root, npm, "2026-12-10"), Ok(false));
+        assert!(
+            run_with(&root, "no-such-npm-here", "2026-12-10")
+                .unwrap_err()
+                .contains("didn't start")
+        );
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }
