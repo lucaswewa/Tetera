@@ -37,6 +37,7 @@ describe('an icon', () => {
       'accent',
       'check',
       'close',
+      'chevron-down',
     ])
     for (const name of ICON_NAMES) {
       expect(ICONS[name].viewBox, name).toBe('0 -960 960 960')

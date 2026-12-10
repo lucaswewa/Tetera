@@ -111,3 +111,22 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] **Broken on purpose:** in `src/ui/Switch.vue`, `if (!props.readonly)` taken out. Expect a unit test and the switch's spec to fail. Put it back.
 - [ ] `npm run screenshots -- p4.02b2` — expect the controls page, light and dark.
 - [ ] `cargo xtask gate phase`, and, as the lock file changed, `cargo xtask gate checkpoint`.
+
+## P4.02c: Choosers and the tooltip
+
+- **Prerequisites:** as P4.01b's.
+- [ ] `cargo xtask app --port 8311`, then `http://localhost:8311/#/dev/gallery/choosers` in Windows' browser — expect a select and a toggle group each enabled, disabled, read-only and invalid, each alone, then a button and two icon buttons under *Tooltips*.
+- [ ] By keyboard alone, Tab from the page's top — expect each select and group but the disabled, the group reached on its chosen button, then *Capture*, the palette and the close button, each with the focus ring.
+- [ ] On *Select, Enabled*: Enter — expect the list under the field, *10×* ticked. Down twice, Enter — expect *40×* and *Value: "o40"*, with no *Choose one* for a moment. Open it again: Down past *40×* — expect *60× oil* passed over, switched off. Escape — expect no change.
+- [ ] On *Select, Read-only*: Enter, Space, Down, and a click — expect it never to open.
+- [ ] On *Toggle group, Enabled*: Right, then Space — expect *2 × 2* chosen. Space again — expect it still chosen. On *Read-only*: Right, Space — expect no change.
+- [ ] Make the window short, scroll to the top, then Tab to *Capture* — expect the page to scroll it into view and its tooltip to stay. Escape — expect it gone. Tab — expect *Settings* over the palette. Click *Capture* — expect no tooltip once the pointer leaves it.
+- [ ] Hover the close button — expect *Close* after half a second.
+- [ ] With a screen reader (Narrator): on *Capture*, expect its name and then its tooltip's words; on the palette, *Settings, button*, said once; on a group, its label, and on its buttons, *pressed* or *not pressed*. On *Select, Read-only*, listen for *read-only*, and record whether it is said.
+- [ ] In Windows' contrast themes — expect the list's and the tooltip's edges drawn, the chosen option ticked, the option under the keys outlined, and the chosen toggle underlined.
+- [ ] In `web/`, `npm test` — expect every test to pass. `npm run e2e` — expect 30 passed.
+- [ ] `npx playwright test e2e/choosers.spec.ts --repeat-each 10 --workers 10` — expect 90 passed.
+- [ ] **Broken on purpose:** in `src/ui/Tooltip.vue`, `open` as `pointed.value` alone. Expect the tooltip's spec to fail, finding no tooltip after Tab. Put it back.
+- [ ] **Broken on purpose:** in `src/ui/Select.vue`, the field's text as reka-ui's `<SelectValue>`. Expect two unit tests to fail, and the flash spec, which saw *Choose one*, most runs. Put it back.
+- [ ] `npm run screenshots -- p4.02c` — expect the choosers page, its list open, and a tooltip, light and dark.
+- [ ] `cargo xtask gate phase`.

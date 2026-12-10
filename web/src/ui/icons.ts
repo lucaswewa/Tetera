@@ -5,6 +5,7 @@ import check from '@material-symbols/svg-300/outlined/check.svg?raw'
 import close from '@material-symbols/svg-300/outlined/close.svg?raw'
 import contrast from '@material-symbols/svg-300/outlined/contrast.svg?raw'
 import darkMode from '@material-symbols/svg-300/outlined/dark_mode.svg?raw'
+import arrowDown from '@material-symbols/svg-300/outlined/keyboard_arrow_down.svg?raw'
 import lightMode from '@material-symbols/svg-300/outlined/light_mode.svg?raw'
 import palette from '@material-symbols/svg-300/outlined/palette.svg?raw'
 
@@ -40,6 +41,7 @@ const FILES = {
   accent: palette,
   check,
   close,
+  'chevron-down': arrowDown,
 } as const
 
 /** The app's names for its icons. */

@@ -74,7 +74,8 @@ describe('a field', () => {
       }),
     )
     const ids = page.findAll('[id]').map((e) => e.attributes('id'))
-    expect(ids.length).toBe(4)
-    expect(new Set(ids).size).toBe(4)
+    // Each field's label, control and hint.
+    expect(ids.length).toBe(6)
+    expect(new Set(ids).size).toBe(6)
   })
 })

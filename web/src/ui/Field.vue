@@ -10,12 +10,14 @@ const props = withDefaults(defineProps<{ label: string; hint?: string; error?: s
 })
 
 const controlId = ref(useId())
+const labelId = useId()
 const hintId = useId()
 const errorId = useId()
 const has = (text: string | undefined) => text !== undefined && text !== ''
 
 provide(FIELD, {
   controlId,
+  labelId,
   describedBy: computed(() => {
     const ids = [has(props.hint) ? hintId : '', has(props.error) ? errorId : '']
     return ids.filter((id) => id !== '').join(' ') || undefined
@@ -26,7 +28,7 @@ provide(FIELD, {
 
 <template>
   <div class="field">
-    <label class="label" :for="controlId">{{ label }}</label>
+    <label :id="labelId" class="label" :for="controlId">{{ label }}</label>
     <slot />
     <p v-if="has(hint)" :id="hintId" class="hint">{{ hint }}</p>
     <p v-if="has(error)" :id="errorId" class="error">{{ error }}</p>
