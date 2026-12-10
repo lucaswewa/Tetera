@@ -52,6 +52,7 @@
 
   /* States. */
   --success: light-dark(#26732b, #6cc070);
+  --warning: light-dark(#9a6200, #e8a84a);
   --danger: light-dark(#c42b2b, #ff7a7a);
 
   /* What isn't measured against anything: the dimming behind a dialog, shadows, a scrollbar's

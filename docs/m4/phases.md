@@ -609,16 +609,17 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
   - their buttons at the bottom right, the primary last;
   - focus held inside them, and given back when they close.
 - **Notices,** the app's own:
-  - at the bottom right;
-  - a stripe of the state's colour, its icon, the text, and a bare close button;
-  - Escape closes only the one with the focus;
+  - at the bottom right, three at once, the rest waiting their turn;
+  - a stripe of the state's colour, its icon, the text, and a bare close button; four states, information, success, warning and failure, the warning's a colour of its own;
+  - information and success go after a while, which stops while a notice is under the pointer or holds the focus; a warning and a failure stay until closed (WCAG 2.2.1);
+  - F8 takes the focus to them; Escape closes only the one with the focus, and the focus passes to the next, or back where it was;
   - a store of notices, which P4.04b's history reads.
 
 **Ideas from OScope.** Its W0.4 notes: notices of its own, since reka-ui's closed every notice on any Escape, and let the focus fall to the page when a notice that held it went.
 
 **Out of scope.** Menus and popovers, in the phase that first needs one.
 
-**Try it.** `#/dev/gallery`, its page of choosers: open each dialog, by mouse and by keyboard alone, and raise a notice of each state.
+**Try it.** `#/dev/gallery`, its page of what floats: open each dialog, by mouse and by keyboard alone, and raise a notice of each state.
 
 **Done when.** Each passes axe in both themes, open and closed, and is used by keyboard alone.
 

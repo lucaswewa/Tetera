@@ -58,6 +58,8 @@ function choose(next: unknown) {
 .group {
   display: inline-flex;
   justify-self: start;
+  /* The focused button is raised over its neighbours, and over nothing outside the group. */
+  isolation: isolate;
 }
 
 .choice {

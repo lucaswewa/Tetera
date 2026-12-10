@@ -2,12 +2,16 @@
 // from its package as its file's text, under the app's own name for it. Nothing is fetched at
 // run time; a name not here fails the type check where `Icon` is given it.
 import check from '@material-symbols/svg-300/outlined/check.svg?raw'
+import checkCircle from '@material-symbols/svg-300/outlined/check_circle.svg?raw'
 import close from '@material-symbols/svg-300/outlined/close.svg?raw'
 import contrast from '@material-symbols/svg-300/outlined/contrast.svg?raw'
 import darkMode from '@material-symbols/svg-300/outlined/dark_mode.svg?raw'
+import error from '@material-symbols/svg-300/outlined/error.svg?raw'
+import info from '@material-symbols/svg-300/outlined/info.svg?raw'
 import arrowDown from '@material-symbols/svg-300/outlined/keyboard_arrow_down.svg?raw'
 import lightMode from '@material-symbols/svg-300/outlined/light_mode.svg?raw'
 import palette from '@material-symbols/svg-300/outlined/palette.svg?raw'
+import warning from '@material-symbols/svg-300/outlined/warning.svg?raw'
 
 /** An icon as drawn: its view box and its paths. */
 export interface Drawing {
@@ -42,6 +46,10 @@ const FILES = {
   check,
   close,
   'chevron-down': arrowDown,
+  info,
+  success: checkCircle,
+  warning,
+  failure: error,
 } as const
 
 /** The app's names for its icons. */

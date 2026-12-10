@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-10
-- Phase: P4.02b; amended in P4.02b′ (2026-12-10): buttons, checkboxes and switches, decisions 10 to 13; and in P4.02c (2026-12-10): choosers, tooltips, and what is drawn at the page's root, decisions 14 to 17
+- Phase: P4.02b; amended in P4.02b′ (2026-12-10): buttons, checkboxes and switches, decisions 10 to 13; in P4.02c (2026-12-10): choosers, tooltips, and what is drawn at the page's root, decisions 14 to 17; and in P4.02c′ (2026-12-10): dialogs and notices, decisions 18 to 21
 
 ## Context
 
@@ -50,6 +50,22 @@
     - **`IconButton` shows its label in one, and isn't described by it,** or a screen reader would say its name twice. What a page puts on an icon button goes to its button, as the tooltip around it draws no element.
 17. **What reka-ui draws at the page's root is styled by one stylesheet,** `ui/layer.css`, in classes that start `ui-`, loaded with the tokens: a scoped style doesn't reach a portal. A list is raised, with the floating shadow, its chosen option on the tint and the one under the pointer or the keys on the hover's grey; a tooltip is on the tooltip's surface, in its text. **What a background shows has a clear line too,** `--line-clear`, which contrast themes draw as they override the background: the tooltip's edge, the option under the keys outlined, the chosen toggle underlined. **axe checks what hides the page from a screen reader,** as an open list does, by itself: the page's own rules then have no page to judge.
 
+18. **`Dialog` and `AlertDialog` are reka-ui's,** open as `v-model:open`, over the page dimmed by `--scrim`:
+    - **each is named by its title and described by its description,** both required: without one, reka-ui warns and points `aria-describedby` at nothing;
+    - **its buttons are at its foot on the right, the primary last;**
+    - **the focus goes into it and stays.** Escape or a press beside it closes a dialog. An alert dialog opens on *Cancel*, takes Escape as *Cancel*, and ignores a press beside it; its confirming button is last, primary or dangerous;
+    - **the focus goes back to what had it as it opened,** by our own hand, read as it opens: reka-ui gives it back only to a trigger of its own, and a dialog opens from wherever the page likes.
+19. **Notices are ours,** not reka-ui's, whose notices each closed on any Escape in the window and let the focus fall to the page (OScope's finding). **One store,** `ui/notices.ts`, in pinia, raises them from anywhere:
+    - four levels, information, success, warning and failure;
+    - three shown at once, oldest first, the rest waiting their turn;
+    - information and success go after six seconds, which run only while a notice shows and stop while the notices are under the pointer or hold the focus; a warning and a failure stay until closed (WCAG 2.2.1);
+    - each kept in a history, newest first, the last hundred, which the status panel reads (P4.04b).
+20. **One region draws them,** `NoticeRegion`, which the app mounts once, at the page's bottom right:
+    - each a stripe of its level's colour, its icon, its text and a bare close button; its level said before its text to a screen reader;
+    - **read out as each shows,** without taking the focus: politely, but at once for a warning or a failure, through two live regions always in the page (WCAG 4.1.3);
+    - **F8 takes the focus to the first.** Escape on a notice closes it alone; whether by Escape or its button, the focus passes to the next, or back where it was.
+21. **A warning has a colour of its own,** `--warning`, promised as a line, 3 to 1, on what a page and what floats sit on, as success's and danger's are.
+
 ## Consequences
 
 - **Gains:**
@@ -58,12 +74,14 @@
   - Every page is checked by axe as it is built, in both themes.
   - A checkbox and a switch keep WAI-ARIA's keys without our writing them, and are read-only like the fields.
   - A select never shows its placeholder once chosen, and a tooltip reached by Tab shows; an icon button is named once, and shown in words under the pointer and the focus.
+  - A dialog gives the focus back wherever it was opened from; a notice that matters stays until read, and one Escape sends away only what it was meant for.
 - **Costs:**
   - The number field is ours to keep: its reading, its keys and its words.
   - A control's id given inside a field reaches the field's label one tick after the first draw.
   - reka-ui ships with the app, with what it needs, among them `@floating-ui` and `@vueuse`: 17 packages, each MIT or Apache-2.0.
   - A checkbox's or a switch's read-only state is ours to keep in step with reka-ui's: its tests hold it.
   - Each of reka-ui's quirks worked around is ours to watch at each of its upgrades: a test fails without each workaround.
+  - The notices, their time, their reading out and their keys are ours to keep.
 - **To watch:**
   - **axe has no rule that a hint describes its control:** `Field`'s unit tests hold that, not the specs.
   - **What a live region says** isn't checked by axe or by Playwright: a screen reader, by hand, is the check.
@@ -71,6 +89,9 @@
   - **The select's flash is a race in reka-ui:** the spec saw it 19 times in 20 with reka-ui's label back. The unit test that the label is written from the select's own options catches that every time.
   - **A read-only toggle group says nothing to a screen reader** of being read-only.
   - **A tooltip describes its control from hidden text,** which the accessible-name computation allows when the text is pointed at; a screen reader, by hand, is the check.
+  - **A notice raised while a dialog is open is read out, but not reached nor pressed until it closes:** reka-ui hides everything outside a modal dialog from a screen reader but live regions, and keeps the pointer for the dialog.
+  - **reka-ui doesn't mark a dialog `aria-modal`;** it hides the rest of the page instead, so a list a dialog opens, drawn at the page's root, stays readable.
+  - **reka-ui listens for a press beside a dialog only a moment after it shows,** so the press that opened it can't close it: one in the first frame or two is missed. No hand is that fast; the specs wait two frames.
   - **Chromium doesn't pass `aria-readonly` on a checkbox, a switch or a combobox** to its accessibility tree, on any element, as of Chromium 156, though it does on a text box: a screen reader in Chromium says such a control's state, not that it is read-only. A read-only select is in the same case. The attribute is ARIA 1.2's, kept for those that do.
 
 ## Alternatives considered
@@ -81,6 +102,8 @@
 - **A form library:** a new class of dependency for what provide and inject do here.
 - **`<input type="checkbox">`, drawn by our own styles:** it has no switch and no read-only state either, so the guard would be ours as it is; reka-ui gives a switch its role and both their states to style, and the same library is P4.02c's choosers and what floats.
 - **reka-ui's `SelectValue`** for the select's field: the placeholder flashed after each choice.
+- **reka-ui's `Toast`** for the notices: each closed on any Escape in the window, and dropped the focus when it went.
+- **reka-ui's `DialogTrigger`,** to have the focus given back: a dialog would open only from a button beside it.
 - **A `title` for an icon button:** the browser shows it only under the pointer, late, and never for the keyboard's focus.
 - **A tooltip that describes an icon button too:** its name, twice.
 - **Buttons taking all five props:** a read-only or invalid button means nothing to a screen reader, and `aria-readonly` isn't allowed on one.

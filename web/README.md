@@ -81,7 +81,9 @@ The controls are in [`src/ui/`](src/ui/) ([ADR-0038](../docs/adr/0038-components
 - **`Button`** in four kinds, `primary` (one to a task), `outlined`, `danger` and `bare`, its label its text, an icon before it if asked; **`IconButton`,** its label required, as nothing else names it. Buttons take `id`, `label` and `disabled`, and tell a press as `click`.
 - **`Select`** for one of a list, from `options`, its field written from them; **`ToggleGroup`** for one of a few, as buttons side by side, never none. On reka-ui, on the five props; read-only, reached and unchanged.
 - **`Tooltip`** around a control, for a few words under the pointer and the keyboard's focus; it stays while the keyboard holds its control. `IconButton` shows its label in one.
-- **What reka-ui draws at the page's root,** a list or a tooltip, is styled in [`src/ui/layer.css`](src/ui/layer.css), as a scoped style doesn't reach it. On the gallery's choosers page, `#/dev/gallery/choosers`.
+- **`Dialog`** for a task of its own, and **`AlertDialog`** for a question to answer first, open as `v-model:open`, each with a title and a description; the focus goes back to what opened it.
+- **Notices:** `useNotices().raise(level, text)` from anywhere, `info`, `success`, `warning` or `failure`; the app's one `NoticeRegion` shows them. F8 reaches them, Escape closes the one with the focus. On the gallery's page of what floats, `#/dev/gallery/overlays`.
+- **What reka-ui draws at the page's root,** a list, a tooltip or a dialog, is styled in [`src/ui/layer.css`](src/ui/layer.css), as a scoped style doesn't reach it. On the gallery's choosers page, `#/dev/gallery/choosers`.
 - **reka-ui** only where the pattern is intricate; an HTML element as it is where it does the work.
 
 ## Its rules

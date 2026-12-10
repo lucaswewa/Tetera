@@ -50,8 +50,8 @@ export const PAIRS: readonly Pair[] = [
   ...on(['--accent-text'], [...PLAIN, '--surface-rail'], 'text'),
   // A button that deletes or shuts down. Not under the pointer's grey, in light 4.4.
   ...on(['--danger'], PLAIN, 'text'),
-  // The connection's dot, a notification's stripe.
-  ...on(['--success', '--danger'], PLAIN, 'line'),
+  // The connection's dot, a notice's stripe and its icon.
+  ...on(['--success', '--warning', '--danger'], PLAIN, 'line'),
   // A field's border, on what a field sits on. Not on the greys, 2.6 to 3.0 in light.
   ...on(['--line-field'], PLAIN, 'line'),
   // The focus ring, on every surface.
