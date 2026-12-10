@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approval** of 2026-12-09 for P4.01 to P4.05, with the owner's answers on merging, specs and npm packages, and the agent's to Q74–Q81 |
-| Covers | The app's foundations, P4.01 to P4.05: the plan's five phases split into eleven, and P4.01a′, P4.02a′ and P4.02b′ from splits before their code: fourteen. P4.06 to P4.12 are specified when the owner approves them |
+| Covers | The app's foundations, P4.01 to P4.05: the plan's five phases split into eleven, and P4.01a′, P4.02a′, P4.02b′ and P4.02c′ from splits before their code: fifteen. P4.06 to P4.12 are specified when the owner approves them |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.13](../implementation-plan.md#613-the-frontend-m4) gives the design, its [§9](../implementation-plan.md#milestone-4-frontend) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | M3 as merged (`5b45dc8`); [M3's retrospective](../m3/retrospective.md), how estimates went and what M4 inherits; [M1's](../m1/retrospective.md#what-later-milestones-inherit) and [M2's](../m2/retrospective.md) hand-offs to M4; OScope's documents on its app (its ADRs 0014, 0038–0049 and 0059, `look.md`, its M2 notes and retrospective), read for their ideas under ADR-0002 |
 
@@ -110,14 +110,15 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.02a′](#p402a-themes-icons-and-the-gallery) | Themes, icons and the gallery | P4.02a | 890 | 1,160 | G1, G1w |
 | [P4.02b](#p402b-the-fields) | The fields | P4.02a′ | 1,130 | 1,470 | G1, G1w |
 | [P4.02b′](#p402b-buttons-checkboxes-and-switches) | Buttons, checkboxes and switches | P4.02b | 720 | 940 | G1, G1w |
-| [P4.02c](#p402c-choosers-and-what-floats) | Choosers, and what floats | P4.02b′ | 1,340 | 1,740 | G1, G1w |
-| [P4.03a](#p403a-the-typed-client) | The typed client | P4.02c | 1,140 | 1,480 | G1, G1w |
+| [P4.02c](#p402c-choosers-and-the-tooltip) | Choosers and the tooltip | P4.02b′ | 900 | 1,170 | G1, G1w |
+| [P4.02c′](#p402c-dialogs-and-notices) | Dialogs and notices | P4.02c | 820 | 1,070 | G1, G1w |
+| [P4.03a](#p403a-the-typed-client) | The typed client | P4.02c′ | 1,140 | 1,480 | G1, G1w |
 | [P4.03b](#p403b-live-properties-and-the-connection) | Live properties, and the connection | P4.03a | 1,220 | 1,590 | G1, G1w |
 | [P4.04a](#p404a-the-shell) | The shell | P4.03b | 1,240 | 1,610 | G1, G1w |
 | [P4.04b](#p404b-the-status-jobs-and-notifications) | The status, jobs and notifications | P4.04a | 1,160 | 1,510 | G1, G1w |
 | [P4.05a](#p405a-the-preview-client) | The preview client | P4.04b | 1,280 | 1,660 | G1, G1w |
 | [P4.05b](#p405b-zoom-pan-and-the-overlays) | Zoom, pan and the overlays | P4.05a | 1,400 | 1,820 | G1, G1w |
-| | **In all** | | **15,090** | **19,630** | |
+| | **In all** | | **15,470** | **20,130** | |
 
 **ADRs.** ADR-0034 went to M3's code that extensions share, so the plan's numbers for M4 and M5 move up by one, and P4.01b adds one:
 
@@ -126,7 +127,7 @@ Built in P4.01a and P4.01b, from plan §8:
 | 0035 | The web app: its layers, state, routing and checks | P4.01a, amended in P4.01a′ |
 | 0036 | Serving the app, and testing it end to end | P4.01b |
 | 0037 | Design tokens and themes | P4.02a, amended in P4.02a′ |
-| 0038 | Components on reka-ui | P4.02b, amended in P4.02b′ and P4.02c |
+| 0038 | Components on reka-ui | P4.02b, amended in P4.02b′, P4.02c and P4.02c′ |
 | 0039 | The typed client and live properties | P4.03a, amended in P4.03b |
 | 0040 | The preview client | P4.05a, amended in P4.05b |
 
@@ -479,7 +480,7 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 - the five props;
 - a number field of its own, since reka-ui's clamped a value silently and read numbers by locale.
 
-**Out of scope.** Buttons, checkboxes and switches (P4.02b′). Selects, toggle groups, tooltips, dialogs and notices (P4.02c). Sliders, radio groups and text areas, in the phase that first needs one (Q77).
+**Out of scope.** Buttons, checkboxes and switches (P4.02b′). Selects, toggle groups and tooltips (P4.02c); dialogs and notices (P4.02c′). Sliders, radio groups and text areas, in the phase that first needs one (Q77).
 
 **Try it.** `#/dev/gallery`, its controls page: each field, by mouse and by keyboard alone.
 
@@ -545,23 +546,65 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 
 ---
 
-## P4.02c: Choosers, and what floats
+## P4.02c: Choosers and the tooltip
 
 | | |
 |---|---|
-| Changes | `web/`: `ui/` (the components), `features/dev/` |
+| Changes | `web/`: `ui/` (`Select`, `ToggleGroup`, `Tooltip`, the stylesheet for what is drawn at the page's root), `features/dev/` (the choosers' page) |
 | Depends on | P4.02b′ |
 | ADRs | 0038, amended |
 | Gates | G1, G1w |
-| First estimate | code 620 (`Select` 130; `ToggleGroup` 70; `Tooltip` 80; `Dialog` and `AlertDialog` 140; the notices 130; the stylesheet for what is drawn at the page's root 30; the gallery's page 40) · tests 720 (units 380; keyboard and axe 340) · examples 0 · docs-as-code 0 · glue 0 = **1,340** (1,740 at ×1.3) |
+| First estimate | From the spec's P4.02c, split before its code: code 480 (`Select` 150, with its list; `ToggleGroup` 100; `Tooltip` 90, and `IconButton`'s label shown in one 20; the stylesheet for what is drawn at the page's root 50; the choosers' page, its route and strings 70) · tests 410 (`Select` 60; `ToggleGroup` 50; `Tooltip` 40; the five props' table for them 20; the page 30; in Chromium, each by keyboard, each workaround, and axe with each open 210) · examples 0 · docs-as-code 5 · glue 5 = **900** (1,170 at ×1.3) |
 
-**Goal.** The components that choose among options, or float over the page.
+**Goal.** The components that choose among options, and the tooltip.
 
 **Scope.**
 
-- **`Select`** on reka-ui. Its label is written from its own options, so it never flashes its placeholder.
-- **`ToggleGroup`.**
-- **`Tooltip`:** it stays while its control has the keyboard's focus.
+- **`Select`** on reka-ui, on the five props. Its label is written from its own options, so it never flashes its placeholder. Read-only, it is reached and doesn't open.
+- **`ToggleGroup`** on reka-ui: one of a few, as buttons, on the five props.
+- **`Tooltip`:** it stays while its control has the keyboard's focus, until Escape. `IconButton` shows its label in one.
+- **One stylesheet for what is drawn at the page's root,** since a component's scoped styles don't reach it.
+- **The choosers' page** in the gallery.
+- **Each of reka-ui's quirks that is worked around** has a test that fails without the workaround.
+
+**Ideas from OScope.** Its ADR-0042 and W0.3 notes:
+
+- the tooltip that vanished when Tab scrolled its control into view;
+- the select's placeholder flashing after each choice;
+- the stylesheet for what is drawn at the page's root, as its first tooltip had no background.
+
+**Out of scope.** Dialogs and notices (P4.02c′). Comboboxes and menus, in the phase that first needs one.
+
+**Try it.** `#/dev/gallery`, its page of choosers: open each, by mouse and by keyboard alone.
+
+**Done when.** Each passes axe in both themes, open and closed, and is used by keyboard alone.
+
+**Tests.**
+
+- Each component's behaviour, as above.
+- Keyboard and axe in Chromium, with each open.
+- **Broken on purpose:**
+  - the tooltip's hold while focused removed;
+  - the select's label read from reka-ui's items again.
+
+**Open questions.** Q77.
+
+---
+
+## P4.02c′: Dialogs and notices
+
+| | |
+|---|---|
+| Changes | `web/`: `ui/` (`Dialog`, `AlertDialog`, the notices and their store), `features/dev/` |
+| Depends on | P4.02c |
+| ADRs | 0038, amended |
+| Gates | G1, G1w |
+| First estimate | From the spec's P4.02c, split before its code: code 415 (`Dialog` 90 and `AlertDialog` 60; the notices' store 60 and their region 100; their looks in the stylesheet for the page's root 60; the page's dialogs and notices, and their strings 40; the states' icons 5) · tests 400 (the dialogs 60; the store 60; the region 60; the page 20; in Chromium, the focus held and given back, Escape, the notices by keyboard, and axe with each open 200) · examples 0 · docs-as-code 5 · glue 0 = **820** (1,070 at ×1.3) |
+
+**Goal.** What floats over the page: dialogs, and notices.
+
+**Scope.**
+
 - **`Dialog` and `AlertDialog`:**
   - their buttons at the bottom right, the primary last;
   - focus held inside them, and given back when they close.
@@ -570,18 +613,12 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
   - a stripe of the state's colour, its icon, the text, and a bare close button;
   - Escape closes only the one with the focus;
   - a store of notices, which P4.04b's history reads.
-- **One stylesheet for what is drawn at the page's root,** since a component's scoped styles don't reach it.
-- **Each of reka-ui's quirks that is worked around** has a test that fails without the workaround.
 
-**Ideas from OScope.** Its ADR-0042 and W0.3–W0.4 notes:
+**Ideas from OScope.** Its W0.4 notes: notices of its own, since reka-ui's closed every notice on any Escape, and let the focus fall to the page when a notice that held it went.
 
-- the tooltip that vanished when Tab scrolled its control into view;
-- the select's placeholder flashing after each choice;
-- notices of its own, since reka-ui's closed every notice on any Escape.
+**Out of scope.** Menus and popovers, in the phase that first needs one.
 
-**Out of scope.** Comboboxes and menus, in the phase that first needs one.
-
-**Try it.** `#/dev/gallery`, its page of choosers: open each, by mouse and by keyboard alone, and raise a notice of each state.
+**Try it.** `#/dev/gallery`, its page of choosers: open each dialog, by mouse and by keyboard alone, and raise a notice of each state.
 
 **Done when.** Each passes axe in both themes, open and closed, and is used by keyboard alone.
 
@@ -590,8 +627,8 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 - Each component's behaviour, as above.
 - Keyboard and axe in Chromium.
 - **Broken on purpose:**
-  - the tooltip's hold while focused removed;
-  - the dialog's return of focus removed.
+  - the dialog's return of focus removed;
+  - a notice's Escape answered by every notice.
 
 **Open questions.** Q77.
 
@@ -602,7 +639,7 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 | | |
 |---|---|
 | Changes | `tetera-server` (`--openapi`); `web/` (`api/`, `features/dev/`); `xtask` (the types' freshness step) |
-| Depends on | P4.02c |
+| Depends on | P4.02c′ |
 | ADRs | 0039 The typed client and live properties |
 | Gates | G1, G1w |
 | First estimate | code 530 (`--openapi` 30; the client and its errors 170; actions followed 130; the media routes' types 60; the freshness check 80; the developer's page of Things 60) · tests 560 (the client against recorded answers 200; actions 150; against a real server 150; freshness 60) · examples 0 · docs-as-code 0 · glue 50 (the scripts) = **1,140** (1,480 at ×1.3) |
@@ -825,7 +862,7 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
   - **the jobs (Q6):** those running or queued, with their name, kind, progress and message, and a Cancel; the last ten that ended, with how; a job's log, on asking.
   
   The jobs come from `jobs.active` and its `changed` event. The list is read again after each event, rather than patched, since one missed event would leave it wrong (OScope's W4.1).
-- **Notices,** through P4.02c's:
+- **Notices,** through P4.02c′'s:
   - a job that ends: succeeded, failed or cancelled;
   - the roll-up going to Degraded or Fault, and back to OK;
   - a server's refusal, which any feature raises through one call.

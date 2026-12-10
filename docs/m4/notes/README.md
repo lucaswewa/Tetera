@@ -11,7 +11,8 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P4.02a′ | Themes, icons and the gallery | Done | [P4.02a′](P4.02a2-themes-icons-and-the-gallery.md) |
 | P4.02b | The fields | Done | [P4.02b](P4.02b-the-fields.md) |
 | P4.02b′ | Buttons, checkboxes and switches | In review | [P4.02b′](P4.02b2-buttons-checkboxes-and-switches.md) |
-| P4.02c | Choosers, and what floats | Not started | — |
+| P4.02c | Choosers and the tooltip | Not started | — |
+| P4.02c′ | Dialogs and notices | Not started | — |
 | P4.03a | The typed client | Not started | — |
 | P4.03b | Live properties, and the connection | Not started | — |
 | P4.04a | The shell | Not started | — |
