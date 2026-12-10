@@ -7,5 +7,6 @@
     "allowJs": true,
     "checkJs": true
   },
-  "include": ["vite.config.ts", "eslint.config.js", "eslint/**/*.js"]
+  "include": ["vite.config.ts", "eslint.config.js", "eslint/**/*.js", "vite/**/*.ts"],
+  "exclude": ["vite/**/*.test.ts"]
 }

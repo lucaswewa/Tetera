@@ -266,6 +266,11 @@ fn execute(
             run_command(cmd, "npm", log, Some(Duration::from_secs(*limit_secs)))
         }
         Action::NpmCi => npm_ci(&root.join(web::DIR), log),
+        Action::WebStress { repeats } => match web::stress(&root.join(web::DIR), *repeats, log) {
+            Ok((true, note)) => StepResult::new(Status::Pass, start.elapsed(), note),
+            Ok((false, note)) => failed(format!("{note}; see {}", file_name(log))),
+            Err(e) => failed(e),
+        },
         Action::Uv { args, limit_secs } => {
             let uv = std::env::var("TETERA_UV").unwrap_or_else(|_| "uv".to_string());
             let mut cmd = Command::new(uv);

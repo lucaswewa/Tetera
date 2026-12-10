@@ -1,8 +1,8 @@
 # ADR-0035: The web app: its layers, state, routing and checks
 
 - Status: Accepted
-- Date: 2026-12-09
-- Phase: P4.01a
+- Date: 2026-12-09; amended 2026-12-09
+- Phase: P4.01a; P4.01a′ the licences and advisories, items 12 to 15
 
 ## Context
 
@@ -35,6 +35,17 @@
     - the gate knows `node_modules` was made from the lock by a copy of the lock it leaves there, `node_modules/.tetera-lock.json`, after its own `npm ci`;
     - a change that doesn't reach the app says so, in one skipped step.
 11. **`cargo xtask doctor` needs Node 24 and npm now.**
+12. **The bundle's packages are recorded** by the build: a Vite plugin of the app's own, `vite/packages.ts`, writes each package a module of the bundle came from, by name and version, to `dist/.packages.json`.
+13. **Licences in two tiers,** by `cargo xtask web licences`:
+    - **what ships,** the packages in that record, follows deny.toml's list, with 0BSD and MIT-0 read as public domain (Q80); a test keeps the two lists alike;
+    - **the tools,** everything else in the lock, may also be MPL-2.0, unmodified, or BlueOak-1.0.0, by the owner's word of 2026-12-09: minimatch and glob, which ESLint needs, and their helpers;
+    - each package's licence is read from its `package.json` in `node_modules`, or from the lock when it isn't installed, as another platform's isn't. An SPDX `OR` is met by any side, an `AND` by all, a licence `WITH` an exception by the licence; a `LicenseRef-` isn't;
+    - anything else is named, with its tier, and goes to the owner.
+14. **Advisories,** by `cargo xtask web advisories`, from `npm audit --json`:
+    - none is allowed in a package that ships, listed or not;
+    - a tool's is ignored only when `web/advisories.toml` lists it, a section by its GHSA id, with a `reason` and the owner's date, `approved`, and perhaps an `until`, after which it is refused again;
+    - a listed advisory no longer reported is said so, so the list shrinks.
+15. **The gate's steps:** from G1, after the build, the licences and the advisories; at G1, Vitest three times side by side, each pinned to two CPUs, beside the test binaries' stress runs.
 
 ## Consequences
 
@@ -46,7 +57,9 @@
   - A second package manager and its lock, kept up to date by hand, as `Cargo.lock` is.
   - `npm ci` reinstalls everything when the lock changes, some seconds; and on every fresh clone.
   - The layer rule is the app's own code, with its own tests, rather than a plugin's.
+  - The licences are read from what is installed: a check needs `npm ci` and `npm run build` first, as the gate runs them.
 - **To watch:**
+  - **The lock's own dev flag isn't the tier:** vue-router's peers, Vite and its compilers, are production dependencies in the lock, 120 packages against the bundle's 10, lightningcss's MPL-2.0 among them.
   - **ESLint's flat configuration replaces a rule's options rather than merging them:** each layer's restrictions are given once a file, from one place, or a layer loses a refusal.
   - **`npm ci` made outside the gate,** by hand, leaves no record, and the gate's next run makes `node_modules` again, once.
 
@@ -56,4 +69,6 @@
 - **History-mode routes.** Every route would need the server to answer with the page, and a build under a folder would need its base set at build time.
 - **The layers by a plugin,** such as eslint-plugin-boundaries. A new dependency, configured in its own terms, for a rule of some 100 lines whose table the app's README shows as it is.
 - **Restricting imports by path patterns** in ESLint's `no-restricted-imports`. Relative paths make the patterns depend on depth, and one feature importing another can't be told apart from importing itself.
+- **A licence checker from npm,** such as license-checker. A new dependency, which reads the lock's dev flag for what ships; and its output still needs the tiers applied.
+- **`npm audit --omit=dev`** for what ships. The same dev flag: it would count Vite's compilers as shipped, and leave nothing to tell the bundle's packages apart.
 - **The gate's own record of `node_modules` left out,** running `npm ci` every time: some seconds on every G0, and the network on each. npm's own hidden lock, `node_modules/.package-lock.json`, isn't the lock byte for byte, so it can't be compared as it is.

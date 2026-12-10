@@ -1,11 +1,12 @@
 // Vite builds the app, and Vitest tests it (ADR-0035).
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vitest/config'
+import { recordPackages } from './vite/packages'
 
 export default defineConfig({
   // Relative, so the same build runs at a server's root or under a folder.
   base: './',
-  plugins: [vue()],
+  plugins: [vue(), recordPackages()],
   resolve: {
     alias: { '@': new URL('./src', import.meta.url).pathname },
   },
@@ -19,7 +20,7 @@ export default defineConfig({
   build: { target: 'es2023', sourcemap: true },
   test: {
     environment: 'happy-dom',
-    include: ['src/**/*.test.ts', 'eslint/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'eslint/**/*.test.ts', 'vite/**/*.test.ts'],
     setupFiles: ['test/setup.ts'],
     restoreMocks: true,
   },

@@ -1,7 +1,10 @@
 //! The app's side of the gates (P4.01a, ADR-0035): where it is, and whether its `node_modules`
 //! must be made again from the lock before its checks run.
 
+use crate::{exec, stress};
 use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::Instant;
 
 /// The app's folder, from the workspace's root.
 pub const DIR: &str = "web";
@@ -59,6 +62,56 @@ pub fn record_lock(web: &Path) -> Result<(), String> {
                 web.join(RECORD).display()
             )
         })
+}
+
+/// Vitest in `web`, `repeats` times side by side, each pinned to two CPUs as the test binaries'
+/// stress runs are (P4.01a′). Returns whether all passed, and a line for the summary; each run's
+/// tail goes to `log`.
+pub fn stress(web: &Path, repeats: usize, log: &Path) -> Result<(bool, String), String> {
+    let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let slots = stress::slots(repeats, cpus);
+    let results: Vec<(bool, String)> = std::thread::scope(|scope| {
+        let runs: Vec<_> = (0..repeats)
+            .map(|k| {
+                scope.spawn(move || {
+                    let pin = stress::cpus_of_slot(k % slots, cpus);
+                    let start = Instant::now();
+                    let out = Command::new("taskset")
+                        .args(["-c", &pin, "npx", "--no-install", "vitest", "run"])
+                        .current_dir(web)
+                        .env("NO_COLOR", "1")
+                        .stdin(Stdio::null())
+                        .output();
+                    let took = exec::human(start.elapsed());
+                    match out {
+                        Ok(o) if o.status.success() => (
+                            true,
+                            format!("pass vitest #{} on CPUs {pin}, {took}\n", k + 1),
+                        ),
+                        Ok(o) => (
+                            false,
+                            format!(
+                                "FAIL vitest #{} on CPUs {pin}, {took}\n{}{}\n",
+                                k + 1,
+                                String::from_utf8_lossy(&o.stdout),
+                                String::from_utf8_lossy(&o.stderr)
+                            ),
+                        ),
+                        Err(e) => (false, format!("vitest #{} didn't start: {e}\n", k + 1)),
+                    }
+                })
+            })
+            .collect();
+        runs.into_iter()
+            .map(|r| r.join().unwrap_or((false, "a run panicked\n".to_string())))
+            .collect()
+    });
+    let failed = results.iter().filter(|(passed, _)| !passed).count();
+    for (_, line) in &results {
+        exec::append(log, line).map_err(|e| e.to_string())?;
+    }
+    let note = format!("Vitest × {repeats} on {slots} slots of 2 CPUs; {failed} failed");
+    Ok((failed == 0, note))
 }
 
 #[cfg(test)]
