@@ -26,3 +26,20 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] **Broken on purpose:** in `web/dist/.packages.json`, add `{"name": "cross-spawn", "version": "7.0.6"}`, as if it shipped. Expect `cargo xtask web advisories` to refuse its three advisories, *it ships*, listed or not. Then `npm run build` puts it back.
 - [ ] **Broken on purpose:** take one section out of `web/advisories.toml`. Expect `cargo xtask web advisories` to refuse that advisory, *not in advisories.toml*. Put it back.
 - [ ] `cargo xtask gate phase` on a change to `web/` — expect `web licences` and `web advisories` passed after `web build`, and `web stress`: *Vitest × 3 on 3 slots of 2 CPUs; 0 failed*.
+
+## P4.01b: The app served, and tested end to end
+
+- **Prerequisites:** as P4.01a′'s; Playwright's Chromium, `npx playwright install chromium` in `web/` once (`cargo xtask doctor` says whether it's there).
+- [ ] `cargo xtask app --port 8311` — expect the app's build, the release server's, then *tetera-server: listening on http://127.0.0.1:8311*. In Windows' browser, `http://localhost:8311/`: the first page, *Tetera*, from the server. In its network panel, the page `no-cache` and each file under `assets/` `max-age=31536000, immutable`. Ctrl-C stops it.
+- [ ] `curl -sI http://localhost:8311/assets/<the script's name>` — expect `200`, `text/javascript; charset=utf-8`, and no body. `curl -s -o /dev/null -w '%{http_code}\n' --path-as-is http://localhost:8311/assets/../index.html`, and with `%2e%2e%2f` for `../` — expect `404` each. `curl -X POST …/index.html` — expect `405`.
+- [ ] `cargo run -p tetera-server -- --web /tmp` — expect it not to start: *the app's folder /tmp holds no index.html: build the app first*.
+- [ ] `cargo xtask app --dev --port 8312` — expect the release server on 8312, its listening line, then Vite on 8380. `http://localhost:8380/`: the first page, from Vite. Ctrl-C stops both: nothing left on 8312 or 8380 (`ss -ltnp | grep -E '8312|8380'`).
+- [ ] `cargo xtask app --smoke` — expect the page and each file it names, each `200` with its type, then *app --smoke: pass*.
+- [ ] In `web/`, `npm run e2e` — expect 2 passed, each test with a server of its own, and a results folder of the run's own under `test-results/`.
+- [ ] `npx playwright test --repeat-each 10 --workers 10` — expect 20 passed, ten at a time, and no `tetera-e2e-*` folder left in `/tmp`.
+- [ ] Five whole runs side by side: `for i in 1 2 3 4 5; do npm run e2e & done; wait` — expect each to pass, in five results folders.
+- [ ] **Broken on purpose:** in `web/e2e/server.ts`, one data root for every server, `join(tmpdir(), 'tetera-e2e-shared')`. Expect `e2e/servers.spec.ts` to fail, *the other server has its own data*, as the other server sees the project. Put it back, and remove `/tmp/tetera-e2e-shared`.
+- [ ] **Broken on purpose:** in `crates/tetera-api/src/web.rs`, `inside` joining the path it was asked with no check. Expect `cargo test -p tetera-api --lib web::` to fail on `/assets/../../secret.txt`. Put it back.
+- [ ] `npm run screenshots -- p4.01b` — expect `docs/m4/notes/img/p4.01b-welcome-light.png` and `-dark.png`, 1440 × 900. An unknown phase: its usage, and exit 2.
+- [ ] `cargo xtask doctor` — expect *chromium: build 1248, for the app's specs*.
+- [ ] `cargo xtask gate phase` on a change to `crates/tetera-api/` — expect *Every end-to-end spec: the server is reached*, `web e2e server` then `web e2e` passed after `web build`.

@@ -48,6 +48,9 @@ pub struct Reach {
     pub python: Option<String>,
     /// Why the app's steps run, when the change reaches the app.
     pub web: Option<String>,
+    /// The app's end-to-end specs the change reaches (P4.01b): filled in by the runner, which
+    /// reads them, from G1.
+    pub specs: crate::e2e::Specs,
 }
 
 /// Works out what `changed` reaches. `edges` are the members' dependencies as (dependent,

@@ -1,7 +1,7 @@
 // Vite builds the app, and Vitest tests it (ADR-0035).
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vitest/config'
-import { recordPackages } from './vite/packages'
+import { recordPackages } from './vite/packages.ts'
 
 export default defineConfig({
   // Relative, so the same build runs at a server's root or under a folder.
@@ -17,7 +17,10 @@ export default defineConfig({
     __INTLIFY_PROD_DEVTOOLS__: false,
   },
   server: { port: 8380, strictPort: true },
-  build: { target: 'es2023', sourcemap: true },
+  // Everything the build makes but index.html goes under assets/, the only folder the server
+  // serves (ADR-0036): no public folder copied beside it.
+  publicDir: false,
+  build: { target: 'es2023', sourcemap: true, assetsDir: 'assets' },
   test: {
     environment: 'happy-dom',
     include: ['src/**/*.test.ts', 'eslint/**/*.test.ts', 'vite/**/*.test.ts'],

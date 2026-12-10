@@ -1,3 +1,6 @@
 node_modules/
 dist/
 coverage/
+# Playwright's results, a folder for each run.
+test-results/
+playwright-report/

@@ -1,7 +1,9 @@
 //! Tetera's server, L6 (plan §6.2): the binary that serves the instrument over HTTP. It reads
 //! `configs/tetera.toml` ([`config`]), takes the command line's overrides, sets up logging,
 //! makes the data roots, assembles the virtual instrument and serves its Things (through
-//! `tetera-api`) until it is asked to stop, then stops gracefully.
+//! `tetera-api`), and the built app when it is given one, until it is asked to stop, then
+//! stops gracefully. Once it serves, it prints `tetera-server: listening on http://<address>`
+//! on its standard output, so whoever asked for port 0 can read where it is (P4.01b).
 
 pub mod config;
 
@@ -37,6 +39,9 @@ pub struct Cli {
     /// The data root, over the configuration's: `/var/lib/tetera` for the service.
     #[arg(long)]
     pub data_root: Option<PathBuf>,
+    /// The built app's folder, over the configuration's `[web] root`: `web/dist`.
+    #[arg(long, value_name = "FOLDER")]
+    pub web: Option<PathBuf>,
     /// Checks the configuration, prints it with the overrides, and exits.
     #[arg(long)]
     pub check: bool,
@@ -54,6 +59,9 @@ impl Cli {
         }
         if let Some(root) = &self.data_root {
             config.move_data_root(root.clone());
+        }
+        if let Some(web) = &self.web {
+            config.web.root = Some(web.clone());
         }
         Ok(config)
     }
@@ -166,14 +174,20 @@ pub fn with_settings(mut config: Config) -> Result<Config> {
 }
 
 /// Serves the instrument `config` describes on `listener` until `shutdown` completes: the
-/// data roots made, the instrument assembled, its Things served with `logs`, then stopped
-/// gracefully.
+/// app's folder checked, the data roots made, the instrument assembled, its Things served with
+/// `logs`, and the listening line printed; then stopped gracefully.
 pub async fn serve(
     config: Config,
     listener: TcpListener,
     shutdown: impl Future<Output = ()> + Send + 'static,
     logs: tetera_log::LogHandle,
 ) -> Result<()> {
+    let web = config
+        .web
+        .root
+        .as_deref()
+        .map(tetera_api::web::WebRoot::new)
+        .transpose()?;
     let folder = config
         .settings_folder
         .clone()
@@ -189,6 +203,7 @@ pub async fn serve(
         .map_err(|e| Error::internal(format!("the listener has no address: {e}")))?;
     tracing::info!(
         url = %format!("http://{local}"),
+        app = %web.as_ref().map_or("none".into(), |w| w.path().display().to_string()),
         backend = %compute.backend,
         sensor = ?compute.sensor,
         data = %roots.data.display(),
@@ -205,9 +220,12 @@ pub async fn serve(
         upload_limit: tetera_api::extensions::UPLOAD_LIMIT,
         extensions_vram_mib: tetera_api::EXTENSIONS_VRAM_MIB,
         python: config.python.python().map_err(Error::invalid_argument)?,
+        web,
         ..tetera_api::Options::default()
     };
     let service = tetera_api::build_from(Arc::new(instrument), roots, options)?;
+    // Its port bound, its Things built: a connection made from now waits to be answered.
+    println!("tetera-server: listening on http://{local}");
     service.serve(listener, shutdown).await
 }
 
@@ -258,6 +276,11 @@ mod tests {
         assert!(body.contains(env!("CARGO_PKG_VERSION")), "{body}");
         let (status, _) = get(address, "/simulation/").await;
         assert!(status.contains("200"), "{status}");
+        let (status, _) = get(address, "/").await;
+        assert!(
+            status.contains("404"),
+            "no app named, none served: {status}"
+        );
         assert!(
             root.join("data").exists() || root.exists(),
             "the data root made"
@@ -353,9 +376,12 @@ mod tests {
             "0.0.0.0",
             "--data-root",
             "/var/lib/tetera",
+            "--web",
+            "web/dist",
         ])
         .unwrap();
         let config = cli.config().unwrap();
+        assert_eq!(config.web.root, Some(PathBuf::from("web/dist")));
         assert_eq!(config.server.port, 9100);
         assert_eq!(config.server.address.to_string(), "0.0.0.0");
         assert_eq!(config.data.root, PathBuf::from("/var/lib/tetera"));

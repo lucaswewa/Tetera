@@ -2,7 +2,7 @@
 
 use crate::gate::{Level, Options};
 use crate::metadata::Metadata;
-use crate::{advisories, doctor, layering, licences, mutants, perf, runner, soak};
+use crate::{advisories, app, doctor, layering, licences, mutants, perf, runner, soak};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -16,7 +16,7 @@ tasks:
                               quick (G0)       the changed packages: fmt, layering, clippy, unit tests;
                                                the app in web/: its lint, types and tests
                               phase (G1)       everything the change reaches, with stress runs, and
-                                               the app's build
+                                               the app's build and the end-to-end specs it reaches
                               checkpoint (G2)  everything, on a fresh clone of the commit
                               milestone (G3)   the checkpoint, and the release's checks
       --base <ref>          measure the change from this ref's merge base (default: origin/main,
@@ -35,6 +35,12 @@ tasks:
                             BlueOak-1.0.0
   web advisories            npm audit: none in what ships; a tool's only if web/advisories.toml
                             lists it, with a reason and the owner's date
+  app [options]             build the app and serve it from the release server, with
+                            configs/tetera.toml, at http://localhost:8310/:
+      --port <port>         another port
+      --dev                 the server, then Vite on 8380 with the app's sources
+      --smoke               the debug server on a port of its own: the page and each file
+                            it names loaded, their types checked, then stopped
   doctor                    check this machine's tools, disk and memory
   perf                      run the budget examples, and write docs/performance/m2-baseline.md
   soak [options]            the release server under load, watched for growth:
@@ -62,6 +68,10 @@ pub fn run(args: &[String]) -> Result<bool, String> {
         Some("gate") => runner::run(&parse_gate(&args[1..])?),
         Some("mutants") => mutants::run(&cwd, &args[1..]),
         Some("doctor") => doctor::run(&cwd),
+        Some("app") => {
+            let root = Metadata::load(&cwd)?.workspace_root;
+            app::run(&root, &app::parse(&args[1..])?)
+        }
         Some("ext") => ext("cargo", &cwd, &args[1..]),
         Some("web") => {
             let root = Metadata::load(&cwd)?.workspace_root;

@@ -1,0 +1,114 @@
+// A tetera-server of its own (ADR-0036, Q76), for a spec or the screenshots: the debug build,
+// with a configuration, data root and scratch of its own, on a port the system picks, read
+// from its listening line. Stopped by its process's id.
+
+import { spawn } from 'node:child_process'
+import { createWriteStream } from 'node:fs'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { createInterface } from 'node:readline'
+
+const web = resolve(import.meta.dirname, '..')
+const repository = resolve(web, '..')
+
+/** The server's binary: `TETERA_SERVER`, or the workspace's debug build. */
+export const binary = process.env.TETERA_SERVER ?? join(repository, 'target/debug/tetera-server')
+
+/** The built app it serves. */
+export const dist = join(web, 'dist')
+
+/** How long a server may take to say it listens, ms: it assembles the instrument first. */
+const READY_MS = 120_000
+
+/** How long a server may take to stop when asked, ms, before it is killed. */
+const STOP_MS = 30_000
+
+const LISTENING = 'tetera-server: listening on http://'
+
+/** A running server. */
+export interface Server {
+  /** Where it listens: `http://127.0.0.1:<port>`. */
+  url: string
+  /** Its own folder: its configuration, data root, scratch and log. */
+  folder: string
+  /** Its log: what it wrote to standard output and error. */
+  log: string
+  /** Stops it by its process's id, and waits: its exit code, or the signal that ended it. */
+  stop(): Promise<number | string | null>
+}
+
+/** Its configuration: port 0, the data in `data`, the simulator on the CPU with the small
+ * sensor, the shipped objectives, power as dry runs. */
+export function configuration(data: string): string {
+  const catalogue = join(repository, 'configs/objectives.toml')
+  return [
+    '[server]',
+    'port = 0',
+    '[data]',
+    `root = ${JSON.stringify(data)}`,
+    '[simulator]',
+    'gpu = false',
+    'sensor = "small"',
+    '[objectives]',
+    `catalogue = ${JSON.stringify(catalogue)}`,
+    '[power]',
+    'dry_run = true',
+    '',
+  ].join('\n')
+}
+
+/** Starts a server of its own, and waits until it listens. */
+export async function startServer(): Promise<Server> {
+  const folder = await mkdtemp(join(tmpdir(), 'tetera-e2e-'))
+  const config = join(folder, 'tetera.toml')
+  await writeFile(config, configuration(join(folder, 'data')))
+  const log = join(folder, 'server.log')
+  const written = createWriteStream(log)
+  const child = spawn(binary, ['--config', config, '--web', dist], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  child.stderr.pipe(written)
+  const ended = new Promise<number | string | null>((resolve) =>
+    child.once('exit', (code, signal) => resolve(code ?? signal)),
+  )
+  const url = await new Promise<string>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL')
+      reject(new Error(`the server didn't listen within ${READY_MS} ms; its log: ${log}`))
+    }, READY_MS)
+    const lines = createInterface({ input: child.stdout })
+    lines.on('line', (line) => {
+      written.write(`${line}\n`)
+      if (line.startsWith(LISTENING)) {
+        clearTimeout(timer)
+        resolve(`http://${line.slice(LISTENING.length)}`)
+      }
+    })
+    child.once('error', (e) => {
+      clearTimeout(timer)
+      reject(new Error(`${binary} didn't start: ${e.message}; build it with cargo build`))
+    })
+    void ended.then(async (how) => {
+      clearTimeout(timer)
+      const said = await readFile(log, 'utf8').catch(() => '')
+      reject(new Error(`the server ended before it listened (${how}):\n${said}`))
+    })
+  })
+  const stop = async () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill('SIGTERM')
+      const timer = setTimeout(() => child.kill('SIGKILL'), STOP_MS)
+      const how = await ended
+      clearTimeout(timer)
+      return how
+    }
+    return ended
+  }
+  return { url, folder, log, stop }
+}
+
+/** Removes a stopped server's folder. */
+export async function removeServer(server: Server): Promise<void> {
+  await rm(server.folder, { recursive: true, force: true })
+}

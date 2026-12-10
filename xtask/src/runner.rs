@@ -1,6 +1,7 @@
 //! Runs a gate: works out what the change reaches, runs each step with its log, and writes
 //! `target/gates/<time>-<level>/summary.md`.
 
+use crate::e2e;
 use crate::exec::{self, human};
 use crate::gate::{self, Action, Level, Options, PackageInfo, Step};
 use crate::layering;
@@ -167,6 +168,11 @@ fn work_out_reach(
                 .collect(),
             python: None,
             web: Some(format!("{} runs everything", opts.level.gate())),
+            specs: if web::present(root) && !e2e::read(&root.join(web::DIR))?.is_empty() {
+                e2e::Specs::All(format!("{} runs every spec", opts.level.gate()))
+            } else {
+                e2e::Specs::None
+            },
         };
         let merge_base = if opts.mutants && !opts.in_clone {
             Some(reach::changed_files(root, base)?.0)
@@ -193,6 +199,13 @@ fn work_out_reach(
     let mut reach = reach::compute(&changed, &dirs, &meta.reach_edges(), dependents);
     if !web::present(root) {
         reach.web = None;
+    } else if opts.level == Level::Phase {
+        let server = reach.packages.get(e2e::SERVER).map(String::as_str);
+        reach.specs = e2e::select(&changed, server, &e2e::read(&root.join(web::DIR))?);
+        // The specs run on the app's build, so its steps run with them.
+        if let e2e::Specs::All(why) | e2e::Specs::Some(_, why) = &reach.specs {
+            reach.web.get_or_insert_with(|| format!("its specs: {why}"));
+        }
     }
     Ok((Some(merge_base), reach))
 }
@@ -493,6 +506,13 @@ pub fn render(s: &Summary) -> String {
         if let Some(why) = &s.reach.web {
             out += &format!("- The app, in `web/`: {why}\n");
         }
+        match &s.reach.specs {
+            e2e::Specs::None => {}
+            e2e::Specs::All(why) => out += &format!("- Every end-to-end spec: {why}\n"),
+            e2e::Specs::Some(files, why) => {
+                out += &format!("- The end-to-end specs {}: {why}\n", files.join(", "))
+            }
+        }
     }
 
     out += "\n## Steps\n\n| # | Step | Result | Time | Why | Note |\n|---|---|---|---|---|---|\n";
@@ -526,6 +546,10 @@ mod tests {
             )]
             .into(),
             python: Some("changed: `python/a.py`".into()),
+            specs: e2e::Specs::Some(
+                vec!["e2e/a.spec.ts".to_string()],
+                "changed: `web/src/a.ts`, which `e2e/a.spec.ts` covers".to_string(),
+            ),
             web: Some("changed: `web/src/main.ts`".into()),
         };
         let step = |name: &str, status| {
@@ -562,6 +586,9 @@ mod tests {
         assert!(text.contains("- `tetera-core`: changed: `crates/tetera-core/src/lib.rs`"));
         assert!(text.contains("- Python: changed: `python/a.py`\n"));
         assert!(text.contains("- The app, in `web/`: changed: `web/src/main.ts`\n"));
+        assert!(text.contains(
+            "- The end-to-end specs e2e/a.spec.ts: changed: `web/src/a.ts`, which `e2e/a.spec.ts` covers\n"
+        ));
         assert!(text.contains("| 2 | tests | FAIL | 1.5 s | a / b |  |"));
         assert!(text.contains("| 3 | cuda | skip |"));
     }
@@ -606,6 +633,7 @@ mod tests {
             packages: [("tetera-core".to_string(), "changed".to_string())].into(),
             python: None,
             web: None,
+            specs: e2e::Specs::None,
         };
         let text = render(&Summary {
             opts: &opts,

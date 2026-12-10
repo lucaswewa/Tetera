@@ -22,6 +22,7 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
+use teta_wot::http::axum::Router;
 use teta_wot::server::ThingServer;
 use tetera_core::{Error, Result};
 use tetera_ext::Extensions;
@@ -164,6 +165,8 @@ pub struct Options {
     pub workflow_grace: Duration,
     /// What deep zoom may keep: decoded blocks in memory, tiles on the scratch disk (P3.03a′).
     pub zoom: crate::zoom::cache::ZoomLimits,
+    /// The built app, served at `/` (P4.01b); none, and `/` answers 404.
+    pub web: Option<crate::web::WebRoot>,
 }
 
 /// The VRAM the extensions share by default, MiB (P2.03b): 1,024 since P3.06b, as a depth map
@@ -185,6 +188,7 @@ impl Default for Options {
             python: tetera_ext::worker::Python::default(),
             workflow_grace: tetera_ext::workflows::GRACE,
             zoom: crate::zoom::cache::ZoomLimits::default(),
+            web: None,
         }
     }
 }
@@ -245,6 +249,7 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
         python,
         workflow_grace,
         zoom,
+        web,
     } = options;
     let jobs = &jobs;
     let budget = instrument.budgets.as_ref().and_then(|b| {
@@ -297,6 +302,7 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
     );
     let zoom = crate::zoom::routes(store.clone(), &roots.scratch, zoom)?;
     let volumes = crate::volume::routes(store.clone());
+    let web = web.map_or_else(Router::new, crate::web::routes);
     let server = ThingServer::builder()
         .api_info("Tetera", env!("CARGO_PKG_VERSION"))
         .settings_folder(roots.settings())
@@ -338,6 +344,7 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
         .merge(zoom)
         .merge(volumes)
         .merge(uploads)
+        .merge(web)
         .build()
         .map_err(|e| Error::internal(format!("the server won't build: {e}")))?;
     Ok(Service {
