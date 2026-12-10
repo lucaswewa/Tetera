@@ -8,6 +8,12 @@
     "checkJs": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["vite.config.ts", "eslint.config.js", "eslint/**/*.js", "vite/**/*.ts"],
-  "exclude": ["vite/**/*.test.ts"]
+  "include": [
+    "vite.config.ts",
+    "eslint.config.js",
+    "eslint/**/*.js",
+    "vite/**/*.ts",
+    "scripts/**/*.ts"
+  ],
+  "exclude": ["vite/**/*.test.ts", "scripts/**/*.test.ts"]
 }

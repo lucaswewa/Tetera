@@ -248,6 +248,23 @@ async fn the_openapi_document_and_the_docs_cover_every_thing() {
 }
 
 #[tokio::test]
+async fn the_document_made_without_serving_is_the_one_served() {
+    let scratch = Scratch::new();
+    let roots = Roots::make(scratch.0.join("data"), scratch.0.join("scratch")).unwrap();
+    let service = build(Arc::new(instrument()), roots).unwrap();
+    let made = service.openapi();
+    assert_eq!(made["info"]["version"], env!("CARGO_PKG_VERSION"));
+    let client = TestClient::start(service.into_inner()).await.unwrap();
+    let served = client.get("/openapi.json").await;
+    assert_eq!(served.status, 200);
+    assert!(
+        served.json() == made,
+        "the document made differs from the one served"
+    );
+    client.stop().await;
+}
+
+#[tokio::test]
 async fn simulation_puts_a_calibration_target_on_the_stage_and_says_its_truths() {
     let scratch = Scratch::new();
     let (client, instrument) = client(&scratch).await;

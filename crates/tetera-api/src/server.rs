@@ -92,6 +92,13 @@ impl std::fmt::Debug for Service {
     }
 }
 
+/// The API's title, in its OpenAPI document.
+pub const API_TITLE: &str = "Tetera";
+
+/// The API's version, in its OpenAPI document: the workspace's. The app records the one its
+/// types were made from (P4.03a).
+pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
+
 /// The camera Thing's name.
 pub const CAMERA: &str = "camera";
 
@@ -304,7 +311,7 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
     let volumes = crate::volume::routes(store.clone());
     let web = web.map_or_else(Router::new, crate::web::routes);
     let server = ThingServer::builder()
-        .api_info("Tetera", env!("CARGO_PKG_VERSION"))
+        .api_info(API_TITLE, API_VERSION)
         .settings_folder(roots.settings())
         .shutdown_grace(SHUTDOWN_GRACE)
         .service(instrument)
@@ -364,6 +371,18 @@ impl Service {
     /// The dataset store.
     pub fn store(&self) -> &Arc<Store> {
         &self.store
+    }
+
+    /// The OpenAPI document `/openapi.json` serves, made without serving: the Things' paths
+    /// and schemas, which the app's types are generated from (P4.03a). The routes merged in
+    /// beside the Things', the media's among them, aren't in it.
+    pub fn openapi(&self) -> serde_json::Value {
+        let options = teta_wot::server::HttpOptions {
+            api_title: API_TITLE.into(),
+            api_version: API_VERSION.into(),
+            ..teta_wot::server::HttpOptions::default()
+        };
+        teta_wot::server::openapi(self.server.runtime(), &options)
     }
 
     /// Starts the Things and serves on `listener` until `shutdown` completes, then shuts down

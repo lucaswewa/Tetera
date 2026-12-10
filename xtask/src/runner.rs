@@ -169,7 +169,7 @@ fn work_out_reach(
             python: None,
             web: Some(format!("{} runs everything", opts.level.gate())),
             specs: if web::present(root) && !e2e::read(&root.join(web::DIR))?.is_empty() {
-                e2e::Specs::All(format!("{} runs every spec", opts.level.gate()))
+                e2e::Specs::All(format!("{} runs everything", opts.level.gate()))
             } else {
                 e2e::Specs::None
             },

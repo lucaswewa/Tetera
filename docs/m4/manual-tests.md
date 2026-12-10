@@ -148,3 +148,17 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] **Broken on purpose:** in `src/ui/NoticeRegion.vue`, every shown notice closed on any Escape, as reka-ui's did. Expect a unit test and two specs to fail. Put it back.
 - [ ] `npm run screenshots -- p4.02c2` — expect the notices, the dialog and the alert dialog, light and dark.
 - [ ] `cargo xtask gate phase`.
+
+## P4.03a: The typed client
+
+- **Prerequisites:** as P4.01b's; the debug server built, `cargo build -p tetera-server`.
+- [ ] `target/debug/tetera-server --openapi > /tmp/openapi.json` — expect it done within a second, without serving; the file to begin `{"openapi":"3.1.0"`; and no `tetera-openapi-*` folder left in `/tmp`. Again — expect the same bytes. With `--check` too — expect exit 2, *cannot be used with*.
+- [ ] `cargo xtask app --port 8311`, then `curl -s http://127.0.0.1:8311/openapi.json` — expect the same document as `--openapi`'s, though the server's configuration is another.
+- [ ] In `web/`, `npm run api:check` — expect *in step with the server's document*.
+- [ ] In `crates/tetera-api/src/camera.rs`, the exposure's description changed; `cargo build -p tetera-server`; `npm run api:check` — expect exit 1, and `src/api/schema.d.ts:<line> is "…", where the document makes "…"` with the old words and the new. `npm run api:generate` — expect `git diff` to show those lines alone. Put the description back, build, and generate — expect `git status` clean, and the check in step.
+- [ ] With the client, against the server on 8311: the camera's properties read; `start_streaming` followed to its end, then `stop_streaming`; a white balance without green and blue written — expect `invalid`, the fields `green` and `blue`; an exposure of 50,000 ms — expect the camera's own words; a far, slow move, given up — expect it `cancelled` on the server, and the stage still.
+- [ ] In `web/`, `npm test` — expect every test to pass. `npm run e2e` — expect 44 passed.
+- [ ] `npx playwright test e2e/contract.spec.ts --repeat-each 10 --workers 10` — expect 50 passed.
+- [ ] **Broken on purpose:** in `scripts/api.ts`, `firstDifference` finding nothing. Expect five of the script's tests to fail, the stale types passing among them. Put it back.
+- [ ] **Broken on purpose:** in `src/api/actions.ts`, the `cancel` after an abort taken out. Expect two unit tests and two specs to fail, the moves left running. Put it back.
+- [ ] `cargo xtask gate phase` — expect `web server`, then `web api` passed, before `web e2e`.
