@@ -30,6 +30,8 @@ export const CONTROL_DEFAULTS = {
 export interface FieldContext {
   /** The control's id, which the field's label is for: the control may set it. */
   readonly controlId: Ref<string>
+  /** The label's own id, for a control `<label for>` can't name, as a group. */
+  readonly labelId: string
   /** The ids of the field's hint and error, as the control's `aria-describedby`. */
   readonly describedBy: Readonly<Ref<string | undefined>>
   /** Whether the field holds an error. */
@@ -59,6 +61,8 @@ export function useControl(props: ControlProps, own?: Readonly<Ref<string | unde
     id,
     /** Its `aria-label`: the label, unless a field's label names it. */
     ariaLabel: computed(() => (field === null ? props.label : undefined)),
+    /** Its `aria-labelledby`, its field's label, for a control that isn't labelable. */
+    labelledBy: field?.labelId,
     describedBy,
     invalid,
     /** Its `aria-invalid`: only when it is. */

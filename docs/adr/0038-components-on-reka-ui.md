@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-10
-- Phase: P4.02b; amended in P4.02b′ (2026-12-10): buttons, checkboxes and switches, decisions 10 to 13
+- Phase: P4.02b; amended in P4.02b′ (2026-12-10): buttons, checkboxes and switches, decisions 10 to 13; and in P4.02c (2026-12-10): choosers, tooltips, and what is drawn at the page's root, decisions 14 to 17
 
 ## Context
 
@@ -39,6 +39,17 @@
     - no mixed state yet: a page that needs one adds it.
 13. **Their target is the least a control may be,** 24 px (2.5.8), with what is drawn centred in it: the box, the track and the knob at the tokens' sizes. On, the accent's fill, the state said by the check or the knob in the fill's text; invalid, the danger's line doubled by a ring outside it, so it shows on the fill; read-only, the open surface with a hairline, the check or the knob in the text; disabled, the pane, muted.
 
+14. **`Select` is reka-ui's,** on the five props, the chosen value as `v-model`, from options each with a value, a label and perhaps switched off:
+    - **its field's text is written from its own options,** never from reka-ui's items: they go as the list closes, and the field showed its placeholder for a moment after each choice (OScope's finding, measured here 19 times in 20);
+    - its list opens under its field, at least as wide;
+    - **read-only, it is reached and doesn't open:** its opening is ours, and refused; `aria-readonly`, allowed on a combobox. Closed, reka-ui takes no key as a choice.
+15. **`ToggleGroup` is reka-ui's,** one of a few, as pressed buttons in a group: Tab reaches the chosen one, the arrows the others. **Never none:** reka-ui takes a press on the chosen one as none, and that is refused. **Read-only,** a press is refused; ARIA has no read-only group of buttons, so only its look says so. **In a field, it is named by the label's id,** `aria-labelledby`, as `<label for>` can't name a group: `Field` gives its label an id, and tells its control.
+16. **`Tooltip` is reka-ui's,** shown under the pointer after half a second, or at once for the keyboard's focus:
+    - **it stays while the keyboard's focus holds its control, until Escape.** reka-ui hides a tooltip whose control scrolls, and Tab scrolls a control into view, so one reached by Tab never showed (OScope's finding). A pointer's press focuses a control too, but doesn't hold its tooltip;
+    - **its control is described by it,** through the hidden copy reka-ui gives it; what is drawn is hidden from a screen reader, which would otherwise meet it again at the page's root;
+    - **`IconButton` shows its label in one, and isn't described by it,** or a screen reader would say its name twice. What a page puts on an icon button goes to its button, as the tooltip around it draws no element.
+17. **What reka-ui draws at the page's root is styled by one stylesheet,** `ui/layer.css`, in classes that start `ui-`, loaded with the tokens: a scoped style doesn't reach a portal. A list is raised, with the floating shadow, its chosen option on the tint and the one under the pointer or the keys on the hover's grey; a tooltip is on the tooltip's surface, in its text. **What a background shows has a clear line too,** `--line-clear`, which contrast themes draw as they override the background: the tooltip's edge, the option under the keys outlined, the chosen toggle underlined. **axe checks what hides the page from a screen reader,** as an open list does, by itself: the page's own rules then have no page to judge.
+
 ## Consequences
 
 - **Gains:**
@@ -46,16 +57,21 @@
   - A number is read the same on every computer, and a wrong one is never taken quietly.
   - Every page is checked by axe as it is built, in both themes.
   - A checkbox and a switch keep WAI-ARIA's keys without our writing them, and are read-only like the fields.
+  - A select never shows its placeholder once chosen, and a tooltip reached by Tab shows; an icon button is named once, and shown in words under the pointer and the focus.
 - **Costs:**
   - The number field is ours to keep: its reading, its keys and its words.
   - A control's id given inside a field reaches the field's label one tick after the first draw.
   - reka-ui ships with the app, with what it needs, among them `@floating-ui` and `@vueuse`: 17 packages, each MIT or Apache-2.0.
   - A checkbox's or a switch's read-only state is ours to keep in step with reka-ui's: its tests hold it.
+  - Each of reka-ui's quirks worked around is ours to watch at each of its upgrades: a test fails without each workaround.
 - **To watch:**
   - **axe has no rule that a hint describes its control:** `Field`'s unit tests hold that, not the specs.
   - **What a live region says** isn't checked by axe or by Playwright: a screen reader, by hand, is the check.
   - **An invalid checkbox's ring** is a shadow, which forced colours don't draw; its line still is.
-  - **Chromium doesn't pass `aria-readonly` on a checkbox or a switch** to its accessibility tree, on any element, as of Chromium 156, though it does on a text box: a screen reader in Chromium says such a control's state, not that it is read-only. The attribute is ARIA 1.2's, kept for those that do.
+  - **The select's flash is a race in reka-ui:** the spec saw it 19 times in 20 with reka-ui's label back. The unit test that the label is written from the select's own options catches that every time.
+  - **A read-only toggle group says nothing to a screen reader** of being read-only.
+  - **A tooltip describes its control from hidden text,** which the accessible-name computation allows when the text is pointed at; a screen reader, by hand, is the check.
+  - **Chromium doesn't pass `aria-readonly` on a checkbox, a switch or a combobox** to its accessibility tree, on any element, as of Chromium 156, though it does on a text box: a screen reader in Chromium says such a control's state, not that it is read-only. A read-only select is in the same case. The attribute is ARIA 1.2's, kept for those that do.
 
 ## Alternatives considered
 
@@ -64,4 +80,7 @@
 - **Ids passed by hand** from a field to its control: each page would wire them, and one forgotten leaves a control unnamed.
 - **A form library:** a new class of dependency for what provide and inject do here.
 - **`<input type="checkbox">`, drawn by our own styles:** it has no switch and no read-only state either, so the guard would be ours as it is; reka-ui gives a switch its role and both their states to style, and the same library is P4.02c's choosers and what floats.
+- **reka-ui's `SelectValue`** for the select's field: the placeholder flashed after each choice.
+- **A `title` for an icon button:** the browser shows it only under the pointer, late, and never for the keyboard's focus.
+- **A tooltip that describes an icon button too:** its name, twice.
 - **Buttons taking all five props:** a read-only or invalid button means nothing to a screen reader, and `aria-readonly` isn't allowed on one.

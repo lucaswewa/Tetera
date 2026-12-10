@@ -79,6 +79,9 @@ The controls are in [`src/ui/`](src/ui/) ([ADR-0038](../docs/adr/0038-components
 - **`TextField`** for a line of text; **`NumberField`** for a number, read with a point whatever the locale, committed on Enter or when it loses focus, refused with a reason when it is out of range or not a number, and stepped by the arrows.
 - **`Checkbox`** and **`Switch`,** on reka-ui, on or off as `v-model`: Space turns a checkbox, Space or Enter a switch.
 - **`Button`** in four kinds, `primary` (one to a task), `outlined`, `danger` and `bare`, its label its text, an icon before it if asked; **`IconButton`,** its label required, as nothing else names it. Buttons take `id`, `label` and `disabled`, and tell a press as `click`.
+- **`Select`** for one of a list, from `options`, its field written from them; **`ToggleGroup`** for one of a few, as buttons side by side, never none. On reka-ui, on the five props; read-only, reached and unchanged.
+- **`Tooltip`** around a control, for a few words under the pointer and the keyboard's focus; it stays while the keyboard holds its control. `IconButton` shows its label in one.
+- **What reka-ui draws at the page's root,** a list or a tooltip, is styled in [`src/ui/layer.css`](src/ui/layer.css), as a scoped style doesn't reach it. On the gallery's choosers page, `#/dev/gallery/choosers`.
 - **reka-ui** only where the pattern is intricate; an HTML element as it is where it does the work.
 
 ## Its rules
@@ -86,6 +89,6 @@ The controls are in [`src/ui/`](src/ui/) ([ADR-0038](../docs/adr/0038-components
 - **Routes are hashes,** `#/…`, and the build's base is relative: the same build runs at a server's root or under a folder. Each tab is its own chunk, loaded when first opened.
 - **Every string goes through vue-i18n,** by its key, from [`src/app/strings/en.ts`](src/app/strings/en.ts).
 - **A colour is written only in `src/ui/tokens.css`;** a test reads every other file in `src/` and refuses one.
-- **A spec fails on an uncaught error in its page, or an error or warning on its console,** and asks for less motion ([`e2e/fixtures.ts`](e2e/fixtures.ts)). **axe** checks a page with `axeFaults(page)` ([`e2e/axe.ts`](e2e/axe.ts)).
+- **A spec fails on an uncaught error in its page, or an error or warning on its console,** and asks for less motion ([`e2e/fixtures.ts`](e2e/fixtures.ts)). **axe** checks a page with `axeFaults(page)`, or what is open over it with `axeFaults(page, selector)` ([`e2e/axe.ts`](e2e/axe.ts)).
 - **A unit test fails on any console output,** as Vue and its libraries say there what is wrong, and what it mounts is unmounted after it ([`test/setup.ts`](test/setup.ts)).
 - **Packages are added** with `npm install --before=<two weeks ago>`, each under a licence the owner allows (ADR-0002), and named in the phase's notes.

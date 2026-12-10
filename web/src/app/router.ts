@@ -27,6 +27,11 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
         name: 'controls',
         component: () => import('../features/dev/ControlsPage.vue'),
       },
+      {
+        path: '/dev/gallery/choosers',
+        name: 'choosers',
+        component: () => import('../features/dev/ChoosersPage.vue'),
+      },
     ],
   })
 }

@@ -2,18 +2,45 @@
 // 1440 wide and the whole page long, from a server of their own, into docs/m4/notes/img/<phase>-<page>-<theme>.png.
 // Pictures for the notes, not baselines: those are P4.12's.
 
-import { chromium } from '@playwright/test'
+import { chromium, type Page } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { removeServer, startServer } from './server.ts'
 
-/** The pages each phase names: each page's name, and its route. */
-const PAGES: Record<string, Record<string, string>> = {
+/** A picture: its route, and what is done there first, as opening what floats. */
+type Shot = string | { readonly route: string; readonly then: (page: Page) => Promise<void> }
+
+/** The keyboard's focus moved from `before` by `key`, as a reader's would be. */
+const tabTo = async (page: Page, before: string, key = 'Tab') => {
+  await page.locator(before).focus()
+  await page.keyboard.press(key)
+}
+
+/** The pictures each phase names: each one's name, and its route. */
+const PAGES: Record<string, Record<string, Shot>> = {
   'p4.01b': { welcome: '#/' },
   'p4.02a': { welcome: '#/' },
   'p4.02a2': { gallery: '#/dev/gallery' },
   'p4.02b': { controls: '#/dev/gallery/controls' },
   'p4.02b2': { controls: '#/dev/gallery/controls' },
+  'p4.02c': {
+    choosers: '#/dev/gallery/choosers',
+    list: {
+      route: '#/dev/gallery/choosers',
+      then: async (page) => {
+        await page.locator('[data-control="select-enabled"] [role="combobox"]').focus()
+        await page.keyboard.press('Enter')
+        await page.getByRole('option', { name: '20×' }).hover()
+      },
+    },
+    tooltip: {
+      route: '#/dev/gallery/choosers',
+      then: async (page) => {
+        await tabTo(page, '[data-control="tooltip-button"]')
+        await page.locator('.ui-tooltip').waitFor()
+      },
+    },
+  },
 }
 
 const THEMES = ['light', 'dark'] as const
@@ -38,14 +65,16 @@ try {
       colorScheme: theme,
     })
     const page = await context.newPage()
-    for (const [name, route] of Object.entries(pages)) {
+    for (const [name, shot] of Object.entries(pages)) {
+      const route = typeof shot === 'string' ? shot : shot.route
       await page.goto(`${server.url}/${route}`)
       await page.waitForLoadState('networkidle')
       // The viewport made as tall as the page, and a plain picture of it: Playwright's whole-page
       // mode lays the page out again mid-picture in headless Chromium, with the monospace text
-      // in another font, and cut the gallery's last 40 px.
+      // in another font, and cut the gallery's last 40 px. What is opened, after.
       const height = await page.evaluate(() => document.documentElement.scrollHeight)
       await page.setViewportSize({ width: 1440, height: Math.max(900, height) })
+      if (typeof shot !== 'string') await shot.then(page)
       const file = join(out, `${phase}-${name}-${theme}.png`)
       await page.screenshot({ path: file })
       await page.setViewportSize({ width: 1440, height: 900 })

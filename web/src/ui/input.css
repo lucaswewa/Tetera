@@ -19,7 +19,9 @@
   border-color: var(--danger);
 }
 
-.input:read-only:not(:disabled) {
+/* Read-only: an input that is, or a control that says so; a button is always `:read-only`. */
+.input:not(button):read-only:not(:disabled),
+.input[aria-readonly='true']:not(:disabled) {
   border-color: var(--line-hairline);
   background: var(--surface-open);
 }
