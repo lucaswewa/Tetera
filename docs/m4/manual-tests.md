@@ -76,3 +76,21 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] **Broken on purpose:** in `index.html`, the `<script>` in the head removed, then `npm run build`. Expect `e2e/look.spec.ts`'s first frame to fail, the root `{}`. Put it back, and build again.
 - [ ] `npm run screenshots -- p4.02a2` — expect the gallery, light and dark, whole to its icons.
 - [ ] `cargo xtask gate phase`, and, as the lock file changed, `cargo xtask gate checkpoint`.
+
+## P4.02b: The fields
+
+- **Prerequisites:** as P4.01b's.
+- [ ] `cargo xtask app --port 8311`, then `http://localhost:8311/#/dev/gallery/controls` in Windows' browser — expect each field enabled, disabled, read-only and invalid, and two alone; each value beside it.
+- [ ] By keyboard alone, Tab from the page's top — expect the link, then each field but the disabled ones, in order, each with the focus ring.
+- [ ] In *Number, Enabled*, type `12.5` — expect the value beside it unchanged; press Enter — expect *Value: 12.5*. Press the up arrow — expect 13.
+- [ ] Type `1,5` and press Tab — expect *Use a point for decimals, as in 2.5* in red, the field's border red, the value still 13. Shift+Tab back, type `101`, Enter — expect *At most 100*. Escape — expect 13 back, and no message.
+- [ ] *Read-only*: reach it by Tab, type and press the arrows — expect nothing to change. *Disabled*: never reached.
+- [ ] With a screen reader (Narrator), on *Number, Enabled*: expect its name *Enabled*, its hint, *spin button*, and a refusal read out when Enter is pressed on `101`.
+- [ ] In `web/`, `npm test` — expect every test to pass.
+- [ ] `npm run e2e` — expect 18 passed, the axe checks among them.
+- [ ] `npx playwright test e2e/controls.spec.ts --repeat-each 10 --workers 10` — expect 50 passed.
+- [ ] **Broken on purpose:** in `src/ui/Field.vue`, the `provide(FIELD, …)` taken out. Expect six unit tests to fail, and axe in both themes with *label (critical)*. Put it back.
+- [ ] **Broken on purpose:** in `src/ui/number.ts`, the check against `max` taken out. Expect three unit tests and the keyboard spec to fail. Put it back.
+- [ ] **Broken on purpose:** in `e2e/fixtures.ts`, the console check taken out. Expect *Expected to fail, but passed* for the error and the warning. Put it back.
+- [ ] `npm run screenshots -- p4.02b` — expect the controls page, light and dark.
+- [ ] `cargo xtask gate phase`, and, as the lock file changed, `cargo xtask gate checkpoint`.

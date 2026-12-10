@@ -1,6 +1,6 @@
 // Covers: e2e/
-// What the fixture gives every spec (ADR-0035): less motion asked for, and an uncaught error
-// in the page failing the test.
+// What the fixture gives every spec (ADR-0035, ADR-0038): less motion asked for, and an uncaught
+// error in the page, or an error or warning on its console, failing the test.
 
 import { expect, test } from './fixtures.ts'
 
@@ -28,5 +28,29 @@ test('fails a test whose page throws an error it never catches', async ({ page }
         throw new Error('broken on purpose')
       })
     }),
+  ])
+})
+
+for (const kind of ['error', 'warn'] as const) {
+  test(`fails a test whose page writes a console ${kind}`, async ({ page }) => {
+    // Broken on purpose: the fixture fails this test once it ends, as it should.
+    test.fail()
+    await page.goto('/')
+    await Promise.all([
+      page.waitForEvent('console'),
+      // The page's console, written on purpose, is what this test is about.
+      // eslint-disable-next-line no-console
+      page.evaluate((kind) => console[kind]('broken on purpose'), kind),
+    ])
+  })
+}
+
+test('lets a page write what is neither an error nor a warning', async ({ page }) => {
+  await page.goto('/')
+  await Promise.all([
+    page.waitForEvent('console'),
+    // The page's console, written on purpose, is what this test is about.
+    // eslint-disable-next-line no-console
+    page.evaluate(() => console.info('only information')),
   ])
 })
