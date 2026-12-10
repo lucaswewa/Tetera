@@ -5,6 +5,7 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | Phase | Title | Status | Notes |
 |---|---|---|---|
 | P4.01a | The app's workspace | Not started | — |
+| P4.01a′ | The app's licences and advisories | Not started | — |
 | P4.01b | The app served, and tested end to end | Not started | — |
 | P4.02a | Tokens and themes | Not started | — |
 | P4.02b | The controls | Not started | — |
