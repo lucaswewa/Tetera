@@ -190,10 +190,11 @@ fn work_out_reach(
         })
         .collect();
     let dependents = opts.level == Level::Phase;
-    Ok((
-        Some(merge_base),
-        reach::compute(&changed, &dirs, &meta.reach_edges(), dependents),
-    ))
+    let mut reach = reach::compute(&changed, &dirs, &meta.reach_edges(), dependents);
+    if !web::present(root) {
+        reach.web = None;
+    }
+    Ok((Some(merge_base), reach))
 }
 
 fn package_infos(meta: &Metadata) -> Vec<PackageInfo> {

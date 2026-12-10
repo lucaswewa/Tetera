@@ -12,6 +12,12 @@ pub const RECORD: &str = "node_modules/.tetera-lock.json";
 /// The lock.
 pub const LOCK: &str = "package-lock.json";
 
+/// Whether the repository at `root` holds the app: its `package.json`. A workspace without it,
+/// such as the gate's own tests' scratch workspaces, has no app to check.
+pub fn present(root: &Path) -> bool {
+    root.join(DIR).join("package.json").is_file()
+}
+
 /// npm, or the program `TETERA_NPM` names.
 pub fn npm() -> String {
     std::env::var("TETERA_NPM").unwrap_or_else(|_| "npm".to_string())
@@ -79,6 +85,17 @@ mod tests {
             Some("the lock changed since `node_modules` was made")
         );
         assert_eq!(ci_reason(lock, Some(lock), true), None);
+    }
+
+    #[test]
+    fn the_app_is_present_when_its_package_is() {
+        let root = std::env::temp_dir().join(format!("xtask-web-app-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(DIR)).unwrap();
+        assert!(!present(&root), "a folder alone");
+        std::fs::write(root.join(DIR).join("package.json"), "{}").unwrap();
+        assert!(present(&root));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
