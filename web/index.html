@@ -5,6 +5,22 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
     <title>Tetera</title>
+    <script>
+      // The look the app keeps (ADR-0037), applied before the first paint; the app's store
+      // reads it again when it starts. A test holds these lines to ui/theme.ts's reading.
+      ;(function () {
+        var root = document.documentElement
+        var look = {}
+        try {
+          look = JSON.parse(localStorage.getItem('tetera.look') || '{}') || {}
+        } catch (e) {
+          look = {}
+        }
+        if (look.theme === 'light' || look.theme === 'dark') root.dataset.theme = look.theme
+        var accents = 'magenta amaranth violet fern mantis hunter midnight dusk harbor'.split(' ')
+        root.dataset.accent = accents.indexOf(look.accent) >= 0 ? look.accent : 'magenta'
+      })()
+    </script>
   </head>
   <body>
     <div id="app"></div>

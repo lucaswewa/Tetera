@@ -1,5 +1,5 @@
 // `npm run screenshots -- <phase>` (ADR-0036, Q78): the pages a phase names, light and dark,
-// at 1440 × 900, from a server of their own, into docs/m4/notes/img/<phase>-<page>-<theme>.png.
+// 1440 wide and the whole page long, from a server of their own, into docs/m4/notes/img/<phase>-<page>-<theme>.png.
 // Pictures for the notes, not baselines: those are P4.12's.
 
 import { chromium } from '@playwright/test'
@@ -11,6 +11,7 @@ import { removeServer, startServer } from './server.ts'
 const PAGES: Record<string, Record<string, string>> = {
   'p4.01b': { welcome: '#/' },
   'p4.02a': { welcome: '#/' },
+  'p4.02a2': { gallery: '#/dev/gallery' },
 }
 
 const THEMES = ['light', 'dark'] as const
@@ -38,8 +39,14 @@ try {
     for (const [name, route] of Object.entries(pages)) {
       await page.goto(`${server.url}/${route}`)
       await page.waitForLoadState('networkidle')
+      // The viewport made as tall as the page, and a plain picture of it: Playwright's whole-page
+      // mode lays the page out again mid-picture in headless Chromium, with the monospace text
+      // in another font, and cut the gallery's last 40 px.
+      const height = await page.evaluate(() => document.documentElement.scrollHeight)
+      await page.setViewportSize({ width: 1440, height: Math.max(900, height) })
       const file = join(out, `${phase}-${name}-${theme}.png`)
       await page.screenshot({ path: file })
+      await page.setViewportSize({ width: 1440, height: 900 })
       process.stdout.write(`${file}\n`)
     }
     await context.close()

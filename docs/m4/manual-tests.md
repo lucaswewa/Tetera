@@ -60,3 +60,19 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] **Broken on purpose:** in `vite.config.ts`, `cssTarget: 'es2023'`, then `npm run build`. Expect `e2e/tokens.spec.ts` to fail on the stylesheet as shipped, *var(--lightningcss-light…*. Put it back, and build again.
 - [ ] `npm run screenshots -- p4.02a` — expect the first page, light and dark.
 - [ ] `cargo xtask gate phase` — expect `web e2e` to run every spec, as the fixture changed.
+
+## P4.02a′: Themes, icons and the gallery
+
+- **Prerequisites:** as P4.01b's.
+- [ ] `cargo xtask app --port 8311`, then `http://localhost:8311/#/dev/gallery` in Windows' browser — expect the gallery: the look's chooser, every colour token as a swatch, the nine accents, the type, every other token's value, and four icons.
+- [ ] Theme *As the computer is*: in Windows' Settings, Personalisation, Colours, switch the mode — expect the page and *In use* to follow without a reload. Choose *Light* with the computer dark — expect light. Choose *Dusk blue* — expect the titles and fills in dusk.
+- [ ] Reload — expect the same look from the first frame, with no flash of the computer's scheme.
+- [ ] In the developer tools' Network panel, reload — expect every request to `localhost:8311`, and none for an `.svg`.
+- [ ] In the developer tools' Application panel, Local storage: `tetera.look` — expect `{"theme":"light","accent":"dusk"}`. Make it `{"theme":"sepia"}` and reload — expect *As the computer is*, and magenta.
+- [ ] In `web/`, `npm test` — expect every test to pass, among them the lines in `index.html` against the store's reading.
+- [ ] `npm run e2e` — expect 10 passed: among them the look chosen and kept over a reload, System following the computer, and the first frame with the app's script held back.
+- [ ] `npx playwright test e2e/look.spec.ts --repeat-each 10 --workers 10` — expect 30 passed.
+- [ ] **Broken on purpose:** in `src/features/theme/look.ts`'s `choose`, the line that keeps the look removed. Expect `npm test` to fail two tests: *…keeps the whole look…* and *…the gallery chooses it*. Put it back.
+- [ ] **Broken on purpose:** in `index.html`, the `<script>` in the head removed, then `npm run build`. Expect `e2e/look.spec.ts`'s first frame to fail, the root `{}`. Put it back, and build again.
+- [ ] `npm run screenshots -- p4.02a2` — expect the gallery, light and dark, whole to its icons.
+- [ ] `cargo xtask gate phase`, and, as the lock file changed, `cargo xtask gate checkpoint`.

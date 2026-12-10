@@ -1,5 +1,6 @@
 // The routes. Hash routes, so the server needs no route but the page and its files; each tab
 // is its own chunk, loaded when first opened (ADR-0035).
+import { defineAsyncComponent } from 'vue'
 import { createRouter, createWebHashHistory, type Router, type RouterHistory } from 'vue-router'
 
 /** The app's router, on the page's hash unless `history` is given. */
@@ -11,6 +12,15 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
         path: '/',
         name: 'welcome',
         component: () => import('../features/welcome/WelcomePage.vue'),
+      },
+      // The developer's gallery, not in the rail (ADR-0037).
+      {
+        path: '/dev/gallery',
+        name: 'gallery',
+        component: () => import('../features/dev/GalleryPage.vue'),
+        props: {
+          chooser: defineAsyncComponent(() => import('../features/theme/LookChooser.vue')),
+        },
       },
     ],
   })
