@@ -33,7 +33,10 @@ Now the mark goes in with the flag, under the same lock. A worker that sees the 
 
 ## Gate
 
-GATE_TEXT
+- **G0** (`cargo xtask gate quick`) at `8b56b65`: **pass**: fmt, layering, clippy and `tetera-jobs`' unit tests. A first run failed on formatting, two lines rustfmt split; formatted, it passed.
+- **A first G1, at `8b56b65`, was stopped:** it ran while P4.02b was being built and tested beside it, at a load near 24 on 24 CPUs, and its smoke run of `tetera-api`'s `checkpoint-c` passed its 120 s limit, having calibrated fully. That example takes 1 min 13 s to 1 min 44 s in the gates on record. Its unit tests, `tetera-api`'s jobs test among them, had passed. It was stopped at step 23 of 101 and run again with the machine to itself.
+- **G1 passed** at `8b56b65` (20261210-155126, 44 min 30 s), with these notes' gate uncommitted, on a quiet machine: 101 steps over the 6 crates the change reaches (`tetera-jobs`, and through it `tetera-acquire`, `tetera-api`, `tetera-workflows`, `tetera-kit` and `tetera-server`), their suites, smoke runs (`checkpoint-c` in 1 min 42 s), docs, and every spec of the app, as the server it runs is reached. The stress runs, 12 binaries 3 times side by side on 2 CPUs each, had none failed.
+- **G2 isn't due:** the lock files, the toolchain, `.cargo/` and the gates' code are unchanged.
 
 ## Follow-ups and known gaps
 
