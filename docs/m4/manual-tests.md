@@ -43,3 +43,20 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] `npm run screenshots -- p4.01b` — expect `docs/m4/notes/img/p4.01b-welcome-light.png` and `-dark.png`, 1440 × 900. An unknown phase: its usage, and exit 2.
 - [ ] `cargo xtask doctor` — expect *chromium: build 1248, for the app's specs*.
 - [ ] `cargo xtask gate phase` on a change to `crates/tetera-api/` — expect *Every end-to-end spec: the server is reached*, `web e2e server` then `web e2e` passed after `web build`.
+
+## P4.02a: Tokens, and their contrast
+
+- **Prerequisites:** as P4.01b's.
+- [ ] `cargo xtask app --port 8311`, then `http://localhost:8311/` in Windows' browser — expect the first page: in light, the title magenta (`#b41d73`) over grey text; in dark, the page `#1f1f1f` and the title plain. In Windows' Settings, Personalisation, Colours, switch the mode: the page follows without a reload.
+- [ ] In the browser's developer tools, on `<html>`: `data-theme="dark"` — expect dark whatever the computer's mode; `data-accent="fern"`, in light — expect the title green (`#456a3a`). Remove both: magenta, following the computer.
+- [ ] `curl -s http://localhost:8311/assets/<the stylesheet>` — expect `light-dark(` and `color-mix(in srgb` as written, and no `lightningcss`.
+- [ ] In `web/`, `npm test` — expect every test to pass, among them the pairs in light and dark with each of the ten roots.
+- [ ] `npm run e2e` — expect 7 passed: each colour token in Chromium against the reader, in both schemes with each accent; the stylesheet as shipped; the computer's scheme; the fixture's two.
+- [ ] `npx playwright test --repeat-each 10 --workers 10` — expect 70 passed.
+- [ ] **Broken on purpose:** in `src/ui/tokens.css`, `--text-muted`'s light value `#8c8c8c`. Expect `npm test` to fail ten tests, each naming *--text-muted on --surface-…*, its ratio, *light* and the accent. Put it back.
+- [ ] **Broken on purpose:** in `src/ui/css.ts`'s `mix`, the two weights swapped. Expect its unit test and the pairs to fail, and `e2e/tokens.spec.ts` with *Chromium … the reader …*. Put it back.
+- [ ] **Broken on purpose:** in `src/features/welcome/WelcomePage.vue`, `color: #5c5c5c`. Expect `npm test` to fail: *…/WelcomePage.vue: #5c5c5c*. Put it back.
+- [ ] **Broken on purpose:** in `e2e/fixtures.ts`, the page's errors not checked. Expect `e2e/fixtures.spec.ts` to fail, *Expected to fail, but passed*. Put it back.
+- [ ] **Broken on purpose:** in `vite.config.ts`, `cssTarget: 'es2023'`, then `npm run build`. Expect `e2e/tokens.spec.ts` to fail on the stylesheet as shipped, *var(--lightningcss-light…*. Put it back, and build again.
+- [ ] `npm run screenshots -- p4.02a` — expect the first page, light and dark.
+- [ ] `cargo xtask gate phase` — expect `web e2e` to run every spec, as the fixture changed.

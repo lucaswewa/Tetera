@@ -6,8 +6,9 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 |---|---|---|---|
 | P4.01a | The app's workspace | Done | [P4.01a](P4.01a-the-apps-workspace.md) |
 | P4.01a′ | The app's licences and advisories | Done | [P4.01a′](P4.01a2-the-apps-licences-and-advisories.md) |
-| P4.01b | The app served, and tested end to end | In review | [P4.01b](P4.01b-the-app-served.md) |
-| P4.02a | Tokens and themes | Not started | — |
+| P4.01b | The app served, and tested end to end | Done | [P4.01b](P4.01b-the-app-served.md) |
+| P4.02a | Tokens, and their contrast | In review | [P4.02a](P4.02a-tokens-and-their-contrast.md) |
+| P4.02a′ | Themes, icons and the gallery | Not started | — |
 | P4.02b | The controls | Not started | — |
 | P4.02c | Choosers, and what floats | Not started | — |
 | P4.03a | The typed client | Not started | — |

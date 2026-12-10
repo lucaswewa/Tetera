@@ -7,5 +7,5 @@
     "erasableSyntaxOnly": true,
     "tsBuildInfoFile": "./node_modules/.tmp/e2e.tsbuildinfo"
   },
-  "include": ["e2e/**/*.ts", "playwright.config.ts"]
+  "include": ["e2e/**/*.ts", "playwright.config.ts", "src/ui/css.ts", "src/ui/theme.ts"]
 }

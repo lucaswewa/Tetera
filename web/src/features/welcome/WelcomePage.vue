@@ -14,8 +14,14 @@ const { t } = useI18n()
 
 <style scoped>
 .welcome {
+  display: grid;
+  gap: var(--space-3);
   max-width: 40rem;
-  margin: 4rem auto;
-  padding: 0 1.5rem;
+  margin: var(--space-12) auto;
+  padding: 0 var(--space-6);
+}
+
+.welcome p {
+  color: var(--text-muted);
 }
 </style>

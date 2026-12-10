@@ -58,9 +58,20 @@ Five folders of `src/`, each with its own job. ESLint refuses an import across t
 
 A feature takes what it needs as arguments, so a test can hand it fakes. The rule is the app's own, in [`eslint/layers.js`](eslint/layers.js).
 
+## Its look
+
+The look is [`src/ui/tokens.css`](src/ui/tokens.css), the only file where a colour is written ([ADR-0037](../docs/adr/0037-design-tokens-and-themes.md)):
+
+- **Roles, not shades:** `--surface-page`, `--text-muted`, `--line-field`, `--accent-text`, each with its light and dark value. Use the role a thing plays, never a value.
+- **The scheme** follows the computer, unless the root's `data-theme` is `light` or `dark`. **The accent** is `data-accent`, on the root or any element, one of nine in [`src/ui/theme.ts`](src/ui/theme.ts).
+- **The pairs** that may meet are in [`src/ui/pairs.ts`](src/ui/pairs.ts): text at 4.5 to 1, a control's line at 3. A test measures each from the stylesheet, in both schemes with every accent. A new pair goes in that list, and passes, before a component uses it.
+- **Sizes** are in `rem`, and every `--control…` is at least 24 px; motion is `--motion-short` and `--motion-long`, zero for a reader who asks for less.
+
 ## Its rules
 
 - **Routes are hashes,** `#/…`, and the build's base is relative: the same build runs at a server's root or under a folder. Each tab is its own chunk, loaded when first opened.
 - **Every string goes through vue-i18n,** by its key, from [`src/app/strings/en.ts`](src/app/strings/en.ts).
+- **A colour is written only in `src/ui/tokens.css`;** a test reads every other file in `src/` and refuses one.
+- **A spec fails on an uncaught error in its page,** and asks for less motion ([`e2e/fixtures.ts`](e2e/fixtures.ts)).
 - **A unit test fails on any console output,** as Vue and its libraries say there what is wrong, and what it mounts is unmounted after it ([`test/setup.ts`](test/setup.ts)).
 - **Packages are added** with `npm install --before=<two weeks ago>`, each under a licence the owner allows (ADR-0002), and named in the phase's notes.

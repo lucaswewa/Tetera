@@ -10,6 +10,7 @@ import { removeServer, startServer } from './server.ts'
 /** The pages each phase names: each page's name, and its route. */
 const PAGES: Record<string, Record<string, string>> = {
   'p4.01b': { welcome: '#/' },
+  'p4.02a': { welcome: '#/' },
 }
 
 const THEMES = ['light', 'dark'] as const
