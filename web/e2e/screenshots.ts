@@ -1,11 +1,13 @@
 // `npm run screenshots -- <phase>` (ADR-0036, Q78): the pages a phase names, light and dark,
-// 1440 wide and the whole page long, from a server of their own, into docs/m4/notes/img/<phase>-<page>-<theme>.png.
-// Pictures for the notes, not baselines: those are P4.12's.
+// 1440 wide and the whole page long, from a server of their own for each theme, into
+// docs/m4/notes/img/<phase>-<page>-<theme>.png. Pictures for the notes, not baselines: those are
+// P4.12's.
 
 import { chromium, type Page } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { removeServer, startServer } from './server.ts'
+import { installFixture } from './extension.ts'
+import { removeServer, startServer, type Server } from './server.ts'
 
 /** A picture: its route, and what is done there first, as opening what floats. */
 type Shot = string | { readonly route: string; readonly then: (page: Page) => Promise<void> }
@@ -49,6 +51,52 @@ async function atFault(page: Page) {
   await act(page, '/stage/move_by', { dx: 10, dy: 0, dz: 0 })
   await page.locator('.status-indicator[data-level="fault"]').waitFor()
   await page.locator('.notice.failure').waitFor()
+}
+
+/** Runs the fixture's workflow, doing `acts`, on the page's server; and waits for its end among
+ * the panel's last ten. */
+async function workflow(page: Page, acts: string[], state: string) {
+  const before = await page.locator(`#status-panel li[data-state="${state}"]`).count()
+  await act(page, '/workflows/run', { workflow: 'fixture.keeps', parameters: { acts } })
+  await page.locator(`#status-panel li[data-state="${state}"] >> nth=${before}`).waitFor()
+}
+
+/** The shell on Control, its status panel open with jobs: a workflow done and one failed, a
+ * scan cancelled, and one running with another queued; the first's log open. */
+async function withJobs(page: Page) {
+  await page.goto(new URL('#/control', page.url()).href)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await online(page)
+  await page.locator('.status-indicator').click()
+  const panel = page.locator('#status-panel')
+  await panel.locator('.jobs').getByText('None ended yet.').waitFor()
+  await act(page, '/datasets/create_project', { name: 'pictures' })
+  const scan = (name: string) =>
+    act(page, '/scan/scan', {
+      project: 'pictures',
+      name,
+      pattern: { kind: 'z_range', from: 100, to: 400, step: 10 },
+    })
+  await workflow(page, [], 'succeeded')
+  await workflow(page, ['fail'], 'failed')
+  await scan('first')
+  await scan('second')
+  await panel.locator('li[data-state="queued"]').waitFor()
+  await panel.getByRole('button', { name: 'Cancel scan' }).nth(1).click()
+  await panel.locator('li[data-state="cancelled"]').waitFor()
+  await scan('third')
+  await panel.locator('li[data-state="queued"]').waitFor()
+  await panel.locator('li[data-state="succeeded"] .job-log button').click()
+  // The notices closed, read in the panel's history. One that goes by itself as it is pressed is
+  // gone all the same.
+  const close = page.locator('.notice button')
+  while ((await close.count()) > 0)
+    await close
+      .first()
+      .click({ timeout: 2_000 })
+      .catch(() => undefined)
+  await panel.locator('.jobs').evaluate((jobs) => jobs.scrollIntoView({ block: 'start' }))
+  await page.mouse.move(0, 0)
 }
 
 /** The pictures each phase names: each one's name, and its route. */
@@ -227,7 +275,14 @@ const PAGES: Record<string, Record<string, Shot>> = {
       },
     },
   },
+  'p4.04b2': {
+    // The status panel with jobs: running, queued, and ended each way, one's log open.
+    jobs: { route: '#/dev/gallery', then: withJobs },
+  },
 }
+
+/** The phases whose pictures run the fixture extension's workflow. */
+const FIXTURE: ReadonlySet<string> = new Set(['p4.04b2'])
 
 const THEMES = ['light', 'dark'] as const
 
@@ -242,36 +297,52 @@ if (!pages) {
 
 const out = resolve(import.meta.dirname, '../../docs/m4/notes/img')
 await mkdir(out, { recursive: true })
-const server = await startServer()
+/** A server for one theme's pictures, so each starts the same: with the fixture extension
+ * installed, and loaded at its next start, for a phase that needs it. */
+async function serve(): Promise<Server> {
+  const first = await startServer()
+  if (!FIXTURE.has(phase)) return first
+  try {
+    await installFixture(first.url)
+  } finally {
+    await first.stop()
+  }
+  return startServer({ folder: first.folder })
+}
+
 const browser = await chromium.launch()
 try {
   for (const theme of THEMES) {
-    const context = await browser.newContext({
-      viewport: { width: 1440, height: 900 },
-      colorScheme: theme,
-    })
-    const page = await context.newPage()
-    for (const [name, shot] of Object.entries(pages)) {
-      const route = typeof shot === 'string' ? shot : shot.route
-      // A fresh page for each: a route that differs from the last only in its hash doesn't load.
-      await page.goto('about:blank')
-      await page.goto(`${server.url}/${route}`)
-      await page.waitForLoadState('networkidle')
-      // The viewport made as tall as the page, and a plain picture of it: Playwright's whole-page
-      // mode lays the page out again mid-picture in headless Chromium, with the monospace text
-      // in another font, and cut the gallery's last 40 px. What is opened, after.
-      const height = await page.evaluate(() => document.documentElement.scrollHeight)
-      await page.setViewportSize({ width: 1440, height: Math.max(900, height) })
-      if (typeof shot !== 'string') await shot.then(page)
-      const file = join(out, `${phase}-${name}-${theme}.png`)
-      await page.screenshot({ path: file })
-      await page.setViewportSize({ width: 1440, height: 900 })
-      process.stdout.write(`${file}\n`)
+    const server = await serve()
+    try {
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        colorScheme: theme,
+      })
+      const page = await context.newPage()
+      for (const [name, shot] of Object.entries(pages)) {
+        const route = typeof shot === 'string' ? shot : shot.route
+        // A fresh page for each: a route that differs from the last only in its hash doesn't load.
+        await page.goto('about:blank')
+        await page.goto(`${server.url}/${route}`)
+        await page.waitForLoadState('networkidle')
+        // The viewport made as tall as the page, and a plain picture of it: Playwright's whole-page
+        // mode lays the page out again mid-picture in headless Chromium, with the monospace text
+        // in another font, and cut the gallery's last 40 px. What is opened, after.
+        const height = await page.evaluate(() => document.documentElement.scrollHeight)
+        await page.setViewportSize({ width: 1440, height: Math.max(900, height) })
+        if (typeof shot !== 'string') await shot.then(page)
+        const file = join(out, `${phase}-${name}-${theme}.png`)
+        await page.screenshot({ path: file })
+        await page.setViewportSize({ width: 1440, height: 900 })
+        process.stdout.write(`${file}\n`)
+      }
+      await context.close()
+    } finally {
+      await server.stop()
+      await removeServer(server)
     }
-    await context.close()
   }
 } finally {
   await browser.close()
-  await server.stop()
-  await removeServer(server)
 }

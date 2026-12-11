@@ -116,6 +116,7 @@ describe('the page of Things', () => {
     expect(links.map((a) => [a.text(), a.attributes('href')])).toEqual([
       ['camera', '/dev/things/camera'],
       ['status', '/dev/things/status'],
+      ['jobs', '/dev/things/jobs'],
     ])
     expect(links[0]?.attributes('aria-current')).toBe('page')
     expect(page.get('h2').text()).toBe('camera')

@@ -6,11 +6,14 @@ import { RouterView, type Router } from 'vue-router'
 import { createMemoryHistory } from 'vue-router'
 import answers from '../../test/answers.json'
 import { answering, type Recorded } from '../../test/fetch'
-import { fakeSockets } from '../../test/sockets'
+import { job } from '../../test/jobs'
+import { eventOf, fakeSockets } from '../../test/sockets'
 import things from '../../test/things.json'
 import { API } from '../api/client'
 import { CONNECTION, type ConnectionState } from '../api/connection'
 import { SOCKETS } from '../api/sockets'
+import type { Job } from '../features/jobs/jobs'
+import { useJobs } from '../features/jobs/store'
 import { AWAY_AFTER } from '../features/shell/away'
 import { nameWindow } from '../host/title'
 import { createStrings } from './i18n'
@@ -56,12 +59,15 @@ const STATUS = {
   at: '2026-12-11T09:05:07Z',
 }
 
-/** A server with the Things' descriptions and the status, as recorded. */
-function server() {
+/** A server with the Things' descriptions, the status, and jobs `listed`, newest first, none active. */
+function server(listed: Job[]) {
   return answering((request) => {
     const path = new URL(request.url).pathname
     if (path === '/thing_descriptions/') return json(things.descriptions)
     if (path === '/status/status') return json(STATUS)
+    if (path === '/jobs/active') return json([])
+    if (path === '/jobs/list')
+      return { ...json({ ...answers.completed.body, output: listed }), status: 201 }
     return answers.notFound
   }).api
 }
@@ -71,8 +77,10 @@ async function shell(
   path: string,
   first: ConnectionState = 'online',
   before?: (router: Router) => void,
+  listed: Job[] = [],
 ) {
   const state = shallowRef<ConnectionState>(first)
+  const fake = fakeSockets()
   const router = createAppRouter(createMemoryHistory())
   const pinia = createPinia()
   before?.(router)
@@ -81,8 +89,8 @@ async function shell(
       plugins: [router, createStrings(), pinia],
       provide: {
         [CONNECTION as symbol]: { state, start: () => undefined },
-        [API as symbol]: server(),
-        [SOCKETS as symbol]: fakeSockets().sockets,
+        [API as symbol]: server(listed),
+        [SOCKETS as symbol]: fake.sockets,
       },
     },
     attachTo: document.body,
@@ -94,7 +102,7 @@ async function shell(
   })
   const heading = () => wrapper.find('main h1')
   const alert = () => wrapper.find('[role="alert"]')
-  return { wrapper, router, pinia, state, heading, alert }
+  return { wrapper, router, pinia, state, fake, heading, alert }
 }
 
 /** Presses a key where `on` is, as the keyboard would. */
@@ -343,6 +351,11 @@ describe('the shell', () => {
     expect(indicator().attributes('aria-controls')).toBe('status-panel')
     expect(document.activeElement).toBe(panel.get('h2').element)
     expect(panel.get('[data-subsystem="wsl"]').text()).toContain('the wall clock has drifted')
+    expect(panel.findAll('h3').map((h) => h.text())).toEqual([
+      en.status.instrument,
+      en.jobs.title,
+      en.history.title,
+    ])
     // The tab stays as it was, beside it.
     expect(wrapper.get('main h1').text()).toBe(en.tabs.control.title)
   })
@@ -394,5 +407,24 @@ describe('the shell', () => {
     notices.raise('failure', 'four')
     await nextTick()
     expect(count().text()).toBe('1')
+  })
+
+  it("raises a job's end while the status is closed, once, and none that ended before", async () => {
+    const listed = [job({ state: 'succeeded', name: 'capture' })]
+    const { wrapper, pinia, fake } = await shell('/control', 'online', undefined, listed)
+    await vi.waitFor(() => expect(useJobs(pinia).ended).toHaveLength(1))
+    fake.last('jobs').open()
+    const ended = job({ state: 'succeeded', name: 'workflow', kind: 'compute' })
+    listed.unshift(ended)
+    for (let told = 0; told < 2; told += 1) {
+      fake.last('jobs').tell(eventOf('changed', ended))
+      await vi.waitFor(() => expect(useJobs(pinia).ended).toHaveLength(2))
+    }
+    await useJobs(pinia).readEnded()
+    expect(useNotices(pinia).history.map((n) => [n.level, n.text])).toEqual([
+      ['success', 'The job workflow is done.'],
+    ])
+    expect(wrapper.find('#status-panel').exists()).toBe(false)
+    expect(wrapper.get('nav .unread').text()).toBe('1')
   })
 })

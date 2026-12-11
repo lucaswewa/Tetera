@@ -103,13 +103,14 @@ The app's frame (P4.04a), [`src/app/AppShell.vue`](src/app/AppShell.vue), with i
 - **While the server is away** for 2 s, Waiting or Lost, a page says so in the tab's place, and the tab is kept behind it, hidden. A tab whose page couldn't be loaded is asked for again once the server is back.
 - **Each tab has a boundary:** what it throws stops it there, said, with *Load it again*.
 
-## Its status and notices
+## Its status, notices and jobs
 
-The instrument's health, and what happens, said once (P4.04b):
+The instrument's health, its jobs, and what happens, said once (P4.04b, P4.04b′):
 
 - **The Status Indicator,** at the rail's foot, in [`src/features/status/`](src/features/status/): OK, Degraded, Fault or Unknown, the `status` Thing's roll-up as it is, each an icon and a word. Unknown until the server is first Online, while it is Lost, and once its value is 5 s old. Its count is of the notices not yet read.
 - **Its panel,** [`src/app/StatusPanel.vue`](src/app/StatusPanel.vue), beside the rail: each subsystem with its level and reasons, and the notices' history ([`src/features/notices/`](src/features/notices/)), the last 100, newest first, read while it is open. Escape closes it, and the focus goes back to the indicator.
 - **Notices:** the roll-up going to Degraded or Fault, and back, raised by the indicator. A feature raises what the server refused through `useNotices().refused(error)`, in the error's words; a cancel the user asked for, or a page left, is no refusal.
+- **The jobs,** in the panel, from [`src/features/jobs/`](src/features/jobs/): those running and queued, from the `jobs` Thing's `active` and its socket, each with its progress, message, a Cancel and its log; and the last ten ended, with how and when. The ended are read again from `jobs.list`, never patched from the events: after a job's `changed` event says it ended, when a job leaves the active list (its event may have been dropped), and when the server is back. Each end is a notice, once; those ended before the app first read them are not.
 
 ## Its rules
 

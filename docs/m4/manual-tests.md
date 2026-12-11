@@ -244,3 +244,23 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] `npx playwright test e2e/status.spec.ts e2e/shell.spec.ts e2e/things.spec.ts --repeat-each 10 --workers 8` — expect 190 passed.
 - [ ] `npm run screenshots -- p4.04b` — expect the indicator and panel pictures, light and dark, in `docs/m4/notes/img/`.
 - [ ] **Broken on purpose:** in `src/features/status/StatusIndicator.vue`, the level shown by its colour alone: the word gone from the button and from its name. Expect the indicator's unit tests and the status spec's *read out as a word* to fail. Put it back.
+
+## P4.04b′: The jobs
+
+- **Prerequisites:** as P4.03a′'s: the fixture extension built, `cargo build -p tetera-server -p ext-fixture-artifacts`, and the app, `npm run build` in `web/`.
+- [ ] A debug server on 8311 serving `web/dist`, its process's id kept. In `web/`, install the fixture extension: `node -e "import('./e2e/extension.ts').then((m) => m.installFixture('http://127.0.0.1:8311'))"`. Stop the server by its id and start it again, so that it loads.
+- [ ] Open `http://127.0.0.1:8311/`, focus the Status Indicator and press Enter — expect the panel's *Jobs*: *None running or queued*; under *The last ten ended*, those from before, newest first, or *None ended yet*; and no notice for any of them.
+- [ ] In a second window, on `#/dev/things/workflows`, run `run` with `{"workflow": "fixture.keeps", "parameters": {"acts": []}}` — expect in the first window, within a second, *Done: The job workflow fixture.keeps is done.*, and the job first among the ended: a green tick, *Compute*, *Succeeded*, *Ended at* its time.
+- [ ] Focus its *Log, 1 line* and press Enter — expect it expanded: its time, and *\`fixture.keeps\` ended in 0.0 s*. Enter again — expect it closed.
+- [ ] Run it with `"acts": ["fail"]` — expect *The job workflow fixture.keeps failed: \`fixture.keeps\` failed: it is meant to fail*, which stays, and the job first, *Failed*, with the server's words.
+- [ ] In the second window, on `#/dev/things/datasets`, run `create_project` with `{"name": "try"}`. On `#/dev/things/scan`, run `scan` with `{"project": "try", "name": "z1", "pattern": {"kind": "z_range", "from": 100, "to": 400, "step": 10}}`, then again as *z2* — expect in the first window the first *Running*, with its bar at 0 %, named *Progress of scan*, and the second *Queued*, without a bar.
+- [ ] Tab from the panel's heading — expect its close button, then each job's *Cancel scan* and its log, then the ended jobs' logs.
+- [ ] On the queued scan's *Cancel scan*, press Enter — expect it *Cancelled* at once, its reason *cancelled before it ran*, muted, and *The job scan was cancelled.*
+- [ ] Press the running scan's Cancel — expect *Cancelling…*, disabled, until it next looks: then *Cancelled*, a second notice, and *None running or queued*. Open the panel's history — expect each of the four notices once.
+- [ ] Stop the server by its id — expect *The jobs aren't known without a server.* Start it again — expect the jobs back once it is *Online*, and no notice for any of them.
+- [ ] The browser's console — expect nothing but the sockets' tries while the server was away.
+- [ ] Stop the server by its id — expect 8311 free.
+- [ ] In `web/`, `npm test` — expect 370 passed. `npm run e2e` — expect 80 passed.
+- [ ] `npx playwright test e2e/jobs.spec.ts e2e/status.spec.ts e2e/shell.spec.ts --repeat-each 10 --workers 8` — expect 150 passed.
+- [ ] `npm run screenshots -- p4.04b2` — expect the panel with jobs, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `src/features/jobs/store.ts`, the ended patched from the `changed` events instead of read again, and not read when a job leaves the active list. Expect five unit tests to fail, among them *reads the ended again when a job leaves the active list, its event dropped*. Put it back.

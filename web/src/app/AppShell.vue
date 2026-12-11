@@ -4,7 +4,8 @@
 // and the tab is kept behind it, hidden. A tab whose page couldn't be loaded is asked for again
 // when the server is back. The digits open the tabs; after a change of tab, its heading takes the
 // focus; and a button, first for Tab, skips to the content. At the rail's foot, the Status
-// Indicator opens the status panel beside the rail (P4.04b).
+// Indicator opens the status panel beside the rail (P4.04b); and each job's end is a notice
+// (P4.04b′).
 import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterView, useRoute, useRouter } from 'vue-router'
@@ -15,6 +16,7 @@ import ServerAway from '../features/shell/ServerAway.vue'
 import ShellRail from '../features/shell/ShellRail.vue'
 import StatusIndicator from '../features/status/StatusIndicator.vue'
 import { useUnread } from '../features/notices/unread'
+import { useJobEnds } from '../features/jobs/ends'
 import TabBoundary, { type Unloaded } from '../features/shell/TabBoundary.vue'
 import { nameWindow } from '../host/title'
 import StatusPanel from './StatusPanel.vue'
@@ -66,6 +68,7 @@ const PANEL = 'status-panel'
 const panelOpen = ref(false)
 const indicator = ref<{ $el: HTMLElement }>()
 const unread = useUnread()
+useJobEnds()
 
 function closePanel() {
   panelOpen.value = false
