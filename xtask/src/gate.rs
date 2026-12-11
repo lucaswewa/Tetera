@@ -519,7 +519,7 @@ fn web_steps(opts: &Options, reach: &Reach) -> Vec<Step> {
         steps.push(Step::new("web build", why.clone(), npm("build")));
         steps.push(Step::new(
             "web licences",
-            format!("{why}; what ships by deny.toml's list, the tools also MPL-2.0 or BlueOak"),
+            format!("{why}; what ships by deny.toml's list, the tools also MPL-2.0, BlueOak or Python-2.0"),
             xtask("licences"),
         ));
         steps.push(Step::new(

@@ -58,7 +58,7 @@ A caller that aborts while an invocation is followed has its cancel sent to the 
   - No call waits forever; one its caller gives up doesn't leave an action running on the server.
 - **Costs:**
   - A generated file of 16,000 lines in the repository, which changes with the API.
-  - The generator's TypeScript peer is overridden, and its tree brings a tool's licence the owner had to allow.
+  - The generator's TypeScript peer is overridden, and its tree brings argparse, under Python-2.0, which the owner allowed for the tools on 2026-12-10, for what is never shipped.
   - The gate's `web api` step builds the debug server, at G1 when the change reaches only the app too.
   - Actions are followed by looking, not told: their end is seen up to 1 s late.
   - Paths that are themselves a type's parameter are beyond openapi-fetch's own types: `read`, `write` and `start` hold them by their own, and cast inside.

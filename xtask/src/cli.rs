@@ -31,8 +31,8 @@ tasks:
   ext <new|pack|install>    make an extension of Tetera from a template, pack one, or install
                             one on a server (P2.08a); `ext help` says more
   web licences              the app's packages, each under a licence the owner allows: what ships
-                            (in the built bundle) by deny.toml's list, the tools also MPL-2.0 and
-                            BlueOak-1.0.0
+                            (in the built bundle) by deny.toml's list, the tools also MPL-2.0,
+                            BlueOak-1.0.0 and Python-2.0
   web advisories            npm audit: none in what ships; a tool's only if web/advisories.toml
                             lists it, with a reason and the owner's date
   app [options]             build the app and serve it from the release server, with

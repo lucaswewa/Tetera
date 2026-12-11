@@ -91,7 +91,7 @@ Built in P4.01a and P4.01b, from plan §8:
   A change that reaches no Rust package but reaches the app still runs the web steps. One that reaches neither says why in the summary.
 - **Licences, in two tiers:**
   - **What ships,** the packages in the built app's bundle, follows deny.toml's list: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, CC0-1.0 and Unlicense. 0BSD and MIT-0 are read as public domain (Q80).
-  - **The tools,** everything else in the lock, may also be MPL-2.0, unmodified; and BlueOak-1.0.0, by the owner's word of 2026-12-09 at P4.01a′, for minimatch, glob and their helpers, which ESLint needs.
+  - **The tools,** everything else in the lock, may also be MPL-2.0, unmodified; BlueOak-1.0.0, by the owner's word of 2026-12-09 at P4.01a′, for minimatch, glob and their helpers, which ESLint needs; and Python-2.0, by the owner's word of 2026-12-10 at P4.03a, for argparse, in openapi-typescript's tree.
   - Anything else stops the gate and goes to the owner.
 - **Advisories:** `npm audit`.
   - None is allowed in what ships.
