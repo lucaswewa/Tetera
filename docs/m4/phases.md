@@ -117,8 +117,9 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.03b](#p403b-the-sockets-and-the-connection) | The sockets, and the connection | P4.03a′ | 1,090 | 1,420 | G1, G1w |
 | [P4.03b′](#p403b-live-properties) | Live properties | P4.03b | 1,005 | 1,310 | G1, G1w |
 | [P4.04a](#p404a-the-shell) | The shell | P4.03b′ | 1,240 | 1,610 | G1, G1w |
-| [P4.04b](#p404b-the-status-jobs-and-notifications) | The status, jobs and notifications | P4.04a | 1,160 | 1,510 | G1, G1w |
-| [P4.05a](#p405a-the-preview-client) | The preview client | P4.04b | 1,280 | 1,660 | G1, G1w |
+| [P4.04b](#p404b-the-status-and-notices) | The status, and notices | P4.04a | 700 | 910 | G1, G1w |
+| [P4.04b′](#p404b-the-jobs) | The jobs | P4.04b | 460 | 600 | G1, G1w |
+| [P4.05a](#p405a-the-preview-client) | The preview client | P4.04b′ | 1,280 | 1,660 | G1, G1w |
 | [P4.05b](#p405b-zoom-pan-and-the-overlays) | Zoom, pan and the overlays | P4.05a | 1,400 | 1,820 | G1, G1w |
 | | **In all** | | **15,470** | **20,130** | |
 
@@ -920,61 +921,100 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 
 ---
 
-## P4.04b: The status, jobs and notifications
+## P4.04b: The status, and notices
 
 | | |
 |---|---|
-| Changes | `web/`: `features/status/`, `features/jobs/`, `features/notices/` |
+| Changes | `web/`: `features/status/`, `features/notices/`, `app/` (the panel beside the rail), `ui/` (a refusal raised in one call; the levels' colours on the rail) |
 | Depends on | P4.04a |
 | ADRs | — |
 | Gates | G1, G1w |
-| First estimate | code 560 (the Status Indicator 90; its panel, the subsystems and their reasons 120, the jobs 150; notices from the status, jobs and refusals 120; their history 80) · tests 600 (units 300; specs against a server 300) · examples 0 · docs-as-code 0 · glue 0 = **1,160** (1,510 at ×1.3) |
+| First estimate | From the spec's P4.04b, split before its code: code 370 (the Status Indicator 90; its panel and the subsystems 120; notices from the status and refusals 80; their history 80) · tests 330 (units 170; specs against a server 160) · examples 0 · docs-as-code 0 · glue 0 = **700** (910 at ×1.3). **Second, the whole: 1,835 (2,385 at ×1.3); split before its code,** the jobs becoming P4.04b′: P4.04b is 1,030 (code 500 · tests 520 · docs-as-code 10; 1,340 at ×1.3) |
 
-**Goal.** The instrument's health and its jobs, always in sight; and what happens, said once, where the user will see it.
+**Goal.** The instrument's health always in sight; and what happens, said once, where the user will see it.
 
 **Scope.**
 
 - **The Status Indicator,** at the rail's foot:
-  - OK, Degraded, Fault or Unknown, as the `status` Thing rolls it up. The app doesn't weigh the subsystems again;
+  - OK, Degraded, Fault or Unknown, as the `status` Thing rolls it up. The app doesn't weigh the subsystems again; without a server, it is Unknown;
   - each level with an icon and a word, never colour alone.
-- **Its panel,** opened beside the rail:
-  - each subsystem, with its level and its reasons;
-  - **the jobs (Q6):** those running or queued, with their name, kind, progress and message, and a Cancel; the last ten that ended, with how; a job's log, on asking.
-  
-  The jobs come from `jobs.active` and its `changed` event. The list is read again after each event, rather than patched, since one missed event would leave it wrong (OScope's W4.1).
+- **Its panel,** opened beside the rail: each subsystem, with its level and its reasons; and the notices' history. P4.04b′ adds the jobs.
 - **Notices,** through P4.02c′'s:
-  - a job that ends: succeeded, failed or cancelled;
   - the roll-up going to Degraded or Fault, and back to OK;
   - a server's refusal, which any feature raises through one call.
 - **The notices' history,** in the panel: newest first, 100 kept, and an unread count on the indicator.
 
-**Ideas from OScope.** Its W2.2 notes: the server's roll-up as it is, an icon and a word for each level, the panel beside the rail. Its W4.1 notes: jobs read again, not patched, and their ends as notices.
+**Ideas from OScope.** Its W2.2 notes: the server's roll-up as it is, an icon and a word for each level, the panel beside the rail.
 
 **Out of scope.**
 
+- The jobs (P4.04b′).
 - The Logging tab (P4.11).
 - The browser's own notifications when the page is hidden; they need the user's leave.
 
 **Try it.** `cargo xtask app`:
 
 - open the indicator's panel: each subsystem, its level and its reasons;
-- start a z-scan from `#/dev/things`: it shows with its progress; cancel it; a notice says so;
-- run one to its end: a notice, and the job among the last ten.
+- `simulation.inject` a stage alarm, then move the stage: Fault, and a notice; home it: back, and a notice.
 
 **Done when.**
 
 - The indicator follows the server's roll-up within a second.
-- A job's progress shows as it goes, and Cancel cancels it on the server.
 - Each kind of notice is raised once, and kept in the history.
 - axe passes on the panel in both themes.
 
 **Tests.**
 
-- Units: the levels and their words; the jobs' list read again; the notices' rules and history.
-- Specs against a server: a job run, followed and cancelled; a status that changes; a refusal raised.
-- **Broken on purpose:**
-  - the jobs' list patched from events instead of read again, with an event dropped by the fake: the test fails;
-  - a level shown by its colour alone: the screen reader's test fails.
+- Units: the levels and their words; the notices' rules and history.
+- Specs against a server: a status that changes; a refusal raised; axe on the panel.
+- **Broken on purpose:** a level shown by its colour alone: the screen reader's test fails.
+
+**Open questions.** None.
+
+---
+
+## P4.04b′: The jobs
+
+| | |
+|---|---|
+| Changes | `web/`: `features/jobs/`, `app/` |
+| Depends on | P4.04b |
+| ADRs | — |
+| Gates | G1, G1w |
+| First estimate | From the spec's P4.04b, split before its code: code 190 (the jobs 150; their ends as notices 40) · tests 270 (units 130; specs against a server 140) · examples 0 · docs-as-code 0 · glue 0 = **460** (600 at ×1.3). Second, at the split: 805 (code 370 · tests 430 · docs-as-code 5; 1,050 at ×1.3) |
+
+**Goal.** The instrument's jobs in sight, and each one's end said once.
+
+**Scope.**
+
+- **The jobs (Q6),** in the status panel:
+  - those running or queued, with their name, kind, progress and message, and a Cancel;
+  - the last ten that ended, with how;
+  - a job's log, on asking.
+
+  The jobs come from `jobs.active` and its `changed` event. The list is read again after each event, rather than patched, since one missed event would leave it wrong (OScope's W4.1).
+- **Notices,** through P4.02c′'s: a job that ends, succeeded, failed or cancelled, once.
+
+**Ideas from OScope.** Its W4.1 notes: jobs read again, not patched, and their ends as notices.
+
+**Out of scope.** Pausing, resuming and reordering jobs: the server's `jobs` Thing has none of them.
+
+**Try it.** `cargo xtask app`:
+
+- start a z-scan from `#/dev/things`: it shows with its progress; cancel it; a notice says so;
+- run one to its end: a notice, and the job among the last ten.
+
+**Done when.**
+
+- A job's progress shows as it goes, and Cancel cancels it on the server.
+- Each job's end is raised once, and kept in the history.
+- axe passes on the panel with jobs in both themes.
+
+**Tests.**
+
+- Units: the jobs' list read again; each end told once.
+- Specs against a server: a job run, followed and cancelled.
+- **Broken on purpose:** the jobs' list patched from events instead of read again, with an event dropped by the fake: the test fails.
 
 **Open questions.** None.
 
@@ -985,7 +1025,7 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 | | |
 |---|---|
 | Changes | `web/`: `api/preview/` (the worker), `features/live/` |
-| Depends on | P4.04b |
+| Depends on | P4.04b′ |
 | ADRs | 0040 The preview client |
 | Gates | G1, G1w |
 | First estimate | code 640 (the worker: its socket, the header, decoding 200; the page's side: one frame waiting, the acknowledgements, the whole state 120; drawing with WebGL2, and with a 2D canvas 200; the live view, its start and stop 120) · tests 640 (the header and acknowledgements 200; the page's side 160; specs: frames drawn, acknowledged, a hidden page, the latency 280) · examples 0 · docs-as-code 0 · glue 0 = **1,280** (1,660 at ×1.3) |
