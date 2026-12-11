@@ -19,6 +19,7 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P4.03b′ | Live properties | Done | [P4.03b′](P4.03b2-live-properties.md) |
 | P4.04a | The shell | Done | [P4.04a](P4.04a-the-shell.md) |
 | P4.04b | The status, and notices | Done | [P4.04b](P4.04b-status-and-notices.md) |
-| P4.04b′ | The jobs | In review | [P4.04b′](P4.04b2-the-jobs.md) |
-| P4.05a | The preview client | Not started | — |
+| P4.04b′ | The jobs | Done | [P4.04b′](P4.04b2-the-jobs.md) |
+| P4.05a | The preview client | In review | [P4.05a](P4.05a-the-preview-client.md) |
+| P4.05a′ | WebGL2, and Start and Stop | Not started | — |
 | P4.05b | Zoom, pan and the overlays | Not started | — |

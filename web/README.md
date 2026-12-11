@@ -112,6 +112,15 @@ The instrument's health, its jobs, and what happens, said once (P4.04b, P4.04b�
 - **Notices:** the roll-up going to Degraded or Fault, and back, raised by the indicator. A feature raises what the server refused through `useNotices().refused(error)`, in the error's words; a cancel the user asked for, or a page left, is no refusal.
 - **The jobs,** in the panel, from [`src/features/jobs/`](src/features/jobs/): those running and queued, from the `jobs` Thing's `active` and its socket, each with its progress, message, a Cancel and its log; and the last ten ended, with how and when. The ended are read again from `jobs.list`, never patched from the events: after a job's `changed` event says it ended, when a job leaves the active list (its event may have been dropped), and when the server is back. Each end is a notice, once; those ended before the app first read them are not.
 
+## Its live view
+
+The camera's frames in the Control and Live View tab (P4.05a, [ADR-0040](../docs/adr/0040-the-preview-client.md)):
+
+- **A worker holds the preview's stream** ([`src/api/preview/`](src/api/preview/)): its socket, each frame's header and JPEG, decoded off the page's thread.
+- **The page draws the newest frame,** at the next animation frame, on a 2D canvas fitted to the view ([`src/features/live/`](src/features/live/)), and only then is it acknowledged. The view asks for frames its own size in device pixels.
+- **Its numbers:** the rate; exposure to acknowledgement, the server's; and receipt to paint, the page's own. The view says when no frame has come for three frame gaps and at least 2 s.
+- **It rests** while the page is hidden, or while the shell hides the tab as the server is lost, its session closed on the server; leaving the tab stops it. Until P4.05a′'s Start, start the camera on `#/dev/things/camera`.
+
 ## Its rules
 
 - **Routes are hashes,** `#/…`, and the build's base is relative: the same build runs at a server's root or under a folder. Each tab is its own chunk, loaded when first opened.

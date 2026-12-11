@@ -264,3 +264,22 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] `npx playwright test e2e/jobs.spec.ts e2e/status.spec.ts e2e/shell.spec.ts --repeat-each 10 --workers 8` — expect 150 passed.
 - [ ] `npm run screenshots -- p4.04b2` — expect the panel with jobs, light and dark, in `docs/m4/notes/img/`.
 - [ ] **Broken on purpose:** in `src/features/jobs/store.ts`, the ended patched from the `changed` events instead of read again, and not read when a job leaves the active list. Expect five unit tests to fail, among them *reads the ended again when a job leaves the active list, its event dropped*. Put it back.
+
+## P4.05a: The preview client
+
+- **Prerequisites:** the server and the app built: `cargo build -p tetera-server`, and `npm run build` in `web/`.
+- [ ] A debug server on 8311 serving `web/dist`, its process's id kept. Open `http://127.0.0.1:8311/#/control` — expect, after about 2 s, *Waiting for frames: is the camera streaming?*
+- [ ] In a second window, on `#/dev/things/camera`, run `start_streaming` — expect in the first, within half a second, the simulator's slide, whole, with bands of the view's background above and below or beside, and below it the rate, about 3 frames a second on a debug server, *Exposure to acknowledgement* in ms, *Receipt to paint* in ms, and the frame's size and quality.
+- [ ] On `http://127.0.0.1:8311/preview/sessions` — expect one session, its `params` the view's size in device pixels, `in_flight` 0 to 2, and `sent` within two of the frames drawn.
+- [ ] Resize the window — expect the frame still whole, and the session's size following within a moment.
+- [ ] Switch to another browser tab and back — expect, while away, no session on the server, and back, frames again within half a second.
+- [ ] Go to the Scan tab — expect no session. Back to Control — expect frames within half a second.
+- [ ] In the second window, run `stop_streaming` — expect, about 2 s on, *No new frame for a while: the stream has stopped, or is slow.*
+- [ ] Run `start_streaming` again, then stop the server by its id — expect *The server isn't answering*, the tab hidden. Start it again — expect the tab back once the shell is Online, and frames, at the view's size, not 16 × 16.
+- [ ] The browser's console — expect nothing but the shell's sockets' tries while the server was away.
+- [ ] Leave the page, then stop the server by its id — expect no session before it stops, and 8311 free.
+- [ ] In `web/`, `npm test` — expect 403 passed. `npm run e2e` — expect 85 passed.
+- [ ] `npx playwright test e2e/live.spec.ts e2e/shell.spec.ts e2e/status.spec.ts --repeat-each 10 --workers 8` — expect 160 passed.
+- [ ] `npm run screenshots -- p4.05a` — expect the live view, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `src/api/preview/client.ts`'s `#draw`, post `drawn` before drawing. Expect *acknowledges a frame only once it is drawn, and keeps it shown until the next* to fail. Put it back.
+- [ ] **Broken on purpose:** in `src/api/preview/header.ts`, read the JPEG's length at 64, not 60. Expect nine tests to fail, in the header's and the stream's. Put it back.

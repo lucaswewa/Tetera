@@ -45,3 +45,4 @@ The [plan's §10](../implementation-plan.md#10-planned-adrs) lists the ADRs stil
 | [0037](0037-design-tokens-and-themes.md) | Design tokens and themes | Accepted | P4.02a, amended in P4.02a′ |
 | [0038](0038-components-on-reka-ui.md) | Components on reka-ui | Accepted | P4.02b, amended in P4.02b′, P4.02c and P4.02c′ |
 | [0039](0039-the-typed-client-and-live-properties.md) | The typed client and live properties | Accepted | P4.03a, amended in P4.03a′, P4.03b and P4.03b′ |
+| [0040](0040-the-preview-client.md) | The preview client | Accepted | P4.05a |

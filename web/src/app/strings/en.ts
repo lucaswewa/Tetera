@@ -75,6 +75,23 @@ export default {
     title: 'Notices',
     none: 'No notices yet.',
   },
+  live: {
+    label: "The camera's live view",
+    controls:
+      "The camera's controls come with P4.05a′ and P4.06; until then, start it on the developer's page of Things.",
+    waiting: 'Waiting for frames: is the camera streaming?',
+    stale: 'No new frame for a while: the stream has stopped, or is slow.',
+    refused: 'The live view stopped: {why}',
+    rate: 'Rate',
+    rateValue: '{rate} frames a second',
+    server: 'Exposure to acknowledgement',
+    page: 'Receipt to paint',
+    ms: '{ms} ms',
+    none: '—',
+    size: 'Frame',
+    sizeValue: '{width} × {height}, quality {quality}',
+    lowered: '{width} × {height}, quality {quality}, lowered for the link',
+  },
   tabs: {
     coming: 'This tab comes with {phase}.',
     control: { label: 'Control', title: 'Control and Live View' },
