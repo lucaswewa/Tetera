@@ -47,7 +47,7 @@ pub fn server_reached(packages: &std::collections::BTreeMap<String, String>) -> 
 /// A spec: its file, in `web/`, and the paths it covers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Spec {
-    /// Its file, such as `e2e/welcome.spec.ts`.
+    /// Its file, such as `e2e/shell.spec.ts`.
     pub file: String,
     /// The paths in `web/` it covers.
     pub covers: Vec<String>,

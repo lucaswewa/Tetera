@@ -3,8 +3,39 @@ export default {
   app: {
     name: 'Tetera',
   },
-  welcome: {
-    building: 'The app is being built. Its first tabs arrive during Milestone 4.',
+  shell: {
+    window: '{tab} · Tetera',
+    skip: 'Skip to the content',
+    tabs: 'Tabs',
+    connection: {
+      server: 'The server:',
+      waiting: 'Waiting',
+      online: 'Online',
+      lost: 'Lost',
+      mismatch: 'Mismatch',
+    },
+    away: {
+      title: "The server isn't answering",
+      waiting: 'The app has had no answer from the server since it opened.',
+      lost: 'The app has lost the server.',
+      trying: 'It keeps trying, and the tab comes back as it was once the server answers.',
+    },
+    failed: {
+      broke: 'Something went wrong in {tab}: {message}',
+      unloaded: "{tab} couldn't be loaded: {message}",
+      again: 'Load it again',
+    },
+  },
+  tabs: {
+    coming: 'This tab comes with {phase}.',
+    control: { label: 'Control', title: 'Control and Live View' },
+    scan: { label: 'Scan', title: 'Scan workflow' },
+    gallery: { label: 'Gallery', title: 'Gallery' },
+    workspace: { label: 'Workspace', title: 'Workspace' },
+    settings: { label: 'Settings', title: 'Settings' },
+    logging: { label: 'Logging', title: 'Logging' },
+    about: { label: 'About', title: 'About' },
+    power: { label: 'Power', title: 'Power' },
   },
   look: {
     theme: 'Theme',

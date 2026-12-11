@@ -1,13 +1,13 @@
-// Covers: src/ui/, src/features/dev/, src/app/
-// The controls in Chromium (ADR-0038): every page so far passes axe in both themes, the
+// Covers: src/ui/, src/features/dev/
+// The controls in Chromium (ADR-0038): the gallery's pages pass axe in both themes, the
 // controls' page with a refusal showing too; and each control is reached and used by keyboard
-// alone.
+// alone. The tabs are the shell's spec's.
 
 import type { Page } from '@playwright/test'
 import { axeFaults } from './axe.ts'
 import { expect, test } from './fixtures.ts'
 
-const PAGES = { welcome: '/#/', gallery: '/#/dev/gallery', controls: '/#/dev/gallery/controls' }
+const PAGES = { gallery: '/#/dev/gallery', controls: '/#/dev/gallery/controls' }
 
 const control = (page: Page, name: string) => page.locator(`[data-control="${name}"]`)
 const input = (page: Page, name: string) => control(page, name).locator('input')
@@ -21,7 +21,7 @@ const focused = (page: Page) =>
   )
 
 for (const scheme of ['light', 'dark'] as const) {
-  test(`every page passes axe in ${scheme}`, async ({ page }) => {
+  test(`the gallery's pages pass axe in ${scheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme })
     for (const [name, route] of Object.entries(PAGES)) {
       await page.goto(route)

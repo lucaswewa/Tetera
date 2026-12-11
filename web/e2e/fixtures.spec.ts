@@ -2,11 +2,21 @@
 // What the fixture gives every spec (ADR-0035, ADR-0038): less motion asked for, and an uncaught
 // error in the page, or an error or warning on its console, failing the test; but not the
 // browser's line for a call the server refused (P4.03a′), unless it was for one of the app's own
-// files; nor its line for a socket that couldn't connect (P4.03b), nor for a read a server that
-// is gone refused (P4.03b′).
+// files; nor its line for a socket that couldn't connect (P4.03b), nor for a call a server that
+// is gone refused, a read (P4.03b′) or a tab's page (P4.04a).
 
 import { createServer, type AddressInfo } from 'node:net'
 import { expect, test } from './fixtures.ts'
+
+/** A port the system gave, then took back: nothing listens on it. */
+function freed(): Promise<number> {
+  return new Promise((done) => {
+    const listener = createServer().listen(0, '127.0.0.1', () => {
+      const { port } = listener.address() as AddressInfo
+      listener.close(() => done(port))
+    })
+  })
+}
 
 test('asks for less motion, which the tokens follow', async ({ page }) => {
   await page.goto('/')
@@ -84,13 +94,7 @@ test('lets a socket fail to connect, which the browser writes as an error', asyn
 test("lets a read fail to reach a server that's gone, which the browser writes as an error", async ({
   page,
 }) => {
-  // A port the system gave, then took back: nothing listens on it.
-  const port = await new Promise<number>((done) => {
-    const listener = createServer().listen(0, '127.0.0.1', () => {
-      const { port: given } = listener.address() as AddressInfo
-      listener.close(() => done(given))
-    })
-  })
+  const port = await freed()
   await page.goto('/')
   const [line] = await Promise.all([
     page.waitForEvent('console'),
@@ -100,6 +104,24 @@ test("lets a read fail to reach a server that's gone, which the browser writes a
     ),
   ])
   expect(line.text()).toBe('Failed to load resource: net::ERR_CONNECTION_REFUSED')
+})
+
+test("lets a tab's page fail to reach a server that's gone, which the shell asks for again", async ({
+  page,
+}) => {
+  const port = await freed()
+  await page.goto('/')
+  const [line] = await Promise.all([
+    page.waitForEvent('console'),
+    page.evaluate((at) => {
+      const script = document.createElement('script')
+      script.type = 'module'
+      script.src = `http://127.0.0.1:${at}/assets/GoneTab.js`
+      document.head.append(script)
+    }, port),
+  ])
+  expect(line.text()).toBe('Failed to load resource: net::ERR_CONNECTION_REFUSED')
+  expect(new URL(line.location().url).pathname).toBe('/assets/GoneTab.js')
 })
 
 test("fails a test whose page can't load one of the app's own files", async ({ page }) => {

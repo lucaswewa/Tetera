@@ -3,8 +3,9 @@
 // failed, and its folder removed. An uncaught error in the page fails the test (ADR-0035), and
 // so does an error or a warning on its console (ADR-0038), but the browser's own line for a call
 // the server refused, which the page shows (P4.03a′), and for a socket that couldn't connect,
-// which the page shows as the connection Lost, and tries again (P4.03b), and for a read a server
-// that is gone refused, whose value the page marks stale (P4.03b′).
+// which the page shows as the connection Lost, and tries again (P4.03b), and for a call a server
+// that is gone refused: a read, whose value the page marks stale (P4.03b′), or a tab's page,
+// which the shell loads again when the server is back (P4.04a).
 
 import { test as base, expect } from '@playwright/test'
 import { removeServer, startServer, type Server } from './server.ts'
@@ -53,8 +54,9 @@ export const test = base.extend<{ server: Server }>({
       // is a fault.
       if (REFUSED.test(message.text()) && !appFile(message.location().url)) return
       // A read in flight as the server goes: the store marks its value stale, and reads nothing
-      // more until the connection is back.
-      if (UNREACHED.test(message.text()) && !appFile(message.location().url)) return
+      // more until the connection is back. Or a tab's page asked for meanwhile: the shell asks
+      // again once the server is back.
+      if (UNREACHED.test(message.text())) return
       // A socket that can't connect is the connection's to show, and its to try again.
       if (SOCKET_FAILED.test(message.text())) return
       errors.push(`console ${message.type()}: ${message.text()} (${message.location().url})`)

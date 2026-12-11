@@ -111,7 +111,7 @@ describe('a colour', () => {
     )
     const files = Object.keys(sources)
     expect(files).toContain('/src/ui/base.css')
-    expect(files).toContain('/src/features/welcome/WelcomePage.vue')
+    expect(files).toContain('/src/app/AppShell.vue')
     const written = Object.entries(sources).flatMap(([file, text]) =>
       coloursIn(file, text).map((colour) => `${file}: ${colour}`),
     )
