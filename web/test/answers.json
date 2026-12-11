@@ -1,0 +1,298 @@
+{
+  "read": {
+    "call": "GET /camera/exposure",
+    "status": 200,
+    "type": "application/json",
+    "body": 10.0
+  },
+  "written": {
+    "call": "PUT /camera/exposure 5",
+    "status": 201,
+    "type": "application/json",
+    "body": null
+  },
+  "refusedValue": {
+    "call": "PUT /camera/exposure 50000",
+    "status": 422,
+    "type": "application/json",
+    "body": {
+      "detail": [
+        {
+          "type": "value_error",
+          "loc": ["body"],
+          "msg": "Value error, the camera exposes 0.1 to 10000 ms, not 50000",
+          "input": 50000.0,
+          "ctx": {
+            "error": {}
+          }
+        }
+      ]
+    }
+  },
+  "missingFields": {
+    "call": "PUT /camera/white_balance {\"red\": 1.5}",
+    "status": 422,
+    "type": "application/json",
+    "body": {
+      "detail": [
+        {
+          "type": "missing",
+          "loc": ["body", "green"],
+          "msg": "Field required",
+          "input": {
+            "red": 1.5
+          }
+        },
+        {
+          "type": "missing",
+          "loc": ["body", "blue"],
+          "msg": "Field required",
+          "input": {
+            "red": 1.5
+          }
+        }
+      ]
+    }
+  },
+  "notFound": {
+    "call": "GET /camera/nothing",
+    "status": 404,
+    "type": "application/json",
+    "body": {
+      "detail": "Not Found"
+    }
+  },
+  "readOnly": {
+    "call": "PUT /camera/streaming true",
+    "status": 405,
+    "type": "application/json",
+    "body": {
+      "detail": "Method Not Allowed"
+    }
+  },
+  "invalidInput": {
+    "call": "POST /stage/move_to {\"x\": \"far\", \"y\": 0, \"z\": 0}",
+    "status": 422,
+    "type": "application/json",
+    "body": {
+      "detail": [
+        {
+          "type": "float_parsing",
+          "loc": ["body", "x"],
+          "msg": "Input should be a valid number, unable to parse string as a number",
+          "input": "far"
+        }
+      ]
+    }
+  },
+  "unknownInvocation": {
+    "call": "GET /action_invocations/00000000-0000-0000-0000-000000000000",
+    "status": 404,
+    "type": "application/json",
+    "body": {
+      "detail": "No action invocation found with ID 00000000-0000-0000-0000-000000000000"
+    }
+  },
+  "mediaMissing": {
+    "call": "GET /api/v1/volume/nothing/meta",
+    "status": 404,
+    "type": "text/plain; charset=utf-8",
+    "body": "no artifact nothing"
+  },
+  "started": {
+    "call": "POST /camera/start_streaming",
+    "status": 201,
+    "type": "application/json",
+    "body": {
+      "status": "pending",
+      "id": "a06a2b49-6f0b-4c07-aa82-e86977945a6d",
+      "action": "/camera/start_streaming",
+      "href": "http://127.0.0.1:8312/action_invocations/a06a2b49-6f0b-4c07-aa82-e86977945a6d",
+      "timeStarted": null,
+      "timeRequested": "2026-12-10T11:57:59.464661",
+      "timeCompleted": null,
+      "links": [
+        {
+          "href": "http://127.0.0.1:8312/action_invocations/a06a2b49-6f0b-4c07-aa82-e86977945a6d",
+          "type": null,
+          "rel": "self",
+          "anchor": null
+        },
+        {
+          "href": "http://127.0.0.1:8312/action_invocations/a06a2b49-6f0b-4c07-aa82-e86977945a6d/output",
+          "type": null,
+          "rel": "output",
+          "anchor": null
+        }
+      ],
+      "input": null,
+      "output": null,
+      "log": [],
+      "error": null
+    }
+  },
+  "completed": {
+    "call": "GET /action_invocations/a06a2b49-6f0b-4c07-aa82-e86977945a6d",
+    "status": 200,
+    "type": "application/json",
+    "body": {
+      "status": "completed",
+      "id": "a06a2b49-6f0b-4c07-aa82-e86977945a6d",
+      "action": "/camera/start_streaming",
+      "href": "http://127.0.0.1:8312/action_invocations/a06a2b49-6f0b-4c07-aa82-e86977945a6d",
+      "timeStarted": "2026-12-10T11:57:59.464805",
+      "timeRequested": "2026-12-10T11:57:59.464661",
+      "timeCompleted": "2026-12-10T11:57:59.468106",
+      "links": [
+        {
+          "href": "http://127.0.0.1:8312/action_invocations/a06a2b49-6f0b-4c07-aa82-e86977945a6d",
+          "type": null,
+          "rel": "self",
+          "anchor": null
+        },
+        {
+          "href": "http://127.0.0.1:8312/action_invocations/a06a2b49-6f0b-4c07-aa82-e86977945a6d/output",
+          "type": null,
+          "rel": "output",
+          "anchor": null
+        }
+      ],
+      "input": null,
+      "output": null,
+      "log": [],
+      "error": null
+    }
+  },
+  "notCancellable": {
+    "call": "DELETE /action_invocations/a06a2b49-6f0b-4c07-aa82-e86977945a6d",
+    "status": 503,
+    "type": "application/json",
+    "body": {
+      "detail": "The invocation is completed and may not be cancelled."
+    }
+  },
+  "failed": {
+    "call": "GET /action_invocations/7df33834-8959-4aa6-8385-75f60db8b725",
+    "status": 200,
+    "type": "application/json",
+    "body": {
+      "status": "error",
+      "id": "7df33834-8959-4aa6-8385-75f60db8b725",
+      "action": "/camera/start_streaming",
+      "href": "http://127.0.0.1:8312/action_invocations/7df33834-8959-4aa6-8385-75f60db8b725",
+      "timeStarted": "2026-12-10T11:57:59.469081",
+      "timeRequested": "2026-12-10T11:57:59.468998",
+      "timeCompleted": "2026-12-10T11:57:59.469140",
+      "links": [
+        {
+          "href": "http://127.0.0.1:8312/action_invocations/7df33834-8959-4aa6-8385-75f60db8b725",
+          "type": null,
+          "rel": "self",
+          "anchor": null
+        },
+        {
+          "href": "http://127.0.0.1:8312/action_invocations/7df33834-8959-4aa6-8385-75f60db8b725/output",
+          "type": null,
+          "rel": "output",
+          "anchor": null
+        }
+      ],
+      "input": null,
+      "output": null,
+      "log": [],
+      "error": {
+        "detail": "busy: the camera is streaming already",
+        "type": "https://www.tetaprecision.com/api/exceptions/index.html#teta_wot.exceptions.InvocationError",
+        "status": 500,
+        "title": "InvocationError",
+        "instance": null
+      }
+    }
+  },
+  "running": {
+    "call": "GET /action_invocations/56959c4a-6f77-4b0b-8dfd-dd173cf1a359",
+    "status": 200,
+    "type": "application/json",
+    "body": {
+      "status": "running",
+      "id": "56959c4a-6f77-4b0b-8dfd-dd173cf1a359",
+      "action": "/stage/move_to",
+      "href": "http://127.0.0.1:8312/action_invocations/56959c4a-6f77-4b0b-8dfd-dd173cf1a359",
+      "timeStarted": "2026-12-10T11:57:59.469985",
+      "timeRequested": "2026-12-10T11:57:59.469877",
+      "timeCompleted": null,
+      "links": [
+        {
+          "href": "http://127.0.0.1:8312/action_invocations/56959c4a-6f77-4b0b-8dfd-dd173cf1a359",
+          "type": null,
+          "rel": "self",
+          "anchor": null
+        },
+        {
+          "href": "http://127.0.0.1:8312/action_invocations/56959c4a-6f77-4b0b-8dfd-dd173cf1a359/output",
+          "type": null,
+          "rel": "output",
+          "anchor": null
+        }
+      ],
+      "input": {
+        "x": 90000.0,
+        "y": 2000.0,
+        "z": 1002.0,
+        "speed": 100.0
+      },
+      "output": null,
+      "log": [],
+      "error": null
+    }
+  },
+  "cancel": {
+    "call": "DELETE /action_invocations/56959c4a-6f77-4b0b-8dfd-dd173cf1a359",
+    "status": 200,
+    "type": "application/json",
+    "body": null
+  },
+  "cancelled": {
+    "call": "GET /action_invocations/56959c4a-6f77-4b0b-8dfd-dd173cf1a359",
+    "status": 200,
+    "type": "application/json",
+    "body": {
+      "status": "cancelled",
+      "id": "56959c4a-6f77-4b0b-8dfd-dd173cf1a359",
+      "action": "/stage/move_to",
+      "href": "http://127.0.0.1:8312/action_invocations/56959c4a-6f77-4b0b-8dfd-dd173cf1a359",
+      "timeStarted": "2026-12-10T11:57:59.469985",
+      "timeRequested": "2026-12-10T11:57:59.469877",
+      "timeCompleted": "2026-12-10T11:57:59.486931",
+      "links": [
+        {
+          "href": "http://127.0.0.1:8312/action_invocations/56959c4a-6f77-4b0b-8dfd-dd173cf1a359",
+          "type": null,
+          "rel": "self",
+          "anchor": null
+        },
+        {
+          "href": "http://127.0.0.1:8312/action_invocations/56959c4a-6f77-4b0b-8dfd-dd173cf1a359/output",
+          "type": null,
+          "rel": "output",
+          "anchor": null
+        }
+      ],
+      "input": {
+        "x": 90000.0,
+        "y": 2000.0,
+        "z": 1002.0,
+        "speed": 100.0
+      },
+      "output": null,
+      "log": [],
+      "error": {
+        "detail": "The action was cancelled.",
+        "type": "https://www.tetaprecision.com/api/exceptions/index.html#teta_wot.exceptions.InvocationCancelledError",
+        "status": 500,
+        "title": "InvocationCancelledError",
+        "instance": null
+      }
+    }
+  }
+}

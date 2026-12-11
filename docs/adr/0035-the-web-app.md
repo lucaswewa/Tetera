@@ -38,7 +38,7 @@
 12. **The bundle's packages are recorded** by the build: a Vite plugin of the app's own, `vite/packages.ts`, writes each package a module of the bundle came from, by name and version, to `dist/.packages.json`.
 13. **Licences in two tiers,** by `cargo xtask web licences`:
     - **what ships,** the packages in that record, follows deny.toml's list, with 0BSD and MIT-0 read as public domain (Q80); a test keeps the two lists alike;
-    - **the tools,** everything else in the lock, may also be MPL-2.0, unmodified, or BlueOak-1.0.0, by the owner's word of 2026-12-09: minimatch and glob, which ESLint needs, and their helpers;
+    - **the tools,** everything else in the lock, may also be MPL-2.0, unmodified, or BlueOak-1.0.0, by the owner's word of 2026-12-09: minimatch and glob, which ESLint needs, and their helpers; or Python-2.0, by the owner's word of 2026-12-10 (P4.03a): argparse, which js-yaml's own command line needs, in openapi-typescript's tree;
     - each package's licence is read from its `package.json` in `node_modules`, or from the lock when it isn't installed, as another platform's isn't. An SPDX `OR` is met by any side, an `AND` by all, a licence `WITH` an exception by the licence; a `LicenseRef-` isn't;
     - anything else is named, with its tier, and goes to the owner.
 14. **Advisories,** by `cargo xtask web advisories`, from `npm audit --json`:

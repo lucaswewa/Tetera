@@ -519,7 +519,7 @@ fn web_steps(opts: &Options, reach: &Reach) -> Vec<Step> {
         steps.push(Step::new("web build", why.clone(), npm("build")));
         steps.push(Step::new(
             "web licences",
-            format!("{why}; what ships by deny.toml's list, the tools also MPL-2.0 or BlueOak"),
+            format!("{why}; what ships by deny.toml's list, the tools also MPL-2.0, BlueOak or Python-2.0"),
             xtask("licences"),
         ));
         steps.push(Step::new(
@@ -527,7 +527,18 @@ fn web_steps(opts: &Options, reach: &Reach) -> Vec<Step> {
             format!("{why}; none in what ships, a tool's only if listed"),
             xtask("advisories"),
         ));
-        steps.extend(e2e_steps(&reach.specs));
+        // The debug server: the API's document comes from it (P4.03a), and the specs serve it.
+        steps.push(Step::new(
+            "web server",
+            "the debug server: the API's document, and each spec's servers",
+            cargo(&["build", "--locked", "-p", crate::e2e::SERVER]),
+        ));
+        steps.push(Step::new(
+            "web api",
+            format!("{why}; the API's types made again from the server's document, and compared"),
+            npm("api:check"),
+        ));
+        steps.push(e2e_step(&reach.specs));
     }
     if opts.level == Level::Phase {
         steps.push(Step::new(
@@ -541,16 +552,16 @@ fn web_steps(opts: &Options, reach: &Reach) -> Vec<Step> {
     steps
 }
 
-/// The app's end-to-end specs the change reaches, after its build: the debug server they run,
-/// then Playwright (P4.01b, ADR-0036).
-fn e2e_steps(specs: &Specs) -> Vec<Step> {
+/// The app's end-to-end specs the change reaches, on the debug server, after the app's build
+/// (P4.01b, ADR-0036).
+fn e2e_step(specs: &Specs) -> Step {
     let (files, why) = match specs {
         Specs::None => {
-            return vec![Step::new(
+            return Step::new(
                 "web e2e",
                 "the app's end-to-end specs",
                 Action::Skip("the change reaches no spec".to_string()),
-            )];
+            );
         }
         Specs::All(why) => (&[][..], format!("{why}; every spec")),
         Specs::Some(files, why) => (&files[..], format!("{why}; {}", files.join(", "))),
@@ -560,21 +571,14 @@ fn e2e_steps(specs: &Specs) -> Vec<Step> {
         args.push("--".to_string());
         args.extend(files.iter().cloned());
     }
-    vec![
-        Step::new(
-            "web e2e server",
-            "the debug server the specs run, each test one of its own",
-            cargo(&["build", "--locked", "-p", crate::e2e::SERVER]),
-        ),
-        Step::new(
-            "web e2e",
-            why,
-            Action::Npm {
-                args,
-                limit_secs: E2E_LIMIT_SECS,
-            },
-        ),
-    ]
+    Step::new(
+        "web e2e",
+        why,
+        Action::Npm {
+            args,
+            limit_secs: E2E_LIMIT_SECS,
+        },
+    )
 }
 
 /// The Python SDK's tests, and each first-party Python extension's own, by pytest in its own
@@ -964,7 +968,7 @@ mod tests {
             );
             let found = names(&steps);
             assert_eq!(
-                found[found.len() - 9..],
+                found[found.len() - 11..],
                 [
                     "web npm ci",
                     "web lint",
@@ -973,6 +977,8 @@ mod tests {
                     "web build",
                     "web licences",
                     "web advisories",
+                    "web server",
+                    "web api",
                     "web e2e",
                     "web stress"
                 ],
@@ -985,6 +991,19 @@ mod tests {
             assert_eq!(
                 action(&steps, "web licences"),
                 &cargo(&["xtask", "web", "licences"])
+            );
+            // The API's types, whatever the change reaches of the app: the server's document is
+            // made by the server built before them.
+            assert_eq!(
+                action(&steps, "web server"),
+                &cargo(&["build", "--locked", "-p", "tetera-server"])
+            );
+            assert_eq!(
+                action(&steps, "web api"),
+                &Action::Npm {
+                    args: ["run", "api:check"].map(str::to_string).to_vec(),
+                    limit_secs: NPM_LIMIT_SECS,
+                }
             );
             assert_eq!(
                 action(&steps, "web stress"),
@@ -1007,9 +1026,10 @@ mod tests {
         let steps = plan(&Options::new(Level::Phase), &some, &workspace());
         let found = names(&steps);
         let at = |name: &str| found.iter().position(|n| *n == name).unwrap();
-        assert!(at("web build") < at("web e2e server") && at("web e2e server") < at("web e2e"));
+        assert!(at("web build") < at("web server"));
+        assert!(at("web server") < at("web api") && at("web api") < at("web e2e"));
         assert_eq!(
-            action(&steps, "web e2e server"),
+            action(&steps, "web server"),
             &cargo(&["build", "--locked", "-p", "tetera-server"])
         );
         assert_eq!(
@@ -1031,7 +1051,7 @@ mod tests {
         let mut opts = Options::new(Level::Checkpoint);
         opts.in_clone = true;
         let all = Reach {
-            specs: Specs::All("G2 runs every spec".to_string()),
+            specs: Specs::All("G2 runs everything".to_string()),
             ..with_web(&[])
         };
         let steps = plan(&opts, &all, &workspace());
@@ -1044,6 +1064,10 @@ mod tests {
         );
         let quick = plan(&Options::new(Level::Quick), &all, &workspace());
         assert!(!names(&quick).contains(&"web e2e"), "not at G0");
+        assert!(
+            !names(&quick).contains(&"web api"),
+            "not at G0, which builds no server"
+        );
     }
 
     #[test]
@@ -1081,6 +1105,8 @@ mod tests {
                 "web build",
                 "web licences",
                 "web advisories",
+                "web server",
+                "web api",
                 "web e2e",
                 "mutants"
             ]

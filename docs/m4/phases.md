@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approval** of 2026-12-09 for P4.01 to P4.05, with the owner's answers on merging, specs and npm packages, and the agent's to Q74–Q81 |
-| Covers | The app's foundations, P4.01 to P4.05: the plan's five phases split into eleven, and P4.01a′, P4.02a′, P4.02b′ and P4.02c′ from splits before their code: fifteen. P4.06 to P4.12 are specified when the owner approves them |
+| Covers | The app's foundations, P4.01 to P4.05: the plan's five phases split into eleven, and P4.01a′, P4.02a′, P4.02b′, P4.02c′ and P4.03a′ from splits before their code: sixteen. P4.06 to P4.12 are specified when the owner approves them |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.13](../implementation-plan.md#613-the-frontend-m4) gives the design, its [§9](../implementation-plan.md#milestone-4-frontend) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | M3 as merged (`5b45dc8`); [M3's retrospective](../m3/retrospective.md), how estimates went and what M4 inherits; [M1's](../m1/retrospective.md#what-later-milestones-inherit) and [M2's](../m2/retrospective.md) hand-offs to M4; OScope's documents on its app (its ADRs 0014, 0038–0049 and 0059, `look.md`, its M2 notes and retrospective), read for their ideas under ADR-0002 |
 
@@ -41,7 +41,7 @@ Surveys of the server found what a browser app lacks. **Each gap is closed in th
 | The OpenAPI document is built only by a running server | Types generated, and checked in the gate | P4.03a |
 | No health route, and the observation socket sends no pings | The connection's state | P4.03b, from the `status` Thing's updates, one a second |
 | One observation socket per Thing; no unsubscribe; no first value on subscribing; a slow client's newest message is dropped when five wait | Live properties | P4.03b, handled by the client |
-| The media routes and the preview stream are not in the OpenAPI document | The Gallery, the viewers, the live view | P4.03a and P4.05a, typed by hand and checked against a real server |
+| The media routes and the preview stream are not in the OpenAPI document | The Gallery, the viewers, the live view | P4.03a′ and P4.05a, typed by hand and checked against a real server |
 | The live statistics' region, row and column are fixed when the server starts | An ROI's statistics and a profile where the user points | P4.05b |
 
 **Three things the server does that the app relies on:**
@@ -91,7 +91,7 @@ Built in P4.01a and P4.01b, from plan §8:
   A change that reaches no Rust package but reaches the app still runs the web steps. One that reaches neither says why in the summary.
 - **Licences, in two tiers:**
   - **What ships,** the packages in the built app's bundle, follows deny.toml's list: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, CC0-1.0 and Unlicense. 0BSD and MIT-0 are read as public domain (Q80).
-  - **The tools,** everything else in the lock, may also be MPL-2.0, unmodified; and BlueOak-1.0.0, by the owner's word of 2026-12-09 at P4.01a′, for minimatch, glob and their helpers, which ESLint needs.
+  - **The tools,** everything else in the lock, may also be MPL-2.0, unmodified; BlueOak-1.0.0, by the owner's word of 2026-12-09 at P4.01a′, for minimatch, glob and their helpers, which ESLint needs; and Python-2.0, by the owner's word of 2026-12-10 at P4.03a, for argparse, in openapi-typescript's tree.
   - Anything else stops the gate and goes to the owner.
 - **Advisories:** `npm audit`.
   - None is allowed in what ships.
@@ -112,8 +112,9 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.02b′](#p402b-buttons-checkboxes-and-switches) | Buttons, checkboxes and switches | P4.02b | 720 | 940 | G1, G1w |
 | [P4.02c](#p402c-choosers-and-the-tooltip) | Choosers and the tooltip | P4.02b′ | 900 | 1,170 | G1, G1w |
 | [P4.02c′](#p402c-dialogs-and-notices) | Dialogs and notices | P4.02c | 820 | 1,070 | G1, G1w |
-| [P4.03a](#p403a-the-typed-client) | The typed client | P4.02c′ | 1,140 | 1,480 | G1, G1w |
-| [P4.03b](#p403b-live-properties-and-the-connection) | Live properties, and the connection | P4.03a | 1,220 | 1,590 | G1, G1w |
+| [P4.03a](#p403a-the-typed-client) | The typed client | P4.02c′ | 1,265 | 1,645 | G1, G1w, G2 |
+| [P4.03a′](#p403a-the-media-routes-and-the-page-of-things) | The media routes, and the page of Things | P4.03a | 625 | 815 | G1, G1w |
+| [P4.03b](#p403b-live-properties-and-the-connection) | Live properties, and the connection | P4.03a′ | 1,220 | 1,590 | G1, G1w |
 | [P4.04a](#p404a-the-shell) | The shell | P4.03b | 1,240 | 1,610 | G1, G1w |
 | [P4.04b](#p404b-the-status-jobs-and-notifications) | The status, jobs and notifications | P4.04a | 1,160 | 1,510 | G1, G1w |
 | [P4.05a](#p405a-the-preview-client) | The preview client | P4.04b | 1,280 | 1,660 | G1, G1w |
@@ -128,7 +129,7 @@ Built in P4.01a and P4.01b, from plan §8:
 | 0036 | Serving the app, and testing it end to end | P4.01b |
 | 0037 | Design tokens and themes | P4.02a, amended in P4.02a′ |
 | 0038 | Components on reka-ui | P4.02b, amended in P4.02b′, P4.02c and P4.02c′ |
-| 0039 | The typed client and live properties | P4.03a, amended in P4.03b |
+| 0039 | The typed client and live properties | P4.03a, amended in P4.03a′ and P4.03b |
 | 0040 | The preview client | P4.05a, amended in P4.05b |
 
 The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01), 0043 (the Tucsen driver, P5.03) and 0044 (packaging and release, P5.07).
@@ -639,17 +640,17 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 
 | | |
 |---|---|
-| Changes | `tetera-server` (`--openapi`); `web/` (`api/`, `features/dev/`); `xtask` (the types' freshness step) |
+| Changes | `tetera-api` (the document, without serving); `tetera-server` (`--openapi`); `web/` (`api/`, the types' script); `xtask` (the types' freshness step) |
 | Depends on | P4.02c′ |
 | ADRs | 0039 The typed client and live properties |
-| Gates | G1, G1w |
-| First estimate | code 530 (`--openapi` 30; the client and its errors 170; actions followed 130; the media routes' types 60; the freshness check 80; the developer's page of Things 60) · tests 560 (the client against recorded answers 200; actions 150; against a real server 150; freshness 60) · examples 0 · docs-as-code 0 · glue 50 (the scripts) = **1,140** (1,480 at ×1.3) |
+| Gates | G1, G1w, G2 |
+| First estimate | code 530 (`--openapi` 30; the client and its errors 170; actions followed 130; the media routes' types 60; the freshness check 80; the developer's page of Things 60) · tests 560 (the client against recorded answers 200; actions 150; against a real server 150; freshness 60) · examples 0 · docs-as-code 0 · glue 50 (the scripts) = **1,140** (1,480 at ×1.3). **Second, the whole: 1,890 (2,460 at ×1.3); split before its code,** the media routes and the developer's page of Things becoming P4.03a′: P4.03a is 1,265 (code 450 · tests 690 · docs-as-code 5 · glue 120; 1,645 at ×1.3) |
 
 **Goal.** Every call the app makes, typed from the server's own description, and checked against it in the gate.
 
 **Scope.**
 
-- **`tetera-server --openapi`** prints the OpenAPI document and exits, without serving. It uses the virtual instrument, on the CPU with the small sensor, so its Things are described.
+- **`tetera-server --openapi`** prints the OpenAPI document and exits, without serving. It uses the virtual instrument, on the CPU with the small sensor, and a data root of its own, removed after: the document is the same on every computer, and no extension installed on one adds its Things.
 - **The types:**
   - generated by openapi-typescript into `web/src/api/schema.d.ts`, with `npm run api:generate`;
   - committed, so the app builds without a server and an API change shows as a diff;
@@ -664,9 +665,8 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
   - followed at its address, first after 50 ms, each wait 1.5 times longer, up to 1 s;
   - the caller's abort cancels it on the server;
   - its output read when it ends; a failure becomes an `ApiError`.
-- **The media routes,** typed by hand and checked against a real server: datasets' thumbnails and files, deep-zoom tiles, volume slices and bricks, and log files.
 - **The API's version** is recorded when the types are generated, for P4.03b's check.
-- **A developer's page,** `#/dev/things`: each Thing's properties, as the client reads them, and its actions to run.
+- **The media routes and the developer's page of Things,** moved to P4.03a′ when the phase was split before its code.
 
 **Ideas from OScope.** Its ADR-0043:
 
@@ -674,9 +674,9 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 - a wrapper with a time limit and one error model;
 - actions followed by polling with a growing wait.
 
-**Out of scope.** Sockets, observed properties and the connection (P4.03b).
+**Out of scope.** The media routes and the page of Things (P4.03a′). Sockets, observed properties and the connection (P4.03b).
 
-**Try it.** `#/dev/things`: the camera's properties read; `start_streaming` run and followed to its end, then `stop_streaming`; a write the server refuses, with its reason.
+**Try it.** `npm run api:check`: in step. A property's description changed in the server, and the server built again: the check fails, and names the line. `npm run e2e -- e2e/contract.spec.ts`: the camera's properties read, `start_streaming` followed to its end, a refused write with the fields the server named, and a move cancelled on the server when its caller gives up.
 
 **Done when.**
 
@@ -687,11 +687,51 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 
 - The client against recorded answers: each kind of error, the time limit, the merged abort.
 - Actions: the waits, the output, a failure, a cancel.
-- Against a real server, the contract tests above, and the media routes.
+- Against a real server: the contract tests above, and the recorded answers still the server's.
 - Freshness: in step, and a document changed.
+- `--openapi`: the document the server serves.
 - **Broken on purpose:**
   - with the freshness check comparing nothing, its test fails;
   - with an abort that doesn't cancel on the server, the contract test fails.
+
+**Open questions.** None.
+
+---
+
+## P4.03a′: The media routes, and the page of Things
+
+| | |
+|---|---|
+| Changes | `web/` (`api/`, `features/dev/`) |
+| Depends on | P4.03a |
+| ADRs | 0039, amended |
+| Gates | G1, G1w |
+| First estimate | From the spec's P4.03a, split before its code: code 320 (the media routes typed by hand 90; the developer's page of Things, its route and strings 230) · tests 300 (the media routes 50; against a real server, each media route from a dataset and a volume the test makes 90; the page 70; in Chromium, the page by keyboard, and axe in both themes 70; the screenshots 20) · examples 0 · docs-as-code 5 · glue 0 = **625** (815 at ×1.3) |
+
+**Goal.** The routes the server's description leaves out, typed by hand and checked against it; and a developer's page to see the client at work.
+
+**Scope.**
+
+- **The media routes,** typed by hand and checked against a real server: datasets' thumbnails and files, deep-zoom descriptors and tiles, volumes' metadata, slices and bricks, with their binary header read, and log files.
+- **A developer's page,** `#/dev/things`: each Thing's properties, as the client reads them, and its actions to run; a writable property written, and an action's input given, as JSON.
+
+**Ideas from OScope.** Its ADR-0043: the media routes wrapped by hand, and kept honest by contract tests.
+
+**Out of scope.** Sockets and live properties (P4.03b); a viewer for tiles or volumes.
+
+**Try it.** `#/dev/things`: the camera's properties read; `start_streaming` run and followed to its end, then `stop_streaming`; a write the server refuses, with its reason.
+
+**Done when.**
+
+- Against a real server, each media route answers as typed.
+- The page reads every Thing's properties, runs an action to its end, and shows a refused write's reason.
+
+**Tests.**
+
+- The media routes: their addresses, and a volume's header read.
+- Against a real server: each media route.
+- The page; and in Chromium, by keyboard, an action run, a refused write, and axe in both themes.
+- **Broken on purpose:** a volume's header read a byte off: its test fails.
 
 **Open questions.** None.
 
@@ -702,7 +742,7 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 | | |
 |---|---|
 | Changes | `web/`: `api/` (the Things' sockets, the connection), `features/things/` (the Things' stores), `features/dev/` |
-| Depends on | P4.03a |
+| Depends on | P4.03a′ |
 | ADRs | 0039, amended |
 | Gates | G1, G1w |
 | First estimate | code 560 (the sockets 200; a Thing's store 230; the connection 80; the developer's page, live 50) · tests 660 (the sockets against a fake 260; the store 240; against a real server 160) · examples 0 · docs-as-code 0 · glue 0 = **1,220** (1,590 at ×1.3) |

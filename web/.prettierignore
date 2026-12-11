@@ -1,3 +1,6 @@
 # The lock is npm's; Markdown follows the repository's docs, not Prettier.
 package-lock.json
+# The API's types are made from the server's document, not written (P4.03a).
+src/api/schema.d.ts
+src/api/version.ts
 *.md

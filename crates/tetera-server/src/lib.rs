@@ -3,7 +3,9 @@
 //! makes the data roots, assembles the virtual instrument and serves its Things (through
 //! `tetera-api`), and the built app when it is given one, until it is asked to stop, then
 //! stops gracefully. Once it serves, it prints `tetera-server: listening on http://<address>`
-//! on its standard output, so whoever asked for port 0 can read where it is (P4.01b).
+//! on its standard output, so whoever asked for port 0 can read where it is (P4.01b). With
+//! `--openapi` it prints its API's OpenAPI document instead, and exits without serving
+//! (P4.03a).
 
 pub mod config;
 
@@ -14,7 +16,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
-use tetera_api::{Instrument, Roots};
+use tetera_api::{Instrument, ObjectivesConfig, Roots, SensorSize, SimulatorConfig};
 use tetera_core::{Error, Result};
 use tokio::net::TcpListener;
 
@@ -45,6 +47,10 @@ pub struct Cli {
     /// Checks the configuration, prints it with the overrides, and exits.
     #[arg(long)]
     pub check: bool,
+    /// Prints the API's OpenAPI document, and exits without serving. The configuration
+    /// isn't read: the document is the same on every computer.
+    #[arg(long, conflicts_with = "check")]
+    pub openapi: bool,
 }
 
 impl Cli {
@@ -69,6 +75,18 @@ impl Cli {
 
 /// Runs the server as `cli` asks, until a shutdown signal: its exit code.
 pub fn run(cli: &Cli) -> ExitCode {
+    if cli.openapi {
+        return match openapi() {
+            Ok(document) => {
+                println!("{document}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("tetera-server: the OpenAPI document: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let config = match cli.config() {
         Ok(config) => config,
         Err(e) => {
@@ -171,6 +189,48 @@ pub fn with_settings(mut config: Config) -> Result<Config> {
         config.move_data_root(root);
     }
     Ok(config)
+}
+
+/// The API's OpenAPI document, as the server serves it at `/openapi.json`, made without serving
+/// (P4.03a). Its Things are the virtual instrument's, on the CPU with the small sensor and the
+/// shipped objectives, and its data root a folder of its own, removed after: so the document
+/// is the same on every computer, and no extension installed on one adds its Things.
+pub fn openapi() -> Result<String> {
+    let folder =
+        Folder::new(std::env::temp_dir().join(format!("tetera-openapi-{}", std::process::id())))?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| Error::internal(format!("the runtime won't start: {e}")))?;
+    runtime.block_on(async {
+        let simulator = SimulatorConfig {
+            gpu: false,
+            sensor: SensorSize::Small,
+            ..SimulatorConfig::default()
+        };
+        let instrument = Instrument::new(&simulator, &ObjectivesConfig::default())?;
+        let roots = Roots::make(folder.0.join("data"), folder.0.join("scratch"))?;
+        let service = tetera_api::build(Arc::new(instrument), roots)?;
+        Ok(service.openapi().to_string())
+    })
+}
+
+/// A folder of `openapi`'s own, made empty, and removed when it drops.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(path: PathBuf) -> Result<Self> {
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path)
+            .map_err(|e| Error::internal(format!("{} can't be made: {e}", path.display())))?;
+        Ok(Self(path))
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 /// Serves the instrument `config` describes on `listener` until `shutdown` completes: the

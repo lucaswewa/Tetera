@@ -23,7 +23,9 @@ pub const SHIPS: &[&str] = &[
 
 /// What the tools may also be under, unmodified: they build and check the app, and don't ship.
 /// BlueOak-1.0.0 by the owner's word of 2026-12-09: minimatch and glob, which ESLint needs.
-pub const TOOLS_ALSO: &[&str] = &["MPL-2.0", "BlueOak-1.0.0"];
+/// Python-2.0 by the owner's word of 2026-12-10: argparse, which js-yaml's own command line
+/// needs, in openapi-typescript's tree (P4.03a).
+pub const TOOLS_ALSO: &[&str] = &["MPL-2.0", "BlueOak-1.0.0", "Python-2.0"];
 
 /// Which of the two lists a package is held to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -324,11 +326,13 @@ mod tests {
     }
 
     #[test]
-    fn the_tools_may_also_be_mpl_or_blue_oak_but_what_ships_may_not() {
+    fn the_tools_may_also_be_mpl_blue_oak_or_python_but_what_ships_may_not() {
         assert_eq!(allowed("MPL-2.0", Tier::Tools), Ok(true));
         assert_eq!(allowed("MPL-2.0", Tier::Ships), Ok(false));
         assert_eq!(allowed("BlueOak-1.0.0", Tier::Tools), Ok(true));
         assert_eq!(allowed("BlueOak-1.0.0", Tier::Ships), Ok(false));
+        assert_eq!(allowed("Python-2.0", Tier::Tools), Ok(true));
+        assert_eq!(allowed("Python-2.0", Tier::Ships), Ok(false));
         assert_eq!(allowed("0BSD", Tier::Ships), Ok(true), "Q80");
         assert_eq!(allowed("GPL-3.0-only", Tier::Tools), Ok(false));
     }

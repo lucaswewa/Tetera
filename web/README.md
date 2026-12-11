@@ -32,9 +32,15 @@ The release server on 8310, without the app, and Vite on 8380, which serves the 
 | `npm test` | Vitest, once |
 | `npm run build` | the app, built into `dist/` |
 | `npm run e2e` | the end-to-end specs, in `e2e/`, on Playwright's Chromium |
+| `npm run api:generate` | the API's types, made from the debug server's document |
+| `npm run api:check` | the API's types made again in memory, and the first line that differs named |
 | `npm run screenshots -- <phase>` | the pages a phase names, light and dark, into `docs/m4/notes/img/` |
 
-The gates run them when a change reaches `web/` (G1w): `cargo xtask gate quick` lints, type-checks and tests it, after `npm ci` when the lock changed since `node_modules` was made; `cargo xtask gate phase` builds it too, and runs the specs the change reaches. Tools run through these scripts or `npx --no-install`, never fetched on the fly.
+The gates run them when a change reaches `web/` (G1w): `cargo xtask gate quick` lints, type-checks and tests it, after `npm ci` when the lock changed since `node_modules` was made; `cargo xtask gate phase` builds it too, checks the API's types against the server's document, and runs the specs the change reaches. Tools run through these scripts or `npx --no-install`, never fetched on the fly.
+
+## The API's types
+
+Every call the app makes is typed from the server's own OpenAPI document ([ADR-0039](../docs/adr/0039-the-typed-client-and-live-properties.md)). `tetera-server --openapi` prints it without serving, and openapi-typescript makes [`src/api/schema.d.ts`](src/api/schema.d.ts) from it, with the API's version in [`src/api/version.ts`](src/api/version.ts). Both are committed, so the app builds without a server and a change to the API shows as a diff, and are left out of lint and formatting. After a change to the server's API, `cargo build -p tetera-server`, then `npm run api:generate`; the phase gate's `web api` step fails until then, naming the first line that differs.
 
 ## Its end-to-end specs
 

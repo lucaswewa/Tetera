@@ -84,7 +84,8 @@ const restrict = (files, ignores, refuse) => ({
 })
 
 export default defineConfig([
-  globalIgnores(['dist/', 'coverage/']),
+  // The API's types are made from the server's document (P4.03a), not written.
+  globalIgnores(['dist/', 'coverage/', 'src/api/schema.d.ts', 'src/api/version.ts']),
   js.configs.recommended,
   tseslint.configs.recommended,
   vue.configs['flat/recommended'],

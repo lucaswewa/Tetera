@@ -31,7 +31,12 @@ export default defineConfig({
   },
   test: {
     environment: 'happy-dom',
-    include: ['src/**/*.test.ts', 'eslint/**/*.test.ts', 'vite/**/*.test.ts'],
+    include: [
+      'src/**/*.test.ts',
+      'eslint/**/*.test.ts',
+      'vite/**/*.test.ts',
+      'scripts/**/*.test.ts',
+    ],
     setupFiles: ['test/setup.ts'],
     restoreMocks: true,
     // The tokens' tests read the stylesheets as text: Vitest empties CSS it isn't told to keep.

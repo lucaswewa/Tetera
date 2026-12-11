@@ -16,10 +16,13 @@
     "format": "prettier --write . && eslint --fix .",
     "test": "vitest run",
     "e2e": "playwright test",
-    "screenshots": "node e2e/screenshots.ts"
+    "screenshots": "node e2e/screenshots.ts",
+    "api:generate": "node scripts/api.ts generate",
+    "api:check": "node scripts/api.ts check"
   },
   "dependencies": {
     "@material-symbols/svg-300": "0.49.0",
+    "openapi-fetch": "^0.17.0",
     "pinia": "^4.1.0",
     "reka-ui": "2.11.0",
     "vue": "^3.5.46",
@@ -37,6 +40,7 @@
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-vue": "^10.12.1",
     "happy-dom": "^21.0.4",
+    "openapi-typescript": "^7.13.0",
     "prettier": "^3.10.1",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.74.0",
@@ -44,5 +48,10 @@
     "vitest": "^5.1.1",
     "vue-eslint-parser": "^10.4.2",
     "vue-tsc": "^3.3.14"
+  },
+  "overrides": {
+    "openapi-typescript": {
+      "typescript": "$typescript"
+    }
   }
 }

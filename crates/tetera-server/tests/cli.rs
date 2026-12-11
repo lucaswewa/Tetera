@@ -63,3 +63,43 @@ fn version_and_help_answer() {
     let out = server(&["--help"]);
     assert!(String::from_utf8_lossy(&out.stdout).contains("--data-root"));
 }
+
+/// Runs `tetera-server --openapi` with `args`, its output read as it comes, as the document
+/// is longer than a pipe holds: its output, and the folder it would have made its own.
+fn openapi(args: &[&str]) -> (Output, std::path::PathBuf) {
+    let child = Command::new(env!("CARGO_BIN_EXE_tetera-server"))
+        .arg("--openapi")
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the binary starts");
+    let folder = std::env::temp_dir().join(format!("tetera-openapi-{}", child.id()));
+    (child.wait_with_output().expect("its output"), folder)
+}
+
+#[test]
+fn openapi_prints_the_document_without_serving_and_leaves_no_folder() {
+    let (out, folder) = openapi(&["--port", "1"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let document: serde_json::Value = serde_json::from_slice(&out.stdout).expect("JSON");
+    assert_eq!(document["openapi"], "3.1.0");
+    assert_eq!(document["info"]["title"], "Tetera");
+    assert_eq!(document["info"]["version"], env!("CARGO_PKG_VERSION"));
+    assert!(document["paths"]["/camera/exposure"]["put"].is_object());
+    assert!(document["paths"]["/stage/move_to"]["post"].is_object());
+    assert!(!folder.exists(), "{} left behind", folder.display());
+    // The same each time, whatever the computer: nothing of the run's own in it.
+    assert_eq!(openapi(&[]).0.stdout, out.stdout);
+}
+
+#[test]
+fn openapi_and_check_are_one_or_the_other() {
+    let out = server(&["--openapi", "--check"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("cannot be used with"));
+}
