@@ -42,7 +42,8 @@ Surveys of the server found what a browser app lacks. **Each gap is closed in th
 | No health route, and the observation socket sends no pings | The connection's state | P4.03b, from the `status` Thing's updates, one a second |
 | One observation socket per Thing; no unsubscribe; no first value on subscribing; a slow client's newest message is dropped when five wait | Live properties | P4.03b and P4.03b′, handled by the client |
 | The media routes and the preview stream are not in the OpenAPI document | The Gallery, the viewers, the live view | P4.03a′ and P4.05a, typed by hand and checked against a real server |
-| The live statistics' region, row and column are fixed when the server starts | An ROI's statistics and a profile where the user points | P4.05b |
+| The live statistics' region, row and column are fixed when the server starts | An ROI's statistics and a profile where the user points | P4.05b′ |
+| A frame's header doesn't say which region it shows, nor the whole frame's size | Frames placed while a zoom takes effect | P4.05b |
 
 **Three things the server does that the app relies on:**
 
@@ -121,7 +122,8 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.04b′](#p404b-the-jobs) | The jobs | P4.04b | 460 | 600 | G1, G1w |
 | [P4.05a](#p405a-the-preview-client) | The preview client | P4.04b′ | 1,000 | 1,300 | G1, G1w |
 | [P4.05a′](#p405a-webgl2-and-start-and-stop) | WebGL2, and Start and Stop | P4.05a | 280 | 365 | G1, G1w |
-| [P4.05b](#p405b-zoom-pan-and-the-overlays) | Zoom, pan and the overlays | P4.05a′ | 1,400 | 1,820 | G1, G1w |
+| [P4.05b](#p405b-zoom-and-pan) | Zoom and pan | P4.05a′ | 680 | 885 | G1, G1w |
+| [P4.05b′](#p405b-the-overlays) | The overlays | P4.05b | 720 | 935 | G1, G1w |
 | | **In all** | | **15,470** | **20,130** | |
 
 **ADRs.** ADR-0034 went to M3's code that extensions share, so the plan's numbers for M4 and M5 move up by one, and P4.01b adds one:
@@ -133,7 +135,7 @@ Built in P4.01a and P4.01b, from plan §8:
 | 0037 | Design tokens and themes | P4.02a, amended in P4.02a′ |
 | 0038 | Components on reka-ui | P4.02b, amended in P4.02b′, P4.02c and P4.02c′ |
 | 0039 | The typed client and live properties | P4.03a, amended in P4.03a′, P4.03b and P4.03b′ |
-| 0040 | The preview client | P4.05a, amended in P4.05b |
+| 0040 | The preview client | P4.05a, amended in P4.05a′, P4.05b and P4.05b′ |
 
 The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01), 0043 (the Tucsen driver, P5.03) and 0044 (packaging and release, P5.07).
 
@@ -1063,7 +1065,7 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 **Out of scope.**
 
 - WebGL2, a lost context, Start and Stop, and the latency measured (P4.05a′).
-- Zoom, pan and the overlays (P4.05b).
+- Zoom and pan (P4.05b), and the overlays (P4.05b′).
 - The camera's and stage's panels (P4.06).
 
 **Try it.** `cargo xtask app`: start the camera from `#/dev/things/camera`, then `#/control`: the simulator's slide at the camera's rate; hide the browser's tab and show it again; stop the camera, and the view says it is stale.
@@ -1113,7 +1115,7 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 
 **Ideas from OScope.** Its ADR-0047: WebGL2 with a canvas fallback, and a lost context made again.
 
-**Out of scope.** Zoom, pan and the overlays (P4.05b).
+**Out of scope.** Zoom and pan (P4.05b), and the overlays (P4.05b′).
 
 **Try it.** `cargo xtask app`, `#/control`: Start, and the simulator's slide at the camera's rate; Stop.
 
@@ -1134,37 +1136,30 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 
 ---
 
-## P4.05b: Zoom, pan and the overlays
+## P4.05b: Zoom and pan
 
 | | |
 |---|---|
-| Changes | `tetera-api` (the live statistics' region, row and column); `web/`: `features/live/` |
+| Changes | `tetera-acquire` (each frame's region and the whole frame's size in its header); `tetera-api` (the header filled); `web/`: `api/preview/`, `features/live/` |
 | Depends on | P4.05a′ |
-| ADRs | 0040, amended |
+| ADRs | 0019 and 0040, amended |
 | Gates | G1, G1w |
-| First estimate | code 740 (the statistics' region on the server 40; the transform 90; zoom and pan, by pointer, wheel and keys 150; the region asked for 90; nearest past one to one 20; the overlays: crosshair 40, the ROI 90, the histogram 110, saturation 60, the profiles 50) · tests 660 (the server's part 60; the transform and the region 200; the overlays' maths 140; specs 260) · examples 0 · docs-as-code 0 · glue 0 = **1,400** (1,820 at ×1.3) |
+| First estimate | From the spec's P4.05b, split before its code: code 350 (the transform 90; zoom and pan, by pointer, wheel and keys 150; the region asked for 90; nearest past one to one 20) · tests 330 (the transform and the region 200; specs 130) · examples 0 · docs-as-code 0 · glue 0 = **680** (885 at ×1.3). **Second, the whole: 2,493 (3,240 at ×1.3); split before its code,** the overlays becoming P4.05b′: P4.05b is 1,118 (code 385 · tests 725 · docs-as-code 8; 1,453 at ×1.3) |
 
-**Goal.** Looking closely at the live view: zoom and pan that ask the camera's stream for just what is shown, and the overlays that read its statistics.
+**Goal.** Looking closely at the live view: zoom and pan that ask the camera's stream for just what is shown, at the resolution the screen needs.
 
 **Scope.**
 
-- **The server's part:**
-  - the `preview` Thing gets a writable `statistics_region`: the region whose statistics are worked out, and the row and column of the profiles, in the sensor's pixels;
-  - the server checks it against the sensor;
-  - it applies from the next frame (`LiveStats::set_params`).
-- **One transform,** from CSS pixels to device pixels to the sensor's. The overlays are placed in the sensor's pixels.
+- **Each frame says what it shows:** its header gains the region of the frame it was made from, and the whole frame's size, in the frame's pixels (ADR-0019, amended). A frame made before a zoom took effect is then placed where its region is, not where the view is now. A header without them is read as the whole frame, its size unknown.
+- **One transform,** from CSS pixels to device pixels to the frame's. What is drawn over the frame later (P4.05b′) is placed in the frame's pixels.
 - **Zoom and pan:**
   - the wheel zooms about the pointer, 1.25 a notch;
   - dragging pans;
-  - on the focused view, `+` and `−` zoom, `0` fits, and `1` shows one to one;
-  - the arrows are left for the stage (P4.06).
-- **The region asked for:** zoomed in, the client asks for the region shown (its state's `roi`), so it comes at the resolution the screen needs. Past one to one, pixels are drawn nearest, not smoothed.
-- **The overlays,** each switched from the view's toolbar:
-  - a crosshair at the sensor's centre;
-  - an ROI, drawn and moved by pointer or by keyboard handles, whose statistics the server works out;
-  - the histogram of three channels, from `preview.statistics`, linear or logarithmic;
-  - saturation, from its 48 × 32 mask, drawn over the frame;
-  - the profiles through a row and a column, which follow the crosshair, or a point the user picks.
+  - on the focused view, `+` and `−` zoom about the middle, `0` fits, and `1` shows one frame pixel on one device pixel;
+  - the arrows are left for the stage (P4.06);
+  - the zoom shown with the view's numbers, 100 % at one to one.
+- **The region asked for:** zoomed in, the client asks for the region shown (its state's `roi`), in whole pixels within the frame, at least 16 each way, so it comes at the resolution the screen needs. Fitted, it asks for the whole frame.
+- **Past one to one,** pixels are drawn nearest, not smoothed, by WebGL2 and the 2D canvas alike.
 
 **Ideas from OScope.** Its ADR-0049:
 
@@ -1172,39 +1167,89 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 - zoom about the pointer;
 - the region asked for at native resolution;
 - nearest-neighbour past one to one;
-- keyboard handles for the ROI;
 - the arrows left for the stage.
+
+**Out of scope.**
+
+- The overlays (P4.05b′).
+- The region made the camera's own (P4.06).
+- False colour; saving a picture.
+
+**Try it.** `#/control`, the camera started:
+
+- zoom into a nucleus with the wheel, and pan;
+- `1`, then `0`.
+
+**Done when.**
+
+- Zoomed in, the frames come at the resolution of the region shown.
+- A frame is drawn where its region is, while a zoom or pan takes effect.
+- Past one to one, the frame's pixels are squares.
+- axe passes on the zoomed view.
+
+**Tests.**
+
+- The server: the header's region and the frame's size, written and read; a preview's region, cropped or whole; a header without them.
+- The transform: round trips, zoom about a point, fit and one to one, pan held to the frame.
+- The region asked for, rounded to whole pixels within the frame.
+- Specs: zoom and pan by wheel, drag and keys; the frames' resolution, zoomed; nearest past one to one.
+- **Broken on purpose:**
+  - zoom about the origin instead of the pointer: the transform's test fails;
+  - the region left at the whole frame when zoomed: the spec of the resolution fails.
+
+**Open questions.** None.
+
+---
+
+## P4.05b′: The overlays
+
+| | |
+|---|---|
+| Changes | `tetera-api` (the live statistics' region, row and column); `web/`: `features/live/` |
+| Depends on | P4.05b |
+| ADRs | 0040, amended |
+| Gates | G1, G1w |
+| First estimate | From the spec's P4.05b, split before its code: code 390 (the statistics' region on the server 40; the overlays: crosshair 40, the ROI 90, the histogram 110, saturation 60, the profiles 50) · tests 330 (the server's part 60; the overlays' maths 140; specs 130) · examples 0 · docs-as-code 0 · glue 0 = **720** (935 at ×1.3). Second, at the split: 1,375 (code 635 · tests 710 · docs-as-code 8 · glue 22; 1,790 at ×1.3) |
+
+**Goal.** The overlays that read the live statistics, over the zoomed and panned view.
+
+**Scope.**
+
+- **The server's part:**
+  - the `preview` Thing gets a writable `statistics_region`: the region whose statistics are worked out, and the row and column of the profiles, in the frame's pixels;
+  - the server checks it against the frame;
+  - it applies from the next frame (`LiveStats::set_params`).
+- **The overlays,** each switched from the view's toolbar, placed in the frame's pixels by P4.05b's transform:
+  - a crosshair at the frame's centre;
+  - an ROI, drawn and moved by pointer or by keyboard handles, whose statistics the server works out;
+  - the histogram of three channels, from `preview.statistics`, linear or logarithmic;
+  - saturation, from its 48 × 32 mask, drawn over the frame;
+  - the profiles through a row and a column, which follow the crosshair, or a point the user picks.
+
+**Ideas from OScope.** Its ADR-0049: geometry drawn over the canvas as elements, its handles reached by the keyboard.
 
 **Out of scope.**
 
 - The ROI made the camera's own region (P4.06).
 - False colour.
-- Saving a picture.
 
-**Try it.** `#/control`:
+**Try it.** `#/control`, the camera started:
 
-- zoom into a nucleus with the wheel, and pan;
-- `1`, then `0`;
 - draw an ROI over the background and read its statistics;
 - switch on each overlay.
 
 **Done when.**
 
-- Zoomed in, the frames come at the resolution of the region shown.
 - The ROI's statistics are the server's for that region.
-- Each overlay follows the frame.
+- Each overlay follows the frame, zoomed and panned.
 - axe passes on the view and its toolbar.
 
 **Tests.**
 
-- The server: the region set, refused outside the sensor, applied from the next frame.
-- The transform: round trips, zoom about a point, fit and one to one.
-- The region asked for, rounded to the stream's grid.
+- The server: the region set, refused outside the frame, applied from the next frame.
 - The overlays' maths: the histogram's scales, the mask's cells, the profiles.
-- Specs: zoom and pan by wheel, drag and keys; an ROI drawn by keyboard; each overlay switched.
-- **Broken on purpose:**
-  - zoom about the origin instead of the pointer: the transform's test fails;
-  - the region left at the whole sensor when zoomed: the spec of the resolution fails.
+- Specs: an ROI drawn by keyboard, and its statistics the server's; each overlay switched; axe on the toolbar in both themes.
+- **Broken on purpose:** the ROI not sent to the server: the spec of its statistics fails.
 
 **Open questions.** None.
 
