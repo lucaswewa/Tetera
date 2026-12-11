@@ -119,8 +119,9 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.04a](#p404a-the-shell) | The shell | P4.03b′ | 1,240 | 1,610 | G1, G1w |
 | [P4.04b](#p404b-the-status-and-notices) | The status, and notices | P4.04a | 700 | 910 | G1, G1w |
 | [P4.04b′](#p404b-the-jobs) | The jobs | P4.04b | 460 | 600 | G1, G1w |
-| [P4.05a](#p405a-the-preview-client) | The preview client | P4.04b′ | 1,280 | 1,660 | G1, G1w |
-| [P4.05b](#p405b-zoom-pan-and-the-overlays) | Zoom, pan and the overlays | P4.05a | 1,400 | 1,820 | G1, G1w |
+| [P4.05a](#p405a-the-preview-client) | The preview client | P4.04b′ | 1,000 | 1,300 | G1, G1w |
+| [P4.05a′](#p405a-webgl2-and-start-and-stop) | WebGL2, and Start and Stop | P4.05a | 280 | 365 | G1, G1w |
+| [P4.05b](#p405b-zoom-pan-and-the-overlays) | Zoom, pan and the overlays | P4.05a′ | 1,400 | 1,820 | G1, G1w |
 | | **In all** | | **15,470** | **20,130** | |
 
 **ADRs.** ADR-0034 went to M3's code that extensions share, so the plan's numbers for M4 and M5 move up by one, and P4.01b adds one:
@@ -1024,11 +1025,11 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 
 | | |
 |---|---|
-| Changes | `web/`: `api/preview/` (the worker), `features/live/` |
+| Changes | `web/`: `api/preview/` (the worker), `host/`, `features/live/`, `app/` |
 | Depends on | P4.04b′ |
 | ADRs | 0040 The preview client |
 | Gates | G1, G1w |
-| First estimate | code 640 (the worker: its socket, the header, decoding 200; the page's side: one frame waiting, the acknowledgements, the whole state 120; drawing with WebGL2, and with a 2D canvas 200; the live view, its start and stop 120) · tests 640 (the header and acknowledgements 200; the page's side 160; specs: frames drawn, acknowledged, a hidden page, the latency 280) · examples 0 · docs-as-code 0 · glue 0 = **1,280** (1,660 at ×1.3) |
+| First estimate | From the spec's P4.05a, split before its code: code 440 (the worker: its socket, the header, decoding 200; the page's side: one frame waiting, the acknowledgements, the whole state 120; a 2D canvas 40; the live view 80) · tests 560 (the header and acknowledgements 200; the page's side 160; specs: frames drawn, acknowledged, a hidden page, stale 200) · examples 0 · docs-as-code 0 · glue 0 = **1,000** (1,300 at ×1.3). **Second, the whole: 2,095 (2,725 at ×1.3); split before its code,** WebGL2 and Start and Stop becoming P4.05a′: P4.05a is 1,375 (code 575 · tests 790 · docs-as-code 10; 1,790 at ×1.3) |
 
 **Goal.** The live view in the Control and Live View tab: the camera's frames, drawn as they come, each acknowledged once it is on the screen.
 
@@ -1042,10 +1043,7 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
   - holds at most one frame not yet drawn. A newer one replaces it, the old one closed and counted;
   - draws at the next animation frame;
   - acknowledges a frame once it has drawn it.
-- **Drawing:**
-  - WebGL2, one textured quad;
-  - a 2D canvas where WebGL2 isn't there;
-  - a lost context made again.
+- **Drawing** on a 2D canvas, the frame fitted to the view; WebGL2 comes with P4.05a′.
 - **The viewport** asked for is the view's size in device pixels.
 - **What the view shows:**
   - the rate;
@@ -1053,28 +1051,28 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
   - the page's own part, from receipt to paint. It is a sum of two durations, each on one clock, the worker's and the page's, never a time from one clock less one from another.
 - **Stale:** no frame for three frame gaps, and at least 2 s, and the view says so. A long exposure looks slow, not broken.
 - **A hidden page rests:** the worker closes the socket, and opens it again when the page shows. Stopping the live view lets the socket's close go before the worker ends.
-- **The tab's view:** the live view, Start and Stop (`camera.start_streaming`, `stop_streaming`), and the rate and latency.
+- **The tab's view:** the live view and its numbers. Until P4.05a′'s Start, the camera is started from `#/dev/things/camera`.
 
 **Ideas from OScope.** Its ADR-0047:
 
 - the worker owning the socket and decoding;
 - one frame waiting, acknowledged after drawing;
-- WebGL2 with a canvas fallback;
 - the hidden page resting;
 - the worker's end delayed until the socket's close was sent, since a session left open stayed on the server for 15 s.
 
 **Out of scope.**
 
+- WebGL2, a lost context, Start and Stop, and the latency measured (P4.05a′).
 - Zoom, pan and the overlays (P4.05b).
 - The camera's and stage's panels (P4.06).
 
-**Try it.** `cargo xtask app`, `#/control`: Start, and the simulator's slide at the camera's rate; hide the browser's tab and show it again; Stop.
+**Try it.** `cargo xtask app`: start the camera from `#/dev/things/camera`, then `#/control`: the simulator's slide at the camera's rate; hide the browser's tab and show it again; stop the camera, and the view says it is stale.
 
 **Done when.**
 
 - In Chromium, on the simulator, frames are drawn at the camera's rate, all but two of them drawn and acknowledged.
 - A hidden page closes its session on the server.
-- The latency is measured under the plan's 100 ms on localhost (§6.15), outside the specs, as timings under the gate's load are noise.
+- The view says it is stale once the stream stops.
 
 **Tests.**
 
@@ -1083,11 +1081,54 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 - Specs:
   - frames drawn and acknowledged;
   - a hidden page closes the session (the server's `sessions`);
-  - a lost context made again;
   - stale after the stream stops.
 - **Broken on purpose:**
   - acknowledging before drawing: the test of the order fails;
   - the JPEG's length read 4 bytes off: the header's test fails.
+
+**Open questions.** None.
+
+---
+
+## P4.05a′: WebGL2, and Start and Stop
+
+| | |
+|---|---|
+| Changes | `web/`: `features/live/` |
+| Depends on | P4.05a |
+| ADRs | — |
+| Gates | G1, G1w |
+| First estimate | From the spec's P4.05a, split before its code: code 200 (drawing with WebGL2 160; the live view's start and stop 40) · tests 80 (specs: a lost context, the latency) · examples 0 · docs-as-code 0 · glue 0 = **280** (365 at ×1.3). Second, at the split: 720 (code 315 · tests 400 · docs-as-code 5; 935 at ×1.3) |
+
+**Goal.** The live view drawn with WebGL2, and the camera started and stopped from its tab.
+
+**Scope.**
+
+- **Drawing:**
+  - WebGL2, one textured quad;
+  - P4.05a's 2D canvas where WebGL2 isn't there;
+  - a lost context made again.
+- **Start and Stop** (`camera.start_streaming`, `stop_streaming`), as the camera's `streaming` says.
+- **The latency measured** on localhost against the plan's 100 ms (§6.15), outside the specs, as timings under the gate's load are noise.
+
+**Ideas from OScope.** Its ADR-0047: WebGL2 with a canvas fallback, and a lost context made again.
+
+**Out of scope.** Zoom, pan and the overlays (P4.05b).
+
+**Try it.** `cargo xtask app`, `#/control`: Start, and the simulator's slide at the camera's rate; Stop.
+
+**Done when.**
+
+- WebGL2 draws in Chromium, and the 2D canvas where it is refused.
+- A lost context is made again, and the next frame drawn.
+- Start and Stop start and stop the camera.
+- The latency is under 100 ms on localhost.
+
+**Tests.**
+
+- Units: the renderer chosen; Start and Stop as the camera says.
+- Specs: a lost context made again; Start and Stop; axe on the view in both themes.
+- **Broken on purpose:** the context's restoring not handled: the spec of the lost context fails.
 
 **Open questions.** None.
 
@@ -1098,7 +1139,7 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 | | |
 |---|---|
 | Changes | `tetera-api` (the live statistics' region, row and column); `web/`: `features/live/` |
-| Depends on | P4.05a |
+| Depends on | P4.05a′ |
 | ADRs | 0040, amended |
 | Gates | G1, G1w |
 | First estimate | code 740 (the statistics' region on the server 40; the transform 90; zoom and pan, by pointer, wheel and keys 150; the region asked for 90; nearest past one to one 20; the overlays: crosshair 40, the ROI 90, the histogram 110, saturation 60, the profiles 50) · tests 660 (the server's part 60; the transform and the region 200; the overlays' maths 140; specs 260) · examples 0 · docs-as-code 0 · glue 0 = **1,400** (1,820 at ×1.3) |
