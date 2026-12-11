@@ -981,7 +981,7 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 | Depends on | P4.04b |
 | ADRs | — |
 | Gates | G1, G1w |
-| First estimate | From the spec's P4.04b, split before its code: code 190 (the jobs 150; their ends as notices 40) · tests 270 (units 130; specs against a server 140) · examples 0 · docs-as-code 0 · glue 0 = **460** (600 at ×1.3). Second, at the split: 805 (code 370 · tests 430 · docs-as-code 5; 1,050 at ×1.3) |
+| First estimate | From the spec's P4.04b, split before its code: code 190 (the jobs 150; their ends as notices 40) · tests 270 (units 130; specs against a server 140) · examples 0 · docs-as-code 0 · glue 0 = **460** (600 at ×1.3). Second, at the split: 805 (code 370 · tests 430 · docs-as-code 5; 1,050 at ×1.3). **Second: 1,120** (1,460 at ×1.3): code 430 · tests 680 · docs-as-code 10; not split |
 
 **Goal.** The instrument's jobs in sight, and each one's end said once.
 
