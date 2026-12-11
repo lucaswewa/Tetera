@@ -97,11 +97,19 @@ The controls are in [`src/ui/`](src/ui/) ([ADR-0038](../docs/adr/0038-components
 
 The app's frame (P4.04a), [`src/app/AppShell.vue`](src/app/AppShell.vue), with its parts in [`src/features/shell/`](src/features/shell/):
 
-- **The rail:** the tabs in [`src/app/tabs.ts`](src/app/tabs.ts), in goal.md's order, the working ones at the top and the instrument's own at the bottom; then the Status Indicator's place, and the connection's state in one word. Each tab is at `#/<name>`, `#/` opening Control, its page in `features/<name>/`, a chunk loaded when first opened. The developer's pages, `#/dev/…`, are outside the shell.
+- **The rail:** the tabs in [`src/app/tabs.ts`](src/app/tabs.ts), in goal.md's order, the working ones at the top and the instrument's own at the bottom; then the Status Indicator, and the connection's state in one word. Each tab is at `#/<name>`, `#/` opening Control, its page in `features/<name>/`, a chunk loaded when first opened. The developer's pages, `#/dev/…`, are outside the shell.
 - **A tab's page** has one `h1`, which takes the focus after a change of tab and from *Skip to the content*. A tab with a control pane puts it in [`PaneLayout`](src/ui/PaneLayout.vue)'s `pane` slot, 400 px wide, and its view in the other. A tab still to come is a [`TabPlaceholder`](src/ui/TabPlaceholder.vue) naming its phase.
 - **The keyboard:** the rail is one Tab stop, moved along with the arrows, Home and End; the digits 1 to 8 open the tabs, but in a field, a list, a menu or a dialog.
 - **While the server is away** for 2 s, Waiting or Lost, a page says so in the tab's place, and the tab is kept behind it, hidden. A tab whose page couldn't be loaded is asked for again once the server is back.
 - **Each tab has a boundary:** what it throws stops it there, said, with *Load it again*.
+
+## Its status and notices
+
+The instrument's health, and what happens, said once (P4.04b):
+
+- **The Status Indicator,** at the rail's foot, in [`src/features/status/`](src/features/status/): OK, Degraded, Fault or Unknown, the `status` Thing's roll-up as it is, each an icon and a word. Unknown until the server is first Online, while it is Lost, and once its value is 5 s old. Its count is of the notices not yet read.
+- **Its panel,** [`src/app/StatusPanel.vue`](src/app/StatusPanel.vue), beside the rail: each subsystem with its level and reasons, and the notices' history ([`src/features/notices/`](src/features/notices/)), the last 100, newest first, read while it is open. Escape closes it, and the focus goes back to the indicator.
+- **Notices:** the roll-up going to Degraded or Fault, and back, raised by the indicator. A feature raises what the server refused through `useNotices().refused(error)`, in the error's words; a cancel the user asked for, or a page left, is no refusal.
 
 ## Its rules
 

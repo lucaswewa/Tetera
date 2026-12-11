@@ -26,6 +26,25 @@ export default {
       again: 'Load it again',
     },
   },
+  status: {
+    levels: { ok: 'OK', degraded: 'Degraded', fault: 'Fault', unknown: 'Unknown' },
+    indicator: 'Status: {level}',
+    unread: 'no new notices | {count} new notice | {count} new notices',
+    title: 'Status',
+    close: 'Close the status',
+    instrument: 'The instrument',
+    read: 'As read at {time}',
+    unknown: "The server's status isn't known while the app has no server.",
+    said: {
+      fault: 'The instrument is at Fault: {why}',
+      degraded: 'The instrument is Degraded: {why}',
+      ok: 'The instrument is OK again.',
+    },
+  },
+  history: {
+    title: 'Notices',
+    none: 'No notices yet.',
+  },
   tabs: {
     coming: 'This tab comes with {phase}.',
     control: { label: 'Control', title: 'Control and Live View' },

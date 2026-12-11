@@ -1,6 +1,6 @@
 // Covers: src/app/, src/features/shell/, src/features/control/, src/features/scan/, src/features/gallery/, src/features/workspace/, src/features/settings/, src/features/logging/, src/features/about/, src/features/power/, src/ui/PaneLayout.vue, src/ui/TabPlaceholder.vue, src/ui/icons.ts, src/ui/base.css, src/host/title.ts, src/main.ts, index.html, vite.config.ts
 // The shell in Chromium (P4.04a): the first page and its files from the server; every tab
-// reached by keyboard alone; the rail's sizes; axe on each tab in both themes; and the page
+// reached by keyboard alone, the Status Indicator passed on the way (P4.04b); the rail's sizes; axe on each tab in both themes; and the page
 // without a server, which never flashes as the app opens, comes 2 s after the server goes and
 // leaves with it, the tab kept, a tab asked for meanwhile loaded once the server is back.
 
@@ -70,8 +70,11 @@ test('every tab is reached by keyboard alone: the skip button, the rail, and the
   expect((await skip.boundingBox())?.width).toBeGreaterThan(40)
   await page.keyboard.press('Enter')
   await expect(heading(page)).toBeFocused()
-  // Then the rail, one Tab stop, on the chosen tab; the arrows, Home and End move along it,
-  // and Enter opens a tab.
+  // Back from it, the Status Indicator at the rail's foot (P4.04b), then the rail, one Tab
+  // stop, on the chosen tab; the arrows, Home and End move along it, and Enter opens a tab.
+  const indicator = page.locator('nav .status-indicator')
+  await page.keyboard.press('Shift+Tab')
+  await expect(indicator).toBeFocused()
   await page.keyboard.press('Shift+Tab')
   await page.keyboard.press('Shift+Tab')
   await expect(skip).toBeFocused()
@@ -83,6 +86,8 @@ test('every tab is reached by keyboard alone: the skip button, the rail, and the
   await page.keyboard.press('Enter')
   await shown(page, 1)
   await page.keyboard.press('Shift+Tab')
+  await expect(indicator).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
   expect(await focused(page)).toBe('a Scan')
   await page.keyboard.press('End')
   expect(await focused(page)).toBe('a Power')
@@ -91,15 +96,16 @@ test('every tab is reached by keyboard alone: the skip button, the rail, and the
   await page.keyboard.press('ArrowUp')
   await page.keyboard.press('Home')
   expect(await focused(page)).toBe('a Control')
-  // The rail is one stop: Tab leaves it.
+  // The rail is one stop: Tab leaves it, for the indicator.
   await page.keyboard.press('Tab')
-  expect(await focused(page)).not.toMatch(/^a /)
+  await expect(indicator).toBeFocused()
   // Back, the stop is where it was left; then each tab in turn, from the rail.
   await page.keyboard.press('Shift+Tab')
   expect(await focused(page)).toBe('a Control')
   await page.keyboard.press('Enter')
   await shown(page, 0)
   for (let index = 1; index < TABS.length; index += 1) {
+    await page.keyboard.press('Shift+Tab')
     await page.keyboard.press('Shift+Tab')
     await page.keyboard.press('ArrowDown')
     await page.keyboard.press('Enter')
