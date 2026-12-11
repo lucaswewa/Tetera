@@ -75,3 +75,9 @@ export const valueOf = (name: string, value: unknown) => ({
   messageType: 'propertyStatus',
   data: { [name]: value },
 })
+
+/** An event, as the server tells it. */
+export const eventOf = (name: string, data: unknown, timestamp = '2026-12-11T09:05:07Z') => ({
+  messageType: 'event',
+  data: { [name]: { data, timestamp } },
+})

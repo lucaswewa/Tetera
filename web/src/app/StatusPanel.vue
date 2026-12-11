@@ -1,9 +1,10 @@
 <script setup lang="ts">
-// The status panel (P4.04b), beside the rail: the instrument's subsystems and the notices'
-// history, each notice read while it is open. Its heading takes the focus as it opens; Escape,
+// The status panel (P4.04b), beside the rail: the instrument's subsystems, the jobs (P4.04b′),
+// and the notices' history, each notice read while it is open. Its heading takes the focus as it opens; Escape,
 // or its close button, closes it (`close`).
 import { onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import JobsSection from '../features/jobs/JobsSection.vue'
 import NoticeHistory from '../features/notices/NoticeHistory.vue'
 import { useUnread } from '../features/notices/unread'
 import SubsystemsList from '../features/status/SubsystemsList.vue'
@@ -35,6 +36,7 @@ function key(event: KeyboardEvent) {
       <IconButton icon="close" :label="t('status.close')" @click="emit('close')" />
     </header>
     <SubsystemsList />
+    <JobsSection />
     <NoticeHistory />
   </aside>
 </template>

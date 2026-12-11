@@ -17,7 +17,7 @@ describe("the Things' descriptions", () => {
       body: things.descriptions,
     }))
     const read = await descriptions(api)
-    expect(Object.keys(read)).toEqual(['camera', 'status'])
+    expect(Object.keys(read)).toEqual(['camera', 'status', 'jobs'])
     expect(read.camera?.title).toBe('CameraThing')
     expect(asked[0]?.url).toBe('http://tetera.test/thing_descriptions/')
   })

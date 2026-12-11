@@ -6,6 +6,7 @@ import biotech from '@material-symbols/svg-300/outlined/biotech.svg?raw'
 import check from '@material-symbols/svg-300/outlined/check.svg?raw'
 import checkCircle from '@material-symbols/svg-300/outlined/check_circle.svg?raw'
 import close from '@material-symbols/svg-300/outlined/close.svg?raw'
+import cancel from '@material-symbols/svg-300/outlined/cancel.svg?raw'
 import cloudOff from '@material-symbols/svg-300/outlined/cloud_off.svg?raw'
 import contrast from '@material-symbols/svg-300/outlined/contrast.svg?raw'
 import darkMode from '@material-symbols/svg-300/outlined/dark_mode.svg?raw'
@@ -71,6 +72,8 @@ const FILES = {
   'no-server': cloudOff,
   // The Status Indicator's level when it isn't known (P4.04b).
   unknown: help,
+  // A job cancelled (P4.04b′).
+  cancelled: cancel,
 } as const
 
 /** The app's names for its icons. */
