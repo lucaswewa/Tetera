@@ -16,6 +16,11 @@ const tabTo = async (page: Page, before: string, key = 'Tab') => {
   await page.keyboard.press(key)
 }
 
+/** The shell's connection Online. */
+const online = async (page: Page) => {
+  await page.locator('.connection-word[data-state="online"]').waitFor()
+}
+
 /** The pictures each phase names: each one's name, and its route. */
 const PAGES: Record<string, Record<string, Shot>> = {
   'p4.01b': { welcome: '#/' },
@@ -144,6 +149,31 @@ const PAGES: Record<string, Record<string, Shot>> = {
           route.fulfill({ status: 503, json: { detail: 'the camera is away' } }),
         )
         await page.locator('[data-property="exposure"] span.stale').waitFor({ timeout: 10_000 })
+      },
+    },
+  },
+  'p4.04a': {
+    control: { route: '#/control', then: online },
+    settings: { route: '#/settings', then: online },
+    // The rail from the keyboard: its stop on Control, moved to Scan.
+    rail: {
+      route: '#/control',
+      then: async (page) => {
+        await online(page)
+        await page.keyboard.press('Tab')
+        await page.keyboard.press('Tab')
+        await page.keyboard.press('ArrowDown')
+      },
+    },
+    away: {
+      route: '#/control',
+      then: async (page) => {
+        // The status Thing's socket closed as soon as it opens: the server is never heard.
+        await page.routeWebSocket(/\/status\/ws$/, (socket) => socket.close())
+        await page.reload()
+        // Lost once the server has been silent for 3 s, after the page's 2 s of Waiting.
+        await page.locator('.connection-word[data-state="lost"]').waitFor()
+        await page.locator('.server-away').waitFor()
       },
     },
   },

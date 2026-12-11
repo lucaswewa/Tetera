@@ -9,7 +9,7 @@ import { createAppRouter } from './router'
 import en from './strings/en'
 
 describe('the app', () => {
-  it('shows the first page at #/, its strings translated', async () => {
+  it('opens Control at #/, in the shell, its strings translated', async () => {
     const app = createTeteraApp(createMemoryHistory())
     const root = document.createElement('div')
     document.body.append(root)
@@ -18,9 +18,16 @@ describe('the app', () => {
     await router.push('/')
     await router.isReady()
     await flushPromises()
-    expect(root.querySelector('h1')?.textContent).toBe(en.app.name)
-    expect(root.querySelector('p')?.textContent).toBe(en.welcome.building)
-    expect(root.textContent).not.toContain('welcome.building')
+    // The tab is loaded when first opened.
+    const heading = await vi.waitFor(() => {
+      const found = root.querySelector('main h1')
+      if (found === null) throw new Error('the tab is still loading')
+      return found
+    })
+    expect(router.currentRoute.value.name).toBe('control')
+    expect(heading.textContent).toBe(en.tabs.control.title)
+    expect(root.querySelector('nav [aria-current="page"]')?.textContent).toBe(en.tabs.control.label)
+    expect(root.textContent).not.toContain('tabs.')
     app.unmount()
     root.remove()
   })
@@ -30,9 +37,9 @@ describe('the app', () => {
     mount(defineComponent({ render: () => h(RouterView) }), {
       global: { plugins: [router, createStrings()] },
     })
-    await router.push('/')
+    await router.push('/dev/gallery/controls')
     await flushPromises()
-    expect(window.location.hash).toBe('#/')
+    expect(window.location.hash).toBe('#/dev/gallery/controls')
     expect(router.options.history.base).toContain('#')
   })
 })

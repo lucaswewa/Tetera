@@ -49,7 +49,7 @@ Playwright 1.64.1, on its Chromium build 1248 (`npx playwright install chromium`
 - **Each test has a server of its own,** from the fixture in [`e2e/fixtures.ts`](e2e/fixtures.ts): the debug `tetera-server` (or `TETERA_SERVER`), on a port the system picks, read from its listening line; with its own configuration, data and scratch, the simulator on the CPU with the small sensor, power as dry runs. It is stopped by its id after the test, and its log attached when the test failed.
 - **A spec may start its server again on its folder, on its port, or keep its log in files** (`startServer({ folder, port, log })`), and has its process's id to freeze it; the media spec installs the fixture extension `ext-fixture-artifacts` on its own ([`e2e/extension.ts`](e2e/extension.ts)), as only an extension makes a pyramid or a volume.
 - **Each run writes into its own results folder,** `test-results/<time>-<process>/`, so runs can go side by side.
-- **Each spec names what it covers** in its first lines, `// Covers: src/features/welcome/, index.html`, paths in `web/`, a folder ending in `/`. The phase gate runs the specs a change reaches, and every spec when the change reaches the server or the fixture extension, the fixture, Playwright's configuration or the app's packages.
+- **Each spec names what it covers** in its first lines, `// Covers: src/features/shell/, index.html`, paths in `web/`, a folder ending in `/`. The phase gate runs the specs a change reaches, and every spec when the change reaches the server or the fixture extension, the fixture, Playwright's configuration or the app's packages.
 
 ## Its layers
 
@@ -93,11 +93,21 @@ The controls are in [`src/ui/`](src/ui/) ([ADR-0038](../docs/adr/0038-components
 - **What reka-ui draws at the page's root,** a list, a tooltip or a dialog, is styled in [`src/ui/layer.css`](src/ui/layer.css), as a scoped style doesn't reach it. On the gallery's choosers page, `#/dev/gallery/choosers`.
 - **reka-ui** only where the pattern is intricate; an HTML element as it is where it does the work.
 
+## Its shell
+
+The app's frame (P4.04a), [`src/app/AppShell.vue`](src/app/AppShell.vue), with its parts in [`src/features/shell/`](src/features/shell/):
+
+- **The rail:** the tabs in [`src/app/tabs.ts`](src/app/tabs.ts), in goal.md's order, the working ones at the top and the instrument's own at the bottom; then the Status Indicator's place, and the connection's state in one word. Each tab is at `#/<name>`, `#/` opening Control, its page in `features/<name>/`, a chunk loaded when first opened. The developer's pages, `#/dev/…`, are outside the shell.
+- **A tab's page** has one `h1`, which takes the focus after a change of tab and from *Skip to the content*. A tab with a control pane puts it in [`PaneLayout`](src/ui/PaneLayout.vue)'s `pane` slot, 400 px wide, and its view in the other. A tab still to come is a [`TabPlaceholder`](src/ui/TabPlaceholder.vue) naming its phase.
+- **The keyboard:** the rail is one Tab stop, moved along with the arrows, Home and End; the digits 1 to 8 open the tabs, but in a field, a list, a menu or a dialog.
+- **While the server is away** for 2 s, Waiting or Lost, a page says so in the tab's place, and the tab is kept behind it, hidden. A tab whose page couldn't be loaded is asked for again once the server is back.
+- **Each tab has a boundary:** what it throws stops it there, said, with *Load it again*.
+
 ## Its rules
 
 - **Routes are hashes,** `#/…`, and the build's base is relative: the same build runs at a server's root or under a folder. Each tab is its own chunk, loaded when first opened.
 - **Every string goes through vue-i18n,** by its key, from [`src/app/strings/en.ts`](src/app/strings/en.ts).
 - **A colour is written only in `src/ui/tokens.css`;** a test reads every other file in `src/` and refuses one.
-- **A spec fails on an uncaught error in its page, or an error or warning on its console,** but the browser's own line for a call the server refused, which the page shows, unless it was for one of the app's files, its line for a socket that couldn't connect, which the page shows as the connection Lost, and its line for a read that a server that is gone refused, whose value the page marks stale; and it asks for less motion ([`e2e/fixtures.ts`](e2e/fixtures.ts)). **axe** checks a page with `axeFaults(page)`, or what is open over it with `axeFaults(page, selector)` ([`e2e/axe.ts`](e2e/axe.ts)).
+- **A spec fails on an uncaught error in its page, or an error or warning on its console,** but the browser's own line for a call the server refused, which the page shows, unless it was for one of the app's files, its line for a socket that couldn't connect, which the page shows as the connection Lost, and its line for a call that a server that is gone refused: a read, whose value the page marks stale, or a tab's page, which the shell asks for again once the server is back; and it asks for less motion ([`e2e/fixtures.ts`](e2e/fixtures.ts)). **axe** checks a page with `axeFaults(page)`, or what is open over it with `axeFaults(page, selector)` ([`e2e/axe.ts`](e2e/axe.ts)).
 - **A unit test fails on any console output,** as Vue and its libraries say there what is wrong, and what it mounts is unmounted after it ([`test/setup.ts`](test/setup.ts)).
 - **Packages are added** with `npm install --before=<two weeks ago>`, each under a licence the owner allows (ADR-0002), and named in the phase's notes.

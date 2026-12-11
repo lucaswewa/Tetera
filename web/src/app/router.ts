@@ -1,7 +1,10 @@
 // The routes. Hash routes, so the server needs no route but the page and its files; each tab
-// is its own chunk, loaded when first opened (ADR-0035).
+// is its own chunk, loaded when first opened (ADR-0035). The tabs are the shell's (P4.04a), at
+// `#/control` and the rest, `#/` opening Control; the developer's pages are apart from it.
 import { defineAsyncComponent } from 'vue'
 import { createRouter, createWebHashHistory, type Router, type RouterHistory } from 'vue-router'
+import AppShell from './AppShell.vue'
+import { TABS } from './tabs'
 
 /** The app's router, on the page's hash unless `history` is given. */
 export function createAppRouter(history: RouterHistory = createWebHashHistory()): Router {
@@ -10,13 +13,16 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
     routes: [
       {
         path: '/',
-        name: 'welcome',
-        component: () => import('../features/welcome/WelcomePage.vue'),
+        component: AppShell,
+        children: [
+          { path: '', redirect: { name: 'control' } },
+          ...TABS.map((tab) => ({ path: tab.name, name: tab.name, component: tab.page })),
+        ],
       },
       // The developer's gallery, not in the rail (ADR-0037).
       {
         path: '/dev/gallery',
-        name: 'gallery',
+        name: 'dev-gallery',
         component: () => import('../features/dev/GalleryPage.vue'),
         props: {
           chooser: defineAsyncComponent(() => import('../features/theme/LookChooser.vue')),
@@ -24,17 +30,17 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
       },
       {
         path: '/dev/gallery/controls',
-        name: 'controls',
+        name: 'dev-controls',
         component: () => import('../features/dev/ControlsPage.vue'),
       },
       {
         path: '/dev/gallery/choosers',
-        name: 'choosers',
+        name: 'dev-choosers',
         component: () => import('../features/dev/ChoosersPage.vue'),
       },
       {
         path: '/dev/gallery/overlays',
-        name: 'overlays',
+        name: 'dev-overlays',
         component: () => import('../features/dev/OverlaysPage.vue'),
       },
       // The developer's page of Things (P4.03a′), each Thing at its own address.

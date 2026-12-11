@@ -210,3 +210,21 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] `npx playwright test e2e/things.spec.ts e2e/fixtures.spec.ts e2e/sockets.spec.ts --repeat-each 10 --workers 8` — expect 210 passed.
 - [ ] **Broken on purpose:** in `src/api/live.ts`, no read when a property's socket opens. Expect six unit tests, the W2.2 write just before the socket opened among them, and the spec of a value told without a read, to fail. Put it back.
 - [ ] **Broken on purpose:** in `src/api/live.ts`, `lose` doing nothing, so that reads go on while the connection is Lost. Expect two unit tests, and the restart spec, its refused reads counted, to fail. Put it back.
+
+## P4.04a: The shell
+
+- **Prerequisites:** as P4.03b's.
+- [ ] A debug server on 8311 serving `web/dist`, its process's id kept. Open `http://127.0.0.1:8311/` — expect `#/control`, *Control and Live View · Tetera* as the window's title, the eight tabs in the rail, Control filled with the accent, and *Online* at the rail's foot.
+- [ ] Press Tab — expect *Skip to the content*; Enter — expect the focus on *Control and Live View*.
+- [ ] Shift+Tab twice, then Tab — expect the rail, on Control. ArrowDown — expect Scan focused, Control still open; Enter — expect `#/scan`, its heading focused, the window *Scan workflow · Tetera*. End, Home, and the arrows round from end to end — expect the focus to follow; Tab — expect to leave the rail.
+- [ ] Away from a field, press 1 to 8 — expect each tab in the rail's order; Control, Scan, Gallery and Workspace with a pane 400 px wide, the others without.
+- [ ] Click each tab — expect it opened.
+- [ ] Open Control in a second window, and nothing else there. Stop the server by its id — expect *Lost* at once, and 2 s later *The server isn't answering* in the tab's place. In the second window, press Gallery — expect nothing but the page, Control still marked.
+- [ ] Start the server again on 8311 — expect *Online*, the page gone, Control as it was, and in the second window Gallery, loaded. On the console, only the browser's lines for its tries to connect again, and Gallery's file.
+- [ ] Make the window 560 px tall — expect the rail to scroll; at 720 px, to fit.
+- [ ] Stop the server by its id — expect 8311 free.
+- [ ] In `web/`, `npm test` — expect 325 passed. `npm run e2e` — expect 72 passed.
+- [ ] `npx playwright test e2e/shell.spec.ts e2e/fixtures.spec.ts --repeat-each 10 --workers 8` — expect 170 passed.
+- [ ] `npm run screenshots -- p4.04a` — expect the control, settings, rail and away pictures, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `src/features/shell/away.ts`, the page shown at once, without the 2 s wait. Expect the start-up spec, *the page without a server never flashes as the app opens*, to fail. Put it back.
+- [ ] **Broken on purpose:** in `src/features/shell/ShellRail.vue`, every tab a Tab stop and no keys of its own. Expect the keyboard spec to fail. Put it back.
