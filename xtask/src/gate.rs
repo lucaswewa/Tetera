@@ -527,11 +527,20 @@ fn web_steps(opts: &Options, reach: &Reach) -> Vec<Step> {
             format!("{why}; none in what ships, a tool's only if listed"),
             xtask("advisories"),
         ));
-        // The debug server: the API's document comes from it (P4.03a), and the specs serve it.
+        // The debug server: the API's document comes from it (P4.03a), and the specs serve it;
+        // and the fixture extension the media spec installs on its server (P4.03a′).
+        let server = [
+            "build",
+            "--locked",
+            "-p",
+            crate::e2e::SERVER,
+            "-p",
+            crate::e2e::FIXTURE,
+        ];
         steps.push(Step::new(
             "web server",
-            "the debug server: the API's document, and each spec's servers",
-            cargo(&["build", "--locked", "-p", crate::e2e::SERVER]),
+            "the debug server: the API's document, and each spec's servers; and the fixture extension the media spec installs",
+            cargo(&server),
         ));
         steps.push(Step::new(
             "web api",
@@ -993,10 +1002,17 @@ mod tests {
                 &cargo(&["xtask", "web", "licences"])
             );
             // The API's types, whatever the change reaches of the app: the server's document is
-            // made by the server built before them.
+            // made by the server built before them, with the fixture the media spec installs.
             assert_eq!(
                 action(&steps, "web server"),
-                &cargo(&["build", "--locked", "-p", "tetera-server"])
+                &cargo(&[
+                    "build",
+                    "--locked",
+                    "-p",
+                    "tetera-server",
+                    "-p",
+                    "ext-fixture-artifacts"
+                ])
             );
             assert_eq!(
                 action(&steps, "web api"),
@@ -1028,10 +1044,15 @@ mod tests {
         let at = |name: &str| found.iter().position(|n| *n == name).unwrap();
         assert!(at("web build") < at("web server"));
         assert!(at("web server") < at("web api") && at("web api") < at("web e2e"));
-        assert_eq!(
-            action(&steps, "web server"),
-            &cargo(&["build", "--locked", "-p", "tetera-server"])
-        );
+        let server = [
+            "build",
+            "--locked",
+            "-p",
+            "tetera-server",
+            "-p",
+            "ext-fixture-artifacts",
+        ];
+        assert_eq!(action(&steps, "web server"), &cargo(&server));
         assert_eq!(
             action(&steps, "web e2e"),
             &Action::Npm {

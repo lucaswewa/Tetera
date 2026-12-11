@@ -38,9 +38,17 @@ export interface Server {
   stop(): Promise<number | string | null>
 }
 
+/** What a server may be asked for beyond the usual. */
+export interface Options {
+  /** Its folder, which a server before it made: started again there, as it was configured. */
+  folder?: string
+  /** Its log kept in files, in its data root's `logs`, as the media routes serve them. */
+  log?: boolean
+}
+
 /** Its configuration: port 0, the data in `data`, the simulator on the CPU with the small
- * sensor, the shipped objectives, power as dry runs. */
-export function configuration(data: string): string {
+ * sensor, the shipped objectives, power as dry runs; and the log in files when asked. */
+export function configuration(data: string, { log = false }: Options = {}): string {
   const catalogue = join(repository, 'configs/objectives.toml')
   return [
     '[server]',
@@ -54,17 +62,21 @@ export function configuration(data: string): string {
     `catalogue = ${JSON.stringify(catalogue)}`,
     '[power]',
     'dry_run = true',
+    ...(log ? ['[log]', 'file = { dir = "logs", name = "tetera.log" }'] : []),
     '',
   ].join('\n')
 }
 
-/** Starts a server of its own, and waits until it listens. */
-export async function startServer(): Promise<Server> {
-  const folder = await mkdtemp(join(tmpdir(), 'tetera-e2e-'))
+/** Starts a server of its own, or again in `options.folder`, and waits until it listens. */
+export async function startServer(options: Options = {}): Promise<Server> {
+  const folder = options.folder ?? (await mkdtemp(join(tmpdir(), 'tetera-e2e-')))
   const config = join(folder, 'tetera.toml')
-  await writeFile(config, configuration(join(folder, 'data')))
+  if (options.folder === undefined) {
+    await writeFile(config, configuration(join(folder, 'data'), options))
+  }
   const log = join(folder, 'server.log')
-  const written = createWriteStream(log)
+  // A server started again adds to the log of the one before it.
+  const written = createWriteStream(log, { flags: 'a' })
   const child = spawn(binary, ['--config', config, '--web', dist], {
     stdio: ['ignore', 'pipe', 'pipe'],
   })

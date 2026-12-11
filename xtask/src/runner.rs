@@ -200,7 +200,7 @@ fn work_out_reach(
     if !web::present(root) {
         reach.web = None;
     } else if opts.level == Level::Phase {
-        let server = reach.packages.get(e2e::SERVER).map(String::as_str);
+        let server = e2e::server_reached(&reach.packages);
         reach.specs = e2e::select(&changed, server, &e2e::read(&root.join(web::DIR))?);
         // The specs run on the app's build, so its steps run with them.
         if let e2e::Specs::All(why) | e2e::Specs::Some(_, why) = &reach.specs {

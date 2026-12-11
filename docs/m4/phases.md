@@ -113,7 +113,7 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.02c](#p402c-choosers-and-the-tooltip) | Choosers and the tooltip | P4.02b′ | 900 | 1,170 | G1, G1w |
 | [P4.02c′](#p402c-dialogs-and-notices) | Dialogs and notices | P4.02c | 820 | 1,070 | G1, G1w |
 | [P4.03a](#p403a-the-typed-client) | The typed client | P4.02c′ | 1,265 | 1,645 | G1, G1w, G2 |
-| [P4.03a′](#p403a-the-media-routes-and-the-page-of-things) | The media routes, and the page of Things | P4.03a | 625 | 815 | G1, G1w |
+| [P4.03a′](#p403a-the-media-routes-and-the-page-of-things) | The media routes, and the page of Things | P4.03a | 625 | 815 | G1, G1w, G2 |
 | [P4.03b](#p403b-live-properties-and-the-connection) | Live properties, and the connection | P4.03a′ | 1,220 | 1,590 | G1, G1w |
 | [P4.04a](#p404a-the-shell) | The shell | P4.03b | 1,240 | 1,610 | G1, G1w |
 | [P4.04b](#p404b-the-status-jobs-and-notifications) | The status, jobs and notifications | P4.04a | 1,160 | 1,510 | G1, G1w |
@@ -702,18 +702,20 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 
 | | |
 |---|---|
-| Changes | `web/` (`api/`, `features/dev/`) |
+| Changes | `web/` (`api/`, `features/dev/`, `app/`, `e2e/`); `xtask/`, the gate's `web server` step building the fixture extension the media spec installs |
 | Depends on | P4.03a |
 | ADRs | 0039, amended |
-| Gates | G1, G1w |
-| First estimate | From the spec's P4.03a, split before its code: code 320 (the media routes typed by hand 90; the developer's page of Things, its route and strings 230) · tests 300 (the media routes 50; against a real server, each media route from a dataset and a volume the test makes 90; the page 70; in Chromium, the page by keyboard, and axe in both themes 70; the screenshots 20) · examples 0 · docs-as-code 5 · glue 0 = **625** (815 at ×1.3) |
+| Gates | G1, G1w, G2 (the gates' own code) |
+| First estimate | From the spec's P4.03a, split before its code: code 320 (the media routes typed by hand 90; the developer's page of Things, its route and strings 230) · tests 300 (the media routes 50; against a real server, each media route from a dataset and a volume the test makes 90; the page 70; in Chromium, the page by keyboard, and axe in both themes 70; the screenshots 20) · examples 0 · docs-as-code 5 · glue 0 = **625** (815 at ×1.3). **Second: 1,440** (1,870 at ×1.3): code 670 · tests 750 · docs-as-code 10 · glue 10; not split |
 
 **Goal.** The routes the server's description leaves out, typed by hand and checked against it; and a developer's page to see the client at work.
 
 **Scope.**
 
 - **The media routes,** typed by hand and checked against a real server: datasets' thumbnails and files, deep-zoom descriptors and tiles, volumes' metadata, slices and bricks, with their binary header read, and log files.
-- **A developer's page,** `#/dev/things`: each Thing's properties, as the client reads them, and its actions to run; a writable property written, and an action's input given, as JSON.
+- **The Thing Descriptions,** which the document leaves untyped, typed by hand as far as the page reads them: each Thing's properties and actions, and their paths.
+- **A developer's page,** `#/dev/things`: the Things, and each one's, at `#/dev/things/<name>`, properties, as the client reads them, and its actions to run, and to cancel while they run; a writable property written, and an action's input given, as JSON. The client is given to the app's features by `app/`.
+- **Against a real server,** the media routes reach what only an extension makes, a pyramid and a volume: the spec's server has the fixture extension `ext-fixture-artifacts` installed, as the Rust examples do, and keeps its log in files. The gate's `web server` step builds the extension with the server.
 
 **Ideas from OScope.** Its ADR-0043: the media routes wrapped by hand, and kept honest by contract tests.
 
