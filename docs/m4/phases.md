@@ -1098,7 +1098,7 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 | Depends on | P4.05a |
 | ADRs | — |
 | Gates | G1, G1w |
-| First estimate | From the spec's P4.05a, split before its code: code 200 (drawing with WebGL2 160; the live view's start and stop 40) · tests 80 (specs: a lost context, the latency) · examples 0 · docs-as-code 0 · glue 0 = **280** (365 at ×1.3). Second, at the split: 720 (code 315 · tests 400 · docs-as-code 5; 935 at ×1.3) |
+| First estimate | From the spec's P4.05a, split before its code: code 200 (drawing with WebGL2 160; the live view's start and stop 40) · tests 80 (specs: a lost context, the latency) · examples 0 · docs-as-code 0 · glue 0 = **280** (365 at ×1.3). Second, at the split: 720 (code 315 · tests 400 · docs-as-code 5; 935 at ×1.3); **again before its code: 976** (code 330 · tests 640 · docs-as-code 5 · glue 1; 1,269 at ×1.3) |
 
 **Goal.** The live view drawn with WebGL2, and the camera started and stopped from its tab.
 
