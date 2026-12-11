@@ -799,11 +799,11 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 
 | | |
 |---|---|
-| Changes | `web/`: `features/things/` (the Things' stores), `features/dev/` |
+| Changes | `web/`: `api/` (the Things' stores: one feature never imports another, ADR-0035, and every tab reads the Things), `features/dev/`, `app/` |
 | Depends on | P4.03b |
 | ADRs | 0039, amended |
 | Gates | G1, G1w |
-| First estimate | From the spec's P4.03b, split before its code: code 440 (a Thing's store 300; its composables 60; the developer's page, live 80) · tests 560 (the store on a hand-turned clock 360; the page 60; against a real server 140) · examples 0 · docs-as-code 5 · glue 0 = **1,005** (1,310 at ×1.3) |
+| First estimate | From the spec's P4.03b, split before its code: code 440 (a Thing's store 300; its composables 60; the developer's page, live 80) · tests 560 (the store on a hand-turned clock 360; the page 60; against a real server 140) · examples 0 · docs-as-code 5 · glue 0 = **1,005** (1,310 at ×1.3). **Second: 1,145** (1,490 at ×1.3): code 480 · tests 660 · docs-as-code 5; not split |
 
 **Goal.** A Thing's state in the app as the server has it, kept up by its socket.
 
