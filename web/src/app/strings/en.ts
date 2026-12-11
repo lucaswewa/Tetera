@@ -141,6 +141,13 @@ export default {
   },
   thingsPage: {
     title: 'Things',
+    connection: {
+      label: 'Connection: {state}',
+      waiting: 'Waiting',
+      online: 'Online',
+      lost: 'Lost',
+      mismatch: "Mismatch: the server's API is {server}, the app's {app}",
+    },
     intro:
       "Each of the server's Things, from its description: its properties as the client reads them, and its actions to run. Values and inputs are JSON.",
     things: 'The Things',

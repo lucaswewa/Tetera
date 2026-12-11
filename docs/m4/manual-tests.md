@@ -180,3 +180,17 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] **Broken on purpose:** in `src/api/media.ts`, the header's size read from byte 13. Expect six unit tests and the volume's spec to fail. Put it back.
 - [ ] **Broken on purpose:** in `e2e/fixtures.ts`, `appFile` matching nothing. Expect the missing asset's test *expected to fail, but passed*. Put it back.
 - [ ] `cargo xtask gate phase` — expect `web server` to build `ext-fixture-artifacts` too, and every spec run.
+
+## P4.03b: The sockets, and the connection
+
+- **Prerequisites:** as P4.03a′'s.
+- [ ] A debug server on 8311 serving `web/dist`, its process's id kept. Open `http://127.0.0.1:8311/#/dev/things/stage` — expect *Connection: Waiting*, then *Online* within a second, a green dot.
+- [ ] Stop the server by its id (SIGTERM) — expect *Lost* at once, a red dot; on the console, only the browser's lines for its tries to connect again.
+- [ ] Start it again on 8311 — expect *Online* within a second or two, without a reload.
+- [ ] Freeze it, `kill -STOP <id>` — expect *Lost* 3 s later. `kill -CONT <id>` — expect *Online* at once.
+- [ ] Kill it, `kill -KILL <id>` — expect *Lost* at once. Start it again — expect *Online*, the page never reloaded.
+- [ ] Stop the server by its id — expect 8311 free.
+- [ ] In `web/`, `npm test` — expect 266 passed. `npm run e2e` — expect 63 passed.
+- [ ] `npx playwright test e2e/sockets.spec.ts e2e/things.spec.ts e2e/fixtures.spec.ts --repeat-each 10 --workers 8` — expect 190 passed.
+- [ ] **Broken on purpose:** in `src/api/sockets.ts`, what a socket asked for not forgotten when it closes, so that it asks for nothing when it opens again. Expect two unit tests, and the restarted server's spec and page, to fail, the connection Lost. Put it back.
+- [ ] **Broken on purpose:** in `src/api/connection.ts`, no timer for the silence. Expect two unit tests, and the frozen server's spec, to fail. Put it back.

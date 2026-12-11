@@ -1,11 +1,15 @@
 // Covers: src/features/dev/ThingsPage.vue, src/api/, src/app/
 // The developer's page of Things in Chromium (P4.03a′): it passes axe in both themes; by
 // keyboard, an action is run to its end and a write is refused in the camera's words; a move is
-// cancelled from the page; and every Thing's properties are read.
+// cancelled from the page; and every Thing's properties are read. The connection's state
+// (P4.03b): Online; Lost when the server stops, and Online again when it starts, without a
+// reload; and a Mismatch with a server of another API version.
 
 import type { Page } from '@playwright/test'
+import { API_VERSION } from '../src/api/version.ts'
 import { axeFaults } from './axe.ts'
 import { expect, test } from './fixtures.ts'
+import { removeServer, startServer } from './server.ts'
 
 const property = (page: Page, name: string) => page.locator(`[data-property="${name}"]`)
 const action = (page: Page, name: string) => page.locator(`[data-action="${name}"]`)
@@ -92,4 +96,48 @@ test("every Thing's properties are read, each a value", async ({ page }) => {
     await expect(page.locator('[data-property] output')).not.toContainText(['Reading…'])
     await expect(page.locator('[data-property] output.unread'), name).toHaveCount(0)
   }
+})
+
+test('the connection is Online, Lost when the server stops, and Online again without a reload', async ({
+  page,
+}) => {
+  // A server of the test's own, as it is stopped and started again on its port.
+  let server = await startServer()
+  try {
+    await page.goto(`${server.url}/#/dev/things/stage`)
+    const connection = page.locator('.connection')
+    await expect(connection).toHaveAttribute('data-state', 'online')
+    await expect(connection).toHaveText('Connection: Online')
+    // The page tries again while the server is away, each try a line on the console, which the
+    // fixture passes over: the page shows it.
+    const tried = page.waitForEvent('console', {
+      predicate: (line) => line.text().startsWith('WebSocket connection to'),
+      timeout: 5_000,
+    })
+    expect(await server.stop()).toBe(0)
+    await expect(connection).toHaveAttribute('data-state', 'lost', { timeout: 3_000 })
+    await expect(connection).toHaveText('Connection: Lost')
+    await tried
+    server = await startServer({ folder: server.folder, port: server.port })
+    await expect(connection).toHaveAttribute('data-state', 'online', { timeout: 20_000 })
+    await expect(page.locator('h2')).toHaveText('stage')
+  } finally {
+    await server.stop()
+    await removeServer(server)
+  }
+})
+
+test('a server of another API version is a Mismatch, both versions said', async ({ page }) => {
+  await page.route('**/openapi.json', async (route) => {
+    const answer = await route.fetch()
+    const document = (await answer.json()) as { info: { version: string } }
+    document.info.version = '0.0.1'
+    await route.fulfill({ response: answer, json: document })
+  })
+  await page.goto('/#/dev/things')
+  const connection = page.locator('.connection')
+  await expect(connection).toHaveAttribute('data-state', 'mismatch')
+  await expect(connection).toHaveText(
+    `Connection: Mismatch: the server's API is 0.0.1, the app's ${API_VERSION}`,
+  )
 })

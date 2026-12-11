@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-10
-- Phase: P4.03a: the types, the client and actions, decisions 1 to 7; P4.03a′: the media routes, the Things' descriptions and the client given to the features, decisions 8 to 10; P4.03b amends it
+- Phase: P4.03a: the types, the client and actions, decisions 1 to 7; P4.03a′: the media routes, the Things' descriptions and the client given to the features, decisions 8 to 10; P4.03b: the sockets and the connection, decisions 11 and 12; P4.03b′ amends it
 
 ## Context
 
@@ -17,6 +17,8 @@
 
   A call can also have no answer.
 - **An action is posted, and answered 201 with its invocation,** which ends `completed`, `error` or `cancelled`. It is cancelled by `DELETE /action_invocations/{id}`, which the action sees at its next check; one that has ended answers 503.
+- **Each Thing has a WebSocket,** `/{thing}/ws`, from teta-wot v0.2.0 (P4.03b). A client asks with `addPropertyObservation` and `addEventSubscription`, the names as a message's keys; the server tells `propertyStatus`, `event`, with its time, and an error `response` for a name that isn't there or can't be observed, and skips the rest of that message. It has no unsubscribe, and sends no first value. It closes each socket with 1001 when it shuts down. Of the 58 properties, 18 can be observed; four Things have events. Its broker keeps five messages for a client, and drops the newest when they wait.
+- **The `status` Thing sets its status each second,** and its socket tells each one: the server's only heartbeat, as there is no health route and no ping (Q79).
 - **OScope's ADR-0043,** read under ADR-0002: the types generated and committed, with a stale check; a wrapper with a time limit and one error model; actions followed by polling with a growing wait.
 
 ## Decision
@@ -56,6 +58,21 @@ A caller that aborts while an invocation is followed has its cancel sent to the 
 
 **10. The client is given to the features by `app/`,** under the key `API`, calling the server that served the page; a component takes it with `useApi()`, and a test gives its own.
 
+**11. One socket for each Thing in use,** shared by all who follow it (`src/api/sockets.ts`):
+- **it opens** with its first listener, and closes after its last, with 1000;
+- **it asks for each name its listeners follow, once, each in a message of its own,** so that the server's refusal of one name skips no other; and again each time it opens, as the server forgets. A listener that leaves is no longer told; what only it followed is asked for no more once the socket opens again;
+- **it tells each listener** the values and events it follows, as they come, an event with its time; a refusal of a name it follows; that the socket opened, once it has asked for what the listener follows, so that what it keeps is read again, as the server sends no first value; and that it closed;
+- **closed by the server, or failing to open,** it opens again after 250 ms, then twice as long each time, up to 10 s; once it has stayed open 5 s, the next wait is 250 ms again;
+- **its messages are read as they come,** so that five never wait on the server.
+
+**12. The connection's state, from the `status` Thing's socket** (`src/api/connection.ts`), its status followed:
+- **Waiting** before the first message;
+- **Online** at each message;
+- **Lost** after 3 s without one, or as soon as the socket closes; Online again at the next message, which comes only once the socket has asked again;
+- **Mismatch** while the server's API version isn't the one the app's types were made from, `API_VERSION`. The version is read from the server's document each time the socket opens, as a server started again may be another; one that can't be read is no mismatch. Lost is said before Mismatch, as a server that isn't there can't mismatch.
+
+`app/` gives the connection to the features under `CONNECTION`, and the first that takes it with `useConnection()` starts it. The specs' fixture passes over the browser's line for a socket that couldn't connect, as the page shows it as Lost, and tries again.
+
 Decision 7 holds for these too: what the unit tests are given, `test/media.json` and `test/things.json`, was taken from a server, and `e2e/media.spec.ts` holds it to a real one. Its server keeps its log in files, and has the fixture extension `ext-fixture-artifacts` installed, as the Rust examples do, since only an extension makes a pyramid or a volume; the gate's `web server` step builds the extension with the server, and a change to it runs every spec, as a change to the server does.
 
 ## Consequences
@@ -71,7 +88,12 @@ Decision 7 holds for these too: what the unit tests are given, `test/media.json`
   - Actions are followed by looking, not told: their end is seen up to 1 s late.
   - Paths that are themselves a type's parameter are beyond openapi-fetch's own types: `read`, `write` and `start` hold them by their own, and cast inside.
   - The media routes and the Things' descriptions are typed by hand: they are kept honest by a spec, not by the compiler, and a change on the server shows only when the spec runs.
+  - A socket for each Thing in use, not one for the server, as teta-wot serves them; and each name in a message of its own.
+  - A server that stops tells its sockets at once; one that hangs is Lost only after 3 s.
+  - The server's whole document, about 400 KB, is read at each opening of the status socket for its version.
 - **To watch:**
+  - **A health route, a ping, or the version in a header:** then the connection needs neither the status Thing's second nor the document.
+  - **An unsubscribe in teta-wot:** then a listener that leaves would ask the server to stop telling it.
   - **A media route, or the descriptions, given a schema in the server's document:** then its hand-written type goes.
   - **A browser on a big-endian computer:** a volume's 16-bit and float voxels would need reading byte by byte.
   - **A start given up before its answer:** the invocation is made on the server, but its id isn't known to cancel. The caller's abort stops the post; the action runs on.

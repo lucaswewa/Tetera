@@ -1,6 +1,6 @@
 // A tetera-server of its own (ADR-0036, Q76), for a spec or the screenshots: the debug build,
 // with a configuration, data root and scratch of its own, on a port the system picks, read
-// from its listening line. Stopped by its process's id.
+// from its listening line, or on the port of the server before it. Stopped by its process's id.
 
 import { spawn } from 'node:child_process'
 import { createWriteStream } from 'node:fs'
@@ -30,6 +30,10 @@ const LISTENING = 'tetera-server: listening on http://'
 export interface Server {
   /** Where it listens: `http://127.0.0.1:<port>`. */
   url: string
+  /** Its port. */
+  port: number
+  /** Its process's id. */
+  pid: number
   /** Its own folder: its configuration, data root, scratch and log. */
   folder: string
   /** Its log: what it wrote to standard output and error. */
@@ -44,15 +48,18 @@ export interface Options {
   folder?: string
   /** Its log kept in files, in its data root's `logs`, as the media routes serve them. */
   log?: boolean
+  /** Its port, rather than one the system picks: the port of the server before it, for what
+   * was connected to that one to find this one. */
+  port?: number
 }
 
-/** Its configuration: port 0, the data in `data`, the simulator on the CPU with the small
- * sensor, the shipped objectives, power as dry runs; and the log in files when asked. */
-export function configuration(data: string, { log = false }: Options = {}): string {
+/** Its configuration: port 0 unless told, the data in `data`, the simulator on the CPU with the
+ * small sensor, the shipped objectives, power as dry runs; and the log in files when asked. */
+export function configuration(data: string, { log = false, port = 0 }: Options = {}): string {
   const catalogue = join(repository, 'configs/objectives.toml')
   return [
     '[server]',
-    'port = 0',
+    `port = ${port}`,
     '[data]',
     `root = ${JSON.stringify(data)}`,
     '[simulator]',
@@ -73,6 +80,9 @@ export async function startServer(options: Options = {}): Promise<Server> {
   const config = join(folder, 'tetera.toml')
   if (options.folder === undefined) {
     await writeFile(config, configuration(join(folder, 'data'), options))
+  } else if (options.port !== undefined) {
+    const before = await readFile(config, 'utf8')
+    await writeFile(config, before.replace(/^port = \d+$/m, `port = ${options.port}`))
   }
   const log = join(folder, 'server.log')
   // A server started again adds to the log of the one before it.
@@ -117,7 +127,7 @@ export async function startServer(options: Options = {}): Promise<Server> {
     }
     return ended
   }
-  return { url, folder, log, stop }
+  return { url, port: Number(new URL(url).port), pid: child.pid ?? 0, folder, log, stop }
 }
 
 /** Removes a stopped server's folder. */
