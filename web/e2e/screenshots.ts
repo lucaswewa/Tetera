@@ -279,6 +279,41 @@ const PAGES: Record<string, Record<string, Shot>> = {
       },
     },
   },
+  'p4.05a2': {
+    // The live view drawn with WebGL2, the camera started with its Start, and Stop offered; and
+    // the camera stopped, with Start. The notice of the debug server's camera dropping frames
+    // closed.
+    live: {
+      route: '#/control',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await page.getByRole('button', { name: 'Start' }).click()
+        await page.getByRole('button', { name: 'Stop' }).waitFor()
+        await page.waitForFunction(
+          () => Number(document.querySelector<HTMLElement>('.live')?.dataset.drawn) >= 5,
+          null,
+          { timeout: 30_000 },
+        )
+        await closeNotices(page)
+        await page.mouse.move(0, 0)
+      },
+    },
+    stopped: {
+      route: '#/control',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        // The camera as the picture before left it, streaming: stopped with its Stop.
+        const button = page.locator('.live .bar button:enabled')
+        await button.waitFor()
+        if ((await button.textContent())?.includes('Stop')) await button.click()
+        await page.locator('.live [role="status"]').waitFor()
+        // Its numbers once no frame has come for 2 s: none drawn in the last second.
+        await page.locator('.live[data-stale="true"]').waitFor()
+        await closeNotices(page)
+        await page.mouse.move(0, 0)
+      },
+    },
+  },
   'p4.05a': {
     // The live view: the simulator's slide as the camera streams it, and the view's numbers; the
     // notice of the debug server's camera dropping frames closed.

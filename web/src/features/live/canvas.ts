@@ -1,5 +1,5 @@
 // A frame on the live view's 2D canvas (P4.05a): fitted whole to the view, its shape kept, and
-// centred. WebGL2 comes with P4.05a′, this as its fallback.
+// centred. WebGL2's fallback (P4.05a′).
 
 /** Where a `width` × `height` image goes in a `viewWidth` × `viewHeight` view: fitted, centred. */
 export function fit(width: number, height: number, viewWidth: number, viewHeight: number) {

@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-11
-- Phase: P4.05a; P4.05a′ adds WebGL2 and Start and Stop
+- Phase: P4.05a; amended in P4.05a′, WebGL2, Start and Stop, and the latency measured
 
 ## Context
 
@@ -34,7 +34,7 @@
 5. **Stale** is no frame for three frame gaps, and at least 2 s: a long exposure looks slow, not broken. Before any frame, the view says it is waiting.
 6. **It rests** while the page is hidden, or while the view has no area, as when the shell hides the tab while the server is lost (P4.04a): the worker closes the socket, and the server's session with it, and opens it again when the view shows. **Leaving the tab stops the view:** it asks the worker to close, and ends it once the close has gone, or after 1 s, since a worker ended at once may not send it.
 7. **The previews are provided to the app** as its client and sockets are (`PREVIEWS`): the stream's address and a worker for each, so that a test gives workers by hand.
-8. **Drawing** is a 2D canvas, the frame fitted whole and centred (P4.05a); WebGL2, one textured quad with this as its fallback, comes with P4.05a′.
+8. **Drawing** is a 2D canvas, the frame fitted whole and centred (P4.05a); WebGL2 since P4.05a′, with this as its fallback (below).
 
 ## Consequences
 
@@ -46,7 +46,7 @@
 - **Costs:**
   - a worker for each live view;
   - each acknowledgement sends the whole state again;
-  - the way from the server to the page isn't measured, as no one clock spans it.
+  - the way from the server to the page isn't measured in the view, as no one clock spans it; it is measured on localhost with a browser in WSL (below).
 - **To watch:**
   - **`OffscreenCanvas`** could draw in the worker too, but P4.05b's overlays are drawn by the page, where the frame is;
   - a page frozen rather than hidden, which may not say so: the server's two frames in flight wait for it.
@@ -57,3 +57,20 @@
 - **Acknowledging on arrival:** the server would race ahead of what the page has shown, and a busy page would see stale frames.
 - **The page's clock against the header's UTC times:** a latency from exposure to paint at once, but WSL2's clocks are seconds apart and drift (ADR-0019 §8).
 - **An `<img>` per frame,** or MJPEG: a decode the page can't see the end of, and no acknowledgement after the paint.
+
+## Amendment, P4.05a′: WebGL2, Start and Stop, and the latency measured
+
+- **WebGL2 draws the frame** (`features/live/webgl.ts`): one quad of two triangles, the frame its texture, uploaded with each draw. It is filtered linearly and clamped at its edges, in a viewport fitted as the 2D canvas's is. The context is asked for without antialiasing, depth or stencil, which a picture doesn't use. The quad's corners are read through the context's own vertex array: nothing else is drawn.
+- **The 2D canvas where WebGL2 is refused** (`renderer.ts`): the browser gives no context, as with WebGL turned off or a GPU blocklisted. The view says which it draws with in `data-renderer`, for the specs and for a user's report.
+- **A lost context is made again:** the renderer lets the browser restore it, and holds nothing meanwhile. Frames go on coming and are acknowledged, though nothing is drawn, so the server isn't held up; a loss is short. Once restored, the program, buffer and texture are made again and the frame shown is drawn again, before the next.
+- **Start and Stop,** one button under the view, start and stop the camera with `camera.start_streaming` and `stop_streaming`. It follows the camera's `streaming` property, observed, so that a start from elsewhere shows too:
+  - Start while the camera is stopped, Stop while it streams;
+  - disabled until `streaming` is known, while its value is stale or the connection lost, and while the action asked is running. *Starting…* or *Stopping…* says which;
+  - `streaming` read again once the action completes, rather than waiting for its event;
+  - a refusal is a notice in the server's words, and the button is offered again.
+- **A stopped camera is said,** *The camera is stopped.*, in place of *Waiting* or late. Once no frame has come for 2 s or more, the rate is 0: none was drawn in the last second.
+- **The latency from exposure end to paint is measured** by `npm run latency`, outside the specs. Its Chromium runs in WSL, beside the server, on the same clock, so the header's exposure end in UTC can be set against the page's clock after the paint. The alternative ruled out above still holds for a browser on Windows. The server's exposure to acknowledgement, on its own clock, checks it: the two differ by the acknowledgement's way back and the paint.
+- **Costs:**
+  - a texture uploaded with each frame, from a bitmap the GPU may already hold;
+  - while a context is lost, frames are acknowledged that weren't seen;
+  - Start and Stop act on the instrument, not on the view: a second window's view sees its camera stop too.

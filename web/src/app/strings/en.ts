@@ -77,9 +77,13 @@ export default {
   },
   live: {
     label: "The camera's live view",
-    controls:
-      "The camera's controls come with P4.05a′ and P4.06; until then, start it on the developer's page of Things.",
-    waiting: 'Waiting for frames: is the camera streaming?',
+    controls: "The camera's and the stage's panels come with P4.06.",
+    start: 'Start',
+    starting: 'Starting…',
+    stop: 'Stop',
+    stopping: 'Stopping…',
+    stopped: 'The camera is stopped.',
+    waiting: 'Waiting for the first frame.',
     stale: 'No new frame for a while: the stream has stopped, or is slow.',
     refused: 'The live view stopped: {why}',
     rate: 'Rate',

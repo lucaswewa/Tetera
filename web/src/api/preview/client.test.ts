@@ -132,6 +132,15 @@ describe('the preview on the page', () => {
     expect(numbers().stale).toBe(false)
     pass(1)
     expect(numbers().stale).toBe(true)
+    // Four a second, then none: stale after 2 s, and none drawn in the last second.
+    for (const sequence of [3, 4, 5]) {
+      pass(250)
+      arrives(sequence)
+      paint()
+    }
+    expect(numbers().rate).toBe(4)
+    pass(2_000)
+    expect(numbers()).toMatchObject({ stale: true, rate: 0 })
   })
 
   it('rests: its socket closed, the frame waiting dropped and those after it closed', () => {
