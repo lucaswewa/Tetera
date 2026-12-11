@@ -3,13 +3,15 @@
 // the one at `#/dev/things/<name>` at work through the client: its properties read, a writable
 // one written as JSON, and its actions run with an input in JSON, followed to their end, and
 // cancelled while they run. What the server refuses is shown in its words. Leaving the page
-// cancels what it still follows, as any caller's abort does.
+// cancels what it still follows, as any caller's abort does. Above them, the connection's state
+// (P4.03b).
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { cancel, follow } from '../../api/actions'
 import { ApiError } from '../../api/errors'
 import { useApi } from '../../api/client'
+import { useConnection } from '../../api/connection'
 import {
   descriptions,
   formFor,
@@ -43,6 +45,14 @@ const api = useApi()
 const route = useRoute()
 const things = ref<Record<string, ThingDescription>>()
 const unread = ref('')
+const connection = useConnection()
+/** The connection's state in words, a mismatch with both versions. */
+const connectionSaid = computed(() =>
+  t(`thingsPage.connection.${connection.state.value}`, {
+    server: connection.version.value ?? '',
+    app: connection.wanted,
+  }),
+)
 const properties = reactive<Record<string, PropertyState>>({})
 const actions = reactive<Record<string, ActionState>>({})
 const leaving = new AbortController()
@@ -194,6 +204,10 @@ watch(
   <main class="things">
     <h1>{{ t('thingsPage.title') }}</h1>
     <p class="intro">{{ t('thingsPage.intro') }}</p>
+    <p class="connection" role="status" :data-state="connection.state.value">
+      <span class="dot" aria-hidden="true"></span>
+      {{ t('thingsPage.connection.label', { state: connectionSaid }) }}
+    </p>
     <p v-if="unread !== ''" class="unread" role="alert">{{ unread }}</p>
 
     <nav v-if="things" :aria-label="t('thingsPage.things')">
@@ -385,5 +399,30 @@ code {
 .unread,
 .failed {
   color: var(--danger);
+}
+
+.connection {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.dot {
+  inline-size: 0.625rem;
+  block-size: 0.625rem;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+[data-state='online'] .dot {
+  background: var(--success);
+}
+
+[data-state='lost'] .dot {
+  background: var(--danger);
+}
+
+[data-state='mismatch'] .dot {
+  background: var(--warning);
 }
 </style>

@@ -1,6 +1,6 @@
 // The developer's page of Things (P4.03a′): the Things listed, the chosen one's properties read,
 // a write refused in the server's words, and an action run to its end, failing, and cancelled,
-// against a server that answers as a real one did.
+// against a server that answers as a real one did; and the connection's state (P4.03b).
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
@@ -9,6 +9,9 @@ import answers from '../../../test/answers.json'
 import { answering, response, type Recorded } from '../../../test/fetch'
 import things from '../../../test/things.json'
 import { API, type Api } from '../../api/client'
+import { CONNECTION, Connection } from '../../api/connection'
+import { API_VERSION } from '../../api/version'
+import { fakeSockets, valueOf } from '../../../test/sockets'
 import ThingsPage from './ThingsPage.vue'
 
 /** Strings as their keys, but those with values, which the test reads. */
@@ -24,6 +27,13 @@ const keys = () =>
           unreadValue: 'unread value {message}',
           notJson: 'not JSON {why}',
           status: { completed: 'completed {output}', failed: 'failed {message}' },
+          connection: {
+            label: 'connection {state}',
+            waiting: 'waiting',
+            online: 'online',
+            lost: 'lost',
+            mismatch: 'mismatch {server} {app}',
+          },
         },
       },
     },
@@ -39,6 +49,7 @@ const DEFAULTS: Record<string, Recorded> = {
   'GET /camera/exposure': answers.read,
   'GET /camera/pixel_format': json({ kind: 'mono8' }),
   'GET /status/status': json({ overall: 'ok' }),
+  'GET /openapi.json': json({ info: { version: API_VERSION } }),
 }
 
 /** A server: the descriptions recorded, and the answers a test gives, by "METHOD /path"; each
@@ -55,13 +66,18 @@ function server(given: Record<string, Recorded | (() => Recorded)> = {}) {
   return { api, asked }
 }
 
-/** The page at `path`, on the app's route for it, given `api`. */
-async function show(api: Api, path = '/dev/things/camera') {
+/** The page at `path`, on the app's route for it, given `api` and fake sockets; its
+ * connection's sockets are `fake`'s. */
+async function show(api: Api, path = '/dev/things/camera', fake = fakeSockets()) {
   const routes = [{ path: '/dev/things/:thing?', name: 'things', component: ThingsPage }]
   const router = createRouter({ history: createMemoryHistory(), routes })
   await router.push(path)
+  const connection = new Connection(api, fake.sockets)
   const page = mount(ThingsPage, {
-    global: { plugins: [router, keys()], provide: { [API as symbol]: api } },
+    global: {
+      plugins: [router, keys()],
+      provide: { [API as symbol]: api, [CONNECTION as symbol]: connection },
+    },
   })
   await flushPromises()
   return page
@@ -231,5 +247,33 @@ describe('the page of Things', () => {
     await vi.waitFor(() => expect(asked).toContain(`GET /action_invocations/${id}`))
     page.unmount()
     await vi.waitFor(() => expect(asked).toContain(`DELETE /action_invocations/${id}`))
+  })
+
+  it("shows the connection's state: waiting, online, lost, and a mismatch with both versions", async () => {
+    const fake = fakeSockets()
+    let version = API_VERSION
+    const { api } = server({ 'GET /openapi.json': () => json({ info: { version } }) })
+    const page = await show(api, '/dev/things/camera', fake)
+    const said = () => {
+      const shown = page.get('.connection')
+      return [shown.attributes('data-state'), shown.text(), shown.attributes('role')]
+    }
+    expect(said()).toEqual(['waiting', 'connection waiting', 'status'])
+    fake.last('status').open()
+    await flushPromises()
+    fake.last('status').tell(valueOf('status', { level: 'ok' }))
+    await flushPromises()
+    expect(said()).toEqual(['online', 'connection online', 'status'])
+    vi.useFakeTimers()
+    fake.last('status').drop(1001)
+    await flushPromises()
+    expect(said()).toEqual(['lost', 'connection lost', 'status'])
+    version = '0.2.0'
+    await vi.advanceTimersByTimeAsync(250)
+    fake.last('status').open()
+    await vi.advanceTimersByTimeAsync(0)
+    fake.last('status').tell(valueOf('status', { level: 'ok' }))
+    await flushPromises()
+    expect(said()).toEqual(['mismatch', `connection mismatch 0.2.0 ${API_VERSION}`, 'status'])
   })
 })

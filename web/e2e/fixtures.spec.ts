@@ -2,7 +2,7 @@
 // What the fixture gives every spec (ADR-0035, ADR-0038): less motion asked for, and an uncaught
 // error in the page, or an error or warning on its console, failing the test; but not the
 // browser's line for a call the server refused (P4.03a′), unless it was for one of the app's own
-// files.
+// files; nor its line for a socket that couldn't connect (P4.03b).
 
 import { expect, test } from './fixtures.ts'
 
@@ -64,6 +64,19 @@ test('lets the server refuse a call, which the browser writes as an error', asyn
     page.evaluate(() => fetch('/camera/exposure', { method: 'PUT', body: '50000' })),
   ])
   expect(line.text()).toMatch(/status of 422/)
+})
+
+test('lets a socket fail to connect, which the browser writes as an error', async ({ page }) => {
+  await page.goto('/')
+  const [line] = await Promise.all([
+    page.waitForEvent('console'),
+    page.evaluate(() => {
+      // A port the browser won't open: the line is the same as for a server that isn't there.
+      const socket = new WebSocket(`ws://${location.hostname}:1/status/ws`)
+      return new Promise((resolve) => (socket.onclose = resolve))
+    }),
+  ])
+  expect(line.text()).toMatch(/^WebSocket connection to 'ws:\/\/.+:1\/status\/ws' failed: /)
 })
 
 test("fails a test whose page can't load one of the app's own files", async ({ page }) => {

@@ -40,7 +40,7 @@ Surveys of the server found what a browser app lacks. **Each gap is closed in th
 | The server doesn't say which port the system gave it | Tests that each start a server | P4.01b |
 | The OpenAPI document is built only by a running server | Types generated, and checked in the gate | P4.03a |
 | No health route, and the observation socket sends no pings | The connection's state | P4.03b, from the `status` Thing's updates, one a second |
-| One observation socket per Thing; no unsubscribe; no first value on subscribing; a slow client's newest message is dropped when five wait | Live properties | P4.03b, handled by the client |
+| One observation socket per Thing; no unsubscribe; no first value on subscribing; a slow client's newest message is dropped when five wait | Live properties | P4.03b and P4.03b′, handled by the client |
 | The media routes and the preview stream are not in the OpenAPI document | The Gallery, the viewers, the live view | P4.03a′ and P4.05a, typed by hand and checked against a real server |
 | The live statistics' region, row and column are fixed when the server starts | An ROI's statistics and a profile where the user points | P4.05b |
 
@@ -114,8 +114,9 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.02c′](#p402c-dialogs-and-notices) | Dialogs and notices | P4.02c | 820 | 1,070 | G1, G1w |
 | [P4.03a](#p403a-the-typed-client) | The typed client | P4.02c′ | 1,265 | 1,645 | G1, G1w, G2 |
 | [P4.03a′](#p403a-the-media-routes-and-the-page-of-things) | The media routes, and the page of Things | P4.03a | 625 | 815 | G1, G1w, G2 |
-| [P4.03b](#p403b-live-properties-and-the-connection) | Live properties, and the connection | P4.03a′ | 1,220 | 1,590 | G1, G1w |
-| [P4.04a](#p404a-the-shell) | The shell | P4.03b | 1,240 | 1,610 | G1, G1w |
+| [P4.03b](#p403b-the-sockets-and-the-connection) | The sockets, and the connection | P4.03a′ | 1,090 | 1,420 | G1, G1w |
+| [P4.03b′](#p403b-live-properties) | Live properties | P4.03b | 1,005 | 1,310 | G1, G1w |
+| [P4.04a](#p404a-the-shell) | The shell | P4.03b′ | 1,240 | 1,610 | G1, G1w |
 | [P4.04b](#p404b-the-status-jobs-and-notifications) | The status, jobs and notifications | P4.04a | 1,160 | 1,510 | G1, G1w |
 | [P4.05a](#p405a-the-preview-client) | The preview client | P4.04b | 1,280 | 1,660 | G1, G1w |
 | [P4.05b](#p405b-zoom-pan-and-the-overlays) | Zoom, pan and the overlays | P4.05a | 1,400 | 1,820 | G1, G1w |
@@ -129,7 +130,7 @@ Built in P4.01a and P4.01b, from plan §8:
 | 0036 | Serving the app, and testing it end to end | P4.01b |
 | 0037 | Design tokens and themes | P4.02a, amended in P4.02a′ |
 | 0038 | Components on reka-ui | P4.02b, amended in P4.02b′, P4.02c and P4.02c′ |
-| 0039 | The typed client and live properties | P4.03a, amended in P4.03a′ and P4.03b |
+| 0039 | The typed client and live properties | P4.03a, amended in P4.03a′, P4.03b and P4.03b′ |
 | 0040 | The preview client | P4.05a, amended in P4.05b |
 
 The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01), 0043 (the Tucsen driver, P5.03) and 0044 (packaging and release, P5.07).
@@ -674,7 +675,7 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 - a wrapper with a time limit and one error model;
 - actions followed by polling with a growing wait.
 
-**Out of scope.** The media routes and the page of Things (P4.03a′). Sockets, observed properties and the connection (P4.03b).
+**Out of scope.** The media routes and the page of Things (P4.03a′). Sockets, observed properties and the connection (P4.03b and P4.03b′).
 
 **Try it.** `npm run api:check`: in step. A property's description changed in the server, and the server built again: the check fails, and names the line. `npm run e2e -- e2e/contract.spec.ts`: the camera's properties read, `start_streaming` followed to its end, a refused write with the fields the server named, and a move cancelled on the server when its caller gives up.
 
@@ -719,7 +720,7 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 
 **Ideas from OScope.** Its ADR-0043: the media routes wrapped by hand, and kept honest by contract tests.
 
-**Out of scope.** Sockets and live properties (P4.03b); a viewer for tiles or volumes.
+**Out of scope.** Sockets and live properties (P4.03b and P4.03b′); a viewer for tiles or volumes.
 
 **Try it.** `#/dev/things`: the camera's properties read; `start_streaming` run and followed to its end, then `stop_streaming`; a write the server refuses, with its reason.
 
@@ -739,43 +740,86 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 
 ---
 
-## P4.03b: Live properties, and the connection
+## P4.03b: The sockets, and the connection
 
 | | |
 |---|---|
-| Changes | `web/`: `api/` (the Things' sockets, the connection), `features/things/` (the Things' stores), `features/dev/` |
+| Changes | `web/`: `api/` (the Things' sockets, the connection), `features/dev/`, `app/`, `e2e/` (a server started again on its port) |
 | Depends on | P4.03a′ |
 | ADRs | 0039, amended |
 | Gates | G1, G1w |
-| First estimate | code 560 (the sockets 200; a Thing's store 230; the connection 80; the developer's page, live 50) · tests 660 (the sockets against a fake 260; the store 240; against a real server 160) · examples 0 · docs-as-code 0 · glue 0 = **1,220** (1,590 at ×1.3) |
+| First estimate | code 560 (the sockets 200; a Thing's store 230; the connection 80; the developer's page, live 50) · tests 660 (the sockets against a fake 260; the store 240; against a real server 160) · examples 0 · docs-as-code 0 · glue 0 = **1,220** (1,590 at ×1.3). **Second, the whole: 2,095 (2,725 at ×1.3); split before its code,** the Things' stores and the page's live values becoming P4.03b′: P4.03b is 1,090 (code 370 · tests 710 · docs-as-code 10; 1,420 at ×1.3) |
 
-**Goal.** A Thing's state in the app as the server has it, kept up by its socket, and the connection's state known.
+**Goal.** The Things' sockets, shared and kept open, and the connection's state known.
 
 **Scope.**
 
 - **The sockets:**
   - one WebSocket per Thing in use, `/{thing}/ws`, opened with its first listener and closed after its last;
-  - it subscribes again each time it opens;
-  - it reconnects after 250 ms, each wait twice the last, up to 10 s, and starts again from 250 ms once it has stayed open 5 s.
-  
+  - it subscribes again each time it opens, each name once, and only to what can be observed: the server skips the rest of a message after a name it refuses;
+  - it reconnects after 250 ms, each wait twice the last, up to 10 s, and starts again from 250 ms once it has stayed open 5 s;
+  - it tells its listeners when it opens, so that what they keep can be read again, as the server sends no first value.
+
   The server has no unsubscribe, so a listener that leaves is dropped by the app.
+- **The connection's state:**
+  - **Online:** the `status` Thing's socket brings its status each second;
+  - **Lost:** after 3 s without a message, or when the socket closes. Online again at the next message;
+  - **Waiting:** before the first message;
+  - **Mismatch:** when the server's API version (`/openapi.json`, read once when connecting) isn't the one the app's types were made from.
+- **The server's slow-client rule:** when five messages wait, the newest is dropped, so the app reads its sockets at once.
+- **`#/dev/things`** shows the connection's state.
+
+**Ideas from OScope.** Its ADR-0044: one shared socket per Thing, opened with its first listener, asking again for all it was asked each time it opens, and its waits.
+
+**Out of scope.** The Things' stores and live values (P4.03b′). Where the app shows the connection's state (P4.04a), and the status (P4.04b).
+
+**Try it.** `#/dev/things`:
+
+- Online, within a second;
+- stop the server: Lost;
+- start it again: Online, without a reload.
+
+**Done when.**
+
+- The connection reads Lost within 3 s of the server stopping, and Online when it is back, its subscriptions made again without a reload.
+- A server whose API version isn't the app's reads Mismatch.
+
+**Tests.**
+
+- The sockets against a fake: subscribing, reconnecting and its waits, resubscribing, closing after the last listener.
+- The connection: Waiting, Online, Lost by silence and by a close, Online again, Mismatch.
+- Against a real server: the server stopped and started on its port, Lost and Online, an observed value after the restart; the version.
+- **Broken on purpose:** with the resubscribe removed, the test of the restarted server fails.
+
+**Open questions.** Q79.
+
+---
+
+## P4.03b′: Live properties
+
+| | |
+|---|---|
+| Changes | `web/`: `features/things/` (the Things' stores), `features/dev/` |
+| Depends on | P4.03b |
+| ADRs | 0039, amended |
+| Gates | G1, G1w |
+| First estimate | From the spec's P4.03b, split before its code: code 440 (a Thing's store 300; its composables 60; the developer's page, live 80) · tests 560 (the store on a hand-turned clock 360; the page 60; against a real server 140) · examples 0 · docs-as-code 5 · glue 0 = **1,005** (1,310 at ×1.3) |
+
+**Goal.** A Thing's state in the app as the server has it, kept up by its socket.
+
+**Scope.**
+
 - **A Thing's store,** made from its description:
   - **observable properties** are kept by the socket;
   - **the others** are read at the quickest interval anyone asks for, 1 s by default, and read again after any event from the Thing, at most once every 250 ms, with a last read after a burst (OScope's W4.1);
   - **every property is read again** when the socket opens, or starts observing it, as the server sends no first value: OScope's W2.2 lost a write made 18 ms after its socket opened;
   - **a write shows at once,** and goes back, with the server's reason, if it is refused;
   - **events** go to their listeners, with their time.
-- **The connection's state:**
-  - **Online:** the `status` Thing's socket brings its status each second;
-  - **Lost:** after 3 s without a message, or when the socket closes. Online again at the next message;
-  - **Waiting:** before the first message;
-  - **Mismatch:** when the server's API version (`/openapi.json`, read once when connecting) isn't the one the app's types were made from.
-- **The server's slow-client rule:** when five messages wait, the newest is dropped, so the app reads its sockets at once, and reads again after a reconnect.
-- **`#/dev/things`** shows each value live, and the connection's state.
+- **The server's slow-client rule:** a message dropped while five waited is made up by reading again after a reconnect.
+- **`#/dev/things`** shows each value live.
 
 **Ideas from OScope.** Its ADR-0044:
 
-- one shared socket per Thing;
 - a store per Thing;
 - writes shown at once and rolled back;
 - the read-again rules its W2.2 and W4.1 notes found.
@@ -785,25 +829,18 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 **Try it.** `#/dev/things`:
 
 - set the exposure from another client, `curl -X PUT localhost:8310/camera/exposure -d 12`, and watch it change;
-- stop the server: Lost;
-- start it: Online, and the values back without a reload.
+- stop the server, then start it: the values back without a reload.
 
 **Done when.**
 
 - A value set by another client shows within a second.
-- The connection reads Lost within 3 s of the server stopping, and Online when it is back, its subscriptions made again without a reload.
 - A refused write goes back, with the server's reason.
 
 **Tests.**
 
-- The sockets against a fake: subscribing, reconnecting and its waits, resubscribing, closing after the last listener.
 - The store: observed, read, read again (throttled), written and rolled back, stale.
-- Against a real server: a value changed by another client; the server stopped and started; the version.
-- **Broken on purpose:**
-  - with the read when a socket opens removed, the test of a write just after it opens fails;
-  - with the resubscribe removed, the test of the restarted server fails.
-
-**Open questions.** Q79.
+- Against a real server: a value changed by another client; a refused write.
+- **Broken on purpose:** with the read when a socket opens removed, the test of a write just after it opens fails.
 
 ---
 
@@ -812,7 +849,7 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 | | |
 |---|---|
 | Changes | `web/`: `app/` (the shell, the routes), `features/shell/` |
-| Depends on | P4.03b |
+| Depends on | P4.03b′ |
 | ADRs | — |
 | Gates | G1, G1w |
 | First estimate | code 620 (the rail and its items 160; the layout 90; the routes and their placeholders 90; the keyboard and focus 100; the no-server page 70; each tab's error boundary 50; the connection's word 60) · tests 620 (units 280; specs in Chromium 340) · examples 0 · docs-as-code 0 · glue 0 = **1,240** (1,610 at ×1.3) |

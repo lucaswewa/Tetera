@@ -86,6 +86,37 @@ const PAGES: Record<string, Record<string, Shot>> = {
       },
     },
   },
+  'p4.03b': {
+    online: {
+      route: '#/dev/things/stage',
+      then: async (page) => {
+        await page.locator('.connection[data-state="online"]').waitFor()
+      },
+    },
+    // Its route stays for the next picture, which Lost outranks.
+    mismatch: {
+      route: '#/dev/things/stage',
+      then: async (page) => {
+        await page.route('**/openapi.json', async (route) => {
+          const answer = await route.fetch()
+          const document = (await answer.json()) as { info: { version: string } }
+          document.info.version = '0.0.1'
+          await route.fulfill({ response: answer, json: document })
+        })
+        await page.reload()
+        await page.locator('.connection[data-state="mismatch"]').waitFor()
+      },
+    },
+    lost: {
+      route: '#/dev/things/stage',
+      then: async (page) => {
+        // The status Thing's socket closed as soon as it opens: the server is never heard.
+        await page.routeWebSocket(/\/status\/ws$/, (socket) => socket.close())
+        await page.reload()
+        await page.locator('.connection[data-state="lost"]').waitFor()
+      },
+    },
+  },
 }
 
 const THEMES = ['light', 'dark'] as const
