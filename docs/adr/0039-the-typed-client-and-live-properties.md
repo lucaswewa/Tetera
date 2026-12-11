@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-10
-- Phase: P4.03a: the types, the client and actions, decisions 1 to 7; P4.03a′ and P4.03b amend it
+- Phase: P4.03a: the types, the client and actions, decisions 1 to 7; P4.03a′: the media routes, the Things' descriptions and the client given to the features, decisions 8 to 10; P4.03b amends it
 
 ## Context
 
@@ -50,6 +50,14 @@ A caller that aborts while an invocation is followed has its cancel sent to the 
 
 **7. What the unit tests are given is the server's, and kept so.** The answers of each kind (the shapes above, an invocation pending, running, completed, failed and cancelled) were recorded from a server into `test/answers.json`. A spec makes each call again on a real server and holds its answer to the recorded one's status, type and shape, so a change in the server's answers fails it before the unit tests can go stale.
 
+**8. The routes the document leaves out are typed by hand** (P4.03a′, `src/api/media.ts`), after the server's own code: a dataset's thumbnail and files; deep zoom's DZI file, read for the picture's size and its tiles', and its tiles; a volume's metadata, and its slices and bricks, their 64-byte header read (`TVOL`, version 1, the samples' type, channels, level, size, place, scale and voxel), and their voxels a view of the answer's own bytes, as many as the header says; and the log's files. Each has its address, for an `<img>` or a link, and its call, through `Api.get`, within the same limits, its refusal read from the server's text. An answer that isn't what it says it is, a header not `TVOL`'s, voxels too few, JSON that isn't, is a `server` error. The voxels are read in the computer's order, little-endian, as on every computer a browser runs on.
+
+**9. So are the Things' descriptions** (`src/api/things.ts`), which the document types as empty objects: after W3C's Thing Description 1.1, as far as the app reads them, each Thing's title, its properties, whether only read or only written, and its actions, and each one's forms. A Thing reached through its description is read, written and started at the path its form gives, the cast to the generated paths made there alone.
+
+**10. The client is given to the features by `app/`,** under the key `API`, calling the server that served the page; a component takes it with `useApi()`, and a test gives its own.
+
+Decision 7 holds for these too: what the unit tests are given, `test/media.json` and `test/things.json`, was taken from a server, and `e2e/media.spec.ts` holds it to a real one. Its server keeps its log in files, and has the fixture extension `ext-fixture-artifacts` installed, as the Rust examples do, since only an extension makes a pyramid or a volume; the gate's `web server` step builds the extension with the server, and a change to it runs every spec, as a change to the server does.
+
 ## Consequences
 
 - **Gains:**
@@ -62,7 +70,10 @@ A caller that aborts while an invocation is followed has its cancel sent to the 
   - The gate's `web api` step builds the debug server, at G1 when the change reaches only the app too.
   - Actions are followed by looking, not told: their end is seen up to 1 s late.
   - Paths that are themselves a type's parameter are beyond openapi-fetch's own types: `read`, `write` and `start` hold them by their own, and cast inside.
+  - The media routes and the Things' descriptions are typed by hand: they are kept honest by a spec, not by the compiler, and a change on the server shows only when the spec runs.
 - **To watch:**
+  - **A media route, or the descriptions, given a schema in the server's document:** then its hand-written type goes.
+  - **A browser on a big-endian computer:** a volume's 16-bit and float voxels would need reading byte by byte.
   - **A start given up before its answer:** the invocation is made on the server, but its id isn't known to cancel. The caller's abort stops the post; the action runs on.
   - **The stage's properties are read every 10 ms:** a property may show what an invocation did a moment after the invocation ended. The specs wait for it.
   - **TypeScript 7:** if openapi-typescript can't follow it, a generator of our own from the document's schemas is the way out.

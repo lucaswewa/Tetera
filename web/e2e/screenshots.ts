@@ -71,6 +71,21 @@ const PAGES: Record<string, Record<string, Shot>> = {
       },
     },
   },
+  'p4.03a2': {
+    things: '#/dev/things',
+    camera: {
+      route: '#/dev/things/camera',
+      then: async (page) => {
+        // An action run to its end, and a value the camera refuses, in its words.
+        await page.locator('[data-action="stop_streaming"] button[type="submit"]').click()
+        await page.locator('[data-action="stop_streaming"] [data-status="completed"]').waitFor()
+        await page.locator('[data-property="exposure"] input').fill('50000')
+        await page.locator('[data-property="exposure"] input').press('Enter')
+        await page.locator('[data-property="exposure"] .error').waitFor()
+        await page.mouse.move(0, 0)
+      },
+    },
+  },
 }
 
 const THEMES = ['light', 'dark'] as const

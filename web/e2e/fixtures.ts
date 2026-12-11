@@ -1,10 +1,20 @@
 // The specs' fixture (ADR-0036): each test has a server of its own, and its pages and requests
 // go to it. After the test the server is stopped by its id; its log is attached when the test
 // failed, and its folder removed. An uncaught error in the page fails the test (ADR-0035), and
-// so does an error or a warning on its console (ADR-0038).
+// so does an error or a warning on its console (ADR-0038), but the browser's own line for a call
+// the server refused, which the page shows (P4.03a′).
 
 import { test as base, expect } from '@playwright/test'
 import { removeServer, startServer, type Server } from './server.ts'
+
+/** The browser's line for an answer that is a refusal or a failure. */
+const REFUSED = /^Failed to load resource: the server responded with a status of [45]\d\d\b/
+
+/** Whether `url` is one of the app's own files, the page or its assets, which must load. */
+function appFile(url: string): boolean {
+  const { pathname } = new URL(url)
+  return pathname === '/' || pathname === '/index.html' || pathname.startsWith('/assets/')
+}
 
 export const test = base.extend<{ server: Server }>({
   // Playwright reads a fixture's needs from its first parameter's pattern: here, none.
@@ -30,9 +40,11 @@ export const test = base.extend<{ server: Server }>({
     page.on('pageerror', (error) => errors.push(error.message))
     // What the page writes as an error or a warning is a fault too, Vue's warnings among them.
     page.on('console', (message) => {
-      if (message.type() === 'error' || message.type() === 'warning') {
-        errors.push(`console ${message.type()}: ${message.text()}`)
-      }
+      if (message.type() !== 'error' && message.type() !== 'warning') return
+      // A call the server refused is the page's to show; a file of the app's that won't load
+      // is a fault.
+      if (REFUSED.test(message.text()) && !appFile(message.location().url)) return
+      errors.push(`console ${message.type()}: ${message.text()} (${message.location().url})`)
     })
     await use(page)
     expect(errors, 'no uncaught error, nor a console error or warning, in the page').toEqual([])

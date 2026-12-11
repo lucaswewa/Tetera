@@ -162,3 +162,21 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] **Broken on purpose:** in `scripts/api.ts`, `firstDifference` finding nothing. Expect five of the script's tests to fail, the stale types passing among them. Put it back.
 - [ ] **Broken on purpose:** in `src/api/actions.ts`, the `cancel` after an abort taken out. Expect two unit tests and two specs to fail, the moves left running. Put it back.
 - [ ] `cargo xtask gate phase` — expect `web server`, then `web api` passed, before `web e2e`.
+
+## P4.03a′: The media routes, and the page of Things
+
+- **Prerequisites:** as P4.03a's; the fixture extension built too, `cargo build -p tetera-server -p ext-fixture-artifacts`; the app built, `npm run build` in `web/`.
+- [ ] A debug server on 8311 serving `web/dist`, its log in files (`[log] file = { dir = "logs", name = "tetera.log" }`). Open `http://127.0.0.1:8311/#/dev/things` — expect the twenty Things as links.
+- [ ] Choose the camera — expect its thirteen properties read, none *Reading…*; exposure 10, streaming `false`.
+- [ ] Write an exposure of 50000 with Enter — expect *the camera exposes 0.1 to 10000 ms, not 50000* under its field, the field invalid. Write 20 — expect 20 read back, the refusal gone. Write 10 back.
+- [ ] By keyboard, from `start_streaming`'s input, Tab to Run and Enter — expect *Completed: null*, streaming `true`. Again — expect *Failed: busy: the camera is streaming already*. `stop_streaming` the same way — expect *Completed: null*, streaming `false`.
+- [ ] On the stage, `move_to` `{"x": 90000, "y": 2000, "z": 1002, "speed": 100}`, Run, then Cancel while *Running…* — expect *Cancelled*, the Cancel button gone; Read again — expect moving `false`, x far short of 90,000.
+- [ ] Choose each Thing in turn — expect every property read, none unread.
+- [ ] Tab from the top of the camera's page — expect the Things' links, Read again, each writable property's field then its Write, each action's input then its Run.
+- [ ] The browser's console — expect only its own line for the refused write, *Failed to load resource: … 422*.
+- [ ] Stop the server by its id — expect *stopped*, 8311 free, and its log in `logs/tetera.log`.
+- [ ] In `web/`, `npm test` — expect 241 passed. `npm run e2e` — expect 56 passed.
+- [ ] `npx playwright test e2e/things.spec.ts e2e/media.spec.ts e2e/fixtures.spec.ts --repeat-each 15 --workers 8` — expect 255 passed.
+- [ ] **Broken on purpose:** in `src/api/media.ts`, the header's size read from byte 13. Expect six unit tests and the volume's spec to fail. Put it back.
+- [ ] **Broken on purpose:** in `e2e/fixtures.ts`, `appFile` matching nothing. Expect the missing asset's test *expected to fail, but passed*. Put it back.
+- [ ] `cargo xtask gate phase` — expect `web server` to build `ext-fixture-artifacts` too, and every spec run.

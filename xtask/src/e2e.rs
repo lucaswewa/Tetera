@@ -3,8 +3,9 @@
 //! Each spec names what it covers in a line `// Covers: <path>, <path>`, each a path in `web/`,
 //! a folder ending in `/`. At G1 a spec runs when the change reaches the spec itself or a path
 //! it covers. Every spec runs when the change reaches the server (`tetera-server`, so any crate
-//! it depends on), the fixture, Playwright's configuration, the app's packages, or the
-//! configuration the fixture's servers read. G2 runs every spec.
+//! it depends on) or the fixture extension the media spec installs on its server (P4.03a′), the
+//! fixture, Playwright's configuration, the app's packages, or the configuration the fixture's
+//! servers read. G2 runs every spec.
 
 use std::path::Path;
 
@@ -29,6 +30,19 @@ pub const CONFIGS: &str = "configs/";
 
 /// The package whose reach, with what it depends on, reaches every spec.
 pub const SERVER: &str = "tetera-server";
+
+/// The fixture extension the media spec installs on its server (P4.03a′): its reach, as the
+/// server's, reaches every spec.
+pub const FIXTURE: &str = "ext-fixture-artifacts";
+
+/// Why the change reaches every spec through a package it reaches, `packages` each with why:
+/// the server's why, or the fixture extension's.
+pub fn server_reached(packages: &std::collections::BTreeMap<String, String>) -> Option<&str> {
+    [SERVER, FIXTURE]
+        .iter()
+        .find_map(|package| packages.get(*package))
+        .map(String::as_str)
+}
 
 /// A spec: its file, in `web/`, and the paths it covers.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -212,6 +226,30 @@ mod tests {
         assert_eq!(
             select(&changed(&["docs/m4/phases.md"]), None, &specs),
             Specs::None
+        );
+    }
+
+    #[test]
+    fn the_server_or_the_fixture_extension_reached_is_why_every_spec_runs() {
+        let reached = |packages: &[(&str, &str)]| {
+            let packages = packages
+                .iter()
+                .map(|(p, why)| ((*p).to_string(), (*why).to_string()))
+                .collect();
+            server_reached(&packages).map(str::to_string)
+        };
+        assert_eq!(reached(&[("tetera-core", "changed")]), None);
+        assert_eq!(
+            reached(&[("tetera-server", "depends on tetera-api")]),
+            Some("depends on tetera-api".to_string())
+        );
+        assert_eq!(
+            reached(&[("ext-fixture-artifacts", "changed: lib.rs")]),
+            Some("changed: lib.rs".to_string())
+        );
+        assert_eq!(
+            reached(&[("ext-fixture-artifacts", "b"), ("tetera-server", "a")]),
+            Some("a".to_string())
         );
     }
 

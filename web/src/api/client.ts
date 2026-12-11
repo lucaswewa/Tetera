@@ -2,9 +2,10 @@
  * The typed client (P4.03a, ADR-0039): openapi-fetch, typed by the paths generated from the
  * server's own document, wrapped so that each call has a time limit, merged with its caller's
  * abort, and fails one way, as an `ApiError`. Properties are read and written by their paths;
- * actions are `actions.ts`'.
+ * actions are `actions.ts`'; the routes the document leaves out are `media.ts`' (P4.03a′).
  */
 import createClient, { type Client } from 'openapi-fetch'
+import { inject, type InjectionKey } from 'vue'
 import { ApiError, answered, unanswered } from './errors'
 import type { paths } from './schema'
 
@@ -75,9 +76,14 @@ function limited({ signal, timeLimit = TIME_LIMIT }: Limits) {
 export class Api {
   /** openapi-fetch's client, typed by the generated paths. */
   readonly fetcher: Client<paths>
+  readonly #base: string
+  readonly #fetch: (request: Request) => Promise<Response>
 
   constructor(base: string, fetch?: (request: Request) => Promise<Response>) {
-    this.fetcher = createClient<paths>({ baseUrl: base, ...(fetch && { fetch }) })
+    this.#base = base
+    // Called as a function, not a method: the page's own fetch refuses any other `this`.
+    this.#fetch = fetch ?? ((request) => globalThis.fetch(request))
+    this.fetcher = createClient<paths>({ baseUrl: base, fetch: this.#fetch })
   }
 
   /** What `request`, given the signal to stop at, answers with: its data, or an `ApiError`. */
@@ -106,4 +112,36 @@ export class Api {
       this.fetcher.PUT(path as never, { body: value, signal } as never)
     await this.call(put, limits)
   }
+
+  /**
+   * `GET path`, a route the document leaves out (P4.03a′): `read` makes its answer a value,
+   * within the call's limits. A refusal is read from its text; an answer `read` can't take is
+   * a `server` error.
+   */
+  get<T>(path: string, read: (response: Response) => Promise<T>, limits?: Limits): Promise<T> {
+    return this.call(async (signal): Promise<Answer<T>> => {
+      const response = await this.#fetch(new Request(this.#base + path, { signal }))
+      if (!response.ok) return { response, error: await response.text() }
+      try {
+        return { response, data: await read(response) }
+      } catch (e) {
+        if (e instanceof ApiError || signal.aborted) throw e
+        const why = e instanceof Error ? e.message : String(e)
+        throw new ApiError('server', `the answer to ${path} can't be read: ${why}`, {
+          status: response.status,
+          cause: e,
+        })
+      }
+    }, limits)
+  }
+}
+
+/** How the app's features are given the client: `app/` provides it, under this key. */
+export const API: InjectionKey<Api> = Symbol('api')
+
+/** The client `app/` provided, for a feature's component. */
+export function useApi(): Api {
+  const api = inject(API, undefined)
+  if (api === undefined) throw new Error('no client was provided: `app/` provides it as `API`')
+  return api
 }

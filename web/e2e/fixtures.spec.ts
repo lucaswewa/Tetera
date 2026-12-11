@@ -1,6 +1,8 @@
 // Covers: e2e/
 // What the fixture gives every spec (ADR-0035, ADR-0038): less motion asked for, and an uncaught
-// error in the page, or an error or warning on its console, failing the test.
+// error in the page, or an error or warning on its console, failing the test; but not the
+// browser's line for a call the server refused (P4.03a′), unless it was for one of the app's own
+// files.
 
 import { expect, test } from './fixtures.ts'
 
@@ -52,5 +54,28 @@ test('lets a page write what is neither an error nor a warning', async ({ page }
     // The page's console, written on purpose, is what this test is about.
     // eslint-disable-next-line no-console
     page.evaluate(() => console.info('only information')),
+  ])
+})
+
+test('lets the server refuse a call, which the browser writes as an error', async ({ page }) => {
+  await page.goto('/')
+  const [line] = await Promise.all([
+    page.waitForEvent('console'),
+    page.evaluate(() => fetch('/camera/exposure', { method: 'PUT', body: '50000' })),
+  ])
+  expect(line.text()).toMatch(/status of 422/)
+})
+
+test("fails a test whose page can't load one of the app's own files", async ({ page }) => {
+  // Broken on purpose: the fixture fails this test once it ends, as it should.
+  test.fail()
+  await page.goto('/')
+  await Promise.all([
+    page.waitForEvent('console'),
+    page.evaluate(() => {
+      const missing = document.createElement('img')
+      missing.src = '/assets/missing.png'
+      document.body.append(missing)
+    }),
   ])
 })
