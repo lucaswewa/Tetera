@@ -852,7 +852,7 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 | Depends on | P4.03b′ |
 | ADRs | — |
 | Gates | G1, G1w |
-| First estimate | code 620 (the rail and its items 160; the layout 90; the routes and their placeholders 90; the keyboard and focus 100; the no-server page 70; each tab's error boundary 50; the connection's word 60) · tests 620 (units 280; specs in Chromium 340) · examples 0 · docs-as-code 0 · glue 0 = **1,240** (1,610 at ×1.3) |
+| First estimate | code 620 (the rail and its items 160; the layout 90; the routes and their placeholders 90; the keyboard and focus 100; the no-server page 70; each tab's error boundary 50; the connection's word 60) · tests 620 (units 280; specs in Chromium 340) · examples 0 · docs-as-code 0 · glue 0 = **1,240** (1,610 at ×1.3). **Second: 1,470** (1,910 at ×1.3): code 710 · tests 750 · docs-as-code 10; not split |
 
 **Goal.** The app's frame: the navRail of the spec's tabs, the rail → control pane → view layout, and the connection's state, so every later tab has a place.
 
