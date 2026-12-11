@@ -1,4 +1,4 @@
-// Covers: src/app/, src/features/shell/, src/features/control/, src/features/scan/, src/features/gallery/, src/features/workspace/, src/features/settings/, src/features/logging/, src/features/about/, src/features/power/, src/ui/PaneLayout.vue, src/ui/TabPlaceholder.vue, src/ui/icons.ts, src/ui/base.css, src/host/title.ts, src/main.ts, index.html, vite.config.ts
+// Covers: src/app/, src/features/shell/, src/features/scan/, src/features/gallery/, src/features/workspace/, src/features/settings/, src/features/logging/, src/features/about/, src/features/power/, src/ui/PaneLayout.vue, src/ui/TabPlaceholder.vue, src/ui/icons.ts, src/ui/base.css, src/host/title.ts, src/main.ts, index.html, vite.config.ts
 // The shell in Chromium (P4.04a): the first page and its files from the server; every tab
 // reached by keyboard alone, the Status Indicator passed on the way (P4.04b); the rail's sizes; axe on each tab in both themes; and the page
 // without a server, which never flashes as the app opens, comes 2 s after the server goes and

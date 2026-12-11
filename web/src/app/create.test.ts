@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import { takeConsole } from '../../test/console'
+import { fakePreviews } from '../../test/preview'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, RouterView } from 'vue-router'
 import { createTeteraApp } from './create'
@@ -10,7 +11,13 @@ import en from './strings/en'
 
 describe('the app', () => {
   it('opens Control at #/, in the shell, its strings translated', async () => {
-    const app = createTeteraApp(createMemoryHistory())
+    const app = createTeteraApp(
+      createMemoryHistory(),
+      undefined,
+      undefined,
+      undefined,
+      fakePreviews().previews,
+    )
     const root = document.createElement('div')
     document.body.append(root)
     app.mount(root)
@@ -48,11 +55,17 @@ describe("the app's look", () => {
   it('is applied from the start, and the gallery chooses it', async () => {
     const kept = new Map([['tetera.look', '{"theme":"dark","accent":"fern"}']])
     const root = document.createElement('html')
-    const app = createTeteraApp(createMemoryHistory(), {
-      kept: { read: (key) => kept.get(key), keep: (key, value) => kept.set(key, value) },
-      computer: { scheme: () => 'light', onScheme: () => () => undefined },
-      root,
-    })
+    const app = createTeteraApp(
+      createMemoryHistory(),
+      {
+        kept: { read: (key) => kept.get(key), keep: (key, value) => kept.set(key, value) },
+        computer: { scheme: () => 'light', onScheme: () => () => undefined },
+        root,
+      },
+      undefined,
+      undefined,
+      fakePreviews().previews,
+    )
     expect({ ...root.dataset }).toEqual({ theme: 'dark', accent: 'fern' })
     const mounted = document.createElement('div')
     document.body.append(mounted)

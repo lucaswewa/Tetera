@@ -23,6 +23,16 @@ const online = async (page: Page) => {
   await page.locator('.connection-word[data-state="online"]').waitFor()
 }
 
+/** Closes each notice. One that goes by itself as it is pressed is gone all the same. */
+async function closeNotices(page: Page) {
+  const close = page.locator('.notice button')
+  while ((await close.count()) > 0)
+    await close
+      .first()
+      .click({ timeout: 2_000 })
+      .catch(() => undefined)
+}
+
 /** Runs action `path` with `input` on the page's server, to its end. */
 async function act(page: Page, path: string, input: unknown) {
   const posted = await page.request.post(new URL(path, page.url()).href, {
@@ -87,14 +97,8 @@ async function withJobs(page: Page) {
   await scan('third')
   await panel.locator('li[data-state="queued"]').waitFor()
   await panel.locator('li[data-state="succeeded"] .job-log button').click()
-  // The notices closed, read in the panel's history. One that goes by itself as it is pressed is
-  // gone all the same.
-  const close = page.locator('.notice button')
-  while ((await close.count()) > 0)
-    await close
-      .first()
-      .click({ timeout: 2_000 })
-      .catch(() => undefined)
+  // The notices closed, read in the panel's history.
+  await closeNotices(page)
   await panel.locator('.jobs').evaluate((jobs) => jobs.scrollIntoView({ block: 'start' }))
   await page.mouse.move(0, 0)
 }
@@ -271,6 +275,25 @@ const PAGES: Record<string, Record<string, Shot>> = {
         await atFault(page)
         await page.locator('.status-indicator').click()
         await page.locator('#status-panel [data-subsystem="stage"][data-level="fault"]').waitFor()
+        await page.mouse.move(0, 0)
+      },
+    },
+  },
+  'p4.05a': {
+    // The live view: the simulator's slide as the camera streams it, and the view's numbers; the
+    // notice of the debug server's camera dropping frames closed.
+    live: {
+      route: '#/dev/gallery',
+      then: async (page) => {
+        await act(page, '/camera/start_streaming', null)
+        await page.goto(new URL('#/control', page.url()).href)
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await page.waitForFunction(
+          () => Number(document.querySelector<HTMLElement>('.live')?.dataset.drawn) >= 5,
+          null,
+          { timeout: 30_000 },
+        )
+        await closeNotices(page)
         await page.mouse.move(0, 0)
       },
     },

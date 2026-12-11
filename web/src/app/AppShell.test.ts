@@ -7,10 +7,12 @@ import { createMemoryHistory } from 'vue-router'
 import answers from '../../test/answers.json'
 import { answering, type Recorded } from '../../test/fetch'
 import { job } from '../../test/jobs'
+import { fakePreviews } from '../../test/preview'
 import { eventOf, fakeSockets } from '../../test/sockets'
 import things from '../../test/things.json'
 import { API } from '../api/client'
 import { CONNECTION, type ConnectionState } from '../api/connection'
+import { PREVIEWS } from '../api/preview/client'
 import { SOCKETS } from '../api/sockets'
 import type { Job } from '../features/jobs/jobs'
 import { useJobs } from '../features/jobs/store'
@@ -91,6 +93,7 @@ async function shell(
         [CONNECTION as symbol]: { state, start: () => undefined },
         [API as symbol]: server(listed),
         [SOCKETS as symbol]: fake.sockets,
+        [PREVIEWS as symbol]: fakePreviews().previews,
       },
     },
     attachTo: document.body,
