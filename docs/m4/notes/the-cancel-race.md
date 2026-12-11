@@ -1,6 +1,6 @@
 # The race in cancelling a running job
 
-- **Status:** Built, on its own branch, `m4/fix-cancel-running-job-race`; pushed and opened only on the owner's word
+- **Status:** In review, on its own branch, `m4/fix-cancel-running-job-race`, pushed and opened on the owner's word of 2026-12-11; its pull request to come
 - **Found in:** G0 while finishing P4.01a′, on 2026-12-10: `tetera-api`'s `the_jobs_are_followed_listed_and_cancelled_over_http` failed once, the job it had cancelled returned as `"state":"cancelled","cancel_requested":false`, about 25 ms after it started
 - **Size:** no estimate (not a phase) → measured 68: code 24, of which the test hook is 13; tests 44
 
@@ -37,7 +37,9 @@ Now the mark goes in with the flag, under the same lock. A worker that sees the 
 - **A first G1, at `8b56b65`, was stopped:** it ran while P4.02b was being built and tested beside it, at a load near 24 on 24 CPUs, and its smoke run of `tetera-api`'s `checkpoint-c` passed its 120 s limit, having calibrated fully. That example takes 1 min 13 s to 1 min 44 s in the gates on record. Its unit tests, `tetera-api`'s jobs test among them, had passed. It was stopped at step 23 of 101 and run again with the machine to itself.
 - **G1 passed** at `8b56b65` (20261210-155126, 44 min 30 s), with these notes' gate uncommitted, on a quiet machine: 101 steps over the 6 crates the change reaches (`tetera-jobs`, and through it `tetera-acquire`, `tetera-api`, `tetera-workflows`, `tetera-kit` and `tetera-server`), their suites, smoke runs (`checkpoint-c` in 1 min 42 s), docs, and every spec of the app, as the server it runs is reached. The stress runs, 12 binaries 3 times side by side on 2 CPUs each, had none failed.
 - **Rebased after G1** on `main` at `7e667f7` (P4.02a′), whose changes since `fe02a85` were the app's and the docs': the code G1 passed is unchanged; G0 passed on the rebased branch. The change log's two new rows from each side are both kept.
-- **G2 isn't due:** the lock files, the toolchain, `.cargo/` and the gates' code are unchanged.
+- **Rebased again** on `main` at `1d71df2` (P4.03a), whose changes reach `tetera-api`, `tetera-server` and the gates: the change log's rows from each side kept; G0 passed.
+- **G1 passed again** at `a0b4948` (20261211-144316, 44 min 28 s), on the new base and a quiet machine: 102 steps, every one passed, over the same 6 crates, their suites and smoke runs (`checkpoint-c` in 1 min 42 s), the stress runs, 12 binaries 3 times side by side, none failed, and the app's steps, P4.03a's `web api` among them, the API's types in step, and every spec.
+- **G2 isn't due:** the lock files, the toolchain, `.cargo/` and the gates' code are unchanged by this change.
 
 ## Follow-ups and known gaps
 
