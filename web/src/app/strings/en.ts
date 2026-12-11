@@ -155,6 +155,7 @@ export default {
     unknown: 'There is no Thing called {name}.',
     unread: "The Things' descriptions couldn't be read: {message}",
     reading: 'Reading…',
+    stale: 'Stale',
     readAgain: 'Read again',
     properties: 'Properties',
     property: 'Property',

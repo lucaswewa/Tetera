@@ -194,3 +194,19 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] `npx playwright test e2e/sockets.spec.ts e2e/things.spec.ts e2e/fixtures.spec.ts --repeat-each 10 --workers 8` — expect 190 passed.
 - [ ] **Broken on purpose:** in `src/api/sockets.ts`, what a socket asked for not forgotten when it closes, so that it asks for nothing when it opens again. Expect two unit tests, and the restarted server's spec and page, to fail, the connection Lost. Put it back.
 - [ ] **Broken on purpose:** in `src/api/connection.ts`, no timer for the silence. Expect two unit tests, and the frozen server's spec, to fail. Put it back.
+
+## P4.03b′: Live properties
+
+- **Prerequisites:** as P4.03b's.
+- [ ] A debug server on 8311 serving `web/dist`, its process's id kept. Open `http://127.0.0.1:8311/#/dev/things/camera` — expect each value, and *Connection: Online*.
+- [ ] `curl -X PUT -H 'content-type: application/json' -d 12 http://127.0.0.1:8311/camera/exposure` — expect the exposure to show 12 within a second, the page untouched.
+- [ ] Write 50000 to the exposure on the page — expect it shown, then back as it was, with *the camera exposes 0.1 to 10000 ms, not 50000* under the field.
+- [ ] Choose the stage; `curl -X PUT -H 'content-type: application/json' -d 2500 http://127.0.0.1:8311/stage/speed` — expect 2500 at once, told by its socket, not read.
+- [ ] Move the stage from another client, `curl -X POST -H 'content-type: application/json' -d '{"x": 2500, "y": 2000, "z": 1002}' http://127.0.0.1:8311/stage/move_to` — expect the position to change as it moves, and to end at the stage's own.
+- [ ] Back on the camera, stop the server by its id — expect *Lost* at once, and 5 s later the values read each second marked *Stale*, still shown; those its socket tells marked too.
+- [ ] Start it again on 8311 — expect *Online*, the marks gone, and the exposure the new server's 10, without a reload. On the console, only the browser's lines for its tries to connect again, and at most one refused read for each property.
+- [ ] Stop the server by its id — expect 8311 free.
+- [ ] In `web/`, `npm test` — expect 302 passed. `npm run e2e` — expect 65 passed.
+- [ ] `npx playwright test e2e/things.spec.ts e2e/fixtures.spec.ts e2e/sockets.spec.ts --repeat-each 10 --workers 8` — expect 210 passed.
+- [ ] **Broken on purpose:** in `src/api/live.ts`, no read when a property's socket opens. Expect six unit tests, the W2.2 write just before the socket opened among them, and the spec of a value told without a read, to fail. Put it back.
+- [ ] **Broken on purpose:** in `src/api/live.ts`, `lose` doing nothing, so that reads go on while the connection is Lost. Expect two unit tests, and the restart spec, its refused reads counted, to fail. Put it back.

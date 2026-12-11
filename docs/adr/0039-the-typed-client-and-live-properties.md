@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-10
-- Phase: P4.03a: the types, the client and actions, decisions 1 to 7; P4.03a′: the media routes, the Things' descriptions and the client given to the features, decisions 8 to 10; P4.03b: the sockets and the connection, decisions 11 and 12; P4.03b′ amends it
+- Phase: P4.03a: the types, the client and actions, decisions 1 to 7; P4.03a′: the media routes, the Things' descriptions and the client given to the features, decisions 8 to 10; P4.03b: the sockets and the connection, decisions 11 and 12; P4.03b′: the Things' stores, decision 13
 
 ## Context
 
@@ -19,6 +19,8 @@
 - **An action is posted, and answered 201 with its invocation,** which ends `completed`, `error` or `cancelled`. It is cancelled by `DELETE /action_invocations/{id}`, which the action sees at its next check; one that has ended answers 503.
 - **Each Thing has a WebSocket,** `/{thing}/ws`, from teta-wot v0.2.0 (P4.03b). A client asks with `addPropertyObservation` and `addEventSubscription`, the names as a message's keys; the server tells `propertyStatus`, `event`, with its time, and an error `response` for a name that isn't there or can't be observed, and skips the rest of that message. It has no unsubscribe, and sends no first value. It closes each socket with 1001 when it shuts down. Of the 58 properties, 18 can be observed; four Things have events. Its broker keeps five messages for a client, and drops the newest when they wait.
 - **The `status` Thing sets its status each second,** and its socket tells each one: the server's only heartbeat, as there is no health route and no ping (Q79).
+- **teta-wot's broker drops the newest message, and keeps the socket,** when five wait for a client: the client isn't told (P4.03b′).
+- **OScope's ADR-0044,** read under ADR-0002 (P4.03b′): a store per Thing, a write shown at once and rolled back; its W2.2 lost a write made 18 ms after a socket opened, as the server sends no first value; its W4.1 read a Thing again after each event, throttled.
 - **OScope's ADR-0043,** read under ADR-0002: the types generated and committed, with a stale check; a wrapper with a time limit and one error model; actions followed by polling with a growing wait.
 
 ## Decision
@@ -73,6 +75,16 @@ A caller that aborts while an invocation is followed has its cancel sent to the 
 
 `app/` gives the connection to the features under `CONNECTION`, and the first that takes it with `useConnection()` starts it. The specs' fixture passes over the browser's line for a socket that couldn't connect, as the page shows it as Lost, and tries again.
 
+**13. Each Thing in use has a store, made from its description** (`src/api/live.ts`, P4.03b′): in `api/`, as every feature reads the Things, and one feature never imports another. The pinia store `useThings` reads the descriptions once, and again after a failure, and makes a Thing's `LiveThing` when it is first asked for; a component follows a property with `useProperty`, and a Thing's events with `useEvents`, for as long as it lasts:
+- **a property its socket tells is kept by it:** read when it is followed, if the socket isn't open yet, and again each time the socket opens, as the server sends no first value; and 250 ms after a burst of its values ends, values less than 250 ms apart, as the broker may have dropped the last;
+- **any other is read** at once, then at the quickest interval its followers asked for, 1 s unless told; and after each of its Thing's events, as an event may be its change: at once if the last such read was 250 ms before, else 250 ms after it, one read for a burst;
+- **a read on its way is followed by one more,** not by one for each asked; what it brings is dropped if a value was told or written since it began, or a write is on its way;
+- **a write shows at once,** and goes back, with the server's reason, if it is refused, unless another value was told or written meanwhile; once it is taken, a property no socket tells is read, for what the device made of it;
+- **a value is stale** once the server hasn't confirmed it for 5 s: a read confirms it, and an open socket what it keeps;
+- **while the connection is Lost, nothing is read,** as each read would fail; once it is back, what is polled is read at once, and what the sockets keep as they open.
+
+The specs' fixture passes over the browser's line for a read that a server that is gone refused, `net::ERR_CONNECTION_REFUSED`, as the page marks the value stale; the restart spec counts them, at most one for each property, the reads in flight as the server went.
+
 Decision 7 holds for these too: what the unit tests are given, `test/media.json` and `test/things.json`, was taken from a server, and `e2e/media.spec.ts` holds it to a real one. Its server keeps its log in files, and has the fixture extension `ext-fixture-artifacts` installed, as the Rust examples do, since only an extension makes a pyramid or a volume; the gate's `web server` step builds the extension with the server, and a change to it runs every spec, as a change to the server does.
 
 ## Consequences
@@ -90,10 +102,14 @@ Decision 7 holds for these too: what the unit tests are given, `test/media.json`
   - The media routes and the Things' descriptions are typed by hand: they are kept honest by a spec, not by the compiler, and a change on the server shows only when the spec runs.
   - A socket for each Thing in use, not one for the server, as teta-wot serves them; and each name in a message of its own.
   - A server that stops tells its sockets at once; one that hangs is Lost only after 3 s.
+  - A property no socket tells is read each second while it is shown: the camera's page reads nine a second. A value another client sets there shows up to a second late.
+  - A burst of told values costs a read once it ends: a move's positions, one.
   - The server's whole document, about 400 KB, is read at each opening of the status socket for its version.
 - **To watch:**
   - **A health route, a ping, or the version in a header:** then the connection needs neither the status Thing's second nor the document.
   - **An unsubscribe in teta-wot:** then a listener that leaves would ask the server to stop telling it.
+  - **A first value when a property is observed, or the broker telling a client what it dropped:** then the read when a socket opens, or after a burst, goes.
+  - **More properties observable,** the camera's exposure among them: each is then told, not read each second.
   - **A media route, or the descriptions, given a schema in the server's document:** then its hand-written type goes.
   - **A browser on a big-endian computer:** a volume's 16-bit and float voxels would need reading byte by byte.
   - **A start given up before its answer:** the invocation is made on the server, but its id isn't known to cancel. The caller's abort stops the post; the action runs on.
@@ -108,3 +124,6 @@ Decision 7 holds for these too: what the unit tests are given, `test/media.json`
 - **A fetch of our own, typed by hand, instead of openapi-fetch:** its path, parameter and body types are what openapi-fetch already is.
 - **`AbortSignal.timeout` and `AbortSignal.any`:** their timers aren't the page's, so a test's clock can't turn them, and `any` keeps its signals until they are collected.
 - **Following actions by their events:** P4.03b brings the Things' sockets. Looking at the invocation is what every action supports now.
+- **A pinia store for each Thing, by its name:** pinia keeps each until the app ends, as the class in one store does; a class is typed once, and its tests need no app.
+- **Every property read each second, socket or not:** simpler, but a told value would show up to a second late, and a move's positions be missed.
+- **Reading again only when the connection is back:** a Thing's socket can close and open again while the status socket stays open.

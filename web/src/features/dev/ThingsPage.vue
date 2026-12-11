@@ -1,35 +1,29 @@
 <script setup lang="ts">
 // The developer's page of Things (P4.03a′, ADR-0039): the Things from their descriptions, and
-// the one at `#/dev/things/<name>` at work through the client: its properties read, a writable
-// one written as JSON, and its actions run with an input in JSON, followed to their end, and
-// cancelled while they run. What the server refuses is shown in its words. Leaving the page
-// cancels what it still follows, as any caller's abort does. Above them, the connection's state
-// (P4.03b).
-import { computed, onUnmounted, reactive, ref, watch } from 'vue'
+// the one at `#/dev/things/<name>` at work through the client: its properties shown live, from
+// its store (P4.03b′), a writable one written as JSON, and its actions run with an input in JSON,
+// followed to their end, and cancelled while they run. What the server refuses is shown in its
+// words. Leaving the page cancels what it still follows, as any caller's abort does. Above them,
+// the connection's state (P4.03b).
+import { computed, onUnmounted, reactive, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { cancel, follow } from '../../api/actions'
 import { ApiError } from '../../api/errors'
 import { useApi } from '../../api/client'
 import { useConnection } from '../../api/connection'
-import {
-  descriptions,
-  formFor,
-  readAt,
-  startAt,
-  writeAt,
-  type ThingDescription,
-} from '../../api/things'
+import { useThings, type LiveThing, type PropertyState } from '../../api/live'
+import { formFor, startAt } from '../../api/things'
 import Button from '../../ui/Button.vue'
 import Field from '../../ui/Field.vue'
 import TextField from '../../ui/TextField.vue'
 
-/** A property as the page has it: its value read, or why not; and a value to write. */
-interface PropertyState {
-  value?: unknown
-  unread?: string
-  draft: string
-  refusal?: string
+/** A property's new value as the page has it, and why it isn't JSON, if it isn't. */
+interface Draft {
+  text: string
+  /** Whether it has been given the property's first value. */
+  given: boolean
+  notJson?: string
 }
 
 /** An action as the page has it: its input, and its last run. */
@@ -43,8 +37,7 @@ interface ActionState {
 const { t } = useI18n()
 const api = useApi()
 const route = useRoute()
-const things = ref<Record<string, ThingDescription>>()
-const unread = ref('')
+const store = useThings()
 const connection = useConnection()
 /** The connection's state in words, a mismatch with both versions. */
 const connectionSaid = computed(() =>
@@ -53,28 +46,47 @@ const connectionSaid = computed(() =>
     app: connection.wanted,
   }),
 )
-const properties = reactive<Record<string, PropertyState>>({})
+const things = computed(() => store.described)
+const unread = computed(() =>
+  store.unread === undefined ? '' : t('thingsPage.unread', { message: store.unread }),
+)
+const drafts = reactive<Record<string, Draft>>({})
 const actions = reactive<Record<string, ActionState>>({})
 const leaving = new AbortController()
-onUnmounted(() => leaving.abort())
 
 const chosen = computed(() => {
   const name = route.params.thing
   return typeof name === 'string' && name !== '' ? name : undefined
 })
-const thing = computed(() =>
-  chosen.value === undefined ? undefined : things.value?.[chosen.value],
+const live = computed<LiveThing | undefined>(() =>
+  chosen.value === undefined ? undefined : store.thing(chosen.value),
 )
+const thing = computed(() => live.value?.description)
 const key = (name: string) => `${chosen.value ?? ''}/${name}`
 // Each state is made when its Thing is chosen, before it is shown, and read through the
 // reactive record, so that what changes it is seen.
-const property = (name: string) => properties[key(name)] as PropertyState
+const draft = (name: string) => drafts[key(name)] as Draft
 const action = (name: string) => actions[key(name)] as ActionState
+const property = (name: string) => live.value?.properties[name] as PropertyState
 
-/** The states of `described`'s properties and actions, made once. */
-function prepare(described: ThingDescription) {
+/** How to stop following the chosen Thing's properties. */
+let leave: (() => void)[] = []
+const unfollow = () => {
+  for (const one of leave) one()
+  leave = []
+}
+onUnmounted(() => {
+  leaving.abort()
+  unfollow()
+})
+
+/** The page's states of `chosen`'s properties and actions, made once, and its properties that
+ * can be read followed while it is chosen. */
+function prepare(chosenThing: LiveThing) {
+  const described = chosenThing.description
   for (const name of Object.keys(described.properties ?? {})) {
-    properties[key(name)] ??= { draft: '' }
+    drafts[key(name)] ??= { text: '', given: false }
+    if (chosenThing.readable(name)) leave.push(chosenThing.follow(name))
   }
   for (const name of Object.keys(described.actions ?? {})) actions[key(name)] ??= { input: '{}' }
 }
@@ -92,40 +104,20 @@ function parsed(text: string, refuse: (said: string) => void): { value: unknown 
   }
 }
 
-/** Reads each of the chosen Thing's properties that can be read. */
+/** Reads each of the chosen Thing's properties followed again. */
 async function readAll() {
-  const described = thing.value
-  if (described === undefined) return
-  const reads = Object.entries(described.properties ?? {}).map(async ([name, affordance]) => {
-    const path = formFor(affordance, 'readproperty')
-    if (path === undefined || affordance.writeOnly === true) return
-    const state = property(name)
-    try {
-      state.value = await readAt(api, path, { signal: leaving.signal })
-      state.unread = undefined
-      if (state.draft === '') state.draft = JSON.stringify(state.value)
-    } catch (e) {
-      state.unread = t('thingsPage.unreadValue', { message: why(e) })
-    }
-  })
-  await Promise.all(reads)
+  await live.value?.read()
 }
 
-/** Writes the property `name`'s new value, then reads the Thing again. */
+/** Writes the property `name`'s new value: shown at once, and back if it is refused. */
 async function write(name: string) {
-  const affordance = thing.value?.properties?.[name]
-  const path = affordance && formFor(affordance, 'writeproperty')
-  if (path === undefined) return
-  const state = property(name)
-  const given = parsed(state.draft, (said) => (state.refusal = said))
+  const chosenThing = live.value
+  if (chosenThing === undefined) return
+  const state = draft(name)
+  const given = parsed(state.text, (said) => (state.notJson = said))
   if (given === undefined) return
-  try {
-    await writeAt(api, path, given.value, { signal: leaving.signal })
-    state.refusal = undefined
-  } catch (e) {
-    state.refusal = why(e)
-  }
-  await readAll()
+  state.notJson = undefined
+  await chosenThing.write(name, given.value)
 }
 
 /** Runs the action `name` with its input, follows it to its end, then reads the Thing again. */
@@ -179,25 +171,37 @@ function status(state: ActionState): string {
   }
 }
 
-/** A property's value, as JSON. */
+/** A property's value, as JSON; why it couldn't be read, if it never was. */
 function shown(name: string): string {
   const state = property(name)
-  if (state.unread !== undefined) return state.unread
-  return 'value' in state ? JSON.stringify(state.value) : t('thingsPage.reading')
+  if (state.known) return JSON.stringify(state.value) ?? 'null'
+  if (state.unread !== undefined) return t('thingsPage.unreadValue', { message: state.unread })
+  return t('thingsPage.reading')
 }
 
-descriptions(api, { signal: leaving.signal })
-  .then((read) => (things.value = read))
-  .catch((e: unknown) => (unread.value = t('thingsPage.unread', { message: why(e) })))
+/** Why a new value of `name` wasn't taken: not JSON, or refused by the server. */
+const refusal = (name: string) => draft(name).notJson ?? property(name).refusal
+
+void store.load().catch(() => undefined)
 watch(
-  thing,
-  (described) => {
-    if (described === undefined) return
-    prepare(described)
-    void readAll()
+  live,
+  (chosenThing) => {
+    unfollow()
+    if (chosenThing !== undefined) prepare(chosenThing)
   },
   { immediate: true },
 )
+// A writable property's new value starts from its first value.
+watchEffect(() => {
+  const chosenThing = live.value
+  if (chosenThing === undefined) return
+  for (const [name, state] of Object.entries(chosenThing.properties)) {
+    const given = drafts[key(name)]
+    if (given === undefined || given.given || !state.known) continue
+    given.given = true
+    if (given.text === '') given.text = JSON.stringify(state.value) ?? ''
+  }
+})
 </script>
 
 <template>
@@ -256,20 +260,24 @@ watch(
               </span>
             </th>
             <td>
-              <output :class="{ unread: property(name).unread !== undefined }">
+              <output
+                :class="{
+                  unread: !property(name).known && property(name).unread !== undefined,
+                  stale: property(name).stale,
+                }"
+                :data-stale="property(name).stale || undefined"
+              >
                 {{ affordance.writeOnly ? t('thingsPage.writeOnly') : shown(name) }}
               </output>
+              <span v-if="property(name).stale" class="stale">{{ t('thingsPage.stale') }}</span>
             </td>
             <td>
               <span v-if="affordance.readOnly" class="described">
                 {{ t('thingsPage.readOnly') }}
               </span>
               <form v-else class="row" @submit.prevent="write(name)">
-                <Field
-                  :label="t('thingsPage.newValueOf', { name })"
-                  :error="property(name).refusal"
-                >
-                  <TextField v-model="property(name).draft" />
+                <Field :label="t('thingsPage.newValueOf', { name })" :error="refusal(name)">
+                  <TextField v-model="draft(name).text" />
                 </Field>
                 <Button :label="t('thingsPage.write')" type="submit" />
               </form>
@@ -399,6 +407,20 @@ code {
 .unread,
 .failed {
   color: var(--danger);
+}
+
+/* A value the server hasn't confirmed for 5 s: muted, and marked in words. */
+output.stale {
+  color: var(--text-muted);
+}
+
+.stale:not(output) {
+  margin-inline-start: var(--space-2);
+  padding: 0 var(--space-1);
+  border: var(--hairline) solid var(--warning);
+  border-radius: var(--radius-control);
+  color: var(--text-muted);
+  font-size: var(--font-size-small);
 }
 
 .connection {

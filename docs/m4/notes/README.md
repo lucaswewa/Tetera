@@ -15,8 +15,8 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P4.02c′ | Dialogs and notices | Done | [P4.02c′](P4.02c2-dialogs-and-notices.md) |
 | P4.03a | The typed client | Done | [P4.03a](P4.03a-the-typed-client.md) |
 | P4.03a′ | The media routes, and the page of Things | Done | [P4.03a′](P4.03a2-the-media-routes-and-the-page-of-things.md) |
-| P4.03b | The sockets, and the connection | In review | [P4.03b](P4.03b-the-sockets-and-the-connection.md) |
-| P4.03b′ | Live properties | Not started | — |
+| P4.03b | The sockets, and the connection | Done | [P4.03b](P4.03b-the-sockets-and-the-connection.md) |
+| P4.03b′ | Live properties | In review | [P4.03b′](P4.03b2-live-properties.md) |
 | P4.04a | The shell | Not started | — |
 | P4.04b | The status, jobs and notifications | Not started | — |
 | P4.05a | The preview client | Not started | — |

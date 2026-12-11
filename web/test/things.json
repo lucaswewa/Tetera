@@ -133,7 +133,8 @@
               "href": "ws://localhost:8311/status/ws",
               "op": ["observeproperty"]
             }
-          ]
+          ],
+          "observable": true
         }
       },
       "actions": {}
