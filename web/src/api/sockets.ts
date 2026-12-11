@@ -8,6 +8,8 @@
  * followed is asked for no more once the socket opens again.
  */
 
+import { inject, type InjectionKey } from 'vue'
+
 /** The first wait before a closed socket opens again, ms. */
 export const FIRST_WAIT = 250
 
@@ -237,4 +239,14 @@ export class Sockets {
   isOpen(thing: string): boolean {
     return this.#things.get(thing)?.isOpen === true
   }
+}
+
+export const SOCKETS: InjectionKey<Sockets> = Symbol('sockets')
+
+/** The app's sockets: `app/` provides them as `SOCKETS`. */
+export function useSockets(): Sockets {
+  const sockets = inject(SOCKETS, undefined)
+  if (sockets === undefined)
+    throw new Error('no sockets were provided: `app/` provides them as `SOCKETS`')
+  return sockets
 }

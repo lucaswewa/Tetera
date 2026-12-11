@@ -3,7 +3,9 @@
 // keyboard, an action is run to its end and a write is refused in the camera's words; a move is
 // cancelled from the page; and every Thing's properties are read. The connection's state
 // (P4.03b): Online; Lost when the server stops, and Online again when it starts, without a
-// reload; and a Mismatch with a server of another API version.
+// reload; and a Mismatch with a server of another API version. Live values (P4.03b′): one set by
+// another client shows within its second's read, one its socket tells without a read, a refused
+// write goes back, and after a restart the values are the new server's, without a reload.
 
 import type { Page } from '@playwright/test'
 import { API_VERSION } from '../src/api/version.ts'
@@ -12,6 +14,16 @@ import { expect, test } from './fixtures.ts'
 import { removeServer, startServer } from './server.ts'
 
 const property = (page: Page, name: string) => page.locator(`[data-property="${name}"]`)
+
+/** Sets `path` to `value` on the server at `url`, as another client would. */
+async function put(url: string, path: string, value: unknown) {
+  const answer = await fetch(`${url}/${path}`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(value),
+  })
+  expect(answer.ok, `PUT ${path}`).toBe(true)
+}
 const action = (page: Page, name: string) => page.locator(`[data-action="${name}"]`)
 
 /** The page of `thing`, once each of its properties has been read. */
@@ -98,13 +110,83 @@ test("every Thing's properties are read, each a value", async ({ page }) => {
   }
 })
 
+test('a value set by another client shows within its second, and a told one without a read', async ({
+  page,
+}) => {
+  // A server of the test's own, as another client changes it.
+  const server = await startServer()
+  try {
+    const speedReads: string[] = []
+    page.on('request', (request) => {
+      const url = new URL(request.url())
+      if (request.method() === 'GET' && url.pathname === '/stage/speed') speedReads.push(url.href)
+    })
+    await page.goto(`${server.url}/#/dev/things/camera`)
+    const exposure = property(page, 'exposure').locator('output')
+    await expect(exposure).toHaveText('10')
+    // Timed in the page, from the moment another client sets it to the moment it shows: within
+    // the second between reads, and the read's own time.
+    const took = await page.evaluate(async () => {
+      const output = document.querySelector('[data-property="exposure"] output')
+      if (output === null) throw new Error('no exposure')
+      const shown = new Promise<number>((done) => {
+        const watching = new MutationObserver(() => {
+          if (output.textContent?.trim() !== '12') return
+          watching.disconnect()
+          done(performance.now())
+        })
+        watching.observe(output, { childList: true, subtree: true, characterData: true })
+      })
+      const set = performance.now()
+      await fetch('/camera/exposure', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: '12',
+      })
+      return (await shown) - set
+    })
+    expect(took).toBeLessThan(1_250)
+
+    // A write the camera refuses goes back, with its words.
+    await property(page, 'exposure').locator('input').fill('50000')
+    await property(page, 'exposure').getByRole('button', { name: 'Write' }).click()
+    await expect(property(page, 'exposure').locator('.error')).toHaveText(
+      'the camera exposes 0.1 to 10000 ms, not 50000',
+    )
+    await expect(exposure).toHaveText('12')
+
+    // The stage's speed is told by its socket: read when followed, and again when the socket
+    // opens, then told.
+    await page.locator('nav a', { hasText: /^stage$/ }).click()
+    const speed = property(page, 'speed').locator('output')
+    await expect.poll(() => speedReads.length).toBe(2)
+    await put(server.url, 'stage/speed', 2)
+    await expect(speed).toHaveText('2')
+    expect(speedReads).toHaveLength(2)
+  } finally {
+    await server.stop()
+    await removeServer(server)
+  }
+})
+
 test('the connection is Online, Lost when the server stops, and Online again without a reload', async ({
   page,
 }) => {
   // A server of the test's own, as it is stopped and started again on its port.
   let server = await startServer()
   try {
-    await page.goto(`${server.url}/#/dev/things/stage`)
+    await page.goto(`${server.url}/#/dev/things/camera`)
+    const exposure = property(page, 'exposure')
+    await expect(exposure.locator('output')).toHaveText('10')
+    await put(server.url, 'camera/exposure', 12)
+    await expect(exposure.locator('output')).toHaveText('12')
+    // Each read the server, gone, refused: the fixture passes them over, and they are counted.
+    const unreached: string[] = []
+    page.on('console', (line) => {
+      if (line.text() === 'Failed to load resource: net::ERR_CONNECTION_REFUSED') {
+        unreached.push(line.location().url)
+      }
+    })
     const connection = page.locator('.connection')
     await expect(connection).toHaveAttribute('data-state', 'online')
     await expect(connection).toHaveText('Connection: Online')
@@ -118,9 +200,18 @@ test('the connection is Online, Lost when the server stops, and Online again wit
     await expect(connection).toHaveAttribute('data-state', 'lost', { timeout: 3_000 })
     await expect(connection).toHaveText('Connection: Lost')
     await tried
+    // Unconfirmed for 5 s, the value stays, marked stale.
+    await expect(exposure.locator('span.stale')).toHaveText('Stale', { timeout: 7_000 })
+    await expect(exposure.locator('output')).toHaveText('12')
     server = await startServer({ folder: server.folder, port: server.port })
     await expect(connection).toHaveAttribute('data-state', 'online', { timeout: 20_000 })
-    await expect(page.locator('h2')).toHaveText('stage')
+    await expect(page.locator('h2')).toHaveText('camera')
+    // The new server's exposure, its first, read without a reload.
+    await expect(exposure.locator('output')).toHaveText('10')
+    await expect(exposure.locator('span.stale')).toHaveCount(0)
+    // Nothing was read while the connection was Lost: at most the reads in flight as the server
+    // went, one for each property.
+    expect(unreached.length).toBeLessThanOrEqual(await page.locator('[data-property]').count())
   } finally {
     await server.stop()
     await removeServer(server)

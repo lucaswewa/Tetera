@@ -117,6 +117,36 @@ const PAGES: Record<string, Record<string, Shot>> = {
       },
     },
   },
+  'p4.03b2': {
+    live: {
+      route: '#/dev/things/camera',
+      then: async (page) => {
+        await page.locator('[data-property="exposure"] output', { hasText: /^\d/ }).waitFor()
+      },
+    },
+    refused: {
+      route: '#/dev/things/camera',
+      then: async (page) => {
+        const exposure = page.locator('[data-property="exposure"]')
+        await exposure.locator('output', { hasText: /^\d/ }).waitFor()
+        await exposure.locator('input').fill('50000')
+        await exposure.getByRole('button', { name: 'Write' }).click()
+        await exposure.locator('.error').waitFor()
+      },
+    },
+    // The camera's reads refused from here: what they keep is stale 5 s later, what its socket
+    // tells isn't.
+    stale: {
+      route: '#/dev/things/camera',
+      then: async (page) => {
+        await page.locator('[data-property="exposure"] output', { hasText: /^\d/ }).waitFor()
+        await page.route(/\/camera\/[a-z_]+$/, (route) =>
+          route.fulfill({ status: 503, json: { detail: 'the camera is away' } }),
+        )
+        await page.locator('[data-property="exposure"] span.stale').waitFor({ timeout: 10_000 })
+      },
+    },
+  },
 }
 
 const THEMES = ['light', 'dark'] as const

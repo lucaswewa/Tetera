@@ -2,6 +2,7 @@
 // a write refused in the server's words, and an action run to its end, failing, and cancelled,
 // against a server that answers as a real one did; and the connection's state (P4.03b).
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -10,6 +11,7 @@ import { answering, response, type Recorded } from '../../../test/fetch'
 import things from '../../../test/things.json'
 import { API, type Api } from '../../api/client'
 import { CONNECTION, Connection } from '../../api/connection'
+import { SOCKETS } from '../../api/sockets'
 import { API_VERSION } from '../../api/version'
 import { fakeSockets, valueOf } from '../../../test/sockets'
 import ThingsPage from './ThingsPage.vue'
@@ -75,8 +77,12 @@ async function show(api: Api, path = '/dev/things/camera', fake = fakeSockets())
   const connection = new Connection(api, fake.sockets)
   const page = mount(ThingsPage, {
     global: {
-      plugins: [router, keys()],
-      provide: { [API as symbol]: api, [CONNECTION as symbol]: connection },
+      plugins: [router, keys(), createPinia()],
+      provide: {
+        [API as symbol]: api,
+        [SOCKETS as symbol]: fake.sockets,
+        [CONNECTION as symbol]: connection,
+      },
     },
   })
   await flushPromises()
@@ -86,6 +92,20 @@ async function show(api: Api, path = '/dev/things/camera', fake = fakeSockets())
 afterEach(() => {
   vi.useRealTimers()
 })
+
+/** Turns the clock `ms` on, the status Thing telling its status each half second through
+ * `fake`'s socket, which it opens: the connection is Lost after 3 s without one, and nothing is
+ * read while it is. */
+function beating(fake: ReturnType<typeof fakeSockets>) {
+  fake.last('status').open()
+  return async (ms: number) => {
+    for (let left = ms; left > 0; left -= 500) {
+      fake.last('status').tell(valueOf('status', { level: 'ok' }))
+      await vi.advanceTimersByTimeAsync(Math.min(500, left))
+    }
+    await flushPromises()
+  }
+}
 
 describe('the page of Things', () => {
   it("lists the Things as links, and reads the chosen one's properties", async () => {
@@ -170,13 +190,18 @@ describe('the page of Things', () => {
   })
 
   it("says a value that isn't JSON, and sends nothing", async () => {
-    const { api, asked } = server()
+    const { api, asked } = server({ 'PUT /camera/exposure': answers.written })
     const page = await show(api)
     await page.get('[data-property="exposure"] input').setValue('twenty')
     await page.get('[data-property="exposure"] form').trigger('submit')
     await flushPromises()
     expect(page.get('[data-property="exposure"] .error').text()).toMatch(/^not JSON /)
     expect(asked.filter((call) => call.startsWith('PUT'))).toEqual([])
+    // JSON clears it.
+    await page.get('[data-property="exposure"] input').setValue('20')
+    await page.get('[data-property="exposure"] form').trigger('submit')
+    await flushPromises()
+    expect(page.find('[data-property="exposure"] .error').exists()).toBe(false)
   })
 
   it('runs an action with its input to its end, then reads the Thing again', async () => {
@@ -247,6 +272,94 @@ describe('the page of Things', () => {
     await vi.waitFor(() => expect(asked).toContain(`GET /action_invocations/${id}`))
     page.unmount()
     await vi.waitFor(() => expect(asked).toContain(`DELETE /action_invocations/${id}`))
+  })
+
+  it('shows each value live: polled, told, put back when refused, and marked stale', async () => {
+    vi.useFakeTimers()
+    let exposure = 10
+    let down = false
+    const fake = fakeSockets()
+    const { api } = server({
+      'GET /camera/exposure': () => (down ? json({ detail: 'down' }, 503) : json(exposure)),
+      'PUT /camera/exposure': answers.refusedValue,
+    })
+    const page = await show(api, '/dev/things/camera', fake)
+    const heartbeat = beating(fake)
+    const row = () => page.get('[data-property="exposure"]')
+    expect(row().get('output').text()).toBe('10')
+    // Another client sets it: shown within a second.
+    exposure = 12
+    await heartbeat(1_000)
+    expect(row().get('output').text()).toBe('12')
+    // A refused write shows at once, then goes back, with the server's reason.
+    await row().get('input').setValue('50000')
+    await row().get('form').trigger('submit')
+    expect(row().get('output').text()).toBe('50000')
+    await flushPromises()
+    expect(row().get('output').text()).toBe('12')
+    expect(row().get('.error').text()).toBe('the camera exposes 0.1 to 10000 ms, not 50000')
+    // Unconfirmed for 5 s: the value stays, marked stale in words.
+    down = true
+    await heartbeat(5_000)
+    expect(row().get('output').text()).toBe('12')
+    expect(row().get('output').attributes('data-stale')).toBe('true')
+    expect(row().get('span.stale').text()).toBe('thingsPage.stale')
+    down = false
+    await heartbeat(1_000)
+    expect(row().find('span.stale').exists()).toBe(false)
+
+    // The status Thing's status is told by its socket.
+    const status = await show(api, '/dev/things/status', fake)
+    fake.last('status').open()
+    await flushPromises()
+    fake.last('status').tell(valueOf('status', { overall: 'busy' }))
+    await flushPromises()
+    expect(status.get('[data-property="status"] output').text()).toBe('{"overall":"busy"}')
+  })
+
+  it('shows a property only written as such, never reads it, and writes it', async () => {
+    const described = structuredClone(things.descriptions) as Record<
+      string,
+      { properties: Record<string, unknown> }
+    >
+    described.camera!.properties.secret = {
+      title: 'secret',
+      writeOnly: true,
+      readOnly: false,
+      forms: [{ href: '/camera/secret', op: ['readproperty', 'writeproperty'] }],
+    }
+    const { api, asked } = server({
+      'GET /thing_descriptions/': json(described),
+      'PUT /camera/secret': answers.written,
+    })
+    const page = await show(api)
+    const row = page.get('[data-property="secret"]')
+    expect(row.get('output').text()).toBe('thingsPage.writeOnly')
+    await row.get('input').setValue('"x"')
+    await row.get('form').trigger('submit')
+    await flushPromises()
+    expect(asked).toContain('PUT /camera/secret "x"')
+    expect(asked.filter((call) => call.startsWith('GET /camera/secret'))).toEqual([])
+  })
+
+  it('reads a Thing only while it is chosen, and nothing once the page is left', async () => {
+    vi.useFakeTimers()
+    const fake = fakeSockets()
+    const { api, asked } = server()
+    const page = await show(api, '/dev/things/camera', fake)
+    const heartbeat = beating(fake)
+    const reads = () => asked.filter((call) => call === 'GET /camera/exposure').length
+    await heartbeat(1_000)
+    expect(reads()).toBe(2)
+    await page.vm.$router.push('/dev/things/status')
+    await heartbeat(3_000)
+    expect(reads()).toBe(2)
+    await page.vm.$router.push('/dev/things/camera')
+    await heartbeat(0)
+    expect(reads()).toBe(3)
+    page.unmount()
+    await heartbeat(3_000)
+    expect(reads()).toBe(3)
   })
 
   it("shows the connection's state: waiting, online, lost, and a mismatch with both versions", async () => {

@@ -815,7 +815,7 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
   - **every property is read again** when the socket opens, or starts observing it, as the server sends no first value: OScope's W2.2 lost a write made 18 ms after its socket opened;
   - **a write shows at once,** and goes back, with the server's reason, if it is refused;
   - **events** go to their listeners, with their time.
-- **The server's slow-client rule:** a message dropped while five waited is made up by reading again after a reconnect.
+- **The server's slow-client rule:** teta-wot's broker drops a value, and keeps the socket, when five wait to be sent, so a property is read again 250 ms after a burst of its values ends, in case the last was the one dropped.
 - **`#/dev/things`** shows each value live.
 
 **Ideas from OScope.** Its ADR-0044:

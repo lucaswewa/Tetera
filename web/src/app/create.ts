@@ -4,7 +4,7 @@ import { createApp, type App as VueApp } from 'vue'
 import type { RouterHistory } from 'vue-router'
 import { API, Api } from '../api/client'
 import { CONNECTION, Connection } from '../api/connection'
-import { Sockets } from '../api/sockets'
+import { SOCKETS, Sockets } from '../api/sockets'
 import { LOOK_HOST, useLook, type LookHost } from '../features/theme/look'
 import { browserComputer } from '../host/scheme'
 import { browserStorage } from '../host/storage'
@@ -32,6 +32,7 @@ export function createTeteraApp(
   const app = createApp(App).use(pinia).use(createAppRouter(history)).use(createStrings())
   app.provide(LOOK_HOST, look)
   app.provide(API, api)
+  app.provide(SOCKETS, sockets)
   // Started by the first feature that asks for it.
   app.provide(CONNECTION, new Connection(api, sockets))
   useLook(pinia)

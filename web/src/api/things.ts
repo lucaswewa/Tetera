@@ -24,11 +24,13 @@ export interface Affordance {
   forms: Form[]
 }
 
-/** A property: its value's type, and whether it is only read, or only written. */
+/** A property: its value's type, whether it is only read, or only written, and whether its
+ * socket tells its changes (P4.03b′). */
 export interface PropertyAffordance extends Affordance {
   type?: string
   readOnly?: boolean
   writeOnly?: boolean
+  observable?: boolean
 }
 
 /** An action: its input's and output's schemas. */
@@ -44,6 +46,7 @@ export interface ThingDescription {
   description?: string
   properties?: Record<string, PropertyAffordance>
   actions?: Record<string, ActionAffordance>
+  events?: Record<string, Affordance>
 }
 
 /** Each Thing's description, by its name. */

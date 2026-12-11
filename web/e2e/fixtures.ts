@@ -3,13 +3,17 @@
 // failed, and its folder removed. An uncaught error in the page fails the test (ADR-0035), and
 // so does an error or a warning on its console (ADR-0038), but the browser's own line for a call
 // the server refused, which the page shows (P4.03a′), and for a socket that couldn't connect,
-// which the page shows as the connection Lost, and tries again (P4.03b).
+// which the page shows as the connection Lost, and tries again (P4.03b), and for a read a server
+// that is gone refused, whose value the page marks stale (P4.03b′).
 
 import { test as base, expect } from '@playwright/test'
 import { removeServer, startServer, type Server } from './server.ts'
 
 /** The browser's line for an answer that is a refusal or a failure. */
 const REFUSED = /^Failed to load resource: the server responded with a status of [45]\d\d\b/
+
+/** The browser's line for a call to a server that isn't there. */
+const UNREACHED = /^Failed to load resource: net::ERR_CONNECTION_REFUSED$/
 
 /** The browser's line for a socket that couldn't connect, or whose handshake failed. */
 const SOCKET_FAILED = /^WebSocket connection to 'wss?:\/\/[^']+' failed: /
@@ -48,6 +52,9 @@ export const test = base.extend<{ server: Server }>({
       // A call the server refused is the page's to show; a file of the app's that won't load
       // is a fault.
       if (REFUSED.test(message.text()) && !appFile(message.location().url)) return
+      // A read in flight as the server goes: the store marks its value stale, and reads nothing
+      // more until the connection is back.
+      if (UNREACHED.test(message.text()) && !appFile(message.location().url)) return
       // A socket that can't connect is the connection's to show, and its to try again.
       if (SOCKET_FAILED.test(message.text())) return
       errors.push(`console ${message.type()}: ${message.text()} (${message.location().url})`)
