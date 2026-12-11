@@ -17,6 +17,7 @@
     "test": "vitest run",
     "e2e": "playwright test",
     "screenshots": "node e2e/screenshots.ts",
+    "latency": "node e2e/latency.ts",
     "api:generate": "node scripts/api.ts generate",
     "api:check": "node scripts/api.ts check"
   },

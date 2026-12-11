@@ -1,0 +1,278 @@
+{
+  "_": "Thing Descriptions as a server gave them (P4.03a′), trimmed to a few properties, actions and events, and to what the app reads of them; e2e/media.spec.ts holds them to a real server's.",
+  "descriptions": {
+    "camera": {
+      "id": "urn:uuid:ddb5cd13-1379-5dc9-87be-d3dc8c86a469",
+      "title": "CameraThing",
+      "description": "The camera.",
+      "forms": [
+        {
+          "href": "/camera/properties",
+          "op": ["readallproperties", "writemultipleproperties"]
+        },
+        {
+          "href": "/camera/properties",
+          "op": ["observeallproperties", "unobserveallproperties"],
+          "subprotocol": "sse"
+        },
+        {
+          "href": "/camera/actions",
+          "op": ["queryallactions"]
+        }
+      ],
+      "properties": {
+        "exposure": {
+          "description": "Its exposure, ms.",
+          "title": "Its exposure, ms.",
+          "writeOnly": false,
+          "readOnly": false,
+          "type": "number",
+          "forms": [
+            {
+              "href": "/camera/exposure",
+              "op": ["readproperty", "writeproperty"]
+            }
+          ]
+        },
+        "pixel_format": {
+          "description": "The frames' pixel format, as the configuration makes it.",
+          "title": "The frames' pixel format, as the configuration makes it.",
+          "writeOnly": false,
+          "readOnly": true,
+          "forms": [
+            {
+              "href": "/camera/pixel_format",
+              "op": ["readproperty"]
+            }
+          ]
+        },
+        "streaming": {
+          "description": "Whether the camera is streaming.",
+          "title": "Whether the camera is streaming.",
+          "writeOnly": false,
+          "readOnly": true,
+          "default": false,
+          "type": "boolean",
+          "forms": [
+            {
+              "href": "/camera/streaming",
+              "op": ["readproperty"]
+            },
+            {
+              "href": "/camera/streaming",
+              "op": ["observeproperty", "unobserveproperty"],
+              "subprotocol": "sse"
+            },
+            {
+              "href": "ws://localhost:8311/camera/ws",
+              "op": ["observeproperty"]
+            }
+          ],
+          "observable": true
+        }
+      },
+      "actions": {
+        "start_streaming": {
+          "description": "Starts the stream into the frame bus: `frames` and `last_frame` follow it. Refused if\nit runs.",
+          "title": "Starts the stream into the frame bus: `frames` and `last_frame` follow it. Refused if",
+          "forms": [
+            {
+              "href": "/camera/start_streaming",
+              "op": ["invokeaction"]
+            },
+            {
+              "href": "/action_invocations/{id}",
+              "op": ["queryaction", "cancelaction"]
+            }
+          ],
+          "uriVariables": {
+            "id": {
+              "title": "Invocation ID",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        },
+        "stop_streaming": {
+          "description": "Stops the stream: no frame comes after it ends.",
+          "title": "Stops the stream: no frame comes after it ends.",
+          "forms": [
+            {
+              "href": "/camera/stop_streaming",
+              "op": ["invokeaction"]
+            },
+            {
+              "href": "/action_invocations/{id}",
+              "op": ["queryaction", "cancelaction"]
+            }
+          ],
+          "uriVariables": {
+            "id": {
+              "title": "Invocation ID",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "status": {
+      "id": "urn:uuid:378d4db5-0c27-5125-8eda-1d456fdffadd",
+      "title": "StatusThing",
+      "description": "The instrument's health.",
+      "forms": [
+        {
+          "href": "/status/properties",
+          "op": ["readallproperties"]
+        },
+        {
+          "href": "/status/properties",
+          "op": ["observeallproperties", "unobserveallproperties"],
+          "subprotocol": "sse"
+        },
+        {
+          "href": "/status/events",
+          "op": ["subscribeallevents", "unsubscribeallevents"],
+          "subprotocol": "sse"
+        }
+      ],
+      "properties": {
+        "status": {
+          "description": "Each subsystem's health, and the roll-up, the worst of them: read each second.",
+          "title": "Each subsystem's health, and the roll-up, the worst of them: read each second.",
+          "writeOnly": false,
+          "readOnly": true,
+          "type": "object",
+          "forms": [
+            {
+              "href": "/status/status",
+              "op": ["readproperty"]
+            },
+            {
+              "href": "/status/status",
+              "op": ["observeproperty", "unobserveproperty"],
+              "subprotocol": "sse"
+            },
+            {
+              "href": "ws://localhost:8311/status/ws",
+              "op": ["observeproperty"]
+            }
+          ],
+          "observable": true
+        }
+      },
+      "actions": {}
+    },
+    "jobs": {
+      "id": "urn:uuid:c6218cd8-eed0-5985-ba9f-0f2cfe51e567",
+      "title": "JobsThing",
+      "description": "The jobs.",
+      "forms": [
+        {
+          "href": "/jobs/properties",
+          "op": ["readallproperties"]
+        },
+        {
+          "href": "/jobs/properties",
+          "op": ["observeallproperties", "unobserveallproperties"],
+          "subprotocol": "sse"
+        },
+        {
+          "href": "/jobs/actions",
+          "op": ["queryallactions"]
+        },
+        {
+          "href": "/jobs/events",
+          "op": ["subscribeallevents", "unsubscribeallevents"],
+          "subprotocol": "sse"
+        }
+      ],
+      "properties": {
+        "active": {
+          "description": "The jobs queued and running, oldest first.",
+          "title": "The jobs queued and running, oldest first.",
+          "writeOnly": false,
+          "readOnly": true,
+          "type": "array",
+          "forms": [
+            {
+              "href": "/jobs/active",
+              "op": ["readproperty"]
+            },
+            {
+              "href": "/jobs/active",
+              "op": ["observeproperty", "unobserveproperty"],
+              "subprotocol": "sse"
+            },
+            {
+              "href": "ws://localhost:8311/jobs/ws",
+              "op": ["observeproperty"]
+            }
+          ],
+          "observable": true
+        }
+      },
+      "actions": {
+        "cancel": {
+          "description": "Cancels job `id`: one queued ends at once, one running when it next checks.",
+          "title": "Cancels job `id`: one queued ends at once, one running when it next checks.",
+          "forms": [
+            {
+              "href": "/jobs/cancel",
+              "op": ["invokeaction"]
+            },
+            {
+              "href": "/action_invocations/{id}",
+              "op": ["queryaction", "cancelaction"]
+            }
+          ],
+          "uriVariables": {
+            "id": {
+              "title": "Invocation ID",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        },
+        "list": {
+          "description": "The newest jobs, newest first: `limit` of them, 50 when not given.",
+          "title": "The newest jobs, newest first: `limit` of them, 50 when not given.",
+          "forms": [
+            {
+              "href": "/jobs/list",
+              "op": ["invokeaction"]
+            },
+            {
+              "href": "/action_invocations/{id}",
+              "op": ["queryaction", "cancelaction"]
+            }
+          ],
+          "uriVariables": {
+            "id": {
+              "title": "Invocation ID",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        }
+      },
+      "events": {
+        "changed": {
+          "description": "Every change to a job: its state, progress, message or log.",
+          "title": "Every change to a job: its state, progress, message or log.",
+          "forms": [
+            {
+              "href": "/jobs/changed",
+              "op": ["subscribeevent", "unsubscribeevent"],
+              "subprotocol": "sse"
+            },
+            {
+              "href": "ws://localhost:8311/jobs/ws",
+              "op": ["subscribeevent"]
+            }
+          ]
+        }
+      }
+    }
+  }
+}

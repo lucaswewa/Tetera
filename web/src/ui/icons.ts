@@ -1,16 +1,28 @@
 // The icons the app uses (ADR-0037): Material Symbols, outlined, at weight 300, each imported
 // from its package as its file's text, under the app's own name for it. Nothing is fetched at
 // run time; a name not here fails the type check where `Icon` is given it.
+import analytics from '@material-symbols/svg-300/outlined/analytics.svg?raw'
+import biotech from '@material-symbols/svg-300/outlined/biotech.svg?raw'
 import check from '@material-symbols/svg-300/outlined/check.svg?raw'
 import checkCircle from '@material-symbols/svg-300/outlined/check_circle.svg?raw'
 import close from '@material-symbols/svg-300/outlined/close.svg?raw'
+import cancel from '@material-symbols/svg-300/outlined/cancel.svg?raw'
+import cloudOff from '@material-symbols/svg-300/outlined/cloud_off.svg?raw'
 import contrast from '@material-symbols/svg-300/outlined/contrast.svg?raw'
 import darkMode from '@material-symbols/svg-300/outlined/dark_mode.svg?raw'
 import error from '@material-symbols/svg-300/outlined/error.svg?raw'
+import gridOn from '@material-symbols/svg-300/outlined/grid_on.svg?raw'
+import help from '@material-symbols/svg-300/outlined/help.svg?raw'
 import info from '@material-symbols/svg-300/outlined/info.svg?raw'
 import arrowDown from '@material-symbols/svg-300/outlined/keyboard_arrow_down.svg?raw'
 import lightMode from '@material-symbols/svg-300/outlined/light_mode.svg?raw'
 import palette from '@material-symbols/svg-300/outlined/palette.svg?raw'
+import photoLibrary from '@material-symbols/svg-300/outlined/photo_library.svg?raw'
+import playArrow from '@material-symbols/svg-300/outlined/play_arrow.svg?raw'
+import power from '@material-symbols/svg-300/outlined/power_settings_new.svg?raw'
+import receiptLong from '@material-symbols/svg-300/outlined/receipt_long.svg?raw'
+import settings from '@material-symbols/svg-300/outlined/settings.svg?raw'
+import stop from '@material-symbols/svg-300/outlined/stop.svg?raw'
 import warning from '@material-symbols/svg-300/outlined/warning.svg?raw'
 
 /** An icon as drawn: its view box and its paths. */
@@ -50,6 +62,23 @@ const FILES = {
   success: checkCircle,
   warning,
   failure: error,
+  // The rail's tabs (P4.04a), and the page without a server.
+  control: biotech,
+  scan: gridOn,
+  gallery: photoLibrary,
+  workspace: analytics,
+  settings,
+  logging: receiptLong,
+  about: info,
+  power,
+  'no-server': cloudOff,
+  // The Status Indicator's level when it isn't known (P4.04b).
+  unknown: help,
+  // A job cancelled (P4.04b′).
+  cancelled: cancel,
+  // The camera started and stopped (P4.05a′).
+  start: playArrow,
+  stop,
 } as const
 
 /** The app's names for its icons. */

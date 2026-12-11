@@ -35,7 +35,7 @@ test('two servers side by side keep their data apart', async ({ page, request, s
       'only-here',
     )
     await page.goto(`${other.url}/`)
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Tetera')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Control and Live View')
   } finally {
     expect(await other.stop(), 'the other server stops when asked').toBe(0)
     await removeServer(other)

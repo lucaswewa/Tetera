@@ -13,12 +13,15 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P4.02b′ | Buttons, checkboxes and switches | Done | [P4.02b′](P4.02b2-buttons-checkboxes-and-switches.md) |
 | P4.02c | Choosers and the tooltip | Done | [P4.02c](P4.02c-choosers-and-the-tooltip.md) |
 | P4.02c′ | Dialogs and notices | Done | [P4.02c′](P4.02c2-dialogs-and-notices.md) |
-| P4.03a | The typed client | In review | [P4.03a](P4.03a-the-typed-client.md) |
-| P4.03a′ | The media routes, and the page of Things | Not started | — |
-| P4.03b | Live properties, and the connection | Not started | — |
-| P4.04a | The shell | Not started | — |
-| P4.04b | The status, jobs and notifications | Not started | — |
-| P4.05a | The preview client | Not started | — |
+| P4.03a | The typed client | Done | [P4.03a](P4.03a-the-typed-client.md) |
+| P4.03a′ | The media routes, and the page of Things | Done | [P4.03a′](P4.03a2-the-media-routes-and-the-page-of-things.md) |
+| P4.03b | The sockets, and the connection | Done | [P4.03b](P4.03b-the-sockets-and-the-connection.md) |
+| P4.03b′ | Live properties | Done | [P4.03b′](P4.03b2-live-properties.md) |
+| P4.04a | The shell | Done | [P4.04a](P4.04a-the-shell.md) |
+| P4.04b | The status, and notices | Done | [P4.04b](P4.04b-status-and-notices.md) |
+| P4.04b′ | The jobs | Done | [P4.04b′](P4.04b2-the-jobs.md) |
+| P4.05a | The preview client | Done | [P4.05a](P4.05a-the-preview-client.md) |
+| P4.05a′ | WebGL2, and Start and Stop | In review | [P4.05a′](P4.05a2-webgl2-and-start-and-stop.md) |
 | P4.05b | Zoom, pan and the overlays | Not started | — |
 
 Between phases:

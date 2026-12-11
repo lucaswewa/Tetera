@@ -1,4 +1,4 @@
-// Covers: src/ui/, src/main.ts, src/app/App.vue, src/features/welcome/
+// Covers: src/ui/, src/main.ts, src/app/App.vue
 // The tokens in Chromium (ADR-0037): each colour token's value, in both schemes and with each
 // accent, is what the stylesheet's reader works out, so the contrast test measures what the
 // browser draws; and the page follows the computer's scheme unless `data-theme` names one.

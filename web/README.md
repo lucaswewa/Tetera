@@ -35,6 +35,7 @@ The release server on 8310, without the app, and Vite on 8380, which serves the 
 | `npm run api:generate` | the API's types, made from the debug server's document |
 | `npm run api:check` | the API's types made again in memory, and the first line that differs named |
 | `npm run screenshots -- <phase>` | the pages a phase names, light and dark, into `docs/m4/notes/img/` |
+| `npm run latency -- [url] [frames]` | the live view's latency, exposure end to paint, against a running server (8310 by default), in Chromium in WSL |
 
 The gates run them when a change reaches `web/` (G1w): `cargo xtask gate quick` lints, type-checks and tests it, after `npm ci` when the lock changed since `node_modules` was made; `cargo xtask gate phase` builds it too, checks the API's types against the server's document, and runs the specs the change reaches. Tools run through these scripts or `npx --no-install`, never fetched on the fly.
 
@@ -44,11 +45,12 @@ Every call the app makes is typed from the server's own OpenAPI document ([ADR-0
 
 ## Its end-to-end specs
 
-Playwright 1.64.1, on its Chromium build 1248 (`npx playwright install chromium` once; `cargo xtask doctor` checks it). The specs need the app built and the debug server: `npm run build`, and `cargo build -p tetera-server` from the root.
+Playwright 1.64.1, on its Chromium build 1248 (`npx playwright install chromium` once; `cargo xtask doctor` checks it). The specs need the app built, the debug server, and the fixture extension the media spec installs: `npm run build`, and `cargo build -p tetera-server -p ext-fixture-artifacts` from the root.
 
 - **Each test has a server of its own,** from the fixture in [`e2e/fixtures.ts`](e2e/fixtures.ts): the debug `tetera-server` (or `TETERA_SERVER`), on a port the system picks, read from its listening line; with its own configuration, data and scratch, the simulator on the CPU with the small sensor, power as dry runs. It is stopped by its id after the test, and its log attached when the test failed.
+- **A spec may start its server again on its folder, on its port, or keep its log in files** (`startServer({ folder, port, log })`), and has its process's id to freeze it; the media spec installs the fixture extension `ext-fixture-artifacts` on its own ([`e2e/extension.ts`](e2e/extension.ts)), as only an extension makes a pyramid or a volume.
 - **Each run writes into its own results folder,** `test-results/<time>-<process>/`, so runs can go side by side.
-- **Each spec names what it covers** in its first lines, `// Covers: src/features/welcome/, index.html`, paths in `web/`, a folder ending in `/`. The phase gate runs the specs a change reaches, and every spec when the change reaches the server, the fixture, Playwright's configuration or the app's packages.
+- **Each spec names what it covers** in its first lines, `// Covers: src/features/shell/, index.html`, paths in `web/`, a folder ending in `/`. The phase gate runs the specs a change reaches, and every spec when the change reaches the server or the fixture extension, the fixture, Playwright's configuration or the app's packages.
 
 ## Its layers
 
@@ -92,11 +94,42 @@ The controls are in [`src/ui/`](src/ui/) ([ADR-0038](../docs/adr/0038-components
 - **What reka-ui draws at the page's root,** a list, a tooltip or a dialog, is styled in [`src/ui/layer.css`](src/ui/layer.css), as a scoped style doesn't reach it. On the gallery's choosers page, `#/dev/gallery/choosers`.
 - **reka-ui** only where the pattern is intricate; an HTML element as it is where it does the work.
 
+## Its shell
+
+The app's frame (P4.04a), [`src/app/AppShell.vue`](src/app/AppShell.vue), with its parts in [`src/features/shell/`](src/features/shell/):
+
+- **The rail:** the tabs in [`src/app/tabs.ts`](src/app/tabs.ts), in goal.md's order, the working ones at the top and the instrument's own at the bottom; then the Status Indicator, and the connection's state in one word. Each tab is at `#/<name>`, `#/` opening Control, its page in `features/<name>/`, a chunk loaded when first opened. The developer's pages, `#/dev/…`, are outside the shell.
+- **A tab's page** has one `h1`, which takes the focus after a change of tab and from *Skip to the content*. A tab with a control pane puts it in [`PaneLayout`](src/ui/PaneLayout.vue)'s `pane` slot, 400 px wide, and its view in the other. A tab still to come is a [`TabPlaceholder`](src/ui/TabPlaceholder.vue) naming its phase.
+- **The keyboard:** the rail is one Tab stop, moved along with the arrows, Home and End; the digits 1 to 8 open the tabs, but in a field, a list, a menu or a dialog.
+- **While the server is away** for 2 s, Waiting or Lost, a page says so in the tab's place, and the tab is kept behind it, hidden. A tab whose page couldn't be loaded is asked for again once the server is back.
+- **Each tab has a boundary:** what it throws stops it there, said, with *Load it again*.
+
+## Its status, notices and jobs
+
+The instrument's health, its jobs, and what happens, said once (P4.04b, P4.04b′):
+
+- **The Status Indicator,** at the rail's foot, in [`src/features/status/`](src/features/status/): OK, Degraded, Fault or Unknown, the `status` Thing's roll-up as it is, each an icon and a word. Unknown until the server is first Online, while it is Lost, and once its value is 5 s old. Its count is of the notices not yet read.
+- **Its panel,** [`src/app/StatusPanel.vue`](src/app/StatusPanel.vue), beside the rail: each subsystem with its level and reasons, and the notices' history ([`src/features/notices/`](src/features/notices/)), the last 100, newest first, read while it is open. Escape closes it, and the focus goes back to the indicator.
+- **Notices:** the roll-up going to Degraded or Fault, and back, raised by the indicator. A feature raises what the server refused through `useNotices().refused(error)`, in the error's words; a cancel the user asked for, or a page left, is no refusal.
+- **The jobs,** in the panel, from [`src/features/jobs/`](src/features/jobs/): those running and queued, from the `jobs` Thing's `active` and its socket, each with its progress, message, a Cancel and its log; and the last ten ended, with how and when. The ended are read again from `jobs.list`, never patched from the events: after a job's `changed` event says it ended, when a job leaves the active list (its event may have been dropped), and when the server is back. Each end is a notice, once; those ended before the app first read them are not.
+
+## Its live view
+
+The camera's frames in the Control and Live View tab (P4.05a and P4.05a′, [ADR-0040](../docs/adr/0040-the-preview-client.md)):
+
+- **A worker holds the preview's stream** ([`src/api/preview/`](src/api/preview/)): its socket, each frame's header and JPEG, decoded off the page's thread.
+- **The page draws the newest frame,** at the next animation frame, fitted to the view ([`src/features/live/`](src/features/live/)), and only then is it acknowledged. The view asks for frames its own size in device pixels.
+- **It draws with WebGL2,** one textured quad, or on a 2D canvas where the browser refuses WebGL2. A lost context is made again, and the frame shown drawn again. The view's `data-renderer` says which.
+- **Start and Stop** start and stop the camera, the button as the camera's `streaming` says: disabled until it is known, while the connection is lost, and while it is asked. A refusal is a notice in the server's words.
+- **Its numbers:** the rate; exposure to acknowledgement, the server's; and receipt to paint, the page's own. The view says when no frame has come for three frame gaps and at least 2 s, the rate then 0, or that the camera is stopped.
+- **It rests** while the page is hidden, or while the shell hides the tab as the server is lost, its session closed on the server; leaving the tab stops it.
+- **Its latency,** exposure end to paint, is measured by `npm run latency`, outside the specs: on this PC, 47 ms at the 95th percentile on the release server, against §6.15's 100 ms.
+
 ## Its rules
 
 - **Routes are hashes,** `#/…`, and the build's base is relative: the same build runs at a server's root or under a folder. Each tab is its own chunk, loaded when first opened.
 - **Every string goes through vue-i18n,** by its key, from [`src/app/strings/en.ts`](src/app/strings/en.ts).
 - **A colour is written only in `src/ui/tokens.css`;** a test reads every other file in `src/` and refuses one.
-- **A spec fails on an uncaught error in its page, or an error or warning on its console,** and asks for less motion ([`e2e/fixtures.ts`](e2e/fixtures.ts)). **axe** checks a page with `axeFaults(page)`, or what is open over it with `axeFaults(page, selector)` ([`e2e/axe.ts`](e2e/axe.ts)).
+- **A spec fails on an uncaught error in its page, or an error or warning on its console,** but the browser's own line for a call the server refused, which the page shows, unless it was for one of the app's files, its line for a socket that couldn't connect, which the page shows as the connection Lost, its line for a call that a server that is gone refused: a read, whose value the page marks stale, or a tab's page, which the shell asks for again once the server is back, and headless Chromium's warning as it reads a WebGL canvas back to show it; and it asks for less motion ([`e2e/fixtures.ts`](e2e/fixtures.ts)). **axe** checks a page with `axeFaults(page)`, or what is open over it with `axeFaults(page, selector)` ([`e2e/axe.ts`](e2e/axe.ts)).
 - **A unit test fails on any console output,** as Vue and its libraries say there what is wrong, and what it mounts is unmounted after it ([`test/setup.ts`](test/setup.ts)).
 - **Packages are added** with `npm install --before=<two weeks ago>`, each under a licence the owner allows (ADR-0002), and named in the phase's notes.

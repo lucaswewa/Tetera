@@ -162,3 +162,142 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] **Broken on purpose:** in `scripts/api.ts`, `firstDifference` finding nothing. Expect five of the script's tests to fail, the stale types passing among them. Put it back.
 - [ ] **Broken on purpose:** in `src/api/actions.ts`, the `cancel` after an abort taken out. Expect two unit tests and two specs to fail, the moves left running. Put it back.
 - [ ] `cargo xtask gate phase` — expect `web server`, then `web api` passed, before `web e2e`.
+
+## P4.03a′: The media routes, and the page of Things
+
+- **Prerequisites:** as P4.03a's; the fixture extension built too, `cargo build -p tetera-server -p ext-fixture-artifacts`; the app built, `npm run build` in `web/`.
+- [ ] A debug server on 8311 serving `web/dist`, its log in files (`[log] file = { dir = "logs", name = "tetera.log" }`). Open `http://127.0.0.1:8311/#/dev/things` — expect the twenty Things as links.
+- [ ] Choose the camera — expect its thirteen properties read, none *Reading…*; exposure 10, streaming `false`.
+- [ ] Write an exposure of 50000 with Enter — expect *the camera exposes 0.1 to 10000 ms, not 50000* under its field, the field invalid. Write 20 — expect 20 read back, the refusal gone. Write 10 back.
+- [ ] By keyboard, from `start_streaming`'s input, Tab to Run and Enter — expect *Completed: null*, streaming `true`. Again — expect *Failed: busy: the camera is streaming already*. `stop_streaming` the same way — expect *Completed: null*, streaming `false`.
+- [ ] On the stage, `move_to` `{"x": 90000, "y": 2000, "z": 1002, "speed": 100}`, Run, then Cancel while *Running…* — expect *Cancelled*, the Cancel button gone; Read again — expect moving `false`, x far short of 90,000.
+- [ ] Choose each Thing in turn — expect every property read, none unread.
+- [ ] Tab from the top of the camera's page — expect the Things' links, Read again, each writable property's field then its Write, each action's input then its Run.
+- [ ] The browser's console — expect only its own line for the refused write, *Failed to load resource: … 422*.
+- [ ] Stop the server by its id — expect *stopped*, 8311 free, and its log in `logs/tetera.log`.
+- [ ] In `web/`, `npm test` — expect 241 passed. `npm run e2e` — expect 56 passed.
+- [ ] `npx playwright test e2e/things.spec.ts e2e/media.spec.ts e2e/fixtures.spec.ts --repeat-each 15 --workers 8` — expect 255 passed.
+- [ ] **Broken on purpose:** in `src/api/media.ts`, the header's size read from byte 13. Expect six unit tests and the volume's spec to fail. Put it back.
+- [ ] **Broken on purpose:** in `e2e/fixtures.ts`, `appFile` matching nothing. Expect the missing asset's test *expected to fail, but passed*. Put it back.
+- [ ] `cargo xtask gate phase` — expect `web server` to build `ext-fixture-artifacts` too, and every spec run.
+
+## P4.03b: The sockets, and the connection
+
+- **Prerequisites:** as P4.03a′'s.
+- [ ] A debug server on 8311 serving `web/dist`, its process's id kept. Open `http://127.0.0.1:8311/#/dev/things/stage` — expect *Connection: Waiting*, then *Online* within a second, a green dot.
+- [ ] Stop the server by its id (SIGTERM) — expect *Lost* at once, a red dot; on the console, only the browser's lines for its tries to connect again.
+- [ ] Start it again on 8311 — expect *Online* within a second or two, without a reload.
+- [ ] Freeze it, `kill -STOP <id>` — expect *Lost* 3 s later. `kill -CONT <id>` — expect *Online* at once.
+- [ ] Kill it, `kill -KILL <id>` — expect *Lost* at once. Start it again — expect *Online*, the page never reloaded.
+- [ ] Stop the server by its id — expect 8311 free.
+- [ ] In `web/`, `npm test` — expect 266 passed. `npm run e2e` — expect 63 passed.
+- [ ] `npx playwright test e2e/sockets.spec.ts e2e/things.spec.ts e2e/fixtures.spec.ts --repeat-each 10 --workers 8` — expect 190 passed.
+- [ ] **Broken on purpose:** in `src/api/sockets.ts`, what a socket asked for not forgotten when it closes, so that it asks for nothing when it opens again. Expect two unit tests, and the restarted server's spec and page, to fail, the connection Lost. Put it back.
+- [ ] **Broken on purpose:** in `src/api/connection.ts`, no timer for the silence. Expect two unit tests, and the frozen server's spec, to fail. Put it back.
+
+## P4.03b′: Live properties
+
+- **Prerequisites:** as P4.03b's.
+- [ ] A debug server on 8311 serving `web/dist`, its process's id kept. Open `http://127.0.0.1:8311/#/dev/things/camera` — expect each value, and *Connection: Online*.
+- [ ] `curl -X PUT -H 'content-type: application/json' -d 12 http://127.0.0.1:8311/camera/exposure` — expect the exposure to show 12 within a second, the page untouched.
+- [ ] Write 50000 to the exposure on the page — expect it shown, then back as it was, with *the camera exposes 0.1 to 10000 ms, not 50000* under the field.
+- [ ] Choose the stage; `curl -X PUT -H 'content-type: application/json' -d 2500 http://127.0.0.1:8311/stage/speed` — expect 2500 at once, told by its socket, not read.
+- [ ] Move the stage from another client, `curl -X POST -H 'content-type: application/json' -d '{"x": 2500, "y": 2000, "z": 1002}' http://127.0.0.1:8311/stage/move_to` — expect the position to change as it moves, and to end at the stage's own.
+- [ ] Back on the camera, stop the server by its id — expect *Lost* at once, and 5 s later the values read each second marked *Stale*, still shown; those its socket tells marked too.
+- [ ] Start it again on 8311 — expect *Online*, the marks gone, and the exposure the new server's 10, without a reload. On the console, only the browser's lines for its tries to connect again, and at most one refused read for each property.
+- [ ] Stop the server by its id — expect 8311 free.
+- [ ] In `web/`, `npm test` — expect 302 passed. `npm run e2e` — expect 65 passed.
+- [ ] `npx playwright test e2e/things.spec.ts e2e/fixtures.spec.ts e2e/sockets.spec.ts --repeat-each 10 --workers 8` — expect 210 passed.
+- [ ] **Broken on purpose:** in `src/api/live.ts`, no read when a property's socket opens. Expect six unit tests, the W2.2 write just before the socket opened among them, and the spec of a value told without a read, to fail. Put it back.
+- [ ] **Broken on purpose:** in `src/api/live.ts`, `lose` doing nothing, so that reads go on while the connection is Lost. Expect two unit tests, and the restart spec, its refused reads counted, to fail. Put it back.
+
+## P4.04a: The shell
+
+- **Prerequisites:** as P4.03b's.
+- [ ] A debug server on 8311 serving `web/dist`, its process's id kept. Open `http://127.0.0.1:8311/` — expect `#/control`, *Control and Live View · Tetera* as the window's title, the eight tabs in the rail, Control filled with the accent, and *Online* at the rail's foot.
+- [ ] Press Tab — expect *Skip to the content*; Enter — expect the focus on *Control and Live View*.
+- [ ] Shift+Tab twice, then Tab — expect the rail, on Control. ArrowDown — expect Scan focused, Control still open; Enter — expect `#/scan`, its heading focused, the window *Scan workflow · Tetera*. End, Home, and the arrows round from end to end — expect the focus to follow; Tab — expect to leave the rail.
+- [ ] Away from a field, press 1 to 8 — expect each tab in the rail's order; Control, Scan, Gallery and Workspace with a pane 400 px wide, the others without.
+- [ ] Click each tab — expect it opened.
+- [ ] Open Control in a second window, and nothing else there. Stop the server by its id — expect *Lost* at once, and 2 s later *The server isn't answering* in the tab's place. In the second window, press Gallery — expect nothing but the page, Control still marked.
+- [ ] Start the server again on 8311 — expect *Online*, the page gone, Control as it was, and in the second window Gallery, loaded. On the console, only the browser's lines for its tries to connect again, and Gallery's file.
+- [ ] Make the window 560 px tall — expect the rail to scroll; at 720 px, to fit.
+- [ ] Stop the server by its id — expect 8311 free.
+- [ ] In `web/`, `npm test` — expect 325 passed. `npm run e2e` — expect 72 passed.
+- [ ] `npx playwright test e2e/shell.spec.ts e2e/fixtures.spec.ts --repeat-each 10 --workers 8` — expect 170 passed.
+- [ ] `npm run screenshots -- p4.04a` — expect the control, settings, rail and away pictures, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `src/features/shell/away.ts`, the page shown at once, without the 2 s wait. Expect the start-up spec, *the page without a server never flashes as the app opens*, to fail. Put it back.
+- [ ] **Broken on purpose:** in `src/features/shell/ShellRail.vue`, every tab a Tab stop and no keys of its own. Expect the keyboard spec to fail. Put it back.
+
+## P4.04b: The status, and notices
+
+- **Prerequisites:** as P4.04a's.
+- [ ] A debug server on 8311 serving `web/dist`, its process's id kept. Open `http://127.0.0.1:8311/` — expect, at the rail's foot above *Online*, the Status Indicator: an icon over *OK* or *Degraded*, within a second of *Online*. In WSL the clock check often makes it Degraded.
+- [ ] Focus the indicator, and press Enter — expect the panel beside the rail, 400 px wide, its heading *Status* focused: camera, stage, gpu, disks, jobs, wsl and extensions, each with an icon, its level as a word, and its reasons; *As read at* a time that moves each second; and *No notices yet*.
+- [ ] Escape — expect the panel closed, the focus on the indicator. Open it again and press its close button; then open it and press the indicator — expect each to close it, the focus on the indicator.
+- [ ] In a second window, on `#/dev/things/simulation`, run `inject` with `{"imperfection": "stage_alarm"}`; then on `#/dev/things/stage`, run `move_by` with `{"dx": 10, "dy": 0, "dz": 0}` — expect the move *Failed: hardware: the stage is in alarm…*, and that window's notice saying so. In the first window, within a second, expect the indicator at *Fault* with a count of 1, read out *Status: Fault, 1 new notice*, and the notice *The instrument is at Fault: stage: in alarm: home it to clear it*, which stays.
+- [ ] In the second window, run the stage's `home` with `null` — expect the first window's indicator back to OK or Degraded, a notice saying so, and a count of 2. Open the panel — expect both in the history, newest first, with their times, and the count gone.
+- [ ] In the second window, on `#/dev/things/camera`, run `start_streaming` twice — expect *Failed: busy: the camera is streaming already*, and a notice in the same words. Run `stop_streaming`. Open `#/control` there, and the panel — expect the refusal and the move's failure in its history, once each.
+- [ ] Stop the server by its id — expect *Lost*, and the indicator *Unknown* with it. Start it again on 8311 — expect the level back within a second or two of *Online*; a notice only if it isn't the level from before.
+- [ ] Stop the server by its id — expect 8311 free.
+- [ ] In `web/`, `npm test` — expect 349 passed. `npm run e2e` — expect 76 passed.
+- [ ] `npx playwright test e2e/status.spec.ts e2e/shell.spec.ts e2e/things.spec.ts --repeat-each 10 --workers 8` — expect 190 passed.
+- [ ] `npm run screenshots -- p4.04b` — expect the indicator and panel pictures, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `src/features/status/StatusIndicator.vue`, the level shown by its colour alone: the word gone from the button and from its name. Expect the indicator's unit tests and the status spec's *read out as a word* to fail. Put it back.
+
+## P4.04b′: The jobs
+
+- **Prerequisites:** as P4.03a′'s: the fixture extension built, `cargo build -p tetera-server -p ext-fixture-artifacts`, and the app, `npm run build` in `web/`.
+- [ ] A debug server on 8311 serving `web/dist`, its process's id kept. In `web/`, install the fixture extension: `node -e "import('./e2e/extension.ts').then((m) => m.installFixture('http://127.0.0.1:8311'))"`. Stop the server by its id and start it again, so that it loads.
+- [ ] Open `http://127.0.0.1:8311/`, focus the Status Indicator and press Enter — expect the panel's *Jobs*: *None running or queued*; under *The last ten ended*, those from before, newest first, or *None ended yet*; and no notice for any of them.
+- [ ] In a second window, on `#/dev/things/workflows`, run `run` with `{"workflow": "fixture.keeps", "parameters": {"acts": []}}` — expect in the first window, within a second, *Done: The job workflow fixture.keeps is done.*, and the job first among the ended: a green tick, *Compute*, *Succeeded*, *Ended at* its time.
+- [ ] Focus its *Log, 1 line* and press Enter — expect it expanded: its time, and *\`fixture.keeps\` ended in 0.0 s*. Enter again — expect it closed.
+- [ ] Run it with `"acts": ["fail"]` — expect *The job workflow fixture.keeps failed: \`fixture.keeps\` failed: it is meant to fail*, which stays, and the job first, *Failed*, with the server's words.
+- [ ] In the second window, on `#/dev/things/datasets`, run `create_project` with `{"name": "try"}`. On `#/dev/things/scan`, run `scan` with `{"project": "try", "name": "z1", "pattern": {"kind": "z_range", "from": 100, "to": 400, "step": 10}}`, then again as *z2* — expect in the first window the first *Running*, with its bar at 0 %, named *Progress of scan*, and the second *Queued*, without a bar.
+- [ ] Tab from the panel's heading — expect its close button, then each job's *Cancel scan* and its log, then the ended jobs' logs.
+- [ ] On the queued scan's *Cancel scan*, press Enter — expect it *Cancelled* at once, its reason *cancelled before it ran*, muted, and *The job scan was cancelled.*
+- [ ] Press the running scan's Cancel — expect *Cancelling…*, disabled, until it next looks: then *Cancelled*, a second notice, and *None running or queued*. Open the panel's history — expect each of the four notices once.
+- [ ] Stop the server by its id — expect *The jobs aren't known without a server.* Start it again — expect the jobs back once it is *Online*, and no notice for any of them.
+- [ ] The browser's console — expect nothing but the sockets' tries while the server was away.
+- [ ] Stop the server by its id — expect 8311 free.
+- [ ] In `web/`, `npm test` — expect 370 passed. `npm run e2e` — expect 80 passed.
+- [ ] `npx playwright test e2e/jobs.spec.ts e2e/status.spec.ts e2e/shell.spec.ts --repeat-each 10 --workers 8` — expect 150 passed.
+- [ ] `npm run screenshots -- p4.04b2` — expect the panel with jobs, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `src/features/jobs/store.ts`, the ended patched from the `changed` events instead of read again, and not read when a job leaves the active list. Expect five unit tests to fail, among them *reads the ended again when a job leaves the active list, its event dropped*. Put it back.
+
+## P4.05a: The preview client
+
+- **Prerequisites:** the server and the app built: `cargo build -p tetera-server`, and `npm run build` in `web/`.
+- [ ] A debug server on 8311 serving `web/dist`, its process's id kept. Open `http://127.0.0.1:8311/#/control` — expect, after about 2 s, *Waiting for frames: is the camera streaming?*
+- [ ] In a second window, on `#/dev/things/camera`, run `start_streaming` — expect in the first, within half a second, the simulator's slide, whole, with bands of the view's background above and below or beside, and below it the rate, about 3 frames a second on a debug server, *Exposure to acknowledgement* in ms, *Receipt to paint* in ms, and the frame's size and quality.
+- [ ] On `http://127.0.0.1:8311/preview/sessions` — expect one session, its `params` the view's size in device pixels, `in_flight` 0 to 2, and `sent` within two of the frames drawn.
+- [ ] Resize the window — expect the frame still whole, and the session's size following within a moment.
+- [ ] Switch to another browser tab and back — expect, while away, no session on the server, and back, frames again within half a second.
+- [ ] Go to the Scan tab — expect no session. Back to Control — expect frames within half a second.
+- [ ] In the second window, run `stop_streaming` — expect, about 2 s on, *No new frame for a while: the stream has stopped, or is slow.*
+- [ ] Run `start_streaming` again, then stop the server by its id — expect *The server isn't answering*, the tab hidden. Start it again — expect the tab back once the shell is Online, and frames, at the view's size, not 16 × 16.
+- [ ] The browser's console — expect nothing but the shell's sockets' tries while the server was away.
+- [ ] Leave the page, then stop the server by its id — expect no session before it stops, and 8311 free.
+- [ ] In `web/`, `npm test` — expect 403 passed. `npm run e2e` — expect 85 passed.
+- [ ] `npx playwright test e2e/live.spec.ts e2e/shell.spec.ts e2e/status.spec.ts --repeat-each 10 --workers 8` — expect 160 passed.
+- [ ] `npm run screenshots -- p4.05a` — expect the live view, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `src/api/preview/client.ts`'s `#draw`, post `drawn` before drawing. Expect *acknowledges a frame only once it is drawn, and keeps it shown until the next* to fail. Put it back.
+- [ ] **Broken on purpose:** in `src/api/preview/header.ts`, read the JPEG's length at 64, not 60. Expect nine tests to fail, in the header's and the stream's. Put it back.
+
+## P4.05a′: WebGL2, and Start and Stop
+
+- **Prerequisites:** the servers and the app built: `cargo build -p tetera-server`, `cargo build --release -p tetera-server`, and `npm run build` in `web/`.
+- [ ] A debug server on 8311 serving `web/dist`, its process's id kept, the camera stopped. Open `http://127.0.0.1:8311/#/control` — expect *The camera is stopped.*, a Start button, enabled, and the view's `data-renderer` *webgl2*.
+- [ ] Press Start — expect *Starting…*, disabled, then within half a second Stop, outlined, and the simulator's slide.
+- [ ] In the console, `x = document.querySelector('.live canvas').getContext('webgl2').getExtension('WEBGL_lose_context'); x.loseContext()` — expect frames still counted, and nothing drawn. `x.restoreContext()` — expect the slide again within half a second.
+- [ ] Press Stop — expect *Stopping…*, then Start and *The camera is stopped.*; after 2 s, the rate 0.0.
+- [ ] In a second window, on `#/dev/things/camera`, run `start_streaming` — expect the first window's button Stop within half a second. Run `stop_streaming` — expect Start.
+- [ ] Stop the server by its id — expect *The server isn't answering*, the tab hidden. Start it again — expect Start, enabled, once the shell is Online.
+- [ ] Chromium started with `--disable-webgl2` — expect `data-renderer` *2d*, and the slide drawn once started. With `--disable-webgl`, the same.
+- [ ] The browser's console — expect nothing but the sockets' tries while the server was away. Headless Chromium also warns four times of a GPU stall due to ReadPixels.
+- [ ] A release server on 8312 with `configs/tetera.toml`, its port, data root and `dry_run = true` changed, serving `web/dist`. In `web/`, `npm run latency -- http://127.0.0.1:8312 500` — expect exposure end to paint under 100 ms at the 95th percentile, and *met*. Run it three times.
+- [ ] Stop both servers by their ids — expect 8311 and 8312 free.
+- [ ] In `web/`, `npm test` — expect 418 passed. `npm run e2e` — expect 89 passed.
+- [ ] `npx playwright test e2e/live.spec.ts e2e/shell.spec.ts e2e/fixtures.spec.ts e2e/status.spec.ts --repeat-each 10 --workers 8` — expect 300 passed.
+- [ ] `npm run screenshots -- p4.05a2` — expect the live view streaming and stopped, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `src/features/live/webgl.ts`'s `#back`, leave out `this.#held = this.#make()`, so a restored context is never made again. Expect *draws with WebGL2, on the screen; and again once a lost context is made again* to fail. Put it back.

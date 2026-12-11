@@ -1,11 +1,13 @@
 // `npm run screenshots -- <phase>` (ADR-0036, Q78): the pages a phase names, light and dark,
-// 1440 wide and the whole page long, from a server of their own, into docs/m4/notes/img/<phase>-<page>-<theme>.png.
-// Pictures for the notes, not baselines: those are P4.12's.
+// 1440 wide and the whole page long, from a server of their own for each theme, into
+// docs/m4/notes/img/<phase>-<page>-<theme>.png. Pictures for the notes, not baselines: those are
+// P4.12's.
 
 import { chromium, type Page } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { removeServer, startServer } from './server.ts'
+import { installFixture } from './extension.ts'
+import { removeServer, startServer, type Server } from './server.ts'
 
 /** A picture: its route, and what is done there first, as opening what floats. */
 type Shot = string | { readonly route: string; readonly then: (page: Page) => Promise<void> }
@@ -14,6 +16,91 @@ type Shot = string | { readonly route: string; readonly then: (page: Page) => Pr
 const tabTo = async (page: Page, before: string, key = 'Tab') => {
   await page.locator(before).focus()
   await page.keyboard.press(key)
+}
+
+/** The shell's connection Online. */
+const online = async (page: Page) => {
+  await page.locator('.connection-word[data-state="online"]').waitFor()
+}
+
+/** Closes each notice. One that goes by itself as it is pressed is gone all the same. */
+async function closeNotices(page: Page) {
+  const close = page.locator('.notice button')
+  while ((await close.count()) > 0)
+    await close
+      .first()
+      .click({ timeout: 2_000 })
+      .catch(() => undefined)
+}
+
+/** Runs action `path` with `input` on the page's server, to its end. */
+async function act(page: Page, path: string, input: unknown) {
+  const posted = await page.request.post(new URL(path, page.url()).href, {
+    headers: { 'content-type': 'application/json' },
+    data: JSON.stringify(input),
+  })
+  const { href } = (await posted.json()) as { href: string }
+  for (;;) {
+    const { status } = (await (await page.request.get(href)).json()) as { status: string }
+    if (status !== 'running' && status !== 'pending') return
+    await new Promise((done) => setTimeout(done, 100))
+  }
+}
+
+/** The shell opened on Control, 900 px tall, with the stage homed; then the stage in alarm, as
+ * one that hit a limit is: the Status Indicator at Fault, and its notice raised. Its first page
+ * is away from the shell, so the level before the alarm is the first it knows, whatever the
+ * last picture left. */
+async function atFault(page: Page) {
+  await act(page, '/stage/home', null)
+  await page.goto(new URL('#/control', page.url()).href)
+  // The viewport was made as tall as the first page.
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.locator('.status-indicator:is([data-level="ok"], [data-level="degraded"])').waitFor()
+  await act(page, '/simulation/inject', { imperfection: 'stage_alarm' })
+  await act(page, '/stage/move_by', { dx: 10, dy: 0, dz: 0 })
+  await page.locator('.status-indicator[data-level="fault"]').waitFor()
+  await page.locator('.notice.failure').waitFor()
+}
+
+/** Runs the fixture's workflow, doing `acts`, on the page's server; and waits for its end among
+ * the panel's last ten. */
+async function workflow(page: Page, acts: string[], state: string) {
+  const before = await page.locator(`#status-panel li[data-state="${state}"]`).count()
+  await act(page, '/workflows/run', { workflow: 'fixture.keeps', parameters: { acts } })
+  await page.locator(`#status-panel li[data-state="${state}"] >> nth=${before}`).waitFor()
+}
+
+/** The shell on Control, its status panel open with jobs: a workflow done and one failed, a
+ * scan cancelled, and one running with another queued; the first's log open. */
+async function withJobs(page: Page) {
+  await page.goto(new URL('#/control', page.url()).href)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await online(page)
+  await page.locator('.status-indicator').click()
+  const panel = page.locator('#status-panel')
+  await panel.locator('.jobs').getByText('None ended yet.').waitFor()
+  await act(page, '/datasets/create_project', { name: 'pictures' })
+  const scan = (name: string) =>
+    act(page, '/scan/scan', {
+      project: 'pictures',
+      name,
+      pattern: { kind: 'z_range', from: 100, to: 400, step: 10 },
+    })
+  await workflow(page, [], 'succeeded')
+  await workflow(page, ['fail'], 'failed')
+  await scan('first')
+  await scan('second')
+  await panel.locator('li[data-state="queued"]').waitFor()
+  await panel.getByRole('button', { name: 'Cancel scan' }).nth(1).click()
+  await panel.locator('li[data-state="cancelled"]').waitFor()
+  await scan('third')
+  await panel.locator('li[data-state="queued"]').waitFor()
+  await panel.locator('li[data-state="succeeded"] .job-log button').click()
+  // The notices closed, read in the panel's history.
+  await closeNotices(page)
+  await panel.locator('.jobs').evaluate((jobs) => jobs.scrollIntoView({ block: 'start' }))
+  await page.mouse.move(0, 0)
 }
 
 /** The pictures each phase names: each one's name, and its route. */
@@ -71,7 +158,189 @@ const PAGES: Record<string, Record<string, Shot>> = {
       },
     },
   },
+  'p4.03a2': {
+    things: '#/dev/things',
+    camera: {
+      route: '#/dev/things/camera',
+      then: async (page) => {
+        // An action run to its end, and a value the camera refuses, in its words.
+        await page.locator('[data-action="stop_streaming"] button[type="submit"]').click()
+        await page.locator('[data-action="stop_streaming"] [data-status="completed"]').waitFor()
+        await page.locator('[data-property="exposure"] input').fill('50000')
+        await page.locator('[data-property="exposure"] input').press('Enter')
+        await page.locator('[data-property="exposure"] .error').waitFor()
+        await page.mouse.move(0, 0)
+      },
+    },
+  },
+  'p4.03b': {
+    online: {
+      route: '#/dev/things/stage',
+      then: async (page) => {
+        await page.locator('.connection[data-state="online"]').waitFor()
+      },
+    },
+    // Its route stays for the next picture, which Lost outranks.
+    mismatch: {
+      route: '#/dev/things/stage',
+      then: async (page) => {
+        await page.route('**/openapi.json', async (route) => {
+          const answer = await route.fetch()
+          const document = (await answer.json()) as { info: { version: string } }
+          document.info.version = '0.0.1'
+          await route.fulfill({ response: answer, json: document })
+        })
+        await page.reload()
+        await page.locator('.connection[data-state="mismatch"]').waitFor()
+      },
+    },
+    lost: {
+      route: '#/dev/things/stage',
+      then: async (page) => {
+        // The status Thing's socket closed as soon as it opens: the server is never heard.
+        await page.routeWebSocket(/\/status\/ws$/, (socket) => socket.close())
+        await page.reload()
+        await page.locator('.connection[data-state="lost"]').waitFor()
+      },
+    },
+  },
+  'p4.03b2': {
+    live: {
+      route: '#/dev/things/camera',
+      then: async (page) => {
+        await page.locator('[data-property="exposure"] output', { hasText: /^\d/ }).waitFor()
+      },
+    },
+    refused: {
+      route: '#/dev/things/camera',
+      then: async (page) => {
+        const exposure = page.locator('[data-property="exposure"]')
+        await exposure.locator('output', { hasText: /^\d/ }).waitFor()
+        await exposure.locator('input').fill('50000')
+        await exposure.getByRole('button', { name: 'Write' }).click()
+        await exposure.locator('.error').waitFor()
+      },
+    },
+    // The camera's reads refused from here: what they keep is stale 5 s later, what its socket
+    // tells isn't.
+    stale: {
+      route: '#/dev/things/camera',
+      then: async (page) => {
+        await page.locator('[data-property="exposure"] output', { hasText: /^\d/ }).waitFor()
+        await page.route(/\/camera\/[a-z_]+$/, (route) =>
+          route.fulfill({ status: 503, json: { detail: 'the camera is away' } }),
+        )
+        await page.locator('[data-property="exposure"] span.stale').waitFor({ timeout: 10_000 })
+      },
+    },
+  },
+  'p4.04a': {
+    control: { route: '#/control', then: online },
+    settings: { route: '#/settings', then: online },
+    // The rail from the keyboard: its stop on Control, moved to Scan.
+    rail: {
+      route: '#/control',
+      then: async (page) => {
+        await online(page)
+        await page.keyboard.press('Tab')
+        await page.keyboard.press('Tab')
+        await page.keyboard.press('ArrowDown')
+      },
+    },
+    away: {
+      route: '#/control',
+      then: async (page) => {
+        // The status Thing's socket closed as soon as it opens: the server is never heard.
+        await page.routeWebSocket(/\/status\/ws$/, (socket) => socket.close())
+        await page.reload()
+        // Lost once the server has been silent for 3 s, after the page's 2 s of Waiting.
+        await page.locator('.connection-word[data-state="lost"]').waitFor()
+        await page.locator('.server-away').waitFor()
+      },
+    },
+  },
+  'p4.04b': {
+    // The stage in alarm: the indicator at Fault, its notice unread, the focus on it.
+    indicator: {
+      route: '#/dev/gallery',
+      then: async (page) => {
+        await atFault(page)
+        await page.locator('.status-indicator').focus()
+      },
+    },
+    // Its panel opened: the subsystems, and the notices read.
+    panel: {
+      route: '#/dev/gallery',
+      then: async (page) => {
+        await atFault(page)
+        await page.locator('.status-indicator').click()
+        await page.locator('#status-panel [data-subsystem="stage"][data-level="fault"]').waitFor()
+        await page.mouse.move(0, 0)
+      },
+    },
+  },
+  'p4.05a2': {
+    // The live view drawn with WebGL2, the camera started with its Start, and Stop offered; and
+    // the camera stopped, with Start. The notice of the debug server's camera dropping frames
+    // closed.
+    live: {
+      route: '#/control',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await page.getByRole('button', { name: 'Start' }).click()
+        await page.getByRole('button', { name: 'Stop' }).waitFor()
+        await page.waitForFunction(
+          () => Number(document.querySelector<HTMLElement>('.live')?.dataset.drawn) >= 5,
+          null,
+          { timeout: 30_000 },
+        )
+        await closeNotices(page)
+        await page.mouse.move(0, 0)
+      },
+    },
+    stopped: {
+      route: '#/control',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        // The camera as the picture before left it, streaming: stopped with its Stop.
+        const button = page.locator('.live .bar button:enabled')
+        await button.waitFor()
+        if ((await button.textContent())?.includes('Stop')) await button.click()
+        await page.locator('.live [role="status"]').waitFor()
+        // Its numbers once no frame has come for 2 s: none drawn in the last second.
+        await page.locator('.live[data-stale="true"]').waitFor()
+        await closeNotices(page)
+        await page.mouse.move(0, 0)
+      },
+    },
+  },
+  'p4.05a': {
+    // The live view: the simulator's slide as the camera streams it, and the view's numbers; the
+    // notice of the debug server's camera dropping frames closed.
+    live: {
+      route: '#/dev/gallery',
+      then: async (page) => {
+        await act(page, '/camera/start_streaming', null)
+        await page.goto(new URL('#/control', page.url()).href)
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await page.waitForFunction(
+          () => Number(document.querySelector<HTMLElement>('.live')?.dataset.drawn) >= 5,
+          null,
+          { timeout: 30_000 },
+        )
+        await closeNotices(page)
+        await page.mouse.move(0, 0)
+      },
+    },
+  },
+  'p4.04b2': {
+    // The status panel with jobs: running, queued, and ended each way, one's log open.
+    jobs: { route: '#/dev/gallery', then: withJobs },
+  },
 }
+
+/** The phases whose pictures run the fixture extension's workflow. */
+const FIXTURE: ReadonlySet<string> = new Set(['p4.04b2'])
 
 const THEMES = ['light', 'dark'] as const
 
@@ -86,36 +355,52 @@ if (!pages) {
 
 const out = resolve(import.meta.dirname, '../../docs/m4/notes/img')
 await mkdir(out, { recursive: true })
-const server = await startServer()
+/** A server for one theme's pictures, so each starts the same: with the fixture extension
+ * installed, and loaded at its next start, for a phase that needs it. */
+async function serve(): Promise<Server> {
+  const first = await startServer()
+  if (!FIXTURE.has(phase)) return first
+  try {
+    await installFixture(first.url)
+  } finally {
+    await first.stop()
+  }
+  return startServer({ folder: first.folder })
+}
+
 const browser = await chromium.launch()
 try {
   for (const theme of THEMES) {
-    const context = await browser.newContext({
-      viewport: { width: 1440, height: 900 },
-      colorScheme: theme,
-    })
-    const page = await context.newPage()
-    for (const [name, shot] of Object.entries(pages)) {
-      const route = typeof shot === 'string' ? shot : shot.route
-      // A fresh page for each: a route that differs from the last only in its hash doesn't load.
-      await page.goto('about:blank')
-      await page.goto(`${server.url}/${route}`)
-      await page.waitForLoadState('networkidle')
-      // The viewport made as tall as the page, and a plain picture of it: Playwright's whole-page
-      // mode lays the page out again mid-picture in headless Chromium, with the monospace text
-      // in another font, and cut the gallery's last 40 px. What is opened, after.
-      const height = await page.evaluate(() => document.documentElement.scrollHeight)
-      await page.setViewportSize({ width: 1440, height: Math.max(900, height) })
-      if (typeof shot !== 'string') await shot.then(page)
-      const file = join(out, `${phase}-${name}-${theme}.png`)
-      await page.screenshot({ path: file })
-      await page.setViewportSize({ width: 1440, height: 900 })
-      process.stdout.write(`${file}\n`)
+    const server = await serve()
+    try {
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        colorScheme: theme,
+      })
+      const page = await context.newPage()
+      for (const [name, shot] of Object.entries(pages)) {
+        const route = typeof shot === 'string' ? shot : shot.route
+        // A fresh page for each: a route that differs from the last only in its hash doesn't load.
+        await page.goto('about:blank')
+        await page.goto(`${server.url}/${route}`)
+        await page.waitForLoadState('networkidle')
+        // The viewport made as tall as the page, and a plain picture of it: Playwright's whole-page
+        // mode lays the page out again mid-picture in headless Chromium, with the monospace text
+        // in another font, and cut the gallery's last 40 px. What is opened, after.
+        const height = await page.evaluate(() => document.documentElement.scrollHeight)
+        await page.setViewportSize({ width: 1440, height: Math.max(900, height) })
+        if (typeof shot !== 'string') await shot.then(page)
+        const file = join(out, `${phase}-${name}-${theme}.png`)
+        await page.screenshot({ path: file })
+        await page.setViewportSize({ width: 1440, height: 900 })
+        process.stdout.write(`${file}\n`)
+      }
+      await context.close()
+    } finally {
+      await server.stop()
+      await removeServer(server)
     }
-    await context.close()
   }
 } finally {
   await browser.close()
-  await server.stop()
-  await removeServer(server)
 }

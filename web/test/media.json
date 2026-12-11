@@ -1,0 +1,86 @@
+{
+  "_": "Answers of a server's media routes (P4.03a′), from the fixture extension's pyramid and volume as e2e/media.spec.ts makes them; that spec holds this file to a real server's answers.",
+  "pyramid": {
+    "name": "mosaic",
+    "size": [600, 400],
+    "channels": 3,
+    "sample": "u8",
+    "tiles": 256
+  },
+  "volume": {
+    "name": "stack",
+    "size": [40, 30, 20],
+    "channels": 1,
+    "sample": "u16",
+    "pixel_size_um": 0.25,
+    "z_step_um": 0.5
+  },
+  "dzi": {
+    "status": 200,
+    "type": "application/xml",
+    "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Image xmlns=\"http://schemas.microsoft.com/deepzoom/2008\" Format=\"jpg\" Overlap=\"0\" TileSize=\"256\">\n  <Size Width=\"600\" Height=\"400\"/>\n</Image>\n"
+  },
+  "meta": {
+    "status": 200,
+    "type": "application/json",
+    "body": {
+      "id": "01a265bf-53db-7730-bf68-3621365a41a8",
+      "channels": 1,
+      "sample": "u16",
+      "pixel_size_um": 0.25,
+      "z_step_um": 0.5,
+      "levels": [
+        {
+          "size": [40, 30, 20],
+          "scale": [1, 1, 1]
+        }
+      ]
+    }
+  },
+  "rawSlice": {
+    "asked": {
+      "axis": "x",
+      "at": 5,
+      "raw": true
+    },
+    "status": 200,
+    "type": "application/octet-stream",
+    "bytes": 1264,
+    "header": "54564f4c0100010100000000010000001e000000140000000500000000000000000000000100000001000000010000000000803e0000803e0000003f00000000"
+  },
+  "lookSlice": {
+    "asked": {
+      "axis": "z",
+      "at": 3
+    },
+    "status": 200,
+    "type": "application/octet-stream",
+    "bytes": 1264,
+    "header": "54564f4c0100000100000000280000001e000000010000000000000000000000030000000100000001000000010000000000803e0000803e0000003f00000000"
+  },
+  "badLook": {
+    "status": 400,
+    "type": "text/plain; charset=utf-8",
+    "body": "a look's white, 0, must be above its black, 0"
+  },
+  "pastEdge": {
+    "status": 400,
+    "type": "text/plain; charset=utf-8",
+    "body": "a slice at 99 along z of level 0's 20"
+  },
+  "noArtifact": {
+    "status": 404,
+    "type": "text/plain; charset=utf-8",
+    "body": "no artifact nothing"
+  },
+  "noDataset": {
+    "status": 404,
+    "type": "text/plain; charset=utf-8",
+    "body": "no dataset nothing"
+  },
+  "noLogFile": {
+    "status": 404,
+    "type": "text/plain; charset=utf-8",
+    "body": "the log has no file \"nothing\""
+  }
+}

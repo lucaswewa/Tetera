@@ -40,7 +40,7 @@ Surveys of the server found what a browser app lacks. **Each gap is closed in th
 | The server doesn't say which port the system gave it | Tests that each start a server | P4.01b |
 | The OpenAPI document is built only by a running server | Types generated, and checked in the gate | P4.03a |
 | No health route, and the observation socket sends no pings | The connection's state | P4.03b, from the `status` Thing's updates, one a second |
-| One observation socket per Thing; no unsubscribe; no first value on subscribing; a slow client's newest message is dropped when five wait | Live properties | P4.03b, handled by the client |
+| One observation socket per Thing; no unsubscribe; no first value on subscribing; a slow client's newest message is dropped when five wait | Live properties | P4.03b and P4.03b′, handled by the client |
 | The media routes and the preview stream are not in the OpenAPI document | The Gallery, the viewers, the live view | P4.03a′ and P4.05a, typed by hand and checked against a real server |
 | The live statistics' region, row and column are fixed when the server starts | An ROI's statistics and a profile where the user points | P4.05b |
 
@@ -113,12 +113,15 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.02c](#p402c-choosers-and-the-tooltip) | Choosers and the tooltip | P4.02b′ | 900 | 1,170 | G1, G1w |
 | [P4.02c′](#p402c-dialogs-and-notices) | Dialogs and notices | P4.02c | 820 | 1,070 | G1, G1w |
 | [P4.03a](#p403a-the-typed-client) | The typed client | P4.02c′ | 1,265 | 1,645 | G1, G1w, G2 |
-| [P4.03a′](#p403a-the-media-routes-and-the-page-of-things) | The media routes, and the page of Things | P4.03a | 625 | 815 | G1, G1w |
-| [P4.03b](#p403b-live-properties-and-the-connection) | Live properties, and the connection | P4.03a′ | 1,220 | 1,590 | G1, G1w |
-| [P4.04a](#p404a-the-shell) | The shell | P4.03b | 1,240 | 1,610 | G1, G1w |
-| [P4.04b](#p404b-the-status-jobs-and-notifications) | The status, jobs and notifications | P4.04a | 1,160 | 1,510 | G1, G1w |
-| [P4.05a](#p405a-the-preview-client) | The preview client | P4.04b | 1,280 | 1,660 | G1, G1w |
-| [P4.05b](#p405b-zoom-pan-and-the-overlays) | Zoom, pan and the overlays | P4.05a | 1,400 | 1,820 | G1, G1w |
+| [P4.03a′](#p403a-the-media-routes-and-the-page-of-things) | The media routes, and the page of Things | P4.03a | 625 | 815 | G1, G1w, G2 |
+| [P4.03b](#p403b-the-sockets-and-the-connection) | The sockets, and the connection | P4.03a′ | 1,090 | 1,420 | G1, G1w |
+| [P4.03b′](#p403b-live-properties) | Live properties | P4.03b | 1,005 | 1,310 | G1, G1w |
+| [P4.04a](#p404a-the-shell) | The shell | P4.03b′ | 1,240 | 1,610 | G1, G1w |
+| [P4.04b](#p404b-the-status-and-notices) | The status, and notices | P4.04a | 700 | 910 | G1, G1w |
+| [P4.04b′](#p404b-the-jobs) | The jobs | P4.04b | 460 | 600 | G1, G1w |
+| [P4.05a](#p405a-the-preview-client) | The preview client | P4.04b′ | 1,000 | 1,300 | G1, G1w |
+| [P4.05a′](#p405a-webgl2-and-start-and-stop) | WebGL2, and Start and Stop | P4.05a | 280 | 365 | G1, G1w |
+| [P4.05b](#p405b-zoom-pan-and-the-overlays) | Zoom, pan and the overlays | P4.05a′ | 1,400 | 1,820 | G1, G1w |
 | | **In all** | | **15,470** | **20,130** | |
 
 **ADRs.** ADR-0034 went to M3's code that extensions share, so the plan's numbers for M4 and M5 move up by one, and P4.01b adds one:
@@ -129,7 +132,7 @@ Built in P4.01a and P4.01b, from plan §8:
 | 0036 | Serving the app, and testing it end to end | P4.01b |
 | 0037 | Design tokens and themes | P4.02a, amended in P4.02a′ |
 | 0038 | Components on reka-ui | P4.02b, amended in P4.02b′, P4.02c and P4.02c′ |
-| 0039 | The typed client and live properties | P4.03a, amended in P4.03a′ and P4.03b |
+| 0039 | The typed client and live properties | P4.03a, amended in P4.03a′, P4.03b and P4.03b′ |
 | 0040 | The preview client | P4.05a, amended in P4.05b |
 
 The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01), 0043 (the Tucsen driver, P5.03) and 0044 (packaging and release, P5.07).
@@ -674,7 +677,7 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 - a wrapper with a time limit and one error model;
 - actions followed by polling with a growing wait.
 
-**Out of scope.** The media routes and the page of Things (P4.03a′). Sockets, observed properties and the connection (P4.03b).
+**Out of scope.** The media routes and the page of Things (P4.03a′). Sockets, observed properties and the connection (P4.03b and P4.03b′).
 
 **Try it.** `npm run api:check`: in step. A property's description changed in the server, and the server built again: the check fails, and names the line. `npm run e2e -- e2e/contract.spec.ts`: the camera's properties read, `start_streaming` followed to its end, a refused write with the fields the server named, and a move cancelled on the server when its caller gives up.
 
@@ -702,22 +705,24 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 
 | | |
 |---|---|
-| Changes | `web/` (`api/`, `features/dev/`) |
+| Changes | `web/` (`api/`, `features/dev/`, `app/`, `e2e/`); `xtask/`, the gate's `web server` step building the fixture extension the media spec installs |
 | Depends on | P4.03a |
 | ADRs | 0039, amended |
-| Gates | G1, G1w |
-| First estimate | From the spec's P4.03a, split before its code: code 320 (the media routes typed by hand 90; the developer's page of Things, its route and strings 230) · tests 300 (the media routes 50; against a real server, each media route from a dataset and a volume the test makes 90; the page 70; in Chromium, the page by keyboard, and axe in both themes 70; the screenshots 20) · examples 0 · docs-as-code 5 · glue 0 = **625** (815 at ×1.3) |
+| Gates | G1, G1w, G2 (the gates' own code) |
+| First estimate | From the spec's P4.03a, split before its code: code 320 (the media routes typed by hand 90; the developer's page of Things, its route and strings 230) · tests 300 (the media routes 50; against a real server, each media route from a dataset and a volume the test makes 90; the page 70; in Chromium, the page by keyboard, and axe in both themes 70; the screenshots 20) · examples 0 · docs-as-code 5 · glue 0 = **625** (815 at ×1.3). **Second: 1,440** (1,870 at ×1.3): code 670 · tests 750 · docs-as-code 10 · glue 10; not split |
 
 **Goal.** The routes the server's description leaves out, typed by hand and checked against it; and a developer's page to see the client at work.
 
 **Scope.**
 
 - **The media routes,** typed by hand and checked against a real server: datasets' thumbnails and files, deep-zoom descriptors and tiles, volumes' metadata, slices and bricks, with their binary header read, and log files.
-- **A developer's page,** `#/dev/things`: each Thing's properties, as the client reads them, and its actions to run; a writable property written, and an action's input given, as JSON.
+- **The Thing Descriptions,** which the document leaves untyped, typed by hand as far as the page reads them: each Thing's properties and actions, and their paths.
+- **A developer's page,** `#/dev/things`: the Things, and each one's, at `#/dev/things/<name>`, properties, as the client reads them, and its actions to run, and to cancel while they run; a writable property written, and an action's input given, as JSON. The client is given to the app's features by `app/`.
+- **Against a real server,** the media routes reach what only an extension makes, a pyramid and a volume: the spec's server has the fixture extension `ext-fixture-artifacts` installed, as the Rust examples do, and keeps its log in files. The gate's `web server` step builds the extension with the server.
 
 **Ideas from OScope.** Its ADR-0043: the media routes wrapped by hand, and kept honest by contract tests.
 
-**Out of scope.** Sockets and live properties (P4.03b); a viewer for tiles or volumes.
+**Out of scope.** Sockets and live properties (P4.03b and P4.03b′); a viewer for tiles or volumes.
 
 **Try it.** `#/dev/things`: the camera's properties read; `start_streaming` run and followed to its end, then `stop_streaming`; a write the server refuses, with its reason.
 
@@ -737,43 +742,86 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 
 ---
 
-## P4.03b: Live properties, and the connection
+## P4.03b: The sockets, and the connection
 
 | | |
 |---|---|
-| Changes | `web/`: `api/` (the Things' sockets, the connection), `features/things/` (the Things' stores), `features/dev/` |
+| Changes | `web/`: `api/` (the Things' sockets, the connection), `features/dev/`, `app/`, `e2e/` (a server started again on its port) |
 | Depends on | P4.03a′ |
 | ADRs | 0039, amended |
 | Gates | G1, G1w |
-| First estimate | code 560 (the sockets 200; a Thing's store 230; the connection 80; the developer's page, live 50) · tests 660 (the sockets against a fake 260; the store 240; against a real server 160) · examples 0 · docs-as-code 0 · glue 0 = **1,220** (1,590 at ×1.3) |
+| First estimate | code 560 (the sockets 200; a Thing's store 230; the connection 80; the developer's page, live 50) · tests 660 (the sockets against a fake 260; the store 240; against a real server 160) · examples 0 · docs-as-code 0 · glue 0 = **1,220** (1,590 at ×1.3). **Second, the whole: 2,095 (2,725 at ×1.3); split before its code,** the Things' stores and the page's live values becoming P4.03b′: P4.03b is 1,090 (code 370 · tests 710 · docs-as-code 10; 1,420 at ×1.3) |
 
-**Goal.** A Thing's state in the app as the server has it, kept up by its socket, and the connection's state known.
+**Goal.** The Things' sockets, shared and kept open, and the connection's state known.
 
 **Scope.**
 
 - **The sockets:**
   - one WebSocket per Thing in use, `/{thing}/ws`, opened with its first listener and closed after its last;
-  - it subscribes again each time it opens;
-  - it reconnects after 250 ms, each wait twice the last, up to 10 s, and starts again from 250 ms once it has stayed open 5 s.
-  
+  - it subscribes again each time it opens, each name once, and only to what can be observed: the server skips the rest of a message after a name it refuses;
+  - it reconnects after 250 ms, each wait twice the last, up to 10 s, and starts again from 250 ms once it has stayed open 5 s;
+  - it tells its listeners when it opens, so that what they keep can be read again, as the server sends no first value.
+
   The server has no unsubscribe, so a listener that leaves is dropped by the app.
+- **The connection's state:**
+  - **Online:** the `status` Thing's socket brings its status each second;
+  - **Lost:** after 3 s without a message, or when the socket closes. Online again at the next message;
+  - **Waiting:** before the first message;
+  - **Mismatch:** when the server's API version (`/openapi.json`, read once when connecting) isn't the one the app's types were made from.
+- **The server's slow-client rule:** when five messages wait, the newest is dropped, so the app reads its sockets at once.
+- **`#/dev/things`** shows the connection's state.
+
+**Ideas from OScope.** Its ADR-0044: one shared socket per Thing, opened with its first listener, asking again for all it was asked each time it opens, and its waits.
+
+**Out of scope.** The Things' stores and live values (P4.03b′). Where the app shows the connection's state (P4.04a), and the status (P4.04b).
+
+**Try it.** `#/dev/things`:
+
+- Online, within a second;
+- stop the server: Lost;
+- start it again: Online, without a reload.
+
+**Done when.**
+
+- The connection reads Lost within 3 s of the server stopping, and Online when it is back, its subscriptions made again without a reload.
+- A server whose API version isn't the app's reads Mismatch.
+
+**Tests.**
+
+- The sockets against a fake: subscribing, reconnecting and its waits, resubscribing, closing after the last listener.
+- The connection: Waiting, Online, Lost by silence and by a close, Online again, Mismatch.
+- Against a real server: the server stopped and started on its port, Lost and Online, an observed value after the restart; the version.
+- **Broken on purpose:** with the resubscribe removed, the test of the restarted server fails.
+
+**Open questions.** Q79.
+
+---
+
+## P4.03b′: Live properties
+
+| | |
+|---|---|
+| Changes | `web/`: `api/` (the Things' stores: one feature never imports another, ADR-0035, and every tab reads the Things), `features/dev/`, `app/` |
+| Depends on | P4.03b |
+| ADRs | 0039, amended |
+| Gates | G1, G1w |
+| First estimate | From the spec's P4.03b, split before its code: code 440 (a Thing's store 300; its composables 60; the developer's page, live 80) · tests 560 (the store on a hand-turned clock 360; the page 60; against a real server 140) · examples 0 · docs-as-code 5 · glue 0 = **1,005** (1,310 at ×1.3). **Second: 1,145** (1,490 at ×1.3): code 480 · tests 660 · docs-as-code 5; not split |
+
+**Goal.** A Thing's state in the app as the server has it, kept up by its socket.
+
+**Scope.**
+
 - **A Thing's store,** made from its description:
   - **observable properties** are kept by the socket;
   - **the others** are read at the quickest interval anyone asks for, 1 s by default, and read again after any event from the Thing, at most once every 250 ms, with a last read after a burst (OScope's W4.1);
   - **every property is read again** when the socket opens, or starts observing it, as the server sends no first value: OScope's W2.2 lost a write made 18 ms after its socket opened;
   - **a write shows at once,** and goes back, with the server's reason, if it is refused;
   - **events** go to their listeners, with their time.
-- **The connection's state:**
-  - **Online:** the `status` Thing's socket brings its status each second;
-  - **Lost:** after 3 s without a message, or when the socket closes. Online again at the next message;
-  - **Waiting:** before the first message;
-  - **Mismatch:** when the server's API version (`/openapi.json`, read once when connecting) isn't the one the app's types were made from.
-- **The server's slow-client rule:** when five messages wait, the newest is dropped, so the app reads its sockets at once, and reads again after a reconnect.
-- **`#/dev/things`** shows each value live, and the connection's state.
+- **The server's slow-client rule:** teta-wot's broker drops a value, and keeps the socket, when five wait to be sent, so a property is read again 250 ms after a burst of its values ends, in case the last was the one dropped.
+- **`#/dev/things`** shows each value live.
 
 **Ideas from OScope.** Its ADR-0044:
 
-- one shared socket per Thing;
 - a store per Thing;
 - writes shown at once and rolled back;
 - the read-again rules its W2.2 and W4.1 notes found.
@@ -783,25 +831,18 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 **Try it.** `#/dev/things`:
 
 - set the exposure from another client, `curl -X PUT localhost:8310/camera/exposure -d 12`, and watch it change;
-- stop the server: Lost;
-- start it: Online, and the values back without a reload.
+- stop the server, then start it: the values back without a reload.
 
 **Done when.**
 
 - A value set by another client shows within a second.
-- The connection reads Lost within 3 s of the server stopping, and Online when it is back, its subscriptions made again without a reload.
 - A refused write goes back, with the server's reason.
 
 **Tests.**
 
-- The sockets against a fake: subscribing, reconnecting and its waits, resubscribing, closing after the last listener.
 - The store: observed, read, read again (throttled), written and rolled back, stale.
-- Against a real server: a value changed by another client; the server stopped and started; the version.
-- **Broken on purpose:**
-  - with the read when a socket opens removed, the test of a write just after it opens fails;
-  - with the resubscribe removed, the test of the restarted server fails.
-
-**Open questions.** Q79.
+- Against a real server: a value changed by another client; a refused write.
+- **Broken on purpose:** with the read when a socket opens removed, the test of a write just after it opens fails.
 
 ---
 
@@ -810,10 +851,10 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 | | |
 |---|---|
 | Changes | `web/`: `app/` (the shell, the routes), `features/shell/` |
-| Depends on | P4.03b |
+| Depends on | P4.03b′ |
 | ADRs | — |
 | Gates | G1, G1w |
-| First estimate | code 620 (the rail and its items 160; the layout 90; the routes and their placeholders 90; the keyboard and focus 100; the no-server page 70; each tab's error boundary 50; the connection's word 60) · tests 620 (units 280; specs in Chromium 340) · examples 0 · docs-as-code 0 · glue 0 = **1,240** (1,610 at ×1.3) |
+| First estimate | code 620 (the rail and its items 160; the layout 90; the routes and their placeholders 90; the keyboard and focus 100; the no-server page 70; each tab's error boundary 50; the connection's word 60) · tests 620 (units 280; specs in Chromium 340) · examples 0 · docs-as-code 0 · glue 0 = **1,240** (1,610 at ×1.3). **Second: 1,470** (1,910 at ×1.3): code 710 · tests 750 · docs-as-code 10; not split |
 
 **Goal.** The app's frame: the navRail of the spec's tabs, the rail → control pane → view layout, and the connection's state, so every later tab has a place.
 
@@ -881,61 +922,100 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 
 ---
 
-## P4.04b: The status, jobs and notifications
+## P4.04b: The status, and notices
 
 | | |
 |---|---|
-| Changes | `web/`: `features/status/`, `features/jobs/`, `features/notices/` |
+| Changes | `web/`: `features/status/`, `features/notices/`, `app/` (the panel beside the rail), `ui/` (a refusal raised in one call; the levels' colours on the rail) |
 | Depends on | P4.04a |
 | ADRs | — |
 | Gates | G1, G1w |
-| First estimate | code 560 (the Status Indicator 90; its panel, the subsystems and their reasons 120, the jobs 150; notices from the status, jobs and refusals 120; their history 80) · tests 600 (units 300; specs against a server 300) · examples 0 · docs-as-code 0 · glue 0 = **1,160** (1,510 at ×1.3) |
+| First estimate | From the spec's P4.04b, split before its code: code 370 (the Status Indicator 90; its panel and the subsystems 120; notices from the status and refusals 80; their history 80) · tests 330 (units 170; specs against a server 160) · examples 0 · docs-as-code 0 · glue 0 = **700** (910 at ×1.3). **Second, the whole: 1,835 (2,385 at ×1.3); split before its code,** the jobs becoming P4.04b′: P4.04b is 1,030 (code 500 · tests 520 · docs-as-code 10; 1,340 at ×1.3) |
 
-**Goal.** The instrument's health and its jobs, always in sight; and what happens, said once, where the user will see it.
+**Goal.** The instrument's health always in sight; and what happens, said once, where the user will see it.
 
 **Scope.**
 
 - **The Status Indicator,** at the rail's foot:
-  - OK, Degraded, Fault or Unknown, as the `status` Thing rolls it up. The app doesn't weigh the subsystems again;
+  - OK, Degraded, Fault or Unknown, as the `status` Thing rolls it up. The app doesn't weigh the subsystems again; without a server, it is Unknown;
   - each level with an icon and a word, never colour alone.
-- **Its panel,** opened beside the rail:
-  - each subsystem, with its level and its reasons;
-  - **the jobs (Q6):** those running or queued, with their name, kind, progress and message, and a Cancel; the last ten that ended, with how; a job's log, on asking.
-  
-  The jobs come from `jobs.active` and its `changed` event. The list is read again after each event, rather than patched, since one missed event would leave it wrong (OScope's W4.1).
+- **Its panel,** opened beside the rail: each subsystem, with its level and its reasons; and the notices' history. P4.04b′ adds the jobs.
 - **Notices,** through P4.02c′'s:
-  - a job that ends: succeeded, failed or cancelled;
   - the roll-up going to Degraded or Fault, and back to OK;
   - a server's refusal, which any feature raises through one call.
 - **The notices' history,** in the panel: newest first, 100 kept, and an unread count on the indicator.
 
-**Ideas from OScope.** Its W2.2 notes: the server's roll-up as it is, an icon and a word for each level, the panel beside the rail. Its W4.1 notes: jobs read again, not patched, and their ends as notices.
+**Ideas from OScope.** Its W2.2 notes: the server's roll-up as it is, an icon and a word for each level, the panel beside the rail.
 
 **Out of scope.**
 
+- The jobs (P4.04b′).
 - The Logging tab (P4.11).
 - The browser's own notifications when the page is hidden; they need the user's leave.
 
 **Try it.** `cargo xtask app`:
 
 - open the indicator's panel: each subsystem, its level and its reasons;
-- start a z-scan from `#/dev/things`: it shows with its progress; cancel it; a notice says so;
-- run one to its end: a notice, and the job among the last ten.
+- `simulation.inject` a stage alarm, then move the stage: Fault, and a notice; home it: back, and a notice.
 
 **Done when.**
 
 - The indicator follows the server's roll-up within a second.
-- A job's progress shows as it goes, and Cancel cancels it on the server.
 - Each kind of notice is raised once, and kept in the history.
 - axe passes on the panel in both themes.
 
 **Tests.**
 
-- Units: the levels and their words; the jobs' list read again; the notices' rules and history.
-- Specs against a server: a job run, followed and cancelled; a status that changes; a refusal raised.
-- **Broken on purpose:**
-  - the jobs' list patched from events instead of read again, with an event dropped by the fake: the test fails;
-  - a level shown by its colour alone: the screen reader's test fails.
+- Units: the levels and their words; the notices' rules and history.
+- Specs against a server: a status that changes; a refusal raised; axe on the panel.
+- **Broken on purpose:** a level shown by its colour alone: the screen reader's test fails.
+
+**Open questions.** None.
+
+---
+
+## P4.04b′: The jobs
+
+| | |
+|---|---|
+| Changes | `web/`: `features/jobs/`, `app/` |
+| Depends on | P4.04b |
+| ADRs | — |
+| Gates | G1, G1w |
+| First estimate | From the spec's P4.04b, split before its code: code 190 (the jobs 150; their ends as notices 40) · tests 270 (units 130; specs against a server 140) · examples 0 · docs-as-code 0 · glue 0 = **460** (600 at ×1.3). Second, at the split: 805 (code 370 · tests 430 · docs-as-code 5; 1,050 at ×1.3). **Second: 1,120** (1,460 at ×1.3): code 430 · tests 680 · docs-as-code 10; not split |
+
+**Goal.** The instrument's jobs in sight, and each one's end said once.
+
+**Scope.**
+
+- **The jobs (Q6),** in the status panel:
+  - those running or queued, with their name, kind, progress and message, and a Cancel;
+  - the last ten that ended, with how;
+  - a job's log, on asking.
+
+  The jobs come from `jobs.active` and its `changed` event. The list is read again after each event, rather than patched, since one missed event would leave it wrong (OScope's W4.1).
+- **Notices,** through P4.02c′'s: a job that ends, succeeded, failed or cancelled, once.
+
+**Ideas from OScope.** Its W4.1 notes: jobs read again, not patched, and their ends as notices.
+
+**Out of scope.** Pausing, resuming and reordering jobs: the server's `jobs` Thing has none of them.
+
+**Try it.** `cargo xtask app`:
+
+- start a z-scan from `#/dev/things`: it shows with its progress; cancel it; a notice says so;
+- run one to its end: a notice, and the job among the last ten.
+
+**Done when.**
+
+- A job's progress shows as it goes, and Cancel cancels it on the server.
+- Each job's end is raised once, and kept in the history.
+- axe passes on the panel with jobs in both themes.
+
+**Tests.**
+
+- Units: the jobs' list read again; each end told once.
+- Specs against a server: a job run, followed and cancelled.
+- **Broken on purpose:** the jobs' list patched from events instead of read again, with an event dropped by the fake: the test fails.
 
 **Open questions.** None.
 
@@ -945,11 +1025,11 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 
 | | |
 |---|---|
-| Changes | `web/`: `api/preview/` (the worker), `features/live/` |
-| Depends on | P4.04b |
+| Changes | `web/`: `api/preview/` (the worker), `host/`, `features/live/`, `app/` |
+| Depends on | P4.04b′ |
 | ADRs | 0040 The preview client |
 | Gates | G1, G1w |
-| First estimate | code 640 (the worker: its socket, the header, decoding 200; the page's side: one frame waiting, the acknowledgements, the whole state 120; drawing with WebGL2, and with a 2D canvas 200; the live view, its start and stop 120) · tests 640 (the header and acknowledgements 200; the page's side 160; specs: frames drawn, acknowledged, a hidden page, the latency 280) · examples 0 · docs-as-code 0 · glue 0 = **1,280** (1,660 at ×1.3) |
+| First estimate | From the spec's P4.05a, split before its code: code 440 (the worker: its socket, the header, decoding 200; the page's side: one frame waiting, the acknowledgements, the whole state 120; a 2D canvas 40; the live view 80) · tests 560 (the header and acknowledgements 200; the page's side 160; specs: frames drawn, acknowledged, a hidden page, stale 200) · examples 0 · docs-as-code 0 · glue 0 = **1,000** (1,300 at ×1.3). **Second, the whole: 2,095 (2,725 at ×1.3); split before its code,** WebGL2 and Start and Stop becoming P4.05a′: P4.05a is 1,375 (code 575 · tests 790 · docs-as-code 10; 1,790 at ×1.3) |
 
 **Goal.** The live view in the Control and Live View tab: the camera's frames, drawn as they come, each acknowledged once it is on the screen.
 
@@ -963,10 +1043,7 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
   - holds at most one frame not yet drawn. A newer one replaces it, the old one closed and counted;
   - draws at the next animation frame;
   - acknowledges a frame once it has drawn it.
-- **Drawing:**
-  - WebGL2, one textured quad;
-  - a 2D canvas where WebGL2 isn't there;
-  - a lost context made again.
+- **Drawing** on a 2D canvas, the frame fitted to the view; WebGL2 comes with P4.05a′.
 - **The viewport** asked for is the view's size in device pixels.
 - **What the view shows:**
   - the rate;
@@ -974,28 +1051,28 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
   - the page's own part, from receipt to paint. It is a sum of two durations, each on one clock, the worker's and the page's, never a time from one clock less one from another.
 - **Stale:** no frame for three frame gaps, and at least 2 s, and the view says so. A long exposure looks slow, not broken.
 - **A hidden page rests:** the worker closes the socket, and opens it again when the page shows. Stopping the live view lets the socket's close go before the worker ends.
-- **The tab's view:** the live view, Start and Stop (`camera.start_streaming`, `stop_streaming`), and the rate and latency.
+- **The tab's view:** the live view and its numbers. Until P4.05a′'s Start, the camera is started from `#/dev/things/camera`.
 
 **Ideas from OScope.** Its ADR-0047:
 
 - the worker owning the socket and decoding;
 - one frame waiting, acknowledged after drawing;
-- WebGL2 with a canvas fallback;
 - the hidden page resting;
 - the worker's end delayed until the socket's close was sent, since a session left open stayed on the server for 15 s.
 
 **Out of scope.**
 
+- WebGL2, a lost context, Start and Stop, and the latency measured (P4.05a′).
 - Zoom, pan and the overlays (P4.05b).
 - The camera's and stage's panels (P4.06).
 
-**Try it.** `cargo xtask app`, `#/control`: Start, and the simulator's slide at the camera's rate; hide the browser's tab and show it again; Stop.
+**Try it.** `cargo xtask app`: start the camera from `#/dev/things/camera`, then `#/control`: the simulator's slide at the camera's rate; hide the browser's tab and show it again; stop the camera, and the view says it is stale.
 
 **Done when.**
 
 - In Chromium, on the simulator, frames are drawn at the camera's rate, all but two of them drawn and acknowledged.
 - A hidden page closes its session on the server.
-- The latency is measured under the plan's 100 ms on localhost (§6.15), outside the specs, as timings under the gate's load are noise.
+- The view says it is stale once the stream stops.
 
 **Tests.**
 
@@ -1004,11 +1081,54 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 - Specs:
   - frames drawn and acknowledged;
   - a hidden page closes the session (the server's `sessions`);
-  - a lost context made again;
   - stale after the stream stops.
 - **Broken on purpose:**
   - acknowledging before drawing: the test of the order fails;
   - the JPEG's length read 4 bytes off: the header's test fails.
+
+**Open questions.** None.
+
+---
+
+## P4.05a′: WebGL2, and Start and Stop
+
+| | |
+|---|---|
+| Changes | `web/`: `features/live/` |
+| Depends on | P4.05a |
+| ADRs | — |
+| Gates | G1, G1w |
+| First estimate | From the spec's P4.05a, split before its code: code 200 (drawing with WebGL2 160; the live view's start and stop 40) · tests 80 (specs: a lost context, the latency) · examples 0 · docs-as-code 0 · glue 0 = **280** (365 at ×1.3). Second, at the split: 720 (code 315 · tests 400 · docs-as-code 5; 935 at ×1.3); **again before its code: 976** (code 330 · tests 640 · docs-as-code 5 · glue 1; 1,269 at ×1.3) |
+
+**Goal.** The live view drawn with WebGL2, and the camera started and stopped from its tab.
+
+**Scope.**
+
+- **Drawing:**
+  - WebGL2, one textured quad;
+  - P4.05a's 2D canvas where WebGL2 isn't there;
+  - a lost context made again.
+- **Start and Stop** (`camera.start_streaming`, `stop_streaming`), as the camera's `streaming` says.
+- **The latency measured** on localhost against the plan's 100 ms (§6.15), outside the specs, as timings under the gate's load are noise.
+
+**Ideas from OScope.** Its ADR-0047: WebGL2 with a canvas fallback, and a lost context made again.
+
+**Out of scope.** Zoom, pan and the overlays (P4.05b).
+
+**Try it.** `cargo xtask app`, `#/control`: Start, and the simulator's slide at the camera's rate; Stop.
+
+**Done when.**
+
+- WebGL2 draws in Chromium, and the 2D canvas where it is refused.
+- A lost context is made again, and the next frame drawn.
+- Start and Stop start and stop the camera.
+- The latency is under 100 ms on localhost.
+
+**Tests.**
+
+- Units: the renderer chosen; Start and Stop as the camera says.
+- Specs: a lost context made again; Start and Stop; axe on the view in both themes.
+- **Broken on purpose:** the context's restoring not handled: the spec of the lost context fails.
 
 **Open questions.** None.
 
@@ -1019,7 +1139,7 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 | | |
 |---|---|
 | Changes | `tetera-api` (the live statistics' region, row and column); `web/`: `features/live/` |
-| Depends on | P4.05a |
+| Depends on | P4.05a′ |
 | ADRs | 0040, amended |
 | Gates | G1, G1w |
 | First estimate | code 740 (the statistics' region on the server 40; the transform 90; zoom and pan, by pointer, wheel and keys 150; the region asked for 90; nearest past one to one 20; the overlays: crosshair 40, the ROI 90, the histogram 110, saturation 60, the profiles 50) · tests 660 (the server's part 60; the transform and the region 200; the overlays' maths 140; specs 260) · examples 0 · docs-as-code 0 · glue 0 = **1,400** (1,820 at ×1.3) |
