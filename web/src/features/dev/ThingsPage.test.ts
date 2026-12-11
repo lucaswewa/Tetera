@@ -130,6 +130,7 @@ describe('the page of Things', () => {
     expect(asked.sort()).toEqual([
       'GET /camera/exposure',
       'GET /camera/pixel_format',
+      'GET /camera/streaming',
       'GET /thing_descriptions/',
     ])
   })

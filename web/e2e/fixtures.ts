@@ -5,7 +5,8 @@
 // the server refused, which the page shows (P4.03a′), and for a socket that couldn't connect,
 // which the page shows as the connection Lost, and tries again (P4.03b), and for a call a server
 // that is gone refused: a read, whose value the page marks stale (P4.03b′), or a tab's page,
-// which the shell loads again when the server is back (P4.04a).
+// which the shell loads again when the server is back (P4.04a); and headless Chromium's own
+// line as it reads a WebGL canvas back to show it (P4.05a′).
 
 import { test as base, expect } from '@playwright/test'
 import { removeServer, startServer, type Server } from './server.ts'
@@ -18,6 +19,11 @@ const UNREACHED = /^Failed to load resource: net::ERR_CONNECTION_REFUSED$/
 
 /** The browser's line for a socket that couldn't connect, or whose handshake failed. */
 const SOCKET_FAILED = /^WebSocket connection to 'wss?:\/\/[^']+' failed: /
+
+/** Headless Chromium's line as its software compositor reads a WebGL canvas back to show it,
+ * four times a page: any WebGL canvas shown, one only cleared too. */
+export const READ_BACK =
+  /^\[\.WebGL-0x[\da-f]+\]GL Driver Message \(OpenGL, Performance, GL_CLOSE_PATH_NV, High\): GPU stall due to ReadPixels( \(this message will no longer repeat\))?$/
 
 /** Whether `url` is one of the app's own files, the page or its assets, which must load. */
 function appFile(url: string): boolean {
@@ -59,6 +65,8 @@ export const test = base.extend<{ server: Server }>({
       if (UNREACHED.test(message.text())) return
       // A socket that can't connect is the connection's to show, and its to try again.
       if (SOCKET_FAILED.test(message.text())) return
+      // The browser's, about how it shows a WebGL canvas without a GPU: not the page's.
+      if (READ_BACK.test(message.text())) return
       errors.push(`console ${message.type()}: ${message.text()} (${message.location().url})`)
     })
     await use(page)

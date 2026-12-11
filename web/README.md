@@ -35,6 +35,7 @@ The release server on 8310, without the app, and Vite on 8380, which serves the 
 | `npm run api:generate` | the API's types, made from the debug server's document |
 | `npm run api:check` | the API's types made again in memory, and the first line that differs named |
 | `npm run screenshots -- <phase>` | the pages a phase names, light and dark, into `docs/m4/notes/img/` |
+| `npm run latency -- [url] [frames]` | the live view's latency, exposure end to paint, against a running server (8310 by default), in Chromium in WSL |
 
 The gates run them when a change reaches `web/` (G1w): `cargo xtask gate quick` lints, type-checks and tests it, after `npm ci` when the lock changed since `node_modules` was made; `cargo xtask gate phase` builds it too, checks the API's types against the server's document, and runs the specs the change reaches. Tools run through these scripts or `npx --no-install`, never fetched on the fly.
 
@@ -114,18 +115,21 @@ The instrument's health, its jobs, and what happens, said once (P4.04b, P4.04b�
 
 ## Its live view
 
-The camera's frames in the Control and Live View tab (P4.05a, [ADR-0040](../docs/adr/0040-the-preview-client.md)):
+The camera's frames in the Control and Live View tab (P4.05a and P4.05a′, [ADR-0040](../docs/adr/0040-the-preview-client.md)):
 
 - **A worker holds the preview's stream** ([`src/api/preview/`](src/api/preview/)): its socket, each frame's header and JPEG, decoded off the page's thread.
-- **The page draws the newest frame,** at the next animation frame, on a 2D canvas fitted to the view ([`src/features/live/`](src/features/live/)), and only then is it acknowledged. The view asks for frames its own size in device pixels.
-- **Its numbers:** the rate; exposure to acknowledgement, the server's; and receipt to paint, the page's own. The view says when no frame has come for three frame gaps and at least 2 s.
-- **It rests** while the page is hidden, or while the shell hides the tab as the server is lost, its session closed on the server; leaving the tab stops it. Until P4.05a′'s Start, start the camera on `#/dev/things/camera`.
+- **The page draws the newest frame,** at the next animation frame, fitted to the view ([`src/features/live/`](src/features/live/)), and only then is it acknowledged. The view asks for frames its own size in device pixels.
+- **It draws with WebGL2,** one textured quad, or on a 2D canvas where the browser refuses WebGL2. A lost context is made again, and the frame shown drawn again. The view's `data-renderer` says which.
+- **Start and Stop** start and stop the camera, the button as the camera's `streaming` says: disabled until it is known, while the connection is lost, and while it is asked. A refusal is a notice in the server's words.
+- **Its numbers:** the rate; exposure to acknowledgement, the server's; and receipt to paint, the page's own. The view says when no frame has come for three frame gaps and at least 2 s, the rate then 0, or that the camera is stopped.
+- **It rests** while the page is hidden, or while the shell hides the tab as the server is lost, its session closed on the server; leaving the tab stops it.
+- **Its latency,** exposure end to paint, is measured by `npm run latency`, outside the specs: on this PC, 47 ms at the 95th percentile on the release server, against §6.15's 100 ms.
 
 ## Its rules
 
 - **Routes are hashes,** `#/…`, and the build's base is relative: the same build runs at a server's root or under a folder. Each tab is its own chunk, loaded when first opened.
 - **Every string goes through vue-i18n,** by its key, from [`src/app/strings/en.ts`](src/app/strings/en.ts).
 - **A colour is written only in `src/ui/tokens.css`;** a test reads every other file in `src/` and refuses one.
-- **A spec fails on an uncaught error in its page, or an error or warning on its console,** but the browser's own line for a call the server refused, which the page shows, unless it was for one of the app's files, its line for a socket that couldn't connect, which the page shows as the connection Lost, and its line for a call that a server that is gone refused: a read, whose value the page marks stale, or a tab's page, which the shell asks for again once the server is back; and it asks for less motion ([`e2e/fixtures.ts`](e2e/fixtures.ts)). **axe** checks a page with `axeFaults(page)`, or what is open over it with `axeFaults(page, selector)` ([`e2e/axe.ts`](e2e/axe.ts)).
+- **A spec fails on an uncaught error in its page, or an error or warning on its console,** but the browser's own line for a call the server refused, which the page shows, unless it was for one of the app's files, its line for a socket that couldn't connect, which the page shows as the connection Lost, its line for a call that a server that is gone refused: a read, whose value the page marks stale, or a tab's page, which the shell asks for again once the server is back, and headless Chromium's warning as it reads a WebGL canvas back to show it; and it asks for less motion ([`e2e/fixtures.ts`](e2e/fixtures.ts)). **axe** checks a page with `axeFaults(page)`, or what is open over it with `axeFaults(page, selector)` ([`e2e/axe.ts`](e2e/axe.ts)).
 - **A unit test fails on any console output,** as Vue and its libraries say there what is wrong, and what it mounts is unmounted after it ([`test/setup.ts`](test/setup.ts)).
 - **Packages are added** with `npm install --before=<two weeks ago>`, each under a licence the owner allows (ADR-0002), and named in the phase's notes.

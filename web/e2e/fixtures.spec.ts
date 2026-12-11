@@ -3,10 +3,16 @@
 // error in the page, or an error or warning on its console, failing the test; but not the
 // browser's line for a call the server refused (P4.03a′), unless it was for one of the app's own
 // files; nor its line for a socket that couldn't connect (P4.03b), nor for a call a server that
-// is gone refused, a read (P4.03b′) or a tab's page (P4.04a).
+// is gone refused, a read (P4.03b′) or a tab's page (P4.04a); nor headless Chromium's warning as
+// it reads a WebGL canvas back to show it (P4.05a′).
 
 import { createServer, type AddressInfo } from 'node:net'
-import { expect, test } from './fixtures.ts'
+import type { ConsoleMessage } from '@playwright/test'
+import { expect, READ_BACK, test } from './fixtures.ts'
+
+/** Any line but the browser's as it shows the live view's WebGL canvas, which comes first on the
+ * Control tab, where the app opens (P4.05a′). */
+const notReadBack = (line: ConsoleMessage) => !line.text().includes('GPU stall due to ReadPixels')
 
 /** A port the system gave, then took back: nothing listens on it. */
 function freed(): Promise<number> {
@@ -51,7 +57,7 @@ for (const kind of ['error', 'warn'] as const) {
     test.fail()
     await page.goto('/')
     await Promise.all([
-      page.waitForEvent('console'),
+      page.waitForEvent('console', notReadBack),
       // The page's console, written on purpose, is what this test is about.
       // eslint-disable-next-line no-console
       page.evaluate((kind) => console[kind]('broken on purpose'), kind),
@@ -62,7 +68,7 @@ for (const kind of ['error', 'warn'] as const) {
 test('lets a page write what is neither an error nor a warning', async ({ page }) => {
   await page.goto('/')
   await Promise.all([
-    page.waitForEvent('console'),
+    page.waitForEvent('console', notReadBack),
     // The page's console, written on purpose, is what this test is about.
     // eslint-disable-next-line no-console
     page.evaluate(() => console.info('only information')),
@@ -72,7 +78,7 @@ test('lets a page write what is neither an error nor a warning', async ({ page }
 test('lets the server refuse a call, which the browser writes as an error', async ({ page }) => {
   await page.goto('/')
   const [line] = await Promise.all([
-    page.waitForEvent('console'),
+    page.waitForEvent('console', notReadBack),
     page.evaluate(() => fetch('/camera/exposure', { method: 'PUT', body: '50000' })),
   ])
   expect(line.text()).toMatch(/status of 422/)
@@ -81,7 +87,7 @@ test('lets the server refuse a call, which the browser writes as an error', asyn
 test('lets a socket fail to connect, which the browser writes as an error', async ({ page }) => {
   await page.goto('/')
   const [line] = await Promise.all([
-    page.waitForEvent('console'),
+    page.waitForEvent('console', notReadBack),
     page.evaluate(() => {
       // A port the browser won't open: the line is the same as for a server that isn't there.
       const socket = new WebSocket(`ws://${location.hostname}:1/status/ws`)
@@ -91,13 +97,45 @@ test('lets a socket fail to connect, which the browser writes as an error', asyn
   expect(line.text()).toMatch(/^WebSocket connection to 'ws:\/\/.+:1\/status\/ws' failed: /)
 })
 
+// The browser warns four times, not a page's but its own GPU process's, so a page of this run's
+// browser may find them spent; a browser of its own warns them all. That the lines don't fail a
+// test, every spec that shows the live view says.
+test("knows the browser's warning as it reads a WebGL canvas back to show it", async ({
+  playwright,
+}) => {
+  const browser = await playwright.chromium.launch()
+  try {
+    const page = await browser.newPage()
+    const lines: string[] = []
+    page.on('console', (line) => lines.push(line.text()))
+    await page.setContent('<canvas width="64" height="64"></canvas>')
+    await page.evaluate(async () => {
+      const gl = document.querySelector('canvas')!.getContext('webgl2')!
+      for (let i = 0; i < 8; i++) {
+        await new Promise((shown) => requestAnimationFrame(shown))
+        gl.clearColor(i / 8, 0.5, 0.2, 1)
+        gl.clear(gl.COLOR_BUFFER_BIT)
+      }
+    })
+    await expect.poll(() => lines.length).toBe(4)
+    expect(lines[0]).toMatch(/GPU stall due to ReadPixels$/)
+    expect(lines[3]).toMatch(/\(this message will no longer repeat\)$/)
+    for (const line of lines) expect(line).toMatch(READ_BACK)
+    expect(
+      'GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): ' + 'out of memory',
+    ).not.toMatch(READ_BACK)
+  } finally {
+    await browser.close()
+  }
+})
+
 test("lets a read fail to reach a server that's gone, which the browser writes as an error", async ({
   page,
 }) => {
   const port = await freed()
   await page.goto('/')
   const [line] = await Promise.all([
-    page.waitForEvent('console'),
+    page.waitForEvent('console', notReadBack),
     page.evaluate(
       (at) => fetch(`http://127.0.0.1:${at}/camera/exposure`, { mode: 'no-cors' }).catch(() => 0),
       port,
@@ -112,7 +150,7 @@ test("lets a tab's page fail to reach a server that's gone, which the shell asks
   const port = await freed()
   await page.goto('/')
   const [line] = await Promise.all([
-    page.waitForEvent('console'),
+    page.waitForEvent('console', notReadBack),
     page.evaluate((at) => {
       const script = document.createElement('script')
       script.type = 'module'
@@ -129,7 +167,7 @@ test("fails a test whose page can't load one of the app's own files", async ({ p
   test.fail()
   await page.goto('/')
   await Promise.all([
-    page.waitForEvent('console'),
+    page.waitForEvent('console', notReadBack),
     page.evaluate(() => {
       const missing = document.createElement('img')
       missing.src = '/assets/missing.png'

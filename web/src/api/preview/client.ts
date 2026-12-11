@@ -271,7 +271,8 @@ export class PreviewClient {
     const wait = Math.max(STALE_AFTER, STALE_GAPS * (this.#gap ?? 0))
     this.#cancelStale = this.#later(() => {
       this.#cancelStale = undefined
-      this.#update({ stale: true })
+      // No frame for 2 s or more: none drawn in the last second (P4.05a′).
+      this.#update({ stale: true, rate: 0 })
     }, wait)
   }
 

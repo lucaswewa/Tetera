@@ -283,3 +283,21 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] `npm run screenshots -- p4.05a` — expect the live view, light and dark, in `docs/m4/notes/img/`.
 - [ ] **Broken on purpose:** in `src/api/preview/client.ts`'s `#draw`, post `drawn` before drawing. Expect *acknowledges a frame only once it is drawn, and keeps it shown until the next* to fail. Put it back.
 - [ ] **Broken on purpose:** in `src/api/preview/header.ts`, read the JPEG's length at 64, not 60. Expect nine tests to fail, in the header's and the stream's. Put it back.
+
+## P4.05a′: WebGL2, and Start and Stop
+
+- **Prerequisites:** the servers and the app built: `cargo build -p tetera-server`, `cargo build --release -p tetera-server`, and `npm run build` in `web/`.
+- [ ] A debug server on 8311 serving `web/dist`, its process's id kept, the camera stopped. Open `http://127.0.0.1:8311/#/control` — expect *The camera is stopped.*, a Start button, enabled, and the view's `data-renderer` *webgl2*.
+- [ ] Press Start — expect *Starting…*, disabled, then within half a second Stop, outlined, and the simulator's slide.
+- [ ] In the console, `x = document.querySelector('.live canvas').getContext('webgl2').getExtension('WEBGL_lose_context'); x.loseContext()` — expect frames still counted, and nothing drawn. `x.restoreContext()` — expect the slide again within half a second.
+- [ ] Press Stop — expect *Stopping…*, then Start and *The camera is stopped.*; after 2 s, the rate 0.0.
+- [ ] In a second window, on `#/dev/things/camera`, run `start_streaming` — expect the first window's button Stop within half a second. Run `stop_streaming` — expect Start.
+- [ ] Stop the server by its id — expect *The server isn't answering*, the tab hidden. Start it again — expect Start, enabled, once the shell is Online.
+- [ ] Chromium started with `--disable-webgl2` — expect `data-renderer` *2d*, and the slide drawn once started. With `--disable-webgl`, the same.
+- [ ] The browser's console — expect nothing but the sockets' tries while the server was away. Headless Chromium also warns four times of a GPU stall due to ReadPixels.
+- [ ] A release server on 8312 with `configs/tetera.toml`, its port, data root and `dry_run = true` changed, serving `web/dist`. In `web/`, `npm run latency -- http://127.0.0.1:8312 500` — expect exposure end to paint under 100 ms at the 95th percentile, and *met*. Run it three times.
+- [ ] Stop both servers by their ids — expect 8311 and 8312 free.
+- [ ] In `web/`, `npm test` — expect 418 passed. `npm run e2e` — expect 89 passed.
+- [ ] `npx playwright test e2e/live.spec.ts e2e/shell.spec.ts e2e/fixtures.spec.ts e2e/status.spec.ts --repeat-each 10 --workers 8` — expect 300 passed.
+- [ ] `npm run screenshots -- p4.05a2` — expect the live view streaming and stopped, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `src/features/live/webgl.ts`'s `#back`, leave out `this.#held = this.#make()`, so a restored context is never made again. Expect *draws with WebGL2, on the screen; and again once a lost context is made again* to fail. Put it back.

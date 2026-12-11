@@ -45,6 +45,30 @@
               "op": ["readproperty"]
             }
           ]
+        },
+        "streaming": {
+          "description": "Whether the camera is streaming.",
+          "title": "Whether the camera is streaming.",
+          "writeOnly": false,
+          "readOnly": true,
+          "default": false,
+          "type": "boolean",
+          "forms": [
+            {
+              "href": "/camera/streaming",
+              "op": ["readproperty"]
+            },
+            {
+              "href": "/camera/streaming",
+              "op": ["observeproperty", "unobserveproperty"],
+              "subprotocol": "sse"
+            },
+            {
+              "href": "ws://localhost:8311/camera/ws",
+              "op": ["observeproperty"]
+            }
+          ],
+          "observable": true
         }
       },
       "actions": {

@@ -18,9 +18,11 @@ import arrowDown from '@material-symbols/svg-300/outlined/keyboard_arrow_down.sv
 import lightMode from '@material-symbols/svg-300/outlined/light_mode.svg?raw'
 import palette from '@material-symbols/svg-300/outlined/palette.svg?raw'
 import photoLibrary from '@material-symbols/svg-300/outlined/photo_library.svg?raw'
+import playArrow from '@material-symbols/svg-300/outlined/play_arrow.svg?raw'
 import power from '@material-symbols/svg-300/outlined/power_settings_new.svg?raw'
 import receiptLong from '@material-symbols/svg-300/outlined/receipt_long.svg?raw'
 import settings from '@material-symbols/svg-300/outlined/settings.svg?raw'
+import stop from '@material-symbols/svg-300/outlined/stop.svg?raw'
 import warning from '@material-symbols/svg-300/outlined/warning.svg?raw'
 
 /** An icon as drawn: its view box and its paths. */
@@ -74,6 +76,9 @@ const FILES = {
   unknown: help,
   // A job cancelled (P4.04b′).
   cancelled: cancel,
+  // The camera started and stopped (P4.05a′).
+  start: playArrow,
+  stop,
 } as const
 
 /** The app's names for its icons. */
