@@ -1,6 +1,6 @@
 # The race in cancelling a running job
 
-- **Status:** In review, on its own branch, `m4/fix-cancel-running-job-race`, pushed and opened on the owner's word of 2026-12-11; its pull request to come
+- **Status:** In review, on its own branch, `m4/fix-cancel-running-job-race`, pushed and opened on the owner's word of 2026-12-11, [#131](https://github.com/lucaswewa/Tetera/pull/131)
 - **Found in:** G0 while finishing P4.01a′, on 2026-12-10: `tetera-api`'s `the_jobs_are_followed_listed_and_cancelled_over_http` failed once, the job it had cancelled returned as `"state":"cancelled","cancel_requested":false`, about 25 ms after it started
 - **Size:** no estimate (not a phase) → measured 68: code 24, of which the test hook is 13; tests 44
 
