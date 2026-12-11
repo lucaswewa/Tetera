@@ -11,6 +11,7 @@ import contrast from '@material-symbols/svg-300/outlined/contrast.svg?raw'
 import darkMode from '@material-symbols/svg-300/outlined/dark_mode.svg?raw'
 import error from '@material-symbols/svg-300/outlined/error.svg?raw'
 import gridOn from '@material-symbols/svg-300/outlined/grid_on.svg?raw'
+import help from '@material-symbols/svg-300/outlined/help.svg?raw'
 import info from '@material-symbols/svg-300/outlined/info.svg?raw'
 import arrowDown from '@material-symbols/svg-300/outlined/keyboard_arrow_down.svg?raw'
 import lightMode from '@material-symbols/svg-300/outlined/light_mode.svg?raw'
@@ -68,6 +69,8 @@ const FILES = {
   about: info,
   power,
   'no-server': cloudOff,
+  // The Status Indicator's level when it isn't known (P4.04b).
+  unknown: help,
 } as const
 
 /** The app's names for its icons. */

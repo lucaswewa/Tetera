@@ -1,15 +1,23 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, ref, shallowRef, type Component } from 'vue'
 import { RouterView, type Router } from 'vue-router'
 import { createMemoryHistory } from 'vue-router'
+import answers from '../../test/answers.json'
+import { answering, type Recorded } from '../../test/fetch'
+import { fakeSockets } from '../../test/sockets'
+import things from '../../test/things.json'
+import { API } from '../api/client'
 import { CONNECTION, type ConnectionState } from '../api/connection'
+import { SOCKETS } from '../api/sockets'
 import { AWAY_AFTER } from '../features/shell/away'
 import { nameWindow } from '../host/title'
 import { createStrings } from './i18n'
 import { createAppRouter } from './router'
 import en from './strings/en'
 import { TABS, type TabName } from './tabs'
+import { useNotices } from '../ui/notices'
 
 /** Gives a tab another page than its own: the route's record holds the page until loaded. */
 function replace(router: Router, name: TabName, page: () => Promise<Component>) {
@@ -36,6 +44,28 @@ function stateful(title: string) {
   return { page, mounts: () => mounted }
 }
 
+const json = (body: unknown): Recorded => ({ status: 200, type: 'application/json', body })
+
+/** The instrument's status as the server says it: degraded by the clock. */
+const STATUS = {
+  level: 'degraded',
+  subsystems: [
+    { name: 'camera', level: 'ok', reasons: [] },
+    { name: 'wsl', level: 'degraded', reasons: ['the wall clock has drifted +4.8 s'] },
+  ],
+  at: '2026-12-11T09:05:07Z',
+}
+
+/** A server with the Things' descriptions and the status, as recorded. */
+function server() {
+  return answering((request) => {
+    const path = new URL(request.url).pathname
+    if (path === '/thing_descriptions/') return json(things.descriptions)
+    if (path === '/status/status') return json(STATUS)
+    return answers.notFound
+  }).api
+}
+
 /** The app's routes at `path`, on a connection the test sets, attached to the document. */
 async function shell(
   path: string,
@@ -44,11 +74,16 @@ async function shell(
 ) {
   const state = shallowRef<ConnectionState>(first)
   const router = createAppRouter(createMemoryHistory())
+  const pinia = createPinia()
   before?.(router)
   const wrapper = mount(defineComponent({ render: () => h(RouterView) }), {
     global: {
-      plugins: [router, createStrings()],
-      provide: { [CONNECTION as symbol]: { state, start: () => undefined } },
+      plugins: [router, createStrings(), pinia],
+      provide: {
+        [CONNECTION as symbol]: { state, start: () => undefined },
+        [API as symbol]: server(),
+        [SOCKETS as symbol]: fakeSockets().sockets,
+      },
     },
     attachTo: document.body,
   })
@@ -59,7 +94,7 @@ async function shell(
   })
   const heading = () => wrapper.find('main h1')
   const alert = () => wrapper.find('[role="alert"]')
-  return { wrapper, router, state, heading, alert }
+  return { wrapper, router, pinia, state, heading, alert }
 }
 
 /** Presses a key where `on` is, as the keyboard would. */
@@ -294,5 +329,70 @@ describe('the shell', () => {
     await vi.waitFor(() => expect(heading().text()).toBe(en.tabs.workspace.title))
     expect(alert().exists()).toBe(false)
     expect(wrapper.find('nav [aria-current="page"]').text()).toBe(en.tabs.workspace.label)
+  })
+
+  it("shows the instrument's level at the rail's foot, and opens the status beside the rail", async () => {
+    const { wrapper } = await shell('/control')
+    const indicator = () => wrapper.get('nav .status-indicator')
+    await vi.waitFor(() => expect(indicator().attributes('data-level')).toBe('degraded'))
+    expect(indicator().text()).toContain(en.status.levels.degraded)
+    expect(indicator().attributes('aria-expanded')).toBe('false')
+    await indicator().trigger('click')
+    const panel = wrapper.get('#status-panel')
+    expect(indicator().attributes('aria-expanded')).toBe('true')
+    expect(indicator().attributes('aria-controls')).toBe('status-panel')
+    expect(document.activeElement).toBe(panel.get('h2').element)
+    expect(panel.get('[data-subsystem="wsl"]').text()).toContain('the wall clock has drifted')
+    // The tab stays as it was, beside it.
+    expect(wrapper.get('main h1').text()).toBe(en.tabs.control.title)
+  })
+
+  it('closes the status by Escape, by its button, or by the indicator, the focus back on it', async () => {
+    const { wrapper } = await shell('/control')
+    const indicator = () => wrapper.get('nav .status-indicator')
+    const panel = () => wrapper.find('#status-panel')
+    for (const close of [
+      () => expect(press(panel().get('h2').element, 'Escape').defaultPrevented).toBe(true),
+      () => (panel().get(`button[aria-label="${en.status.close}"]`).element as HTMLElement).click(),
+      () => (indicator().element as HTMLElement).click(),
+    ]) {
+      await indicator().trigger('click')
+      expect(panel().exists()).toBe(true)
+      close()
+      await nextTick()
+      expect(panel().exists()).toBe(false)
+      expect(document.activeElement).toBe(indicator().element)
+    }
+    // An Escape something in it has handled leaves it open.
+    await indicator().trigger('click')
+    panel().element.addEventListener('keydown', (event) => event.preventDefault(), {
+      capture: true,
+    })
+    press(panel().get('h2').element, 'Escape')
+    await nextTick()
+    expect(panel().exists()).toBe(true)
+  })
+
+  it('counts the notices not yet read, and reads them as the status opens, and while it is', async () => {
+    const { wrapper, pinia } = await shell('/control')
+    const notices = useNotices(pinia)
+    const indicator = () => wrapper.get('nav .status-indicator')
+    const count = () => wrapper.find('nav .unread')
+    expect(count().exists()).toBe(false)
+    notices.raise('info', 'one')
+    notices.raise('warning', 'two')
+    await nextTick()
+    expect(count().text()).toBe('2')
+    expect(indicator().attributes('aria-label')).toMatch(/, 2 new notices$/)
+    await indicator().trigger('click')
+    expect(count().exists()).toBe(false)
+    expect(wrapper.get('#status-panel ol').text()).toContain('two')
+    notices.raise('success', 'three')
+    await nextTick()
+    expect(count().exists()).toBe(false)
+    await indicator().trigger('click')
+    notices.raise('failure', 'four')
+    await nextTick()
+    expect(count().text()).toBe('1')
   })
 })

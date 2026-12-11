@@ -3,7 +3,8 @@
 // boundary, the window named after it. While the server is away, a page takes the tab's place
 // and the tab is kept behind it, hidden. A tab whose page couldn't be loaded is asked for again
 // when the server is back. The digits open the tabs; after a change of tab, its heading takes the
-// focus; and a button, first for Tab, skips to the content.
+// focus; and a button, first for Tab, skips to the content. At the rail's foot, the Status
+// Indicator opens the status panel beside the rail (P4.04b).
 import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterView, useRoute, useRouter } from 'vue-router'
@@ -12,8 +13,11 @@ import { useAway } from '../features/shell/away'
 import ConnectionWord from '../features/shell/ConnectionWord.vue'
 import ServerAway from '../features/shell/ServerAway.vue'
 import ShellRail from '../features/shell/ShellRail.vue'
+import StatusIndicator from '../features/status/StatusIndicator.vue'
+import { useUnread } from '../features/notices/unread'
 import TabBoundary, { type Unloaded } from '../features/shell/TabBoundary.vue'
 import { nameWindow } from '../host/title'
+import StatusPanel from './StatusPanel.vue'
 import { TABS, tabNamed, type TabName } from './tabs'
 
 const { t } = useI18n()
@@ -57,6 +61,17 @@ watch(state, (now) => {
   if (now === 'online') again()
 })
 
+// The status panel, and the indicator the focus goes back to as it closes.
+const PANEL = 'status-panel'
+const panelOpen = ref(false)
+const indicator = ref<{ $el: HTMLElement }>()
+const unread = useUnread()
+
+function closePanel() {
+  panelOpen.value = false
+  indicator.value?.$el.focus()
+}
+
 const main = ref<HTMLElement>()
 const area = ref<HTMLElement>()
 
@@ -99,10 +114,16 @@ onBeforeUnmount(() => {
     <button type="button" class="skip" @click="toContent">{{ t('shell.skip') }}</button>
     <nav class="rail">
       <ShellRail :items="items" :chosen="tab?.name" :label="t('shell.tabs')" />
-      <!-- The Status Indicator's place, which P4.04b fills. -->
-      <div class="status-place" />
+      <StatusIndicator
+        ref="indicator"
+        :open="panelOpen"
+        :unread="unread.unread"
+        :controls="PANEL"
+        @toggle="panelOpen ? closePanel() : (panelOpen = true)"
+      />
       <ConnectionWord />
     </nav>
+    <StatusPanel v-if="panelOpen" :id="PANEL" @close="closePanel" />
     <main ref="main" class="content" tabindex="-1">
       <ServerAway v-if="away" :lost="state === 'lost'" />
       <div v-show="!away" ref="area" class="area">
@@ -132,11 +153,6 @@ onBeforeUnmount(() => {
   overflow-y: auto;
   padding-block: var(--space-2);
   background: var(--surface-rail);
-}
-
-.status-place {
-  flex: none;
-  block-size: 64px;
 }
 
 .content {

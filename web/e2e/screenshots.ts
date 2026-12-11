@@ -21,6 +21,36 @@ const online = async (page: Page) => {
   await page.locator('.connection-word[data-state="online"]').waitFor()
 }
 
+/** Runs action `path` with `input` on the page's server, to its end. */
+async function act(page: Page, path: string, input: unknown) {
+  const posted = await page.request.post(new URL(path, page.url()).href, {
+    headers: { 'content-type': 'application/json' },
+    data: JSON.stringify(input),
+  })
+  const { href } = (await posted.json()) as { href: string }
+  for (;;) {
+    const { status } = (await (await page.request.get(href)).json()) as { status: string }
+    if (status !== 'running' && status !== 'pending') return
+    await new Promise((done) => setTimeout(done, 100))
+  }
+}
+
+/** The shell opened on Control, 900 px tall, with the stage homed; then the stage in alarm, as
+ * one that hit a limit is: the Status Indicator at Fault, and its notice raised. Its first page
+ * is away from the shell, so the level before the alarm is the first it knows, whatever the
+ * last picture left. */
+async function atFault(page: Page) {
+  await act(page, '/stage/home', null)
+  await page.goto(new URL('#/control', page.url()).href)
+  // The viewport was made as tall as the first page.
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.locator('.status-indicator:is([data-level="ok"], [data-level="degraded"])').waitFor()
+  await act(page, '/simulation/inject', { imperfection: 'stage_alarm' })
+  await act(page, '/stage/move_by', { dx: 10, dy: 0, dz: 0 })
+  await page.locator('.status-indicator[data-level="fault"]').waitFor()
+  await page.locator('.notice.failure').waitFor()
+}
+
 /** The pictures each phase names: each one's name, and its route. */
 const PAGES: Record<string, Record<string, Shot>> = {
   'p4.01b': { welcome: '#/' },
@@ -174,6 +204,26 @@ const PAGES: Record<string, Record<string, Shot>> = {
         // Lost once the server has been silent for 3 s, after the page's 2 s of Waiting.
         await page.locator('.connection-word[data-state="lost"]').waitFor()
         await page.locator('.server-away').waitFor()
+      },
+    },
+  },
+  'p4.04b': {
+    // The stage in alarm: the indicator at Fault, its notice unread, the focus on it.
+    indicator: {
+      route: '#/dev/gallery',
+      then: async (page) => {
+        await atFault(page)
+        await page.locator('.status-indicator').focus()
+      },
+    },
+    // Its panel opened: the subsystems, and the notices read.
+    panel: {
+      route: '#/dev/gallery',
+      then: async (page) => {
+        await atFault(page)
+        await page.locator('.status-indicator').click()
+        await page.locator('#status-panel [data-subsystem="stage"][data-level="fault"]').waitFor()
+        await page.mouse.move(0, 0)
       },
     },
   },

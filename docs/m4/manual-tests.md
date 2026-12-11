@@ -228,3 +228,19 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] `npm run screenshots -- p4.04a` — expect the control, settings, rail and away pictures, light and dark, in `docs/m4/notes/img/`.
 - [ ] **Broken on purpose:** in `src/features/shell/away.ts`, the page shown at once, without the 2 s wait. Expect the start-up spec, *the page without a server never flashes as the app opens*, to fail. Put it back.
 - [ ] **Broken on purpose:** in `src/features/shell/ShellRail.vue`, every tab a Tab stop and no keys of its own. Expect the keyboard spec to fail. Put it back.
+
+## P4.04b: The status, and notices
+
+- **Prerequisites:** as P4.04a's.
+- [ ] A debug server on 8311 serving `web/dist`, its process's id kept. Open `http://127.0.0.1:8311/` — expect, at the rail's foot above *Online*, the Status Indicator: an icon over *OK* or *Degraded*, within a second of *Online*. In WSL the clock check often makes it Degraded.
+- [ ] Focus the indicator, and press Enter — expect the panel beside the rail, 400 px wide, its heading *Status* focused: camera, stage, gpu, disks, jobs, wsl and extensions, each with an icon, its level as a word, and its reasons; *As read at* a time that moves each second; and *No notices yet*.
+- [ ] Escape — expect the panel closed, the focus on the indicator. Open it again and press its close button; then open it and press the indicator — expect each to close it, the focus on the indicator.
+- [ ] In a second window, on `#/dev/things/simulation`, run `inject` with `{"imperfection": "stage_alarm"}`; then on `#/dev/things/stage`, run `move_by` with `{"dx": 10, "dy": 0, "dz": 0}` — expect the move *Failed: hardware: the stage is in alarm…*, and that window's notice saying so. In the first window, within a second, expect the indicator at *Fault* with a count of 1, read out *Status: Fault, 1 new notice*, and the notice *The instrument is at Fault: stage: in alarm: home it to clear it*, which stays.
+- [ ] In the second window, run the stage's `home` with `null` — expect the first window's indicator back to OK or Degraded, a notice saying so, and a count of 2. Open the panel — expect both in the history, newest first, with their times, and the count gone.
+- [ ] In the second window, on `#/dev/things/camera`, run `start_streaming` twice — expect *Failed: busy: the camera is streaming already*, and a notice in the same words. Run `stop_streaming`. Open `#/control` there, and the panel — expect the refusal and the move's failure in its history, once each.
+- [ ] Stop the server by its id — expect *Lost*, and the indicator *Unknown* with it. Start it again on 8311 — expect the level back within a second or two of *Online*; a notice only if it isn't the level from before.
+- [ ] Stop the server by its id — expect 8311 free.
+- [ ] In `web/`, `npm test` — expect 349 passed. `npm run e2e` — expect 76 passed.
+- [ ] `npx playwright test e2e/status.spec.ts e2e/shell.spec.ts e2e/things.spec.ts --repeat-each 10 --workers 8` — expect 190 passed.
+- [ ] `npm run screenshots -- p4.04b` — expect the indicator and panel pictures, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `src/features/status/StatusIndicator.vue`, the level shown by its colour alone: the word gone from the button and from its name. Expect the indicator's unit tests and the status spec's *read out as a word* to fail. Put it back.

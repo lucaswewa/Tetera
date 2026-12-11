@@ -2,7 +2,8 @@
 // show at once, oldest first, and the rest wait their turn. Information and success go after a
 // while, which runs only while a notice shows and stops while the notices are looked at; a
 // warning and a failure stay until closed (WCAG 2.2.1). Each is kept in the history too, newest
-// first, which the status panel reads (P4.04b).
+// first, which the status panel reads (P4.04b). A refusal, or any failure, is raised by one
+// call, `refused`, in its own words.
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 
@@ -58,6 +59,11 @@ export const useNotices = defineStore('notices', () => {
     return notice.id
   }
 
+  /** Tells what `error` says, as a failure: a server's refusal in its words; its number. */
+  function refused(error: unknown): number {
+    return raise('failure', error instanceof Error ? error.message : String(error))
+  }
+
   /** Sends notice `id` away, shown or waiting; nothing if it has gone. */
   function close(id: number) {
     stop(id)
@@ -106,5 +112,5 @@ export const useNotices = defineStore('notices', () => {
     for (const id of times.keys()) run(id)
   }
 
-  return { open, shown, history, paused, raise, close, pause, resume }
+  return { open, shown, history, paused, raise, refused, close, pause, resume }
 })

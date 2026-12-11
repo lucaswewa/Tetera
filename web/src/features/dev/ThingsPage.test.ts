@@ -14,6 +14,7 @@ import { CONNECTION, Connection } from '../../api/connection'
 import { SOCKETS } from '../../api/sockets'
 import { API_VERSION } from '../../api/version'
 import { fakeSockets, valueOf } from '../../../test/sockets'
+import { useNotices } from '../../ui/notices'
 import ThingsPage from './ThingsPage.vue'
 
 /** Strings as their keys, but those with values, which the test reads. */
@@ -219,7 +220,7 @@ describe('the page of Things', () => {
     expect(asked.filter((call) => call === 'GET /camera/exposure')).toHaveLength(2)
   })
 
-  it("shows a failed action's reason, and an input that isn't JSON", async () => {
+  it("shows a failed action's reason, raised as a notice too, and an input that isn't JSON", async () => {
     const { api } = server({
       'POST /camera/start_streaming': answers.started,
       [`GET /action_invocations/${answers.started.body.id}`]: answers.failed,
@@ -230,10 +231,14 @@ describe('the page of Things', () => {
     await vi.waitFor(() => expect(action.get('output').attributes('data-status')).toBe('failed'))
     expect(action.get('output').text()).toBe(`failed ${answers.failed.body.error.detail}`)
     expect(action.get('output').classes()).toContain('failed')
+    const raised = () => useNotices().history.map((n) => [n.level, n.text])
+    expect(raised()).toEqual([['failure', answers.failed.body.error.detail]])
 
+    // An input that isn't JSON is the page's to say, not the server's: no notice.
     await action.get('input').setValue('{')
     await action.get('form').trigger('submit')
     expect(action.get('output').text()).toMatch(/^failed not JSON /)
+    expect(raised()).toHaveLength(1)
   })
 
   it('cancels a running action on the server, which then ends cancelled', async () => {
@@ -258,6 +263,8 @@ describe('the page of Things', () => {
     await vi.waitFor(() => expect(action.get('output').text()).toBe('thingsPage.status.cancelled'))
     expect(asked).toContain(`DELETE /action_invocations/${id}`)
     expect(buttons()).toEqual(['thingsPage.run'])
+    // Cancelled as asked: nothing refused, so no notice.
+    expect(useNotices().history).toEqual([])
   })
 
   it('cancels on the server what it still follows when it is left', async () => {
@@ -272,6 +279,9 @@ describe('the page of Things', () => {
     await vi.waitFor(() => expect(asked).toContain(`GET /action_invocations/${id}`))
     page.unmount()
     await vi.waitFor(() => expect(asked).toContain(`DELETE /action_invocations/${id}`))
+    await flushPromises()
+    // Left, not refused: no notice.
+    expect(useNotices().history).toEqual([])
   })
 
   it('shows each value live: polled, told, put back when refused, and marked stale', async () => {

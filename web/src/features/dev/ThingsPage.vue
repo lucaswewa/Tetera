@@ -3,7 +3,7 @@
 // the one at `#/dev/things/<name>` at work through the client: its properties shown live, from
 // its store (P4.03b′), a writable one written as JSON, and its actions run with an input in JSON,
 // followed to their end, and cancelled while they run. What the server refuses is shown in its
-// words. Leaving the page cancels what it still follows, as any caller's abort does. Above them,
+// words, and a refused action raised as a notice too (P4.04b). Leaving the page cancels what it still follows, as any caller's abort does. Above them,
 // the connection's state (P4.03b).
 import { computed, onUnmounted, reactive, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -17,6 +17,7 @@ import { formFor, startAt } from '../../api/things'
 import Button from '../../ui/Button.vue'
 import Field from '../../ui/Field.vue'
 import TextField from '../../ui/TextField.vue'
+import { useNotices } from '../../ui/notices'
 
 /** A property's new value as the page has it, and why it isn't JSON, if it isn't. */
 interface Draft {
@@ -39,6 +40,7 @@ const api = useApi()
 const route = useRoute()
 const store = useThings()
 const connection = useConnection()
+const notices = useNotices()
 /** The connection's state in words, a mismatch with both versions. */
 const connectionSaid = computed(() =>
   t(`thingsPage.connection.${connection.state.value}`, {
@@ -143,6 +145,8 @@ async function run(name: string) {
     const cancelled = e instanceof ApiError && e.kind === 'cancelled'
     state.status = cancelled ? 'cancelled' : 'failed'
     state.said = cancelled ? undefined : why(e)
+    // A refusal is a notice too, in the server's words (P4.04b).
+    if (!cancelled && !leaving.signal.aborted) notices.refused(e)
   } finally {
     state.invocation = undefined
   }

@@ -12,6 +12,16 @@ afterEach(() => vi.useRealTimers())
 const texts = (list: readonly { text: string }[]) => list.map((notice) => notice.text)
 
 describe('the notices', () => {
+  it("raise a refusal as a failure, in the error's own words", () => {
+    const notices = useNotices()
+    notices.refused(new Error('Z -29 µm is beyond the stage’s travel'))
+    notices.refused('no stage')
+    expect(notices.history.map((n) => [n.level, n.text])).toEqual([
+      ['failure', 'no stage'],
+      ['failure', 'Z -29 µm is beyond the stage’s travel'],
+    ])
+  })
+
   it('show three at once, oldest first, and the rest wait their turn', () => {
     const notices = useNotices()
     const ids = ['a', 'b', 'c', 'd'].map((text) => notices.raise('failure', text))
