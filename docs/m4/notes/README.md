@@ -28,6 +28,7 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P4.06a | The camera panel | Done | [P4.06a](P4.06a-the-camera-panel.md) |
 | P4.06a′ | The camera's ROI | In review | [P4.06a′](P4.06a2-the-cameras-roi.md) |
 | P4.06b | The stage panel | Not started | |
+| P4.06b′ | Stepping and jogging, by buttons and keys | Not started | |
 | P4.06c | The objective, the light and the scale, and Checkpoint E | Not started | |
 | P4.07a | The scan's form and its plan | Not started | |
 | P4.07b | A scan run, and autofocus | Not started | |
