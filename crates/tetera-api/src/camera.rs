@@ -1,6 +1,17 @@
 //! The `camera` Thing: its capabilities and configuration, each setting a property of its
 //! own; the white balance the preview applies; and a stream into the frame bus, to watch:
 //! whether it runs, the frames it has delivered and dropped, and the last frame's metadata.
+//!
+//! From P4.06a (ADR-0041):
+//!
+//! - **`configured`** is the configuration as the camera last took it, whoever set it, kept
+//!   from the HAL's `Configured` event. Clients observe it: `config` and its parts are read
+//!   each time, and teta-wot observes data properties only (Q83).
+//! - **A write while the camera streams** stops it, configures it and starts it again into
+//!   the frame bus, so one write changes a live camera (Q82). A value the camera refuses is
+//!   refused before the stream stops.
+//! - **A write while a hardware job runs** is refused, naming the job: a scan, a capture, an
+//!   autofocus, a calibration or a workflow sets the camera for itself (Q85).
 
 use crate::error;
 use crate::instrument::Instrument;
@@ -12,8 +23,9 @@ use teta_wot::prelude::*;
 use tetera_acquire::FrameBus;
 use tetera_core::frame::format::Binning;
 use tetera_core::frame::meta::FrameMeta;
-use tetera_core::{Frame, PixelFormat, Rect};
-use tetera_hal::camera::{Camera, CameraCapabilities, CameraConfig, FrameSink};
+use tetera_core::{Error, Frame, PixelFormat, Rect};
+use tetera_hal::camera::{Camera, CameraCapabilities, CameraConfig, CameraEvent, FrameSink};
+use tetera_jobs::{JobKind, JobService, JobState};
 
 /// Red's, green's and blue's gains, as the preview balances a raw frame (P1.14a).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -62,7 +74,17 @@ pub struct CameraThing {
     /// The last frame's metadata: its number, times, settings, and where the stage was.
     #[property(readonly, default = None)]
     last_frame: Prop<Option<FrameMeta>>,
+    /// The configuration as the camera last took it, whoever set it.
+    ///
+    /// This Thing, a scan, a capture or a workflow may have set it. Observe it to follow the
+    /// camera's settings; write `config` or one of its parts to change them.
+    #[property(readonly, default = None)]
+    configured: Prop<Option<CameraConfig>>,
     camera: OnceLock<Arc<dyn Camera>>,
+    /// The jobs, for a write during a hardware job to be refused.
+    jobs: OnceLock<Arc<JobService>>,
+    /// Held through a write, so that two at once don't both stop and start the stream.
+    writing: tokio::sync::Mutex<()>,
     /// The frame bus its stream goes into.
     bus: OnceLock<Arc<FrameBus>>,
     /// Itself, for the stream's sink to update its properties from the camera's thread.
@@ -107,19 +129,77 @@ impl CameraThing {
         [w.red, w.green, w.blue]
     }
 
-    /// The configuration, changed by `change`, applied: a 422 for one it doesn't take.
-    fn reconfigure(
+    /// The configuration, changed by `change`, applied, around a stop and a start if the
+    /// camera streams: a 422 for one it doesn't take, and refused while a hardware job runs.
+    async fn reconfigure(
         &self,
         value: serde_json::Value,
         change: impl FnOnce(&mut CameraConfig),
     ) -> Result<(), PropertyError> {
-        let camera = self.camera()?;
+        let camera = self.camera()?.clone();
+        let _writing = self.writing.lock().await;
+        if let Some(job) = self.hardware_job() {
+            return Err(error::property(job, Some(&value)));
+        }
         let mut config = camera.config();
         change(&mut config);
-        camera
-            .configure(&config)
+        let sink = self.live_sink();
+        tokio::task::spawn_blocking(move || configure_live(camera.as_ref(), &config, sink))
+            .await
+            .map_err(|e| PropertyError::failed(anyhow::Error::from(e)))?
             .map_err(|e| error::property(e, Some(&value)))
     }
+
+    /// Why the camera can't be set now: the hardware job running, if one is.
+    fn hardware_job(&self) -> Option<Error> {
+        let running = self
+            .jobs
+            .get()?
+            .active()
+            .into_iter()
+            .find(|j| j.kind == JobKind::Hardware && j.state == JobState::Running)?;
+        Some(Error::busy(format!(
+            "{} is using the camera, as job {}; set it when the job has ended",
+            running.name, running.id
+        )))
+    }
+
+    /// Keeps `configured` as the camera's events tell it, on a thread of its own, until the
+    /// camera or this Thing has gone.
+    fn follow(me: Weak<Self>, camera: &Arc<dyn Camera>) -> anyhow::Result<()> {
+        let events = camera.subscribe();
+        std::thread::Builder::new()
+            .name("camera events".into())
+            .spawn(move || {
+                while let Ok(event) = events.recv() {
+                    let Some(thing) = me.upgrade() else {
+                        return;
+                    };
+                    if let CameraEvent::Configured { config } = event {
+                        let _ = thing.configured.set(Some(config));
+                    }
+                }
+            })?;
+        Ok(())
+    }
+}
+
+/// `config` given to `camera`: around a stop and a start when it streams, into `sink`, so
+/// one write changes a live camera (Q82). A configuration it doesn't take is refused before
+/// the stream stops; one it refuses after, it streams on as it was.
+fn configure_live(
+    camera: &dyn Camera,
+    config: &CameraConfig,
+    sink: Arc<dyn FrameSink>,
+) -> tetera_core::Result<()> {
+    if !camera.is_streaming() {
+        return camera.configure(config);
+    }
+    camera.capabilities().check(config)?;
+    camera.stop()?;
+    let taken = camera.configure(config);
+    camera.start(sink)?;
+    taken
 }
 
 #[thing_impl]
@@ -132,17 +212,23 @@ impl CameraThing {
             .service::<Instrument>()
             .context("the server has no instrument")?;
         let camera: Arc<dyn Camera> = instrument.camera.clone();
+        let me = ctx
+            .server()
+            .thing_ref::<CameraThing>(ctx.name())
+            .context("the camera Thing isn't on the server")?;
+        // Subscribed before the first reading, so no change falls between them.
+        Self::follow(Arc::downgrade(ThingRef::thing(&me)), &camera)?;
+        self.configured.set(Some(camera.config()))?;
         let _ = self.camera.set(camera);
         let _ = self.bus.set(instrument.bus.clone());
+        if let Some(jobs) = ctx.server().service::<JobService>() {
+            let _ = self.jobs.set(jobs);
+        }
         // The white balance starts balanced for the virtual light, unless one was saved.
         if self.white_balance.get() == WhiteBalance::default() {
             let [red, green, blue] = instrument.white_balance();
             let _ = self.white_balance.set(WhiteBalance { red, green, blue });
         }
-        let me = ctx
-            .server()
-            .thing_ref::<CameraThing>(ctx.name())
-            .context("the camera Thing isn't on the server")?;
         let _ = self.me.set(Arc::downgrade(ThingRef::thing(&me)));
         Ok(())
     }
@@ -168,11 +254,12 @@ impl CameraThing {
         Ok(self.camera()?.config())
     }
 
-    /// Sets it all at once: refused while it streams, or if it doesn't take it.
+    /// Sets it all at once, around a stop and a start if it streams: refused if it doesn't
+    /// take it, or while a hardware job runs.
     #[setter(config)]
     async fn set_config(&self, value: CameraConfig) -> Result<(), PropertyError> {
         let json = serde_json::to_value(&value).unwrap_or_default();
-        self.reconfigure(json, |c| *c = value)
+        self.reconfigure(json, |c| *c = value).await
     }
 
     /// Its readout mode, by number.
@@ -184,7 +271,7 @@ impl CameraThing {
     /// Sets its mode.
     #[setter(mode)]
     async fn set_mode(&self, value: u32) -> Result<(), PropertyError> {
-        self.reconfigure(value.into(), |c| c.mode = value)
+        self.reconfigure(value.into(), |c| c.mode = value).await
     }
 
     /// Its exposure, ms.
@@ -203,6 +290,7 @@ impl CameraThing {
             )
         })?;
         self.reconfigure(value.into(), |c| c.exposure = exposure)
+            .await
     }
 
     /// Its gain.
@@ -214,7 +302,7 @@ impl CameraThing {
     /// Sets its gain.
     #[setter(gain)]
     async fn set_gain(&self, value: f64) -> Result<(), PropertyError> {
-        self.reconfigure(value.into(), |c| c.gain = value)
+        self.reconfigure(value.into(), |c| c.gain = value).await
     }
 
     /// The bits each sample carries: 12 or 16 in 16-bit words, or 8.
@@ -227,6 +315,7 @@ impl CameraThing {
     #[setter(bit_depth)]
     async fn set_bit_depth(&self, value: u8) -> Result<(), PropertyError> {
         self.reconfigure(value.into(), |c| c.bit_depth = value)
+            .await
     }
 
     /// The frames' pixel format, as the configuration makes it.
@@ -250,7 +339,7 @@ impl CameraThing {
     #[setter(binning)]
     async fn set_binning(&self, value: Binning) -> Result<(), PropertyError> {
         let json = serde_json::to_value(value).unwrap_or_default();
-        self.reconfigure(json, |c| c.binning = value)
+        self.reconfigure(json, |c| c.binning = value).await
     }
 
     /// The region read out, or `null` for the whole sensor.
@@ -263,7 +352,7 @@ impl CameraThing {
     #[setter(roi)]
     async fn set_roi(&self, value: Option<Rect>) -> Result<(), PropertyError> {
         let json = serde_json::to_value(value).unwrap_or_default();
-        self.reconfigure(json, |c| c.roi = value)
+        self.reconfigure(json, |c| c.roi = value).await
     }
 
     /// Starts the stream into the frame bus: `frames` and `last_frame` follow it. Refused if
@@ -319,6 +408,9 @@ impl CameraThing {
         self.last_frame.get().map(|m| m.seq)
     }
 }
+
+#[cfg(test)]
+mod tests;
 
 /// Where a stream's frames go: counted, their metadata kept, and into the frame bus, which
 /// lets them go once its readers have.

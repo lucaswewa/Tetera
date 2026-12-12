@@ -21,6 +21,80 @@
         }
       ],
       "properties": {
+        "binning": {
+          "description": "Its binning, on top of the mode's.",
+          "title": "Its binning, on top of the mode's.",
+          "writeOnly": false,
+          "readOnly": false,
+          "type": "object",
+          "forms": [
+            {
+              "href": "/camera/binning",
+              "op": ["readproperty", "writeproperty"]
+            }
+          ]
+        },
+        "bit_depth": {
+          "description": "The bits each sample carries: 12 or 16 in 16-bit words, or 8.",
+          "title": "The bits each sample carries: 12 or 16 in 16-bit words, or 8.",
+          "writeOnly": false,
+          "readOnly": false,
+          "type": "integer",
+          "forms": [
+            {
+              "href": "/camera/bit_depth",
+              "op": ["readproperty", "writeproperty"]
+            }
+          ]
+        },
+        "capabilities": {
+          "description": "What the camera can do: its modes and their bit depths and rates, exposures, gains,\nbinnings, ROIs and triggers.",
+          "title": "What the camera can do: its modes and their bit depths and rates, exposures, gains,",
+          "writeOnly": false,
+          "readOnly": true,
+          "type": "object",
+          "forms": [
+            {
+              "href": "/camera/capabilities",
+              "op": ["readproperty"]
+            }
+          ]
+        },
+        "config": {
+          "description": "How it is set, all at once.",
+          "title": "How it is set, all at once.",
+          "writeOnly": false,
+          "readOnly": false,
+          "type": "object",
+          "forms": [
+            {
+              "href": "/camera/config",
+              "op": ["readproperty", "writeproperty"]
+            }
+          ]
+        },
+        "configured": {
+          "description": "This Thing, a scan, a capture or a workflow may have set it. Observe it to follow the\ncamera's settings; write `config` or one of its parts to change them.",
+          "title": "The configuration as the camera last took it, whoever set it.",
+          "writeOnly": false,
+          "readOnly": true,
+          "forms": [
+            {
+              "href": "/camera/configured",
+              "op": ["readproperty"]
+            },
+            {
+              "href": "/camera/configured",
+              "op": ["observeproperty", "unobserveproperty"],
+              "subprotocol": "sse"
+            },
+            {
+              "href": "ws://localhost:8311/camera/ws",
+              "op": ["observeproperty"]
+            }
+          ],
+          "observable": true
+        },
         "exposure": {
           "description": "Its exposure, ms.",
           "title": "Its exposure, ms.",
@@ -30,6 +104,32 @@
           "forms": [
             {
               "href": "/camera/exposure",
+              "op": ["readproperty", "writeproperty"]
+            }
+          ]
+        },
+        "gain": {
+          "description": "Its gain.",
+          "title": "Its gain.",
+          "writeOnly": false,
+          "readOnly": false,
+          "type": "number",
+          "forms": [
+            {
+              "href": "/camera/gain",
+              "op": ["readproperty", "writeproperty"]
+            }
+          ]
+        },
+        "mode": {
+          "description": "Its readout mode, by number.",
+          "title": "Its readout mode, by number.",
+          "writeOnly": false,
+          "readOnly": false,
+          "type": "integer",
+          "forms": [
+            {
+              "href": "/camera/mode",
               "op": ["readproperty", "writeproperty"]
             }
           ]
@@ -60,6 +160,34 @@
             },
             {
               "href": "/camera/streaming",
+              "op": ["observeproperty", "unobserveproperty"],
+              "subprotocol": "sse"
+            },
+            {
+              "href": "ws://localhost:8311/camera/ws",
+              "op": ["observeproperty"]
+            }
+          ],
+          "observable": true
+        },
+        "white_balance": {
+          "description": "The white balance the preview applies: red's, green's and blue's gains. It starts\nbalanced for the virtual light's colour temperature.",
+          "title": "The white balance the preview applies: red's, green's and blue's gains. It starts",
+          "writeOnly": false,
+          "readOnly": false,
+          "type": "object",
+          "default": {
+            "red": 1.0,
+            "green": 1.0,
+            "blue": 1.0
+          },
+          "forms": [
+            {
+              "href": "/camera/white_balance",
+              "op": ["readproperty", "writeproperty"]
+            },
+            {
+              "href": "/camera/white_balance",
               "op": ["observeproperty", "unobserveproperty"],
               "subprotocol": "sse"
             },

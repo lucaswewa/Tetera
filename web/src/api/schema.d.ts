@@ -765,6 +765,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/camera/configured": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The configuration as the camera last took it, whoever set it.
+         * @description ## The configuration as the camera last took it, whoever set it.
+         *
+         *     This Thing, a scan, a capture or a workflow may have set it. Observe it to follow the
+         *     camera's settings; write `config` or one of its parts to change them.
+         */
+        get: operations["get_property_camera_configured_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/camera/exposure": {
         parameters: {
             query?: never;
@@ -5352,6 +5375,36 @@ export interface components {
             /** @description What starts each frame. */
             trigger: "free_run" | "software" | "external";
         };
+        camera_configured_value: {
+            /** @description The mode, by its number. */
+            mode: number;
+            /** @description The bit depth, one the mode offers. */
+            bit_depth: number;
+            /** @description The binning. */
+            binning: {
+                /** @description Across. */
+                x: number;
+                /** @description Down. */
+                y: number;
+            };
+            /** @description The region of the sensor read out, before binning; the whole sensor when `None`. */
+            roi?: {
+                /** @description Its first column. */
+                x: number;
+                /** @description Its first row. */
+                y: number;
+                /** @description Its width in pixels. */
+                width: number;
+                /** @description Its height in pixels. */
+                height: number;
+            } | null;
+            /** @description The exposure, in ms. */
+            exposure: number;
+            /** @description The gain. */
+            gain: number;
+            /** @description What starts each frame. */
+            trigger: "free_run" | "software" | "external";
+        } | null;
         camera_exposure_value: number;
         /** @description What a stream has done since it started. */
         camera_frames_value: {
@@ -10518,6 +10571,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_property_camera_configured_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Value of configured */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["camera_configured_value"];
+                    "text/event-stream": string;
                 };
             };
         };
