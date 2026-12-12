@@ -280,10 +280,11 @@ async fn a_halt_cancels_the_hardware_jobs_and_stops_a_move_one_makes_after_it() 
         (Some("cancelled"), Some("cancelled before it ran")),
         "{waited}"
     );
-    // Over, the stage is the next caller's, and isn't stopped again.
-    let moved = invoke(&client, "/stage/move_by", json!({"dx": 100.0})).await;
+    // Over, the stage is the next caller's, and isn't stopped again: 5 s of its clock.
+    let on = json!({"dx": 5_000.0, "speed": 1_000.0});
+    let moved = invoke(&client, "/stage/move_by", on).await;
     assert_eq!(moved["status"], "completed", "{moved}");
     let to = moved["output"]["position"]["x"].as_f64().unwrap();
-    assert!((to - x - 100.0).abs() < 1.0, "from {x} to {to}");
+    assert!((to - x - 5_000.0).abs() < 1.0, "from {x} to {to}");
     client.stop().await;
 }
