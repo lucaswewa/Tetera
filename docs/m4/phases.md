@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approvals:** P4.01 to P4.05 of 2026-12-09, with the owner's answers on merging, specs and npm packages, and the agent's to Q74–Q81; P4.06 to P4.12 of 2026-12-11, with the owner's answers on specs, checkpoints and three libraries (OpenSeadragon, VTK.js and Playwright's Firefox), and the agent's to Q82–Q94 |
-| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and one more from a split before its code, P4.06a′: twenty-two. Forty-three in all |
+| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and two more from splits before their code, P4.06a′ and P4.06b′: twenty-three. Forty-four in all |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.13](../implementation-plan.md#613-the-frontend-m4) gives the design, its [§9](../implementation-plan.md#milestone-4-frontend) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | For P4.06 to P4.12: M4 as merged to P4.05b″ (`0e8dbaa`), the cancel race (`c55f83a`) and the scans on a debug server (`e501e45`), and surveys of the server for what the tabs need. For P4.01 to P4.05: M3 as merged (`5b45dc8`); [M3's retrospective](../m3/retrospective.md), how estimates went and what M4 inherits; [M1's](../m1/retrospective.md#what-later-milestones-inherit) and [M2's](../m2/retrospective.md) hand-offs to M4; OScope's documents on its app (its ADRs 0014, 0038–0049 and 0059, `look.md`, its M2 notes and retrospective), read for their ideas under ADR-0002 |
 
@@ -47,7 +47,7 @@ Surveys of the server found what a browser app lacks, on 2026-12-09 for P4.01 to
 | The camera's configuration, the objective and the light are computed properties, read each second | Every page current at once | P4.06a and P4.06c |
 | A configuration written while the camera streams fails, `busy` | The camera set while watching it | P4.06a |
 | No way to make the view's ROI the camera's: sensor pixels before binning, its step | Crop to ROI | P4.06a |
-| A jog runs to the end of its travel if its page goes; a move isn't refused during a scan | Jogging from keys, safely | P4.06b |
+| A jog runs to the end of its travel if its page goes; a move isn't refused during a scan | Jogging from keys, safely | P4.06b and P4.06b′ |
 | No µm without a calibration; the sensor's pitch isn't known | A scale bar from the first start | P4.06a and P4.06c |
 | A scan's progress is a sentence, `"tile i of n"` | The map filled tile by tile | P4.07a |
 | No change events on datasets; no renaming; no deleting a project; a dataset sent with every frame's metadata | The Gallery current, and quick on long scans | P4.08a |
@@ -143,8 +143,9 @@ Built in P4.01a and P4.01b, from plan §8:
 | | **P4.01 to P4.05** | | **15,470** | **20,130** | |
 | [P4.06a](#p406a-the-camera-panel) | The camera panel | P4.05b″ | 1,110 | 1,445 | G1, G1w |
 | [P4.06a′](#p406a-the-cameras-roi) | The camera's ROI | P4.06a | 570 | 740 | G1, G1w |
-| [P4.06b](#p406b-the-stage-panel) | The stage panel | P4.06a′ | 1,350 | 1,755 | G1, G1w |
-| [P4.06c](#p406c-the-objective-the-light-and-the-scale-and-checkpoint-e) | The objective, the light and the scale, and Checkpoint E | P4.06b | 1,100 | 1,430 | G1, G1w |
+| [P4.06b](#p406b-the-stage-panel) | The stage panel | P4.06a′ | 1,490 | 1,935 | G1, G1w |
+| [P4.06b′](#p406b-stepping-and-jogging-by-buttons-and-keys) | Stepping and jogging, by buttons and keys | P4.06b | 1,060 | 1,380 | G1, G1w |
+| [P4.06c](#p406c-the-objective-the-light-and-the-scale-and-checkpoint-e) | The objective, the light and the scale, and Checkpoint E | P4.06b′ | 1,100 | 1,430 | G1, G1w |
 | [P4.07a](#p407a-the-scans-form-and-its-plan) | The scan's form and its plan | P4.06c | 1,300 | 1,690 | G1, G1w |
 | [P4.07b](#p407b-a-scan-run-and-autofocus) | A scan run, and autofocus | P4.07a | 1,100 | 1,430 | G1, G1w |
 | [P4.07c](#p407c-forms-from-schemas-and-the-extensions-workflows) | Forms from schemas, and the extensions' workflows | P4.07b | 1,250 | 1,625 | G1, G1w |
@@ -163,8 +164,8 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.11d](#p411d-power-and-checkpoint-g) | Power, and Checkpoint G | P4.11c | 650 | 845 | G1, G1w |
 | [P4.12a](#p412a-workflow-tests-keyboard-paths-and-firefox) | Workflow tests, keyboard paths and Firefox | P4.11d | 1,180 | 1,535 | G1, G1w, G2 (the gates' code) |
 | [P4.12b](#p412b-baselines-budgets-the-users-guide-and-the-close) | Baselines, budgets, the user's guide, and the close | P4.12a | 670 | 870 | G1, G1w, G2, **G3** |
-| | **P4.06 to P4.12** | | **25,655** | **33,355** | |
-| | **In all** | | **41,125** | **53,485** | |
+| | **P4.06 to P4.12** | | **26,855** | **34,915** | |
+| | **In all** | | **42,325** | **55,045** | |
 
 **ADRs.** ADR-0034 went to M3's code that extensions share, so the plan's numbers for M4 and M5 move up by one, and P4.01b adds one:
 
@@ -1458,13 +1459,13 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
 
 | | |
 |---|---|
-| Changes | `tetera-api` (`stage.rs`, the jobs' hold on the stage); `web/`: `features/stage/`, `features/live/` |
+| Changes | `tetera-api` (`stage.rs`, the jobs' hold on the stage); `web/`: `features/stage/`, `app/ControlTab.vue` |
 | Depends on | P4.06a′ |
 | ADRs | 0041 |
 | Gates | G1, G1w |
-| First estimate | code 650 (the server's part 200: a jog held by its page, the stage refused during a job; the panel 300; the keys 150) · tests 700 (the server's 200; units 250; specs 250) · examples 0 · docs-as-code 0 · glue 0 = **1,350** (1,755 at ×1.3) |
+| First estimate | At the split before its code: code 490 (the server's part 120: a jog held by its page, the stage refused during a hardware job; the panel 370) · tests 1,000 (the server's 260; units 460, a stage by hand among them; specs and pictures 195; the mutants' 80) · examples 0 · docs-as-code 0 · glue 0 = **1,490** (1,935 at ×1.3) |
 
-**Goal.** The stage moved, stepped, jogged, homed and halted from the Control tab, by buttons and keys, and never left running by a page that has gone.
+**Goal.** The stage moved to a place, homed and halted from the Control tab, never refused a halt, refused anything else while a job holds it, and never left jogging by a page that has gone.
 
 **Scope.**
 
@@ -1472,60 +1473,106 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
   - `jog{axis, speed, hold_ms}` (500 ms by default). The stage Thing stops a jog not renewed within `hold_ms`.
   - A renewal is `jog` again with the same axis and direction while jogging, no longer refused as busy. Another axis or direction while jogging is still refused: the page stops first.
   - The watchdog is the Thing's, so every stage driver has it. Today a page lost mid-jog leaves the stage running to the end of its travel.
-- **The stage refused during a hardware job (Q85).** Moves, jogs and homing are refused while a hardware job runs, naming the job, as the camera's writes are (P4.06a). Halt is never refused.
-- **The stage panel:**
+- **The stage refused during a hardware job (Q85).** Moves, jogs and homing are refused while a hardware job runs, naming the job, as the camera's writes are (P4.06a). Halt and the end of a jog are never refused. The camera's check is shared, not copied.
+- **The stage panel,** in the Control tab's pane, below the camera's:
   - the position, x, y and z in µm, live from `stage.position`, with the stage's state;
   - an alarm with its reason, and *Home* to clear it;
   - *Move to*: x, y and z, each checked against the axis's travel before anything is sent, saying the range;
-  - a step pad for x, y and z, with a step chosen from 1, 10, 100 and 1,000 µm (0.5, 5 and 50 µm for z);
   - the speed, with its reset;
   - *Halt*, pinned so that it never scrolls away.
+
+**Ideas from OScope.** Its W3.3: Halt pinned, moves past the limits refused before they are sent, an alarm's reason with a way to clear it. Its tests at real distances, with halt proven by taking its call out.
+
+**Out of scope.**
+
+- Stepping and jogging, by the pad and the keys, and Escape (P4.06b′).
+- A diagonal jog, a joystick or a gamepad.
+- A list of places, which is a workflow's (`scans.positions`, P4.07c).
+
+**Try it.** `cargo xtask app`, the Control tab:
+
+- *Move to* 2,500, 2,000: the position counts to it;
+- start a long move, then *Halt*: it stops;
+- `curl` a jog with a `hold_ms` of 500 and renew it no more: the stage stops within half a second.
+
+**Done when.**
+
+- A move arrives, and Halt stops a move.
+- A jog not renewed leaves the stage still within `hold_ms` and a report.
+- A move during a scan is refused, naming the scan; a halt is taken.
+- axe passes on the pane in both themes.
+
+**Tests.**
+
+- **The server's:**
+  - a jog not renewed stops within `hold_ms` and a report period;
+  - renewals keep it going, the position still changing; another axis is refused;
+  - a move, a jog and homing during a scan are refused, naming it; a halt is taken.
+
+  Each waits for a condition.
+- **Units:** the travel's check; the panel from a stage by hand: the position as told, the alarm and Home, *Move to* checked and sent, the speed and its reset, Halt.
+- **Specs against a server, at real distances on the real-time simulator:**
+  - *Move to* arrives;
+  - Halt stops a move;
+  - a move during a scan is refused at the panel, naming it.
+- **Broken on purpose:**
+  - the watchdog taken out: the test of a jog not renewed fails, the stage still jogging;
+  - Halt's call taken out: the halt spec fails.
+
+**Open questions.** None.
+
+---
+
+## P4.06b′: Stepping and jogging, by buttons and keys
+
+| | |
+|---|---|
+| Changes | `web/`: `features/stage/`, `app/ControlTab.vue` |
+| Depends on | P4.06b |
+| ADRs | 0041 |
+| Gates | G1, G1w |
+| First estimate | At P4.06b's split: code 320 (a press and a hold told apart 90; the step pad 130; the keys 70; strings and icons 30) · tests 740 (units 470; specs and pictures 210; the mutants' 60) · examples 0 · docs-as-code 0 · glue 0 = **1,060** (1,380 at ×1.3) |
+
+**Goal.** The stage stepped and jogged from the Control tab by buttons and keys, and stopped on release or Escape.
+
+**Scope.**
+
+- **A step pad** for x, y and z, with a step chosen from 1, 10, 100 and 1,000 µm (0.5, 5 and 50 µm for z).
 - **Pressed and held:**
   - a button or key pressed steps (`move_by`);
-  - held past 300 ms, it jogs at the speed, renewed every 200 ms, and stops on release (`stop_jog`).
+  - held past 300 ms, it jogs at the speed, renewed every 200 ms (P4.06b's hold), and stops on release (`stop_jog`).
 - **Keys,** in the Control tab, outside a field:
   - the arrows for x and y, and Page Up and Page Down for z;
   - Escape halts.
 
   The arrows move the stage's axes; with a calibration, as the image shows them (P4.06c). The live view's own keys (P4.05b) are unchanged.
 
-**Ideas from OScope.** Its W3.3: Halt pinned and on Escape, hold-to-jog, moves past the limits refused before they are sent, an alarm's reason with a way to clear it. Its tests at real distances, with halt proven by taking its call out.
+**Ideas from OScope.** Its W3.3: hold-to-jog, and Halt on Escape.
 
-**Out of scope.**
-
-- A diagonal jog, a joystick or a gamepad.
-- A list of places, which is a workflow's (`scans.positions`, P4.07c).
+**Out of scope.** A diagonal jog, a joystick or a gamepad.
 
 **Try it.** `cargo xtask app`, the Control tab:
 
 - hold the right arrow: the stage jogs, the frames move, and it stops on release;
-- *Move to* 2,500, 2,000: the position counts to it;
+- press it: the stage steps by the step chosen;
 - start a long move, then Escape: it halts;
 - close the page mid-jog: the stage stops within half a second.
 
 **Done when.**
 
-- A move arrives, a held key jogs and stops on release, and Halt or Escape stops a move.
-- A page that goes mid-jog leaves the stage still within `hold_ms` and a report.
-- A move during a scan is refused, naming the scan.
-- axe passes on the pane in both themes, and the pad is reached by keyboard.
+- A held key jogs and stops on release; a press steps.
+- Escape stops a move.
+- The pad is reached by keyboard, and axe passes on it in both themes.
 
 **Tests.**
 
-- **The server's:**
-  - a jog not renewed stops within `hold_ms` and a report period;
-  - renewals keep it going, the position still changing;
-  - a move during a scan is refused.
-
-  Each waits for a condition.
-- **Units:** a press and a hold told apart; the travel's check; the steps.
+- **Units:** a press and a hold told apart, on a clock by hand; the renewals while held; the steps; the keys, and none inside a field.
 - **Specs against a server, at real distances on the real-time simulator:**
-  - *Move to* arrives;
+  - a pressed button steps;
   - a held arrow jogs and stops on release;
-  - Halt stops a move, and Escape does.
-- **Broken on purpose:**
-  - the watchdog taken out: the test of a page closed mid-jog fails, the stage still jogging;
-  - Halt's call taken out: the halt spec fails.
+  - Escape halts a move;
+  - a page closed mid-jog leaves the stage still within half a second.
+- **Broken on purpose:** the renewals taken out: the held arrow's jog stops while held, and its spec fails.
 
 **Open questions.** None.
 
@@ -1536,7 +1583,7 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
 | | |
 |---|---|
 | Changes | `tetera-api` (`objective.rs`, `illumination.rs`); `web/`: `features/optics/`, `features/live/`, `features/stage/`; `docs/m4/manual-tests.md` |
-| Depends on | P4.06b |
+| Depends on | P4.06b′ |
 | ADRs | 0041 |
 | Gates | G1, G1w |
 | First estimate | code 500 (the server's part 100: the objective and the light observable, and refused during a job; the panels 150; the scale and the cursor's µm 150; centring by double-click 100) · tests 600 (the server's 100; units 250; specs 250) · examples 0 · docs-as-code 0 · glue 0 = **1,100** (1,430 at ×1.3) |

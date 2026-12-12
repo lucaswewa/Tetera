@@ -358,6 +358,60 @@ const PAGES: Record<string, Record<string, Shot>> = {
       },
     },
   },
+  'p4.06b': {
+    // The stage panel below the camera's, scrolled into view, the live view streaming beside it:
+    // the stage moved to 4,500, 3,000 by *Move to* and come to rest, its position shown to the
+    // stage's resolution; Halt pinned at the pane's foot; the target's x focused from the
+    // keyboard. The notice of the debug server's camera dropping frames closed.
+    stage: {
+      route: '#/control',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        const button = page.locator('.live .bar button:enabled').first()
+        await button.waitFor()
+        if ((await button.textContent())?.includes('Start')) await button.click()
+        const panel = page.locator('[data-panel="stage"]')
+        for (const [axis, value] of [
+          ['x', '4500'],
+          ['y', '3000'],
+        ]) {
+          const input = panel.locator(`[data-field="target.${axis}"] input`)
+          await input.fill(value!)
+          await input.press('Enter')
+        }
+        await panel.getByRole('button', { name: 'Move', exact: true }).click()
+        await panel.locator('[data-state] dd', { hasText: 'Moving' }).waitFor()
+        await panel.locator('[data-state] dd', { hasText: 'Still' }).waitFor({ timeout: 30_000 })
+        await page.waitForFunction(
+          () => Number(document.querySelector<HTMLElement>('.live')?.dataset.drawn) >= 5,
+          null,
+          { timeout: 30_000 },
+        )
+        await page.mouse.move(0, 0)
+        await closeNotices(page)
+        await panel.locator('[data-field="target.x"] input').focus()
+        await panel.locator('[data-field="speed"]').scrollIntoViewIfNeeded()
+        await page.keyboard.press('Shift')
+      },
+    },
+    // The stage in alarm, in its own words, injected by the simulator; Home focused from the
+    // keyboard, the target held back until it is homed.
+    alarm: {
+      route: '#/control',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        const panel = page.locator('[data-panel="stage"]')
+        await panel.locator('[data-move-to]').waitFor()
+        await act(page, '/simulation/inject', { imperfection: 'stage_alarm' })
+        await panel.locator('[data-alarm]').waitFor({ timeout: 10_000 })
+        await page.mouse.move(0, 0)
+        await closeNotices(page)
+        await panel.getByRole('button', { name: 'Home' }).focus()
+        await panel.locator('[data-field="speed"]').scrollIntoViewIfNeeded()
+        await page.keyboard.press('Shift')
+      },
+    },
+  },
   'p4.06a2': {
     // The live view cropped: the ROI drawn with Shift around two nuclei, then *Crop to ROI*, the
     // camera reading out that region alone and the view fitting it, the ROI placed afresh on

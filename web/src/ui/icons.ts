@@ -15,18 +15,22 @@ import crop from '@material-symbols/svg-300/outlined/crop.svg?raw'
 import cropFree from '@material-symbols/svg-300/outlined/crop_free.svg?raw'
 import darkMode from '@material-symbols/svg-300/outlined/dark_mode.svg?raw'
 import error from '@material-symbols/svg-300/outlined/error.svg?raw'
+import frontHand from '@material-symbols/svg-300/outlined/front_hand.svg?raw'
 import fullscreen from '@material-symbols/svg-300/outlined/fullscreen.svg?raw'
 import centreFocus from '@material-symbols/svg-300/outlined/filter_center_focus.svg?raw'
 import gridOn from '@material-symbols/svg-300/outlined/grid_on.svg?raw'
 import help from '@material-symbols/svg-300/outlined/help.svg?raw'
+import home from '@material-symbols/svg-300/outlined/home.svg?raw'
 import info from '@material-symbols/svg-300/outlined/info.svg?raw'
 import arrowDown from '@material-symbols/svg-300/outlined/keyboard_arrow_down.svg?raw'
 import lightMode from '@material-symbols/svg-300/outlined/light_mode.svg?raw'
+import nearMe from '@material-symbols/svg-300/outlined/near_me.svg?raw'
 import palette from '@material-symbols/svg-300/outlined/palette.svg?raw'
 import photoLibrary from '@material-symbols/svg-300/outlined/photo_library.svg?raw'
 import playArrow from '@material-symbols/svg-300/outlined/play_arrow.svg?raw'
 import power from '@material-symbols/svg-300/outlined/power_settings_new.svg?raw'
 import receiptLong from '@material-symbols/svg-300/outlined/receipt_long.svg?raw'
+import restart from '@material-symbols/svg-300/outlined/restart_alt.svg?raw'
 import settings from '@material-symbols/svg-300/outlined/settings.svg?raw'
 import showChart from '@material-symbols/svg-300/outlined/show_chart.svg?raw'
 import stop from '@material-symbols/svg-300/outlined/stop.svg?raw'
@@ -96,6 +100,11 @@ const FILES = {
   // The camera's ROI made its own, and cleared (P4.06a′).
   crop,
   'whole-sensor': fullscreen,
+  // The stage halted, homed, moved, and its speed reset (P4.06b).
+  halt: frontHand,
+  home,
+  'move-to': nearMe,
+  reset: restart,
 } as const
 
 /** The app's names for its icons. */

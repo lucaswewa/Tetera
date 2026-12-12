@@ -1165,6 +1165,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/stage/alarm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Why the stage is in alarm, as it said, while it is; `null` when it isn't.
+         * @description ## Why the stage is in alarm, as it said, while it is; `null` when it isn't.
+         *
+         *     Why the stage is in alarm, as it said, while it is; `null` when it isn't.
+         */
+        get: operations["get_property_stage_alarm_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/stage/capabilities": {
         parameters: {
             query?: never;
@@ -1201,11 +1223,11 @@ export interface paths {
         get: operations["list_invocations_stage_halt_get"];
         put?: never;
         /**
-         * Stops whatever the stage is doing: its reading once it is still. (`stop` is the
-         * @description ## Stops whatever the stage is doing: its reading once it is still. (`stop` is the
+         * Stops whatever the stage is doing: its reading once it is still. Never refused. (`stop`
+         * @description ## Stops whatever the stage is doing: its reading once it is still. Never refused. (`stop`
          *
-         *     Stops whatever the stage is doing: its reading once it is still. (`stop` is the
-         *     Thing's own, for the server to stop it.)
+         *     Stops whatever the stage is doing: its reading once it is still. Never refused. (`stop`
+         *     is the Thing's own, for the server to stop it.)
          *
          *     ## Important note
          *
@@ -1266,7 +1288,9 @@ export interface paths {
          * @description ## Starts moving along `axis` at `speed` µm/s, below zero to go back, until `stop_jog`,
          *
          *     Starts moving along `axis` at `speed` µm/s, below zero to go back, until `stop_jog`,
-         *     `stop`, or the end of the travel. It ends once the jog has started.
+         *     `halt`, the end of the travel, or `hold_ms` without being asked for again. Asked for
+         *     again along the same axis at the same speed while it jogs, it goes on, held anew; any
+         *     other jog is refused until it stops. It ends once the jog has started.
          *
          *     ## Important note
          *
@@ -1470,10 +1494,10 @@ export interface paths {
         get: operations["list_invocations_stage_stop_jog_get"];
         put?: never;
         /**
-         * Ends a jog, and ends when the stage is still: its reading then.
-         * @description ## Ends a jog, and ends when the stage is still: its reading then.
+         * Ends a jog, and ends when the stage is still: its reading then. Never refused.
+         * @description ## Ends a jog, and ends when the stage is still: its reading then. Never refused.
          *
-         *     Ends a jog, and ends when the stage is still: its reading then.
+         *     Ends a jog, and ends when the stage is still: its reading then. Never refused.
          *
          *     ## Important note
          *
@@ -5594,6 +5618,7 @@ export interface components {
             /** @description Blue's gain. */
             blue: number;
         };
+        stage_alarm_value: string | null;
         /** @description What a stage can do. */
         stage_capabilities_value: {
             /** @description Its maker and model. */
@@ -5709,6 +5734,8 @@ export interface components {
             /** @description One of the stage's axes. */
             axis: "x" | "y" | "z";
             speed: number;
+            /** @default 500 */
+            hold_ms: number;
         };
         stage_jog_output: null;
         stage_jog_invocation: {
@@ -11185,6 +11212,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ThingDescription"];
+                };
+            };
+        };
+    };
+    get_property_stage_alarm_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Value of alarm */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["stage_alarm_value"];
+                    "text/event-stream": string;
                 };
             };
         };

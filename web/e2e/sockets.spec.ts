@@ -51,7 +51,8 @@ test("the status Thing's status comes each second, and the connection is Online 
     )
     connection.start()
     await state(connection).toBe('online')
-    expect(connection.version.value).toBe(API_VERSION)
+    // Read as the connection opened: it may come after the status's first word, under load.
+    await expect.poll(() => connection.version.value, { timeout: 10_000 }).toBe(API_VERSION)
     await expect.poll(() => times.length, { timeout: 5_000 }).toBeGreaterThanOrEqual(3)
     const gaps = times.slice(1).map((time, at) => time - (times[at] ?? 0))
     for (const gap of gaps) expect(gap).toBeGreaterThan(800)

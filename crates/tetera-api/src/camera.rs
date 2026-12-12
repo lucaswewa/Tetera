@@ -25,7 +25,7 @@ use tetera_core::frame::format::Binning;
 use tetera_core::frame::meta::FrameMeta;
 use tetera_core::{Error, Frame, PixelFormat, Rect};
 use tetera_hal::camera::{Camera, CameraCapabilities, CameraConfig, CameraEvent, FrameSink};
-use tetera_jobs::{JobKind, JobService, JobState};
+use tetera_jobs::JobService;
 
 /// Red's, green's and blue's gains, as the preview balances a raw frame (P1.14a).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -152,16 +152,7 @@ impl CameraThing {
 
     /// Why the camera can't be set now: the hardware job running, if one is.
     fn hardware_job(&self) -> Option<Error> {
-        let running = self
-            .jobs
-            .get()?
-            .active()
-            .into_iter()
-            .find(|j| j.kind == JobKind::Hardware && j.state == JobState::Running)?;
-        Some(Error::busy(format!(
-            "{} is using the camera, as job {}; set it when the job has ended",
-            running.name, running.id
-        )))
+        crate::jobs::holding(self.jobs.get()?, "camera", "set it")
     }
 
     /// Keeps `configured` as the camera's events tell it, on a thread of its own, until the

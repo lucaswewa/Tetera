@@ -402,3 +402,24 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] `cargo test -p tetera-sim --lib camera::` — expect 24 passed; with `TETERA_CUDA=1` and `--features cuda`, 25. In `web/`, `npm test` — expect 522 passed. `npx playwright test e2e/crop.spec.ts` — expect 3 passed.
 - [ ] `npm run screenshots -- p4.06a2` — expect the view cropped around two nuclei, *Whole sensor* focused, light and dark, in `docs/m4/notes/img/`.
 - [ ] **Broken on purpose:** in `web/src/features/live/sensor.ts`'s `sensorRegion`, take `at` as the whole sensor whatever the ROI. Expect `sensor.test.ts`'s offset example and three of its properties to fail, `LiveView.test.ts`'s *crop to the view's ROI, a crop inside a crop where it shows…*, and the spec *crops to the ROI, again inside it where it shows…*, its second crop at the wrong place. Put it back.
+
+## P4.06b: The stage panel
+
+- **Prerequisites:** the servers and the app built: `cargo build -p tetera-server -p ext-fixture-artifacts`, `cargo build --release -p tetera-server`, and `npm run build` in `web/`.
+- [ ] A release server on 8312 with `configs/tetera.toml`, its port, data root and `dry_run = true` changed, serving `web/dist`, its process's id kept. Open `http://127.0.0.1:8312/#/control` in a window of 1440 × 900 — expect, below the camera's panel, *Stage*: x 2000.0, y 2000.0, z 1002.0, *Still*; *Move to* with the same, each with its travel under it (0 to 100000, 0 to 75000, 0 to 10000); the speed, 5000, with *Reset*; and *Halt* at the pane's foot.
+- [ ] Type 4500 in x and 3000 in y, and *Move* — expect the position to count to them within a second, *Moving* then *Still*, and `curl http://127.0.0.1:8312/stage/position` within a few µm of them, as the panel shows.
+- [ ] Type 60000 in x, and *Move*; while it moves, *Halt* — expect the stage still within a fraction of a second, short of 60000, and still there after; *Move* enabled again.
+- [ ] `curl -X POST http://127.0.0.1:8312/stage/jog -H 'content-type: application/json' -d '{"axis":"y","speed":1000,"hold_ms":500}'`, and ask no more — expect `/stage/state` *jogging*, then *idle* about half a second later.
+- [ ] Ask for the same jog every 200 ms for 3 s — expect it to jog throughout, about 3 mm; a jog along x meanwhile refused, *busy*; then, asked no more, still within the hold.
+- [ ] Type 80000 in y — expect *at most 75000* under it, and *Move* disabled; Escape — expect *Move* enabled.
+- [ ] Type 12000 in the speed — expect `/stage/speed` 12000; type 0 — expect *at least 1*, and the speed still 12000; *Reset* — expect 5000 in the field and on the server.
+- [ ] Start a scan (`POST /scan/scan` with a project made first, a z range of 31 planes), then *Move* — expect, at the panel, *The move was refused: busy: scan is using the stage, as job …; move it when the job has ended*. `POST /stage/halt` — expect it taken. Cancel the scan, and *Move* — expect the move, and the refusal gone.
+- [ ] `POST /simulation/inject` with `{"imperfection":"stage_alarm"}` — expect *The stage is in alarm: an alarm stopped the stage. Home it to clear the alarm.*, *In alarm*, and *Move* disabled. *Home* — expect the stage at 0, 0, 0, *Still*, and `/stage/alarm` `null`.
+- [ ] Make the window 1280 × 600, the pane scrolled to its top — expect *Halt* still in view at its foot, *Move* below it, out of view.
+- [ ] Tab from *Reset* — expect *Halt* next. Start a long move, then Enter on *Halt* — expect the stage still.
+- [ ] The accessibility tree — expect a region *Stage* with its position, *Move to*'s three fields, *Move*, the speed and *Reset*.
+- [ ] The browser's console — expect only headless Chromium's warnings of a GPU stall due to ReadPixels: a refused move is an invocation that ends in an error, not a failed request.
+- [ ] Stop the server by its id — expect 8312 free.
+- [ ] `cargo test -p tetera-api --lib stage` — expect 12 passed. In `web/`, `npm test` — expect 538 passed. `npx playwright test e2e/stage.spec.ts` — expect 7 passed.
+- [ ] `npm run screenshots -- p4.06b` — expect the stage moved to 4500, 3000 with the target's x focused, and the stage in alarm with *Home* focused, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `crates/tetera-api/src/stage.rs`'s `jog`, take out the watchdog's `tokio::spawn(watch_jog(…))`. Expect `stage::tests::a_jog_not_asked_for_again_stops_within_its_hold` to fail, the stage still jogging after 30 s. Put it back. Then in `web/src/features/stage/HaltButton.vue`, take out the call to `/stage/halt`, and `npm run build` — expect the spec *Halt stops a long move on its way* to fail, the stage still moving. Put it back.

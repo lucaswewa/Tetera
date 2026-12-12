@@ -124,6 +124,32 @@ describe('a number field', () => {
     f.unmount()
   })
 
+  it('tells when a refusal is gone: taken back, stepped, or typed again and taken', async () => {
+    const f = field()
+    const input = f.get('input')
+    const settled = () => f.emitted('settled')?.length ?? 0
+    const refuse = async () => {
+      await input.setValue('ten')
+      await input.trigger('keydown', { key: 'Enter' })
+    }
+    await refuse()
+    expect(settled()).toBe(0)
+    await input.trigger('keydown', { key: 'Escape' })
+    expect(settled()).toBe(1)
+    await refuse()
+    await input.trigger('keydown', { key: 'ArrowUp' })
+    expect(settled()).toBe(2)
+    await refuse()
+    await input.setValue('12')
+    await input.trigger('keydown', { key: 'Enter' })
+    expect(settled()).toBe(3)
+    // Nothing refused, nothing to tell.
+    await input.setValue('13')
+    await input.trigger('keydown', { key: 'Enter' })
+    expect(settled()).toBe(3)
+    f.unmount()
+  })
+
   it('shows a value set from outside, and forgets a refusal', async () => {
     const f = field()
     const input = f.get('input')

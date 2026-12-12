@@ -115,6 +115,7 @@ describe('the page of Things', () => {
     const links = page.findAll('nav a')
     expect(links.map((a) => [a.text(), a.attributes('href')])).toEqual([
       ['camera', '/dev/things/camera'],
+      ['stage', '/dev/things/stage'],
       ['status', '/dev/things/status'],
       ['jobs', '/dev/things/jobs'],
       ['preview', '/dev/things/preview'],
