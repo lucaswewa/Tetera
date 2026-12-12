@@ -592,6 +592,50 @@ fn a_job_cancelled_as_it_ends_is_recorded_as_it_ended() {
 }
 
 #[test]
+fn a_running_job_that_ends_as_soon_as_it_is_cancelled_keeps_the_cancel_in_its_record() {
+    // The job sees the flag and ends before `cancel` goes on, as `tetera-api`'s test once saw
+    // in a gate: the record it ends with, which the history keeps, must say cancel was asked.
+    let scratch = Scratch::new();
+    let jobs = service(&scratch);
+    let id = jobs
+        .submit(JobKind::Hardware, "scan", 0, |ctx| {
+            ctx.sleep(Duration::from_secs(60))?;
+            Ok(json!(null))
+        })
+        .unwrap();
+    until_running(&jobs, &id);
+    let events = jobs.subscribe();
+    let ending = id.clone();
+    jobs.after_cancel_flag(move || {
+        // `cancel` held until the job has ended, from the flag alone.
+        loop {
+            let job = events
+                .recv_timeout(LONG)
+                .expect("the job ends once it sees the flag");
+            if job.id == ending && job.state.is_finished() {
+                return;
+            }
+        }
+    });
+    let cancelled = jobs.cancel(&id).unwrap();
+    assert_eq!(
+        (cancelled.state, cancelled.cancel_requested),
+        (JobState::Cancelled, true),
+        "as cancel returns it"
+    );
+    let kept = History::open(&scratch.db())
+        .unwrap()
+        .get(&id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (kept.state, kept.cancel_requested),
+        (JobState::Cancelled, true),
+        "as the history keeps it"
+    );
+}
+
+#[test]
 fn the_history_follows_a_job_as_it_goes_and_dropping_the_service_stops_it() {
     let scratch = Scratch::new();
     let jobs = service(&scratch);

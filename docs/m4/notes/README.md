@@ -25,3 +25,7 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P4.05b | Zoom and pan | Done | [P4.05b](P4.05b-zoom-and-pan.md) |
 | P4.05b′ | The crosshair and the ROI | Done | [P4.05b′](P4.05b2-the-crosshair-and-the-roi.md) |
 | P4.05b″ | The histogram, saturation and the profiles | In review | [P4.05b″](P4.05b3-the-histogram-saturation-and-the-profiles.md) |
+
+Between phases:
+
+- [the race in cancelling a running job](the-cancel-race.md), found finishing P4.01a′: `cancel` marks a running job `cancel_requested` with its flag, under one lock, so a job that ends as soon as it sees the flag keeps the mark in its record.
