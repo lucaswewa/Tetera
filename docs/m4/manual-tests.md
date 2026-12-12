@@ -484,3 +484,37 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] In `web/`, `npm test` — expect 616 passed. `npx playwright test e2e/scale.spec.ts` — expect 4 passed.
 - [ ] `npm run screenshots -- p4.06c2` — expect the view nominal and calibrated, light and dark, in `docs/m4/notes/img/`.
 - [ ] **Broken on purpose:** in `web/src/features/live/scale.ts`, take the first mode's width over the mode's out of `framePixel`, and `npm run build` — expect the spec *a frame pixel nominal…* to fail in the binned mode, 0.12 µm for 0.24. Put it back.
+
+## P4.06c″: Centring, and the arrows as the image shows them
+
+- **Prerequisites:** the server built for release, `cargo build --release -p tetera-server`, and the app, `npm run build` in `web/`.
+- [ ] A release server on 8312 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, serving `web/dist`, its process's id kept. Open `http://127.0.0.1:8312/#/control` in a window of 1440 × 900, and *Start* the live view. Press → and ↑ — expect the stage to step 100 µm along its +x and +y, and the pad's buttons named *+x*, *−x*, *+y* and *−y*.
+- [ ] Double-click a point of the frame — expect a notice, *A double-click centres a point once the pixel size is calibrated for the objective fitted.*, and the stage still.
+- [ ] *Move to* x 2000, y 2000, over tissue: on bare glass the job fails, saying it needs a sample with texture, in focus. On `#/dev/things/calibration`, run `pixel_size`, and wait for its job. Back on `#/control` — expect *Pixel* calibrated, and the pad's buttons named *Right in the image*, *Left*, *Up* and *Down in the image*.
+- [ ] Double-click a point, three times over, off to a side — expect it to come to the frame's middle, the stage's move as the simulator's truths have it (`/simulation/truths`: 20x's `pixel_um`, twice in the binned mode, turned by `mounting_angle_deg`), within the calibration's error, under 1 µm.
+- [ ] Press each arrow — expect the stage to step 100 µm, and the picture to slide 100 µm the other way: → slides it left, ↑ down. Hold ↑ for a second — expect the stage to jog along its −y alone.
+- [ ] Switch the histogram on, and double-click its *Logarithmic* button — expect the stage still.
+- [ ] The accessibility tree — expect the pad's group with the image's names, and its hint.
+- [ ] The browser's console — expect no failed request, and only headless Chromium's warnings of a GPU stall due to ReadPixels.
+- [ ] Stop the server by its id — expect 8312 free.
+- [ ] In `web/`, `npm test` — expect 630 passed. `npx playwright test e2e/centring.spec.ts` — expect 3 passed.
+- [ ] `npm run screenshots -- p4.06c3` — expect the pad calibrated and the notice without a calibration, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `web/src/features/live/scale.ts`, take `* per.x` and `* per.y` out of `centring`, and `npm run build` — expect the spec *calibrated, a double-click in a binned mode…* to fail, the stage some 17 µm short. Put it back.
+
+## Checkpoint E: the instrument controlled from the app
+
+The owner runs this. The agent ran it once at P4.06c″, from a script driving Chromium, under the owner's standing approval.
+
+- **Prerequisites:** `main` after P4.06c″; port 8310 free; some 45 GB free on C: for G2; a browser on Windows.
+- [ ] `cargo xtask gate checkpoint` — expect G2 to pass on a fresh clone.
+- [ ] `cargo xtask app` — expect the app's build, the release server's, then *tetera-server: listening on http://127.0.0.1:8310*. Open `http://localhost:8310/#/control` on Windows.
+- [ ] *Start* the live view — expect live H&E at 20×, sharp and smooth, its numbers beside it: the rate, under 100 ms from exposure to paint, and *Pixel*. If the pixel size was calibrated here before, it says *calibrated*, and the arrows and a double-click go by the image from the start.
+- [ ] **The camera:** change the exposure, then the mode — expect the picture to follow each, the live view going on. A notice may say *Degraded*, frames dropped as the mode changed: it stays until it is closed, and in a small window covers some of the overlays' switches.
+- [ ] **The stage:** *Move to* an x 1 mm on — expect the position counting to it, and the picture sliding. Press → — expect a step of 100 µm; hold it — expect the stage to jog until it is let go. Start a long move, and press *Halt*, then again with Escape — expect it to stop at once each time.
+- [ ] **The objective and the light:** choose 10x, then 20x — expect twice the field, then half. Dim the light and bring it back — expect the picture to follow.
+- [ ] **Calibrate:** *Move to* x 2000, y 2000, where tissue fills the frame: over bare glass the job fails, saying it needs a sample with texture, in focus. On `#/dev/things/calibration`, run `pixel_size`, its input left empty (its wizard is P4.11b's), and wait some 5 s — expect, back on `#/control`, *Pixel* calibrated and the pad's buttons named for the image.
+- [ ] **Centre:** double-click a nucleus near an edge — expect it to come to the middle. Press each arrow — expect the view to go the way it points.
+- [ ] **The overlays:** the crosshair, the ROI, the histogram, saturation and the profiles, on and off — expect each over the picture, the nucleus just centred under the crosshair.
+- [ ] **In both themes,** and zoomed in by the wheel and dragged — expect the same, the scale bar following the zoom.
+- [ ] Ctrl-C in the terminal — expect the server stopped, and 8310 free.
+- **Result:** see [P4.06c″'s notes](notes/P4.06c3-centring-and-checkpoint-e.md#checkpoint-e).

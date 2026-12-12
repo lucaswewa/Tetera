@@ -38,6 +38,7 @@ const percent = computed(() => {
     :data-scale="scale"
     :data-seq="statistics?.seq"
     @pointerdown.stop
+    @dblclick.stop
   >
     <figcaption>
       {{

@@ -2,11 +2,13 @@
 // to the stage's resolution, with nothing read each second; an alarm in the stage's words, and
 // Home; Move to, from where the stage was, held to each axis's travel, sent whole, and refused at
 // the panel in the server's words; the speed written, refused at its field, and reset; the step
-// pad, let be in alarm and while the panel asks; and Halt, never disabled, and on Escape.
+// pad, let be in alarm and while the panel asks, and given the calibration for the objective fitted
+// (P4.06c″); and Halt, never disabled, and on Escape.
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
+import { calibrationFor, OBJECTIVES } from '../../../test/camera'
 import { START, stageWorld } from '../../../test/stage'
 import { EVERY } from '../../api/live'
 import Button from '../../ui/Button.vue'
@@ -172,6 +174,23 @@ describe('the stage panel', () => {
     expect(p.button('Move')?.props('disabled')).toBe(false)
     expect(p.wrapper.getComponent(StepPad).props('disabled'), 'the pad').toBe(false)
     p.wrapper.unmount()
+  })
+
+  it('gives the step pad the calibration for the objective fitted, and none of another', async () => {
+    const set = calibrationFor('20x', 0.1193)
+    const p = await panel((w) => {
+      w.objective = OBJECTIVES['20x']
+      w.calibration = set
+    })
+    const pad = () => p.wrapper.getComponent(StepPad)
+    expect(pad().props('matrix')).toEqual(set.geometry.camera_to_stage)
+    p.wrapper.unmount()
+    const other = await panel((w) => {
+      w.objective = OBJECTIVES['10x']
+      w.calibration = set
+    })
+    expect(other.wrapper.getComponent(StepPad).props('matrix')).toBeUndefined()
+    other.wrapper.unmount()
   })
 
   it("shows the step pad at the stage's speed and capabilities, let be while a move is asked", async () => {

@@ -4,11 +4,15 @@
 // stage's speed held to the axis's fastest, asked for again while held and stopped on release
 // (`press.ts`). The arrows and Page Up and Page Down do the same while the tab is open, outside a
 // field and the like (`keys.ts`); on Escape, which halts (`HaltButton.vue`), a press is dropped.
-// One press at a time: another, while one is held, is let be. A press that is lost, the page hidden or left or the window's focus gone, stops its
-// jog and makes no step; the server stops a jog not asked for again, should even that be lost.
+// One press at a time: another, while one is held, is let be. A press that is lost, the page hidden
+// or left or the window's focus gone, stops its jog and makes no step; the server stops a jog not
+// asked for again, should even that be lost. With `matrix`, the calibration's, x's and y's ways
+// go right, left, up and down in the image, and are named so: a step exactly, a jog along the
+// stage's axis nearest (P4.06c″).
 import { onBeforeUnmount, onMounted, reactive, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { act } from '../../api/actions'
+import type { Matrix } from '../../api/calibration'
 import { useApi } from '../../api/client'
 import Field from '../../ui/Field.vue'
 import IconButton from '../../ui/IconButton.vue'
@@ -17,7 +21,7 @@ import type { IconName } from '../../ui/icons'
 import { useNotices } from '../../ui/notices'
 import { stageKey, type Way } from './keys'
 import { JOG_HOLD_MS, Press } from './press'
-import { STEPS, jogSpeed, stepsOf, type Capabilities } from './stage'
+import { STEPS, imageWay, jogSpeed, stepsOf, type Capabilities } from './stage'
 
 const props = defineProps<{
   caps: Capabilities
@@ -25,6 +29,8 @@ const props = defineProps<{
   speed: number
   /** Whether a press is let be: the stage in alarm, or busy with what the panel asked. */
   disabled: boolean
+  /** The calibration's `camera_to_stage` for the objective fitted; undefined without one. */
+  matrix?: Matrix | undefined
 }>()
 
 const { t } = useI18n()
@@ -62,10 +68,19 @@ let current: { by: string; press: Press } | undefined
 /** The jog asked for and not yet answered: a renewal waits for it, and its stop too. */
 let jogging: Promise<void> | undefined
 
+/** `way` as the image shows it; undefined along z, and without a calibration. */
+const inImage = (way: Way) =>
+  way.axis === 'z' || props.matrix === undefined ? undefined : imageWay(way, props.matrix)
+
 async function stepBy(way: Way): Promise<void> {
-  const by = way.sign * Number(step[stepsOf(way.axis)])
+  const by = Number(step[stepsOf(way.axis)])
   const delta = { dx: 0, dy: 0, dz: 0 }
-  delta[`d${way.axis}`] = by
+  const move = inImage(way)?.move
+  if (move === undefined) delta[`d${way.axis}`] = way.sign * by
+  else {
+    delta.dx = move.x * by
+    delta.dy = move.y * by
+  }
   try {
     await act(api, '/stage/move_by', delta)
   } catch (e) {
@@ -100,12 +115,13 @@ async function stopJog(): Promise<void> {
 function begin(way: Way, by: string): void {
   if (current !== undefined || props.disabled) return
   refused.value = undefined
-  const speed = way.sign * jogSpeed(props.caps, way.axis, props.speed)
+  const along = inImage(way)?.jog ?? way
+  const speed = along.sign * jogSpeed(props.caps, along.axis, props.speed)
   current = {
     by,
     press: new Press({
       step: () => void stepBy(way),
-      jog: () => jog(way, speed),
+      jog: () => jog(along, speed),
       stop: () => void stopJog(),
     }),
   }
@@ -187,13 +203,15 @@ const hintId = useId()
 <template>
   <fieldset class="pad" data-pad :aria-describedby="hintId">
     <legend>{{ t('stage.pad.title') }}</legend>
-    <p :id="hintId" class="hint">{{ t('stage.pad.hint') }}</p>
+    <p :id="hintId" class="hint">
+      {{ t(matrix === undefined ? 'stage.pad.hint' : 'stage.pad.hintImage') }}
+    </p>
     <div class="buttons">
       <IconButton
         v-for="pad in PADS"
         :key="pad.name"
         :icon="pad.icon"
-        :label="t(`stage.pad.ways.${pad.name}`)"
+        :label="t(`stage.pad.${inImage(pad.way) ? 'imageWays' : 'ways'}.${pad.name}`)"
         kind="outlined"
         :disabled="disabled"
         :data-way="pad.name"

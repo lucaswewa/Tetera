@@ -36,7 +36,6 @@ const held = computed(() => job.value !== undefined)
       <StagePanel :held="held" />
       <ObjectivePanel :held="held" />
       <LightPanel :held="held" />
-      <p class="coming">{{ t('live.controls') }}</p>
       <HaltButton />
     </template>
     <LiveView />
@@ -65,9 +64,5 @@ const held = computed(() => job.value !== undefined)
   margin-block-start: var(--space-3);
   padding: var(--space-2) var(--space-3);
   background: var(--accent-tint);
-}
-
-.coming {
-  color: var(--text-muted);
 }
 </style>

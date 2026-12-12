@@ -3,7 +3,8 @@
  * for z, and Escape to halt. Not in a field, a list, a menu, a dialog, a toolbar (the rail is
  * one), a group of tabs or a slider, which have their own; not a key something else has taken
  * already, as the live view's overlays take the arrows; and not with Alt, Ctrl or ⌘. The arrows
- * move the stage's own axes: up is +y.
+ * move the stage's own axes, up +y; or, once the pixel size is calibrated, the pad takes them as
+ * the image shows them (P4.06c″, `imageWay`).
  */
 import type { Axis } from './stage'
 

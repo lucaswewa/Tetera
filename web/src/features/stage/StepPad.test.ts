@@ -3,12 +3,15 @@
 // it jogs at the stage's speed held to the axis's fastest, asked for again while held, a renewal
 // and the stop waiting for the jog asked for, and stopped on release; the keys likewise, outside
 // a field, a key held repeating nothing; one press at a time; a press lost stops its jog; let be
-// while disabled; Escape drops the press; a refusal says why, and a stop's failure is a notice.
+// while disabled; Escape drops the press; a refusal says why, and a stop's failure is a notice;
+// and with a calibration's matrix, x's and y's ways are the image's (P4.06c″).
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
+import { calibrationFor } from '../../../test/camera'
 import { STAGE, stageWorld } from '../../../test/stage'
+import type { Matrix } from '../../api/calibration'
 import ToggleGroup from '../../ui/ToggleGroup.vue'
 import { useNotices } from '../../ui/notices'
 import StepPad from './StepPad.vue'
@@ -25,10 +28,12 @@ const strings = () =>
           pad: {
             title: 'Step and jog',
             hint: 'press or hold',
+            hintImage: 'as the image shows',
             steps: 'Step {axes}',
             xy: 'xy',
             z: 'z',
             ways: { 'x-': '−x', 'x+': '+x', 'y+': '+y', 'y-': '−y', 'z+': '+z', 'z-': '−z' },
+            imageWays: { 'x-': 'left', 'x+': 'right', 'y+': 'up', 'y-': 'down' },
             refused: 'refused: {why}',
           },
         },
@@ -47,7 +52,7 @@ afterEach(() => {
 })
 
 /** The pad over a stage by hand, at `speed`. */
-function pad(props: { speed?: number; disabled?: boolean } = {}) {
+function pad(props: { speed?: number; disabled?: boolean; matrix?: Matrix } = {}) {
   const world = stageWorld()
   const pinia = createPinia()
   const wrapper = mount(StepPad, {
@@ -448,6 +453,66 @@ describe('a refusal', () => {
     expect(useNotices(p.pinia).open.map((n) => n.text)).toEqual([
       'hardware: the stage did not answer',
     ])
+    p.wrapper.unmount()
+  })
+})
+
+describe("the pad with a calibration's matrix", () => {
+  /** A camera turned by 0.6°, as the simulator's is, and one turned by 90°. */
+  const turned = calibrationFor('20x', 0.1193).geometry.camera_to_stage
+  const quarter = [
+    [0, -0.1193],
+    [0.1193, 0],
+  ]
+  const [cos, sin] = [Math.cos((0.6 * Math.PI) / 180), Math.sin((0.6 * Math.PI) / 180)]
+
+  it("names x's and y's ways as the image shows them, and z's as they are", () => {
+    const p = pad({ matrix: turned })
+    const names = ['x-', 'x+', 'y+', 'y-', 'z+', 'z-'].map((n) => p.way(n).attributes('aria-label'))
+    expect(names).toEqual(['left', 'right', 'up', 'down', '+z', '−z'])
+    expect(p.wrapper.get('.hint').text()).toBe('as the image shows')
+    p.wrapper.unmount()
+  })
+
+  it("steps along the image's way exactly, by its buttons and the arrows, and z as it is", async () => {
+    const p = pad({ matrix: turned })
+    const last = () => p.invoked().at(-1)![1] as { dx: number; dy: number; dz: number }
+    p.press('x+')
+    p.lift()
+    await flushPromises()
+    expect(last().dx).toBeCloseTo(100 * cos, 9)
+    expect(last().dy).toBeCloseTo(100 * sin, 9)
+    // Up in the image is its rows' other way, the stage's −y.
+    p.down('ArrowUp')
+    p.up('ArrowUp')
+    await flushPromises()
+    expect(last().dx).toBeCloseTo(100 * sin, 9)
+    expect(last().dy).toBeCloseTo(-100 * cos, 9)
+    p.down('PageUp')
+    p.up('PageUp')
+    await flushPromises()
+    expect(p.invoked().at(-1)).toEqual(moveBy(0, 0, 5))
+    expect(p.paths()).toEqual(['/stage/move_by', '/stage/move_by', '/stage/move_by'])
+    p.wrapper.unmount()
+  })
+
+  it("jogs along the stage's axis nearest the image's way, at that axis's speed", async () => {
+    const p = pad({ matrix: turned, speed: 5_000 })
+    p.down('ArrowUp')
+    await vi.advanceTimersByTimeAsync(HOLD_MS)
+    expect(p.invoked()).toEqual([jog('y', -5_000)])
+    p.up('ArrowUp')
+    await flushPromises()
+    await p.wrapper.setProps({ matrix: quarter })
+    // Turned by 90°, the image's right is the stage's +y, whose fastest is less here.
+    const caps = structuredClone(STAGE)
+    caps.axes[1]!.max_speed = 3_000
+    await p.wrapper.setProps({ caps: caps as Capabilities })
+    p.press('x+')
+    await vi.advanceTimersByTimeAsync(HOLD_MS)
+    expect(p.invoked().at(-1)).toEqual(jog('y', 3_000))
+    p.lift()
+    await flushPromises()
     p.wrapper.unmount()
   })
 })

@@ -151,6 +151,8 @@ export default {
     pad: {
       title: 'Step and jog',
       hint: 'Press to step, hold to jog. The arrows step and jog x and y, Page Up and Page Down z, and Escape halts.',
+      hintImage:
+        "Press to step, hold to jog. The arrows step as the image shows, and jog along the stage's nearest axis; Page Up and Page Down step and jog z, and Escape halts.",
       steps: 'Step along {axes}, µm',
       xy: 'x and y',
       z: 'z',
@@ -162,13 +164,20 @@ export default {
         'z+': '+z, up',
         'z-': '−z, down',
       },
+      imageWays: {
+        'x-': 'Left in the image',
+        'x+': 'Right in the image',
+        'y+': 'Up in the image',
+        'y-': 'Down in the image',
+      },
       refused: 'The stage was refused: {why}',
     },
   },
   live: {
     label: "The camera's live view",
-    keys: 'The wheel, or plus and minus, zoom; dragging pans; 0 fits, and 1 shows one to one.',
-    controls: 'Centring by double-click comes with P4.06c″.',
+    keys: 'The wheel, or plus and minus, zoom; dragging pans; 0 fits, and 1 shows one to one. A double-click centres a point, once the pixel size is calibrated.',
+    uncalibrated:
+      'A double-click centres a point once the pixel size is calibrated for the objective fitted.',
     start: 'Start',
     starting: 'Starting…',
     stop: 'Stop',

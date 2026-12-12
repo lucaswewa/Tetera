@@ -1,13 +1,14 @@
 // The stage Thing by hand (P4.06b): its position, state, alarm and speed, which the test sets
 // and its socket tells; its capabilities, as a server gave them; `move_to`, `move_by`, `jog`,
 // `stop_jog`, `home` and `halt` answered, each kept with its input, refused in the server's words when the test says, or held
-// until released; its speed written to it, or refused, and reset. The descriptions are those
-// recorded.
+// until released; its speed written to it, or refused, and reset; and the objective fitted and
+// its calibration, for the image's ways (P4.06c″). The descriptions are those recorded.
 import { shallowRef } from 'vue'
 import { API } from '../src/api/client'
 import { CONNECTION, type ConnectionState } from '../src/api/connection'
 import { SOCKETS } from '../src/api/sockets'
 import answers from './answers.json'
+import type { calibrationFor, Objective } from './camera'
 import { answering, response, type Recorded } from './fetch'
 import { fakeSockets, valueOf } from './sockets'
 import things from './things.json'
@@ -69,6 +70,9 @@ export function stageWorld() {
     refusingSpeed: undefined as string | undefined,
     holding: false,
     held: [] as (() => void)[],
+    /** The objective fitted, in full, and its calibration set; null for none. */
+    objective: null as Objective | null,
+    calibration: null as ReturnType<typeof calibrationFor> | null,
   }
   const { api } = answering(async (request) => {
     const path = new URL(request.url).pathname
@@ -80,6 +84,8 @@ export function stageWorld() {
           ? (answers.notFound as Recorded)
           : json(world.capabilities),
       )
+    if (path === '/objective/current') return response(json(world.objective))
+    if (path === '/calibration/current') return response(json(world.calibration))
     if (path === '/stage/position') return response(json(world.position))
     if (path === '/stage/state') return response(text(world.state))
     if (path === '/stage/alarm') return response(text(world.alarm))
