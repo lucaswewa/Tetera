@@ -44,6 +44,10 @@ export interface ScanForm {
   /** Whose exposure: the live view's, or the scan's own, ms. */
   exposure: 'live' | 'own'
   exposureMs: number
+  /** The project its dataset goes in, by name; empty until one is chosen. */
+  project: string
+  /** The dataset's name; empty for the date and time it starts. */
+  name: string
 }
 
 /** A form not yet placed. */
@@ -58,6 +62,8 @@ export const fresh = (): ScanForm => ({
   settle: 50,
   exposure: 'live',
   exposureMs: 10,
+  project: '',
+  name: '',
 })
 
 /** Whether the form has its places. */

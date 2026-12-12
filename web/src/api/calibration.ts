@@ -19,10 +19,12 @@ type Active = readonly { id: string; kind: string }[]
 const EVERY = 60_000
 
 /** The objective fitted, null for none and undefined until it is known; and its calibration's
- * geometry, undefined without one, while the calling component lasts. */
+ * geometry, undefined without one; and whether it is known to have none, so a pixel's size is
+ * nominal (P4.07a″): not before both are read. While the calling component lasts. */
 export function useCalibration(): {
   objective: ComputedRef<Objective | null | undefined>
   geometry: ComputedRef<Geometry | undefined>
+  nominal: ComputedRef<boolean>
 } {
   const things = useThings()
   const fitted = useProperty('objective', 'current')
@@ -36,6 +38,12 @@ export function useCalibration(): {
     // Another objective's, until it is read again.
     if (set.objective !== now.name) return undefined
     return set.geometry ?? undefined
+  })
+  const nominal = computed(() => {
+    const set = current.state.value?.value as CalibrationSet | null | undefined
+    const now = objective.value
+    if (set === undefined || now === null || now === undefined) return false
+    return set === null || (set.objective === now.name && !set.geometry)
   })
   const again = async () => {
     await things.load()
@@ -56,5 +64,5 @@ export function useCalibration(): {
       if (before.some((id) => !now.includes(id))) void again()
     },
   )
-  return { objective, geometry }
+  return { objective, geometry, nominal }
 }

@@ -33,6 +33,13 @@ const strings = () =>
           tiles: 'one tile | {n} tiles {across} by {down}',
           planesPlanned: 'one plane | {n} planes',
           takes: '{what} in {time}',
+          holds: '{what} in {time}, {size}',
+          warnings: {
+            objective: 'none fitted, see the',
+            control: 'Control tab',
+            nominal: '{objective} is nominal',
+            disk: 'needs {needs}, {free} free',
+          },
         },
         controls: {
           refused: { below: 'below {min}', above: 'above {max}', notWhole: 'not whole' },
@@ -96,23 +103,46 @@ describe('the Scan tab', () => {
       role: 'status',
       'aria-busy': 'false',
     })
-    expect(plan().text()).toBe('one tile in 1 s')
+    expect(plan().text()).toBe('one tile in 1 s, 1.06 MiB')
     expect(planned).toHaveLength(1)
   })
 
   it("shows each pattern's own fields, and keeps what was typed in another", async () => {
     const { fields, choose, type, number } = await tab()
     const every = ['settle', 'exposure']
+    const where = ['project', 'name']
     const corners = ['area.x0', 'area.y0', 'area.x1', 'area.y1']
-    expect(fields()).toEqual(['pattern', ...corners, 'overlap', 'autofocus', ...every])
+    expect(fields()).toEqual(['pattern', ...corners, 'overlap', 'autofocus', ...every, ...where])
     await choose('autofocus', 'every')
-    expect(fields()).toEqual(['pattern', ...corners, 'overlap', 'autofocus', 'every', ...every])
+    expect(fields()).toEqual([
+      'pattern',
+      ...corners,
+      'overlap',
+      'autofocus',
+      'every',
+      ...every,
+      ...where,
+    ])
     await type('area.x1', '2500')
     await choose('pattern', 'z_range')
-    expect(fields()).toEqual(['pattern', 'range.from', 'range.to', 'range.step', ...every])
+    expect(fields()).toEqual([
+      'pattern',
+      'range.from',
+      'range.to',
+      'range.step',
+      ...every,
+      ...where,
+    ])
     await choose('pattern', 'z_around')
     await choose('exposure', 'own')
-    expect(fields()).toEqual(['pattern', 'around.planes', 'around.step', ...every, 'exposureMs'])
+    expect(fields()).toEqual([
+      'pattern',
+      'around.planes',
+      'around.step',
+      ...every,
+      'exposureMs',
+      ...where,
+    ])
     await choose('pattern', 'snake')
     expect(number('area.x1').props('modelValue')).toBe(2_500)
   })
@@ -179,12 +209,12 @@ describe('the Scan tab', () => {
         ? planOf(request.pattern, [3, 2], 200)
         : planOf(request.pattern, [1, 21], 7_500)
     const { plan, choose, settled } = await tab(world)
-    expect(plan().text()).toBe('6 tiles 3 by 2 in 3 min 20 s')
+    expect(plan().text()).toBe('6 tiles 3 by 2 in 3 min 20 s, 6.35 MiB')
     await choose('pattern', 'z_range')
     expect(plan().attributes()).toMatchObject({ 'data-plan': 'asking', 'aria-busy': 'true' })
-    expect(plan().text()).toBe('6 tiles 3 by 2 in 3 min 20 s')
+    expect(plan().text()).toBe('6 tiles 3 by 2 in 3 min 20 s, 6.35 MiB')
     await settled()
-    expect(plan().text()).toBe('21 planes in 2 h 5 min')
+    expect(plan().text()).toBe('21 planes in 2 h 5 min, 22.2 MiB')
   })
 
   it('says why the server refused it, in its words, and draws nothing', async () => {
@@ -253,6 +283,39 @@ describe('the Scan tab', () => {
     expect(last()).not.toHaveProperty('exposure_ms')
   })
 
+  it('warns of each thing that may spoil it while it may, and only then', async () => {
+    const world = scanWorld()
+    const { shown, choose, tell, settled } = await tab(world)
+    const warned = () =>
+      shown.findAll('[data-warning]').map((w) => [w.attributes('data-warning'), w.text()])
+    const nominal = ['nominal', '20x is nominal']
+    expect(shown.get('[data-warnings]').attributes('role')).toBe('status')
+    expect(warned()).toEqual([nominal])
+    // A z pattern's planes share no edges.
+    await choose('pattern', 'z_range')
+    expect(warned()).toEqual([])
+    await choose('pattern', 'snake')
+    // The data's disk fuller than one tile needs, the scratch folder's as empty as it was.
+    world.world.disks = world.world.disks.map((d) =>
+      d.role === 'data' ? { ...d, free: 2 ** 20 } : d,
+    )
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(warned()).toEqual([nominal, ['disk', 'needs 1.06 MiB, 1.00 MiB free']])
+    // Measured: a minute's read later, as no job of the tab's says so.
+    world.world.calibration = calibrationFor('20x', 0.12)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(warned().map(([about]) => about)).toEqual(['disk'])
+    world.world.disks = world.world.disks.map((d) => ({ ...d, free: 2 ** 30 }))
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(warned()).toEqual([])
+    world.world.plan = () => 'a scan needs an objective fitted'
+    tell('objective', 'current', null)
+    await settled()
+    await flushPromises()
+    expect(warned()).toEqual([['objective', 'none fitted, see the Control tab']])
+    expect(shown.get('[data-warning="objective"] a').attributes('href')).toBe('#/control')
+  })
+
   it.each([
     [
       'the stage moves',
@@ -313,7 +376,7 @@ describe('the Scan tab', () => {
     const second = await back()
     expect(world.planned).toHaveLength(2)
     expect(world.planned[1]).toMatchObject({ pattern: { x1: 2_500 }, settle_ms: 50 })
-    expect(second.get('[data-plan]').text()).toBe('5 tiles 5 by 1 in 4 s')
+    expect(second.get('[data-plan]').text()).toBe('5 tiles 5 by 1 in 4 s, 5.29 MiB')
     // Left with a field refused, which is as it was before once come back to.
     const typed = async (on: typeof second, name: string, text: string) => {
       const input = on.get(`[data-field="${name}"] input`)

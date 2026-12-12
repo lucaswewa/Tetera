@@ -1871,7 +1871,7 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
 
 **Scope.**
 
-- **Start:** `scan.scan`, a job, followed by `scan.running` and the `progress` event.
+- **Start:** `scan.scan`, a job, followed by `scan.running` and the `progress` event; into the project chosen, none chosen said at its field; a dataset left nameless given the date and time (P4.07a″'s form).
 - **On the map:**
   - each tile filled as it is taken;
   - the next one marked;

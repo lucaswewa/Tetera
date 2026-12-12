@@ -438,6 +438,47 @@ const PAGES: Record<string, Record<string, Shot>> = {
       },
     },
   },
+  'p4.07a3': {
+    // A project's name refused, in the server's words, its dialog still open.
+    refused: {
+      route: '#/scan',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await page.locator('[data-plan="planned"]').waitFor({ timeout: 30_000 })
+        await closeNotices(page)
+        await page.getByRole('button', { name: 'New project…' }).click()
+        const name = page.locator('[data-field="newProject"] input')
+        await name.fill('liver/2026')
+        await name.press('Enter')
+        await page.locator('[data-field="newProject"] .error').waitFor()
+      },
+    },
+    // One made and chosen, the dataset named; the pixel size nominal, and the disk too full.
+    warnings: {
+      route: '#/scan',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await page.route('**/system/disks', (route) =>
+          route.fulfill({
+            json: [{ role: 'data', path: '/var/lib/tetera', total: 2 ** 40, free: 18 * 2 ** 20 }],
+          }),
+        )
+        await page.locator('[data-plan="planned"]').waitFor({ timeout: 30_000 })
+        await closeNotices(page)
+        await typeIn(page, 'area.x1', '2500')
+        await typeIn(page, 'area.y1', '2250')
+        await page.getByRole('button', { name: 'New project…' }).click()
+        const name = page.locator('[data-field="newProject"] input')
+        await name.fill('Liver')
+        await name.press('Enter')
+        await page.getByRole('dialog').waitFor({ state: 'detached' })
+        await page.locator('[data-field="name"] input').fill('Slide 4, the left edge')
+        await page.locator('[data-warning="disk"]').waitFor({ timeout: 30_000 })
+        await page.locator('[data-plan="planned"]').waitFor()
+        await page.locator('[data-field="name"]').scrollIntoViewIfNeeded()
+      },
+    },
+  },
   'p4.07a2': {
     // An area's map: its tiles, the way between them, and the stage at the first corner.
     map: {
