@@ -11,6 +11,13 @@ export interface PreviewState {
   readonly height: number
   readonly quality?: number
   readonly max_rate?: number
+  /** The region of the frame shown, its pixels: the whole frame when left out (P4.05b). */
+  readonly roi?: {
+    readonly x: number
+    readonly y: number
+    readonly width: number
+    readonly height: number
+  }
 }
 
 /** What the page tells the worker. */

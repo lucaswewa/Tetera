@@ -314,6 +314,136 @@ const PAGES: Record<string, Record<string, Shot>> = {
       },
     },
   },
+  'p4.05b': {
+    // The live view zoomed in: four steps by the keys, then three notches of the wheel over a
+    // nucleus, about 9.5 device pixels a frame pixel, its pixels squares; the zoom said, the frame
+    // the size of the region asked for; and the view focused from the keyboard, its ring inside
+    // the canvas. The notice of the debug server's camera dropping frames closed.
+    zoomed: {
+      route: '#/control',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        const button = page.locator('.live .bar button:enabled')
+        await button.waitFor()
+        if ((await button.textContent())?.includes('Start')) await button.click()
+        await page.waitForFunction(
+          () => Number(document.querySelector<HTMLElement>('.live')?.dataset.drawn) >= 5,
+          null,
+          { timeout: 30_000 },
+        )
+        const canvas = page.locator('.live canvas')
+        await canvas.focus()
+        for (let i = 0; i < 4; i += 1) await page.keyboard.press('+')
+        // A nucleus, at four steps, in the simulator's slide.
+        const box = (await canvas.boundingBox())!
+        await page.mouse.move(box.x + 202, box.y + 238)
+        await page.mouse.wheel(0, -300)
+        // A frame of the region asked for, drawn.
+        await page.waitForFunction(
+          () => {
+            const view = document.querySelector<HTMLElement>('.live')
+            const region = view?.dataset.region
+            if (region === undefined || region === 'whole') return false
+            const { width, height } = JSON.parse(region) as { width: number; height: number }
+            return view!.querySelector('.numbers')!.textContent!.includes(`${width} × ${height},`)
+          },
+          null,
+          { timeout: 30_000 },
+        )
+        await page.mouse.move(0, 0)
+        await closeNotices(page)
+        // Focused from the keyboard, as a key that does nothing there says.
+        await canvas.focus()
+        await page.keyboard.press('Shift')
+      },
+    },
+  },
+  'p4.05b3': {
+    // The live view zoomed in a step, the histogram, saturation and the profiles on: exposed for
+    // 6.3 ms, against the simulator's 10, so the brightest glass saturates and the rest doesn't;
+    // the profiles through a point picked by a click on a nucleus, drawn once the server's
+    // statistics are through it; the point's handle focused from the keyboard. The notice of the
+    // debug server's camera dropping frames closed.
+    readings: {
+      route: '#/control',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        const button = page.locator('.live .bar button:enabled').first()
+        await button.waitFor()
+        // The camera takes an exposure only while it is stopped.
+        if ((await button.textContent())?.includes('Stop')) {
+          await button.click()
+          await page.locator('.live .bar button:enabled', { hasText: 'Start' }).waitFor()
+        }
+        const status = await page.evaluate(async () => {
+          const put = await fetch('/camera/exposure', {
+            method: 'PUT',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(6.3),
+          })
+          return put.status
+        })
+        if (status !== 201) throw new Error(`the exposure wasn't taken: ${status}`)
+        await button.click()
+        await page.waitForFunction(
+          () => Number(document.querySelector<HTMLElement>('.live')?.dataset.drawn) >= 5,
+          null,
+          { timeout: 30_000 },
+        )
+        const canvas = page.locator('.live canvas')
+        await canvas.focus()
+        await page.keyboard.press('+')
+        for (const name of ['Histogram', 'Saturation', 'Profiles'])
+          await page.getByRole('button', { name, exact: true }).press('Enter')
+        const box = (await canvas.boundingBox())!
+        await page.mouse.click(box.x + box.width * 0.34, box.y + box.height * 0.3)
+        await page
+          .locator('[data-overlay="profiles"][data-profiles="shown"]')
+          .waitFor({ timeout: 30_000 })
+        await page.locator('[data-overlay="histogram"] polyline').first().waitFor()
+        await page.mouse.move(0, 0)
+        await closeNotices(page)
+        await page.locator('[data-overlay="point"]').focus()
+        await page.keyboard.press('Shift')
+      },
+    },
+  },
+  'p4.05b2': {
+    // The live view zoomed in two steps, its crosshair and ROI on: the ROI drawn with Shift
+    // around two nuclei, begun inside the one first placed, its statistics the server's, and its
+    // handle focused from the keyboard. The notice of the debug server's camera dropping frames closed.
+    overlays: {
+      route: '#/control',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        const button = page.locator('.live .bar button:enabled').first()
+        await button.waitFor()
+        if ((await button.textContent())?.includes('Start')) await button.click()
+        await page.waitForFunction(
+          () => Number(document.querySelector<HTMLElement>('.live')?.dataset.drawn) >= 5,
+          null,
+          { timeout: 30_000 },
+        )
+        const canvas = page.locator('.live canvas')
+        await canvas.focus()
+        for (let i = 0; i < 2; i += 1) await page.keyboard.press('+')
+        await page.getByRole('button', { name: 'Crosshair' }).click()
+        await page.getByRole('button', { name: 'ROI', exact: true }).click()
+        const box = (await canvas.boundingBox())!
+        await page.keyboard.down('Shift')
+        await page.mouse.move(box.x + box.width * 0.38, box.y + box.height * 0.45)
+        await page.mouse.down()
+        await page.mouse.move(box.x + box.width * 0.22, box.y + box.height * 0.12, { steps: 5 })
+        await page.mouse.up()
+        await page.keyboard.up('Shift')
+        await page.locator('.statistics[data-statistics="shown"]').waitFor({ timeout: 30_000 })
+        await page.mouse.move(0, 0)
+        await closeNotices(page)
+        await page.locator('[data-overlay="roi"]').focus()
+        await page.keyboard.press('Shift')
+      },
+    },
+  },
   'p4.05a': {
     // The live view: the simulator's slide as the camera streams it, and the view's numbers; the
     // notice of the debug server's camera dropping frames closed.

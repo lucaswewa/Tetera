@@ -35,7 +35,7 @@ The release server on 8310, without the app, and Vite on 8380, which serves the 
 | `npm run api:generate` | the API's types, made from the debug server's document |
 | `npm run api:check` | the API's types made again in memory, and the first line that differs named |
 | `npm run screenshots -- <phase>` | the pages a phase names, light and dark, into `docs/m4/notes/img/` |
-| `npm run latency -- [url] [frames]` | the live view's latency, exposure end to paint, against a running server (8310 by default), in Chromium in WSL |
+| `npm run latency -- [url] [frames] [overlay…]` | the live view's latency, exposure end to paint, against a running server (8310 by default), in Chromium in WSL, with the overlays named switched on |
 
 The gates run them when a change reaches `web/` (G1w): `cargo xtask gate quick` lints, type-checks and tests it, after `npm ci` when the lock changed since `node_modules` was made; `cargo xtask gate phase` builds it too, checks the API's types against the server's document, and runs the specs the change reaches. Tools run through these scripts or `npx --no-install`, never fetched on the fly.
 
@@ -48,6 +48,7 @@ Every call the app makes is typed from the server's own OpenAPI document ([ADR-0
 Playwright 1.64.1, on its Chromium build 1248 (`npx playwright install chromium` once; `cargo xtask doctor` checks it). The specs need the app built, the debug server, and the fixture extension the media spec installs: `npm run build`, and `cargo build -p tetera-server -p ext-fixture-artifacts` from the root.
 
 - **Each test has a server of its own,** from the fixture in [`e2e/fixtures.ts`](e2e/fixtures.ts): the debug `tetera-server` (or `TETERA_SERVER`), on a port the system picks, read from its listening line; with its own configuration, data and scratch, the simulator on the CPU with the small sensor, power as dry runs. It is stopped by its id after the test, and its log attached when the test failed.
+- **The live specs run one at a time,** in one worker: the debug simulator renders each frame on every core, and a dozen servers streaming side by side starve each other's camera ([`e2e/live.spec.ts`](e2e/live.spec.ts)). The other specs run side by side.
 - **A spec may start its server again on its folder, on its port, or keep its log in files** (`startServer({ folder, port, log })`), and has its process's id to freeze it; the media spec installs the fixture extension `ext-fixture-artifacts` on its own ([`e2e/extension.ts`](e2e/extension.ts)), as only an extension makes a pyramid or a volume.
 - **Each run writes into its own results folder,** `test-results/<time>-<process>/`, so runs can go side by side.
 - **Each spec names what it covers** in its first lines, `// Covers: src/features/shell/, index.html`, paths in `web/`, a folder ending in `/`. The phase gate runs the specs a change reaches, and every spec when the change reaches the server or the fixture extension, the fixture, Playwright's configuration or the app's packages.
@@ -115,15 +116,17 @@ The instrument's health, its jobs, and what happens, said once (P4.04b, P4.04b�
 
 ## Its live view
 
-The camera's frames in the Control and Live View tab (P4.05a and P4.05a′, [ADR-0040](../docs/adr/0040-the-preview-client.md)):
+The camera's frames in the Control and Live View tab (P4.05a, P4.05a′, P4.05b and P4.05b′, [ADR-0040](../docs/adr/0040-the-preview-client.md)):
 
 - **A worker holds the preview's stream** ([`src/api/preview/`](src/api/preview/)): its socket, each frame's header and JPEG, decoded off the page's thread.
 - **The page draws the newest frame,** at the next animation frame, fitted to the view ([`src/features/live/`](src/features/live/)), and only then is it acknowledged. The view asks for frames its own size in device pixels.
 - **It draws with WebGL2,** one textured quad, or on a 2D canvas where the browser refuses WebGL2. A lost context is made again, and the frame shown drawn again. The view's `data-renderer` says which.
+- **It zooms and pans:** the wheel zooms about the pointer, a drag pans, and on the focused view `+` and `−` zoom, `0` fits and `1` shows one to one. The view asks for the region it shows, and draws each frame where its header says its region is; past one to one, the frame's pixels are squares. One transform does it all ([`src/features/live/view.ts`](src/features/live/view.ts)).
+- **Its overlays,** switched from the toolbar beside Start and Stop, are elements over the canvas placed through that transform, so they follow the frame ([`LiveOverlays.vue`](src/features/live/LiveOverlays.vue)): the crosshair through the frame's centre, and an ROI. The ROI is drawn with Shift held, moved by a drag or the arrows, and stretched by its corners; the server works out its statistics, as `preview.statistics_region` says, and the view shows them once they are its own ([`roi.ts`](src/features/live/roi.ts)). The histogram, saturation and the profiles read the rest of `preview.statistics`, followed while one of them is on ([`readings.ts`](src/features/live/readings.ts)): each colour's histogram in a panel over the view's corner ([`LiveHistogram.vue`](src/features/live/LiveHistogram.vue)); the server's mask of saturated cells; and the profiles through a point a click picks, written as `statistics_region`'s row and column.
 - **Start and Stop** start and stop the camera, the button as the camera's `streaming` says: disabled until it is known, while the connection is lost, and while it is asked. A refusal is a notice in the server's words.
-- **Its numbers:** the rate; exposure to acknowledgement, the server's; and receipt to paint, the page's own. The view says when no frame has come for three frame gaps and at least 2 s, the rate then 0, or that the camera is stopped.
+- **Its numbers:** the rate; exposure to acknowledgement, the server's; receipt to paint, the page's own; and the zoom, 100 % at one to one. The view says when no frame has come for three frame gaps and at least 2 s, the rate then 0, or that the camera is stopped.
 - **It rests** while the page is hidden, or while the shell hides the tab as the server is lost, its session closed on the server; leaving the tab stops it.
-- **Its latency,** exposure end to paint, is measured by `npm run latency`, outside the specs: on this PC, 47 ms at the 95th percentile on the release server, against §6.15's 100 ms.
+- **Its latency,** exposure end to paint, is measured by `npm run latency`, outside the specs: on this PC, 46 to 56 ms at the 95th percentile on the release server, against §6.15's 100 ms. Against a server started just before: the server maps its clock to UTC as it starts, and WSL steps its wall clock within a minute. When the page's measure and the server's own are over 100 ms apart, it says the clocks disagree, and gives no verdict.
 
 ## Its rules
 

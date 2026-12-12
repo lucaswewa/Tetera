@@ -13,10 +13,13 @@ use tetera_core::{Error, Rect, Result, Timestamp};
 pub const MAGIC: [u8; 4] = *b"TPV1";
 
 /// The header's length, bytes.
-pub const HEADER_LEN: usize = 72;
+pub const HEADER_LEN: usize = 96;
 
-/// The first header's length, without the latency: a reader takes either.
+/// The first header's length, without the latency: a reader takes any from this one up.
 pub const FIRST_HEADER_LEN: usize = 64;
+
+/// The header's length with the latency, before what a frame shows (P1.14b to P4.05a′).
+pub const LATENCY_HEADER_LEN: usize = 72;
 
 /// The latency field's value when no frame has been acknowledged yet.
 const NO_LATENCY: u32 = u32::MAX;
@@ -26,6 +29,16 @@ pub const JPEG: u16 = 1;
 
 /// The most frames sent and not yet acknowledged.
 pub const WINDOW: usize = 2;
+
+/// What a frame shows: the region of the camera's frame it was made from, and the whole
+/// frame's size, in the frame's pixels (P4.05b).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Shown {
+    /// The whole frame's width and height.
+    pub frame: (u32, u32),
+    /// The region of it the preview was made from: the whole frame when none was asked for.
+    pub region: Rect,
+}
 
 /// A frame message's header (ADR-0019).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,6 +65,8 @@ pub struct Header {
     /// acknowledgement, µs, on the server's clock. No client clock enters it, so it holds when
     /// the client's clock runs at another rate (ADR-0019).
     pub latency_us: Option<u32>,
+    /// What it shows; `None` from a header before P4.05b's.
+    pub shown: Option<Shown>,
 }
 
 impl Header {
@@ -78,12 +93,20 @@ impl Header {
             .map_or(NO_LATENCY, |l| l.min(NO_LATENCY - 1));
         m.extend_from_slice(&latency.to_le_bytes());
         m.extend_from_slice(&[0; 4]);
+        // A frame of no size says nothing is known of what it shows.
+        let shown = self.shown.map_or([0; 6], |s| {
+            let r = s.region;
+            [s.frame.0, s.frame.1, r.x, r.y, r.width, r.height]
+        });
+        for value in shown {
+            m.extend_from_slice(&value.to_le_bytes());
+        }
         m.extend_from_slice(jpeg);
         m
     }
 
-    /// A message's header and its JPEG. A header longer than this one's is skipped past; the
-    /// first, shorter one has no latency.
+    /// A message's header and its JPEG. A header longer than this one's is skipped past; an
+    /// earlier, shorter one has no latency, or doesn't say what the frame shows.
     pub fn parse(message: &[u8]) -> Result<(Header, &[u8])> {
         let bad = |why: &str| Error::invalid_argument(format!("a preview message {why}"));
         if message.len() < FIRST_HEADER_LEN || message[..4] != MAGIC {
@@ -110,9 +133,13 @@ impl Header {
             height: u32_at(52),
             quality: message[56],
             lowered: message[57] & 1 == 1,
-            latency_us: (len >= HEADER_LEN)
+            latency_us: (len >= LATENCY_HEADER_LEN)
                 .then(|| u32_at(64))
                 .filter(|l| *l != NO_LATENCY),
+            shown: (len >= HEADER_LEN && u32_at(72) > 0 && u32_at(76) > 0).then(|| Shown {
+                frame: (u32_at(72), u32_at(76)),
+                region: Rect::new(u32_at(80), u32_at(84), u32_at(88), u32_at(92)),
+            }),
         };
         Ok((header, &message[len..]))
     }
@@ -345,6 +372,10 @@ mod tests {
             quality: 72,
             lowered: true,
             latency_us: Some(41_500),
+            shown: Some(Shown {
+                frame: (2_736, 1_824),
+                region: Rect::new(684, 457, 1_368, 911),
+            }),
         }
     }
 
@@ -356,6 +387,15 @@ mod tests {
         assert_eq!(&message[..4], b"TPV1");
         assert_eq!(&message[60..64], &(jpeg.len() as u32).to_le_bytes());
         assert_eq!(&message[64..68], &41_500u32.to_le_bytes());
+        let shown: Vec<u8> = [2_736u32, 1_824, 684, 457, 1_368, 911]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        assert_eq!(
+            &message[72..96],
+            &shown[..],
+            "the frame's size, then the region"
+        );
         let (got, payload) = Header::parse(&message).unwrap();
         assert_eq!((got, payload), (header(), &jpeg[..]));
         let plain = Header {
@@ -368,16 +408,37 @@ mod tests {
             ..header()
         };
         assert_eq!(Header::parse(&none.message(&jpeg)).unwrap().0, none);
+        // Nothing known of what it shows.
+        let unknown = Header {
+            shown: None,
+            ..header()
+        };
+        assert_eq!(Header::parse(&unknown.message(&jpeg)).unwrap().0, unknown);
+        // The header before what a frame shows, 72 bytes.
+        let mut earlier = message[..LATENCY_HEADER_LEN].to_vec();
+        earlier[4..6].copy_from_slice(&72u16.to_le_bytes());
+        earlier.extend_from_slice(&jpeg);
+        assert_eq!(Header::parse(&earlier).unwrap(), (unknown, &jpeg[..]));
+        // One of 80 bytes would hold the frame's size, but not the region: none is read.
+        let mut partly = message[..80].to_vec();
+        partly[4..6].copy_from_slice(&80u16.to_le_bytes());
+        partly.extend_from_slice(&jpeg);
+        assert_eq!(Header::parse(&partly).unwrap(), (unknown, &jpeg[..]));
         // The first header, 64 bytes, without the latency.
+        let bare_of = |h: &Header| Header {
+            latency_us: None,
+            shown: None,
+            ..*h
+        };
         let mut first = message[..FIRST_HEADER_LEN].to_vec();
         first[4..6].copy_from_slice(&64u16.to_le_bytes());
         first.extend_from_slice(&jpeg);
-        assert_eq!(Header::parse(&first).unwrap(), (none, &jpeg[..]));
+        assert_eq!(Header::parse(&first).unwrap(), (bare_of(&none), &jpeg[..]));
         // The first header with no payload: 64 bytes in all.
         let mut bare = message[..FIRST_HEADER_LEN].to_vec();
         bare[4..6].copy_from_slice(&64u16.to_le_bytes());
         bare[60..64].copy_from_slice(&0u32.to_le_bytes());
-        assert_eq!(Header::parse(&bare).unwrap(), (none, &[][..]));
+        assert_eq!(Header::parse(&bare).unwrap(), (bare_of(&none), &[][..]));
         assert!(Header::parse(&bare[..10]).is_err(), "a scrap");
         // A latency too long to say is said as the longest.
         let long = Header {
@@ -395,7 +456,7 @@ mod tests {
         );
         // A longer header, from a later version, is skipped past.
         let mut longer = message[..HEADER_LEN].to_vec();
-        longer[4..6].copy_from_slice(&80u16.to_le_bytes());
+        longer[4..6].copy_from_slice(&104u16.to_le_bytes());
         longer.extend_from_slice(&[9; 8]);
         longer.extend_from_slice(&jpeg);
         assert_eq!(Header::parse(&longer).unwrap(), (header(), &jpeg[..]));

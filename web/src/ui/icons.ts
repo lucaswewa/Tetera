@@ -2,15 +2,19 @@
 // from its package as its file's text, under the app's own name for it. Nothing is fetched at
 // run time; a name not here fails the type check where `Icon` is given it.
 import analytics from '@material-symbols/svg-300/outlined/analytics.svg?raw'
+import barChart from '@material-symbols/svg-300/outlined/bar_chart.svg?raw'
 import biotech from '@material-symbols/svg-300/outlined/biotech.svg?raw'
+import brightnessAlert from '@material-symbols/svg-300/outlined/brightness_alert.svg?raw'
 import check from '@material-symbols/svg-300/outlined/check.svg?raw'
 import checkCircle from '@material-symbols/svg-300/outlined/check_circle.svg?raw'
 import close from '@material-symbols/svg-300/outlined/close.svg?raw'
 import cancel from '@material-symbols/svg-300/outlined/cancel.svg?raw'
 import cloudOff from '@material-symbols/svg-300/outlined/cloud_off.svg?raw'
 import contrast from '@material-symbols/svg-300/outlined/contrast.svg?raw'
+import cropFree from '@material-symbols/svg-300/outlined/crop_free.svg?raw'
 import darkMode from '@material-symbols/svg-300/outlined/dark_mode.svg?raw'
 import error from '@material-symbols/svg-300/outlined/error.svg?raw'
+import centreFocus from '@material-symbols/svg-300/outlined/filter_center_focus.svg?raw'
 import gridOn from '@material-symbols/svg-300/outlined/grid_on.svg?raw'
 import help from '@material-symbols/svg-300/outlined/help.svg?raw'
 import info from '@material-symbols/svg-300/outlined/info.svg?raw'
@@ -22,6 +26,7 @@ import playArrow from '@material-symbols/svg-300/outlined/play_arrow.svg?raw'
 import power from '@material-symbols/svg-300/outlined/power_settings_new.svg?raw'
 import receiptLong from '@material-symbols/svg-300/outlined/receipt_long.svg?raw'
 import settings from '@material-symbols/svg-300/outlined/settings.svg?raw'
+import showChart from '@material-symbols/svg-300/outlined/show_chart.svg?raw'
 import stop from '@material-symbols/svg-300/outlined/stop.svg?raw'
 import warning from '@material-symbols/svg-300/outlined/warning.svg?raw'
 
@@ -79,6 +84,13 @@ const FILES = {
   // The camera started and stopped (P4.05a′).
   start: playArrow,
   stop,
+  // The live view's overlays (P4.05b′).
+  crosshair: centreFocus,
+  roi: cropFree,
+  // And those that read the live statistics (P4.05b″).
+  histogram: barChart,
+  saturation: brightnessAlert,
+  profiles: showChart,
 } as const
 
 /** The app's names for its icons. */

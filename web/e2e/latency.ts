@@ -1,23 +1,30 @@
-// `npm run latency -- [url] [frames]` (P4.05a′, §6.15): the live view's latency, from a frame's
-// exposure end to the page's paint, on localhost, against a server already running; `cargo
-// xtask app` serves the release one on 8310. Outside the specs, as timings under the gates' load
-// are noise. It opens the Control tab in Chromium, starts the camera if it is stopped, and times
-// each frame drawn:
+// `npm run latency -- [url] [frames] [overlay…]` (P4.05a′, §6.15): the live view's latency, from a
+// frame's exposure end to the page's paint, on localhost, against a server already running; `cargo
+// xtask app` serves the release one on 8310. The overlays named are switched on first, by their
+// buttons' names, as `Histogram Saturation Profiles` (P4.05b″). Outside the specs, as timings
+// under the gates' load are noise. It opens the Control tab in Chromium, starts the camera if it
+// is stopped, and times each frame drawn:
 // - exposure end to paint: the header's exposure end in UTC, from the server's clock, against
 //   the page's clock just after the frame is painted. Its Chromium runs in WSL, beside the
 //   server, so the two are one clock, but for the server's mapping of its own to UTC, which WSL's
 //   steps can move (R11). A browser on Windows has another clock, seconds away (ADR-0040);
 // - the server's exposure to acknowledgement, on its clock alone, as the next header says it. The
 //   acknowledgement leaves as the frame is drawn, so the two agree when the clocks do: a check
-//   on the first.
+//   on the first. Their medians more than 100 ms apart say the clocks disagree, and no verdict
+//   is given (P4.05b).
 import { chromium } from '@playwright/test'
 
 const url = process.argv[2] ?? 'http://127.0.0.1:8310'
 const frames = Number(process.argv[3] ?? 200)
+const overlays = process.argv.slice(4)
 /** Frames skipped at the start, while the stream and the page settle. */
 const SKIPPED = 10
 /** §6.15's budget, exposure end to the browser's paint, ms. */
 const BUDGET = 100
+/** How far the medians of exposure end to paint and the server's exposure to acknowledgement may
+ * be apart before the clocks are taken to disagree, ms: the acknowledgement leaves as the frame is
+ * drawn, a paint before. */
+const AGREE = 100
 
 /** A frame, timed: each on the page's clock, as epoch ms, but `latency`, the server's alone. */
 interface Timed {
@@ -80,6 +87,8 @@ try {
   const streams = async () => (await (await fetch(`${url}/camera/streaming`)).json()) as boolean
   const started = !(await streams())
   if (started) await page.getByRole('button', { name: 'Start' }).click()
+  // From the keyboard: a notice may cover the toolbar's right end.
+  for (const name of overlays) await page.getByRole('button', { name, exact: true }).press('Enter')
   const begun = Date.now()
   const count = () => page.evaluate(() => (window as unknown as { timed: unknown[] }).timed.length)
   while ((await count()) < SKIPPED + frames) await new Promise((wait) => setTimeout(wait, 250))
@@ -101,8 +110,16 @@ try {
       `  ${what}: median ${ms(percentile(values, 50))}, 95th percentile ${ms(percentile(values, 95))}, most ${ms(Math.max(...values))}`,
     )
   const p95 = percentile(toPaint, 95)
-  say(`  §6.15, at most ${BUDGET} ms at the 95th percentile: ${p95 <= BUDGET ? 'met' : 'missed'}`)
-  process.exitCode = p95 <= BUDGET ? 0 : 1
+  const apart = percentile(toPaint, 50) - percentile(server, 50)
+  if (server.length > 0 && Math.abs(apart) > AGREE) {
+    say(
+      `  the clocks disagree by ${ms(apart)}: the server's mapping to UTC has moved since it started, as WSL steps its clock (R11). Start the server again, and measure at once.`,
+    )
+    process.exitCode = 2
+  } else {
+    say(`  §6.15, at most ${BUDGET} ms at the 95th percentile: ${p95 <= BUDGET ? 'met' : 'missed'}`)
+    process.exitCode = p95 <= BUDGET ? 0 : 1
+  }
 } finally {
   await browser.close()
 }

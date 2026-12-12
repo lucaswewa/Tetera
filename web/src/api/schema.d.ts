@@ -1932,11 +1932,42 @@ export interface paths {
          * @description ## The live statistics of the camera's latest frame, up to 10 a second while it streams:
          *
          *     The live statistics of the camera's latest frame, up to 10 a second while it streams:
-         *     a histogram for each colour, the saturation mask (48 × 32), profiles through the middle
-         *     row and column, the whole frame's statistics, and a focus value.
+         *     a histogram for each colour, the saturation mask (48 × 32), profiles through a row and
+         *     a column, a region's statistics, and a focus value. `statistics_region` sets the row,
+         *     the column and the region, and each set says which they are of.
          */
         get: operations["get_property_preview_statistics_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/preview/statistics_region": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the live statistics are worked out over: the region, and the row and column of
+         * @description ## What the live statistics are worked out over: the region, and the row and column of
+         *
+         *     What the live statistics are worked out over: the region, and the row and column of
+         *     the profiles, in the frame's pixels.
+         */
+        get: operations["get_property_preview_statistics_region_get"];
+        /**
+         * Set What the live statistics are worked out over: the region, and the row and column of
+         * @description ## What the live statistics are worked out over: the region, and the row and column of
+         *
+         *     What the live statistics are worked out over: the region, and the row and column of
+         *     the profiles, in the frame's pixels.
+         */
+        put: operations["set_property_preview_statistics_region_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1953,7 +1984,7 @@ export interface paths {
         };
         /**
          * Stream
-         * @description The live preview: a WebSocket of frames, each a 72-byte header and a JPEG (ADR-0019).
+         * @description The live preview: a WebSocket of frames, each a 96-byte header and a JPEG (ADR-0019).
          *     The client sends its whole state as JSON, `{"width", "height", "roi", "quality",
          *     "max_rate", "ack"}`, when it changes and once it has painted each frame, by its
          *     sequence number; no more than two frames go unacknowledged.
@@ -5998,6 +6029,24 @@ export interface components {
             row_profile: number[][];
             /** @description Each colour down the profile's column. */
             column_profile: number[][];
+            /** @description The row the row profile runs along, in the frame's pixels. */
+            row: number;
+            /** @description The column the column profile runs down. */
+            column: number;
+            /**
+             * @description The region `roi` is of, in the frame's pixels: the one asked for, clipped to the frame,
+             *     or the whole frame. A client tells by it which region the statistics are of.
+             */
+            region: {
+                /** @description Its first column. */
+                x: number;
+                /** @description Its first row. */
+                y: number;
+                /** @description Its width in pixels. */
+                width: number;
+                /** @description Its height in pixels. */
+                height: number;
+            };
             /** @description Each colour's statistics in the region. */
             roi: {
                 /** @description The mean count. */
@@ -6017,6 +6066,27 @@ export interface components {
              */
             focus: number;
         } | null;
+        /**
+         * @description What the live statistics are worked out over, in the frame's pixels: each `null` for the
+         *     server's own. Written whole: what it leaves out is `null`.
+         */
+        preview_statistics_region_value: {
+            /** @description The region whose statistics are worked out; the whole frame when `null`. */
+            roi?: {
+                /** @description Its first column. */
+                x: number;
+                /** @description Its first row. */
+                y: number;
+                /** @description Its width in pixels. */
+                width: number;
+                /** @description Its height in pixels. */
+                height: number;
+            } | null;
+            /** @description The row the row profile runs along; the middle when `null`. */
+            row?: number | null;
+            /** @description The column the column profile runs down; the middle when `null`. */
+            column?: number | null;
+        };
         jobs_active_value: {
             /** @description Its id: a UUID v7, so ids sort by when their jobs were made. */
             id: string;
@@ -12273,6 +12343,59 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["preview_statistics_value"];
                     "text/event-stream": string;
+                };
+            };
+        };
+    };
+    get_property_preview_statistics_region_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Value of statistics_region */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["preview_statistics_region_value"];
+                };
+            };
+        };
+    };
+    set_property_preview_statistics_region_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["preview_statistics_region_value"];
+            };
+        };
+        responses: {
+            /** @description Property set successfully */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
