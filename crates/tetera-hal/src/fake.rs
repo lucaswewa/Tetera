@@ -89,6 +89,7 @@ impl FakeCamera {
                     bit_depths: vec![12, 8],
                     max_fps,
                     max_fps_16: max_fps,
+                    pixel_um: Some(2.4),
                 },
                 CameraMode {
                     id: 1,
@@ -98,6 +99,7 @@ impl FakeCamera {
                     bit_depths: vec![8, 12],
                     max_fps: max_fps * 2.0,
                     max_fps_16: max_fps * 2.0,
+                    pixel_um: Some(9.6),
                 },
             ],
             binnings: vec![Binning { x: 2, y: 2 }],

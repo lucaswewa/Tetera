@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-11
-- Phase: P4.06a
+- Phase: P4.06a; amended in P4.06a′ (2026-12-12): the view's ROI made the camera's, and a mode's pixel size, decisions 5 and 6
 
 ## Context
 
@@ -22,6 +22,8 @@
    - writes are made one at a time, under a lock held across the stop and the start.
 3. **A write while a hardware job runs is refused, naming the job** (Q85): `busy: <job> is using the camera, as job <id>`. A queued job doesn't hold the camera, and a compute job never does.
 4. **The camera panel shows `configured` and writes each setting to its own property,** so a refusal is shown at that field, in the camera's words. The trigger, which has no property of its own, is written with the configuration. Its choices and ranges come from the camera's capabilities.
+5. **The live view's ROI is made the camera's own** (P4.06a′). *Crop to ROI* turns the view's ROI, in frame pixels, into the camera's, in the mode's pixels before binning: offset by the region read out now, multiplied by the binning, and widened outward to the camera's `roi_step` on each axis, held inside the sensor. *Whole sensor* writes the configuration with its ROI cleared: teta-wot takes a property's body of `null` as no body, even for one that may be `null`. Both are offered only for a camera with an `roi_step`. The view fits each new frame, and places its ROI afresh in its middle.
+6. **A mode tells its pixel's size,** µm on the sensor, a binned mode's pixel being its sites together (`pixel_um`; unknown when absent). The µm without a calibration come from it (Q86).
 
 ## Consequences
 
@@ -29,13 +31,17 @@
   - A change reaches every page as it is made, with nothing read each second.
   - The exposure is changed in one step while watching the frames, which is what the Control tab is for.
   - A job's settings are its own until it ends.
+  - The camera reads out only the region looked at, and a smaller one sooner: the virtual camera's frames of half the rows come at 100 a second rather than 53.
 - **Costs:**
   - A write while streaming leaves a gap of a frame or two in the live view.
   - Each Thing with such settings keeps a mirror and a thread to follow its device's events.
   - The camera's `configured` and its functional properties say the same thing twice in its description.
+  - The virtual camera renders the whole sensor for a cut, so a crop costs it what the whole frame does.
+  - After a crop, the view's ROI is placed afresh, not kept on the same sample.
 - **To watch:**
   - A real camera that takes long to stop or start makes each write that long (M5's Tucsen).
   - A device whose events can be lost would leave its mirror stale; the HAL's channels don't lose events.
+  - The Tucsen's ROI step and its timing, and the pixel size its driver gives (M5).
 
 ## Alternatives considered
 

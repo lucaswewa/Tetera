@@ -5,7 +5,8 @@
 // camera's `streaming` says (P4.05a′). Zoomed by the wheel and the keys, panned by dragging, the
 // region shown asked for, and each frame drawn where the region it shows is (P4.05b). The
 // overlays switched from its toolbar, and the ROI placed, drawn with Shift, held in the frame,
-// and told to the server (P4.05b′).
+// and told to the server (P4.05b′). The ROI made the camera's own, and cleared, for a camera
+// that takes one (P4.06a′).
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -47,6 +48,7 @@ const strings = () =>
           lowered: '{width}×{height} q{quality} lowered',
           refusedRegion: 'not taken: {why}',
           refusedPoint: 'point not taken: {why}',
+          refusedCrop: 'crop not taken: {why}',
         },
       },
     },
@@ -896,6 +898,231 @@ describe('the live view', () => {
         expect(notices()[0]![1]).toMatch(/^point not taken: .*past it/)
         here.value = false
         await vi.waitFor(() => expect(world.regions.at(-1)).toEqual(told(null)))
+      })
+
+      describe("and the camera's own ROI", () => {
+        const cropOf = (live: () => ReturnType<ReturnType<typeof view>['live']>, which: string) =>
+          live().get(`[data-crop="${which}"]`)
+        type World = ReturnType<typeof view>['world']
+        /** The view on an 800 × 600 canvas, the camera reading out the whole of mode 0, 912 ×
+         * 608, its first frame `first` drawn whole, and its socket open and telling it;
+         * `arrange` changes the camera first, before the view reads it. */
+        async function cropping(arrange: (world: World) => void = () => undefined, first = FRAME) {
+          vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockReturnValue(
+            new DOMRect(0, 0, 800, 600),
+          )
+          const shown = view()
+          shown.world.config = { ...shown.world.config, mode: 0 }
+          arrange(shown.world)
+          shown.tells(1, { shown: { frame: first, region: { x: 0, y: 0, ...first } } })
+          await vi.waitFor(() => expect(shown.live().attributes('data-drawn')).toBe('1'))
+          shown.socket().open()
+          await flushPromises()
+          shown.tellConfigured()
+          await vi.waitFor(() => expect(shown.live().find('[data-crop="roi"]').exists()).toBe(true))
+          return { ...shown, frame: () => shown.live().get('.frame') }
+        }
+        /** The camera now reading out `roi`, told, and its first frame, `frame` in size. */
+        async function nowReads(
+          shown: Awaited<ReturnType<typeof cropping>>,
+          roi: Box | null,
+          frame: { width: number; height: number },
+          sequence: number,
+        ) {
+          shown.world.config = { ...shown.world.config, roi }
+          shown.tellConfigured()
+          shown.tells(sequence, { shown: { frame, region: { x: 0, y: 0, ...frame } } })
+          await vi.waitFor(() => expect(shown.live().attributes('data-drawn')).toBe(`${sequence}`))
+        }
+
+        it('are offered for a camera that takes one: Crop once the ROI is on, Whole once it is set', async () => {
+          const { live, world, tellConfigured } = await cropping()
+          const group = live().get('.sensor')
+          expect(group.attributes()).toMatchObject({ role: 'group', 'aria-label': 'live.sensor' })
+          expect(group.findAll('button').map((b) => b.text())).toEqual([
+            'live.cropToRoi',
+            'live.wholeSensor',
+          ])
+          expect(cropOf(live, 'roi').attributes('disabled')).toBeDefined()
+          expect(cropOf(live, 'whole').attributes('disabled')).toBeDefined()
+          await switchOf(live, 'roi').trigger('click')
+          expect(cropOf(live, 'roi').attributes('disabled')).toBeUndefined()
+          world.config = { ...world.config, roi: { x: 0, y: 0, width: 456, height: 304 } }
+          tellConfigured()
+          await flushPromises()
+          expect(cropOf(live, 'whole').attributes('disabled')).toBeUndefined()
+        })
+
+        it('are not offered for a camera that takes none', async () => {
+          vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockReturnValue(
+            new DOMRect(0, 0, 800, 600),
+          )
+          const { live, world, tells, asked } = view()
+          world.capabilities.roi_step = null
+          tells(1, { shown: WHOLE })
+          await vi.waitFor(() => expect(live().attributes('data-drawn')).toBe('1'))
+          await vi.waitFor(() => expect(asked).toContain('GET /camera/capabilities'))
+          await flushPromises()
+          expect(live().find('.sensor').exists()).toBe(false)
+        })
+
+        it("crop to the view's ROI, a crop inside a crop where it shows, and back to the whole sensor", async () => {
+          const shown = await cropping()
+          const { live, world } = shown
+          await switchOf(live, 'roi').trigger('click')
+          // The ROI placed in the middle, on the step already: the camera's as it is.
+          expect(roiOf(live)).toEqual({ x: 228, y: 152, width: 456, height: 304 })
+          await cropOf(live, 'roi').trigger('click')
+          await vi.waitFor(() =>
+            expect(world.written).toEqual([['roi', { x: 228, y: 152, width: 456, height: 304 }]]),
+          )
+          // The cropped frame comes: the view fits it, and the ROI is placed afresh on it.
+          const cut = { width: 456, height: 304 }
+          await nowReads(shown, { x: 228, y: 152, ...cut }, cut, 2)
+          expect(live().attributes('data-frame')).toBe('456×304')
+          expect(roiOf(live)).toEqual({ x: 114, y: 76, width: 228, height: 152 })
+          // A crop inside it is offset by the region read out now.
+          await cropOf(live, 'roi').trigger('click')
+          await vi.waitFor(() =>
+            expect(world.written.at(-1)).toEqual([
+              'roi',
+              { x: 228 + 114, y: 152 + 76, width: 228, height: 152 },
+            ]),
+          )
+          await nowReads(
+            shown,
+            { x: 342, y: 228, width: 228, height: 152 },
+            { width: 228, height: 152 },
+            3,
+          )
+          // Written with the configuration: teta-wot takes a body of `null` for none.
+          await cropOf(live, 'whole').trigger('click')
+          await vi.waitFor(() =>
+            expect(world.written.at(-1)).toEqual(['config', { ...world.config, roi: null }]),
+          )
+          await nowReads(shown, null, FRAME, 4)
+          expect(live().attributes('data-frame')).toBe('912×608')
+          expect(roiOf(live)).toEqual({ x: 228, y: 152, width: 456, height: 304 })
+          expect(cropOf(live, 'whole').attributes('disabled')).toBeDefined()
+          // A new size no crop here made, as a mode chosen elsewhere: the ROI held within it.
+          const other = { width: 456, height: 304 }
+          shown.tells(5, { shown: { frame: other, region: { x: 0, y: 0, ...other } } })
+          await vi.waitFor(() => expect(live().attributes('data-drawn')).toBe('5'))
+          expect(roiOf(live)).toEqual(within({ x: 228, y: 152, width: 456, height: 304 }, other))
+        })
+
+        it('widen an ROI off the step outward to it', async () => {
+          const { live, world, frame } = await cropping()
+          await switchOf(live, 'roi').trigger('click')
+          // Drawn with Shift from (101, 51) to (300, 250) on the fitted frame: odd pixels.
+          const look = fitted(FRAME, CANVAS)
+          const from = toFrame(look, { x: 101, y: 51 })
+          const to = toFrame(look, { x: 300, y: 250 })
+          await pointer(frame().element, 'pointerdown', 101, 51, { shiftKey: true })
+          await pointer(frame().element, 'pointermove', 300, 250, { shiftKey: true })
+          await pointer(frame().element, 'pointerup', 300, 250, { shiftKey: true })
+          const drawnRoi = spanned(from, to, FRAME)
+          expect(roiOf(live)).toEqual(drawnRoi)
+          await cropOf(live, 'roi').trigger('click')
+          const even = (n: number) => Math.floor(n / 2) * 2
+          const x = even(drawnRoi.x)
+          const y = even(drawnRoi.y)
+          await vi.waitFor(() =>
+            expect(world.written.at(-1)).toEqual([
+              'roi',
+              {
+                x,
+                y,
+                width: Math.ceil((drawnRoi.x + drawnRoi.width) / 2) * 2 - x,
+                height: Math.ceil((drawnRoi.y + drawnRoi.height) / 2) * 2 - y,
+              },
+            ]),
+          )
+        })
+
+        it('hold the region inside the sensor of the mode read out', async () => {
+          // Mode 2, 304 × 202, on a step of 4: its last whole step down ends at row 200.
+          const two = { width: 304, height: 202 }
+          const { live, world, frame } = await cropping((w) => {
+            w.capabilities.roi_step = [4, 4]
+            w.config = { ...w.config, mode: 2 }
+          }, two)
+          await switchOf(live, 'roi').trigger('click')
+          // Drawn with Shift from the middle past the canvas's corner: to the frame's.
+          const look = fitted(two, CANVAS)
+          const drawnRoi = spanned(
+            toFrame(look, { x: 400, y: 300 }),
+            toFrame(look, { x: 799, y: 599 }),
+            two,
+          )
+          await pointer(frame().element, 'pointerdown', 400, 300, { shiftKey: true })
+          await pointer(frame().element, 'pointermove', 799, 599, { shiftKey: true })
+          await pointer(frame().element, 'pointerup', 799, 599, { shiftKey: true })
+          expect(roiOf(live)).toEqual(drawnRoi)
+          expect(drawnRoi.y + drawnRoi.height).toBe(202)
+          await cropOf(live, 'roi').trigger('click')
+          const x = Math.floor(drawnRoi.x / 4) * 4
+          const y = Math.floor(drawnRoi.y / 4) * 4
+          await vi.waitFor(() =>
+            expect(world.written.at(-1)).toEqual([
+              'roi',
+              { x, y, width: 304 - x, height: 200 - y },
+            ]),
+          )
+        })
+
+        it('take one crop at a time, Crop disabled until the camera answers', async () => {
+          const { live, world, release } = await cropping()
+          await switchOf(live, 'roi').trigger('click')
+          world.holding = true
+          await cropOf(live, 'roi').trigger('click')
+          await vi.waitFor(() => expect(world.written).toHaveLength(1))
+          expect(cropOf(live, 'roi').attributes('disabled')).toBeDefined()
+          await cropOf(live, 'roi').trigger('click')
+          release()
+          await flushPromises()
+          expect(world.written).toHaveLength(1)
+          expect(cropOf(live, 'roi').attributes('disabled')).toBeUndefined()
+        })
+
+        it('have no ROI to crop once it is switched off, even one being drawn', async () => {
+          const { live, frame } = await cropping()
+          await switchOf(live, 'roi').trigger('click')
+          await pointer(frame().element, 'pointerdown', 100, 100, { shiftKey: true })
+          await pointer(frame().element, 'pointermove', 300, 250, { shiftKey: true })
+          expect(roiOf(live)).toBeDefined()
+          await switchOf(live, 'roi').trigger('click')
+          await pointer(frame().element, 'pointermove', 400, 300, { shiftKey: true })
+          await pointer(frame().element, 'pointerup', 400, 300, { shiftKey: true })
+          expect(roiOf(live)).toBeUndefined()
+          expect(cropOf(live, 'roi').attributes('disabled')).toBeDefined()
+        })
+
+        it('read the capabilities once in ten minutes, not each second: they do not change', async () => {
+          vi.useFakeTimers({
+            toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+          })
+          const { asked } = view()
+          const reads = () => asked.filter((a) => a === 'GET /camera/capabilities').length
+          await vi.advanceTimersByTimeAsync(100)
+          expect(reads()).toBe(1)
+          await vi.advanceTimersByTimeAsync(5_000)
+          expect(reads()).toBe(1)
+        })
+
+        it('say when the camera refuses the crop, in its words, and keep the ROI', async () => {
+          const { live, world, notices } = await cropping()
+          await switchOf(live, 'roi').trigger('click')
+          world.refusingSetting.roi = 'busy: scan is using the camera, as job 7'
+          await cropOf(live, 'roi').trigger('click')
+          await vi.waitFor(() => expect(notices()).toHaveLength(1))
+          expect(notices()[0]).toEqual([
+            'warning',
+            expect.stringMatching(/^crop not taken: .*busy: scan is using the camera, as job 7/),
+          ])
+          expect(roiOf(live)).toEqual({ x: 228, y: 152, width: 456, height: 304 })
+          expect(cropOf(live, 'roi').attributes('disabled')).toBeUndefined()
+        })
       })
     })
   })

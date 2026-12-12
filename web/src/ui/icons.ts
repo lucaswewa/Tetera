@@ -11,9 +11,11 @@ import close from '@material-symbols/svg-300/outlined/close.svg?raw'
 import cancel from '@material-symbols/svg-300/outlined/cancel.svg?raw'
 import cloudOff from '@material-symbols/svg-300/outlined/cloud_off.svg?raw'
 import contrast from '@material-symbols/svg-300/outlined/contrast.svg?raw'
+import crop from '@material-symbols/svg-300/outlined/crop.svg?raw'
 import cropFree from '@material-symbols/svg-300/outlined/crop_free.svg?raw'
 import darkMode from '@material-symbols/svg-300/outlined/dark_mode.svg?raw'
 import error from '@material-symbols/svg-300/outlined/error.svg?raw'
+import fullscreen from '@material-symbols/svg-300/outlined/fullscreen.svg?raw'
 import centreFocus from '@material-symbols/svg-300/outlined/filter_center_focus.svg?raw'
 import gridOn from '@material-symbols/svg-300/outlined/grid_on.svg?raw'
 import help from '@material-symbols/svg-300/outlined/help.svg?raw'
@@ -91,6 +93,9 @@ const FILES = {
   histogram: barChart,
   saturation: brightnessAlert,
   profiles: showChart,
+  // The camera's ROI made its own, and cleared (P4.06a′).
+  crop,
+  'whole-sensor': fullscreen,
 } as const
 
 /** The app's names for its icons. */

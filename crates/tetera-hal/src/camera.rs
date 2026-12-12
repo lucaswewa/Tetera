@@ -27,6 +27,11 @@ pub struct CameraMode {
     /// The same in 16-bit words, 12 or 16 bits a sample: as fast, or slower where the link
     /// carries twice the bytes.
     pub max_fps_16: f64,
+    /// A pixel's size on the sensor in this mode, µm, a binned mode's pixel being its sites
+    /// together; unknown when `None` (P4.06a′). With the objective's magnification it gives a
+    /// pixel's size on the slide before any calibration (Q86).
+    #[serde(default)]
+    pub pixel_um: Option<f64>,
 }
 
 impl CameraMode {
@@ -296,6 +301,7 @@ mod tests {
                     bit_depths: vec![12, 8],
                     max_fps: 30.0,
                     max_fps_16: 15.0,
+                    pixel_um: None,
                 },
                 CameraMode {
                     id: 3,
@@ -305,6 +311,7 @@ mod tests {
                     bit_depths: vec![8],
                     max_fps: 60.0,
                     max_fps_16: 60.0,
+                    pixel_um: None,
                 },
             ],
             binnings: vec![Binning { x: 2, y: 2 }],
@@ -508,6 +515,21 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<CameraCapabilities>(&json).unwrap(),
             c
+        );
+        // A mode's pixel size, kept; and a mode described without one, as before P4.06a′, read
+        // as unknown.
+        let mut sized = c.modes[0].clone();
+        sized.pixel_um = Some(2.4);
+        let json = serde_json::to_value(&sized).unwrap();
+        assert_eq!(json["pixel_um"], 2.4);
+        assert_eq!(serde_json::from_value::<CameraMode>(json).unwrap(), sized);
+        let mut older = serde_json::to_value(&c.modes[0]).unwrap();
+        older.as_object_mut().unwrap().remove("pixel_um");
+        assert_eq!(
+            serde_json::from_value::<CameraMode>(older)
+                .unwrap()
+                .pixel_um,
+            None
         );
         let config = CameraConfig {
             roi: Some(Rect::new(4, 2, 8, 4)),
