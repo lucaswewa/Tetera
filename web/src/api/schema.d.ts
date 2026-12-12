@@ -1289,8 +1289,8 @@ export interface paths {
          *
          *     Starts moving along `axis` at `speed` µm/s, below zero to go back, until `stop_jog`,
          *     `halt`, the end of the travel, or `hold_ms` without being asked for again. Asked for
-         *     again along the same axis and the same way while it jogs, it goes on, held anew; another
-         *     axis or way is refused until it stops. It ends once the jog has started.
+         *     again along the same axis at the same speed while it jogs, it goes on, held anew; any
+         *     other jog is refused until it stops. It ends once the jog has started.
          *
          *     ## Important note
          *
