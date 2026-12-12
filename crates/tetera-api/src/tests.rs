@@ -697,6 +697,20 @@ async fn a_stage_alarm_is_a_hardware_error_and_homing_clears_it() {
         json!({"imperfection": "stage_alarm"}),
     )
     .await;
+    // The alarm, and why, as the stage said it.
+    let alarm = stepping(&instrument, async {
+        for _ in 0..3_000 {
+            let alarm = client.get("/stage/alarm").await.json();
+            if alarm.is_string() {
+                return alarm;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        Value::Null
+    })
+    .await;
+    assert_eq!(alarm, "an alarm stopped the stage");
+    assert_eq!(client.get("/stage/state").await.json(), "alarm");
     let refused = stepping(
         &instrument,
         invoke(&client, "/stage/move_by", json!({"dx": 100.0})),
@@ -708,6 +722,11 @@ async fn a_stage_alarm_is_a_hardware_error_and_homing_clears_it() {
     let homed = stepping(&instrument, invoke(&client, "/stage/home", json!({}))).await;
     assert_eq!(homed["status"], "completed", "{homed}");
     assert_eq!(xyz(&homed["output"]["position"]), [0.0, 0.0, 0.0]);
+    assert_eq!(
+        client.get("/stage/alarm").await.json(),
+        Value::Null,
+        "homed"
+    );
     let moved = stepping(
         &instrument,
         invoke(&client, "/stage/move_by", json!({"dx": 100.0})),

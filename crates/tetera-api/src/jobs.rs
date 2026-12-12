@@ -11,10 +11,25 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 use teta_wot::prelude::*;
-use tetera_jobs::{Job, JobService, JobsConfig};
+use tetera_core::Error;
+use tetera_jobs::{Job, JobKind, JobService, JobState, JobsConfig};
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Why the `device` can't be used now: the hardware job running, if one is, named, and what to
+/// do once it has ended, `then` (ADR-0041). The camera's writes and the stage's moves share it;
+/// a queued job doesn't hold the instrument, and a compute job never does.
+pub(crate) fn holding(jobs: &JobService, device: &str, then: &str) -> Option<Error> {
+    let running = jobs
+        .active()
+        .into_iter()
+        .find(|j| j.kind == JobKind::Hardware && j.state == JobState::Running)?;
+    Some(Error::busy(format!(
+        "{} is using the {device}, as job {}; {then} when the job has ended",
+        running.name, running.id
+    )))
 }
 
 /// The job service's options: `[jobs]`.

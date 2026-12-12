@@ -288,6 +288,203 @@
         }
       }
     },
+    "stage": {
+      "id": "urn:uuid:f2a9dbf4-842d-5e05-b77f-ec06435e1b78",
+      "title": "StageThing",
+      "description": "The motorised stage.",
+      "forms": [
+        {
+          "href": "/stage/properties",
+          "op": ["readallproperties", "writemultipleproperties"]
+        },
+        {
+          "href": "/stage/properties",
+          "op": ["observeallproperties", "unobserveallproperties"],
+          "subprotocol": "sse"
+        },
+        {
+          "href": "/stage/actions",
+          "op": ["queryallactions"]
+        }
+      ],
+      "properties": {
+        "position": {
+          "description": "Where the stage is, µm.",
+          "title": "Where the stage is, µm.",
+          "writeOnly": false,
+          "readOnly": true,
+          "default": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "type": "object",
+          "forms": [
+            {
+              "href": "/stage/position",
+              "op": ["readproperty"]
+            },
+            {
+              "href": "/stage/position",
+              "op": ["observeproperty", "unobserveproperty"],
+              "subprotocol": "sse"
+            },
+            {
+              "href": "ws://127.0.0.1:8311/stage/ws",
+              "op": ["observeproperty"]
+            }
+          ],
+          "observable": true
+        },
+        "state": {
+          "description": "What it is doing: idle, moving, jogging, homing, or in alarm.",
+          "title": "What it is doing: idle, moving, jogging, homing, or in alarm.",
+          "writeOnly": false,
+          "readOnly": true,
+          "default": "idle",
+          "forms": [
+            {
+              "href": "/stage/state",
+              "op": ["readproperty"]
+            },
+            {
+              "href": "/stage/state",
+              "op": ["observeproperty", "unobserveproperty"],
+              "subprotocol": "sse"
+            },
+            {
+              "href": "ws://127.0.0.1:8311/stage/ws",
+              "op": ["observeproperty"]
+            }
+          ],
+          "observable": true
+        },
+        "alarm": {
+          "description": "Why the stage is in alarm, as it said, while it is; `null` when it isn't.",
+          "title": "Why the stage is in alarm, as it said, while it is; `null` when it isn't.",
+          "writeOnly": false,
+          "readOnly": true,
+          "forms": [
+            {
+              "href": "/stage/alarm",
+              "op": ["readproperty"]
+            },
+            {
+              "href": "/stage/alarm",
+              "op": ["observeproperty", "unobserveproperty"],
+              "subprotocol": "sse"
+            },
+            {
+              "href": "ws://127.0.0.1:8311/stage/ws",
+              "op": ["observeproperty"]
+            }
+          ],
+          "observable": true
+        },
+        "speed": {
+          "description": "The speed of a move that names none, µm/s.",
+          "title": "The speed of a move that names none, µm/s.",
+          "writeOnly": false,
+          "readOnly": false,
+          "default": 5000.0,
+          "type": "number",
+          "forms": [
+            {
+              "href": "/stage/speed",
+              "op": ["readproperty", "writeproperty"]
+            },
+            {
+              "href": "/stage/speed",
+              "op": ["observeproperty", "unobserveproperty"],
+              "subprotocol": "sse"
+            },
+            {
+              "href": "ws://127.0.0.1:8311/stage/ws",
+              "op": ["observeproperty"]
+            }
+          ],
+          "observable": true
+        },
+        "capabilities": {
+          "description": "What the stage can do: its axes, their travel and fastest speeds, its resolution.",
+          "title": "What the stage can do: its axes, their travel and fastest speeds, its resolution.",
+          "writeOnly": false,
+          "readOnly": true,
+          "type": "object",
+          "forms": [
+            {
+              "href": "/stage/capabilities",
+              "op": ["readproperty"]
+            }
+          ]
+        }
+      },
+      "actions": {
+        "move_to": {
+          "description": "Moves to (`x`, `y`, `z`) µm at `speed` µm/s, or at the stage's `speed`, and ends when\nthe stage is still there: its reading then. Cancelling it stops the stage.",
+          "title": "Moves to (`x`, `y`, `z`) µm at `speed` µm/s, or at the stage's `speed`, and ends when",
+          "forms": [
+            {
+              "href": "/stage/move_to",
+              "op": ["invokeaction"]
+            },
+            {
+              "href": "/action_invocations/{id}",
+              "op": ["queryaction", "cancelaction"]
+            }
+          ],
+          "uriVariables": {
+            "id": {
+              "title": "Invocation ID",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        },
+        "home": {
+          "description": "Homes the stage, which clears an alarm, and ends when it is home: its reading then.",
+          "title": "Homes the stage, which clears an alarm, and ends when it is home: its reading then.",
+          "forms": [
+            {
+              "href": "/stage/home",
+              "op": ["invokeaction"]
+            },
+            {
+              "href": "/action_invocations/{id}",
+              "op": ["queryaction", "cancelaction"]
+            }
+          ],
+          "uriVariables": {
+            "id": {
+              "title": "Invocation ID",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        },
+        "halt": {
+          "description": "Stops whatever the stage is doing: its reading once it is still. Never refused. (`stop`\nis the Thing's own, for the server to stop it.)",
+          "title": "Stops whatever the stage is doing: its reading once it is still. Never refused. (`stop`",
+          "forms": [
+            {
+              "href": "/stage/halt",
+              "op": ["invokeaction"]
+            },
+            {
+              "href": "/action_invocations/{id}",
+              "op": ["queryaction", "cancelaction"]
+            }
+          ],
+          "uriVariables": {
+            "id": {
+              "title": "Invocation ID",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
     "status": {
       "id": "urn:uuid:378d4db5-0c27-5125-8eda-1d456fdffadd",
       "title": "StatusThing",

@@ -26,8 +26,8 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P4.05b′ | The crosshair and the ROI | Done | [P4.05b′](P4.05b2-the-crosshair-and-the-roi.md) |
 | P4.05b″ | The histogram, saturation and the profiles | Done | [P4.05b″](P4.05b3-the-histogram-saturation-and-the-profiles.md) |
 | P4.06a | The camera panel | Done | [P4.06a](P4.06a-the-camera-panel.md) |
-| P4.06a′ | The camera's ROI | In review | [P4.06a′](P4.06a2-the-cameras-roi.md) |
-| P4.06b | The stage panel | Not started | |
+| P4.06a′ | The camera's ROI | Done | [P4.06a′](P4.06a2-the-cameras-roi.md) |
+| P4.06b | The stage panel | In review | [P4.06b](P4.06b-the-stage-panel.md) |
 | P4.06b′ | Stepping and jogging, by buttons and keys | Not started | |
 | P4.06c | The objective, the light and the scale, and Checkpoint E | Not started | |
 | P4.07a | The scan's form and its plan | Not started | |

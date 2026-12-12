@@ -2,7 +2,8 @@
 // A number, typed (ADR-0038): the app's own, as reka-ui's moved a value into its range unsaid
 // and read numbers by the computer's locale. It commits on Enter or when it loses focus; a value
 // that isn't a number, has a comma, or is out of range is refused, and it says why, aloud too;
-// Escape takes back what was typed; the arrows step it.
+// Escape takes back what was typed; the arrows step it. It tells when a refusal is gone, so a
+// form can wait for its fields (P4.06b).
 import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { CONTROL_DEFAULTS, useControl, type ControlProps } from './control'
@@ -13,7 +14,7 @@ const props = withDefaults(
   { ...CONTROL_DEFAULTS, min: undefined, max: undefined, step: 1 },
 )
 const value = defineModel<number>({ required: true })
-const emit = defineEmits<{ refused: [refusal: Refusal] }>()
+const emit = defineEmits<{ refused: [refusal: Refusal]; settled: [] }>()
 const { t } = useI18n()
 
 const draft = ref(formatNumber(value.value))
@@ -32,6 +33,11 @@ const said = computed(() => {
   if (r.reason === 'below') return t('controls.refused.below', { min: formatNumber(r.min) })
   if (r.reason === 'above') return t('controls.refused.above', { max: formatNumber(r.max) })
   return t(r.reason === 'comma' ? 'controls.refused.comma' : 'controls.refused.notANumber')
+})
+
+// A refusal gone, however it went.
+watch(refusal, (now) => {
+  if (now === undefined) emit('settled')
 })
 
 // A value set from outside is shown, and whatever was refused is gone.
