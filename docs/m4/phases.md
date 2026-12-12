@@ -2038,10 +2038,10 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
 
 | | |
 |---|---|
-| Changes | `web/`: `features/workflows/`, `features/scan/`, `app/` |
+| Changes | `web/`: `features/workflows/`, `features/scan/`, `app/`; `xtask/`: the fixture the specs run |
 | Depends on | P4.07c |
 | ADRs | — |
-| Gates | G1, G1w |
+| Gates | G1, G1w, and G2, as the gate's code changes |
 | First estimate | At P4.07c's split: code 460 (what can be run, and its run followed 150; its form, buttons and result 200; the tab's choice 60; strings 50) · tests 660 (units 400; specs and pictures 210; the mutants' 50) · examples 0 · docs-as-code 0 · glue 0 = **1,120** (1,460 at ×1.3) |
 
 **Goal.** Any extension's workflow run from the Scan tab.
