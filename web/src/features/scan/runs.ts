@@ -38,7 +38,7 @@ export const useRuns = defineStore('scan-runs', () => {
       })
       // Told of already, as its first tile may be under way.
       if (run.value?.job !== job.id) run.value = begun(job.id, plan)
-      asked.value = undefined
+      // Over already, it may never be told among the active jobs.
       await settle()
     } finally {
       starting = false
@@ -60,7 +60,10 @@ export const useRuns = defineStore('scan-runs', () => {
   /** Takes a step the server tells: of the run, or of one started elsewhere. */
   function tell(now: Running | null | undefined): void {
     if (!now) return
-    const mine = run.value?.job === now.job ? run.value : begun(now.job)
+    const known = run.value?.job === now.job
+    const mine = known && run.value ? run.value : begun(now.job)
+    // What was asked was of the one before it.
+    if (!known) asked.value = undefined
     // One told late, after its end.
     if (isOver(mine)) return
     run.value = told(mine, now)

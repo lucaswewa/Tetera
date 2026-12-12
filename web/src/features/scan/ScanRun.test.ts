@@ -105,7 +105,8 @@ async function tab(world: World = scanWorld(), project = 'liver', made = plan) {
 
 describe('a scan started', () => {
   it('goes into its project under its name, as the form has it, and is followed', async () => {
-    const { pinia, started, press, state, said, about, step, filled, mark } = await tab()
+    const { shown, pinia, started, press, state, said, about, step, filled, mark } = await tab()
+    expect(shown.find('.first').exists()).toBe(true)
     useScan(pinia).form.name = '  Slide 4 '
     await press('start')
     expect(started).toEqual([
@@ -114,6 +115,7 @@ describe('a scan started', () => {
     expect(started[0]).toMatchObject({ pattern: { kind: 'snake' }, autofocus: { at: 'never' } })
     expect([state(), said(), about().exists()]).toEqual(['queued', 'waits', false])
     expect([filled(), mark().attributes('data-mark')]).toEqual(['', 'next'])
+    expect(shown.find('.first').exists()).toBe(false)
     await step(plan, 2)
     expect([state(), said(), about().text()]).toEqual([
       'running',
@@ -162,6 +164,13 @@ describe('a scan started', () => {
     await press('start')
     expect(started).toHaveLength(2)
     expect(run().exists()).toBe(true)
+  })
+
+  it('over before it is told of, is said so', async () => {
+    const { world, press, said } = await tab()
+    world.job = scanJob({ state: 'failed', error: 'no disk' })
+    await press('start')
+    expect(said()).toBe('tile 1 of 6: no disk')
   })
 
   it('is started once, though the button is pressed twice', async () => {
@@ -220,6 +229,16 @@ describe('a scan running', () => {
     expect(button('resume')).toBeDefined()
   })
 
+  it('paused here and resumed elsewhere, says it goes on', async () => {
+    const { press, said, step } = await tab()
+    await press('start')
+    await step(plan, 1)
+    await press('pause')
+    await step(plan, 2, { paused: true, message: 'paused' })
+    await step(plan, 2)
+    expect(said()).toBe('scanning')
+  })
+
   it('refused a pause, says why and goes on', async () => {
     const { world, pinia, press, said, step } = await tab()
     await press('start')
@@ -267,6 +286,27 @@ describe('a scan running', () => {
     expect(asked.filter((call) => call === 'GET /scan/plan')).toHaveLength(1)
   })
 
+  it('gives way to another’s, its own plan read and nothing asked of it', async () => {
+    const [first, second] = [planOf(AREA, [4, 2], 16), planOf(AREA, [5, 1], 10)]
+    const { world, press, button, said, about, step } = await tab()
+    await press('start')
+    await press('cancel')
+    let release = (): void => undefined
+    world.slow['/scan/plan'] = new Promise((go) => (release = go))
+    await step(plan, 0)
+    expect(said()).toBe('cancelling')
+    world.slow = {}
+    world.running = second
+    await step(second, 1, { job: 'j2' })
+    expect([said(), about().text()]).toEqual(['scanning', 'tile 2 of 5, 8 s left'])
+    expect(button('pause')).toBeDefined()
+    // The first's plan, late, isn't taken for the second's.
+    world.running = first
+    release()
+    await flushPromises()
+    expect(about().text()).toBe('tile 2 of 5, 8 s left')
+  })
+
   it('whose plan can’t be read, is followed without, and asked for again', async () => {
     const own = planOf(AREA, [4, 2], 16)
     const { world, shown, asked, state, about, step } = await tab()
@@ -279,6 +319,33 @@ describe('a scan running', () => {
     world.running = own
     await step(own, 2)
     expect([about().text(), read()]).toEqual(['tile 3 of 8, 12 s left', 2])
+  })
+})
+
+describe('the tab come back to', () => {
+  it('finds its scan running, and asks for no plan', async () => {
+    const { shown, pinia, press, step, planned, provide } = await tab()
+    await press('start')
+    await step(plan, 3)
+    shown.unmount()
+    const before = planned.length
+    const again = mount(ScanTab, { global: { plugins: [strings(), pinia], provide } })
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(10 * AFTER)
+    expect(again.get('[data-run]').attributes('data-run')).toBe('running')
+    expect(again.get('[data-about]').text()).toBe('tile 4 of 6, 6 s left')
+    expect(planned).toHaveLength(before)
+  })
+
+  it('keeps a running scan though its form changes, as when it is first placed', async () => {
+    const { pinia, press, step, state, about } = await tab()
+    await press('start')
+    await step(plan, 2)
+    useScan(pinia).form.settle = 80
+    await flushPromises()
+    expect([state(), about().text()]).toEqual(['running', 'tile 3 of 6, 8 s left'])
+    useRuns(pinia).clear()
+    expect(state()).toBe('running')
   })
 })
 
@@ -409,12 +476,5 @@ describe('the focus', () => {
     typing.focus()
     await press('back')
     expect(document.activeElement).toBe(typing)
-  })
-
-  it('is kept by the run when the tab is left for another, which holds it', async () => {
-    const { shown, pinia, press } = await tab()
-    await press('start')
-    shown.unmount()
-    expect(useRuns(pinia).busy).toBe(true)
   })
 })

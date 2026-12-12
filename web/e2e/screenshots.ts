@@ -53,6 +53,27 @@ async function typeIn(page: Page, name: string, text: string) {
   await input.press('Enter')
 }
 
+/** A scan started into project *Liver*, made if it isn't there, once `set` has set its form. */
+async function scanning(page: Page, set: () => Promise<void>) {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await act(page, '/datasets/create_project', { name: 'Liver' })
+  await page.reload()
+  await page.locator('[data-plan="planned"]').waitFor({ timeout: 30_000 })
+  await set()
+  await page.locator('[data-field="project"]').getByRole('combobox').click()
+  await page.getByRole('option', { name: 'Liver' }).click()
+  await page.locator('[data-field="name"] input').fill('Slide 4')
+  // Pressed until it takes: it waits while the plan is asked again.
+  const run = page.locator('[data-run]')
+  while ((await run.count()) === 0) {
+    await page
+      .getByRole('button', { name: 'Start the scan' })
+      .click({ timeout: 2_000 })
+      .catch(() => undefined)
+    await run.waitFor({ timeout: 1_000 }).catch(() => undefined)
+  }
+}
+
 /** The pointer over the canvas, `x` and `y` its width and height from its middle. */
 async function pointAt(page: Page, x: number, y: number) {
   const box = (await page.locator('.live canvas').boundingBox())!
@@ -435,6 +456,44 @@ const PAGES: Record<string, Record<string, Shot>> = {
         await panel.getByRole('button', { name: 'Home' }).focus()
         await panel.locator('[data-field="speed"]').scrollIntoViewIfNeeded()
         await page.keyboard.press('Shift')
+      },
+    },
+  },
+  'p4.07b': {
+    // An area's scan paused: its tiles taken, the next marked, the stage at the last.
+    paused: {
+      route: '#/scan',
+      then: async (page) => {
+        await scanning(page, async () => {
+          await typeIn(page, 'area.x1', '2500')
+          await typeIn(page, 'area.y1', '2250')
+        })
+        await page.locator('[data-run="running"]').waitFor()
+        await act(page, '/scan/pause', null)
+        await page.locator('[data-run="paused"]').waitFor()
+        await closeNotices(page)
+      },
+    },
+    // One an alarm stopped: the tile it was at, and why. The stage is homed after it.
+    failed: {
+      route: '#/scan',
+      then: async (page) => {
+        await act(page, '/simulation/inject', { imperfection: 'stage_alarm' })
+        await page.locator('[data-run="paused"]').waitFor()
+        await act(page, '/scan/resume', null)
+        await page.locator('[data-run="failed"]').waitFor({ timeout: 30_000 })
+        await closeNotices(page)
+      },
+    },
+    // Planes taken, all of them: what was made, and its link.
+    done: {
+      route: '#/scan',
+      then: async (page) => {
+        await act(page, '/stage/home', {})
+        await act(page, '/stage/move_to', { x: 2000, y: 2000, z: 1002 })
+        await scanning(page, () => page.getByRole('button', { name: 'Planes here' }).click())
+        await page.locator('[data-run="succeeded"]').waitFor({ timeout: 60_000 })
+        await closeNotices(page)
       },
     },
   },
