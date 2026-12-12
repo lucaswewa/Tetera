@@ -600,3 +600,15 @@ The owner runs this. The agent ran it once at P4.06c″, from a script driving C
 - [ ] In `web/`, `npm test` — expect 794 passed. `npx playwright test e2e/focus.spec.ts` — expect 5 passed.
 - [ ] `npm run screenshots -- p4.07b2` — expect a focus found, none found, and one running, light and dark, in `docs/m4/notes/img/`.
 - [ ] **Broken on purpose:** in `web/src/features/focus/curve.ts`, replace the sweep's filter and sort by `.filter(() => sweep === 'coarse')`, so that one line takes every point in the order taken — expect `npm test -- src/features/focus` to fail in the curve's tests. Put it back.
+
+## P4.07b″: Halt ends the job
+
+- **Prerequisites:** the server built for release, `cargo build --release -p tetera-server`, and the app, `npm run build` in `web/`.
+- [ ] A release server on 8312 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, serving `web/dist`, its process's id kept. Open `http://127.0.0.1:8312/#/control`; *Move to* z 1007, and *Autofocus* — expect, under the title, *Halt stops the stage, and cancels this job and any waiting.*
+- [ ] Escape in its sweep — expect the notice that it was cancelled, and the stage's z still from then on.
+- [ ] Make a project on the Scan tab, and start a scan of 2500 × 1500 µm; on `#/dev/things/autofocus`, run `autofocus`, which waits behind it. *Halt* on the Control tab after some tiles — expect both cancelled, the autofocus never begun, the stage still, and the Scan tab to say how many tiles are kept.
+- [ ] On `#/dev/things/calibration`, run `pixel_size`, and *Halt* at once — expect it cancelled, and the stage still: not back where it began, as it goes when it is cancelled by *Cancel*.
+- [ ] *Move to* x 60000, and *Halt* on the way — expect it still within a tenth of a second, and a move after it taken.
+- [ ] Stop the server by its id — expect 8312 free.
+- [ ] `cargo test -p tetera-api --lib halt` — expect 3 passed. In `web/`, `npx playwright test e2e/focus.spec.ts` — expect 6 passed.
+- [ ] **Broken on purpose:** in `crates/tetera-api/src/stage.rs`, take the line that spawns `end_jobs` out of `halt` — expect `cargo test -p tetera-api --lib a_halt` to fail in both its tests and, after `cargo build -p tetera-server`, `npx playwright test e2e/focus.spec.ts -g Escape` to fail. Put it back.

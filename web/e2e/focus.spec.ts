@@ -3,7 +3,8 @@
 // instrument: from 5 µm out, the stage left within a depth of field of where the simulator's
 // section is in focus, the curve drawn as the server has it, peaking there, and the range said in
 // µm; over bare glass, none found, why, and the stage back where it was; one started elsewhere
-// followed and cancelled; and the panel passing axe in both themes, its numbers open.
+// followed and cancelled; one halted by Escape, cancelled too (P4.07b″); and the panel passing axe
+// in both themes, its numbers open.
 
 import type { Page } from '@playwright/test'
 import { act } from '../src/api/actions.ts'
@@ -95,6 +96,26 @@ test('one started elsewhere is followed, and cancelled from the panel', async ({
     .poll(async () => ((await act(api, '/jobs/get', { id })) as { state: string }).state)
     .toBe('cancelled')
   expect(await last(server.url)).toBe(null)
+})
+
+test('Escape in a sweep stops the stage and the autofocus, and the stage stays where it stopped', async ({
+  page,
+  server,
+}) => {
+  const api = new Api(server.url)
+  await act(api, '/stage/move_to', { x: 2000, y: 2000, z: TRUTH + 5 })
+  await page.goto('/#/control')
+  await expect(start(page)).toBeEnabled({ timeout: 20_000 })
+  await start(page).click()
+  await expect(panel(page).locator('[data-running]')).toContainText('sweep')
+  await expect(page.locator('[data-held]')).toContainText('Halt stops the stage, and cancels')
+  await page.keyboard.press('Escape')
+  await expect(panel(page).locator('[data-running]')).toHaveCount(0, { timeout: 20_000 })
+  await expect(page.locator('.notice')).toContainText('The job autofocus was cancelled.')
+  expect(await last(server.url)).toBe(null)
+  // In the sweep, short of the focus it would have ended at, and no job left to move it.
+  expect(await (await fetch(`${server.url}/jobs/active`)).json()).toEqual([])
+  await expect(page.locator('[data-panel="stage"]')).toContainText('Still')
 })
 
 for (const scheme of ['light', 'dark'] as const) {

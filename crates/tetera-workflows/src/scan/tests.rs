@@ -671,6 +671,53 @@ fn a_scan_cancelled_at_any_tile_keeps_those_taken_as_a_valid_dataset() {
     assert_eq!(e.kind(), ErrorKind::Cancelled);
 }
 
+/// As a halt is heard (P4.07b″): once a tile or its autofocus has begun, as the stage is on its
+/// way. Nothing more is begun, and no frame taken where the stage was left.
+#[test]
+fn a_scan_cancelled_on_its_way_to_a_tile_takes_no_frame_there() {
+    let _cpu = crate::tests::shared();
+    let b = bench(FOCUS);
+    for (at, autofocus, taken) in [
+        ("tile 3 of 6", AutofocusAt::Never, 2),
+        (
+            "tile 1 of 6: autofocus, coarse sweep: 2",
+            AutofocusAt::First,
+            0,
+        ),
+    ] {
+        let mut snake = request(three_by_two());
+        snake.autofocus = autofocus;
+        let begun = std::cell::RefCell::new(Vec::new());
+        let halted = || {
+            begun
+                .borrow()
+                .last()
+                .is_some_and(|m: &String| m.starts_with(at))
+        };
+        let before = b.store.datasets("p").unwrap();
+        let e = scan_while(
+            &b.rig(),
+            &snake,
+            &ScanControl::default(),
+            &mut |_, msg| {
+                assert!(!halted(), "{msg}, after {at}");
+                begun.borrow_mut().push(msg.to_owned());
+                Ok(())
+            },
+            &|| match halted() {
+                true => Err(Error::cancelled("cancelled")),
+                false => Ok(()),
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::Cancelled);
+        let kept = b.store.datasets("p").unwrap();
+        let new = kept.iter().find(|d| before.iter().all(|b| b.id != d.id));
+        let frames = new.map_or(0, |d| b.store.read(&d.id).unwrap().frames());
+        assert_eq!(frames, taken, "those before it, at {at}");
+    }
+}
+
 #[test]
 fn a_z_scan_takes_its_planes_rising() {
     let _cpu = crate::tests::shared();

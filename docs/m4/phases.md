@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approvals:** P4.01 to P4.05 of 2026-12-09, with the owner's answers on merging, specs and npm packages, and the agent's to Q74–Q81; P4.06 to P4.12 of 2026-12-11, with the owner's answers on specs, checkpoints and three libraries (OpenSeadragon, VTK.js and Playwright's Firefox), and the agent's to Q82–Q94 |
-| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and seven more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″ and P4.07b′: twenty-eight. Forty-nine in all |
+| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and seven more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″ and P4.07b′, and one added for what a manual run found, P4.07b″: twenty-nine. Fifty in all |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.13](../implementation-plan.md#613-the-frontend-m4) gives the design, its [§9](../implementation-plan.md#milestone-4-frontend) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | For P4.06 to P4.12: M4 as merged to P4.05b″ (`0e8dbaa`), the cancel race (`c55f83a`) and the scans on a debug server (`e501e45`), and surveys of the server for what the tabs need. For P4.01 to P4.05: M3 as merged (`5b45dc8`); [M3's retrospective](../m3/retrospective.md), how estimates went and what M4 inherits; [M1's](../m1/retrospective.md#what-later-milestones-inherit) and [M2's](../m2/retrospective.md) hand-offs to M4; OScope's documents on its app (its ADRs 0014, 0038–0049 and 0059, `look.md`, its M2 notes and retrospective), read for their ideas under ADR-0002 |
 
@@ -153,7 +153,8 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.07a″](#p407a-the-project-and-the-plans-warnings) | The project, and the plan's warnings | P4.07a′ | 730 | 950 | G1, G1w |
 | [P4.07b](#p407b-a-scan-run) | A scan run | P4.07a″ | 1,260 | 1,640 | G1, G1w |
 | [P4.07b′](#p407b-autofocus-and-its-curve) | Autofocus, and its curve | P4.07b | 670 | 870 | G1, G1w |
-| [P4.07c](#p407c-forms-from-schemas-and-the-extensions-workflows) | Forms from schemas, and the extensions' workflows | P4.07b′ | 1,250 | 1,625 | G1, G1w |
+| [P4.07b″](#p407b-halt-ends-the-job) | Halt ends the job | P4.07b′ | 360 | 470 | G1, G1w |
+| [P4.07c](#p407c-forms-from-schemas-and-the-extensions-workflows) | Forms from schemas, and the extensions' workflows | P4.07b″ | 1,250 | 1,625 | G1, G1w |
 | [P4.08a](#p408a-projects-and-their-datasets) | Projects and their datasets | P4.07c | 1,400 | 1,820 | G1, G1w |
 | [P4.08b](#p408b-the-viewer) | The viewer | P4.08a | 1,360 | 1,770 | G1, G1w, G2 (the lock) |
 | [P4.08c](#p408c-import-export-and-checkpoint-f) | Import, export, and Checkpoint F | P4.08b | 1,305 | 1,695 | G1, G1w, G2 (the lock) |
@@ -1945,12 +1946,47 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
 
 ---
 
+## P4.07b″: Halt ends the job
+
+| | |
+|---|---|
+| Changes | `crates/tetera-jobs`, `crates/tetera-api` (the stage Thing), `crates/tetera-workflows` (the scan); `web/`: `app/strings/en.ts`, `e2e/` |
+| Depends on | P4.07b′ |
+| ADRs | [ADR-0041](../adr/0041-controlling-the-instrument-from-the-app.md), decision 13 |
+| Gates | G1, G1w |
+| First estimate | Added after P4.07b′, whose manual run found it: code 90 (the jobs' cancel 25; the halt and its watch 45; the scan's look 10; the words 10) · tests 270 (the jobs' 45; the stage Thing's 130; the scan's 30; the spec 35; the mutants' 30) · examples 0 · docs-as-code 0 · glue 0 = **360** (470 at ×1.3) |
+
+**Goal.** After a halt, nothing asked for before it moves the stage.
+
+**Scope.**
+
+- `stage.halt` stops the stage and cancels the hardware jobs, the one running and those waiting behind it, which would move it next.
+- A move that the running job starts before it hears its cancel is stopped as it starts.
+- A scan halted on its way to a tile takes no frame where it stopped.
+- The Control tab says what Halt does while a job runs.
+
+**Out of scope.** A scan paused by a halt, rather than cancelled, and resumed from it.
+
+**Try it.** `cargo xtask app`, the Control tab: *Autofocus*, then Escape.
+
+**Done when.** A halt during an autofocus or a scan leaves the stage where it stopped.
+
+**Tests.**
+
+- **The server's:** an autofocus halted ends cancelled, the stage where the halt left it; a job waiting behind it never starts; a job that moves the stage after the halt has it stopped; a scan halted keeps only tiles at their places; compute jobs go on.
+- **Specs against a server:** Escape in an autofocus's sweep.
+- **Broken on purpose:** the jobs not cancelled: the stage Thing's tests and the spec fail.
+
+**Open questions.** None.
+
+---
+
 ## P4.07c: Forms from schemas, and the extensions' workflows
 
 | | |
 |---|---|
 | Changes | `web/`: `ui/schema/`, `features/workflows/`, `features/scan/` |
-| Depends on | P4.07b′ |
+| Depends on | P4.07b″ |
 | ADRs | 0038, amended: a form from a schema |
 | Gates | G1, G1w |
 | First estimate | code 600 (the form from a schema 400; the workflows and the panels 200) · tests 650 (units 450, over every schema the extensions give; specs 200) · examples 0 · docs-as-code 0 · glue 0 = **1,250** (1,625 at ×1.3) |

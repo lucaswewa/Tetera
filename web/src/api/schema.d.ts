@@ -1223,11 +1223,11 @@ export interface paths {
         get: operations["list_invocations_stage_halt_get"];
         put?: never;
         /**
-         * Stops whatever the stage is doing: its reading once it is still. Never refused. (`stop`
-         * @description ## Stops whatever the stage is doing: its reading once it is still. Never refused. (`stop`
+         * Stops whatever the stage is doing: its reading once it is still. Never refused.
+         * @description ## Stops whatever the stage is doing: its reading once it is still. Never refused.
          *
-         *     Stops whatever the stage is doing: its reading once it is still. Never refused. (`stop`
-         *     is the Thing's own, for the server to stop it.)
+         *     The hardware jobs, the one running and those waiting, are cancelled, as their next step
+         *     would move it again. (`stop` is the Thing's own, for the server to stop it.)
          *
          *     ## Important note
          *

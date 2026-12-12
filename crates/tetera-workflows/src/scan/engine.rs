@@ -5,8 +5,9 @@
 //! cancelled scan keeps the tiles it took, as a valid, partial dataset.
 
 use super::{Pattern, Plan, Timing, estimate, move_time, positions};
-use crate::autofocus::{AutofocusRequest, FocusRig, autofocus, depth_of_field};
+use crate::autofocus::{AutofocusRequest, FocusRig, autofocus_while, depth_of_field};
 use crate::capture::{restore, to_full};
+use crate::wait;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::sync::mpsc::sync_channel;
@@ -339,6 +340,18 @@ pub fn scan(
     control: &ScanControl,
     step: &mut dyn FnMut(f64, &str) -> Result<()>,
 ) -> Result<ScanResult> {
+    scan_while(rig, request, control, step, &|| Ok(()))
+}
+
+/// The same, `check` looked at in each move too: an error from it stops the stage and the scan,
+/// with no frame taken where that leaves it (P4.07b″).
+pub fn scan_while(
+    rig: &ScanRig<'_>,
+    request: &ScanRequest,
+    control: &ScanControl,
+    step: &mut dyn FnMut(f64, &str) -> Result<()>,
+    check: &dyn Fn() -> Result<()>,
+) -> Result<ScanResult> {
     let began = Instant::now();
     let plan = preview(rig, request)?;
     rig.store.project(&request.project)?;
@@ -355,7 +368,7 @@ pub fn scan(
             camera.start(rig.bus.clone())?;
             Ok(config)
         })
-        .and_then(|config| run(rig, request, &plan, &config, control, step));
+        .and_then(|config| run(rig, request, &plan, &config, control, step, check));
     let back = restore(camera, &before, streaming, rig.live.as_ref(), rig.bus);
     let (dataset, tiles) = ran?;
     back?;
@@ -376,6 +389,7 @@ fn run(
     config: &CameraConfig,
     control: &ScanControl,
     step: &mut dyn FnMut(f64, &str) -> Result<()>,
+    check: &dyn Fn() -> Result<()>,
 ) -> Result<(DatasetInfo, Vec<Tile>)> {
     let layout = rig.camera.capabilities().layout(config)?;
     let objective = rig.objective.clone();
@@ -415,8 +429,7 @@ fn run(
             Ok(writer)
         })
         .map_err(|e| Error::internal(format!("the scan's writer won't start: {e}")))?;
-    let mut tiles = Vec::with_capacity(plan.positions.len());
-    let taken = take(rig, request, plan, control, step, &frames, &mut tiles);
+    let taken = take(rig, request, plan, control, step, check, &frames);
     drop(frames);
     let written = writing
         .join()
@@ -424,22 +437,23 @@ fn run(
     // A writer that failed is the cause; else the tiles taken are kept, whatever stopped
     // the scan. None leave no dataset: the writer refuses to finish it, and clears it.
     let finished = written?.finish();
-    taken?;
+    let tiles = taken?;
     let dataset = finished?;
     Ok((dataset, tiles))
 }
 
-/// Each position: moved to, settled, focused if due, and its frame sent to the writer.
+/// Each position: moved to, settled, focused if due, and its frame sent to the writer: the tiles.
 fn take(
     rig: &ScanRig<'_>,
     request: &ScanRequest,
     plan: &Plan,
     control: &ScanControl,
     step: &mut dyn FnMut(f64, &str) -> Result<()>,
+    check: &dyn Fn() -> Result<()>,
     frames: &std::sync::mpsc::SyncSender<(Frame, FrameMeta)>,
-    tiles: &mut Vec<Tile>,
-) -> Result<()> {
+) -> Result<Vec<Tile>> {
     let n = plan.positions.len();
+    let mut tiles = Vec::with_capacity(n);
     let settle = Duration::from_secs_f64(request.settle() / 1e3);
     let mut z = None;
     for (i, &position) in plan.positions.iter().enumerate() {
@@ -456,7 +470,7 @@ fn take(
         control.hold(done, step)?;
         step(done, &format!("tile {} of {n}", i + 1))?;
         rig.stage.move_to(planned, None)?;
-        let mut still_at = rig.stage.wait(MOVE)?.at;
+        let mut still_at = wait::still(rig.stage, MOVE, check)?.at;
         if request.autofocus.at(i) {
             let focusing = FocusRig {
                 camera: rig.camera,
@@ -466,14 +480,15 @@ fn take(
                 objective: rig.objective.clone(),
                 sensor_pixel_um: rig.sensor_pixel_um,
             };
-            let focused = autofocus(&focusing, &AutofocusRequest::default(), &mut |_, m| {
-                step(done, &format!("tile {} of {n}: autofocus, {m}", i + 1))
-            })?;
+            let mut told =
+                |_: f64, m: &str| step(done, &format!("tile {} of {n}: autofocus, {m}", i + 1));
+            let focused =
+                autofocus_while(&focusing, &AutofocusRequest::default(), &mut told, check)?;
             if let Some(found) = focused.focus.z {
                 z = Some(Um(found));
                 planned = StagePos::new(planned.x, planned.y, Um(found));
             }
-            still_at = rig.stage.wait(MOVE)?.at;
+            still_at = wait::still(rig.stage, MOVE, check)?.at;
         }
         let recorded = rig.stage.reading()?.position;
         let frame = rig
@@ -503,5 +518,5 @@ fn take(
     }
     control.reach(None);
     step(1.0, "written")?;
-    Ok(())
+    Ok(tiles)
 }

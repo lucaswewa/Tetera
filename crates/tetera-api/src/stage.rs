@@ -6,7 +6,8 @@
 //! goes on; not, the Thing stops it, so a page that goes mid-jog never leaves the stage running
 //! (Q84).
 //! While a hardware job runs, moves, jogs and homing are refused, naming the job; a halt and
-//! a jog's end never are (Q85, ADR-0041).
+//! a jog's end never are (Q85, ADR-0041). A halt cancels the hardware jobs, as their next step
+//! would move the stage again (P4.07b″).
 
 use crate::error;
 use crate::instrument::Instrument;
@@ -360,11 +361,19 @@ impl StageThing {
         self.until_still(&ctx, |s| s.stop_jog()).await
     }
 
-    /// Stops whatever the stage is doing: its reading once it is still. Never refused. (`stop`
-    /// is the Thing's own, for the server to stop it.)
+    /// Stops whatever the stage is doing: its reading once it is still. Never refused.
+    ///
+    /// The hardware jobs, the one running and those waiting, are cancelled, as their next step
+    /// would move it again. (`stop` is the Thing's own, for the server to stop it.)
     #[action(global_lock = false)]
     async fn halt(&self, ctx: ActionCtx) -> Result<StageReading, ActionError> {
         lock(&self.held).take();
+        // At once, beside the stop: neither waits for the other, and the watch goes on whatever
+        // becomes of this call.
+        if let Some(jobs) = self.jobs.get().cloned() {
+            let stage = self.stage()?;
+            tokio::task::spawn_blocking(move || end_jobs(&jobs, &*stage));
+        }
         self.until_still(&ctx, |s| s.stop()).await
     }
 
@@ -373,6 +382,21 @@ impl StageThing {
     async fn home(&self, ctx: ActionCtx) -> Result<StageReading, ActionError> {
         self.free()?;
         self.until_still(&ctx, |s| s.home()).await
+    }
+}
+
+/// Cancels the hardware jobs, and until they have ended, stops any move that one starts before it
+/// hears of it.
+fn end_jobs(jobs: &JobService, stage: &dyn Stage) {
+    let cancelled = jobs.cancel_hardware();
+    let since = Instant::now();
+    while since.elapsed() < LONGEST && jobs.active().iter().any(|j| cancelled.contains(&j.id)) {
+        if stage.reading().is_ok_and(|r| !r.state.is_still())
+            && let Err(e) = stage.stop()
+        {
+            tracing::warn!("a halted job's move wasn't stopped: {e}");
+        }
+        std::thread::sleep(WATCH);
     }
 }
 

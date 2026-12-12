@@ -153,7 +153,7 @@ export default {
     range: '{min} to {max}',
   },
   control: {
-    held: 'The {job} job is using the instrument: its controls wait until it ends. Halt still stops the stage.',
+    held: 'The {job} job is using the instrument: its controls wait until it ends. Halt stops the stage, and cancels this job and any waiting.',
   },
   stage: {
     title: 'Stage',

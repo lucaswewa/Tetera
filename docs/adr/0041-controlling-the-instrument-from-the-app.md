@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-11
-- Phase: P4.06a; amended in P4.06a′ (2026-12-12): the view's ROI made the camera's, and a mode's pixel size, decisions 5 and 6; in P4.06b (2026-12-12): the stage held by a job, a jog held by its page, and an alarm's reason, decisions 3, 7 and 8; in P4.06b′ (2026-12-12): a press told from a hold, and the stage's keys, decision 9; in P4.06c (2026-12-12): the objective and the light observed and held by a job, and the controls waiting while one runs, decisions 1, 3 and 10; in P4.06c′ (2026-12-12): the live view in µm, decision 11; and in P4.06c″ (2026-12-12): a point centred, and the arrows as the image shows them, decision 12
+- Phase: P4.06a; amended in P4.06a′ (2026-12-12): the view's ROI made the camera's, and a mode's pixel size, decisions 5 and 6; in P4.06b (2026-12-12): the stage held by a job, a jog held by its page, and an alarm's reason, decisions 3, 7 and 8; in P4.06b′ (2026-12-12): a press told from a hold, and the stage's keys, decision 9; in P4.06c (2026-12-12): the objective and the light observed and held by a job, and the controls waiting while one runs, decisions 1, 3 and 10; in P4.06c′ (2026-12-12): the live view in µm, decision 11; in P4.06c″ (2026-12-12): a point centred, and the arrows as the image shows them, decision 12; and in P4.07b″ (2026-12-12): a halt cancelling the hardware jobs, decision 13
 
 ## Context
 
@@ -12,7 +12,7 @@
 - **The jobs run hardware jobs one at a time** (ADR-0020). A write between a scan's frames either failed, if the scan's stream ran, or changed the scan's own settings.
 - **The HAL tells its changes:** each device's events, `Configured` among the camera's, go to every subscriber on a channel of its own.
 - **Q51:** what teta-wot lacks is added upstream first. Observing a functional property would be such an addition.
-- **The stage moves while the user watches too** (P4.06b). A jog runs until it is told to stop: a page that went mid-jog, closed, crashed or cut off, left the stage running to the end of its travel. A move during a scan was taken, and moved the scan's stage under it. An alarm's reason reached only the stage's subscribers, not the Thing.
+- **The stage moves while the user watches too** (P4.06b). A jog runs until it is told to stop: a page that went mid-jog, closed, crashed or cut off, left the stage running to the end of its travel. A move during a scan was taken, and moved the scan's stage under it. An alarm's reason reached only the stage's subscribers, not the Thing. A halt during a job stopped the move in progress only: the job's next step moved the stage again (P4.07b″).
 
 ## Decision
 
@@ -31,6 +31,7 @@
 10. **While a hardware job runs, the Control tab's controls wait** (P4.06c). The tab reads the hardware job running from `jobs.active`, names it in a status line under its title, and tells each panel it is held: the camera's fields, the stage's moves, homing, pad and speed, the objective's chooser and the light's controls are disabled. *Halt* never is. The server's refusal stays the guard, and a refusal at a field still shows one already on its way.
 11. **The live view in µm** (P4.06c′). A frame pixel's size is a sensor pixel's at the sample, unbinned, times the first mode's width over the mode's and times the camera's binning, as the workflows take it. The sensor pixel is the calibration's, from `calibration.current` when its objective is the one fitted, or else nominal, the first mode's pitch over the objective's magnification, and said to be. There is none without an objective. `calibration.current` is read, not observed: the page reads it again when the objective changes and when a hardware job ends, as a calibration is one, and once a minute besides. With it come a scale bar over the frame, 1, 2 or 5 × 10ⁿ µm, the shortest at least 60 CSS pixels long, in the overlays' line and halo; and, among the view's numbers, the frame pixel's size and the cursor's place, in frame pixels and in µm from the frame's middle.
 12. **A point centred, and the arrows as the image shows them** (P4.06c″), through the calibration's `camera_to_stage` for the objective fitted. A double-click on the frame moves the stage by `M · p`: `p` the point's offset from the frame's middle, taken to the sensor's unbinned pixels by the first mode's width over the mode's and the camera's binning, as the SDK's `to_stage` takes it. Without a calibration, a notice says one is needed, and nothing moves. The pad's ways along x and y, and the arrow keys, go right, left, up and down in the image, and the buttons are named so: the stage goes towards what lies that way. A step is one `move_by` along the image's way exactly; a jog is along the stage's axis nearest it, as a jog is along one axis, the two ways always taking an axis each. Without a calibration they are the stage's own axes, as in decision 9. z is never the image's. Both features take the calibration from one place, `api/calibration.ts`.
+13. **A halt cancels the hardware jobs** (P4.07b″), the one running and those waiting, as their next step would move the stage again. Those waiting are cancelled first, so none starts as the one running ends. Until they have ended, a move that one makes before it hears its cancel is stopped as it is seen, every 10 ms. The halt ends when the stage is still, and doesn't wait for the jobs; until they have ended, a move is refused as in decision 3. Compute jobs go on. A scan keeps the tiles it has taken, as when it is cancelled, and takes none where the halt left the stage. *Halt* and Escape don't ask first. The Control tab's status line says so while a job runs.
 
 ## Consequences
 
@@ -43,6 +44,7 @@
   - While a job runs, no control is offered that the server would refuse, and the job is named once for all of them.
   - What is seen is measured in µm as soon as an objective is fitted, and in the calibration's µm once there is one, the same as a scan's dataset says.
   - What the user sees is what they point at: a feature is centred by a double-click, and an arrow moves the view the way it points, however the camera is turned (P4.06c″).
+  - After a halt nothing asked for before it moves the stage, whichever page or program asked (P4.07b″).
 - **Costs:**
   - A write while streaming leaves a gap of a frame or two in the live view.
   - Each Thing with such settings keeps a mirror and a thread to follow its device's events.
@@ -55,6 +57,7 @@
   - A nominal µm is off by the objective's own error, about 0.6 % on the simulator; it is said to be nominal.
   - The arrows change their meaning when the pixel size is first calibrated: on the simulator ↑ goes from the stage's +y to its −y. The buttons' names and the pad's hint say which (P4.06c″).
   - A held arrow jogs up to 45° off the image's way on a camera turned that far; by the camera's own turn, usually under a degree.
+  - A halt meant only for a moment ends a scan that may have taken hours, its tiles kept, and Escape is pressed more easily than *Halt*. It is the safe side: the stage may be stopped for what it is about to touch (P4.07b″).
 - **To watch:**
   - A real camera that takes long to stop or start makes each write that long (M5's Tucsen).
   - A device whose events can be lost would leave its mirror stale; the HAL's channels don't lose events.
@@ -78,3 +81,5 @@
 - **A jog along the image's way exactly,** by two axes at once: the stage's `jog` takes one axis, as grblHAL's pendants do, and a held arrow is for going somewhere, not for going straight; a step is exact.
 - **The arrows always the stage's axes:** an arrow that moves the view at an angle, or the other way, is what the calibration is there to end.
 - **Centring nominally, without a calibration:** the pixel's size is known within a per cent, but not which way the camera is turned or mirrored, so the stage could go the wrong way.
+- **A halt pausing a scan, not cancelling it** (P4.07b″): the tile it stopped short of would have to be moved to again on resuming, and no other job can be paused, so the same button would do two things. A scan's resume from a halt can be added to this.
+- **A cancelled job refused the stage by the HAL** (P4.07b″): every workflow would need a stage of its own that knows its job. Stopping what moves until the jobs have ended needs nothing of them, an extension's workflow included, at the cost of a move of some 10 ms at worst.
