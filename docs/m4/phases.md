@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approvals:** P4.01 to P4.05 of 2026-12-09, with the owner's answers on merging, specs and npm packages, and the agent's to Q74–Q81; P4.06 to P4.12 of 2026-12-11, with the owner's answers on specs, checkpoints and three libraries (OpenSeadragon, VTK.js and Playwright's Firefox), and the agent's to Q82–Q94 |
-| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and seven more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″ and P4.07b′, and one added for what a manual run found, P4.07b″: twenty-nine. Fifty in all |
+| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and eight more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″, P4.07b′ and P4.07c′, and one added for what a manual run found, P4.07b″: thirty. Fifty-one in all |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.13](../implementation-plan.md#613-the-frontend-m4) gives the design, its [§9](../implementation-plan.md#milestone-4-frontend) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | For P4.06 to P4.12: M4 as merged to P4.05b″ (`0e8dbaa`), the cancel race (`c55f83a`) and the scans on a debug server (`e501e45`), and surveys of the server for what the tabs need. For P4.01 to P4.05: M3 as merged (`5b45dc8`); [M3's retrospective](../m3/retrospective.md), how estimates went and what M4 inherits; [M1's](../m1/retrospective.md#what-later-milestones-inherit) and [M2's](../m2/retrospective.md) hand-offs to M4; OScope's documents on its app (its ADRs 0014, 0038–0049 and 0059, `look.md`, its M2 notes and retrospective), read for their ideas under ADR-0002 |
 
@@ -154,8 +154,9 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.07b](#p407b-a-scan-run) | A scan run | P4.07a″ | 1,260 | 1,640 | G1, G1w |
 | [P4.07b′](#p407b-autofocus-and-its-curve) | Autofocus, and its curve | P4.07b | 670 | 870 | G1, G1w |
 | [P4.07b″](#p407b-halt-ends-the-job) | Halt ends the job | P4.07b′ | 360 | 470 | G1, G1w |
-| [P4.07c](#p407c-forms-from-schemas-and-the-extensions-workflows) | Forms from schemas, and the extensions' workflows | P4.07b″ | 1,250 | 1,625 | G1, G1w |
-| [P4.08a](#p408a-projects-and-their-datasets) | Projects and their datasets | P4.07c | 1,400 | 1,820 | G1, G1w |
+| [P4.07c](#p407c-a-form-from-a-schema) | A form from a schema | P4.07b″ | 1,190 | 1,550 | G1, G1w |
+| [P4.07c′](#p407c-the-extensions-workflows-and-panels) | The extensions' workflows and panels | P4.07c | 1,120 | 1,460 | G1, G1w |
+| [P4.08a](#p408a-projects-and-their-datasets) | Projects and their datasets | P4.07c′ | 1,400 | 1,820 | G1, G1w |
 | [P4.08b](#p408b-the-viewer) | The viewer | P4.08a | 1,360 | 1,770 | G1, G1w, G2 (the lock) |
 | [P4.08c](#p408c-import-export-and-checkpoint-f) | Import, export, and Checkpoint F | P4.08b | 1,305 | 1,695 | G1, G1w, G2 (the lock) |
 | [P4.09a](#p409a-recipes-edited-as-a-list) | Recipes, edited as a list | P4.08c | 1,500 | 1,950 | G1, G1w |
@@ -1493,7 +1494,7 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
 
 - Stepping and jogging, by the pad and the keys, and Escape (P4.06b′).
 - A diagonal jog, a joystick or a gamepad.
-- A list of places, which is a workflow's (`scans.positions`, P4.07c).
+- A list of places, which is a workflow's (`scans.positions`, P4.07c′).
 
 **Try it.** `cargo xtask app`, the Control tab:
 
@@ -1796,7 +1797,7 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
 **Out of scope.**
 
 - The tiles filled as they are taken (P4.07b).
-- An overview image under the map, and regions drawn on it: a workflow's (`histo.overview`, P4.07c).
+- An overview image under the map, and regions drawn on it: a workflow's (`histo.overview`, P4.07c′).
 
 **Try it.** `cargo xtask app`, the Scan tab: set an area of 3 × 2 tiles; the map shows six tiles and their path, and the stage.
 
@@ -1885,7 +1886,7 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
 
 **Ideas from OScope.** Its W5.2: tiles turned as they are taken and the next marked; pause holding the stage; cancel keeping what was taken; a fault at its tile; at the end, the dataset.
 
-**Out of scope.** Autofocus from the Control tab (P4.07b′); stitching at the end: a workflow's (`stitch.mosaic`, P4.07c).
+**Out of scope.** Autofocus from the Control tab (P4.07b′); stitching at the end: a workflow's (`stitch.mosaic`, P4.07c′).
 
 **Try it.** `cargo xtask app`:
 
@@ -1981,53 +1982,92 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
 
 ---
 
-## P4.07c: Forms from schemas, and the extensions' workflows
+## P4.07c: A form from a schema
 
 | | |
 |---|---|
-| Changes | `web/`: `ui/schema/`, `features/workflows/`, `features/scan/` |
+| Changes | `web/`: `ui/schema/`, `features/dev/` |
 | Depends on | P4.07b″ |
 | ADRs | 0038, amended: a form from a schema |
 | Gates | G1, G1w |
-| First estimate | code 600 (the form from a schema 400; the workflows and the panels 200) · tests 650 (units 450, over every schema the extensions give; specs 200) · examples 0 · docs-as-code 0 · glue 0 = **1,250** (1,625 at ×1.3) |
+| First estimate | With P4.07c′: code 600, tests 650 = 1,250 (1,625 at ×1.3). At its split before its code: code 500 (a schema read into fields, its values and what they lack 190; its drawing 230; the developers' page 40; strings 40) · tests 690 (the schemas recorded 20; units 440; specs and pictures 180; the mutants' 50) · examples 0 · docs-as-code 0 · glue 0 = **1,190** (1,550 at ×1.3) |
 
-**Goal.** Any extension's workflow run from the Scan tab, its parameters a form made from its schema.
+**Goal.** Any schema the extensions give drawn as a form, and filled into a value the server accepts.
 
 **Scope.**
 
-- **A form from a JSON Schema (Q87),** in `ui/`, for the schemas schemars and Tetera's Python make:
-  - an object's properties, in order, with `required`;
+- **A form from a JSON Schema (Q87),** in `ui/schema/`, for the schemas schemars and Tetera's Python make:
+  - an object's properties: those required first, in the order `required` has, which is the order they were declared in, where schemars sorts the properties by name; the rest under *More settings*;
   - a boolean, as a switch;
   - an integer or a number, with its minimum, maximum and default;
-  - a string, and an `enum` as a chooser;
-  - a value that may be null, with *Unset*;
+  - a string, and an `enum`, or a `oneOf` of constants, as a chooser;
+  - a value that may be null, or be left out, with *Unset*;
   - a `oneOf` of objects tagged by a constant property, as a choice of tag and then that object's fields;
-  - an array of objects, as a list with add, remove and move;
+  - an array, as a list with add, remove and move;
   - a fixed array of numbers, as that many fields;
-  - `$ref` into `$defs`;
-  - descriptions as hints.
+  - `$ref` into `$defs`, what stands beside it kept;
+  - descriptions as hints, and labels from titles or names, a name's unit said as one.
 
-  Anything else is edited as JSON text. The server's check is the last word: `workflows.run` checks the parameters before making the job, and its refusal is shown at the field it names, else above the form.
-- **The workflows,** in the Scan tab: the catalogue, each with its summary and extension; the chosen one's form; *Run*, a job followed in the jobs panel; and its result, with a link to its dataset if it made one.
-- **The extensions' panels** for the Scan tab, their forms drawn by the same renderer and pressed through `extensions.act`.
+  Anything else is edited as JSON text.
+- **What it lacks** is said at each field, and takes the focus to the first.
+- **A refusal from the server** is shown at the field it names, else above the form.
+- **The developers' page** draws each recorded schema, and the value its form makes.
 
 **Ideas from OScope.** Its W5.1: patterns from extensions, each with a form from its schema.
 
-**Out of scope.** Widgets an extension asks for by name; units beyond the descriptions; the schema's hints for order. The schemas carry none today.
+**Out of scope.** Running anything (P4.07c′). Widgets an extension asks for by name; units beyond names and descriptions; the schema's hints for order. The schemas carry none today.
+
+**Try it.** `cargo xtask app`, `#/dev/gallery/schemas`: choose `scans.raster`, and fill it.
+
+**Done when.**
+
+- Every workflow's and panel's schema in the repository's extensions renders, with nothing in it edited as JSON text, and its defaults make a value that has all it needs once the required fields are filled.
+- axe passes on a form of every kind of field, in both themes.
+
+**Tests.**
+
+- **Units:** the renderer over every schema in the repository's extensions, recorded as fixtures; defaults to a value and back; each kind of field; what is lacking; where a refusal goes, over the server's own words.
+- **Specs:** a form of every kind of field filled by keyboard, and axe.
+- **Broken on purpose:** `$ref` left unresolved: the test over `scans.raster`'s schema fails.
+
+**Open questions.** None.
+
+---
+
+## P4.07c′: The extensions' workflows and panels
+
+| | |
+|---|---|
+| Changes | `web/`: `features/workflows/`, `features/scan/`, `app/` |
+| Depends on | P4.07c |
+| ADRs | — |
+| Gates | G1, G1w |
+| First estimate | At P4.07c's split: code 460 (what can be run, and its run followed 150; its form, buttons and result 200; the tab's choice 60; strings 50) · tests 660 (units 400; specs and pictures 210; the mutants' 50) · examples 0 · docs-as-code 0 · glue 0 = **1,120** (1,460 at ×1.3) |
+
+**Goal.** Any extension's workflow run from the Scan tab.
+
+**Scope.**
+
+- **The workflows,** in the Scan tab, beside Tetera's own scan: the catalogue, each with its summary and extension; the chosen one's form; *Run*, a job followed there and in the jobs panel; and its result, with a link to each dataset it made.
+- **The extensions' panels** for the Scan tab, their forms drawn by the same renderer and pressed through `extensions.act`.
+- The server's check is the last word: `workflows.run` checks the parameters before making the job, and its refusal is shown at the field it names, else above the form.
+
+**Ideas from OScope.** Its W5.1, as P4.07c.
+
+**Out of scope.** A panel's artifacts drawn (P4.10). Panels for the other tabs, with their tabs.
 
 **Try it.** `cargo xtask app` with the first-party extensions installed: the Scan tab, `scans.raster`, set its area and its autofocus (a `oneOf`), and run it.
 
 **Done when.**
 
-- Every workflow schema in the repository's extensions renders, and its defaults make a value the server accepts.
+- Every workflow in the repository's extensions is offered, and runs from its form.
 - A refusal shows at its field.
-- axe passes on a form of every kind of field, in both themes.
 
 **Tests.**
 
-- **Units:** the renderer over every schema in the repository's extensions, recorded as fixtures; defaults to a value and back; each kind of field.
-- **Specs against a server:** the fixture extension's workflow, with a `oneOf`, run from its form.
-- **Broken on purpose:** `$ref` left unresolved: the test over `scans.raster`'s schema fails.
+- **Units:** the choice, the form kept, refusals, the run followed to each end, a panel's buttons.
+- **Specs against a server:** an extension's workflow, with a `oneOf`, run from its form, and its dataset's link.
+- **Broken on purpose:** the parameters sent without what was typed: the spec fails.
 
 **Open questions.** None.
 
@@ -2038,7 +2078,7 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
 | | |
 |---|---|
 | Changes | `tetera-store`, `tetera-api` (`datasets.rs`); `web/`: `features/gallery/` |
-| Depends on | P4.07c |
+| Depends on | P4.07c′ |
 | ADRs | — |
 | Gates | G1, G1w |
 | First estimate | code 700 (the server's part 200: an event for each change, renaming, a project's deletion, a dataset read without its frames, the frames a page at a time; the projects and cards 300; the details 200) · tests 700 (the server's 200; units 250; specs 250) · examples 0 · docs-as-code 0 · glue 0 = **1,400** (1,820 at ×1.3) |
