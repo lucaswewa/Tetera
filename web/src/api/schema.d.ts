@@ -1596,6 +1596,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/objective/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The objective fitted, in full, or `null` for none, as the mount last told it, whoever
+         * @description ## The objective fitted, in full, or `null` for none, as the mount last told it, whoever
+         *
+         *     The objective fitted, in full, or `null` for none, as the mount last told it, whoever
+         *     said so. Observe it to follow a change; write `fitted` to make one.
+         */
+        get: operations["get_property_objective_current_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/objective/fitted": {
         parameters: {
             query?: never;
@@ -1660,10 +1683,11 @@ export interface paths {
         get: operations["list_invocations_objective_remove_get"];
         put?: never;
         /**
-         * Says that no objective is fitted: the camera sees nothing but its own noise.
-         * @description ## Says that no objective is fitted: the camera sees nothing but its own noise.
+         * Says that no objective is fitted: the camera sees nothing but its own noise. Refused
+         * @description ## Says that no objective is fitted: the camera sees nothing but its own noise. Refused
          *
-         *     Says that no objective is fitted: the camera sees nothing but its own noise.
+         *     Says that no objective is fitted: the camera sees nothing but its own noise. Refused
+         *     while a hardware job runs.
          *
          *     ## Important note
          *
@@ -1839,6 +1863,29 @@ export interface paths {
          *     Whether the light is on.
          */
         put: operations["set_property_illumination_on_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/illumination/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The light's state, as it last told it, whoever set it. Observe it to follow a change;
+         * @description ## The light's state, as it last told it, whoever set it. Observe it to follow a change;
+         *
+         *     The light's state, as it last told it, whoever set it. Observe it to follow a change;
+         *     write `on`, `intensity` or `colour_temperature` to make one.
+         */
+        get: operations["get_property_illumination_state_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -5896,6 +5943,18 @@ export interface components {
             /** @description From its front to the sample in focus, in mm. */
             working_distance_mm: number;
         }[];
+        objective_current_value: {
+            /** @description The name the user knows it by, such as `10x`. */
+            name: string;
+            /** @description Its maker and model. */
+            model: string;
+            /** @description Its magnification, with the tube lens it was made for. */
+            magnification: number;
+            /** @description Its numerical aperture. */
+            numerical_aperture: number;
+            /** @description From its front to the sample in focus, in mm. */
+            working_distance_mm: number;
+        } | null;
         objective_fitted_value: string | null;
         objective_objective_value: {
             /** @description The name the user knows it by, such as `10x`. */
@@ -5954,6 +6013,14 @@ export interface components {
         illumination_colour_temperature_value: number | null;
         illumination_intensity_value: number;
         illumination_on_value: boolean;
+        illumination_state_value: {
+            /** @description Whether it was on. */
+            on: boolean;
+            /** @description Its intensity, from 0 to 1. */
+            intensity: number;
+            /** @description Its colour temperature in kelvin, where the light reports one. */
+            colour_temperature_k?: number | null;
+        } | null;
         /** @description What a preview session makes. */
         preview_defaults_value: {
             /**
@@ -11880,6 +11947,27 @@ export interface operations {
             };
         };
     };
+    get_property_objective_current_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Value of current */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["objective_current_value"];
+                    "text/event-stream": string;
+                };
+            };
+        };
+    };
     get_property_objective_fitted_get: {
         parameters: {
             query?: never;
@@ -12284,6 +12372,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_property_illumination_state_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Value of state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["illumination_state_value"];
+                    "text/event-stream": string;
                 };
             };
         };

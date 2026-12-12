@@ -2,8 +2,8 @@
 // src/ui/NoticeRegion.vue
 // The stage panel in Chromium (P4.06b, P4.06b′), against a real server's simulated stage, at real
 // time and real distances: *Move to* arrives, the position counting to it; Halt stops a long move
-// on its way, and so does Escape; a move while a scan runs is refused at the panel, naming the
-// scan; an alarm shown in the stage's words, and cleared by Home; Halt in view in a short window;
+// on its way, and so does Escape; a scan holds the panel's moves back, naming it, until it ends
+// (P4.06c); an alarm shown in the stage's words, and cleared by Home; Halt in view in a short window;
 // a pressed button steps; the pad reached by keyboard; a held arrow jogs past the server's hold
 // and stops on release; a page closed mid-jog leaves the stage still within half a second; and
 // the pane, in alarm and with the pad focused, passing axe in both themes.
@@ -79,7 +79,7 @@ test('Halt stops a long move on its way', async ({ page, server }) => {
   await expect(shown(page, 'x')).toHaveText(stopped.toFixed(1))
 })
 
-test('a move while a scan runs is refused at the panel, naming the scan', async ({
+test("a scan holds the panel's moves back, naming it, but not Halt, until it ends", async ({
   page,
   server,
 }) => {
@@ -91,25 +91,23 @@ test('a move while a scan runs is refused at the panel, naming the scan', async 
     name: 'held',
     pattern: { kind: 'z_range', from: 100, to: 400, step: 10 },
   })) as { id: string }
-  await expect
-    .poll(async () => ((await act(api, '/jobs/get', { id: job.id })) as { state: string }).state)
-    .toBe('running')
-  await moveTo(page, { x: 3_000 })
-  const refused = panel(page).getByRole('alert')
-  await expect(refused).toContainText(job.id, { timeout: 10_000 })
-  await expect(refused).toContainText('scan')
+  const move = panel(page).getByRole('button', { name: 'Move', exact: true })
+  await expect(page.locator('[data-held]')).toContainText('scan', { timeout: 10_000 })
+  await expect(move).toBeDisabled()
+  await expect(panel(page).locator('[data-way="x+"]')).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Halt' })).toBeEnabled()
   await act(api, '/jobs/cancel', { id: job.id })
   await expect
     .poll(async () => ((await act(api, '/jobs/get', { id: job.id })) as { state: string }).state, {
       timeout: 40_000,
     })
     .toBe('cancelled')
-  // The scan gone, the move is taken, and the refusal goes.
-  await panel(page).getByRole('button', { name: 'Move', exact: true }).click()
+  // The scan gone, the move is taken.
+  await expect(page.locator('[data-held]')).toBeEmpty()
+  await moveTo(page, { x: 3_000 })
   await expect
     .poll(async () => (await position(server.url)).x, { timeout: 20_000 })
     .toBeCloseTo(3_000, -1)
-  await expect(refused).toHaveCount(0)
 })
 
 test("an alarm is shown in the stage's words, and Home clears it", async ({ page, server }) => {

@@ -1,9 +1,9 @@
 // Covers: src/features/camera/, src/app/ControlTab.vue, src/app/strings/
 // The camera panel in Chromium (P4.06a), against a real server's simulated camera: the exposure
 // typed while the camera streams, taken without stopping it, its frames at the new exposure, and
-// shown on a second page as the camera's socket tells it; a write while a scan runs refused at
-// its field, naming the scan, and taken once the scan has gone; and the pane passing axe in both
-// themes.
+// shown on a second page as the camera's socket tells it; the fields held back while a scan
+// runs, the pane naming it, and a write taken once the scan has gone (P4.06c); and the pane
+// passing axe in both themes.
 
 import type { Page } from '@playwright/test'
 import { act } from '../src/api/actions.ts'
@@ -61,7 +61,7 @@ test('the exposure typed while the camera streams reaches it, and a second page'
   await expect(field(page, 'exposure')).not.toContainText('busy')
 })
 
-test('a write while a scan runs is refused at its field, naming the scan', async ({
+test('the fields wait while a scan runs, the pane naming it, and a write is taken after', async ({
   page,
   server,
 }) => {
@@ -76,20 +76,19 @@ test('a write while a scan runs is refused at its field, naming the scan', async
   await expect
     .poll(async () => ((await act(api, '/jobs/get', { id: job.id })) as { state: string }).state)
     .toBe('running')
-  await exposure(page, '5')
-  await expect(field(page, 'exposure')).toContainText(job.id, { timeout: 10_000 })
-  await expect(field(page, 'exposure')).toContainText('scan')
-  expect(await camera(server.url, 'exposure')).not.toBe(5)
+  await expect(page.locator('[data-held]')).toContainText('scan', { timeout: 10_000 })
+  await expect(field(page, 'exposure').locator('input')).toBeDisabled()
+  await expect(field(page, 'mode').getByRole('combobox')).toBeDisabled()
   await act(api, '/jobs/cancel', { id: job.id })
   await expect
     .poll(async () => ((await act(api, '/jobs/get', { id: job.id })) as { state: string }).state, {
       timeout: 40_000,
     })
     .toBe('cancelled')
-  // The scan gone, the next write is taken, and its refusal goes.
+  // The scan gone, the next write is taken.
+  await expect(field(page, 'exposure').locator('input')).toBeEnabled()
   await exposure(page, '6')
   await expect.poll(() => camera(server.url, 'exposure')).toBe(6)
-  await expect(field(page, 'exposure')).not.toContainText(job.id)
 })
 
 for (const scheme of ['light', 'dark'] as const) {

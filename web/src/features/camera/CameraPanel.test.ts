@@ -173,6 +173,18 @@ describe('the camera panel', () => {
     shown.wrapper.unmount()
   })
 
+  it('holds every field back while a hardware job holds the instrument', async () => {
+    const shown = await panel()
+    const disabled = () => [
+      ...shown.wrapper.findAllComponents(Select).map((f) => f.props('disabled')),
+      ...shown.wrapper.findAllComponents(NumberField).map((f) => f.props('disabled')),
+    ]
+    expect(disabled()).toEqual(Array(8).fill(false))
+    await shown.wrapper.setProps({ held: true })
+    expect(disabled()).toEqual(Array(8).fill(true))
+    shown.wrapper.unmount()
+  })
+
   it('writes the white balance whole, the one gain changed', async () => {
     const shown = await panel()
     await shown.type('white_balance.red', '1.5')

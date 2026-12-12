@@ -64,3 +64,9 @@ export function lastEnded(listed: readonly Job[]): Ended[] {
 export function percent(progress: number): number {
   return Math.round(Math.min(Math.max(progress, 0), 1) * 100)
 }
+
+/** The hardware job running, if one is: it holds the instrument, whose controls wait for it, as
+ * the server refuses them meanwhile (P4.06c). A queued one holds nothing yet. */
+export function hardwareJob(active: readonly Job[] | undefined): Job | undefined {
+  return active?.find((j) => j.kind === 'hardware' && j.state === 'running')
+}

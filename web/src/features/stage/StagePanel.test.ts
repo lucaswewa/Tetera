@@ -195,6 +195,31 @@ describe('the stage panel', () => {
     p.wrapper.unmount()
   })
 
+  it('holds moves, homing and the speed back while a hardware job holds the instrument', async () => {
+    const p = await panel((w) => {
+      w.alarm = 'a hard limit stopped the stage'
+      w.state = 'alarm'
+    })
+    const held = [
+      () => p.button('Move')?.props('disabled'),
+      () => p.button('Home')?.props('disabled'),
+      () => p.wrapper.getComponent(StepPad).props('disabled'),
+      () => p.number('speed').props('disabled'),
+      () => p.button('Reset')?.props('disabled'),
+    ]
+    expect(held.map((f) => f())).toEqual([true, false, true, false, false])
+    await p.wrapper.setProps({ held: true })
+    expect(held.map((f) => f())).toEqual([true, true, true, true, true])
+    p.world.alarm = null
+    p.world.state = 'idle'
+    p.tell('alarm')
+    p.tell('state')
+    await p.wrapper.setProps({ held: false })
+    await flushPromises()
+    expect([held[0]!(), held[2]!(), held[3]!(), held[4]!()]).toEqual([false, false, false, false])
+    p.wrapper.unmount()
+  })
+
   it('tells a failed homing as a notice', async () => {
     const p = await panel((w) => {
       w.alarm = 'an alarm stopped the stage'

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approvals:** P4.01 to P4.05 of 2026-12-09, with the owner's answers on merging, specs and npm packages, and the agent's to Q74–Q81; P4.06 to P4.12 of 2026-12-11, with the owner's answers on specs, checkpoints and three libraries (OpenSeadragon, VTK.js and Playwright's Firefox), and the agent's to Q82–Q94 |
-| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and two more from splits before their code, P4.06a′ and P4.06b′: twenty-three. Forty-four in all |
+| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and three more from splits before their code, P4.06a′, P4.06b′ and P4.06c′: twenty-four. Forty-five in all |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.13](../implementation-plan.md#613-the-frontend-m4) gives the design, its [§9](../implementation-plan.md#milestone-4-frontend) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | For P4.06 to P4.12: M4 as merged to P4.05b″ (`0e8dbaa`), the cancel race (`c55f83a`) and the scans on a debug server (`e501e45`), and surveys of the server for what the tabs need. For P4.01 to P4.05: M3 as merged (`5b45dc8`); [M3's retrospective](../m3/retrospective.md), how estimates went and what M4 inherits; [M1's](../m1/retrospective.md#what-later-milestones-inherit) and [M2's](../m2/retrospective.md) hand-offs to M4; OScope's documents on its app (its ADRs 0014, 0038–0049 and 0059, `look.md`, its M2 notes and retrospective), read for their ideas under ADR-0002 |
 
@@ -48,7 +48,7 @@ Surveys of the server found what a browser app lacks, on 2026-12-09 for P4.01 to
 | A configuration written while the camera streams fails, `busy` | The camera set while watching it | P4.06a |
 | No way to make the view's ROI the camera's: sensor pixels before binning, its step | Crop to ROI | P4.06a |
 | A jog runs to the end of its travel if its page goes; a move isn't refused during a scan | Jogging from keys, safely | P4.06b and P4.06b′ |
-| No µm without a calibration; the sensor's pitch isn't known | A scale bar from the first start | P4.06a and P4.06c |
+| No µm without a calibration; the sensor's pitch isn't known | A scale bar from the first start | P4.06a and P4.06c′ |
 | A scan's progress is a sentence, `"tile i of n"` | The map filled tile by tile | P4.07a |
 | No change events on datasets; no renaming; no deleting a project; a dataset sent with every frame's metadata | The Gallery current, and quick on long scans | P4.08a |
 | Deep zoom only for pyramids that an extension's workflow makes | Any frame in the viewer | P4.08b |
@@ -145,8 +145,9 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.06a′](#p406a-the-cameras-roi) | The camera's ROI | P4.06a | 570 | 740 | G1, G1w |
 | [P4.06b](#p406b-the-stage-panel) | The stage panel | P4.06a′ | 1,490 | 1,935 | G1, G1w |
 | [P4.06b′](#p406b-stepping-and-jogging-by-buttons-and-keys) | Stepping and jogging, by buttons and keys | P4.06b | 1,060 | 1,380 | G1, G1w |
-| [P4.06c](#p406c-the-objective-the-light-and-the-scale-and-checkpoint-e) | The objective, the light and the scale, and Checkpoint E | P4.06b′ | 1,100 | 1,430 | G1, G1w |
-| [P4.07a](#p407a-the-scans-form-and-its-plan) | The scan's form and its plan | P4.06c | 1,300 | 1,690 | G1, G1w |
+| [P4.06c](#p406c-the-objective-and-the-light) | The objective and the light | P4.06b′ | 1,410 | 1,835 | G1, G1w |
+| [P4.06c′](#p406c-µm-in-the-live-view-centring-and-checkpoint-e) | µm in the live view, centring, and Checkpoint E | P4.06c | 1,390 | 1,805 | G1, G1w |
+| [P4.07a](#p407a-the-scans-form-and-its-plan) | The scan's form and its plan | P4.06c′ | 1,300 | 1,690 | G1, G1w |
 | [P4.07b](#p407b-a-scan-run-and-autofocus) | A scan run, and autofocus | P4.07a | 1,100 | 1,430 | G1, G1w |
 | [P4.07c](#p407c-forms-from-schemas-and-the-extensions-workflows) | Forms from schemas, and the extensions' workflows | P4.07b | 1,250 | 1,625 | G1, G1w |
 | [P4.08a](#p408a-projects-and-their-datasets) | Projects and their datasets | P4.07c | 1,400 | 1,820 | G1, G1w |
@@ -164,8 +165,8 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.11d](#p411d-power-and-checkpoint-g) | Power, and Checkpoint G | P4.11c | 650 | 845 | G1, G1w |
 | [P4.12a](#p412a-workflow-tests-keyboard-paths-and-firefox) | Workflow tests, keyboard paths and Firefox | P4.11d | 1,180 | 1,535 | G1, G1w, G2 (the gates' code) |
 | [P4.12b](#p412b-baselines-budgets-the-users-guide-and-the-close) | Baselines, budgets, the user's guide, and the close | P4.12a | 670 | 870 | G1, G1w, G2, **G3** |
-| | **P4.06 to P4.12** | | **26,855** | **34,915** | |
-| | **In all** | | **42,325** | **55,045** | |
+| | **P4.06 to P4.12** | | **28,555** | **37,125** | |
+| | **In all** | | **44,025** | **57,255** | |
 
 **ADRs.** ADR-0034 went to M3's code that extensions share, so the plan's numbers for M4 and M5 move up by one, and P4.01b adds one:
 
@@ -1425,7 +1426,7 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
 **Scope.**
 
 - **The virtual camera takes an ROI,** in steps of 2 so each region keeps the mosaic's phase: it renders only that part of the sensor, its frames' time shortened with their rows. Today it takes none (`roi_step` is `None`).
-- **A mode's pixel size,** µm on the sensor, in the camera's capabilities, for the µm shown without a calibration (Q86, P4.06c). The virtual camera knows it; the Tucsen's driver gives it in M5.
+- **A mode's pixel size,** µm on the sensor, in the camera's capabilities, for the µm shown without a calibration (Q86, P4.06c′). The virtual camera knows it; the Tucsen's driver gives it in M5.
 - **The ROI made the camera's own,** from the live view's ROI (P4.05b′):
   - *Crop to ROI* turns the view's region, in frame pixels, into the camera's, in the mode's pixels before binning. It is offset by the region already set and widened outward to the camera's `roi_step`.
   - *Whole sensor* clears it.
@@ -1545,7 +1546,7 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
   - the arrows for x and y, and Page Up and Page Down for z;
   - Escape halts.
 
-  The arrows move the stage's axes; with a calibration, as the image shows them (P4.06c). The live view's own keys (P4.05b) are unchanged.
+  The arrows move the stage's axes; with a calibration, as the image shows them (P4.06c′). The live view's own keys (P4.05b) are unchanged.
 
 **Ideas from OScope.** Its W3.3: hold-to-jog, and Halt on Escape.
 
@@ -1578,24 +1579,70 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
 
 ---
 
-## P4.06c: The objective, the light and the scale, and Checkpoint E
+## P4.06c: The objective and the light
 
 | | |
 |---|---|
-| Changes | `tetera-api` (`objective.rs`, `illumination.rs`); `web/`: `features/optics/`, `features/live/`, `features/stage/`; `docs/m4/manual-tests.md` |
+| Changes | `tetera-api` (`objective.rs`, `illumination.rs`); `web/`: `features/optics/`, `features/camera/`, `features/stage/`, `app/ControlTab.vue` |
 | Depends on | P4.06b′ |
 | ADRs | 0041 |
 | Gates | G1, G1w |
-| First estimate | code 500 (the server's part 100: the objective and the light observable, and refused during a job; the panels 150; the scale and the cursor's µm 150; centring by double-click 100) · tests 600 (the server's 100; units 250; specs 250) · examples 0 · docs-as-code 0 · glue 0 = **1,100** (1,430 at ×1.3) |
+| First estimate | At the split before its code: code 470 (the server's part 100: the objective and the light observable, and refused during a hardware job; the panels 270; the controls greyed during a job 60; strings 40) · tests 940 (the server's 200; units 480; specs and pictures 200; the mutants' 60) · examples 0 · docs-as-code 0 · glue 0 = **1,410** (1,835 at ×1.3) |
 
-**Goal.** The objective and the light set from the Control tab, the live view in µm, and the instrument's control complete: Checkpoint E.
+**Goal.** The objective and the light set from the Control tab, every page told of a change at once, and every control greyed, naming the job, while a hardware job holds the instrument.
 
 **Scope.**
 
 - **Observable (Q83):** read-only data properties, `objective.current` and `illumination.state`, kept from the HAL's events, so every page sees a change at once. The functional properties still read and write them.
-- **Refused during a hardware job (Q85),** as the stage is, naming the job.
+- **Refused during a hardware job (Q85),** as the stage is, naming the job, by the check the camera and the stage share.
 - **The objective panel:** the catalogue, each with its magnification and numerical aperture; the one fitted, chosen by the user, who swaps objectives by hand; and *None fitted*.
 - **The light panel:** on and off; the intensity, 0 to 100 %; and the colour temperature within the channel's range, when it has one.
+- **Controls greyed while a hardware job runs,** with its name, from `jobs.active`: the camera's, the stage's, the objective's and the light's. *Halt* never is.
+
+**Ideas from OScope.** P4.06a's, from its W3.2: each control writes its own property, and a refusal shows at it, in the server's words.
+
+**Out of scope.** µm in the live view, the scale bar, the cursor's place and centring by double-click (P4.06c′).
+
+**Try it.** `cargo xtask app`, the Control tab:
+
+- fit 10× instead of 20×: another page shows it at once;
+- turn the light down: the frames darken;
+- start a scan from `#/dev/things`: the controls grey, naming it, and come back as it ends.
+
+**Done when.**
+
+- The objective and the light reach every page at once.
+- Their writes are refused during a hardware job, naming it.
+- The controls are greyed, named, while a scan runs.
+
+**Tests.**
+
+- **The server's:** a change made through the HAL told on the sockets; each write refused while a hardware job runs, naming it, and taken after.
+- **Units:** the panels over a server by hand: the catalogue, *None fitted*, the light's fields by the channel's capabilities, a refusal at its control; the controls greyed, named.
+- **Specs against a server:**
+  - the objective fitted on one page shown on another;
+  - the light changed during a scan refused, naming it;
+  - the controls greyed during a scan.
+- **Broken on purpose:** the server's refusal during a job taken out: the spec that changes the light during a scan fails, the change accepted.
+
+**Open questions.** None.
+
+---
+
+## P4.06c′: µm in the live view, centring, and Checkpoint E
+
+| | |
+|---|---|
+| Changes | `web/`: `features/live/`, `features/stage/`; `docs/m4/manual-tests.md` |
+| Depends on | P4.06c |
+| ADRs | 0041 |
+| Gates | G1, G1w |
+| First estimate | At the split before its code: code 470 (a frame pixel's size 80; the scale bar 110; the cursor's place 80; centring by double-click 100; the arrows as the image shows them 70; strings 30) · tests 920 (units 600; specs and pictures 260; the mutants' 60) · examples 0 · docs-as-code 0 · glue 0 = **1,390** (1,805 at ×1.3) |
+
+**Goal.** The live view in µm, a point centred by a double-click, and the instrument's control complete: Checkpoint E.
+
+**Scope.**
+
 - **µm in the live view (Q86):**
   - the pixel size is the calibration's when there is one (`calibration.current.geometry`);
   - otherwise it is nominal, from the sensor's pitch, the binning and the objective's magnification, and marked *nominal*.
@@ -1605,7 +1652,6 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
   - the cursor's place in frame pixels and in µm;
   - a change of objective rescaling every µm shown.
 - **Centring by double-click,** with a calibration's `camera_to_stage`: the stage moves so that the point comes to the frame's centre. Without one, a notice says a pixel size calibration is needed (P4.11b). With a calibration, the arrows move as the image shows them.
-- **Controls greyed while a hardware job runs,** with its name, from `jobs.active`.
 - **Checkpoint E,** the owner's: an entry in `docs/m4/manual-tests.md`, control and the live view together, from a fresh start.
 
 **Ideas from OScope.** Its W3.4, every µm rescaled with the objective; its W3.3, double-click to centre through the calibration, saying what is missing without one; and its tests of centring within the calibration's error.
@@ -1615,15 +1661,12 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
 **Try it.** `cargo xtask app`, the Control tab:
 
 - fit 10× instead of 20×: the scale bar doubles its µm;
-- turn the light down: the frames darken;
 - calibrate the pixel size from `#/dev/things` (P4.11b's wizard later), then double-click a feature: it comes to the centre.
 
 **Done when.**
 
-- The objective and the light reach every page at once.
 - The scale bar and the cursor's µm are right for the calibration, or nominal and said so.
 - A double-click centres a point within the calibration's error.
-- The controls are greyed, named, while a scan runs.
 - Checkpoint E's entry is written, and run by the agent once.
 
 **Tests.**
@@ -1631,9 +1674,8 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
 - **Units:** the scale bar's lengths; nominal and calibrated µm; centring's offsets through a rotation.
 - **Specs against a server:**
   - the objective changed rescales the scale bar;
-  - a double-click centres within the calibration's error, the calibration made on the simulator first;
-  - the controls greyed during a scan.
-- **Broken on purpose:** the server's refusal during a job taken out: the spec that changes the light during a scan fails, the change accepted.
+  - a double-click centres within the calibration's error, the calibration made on the simulator first.
+- **Broken on purpose:** centring's offset taken without the binning: the centring spec, in a binned mode, fails.
 
 **Open questions.** None.
 
@@ -1644,7 +1686,7 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
 | | |
 |---|---|
 | Changes | `tetera-workflows` and `tetera-api` (a scan's progress); `web/`: `features/scan/` |
-| Depends on | P4.06c |
+| Depends on | P4.06c′ |
 | ADRs | — |
 | Gates | G1, G1w |
 | First estimate | code 650 (the server's part 50: a tile's place in the progress; the form 300; the plan's map 300) · tests 650 (the server's 50; units 300; specs 300) · examples 0 · docs-as-code 0 · glue 0 = **1,300** (1,690 at ×1.3) |

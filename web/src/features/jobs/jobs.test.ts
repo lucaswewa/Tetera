@@ -9,7 +9,7 @@ import { job, jobsWorld } from '../../../test/jobs'
 import type { ConnectionState } from '../../api/connection'
 import { useNotices } from '../../ui/notices'
 import { useJobEnds } from './ends'
-import { isJob, lastEnded, percent, readJobs } from './jobs'
+import { hardwareJob, isJob, lastEnded, percent, readJobs } from './jobs'
 import { useJobs } from './store'
 
 const strings = () =>
@@ -90,6 +90,15 @@ describe("the jobs' sums", () => {
     expect([0, 0.004, 0.425, 0.996, 1, -0.5, 1.5].map(percent)).toEqual([
       0, 0, 43, 100, 100, 0, 100,
     ])
+  })
+
+  it('find the hardware job running, not one queued, nor a compute job', () => {
+    const scan = job({ id: 's', kind: 'hardware', state: 'running', name: 'scan' })
+    const queued = job({ id: 'q', kind: 'hardware', state: 'queued' })
+    const compute = job({ id: 'c', kind: 'compute', state: 'running' })
+    expect(hardwareJob(undefined)).toBeUndefined()
+    expect(hardwareJob([compute, queued])).toBeUndefined()
+    expect(hardwareJob([compute, queued, scan])?.name).toBe('scan')
   })
 })
 
