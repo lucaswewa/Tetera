@@ -836,9 +836,10 @@ async fn the_camera_is_configured_property_by_property_and_streams() {
         ("/camera/gain", json!(100.0)),
         ("/camera/bit_depth", json!(10)),
         ("/camera/binning", json!({"x": 4, "y": 4})),
+        // The virtual camera takes an ROI on its step of 2 (P4.06a′).
         (
             "/camera/roi",
-            json!({"x": 0, "y": 0, "width": 8, "height": 8}),
+            json!({"x": 1, "y": 0, "width": 8, "height": 8}),
         ),
     ] {
         let answer = client.put_json(path, &refused).await;
@@ -869,6 +870,18 @@ async fn the_camera_is_configured_property_by_property_and_streams() {
         client.get("/camera/binning").await.json(),
         json!({"x": 1, "y": 1})
     );
+    // An ROI on the step is taken, and cleared with the configuration: teta-wot takes a body
+    // of `null` for none.
+    let roi = json!({"x": 2, "y": 4, "width": 8, "height": 6});
+    assert_eq!(client.put_json("/camera/roi", &roi).await.status, 201);
+    assert_eq!(client.get("/camera/roi").await.json(), roi);
+    assert_eq!(
+        client.put_json("/camera/roi", &Value::Null).await.status,
+        422
+    );
+    let mut config = client.get("/camera/config").await.json();
+    config["roi"] = Value::Null;
+    assert_eq!(client.put_json("/camera/config", &config).await.status, 201);
     assert_eq!(client.get("/camera/roi").await.json(), Value::Null);
     let start = client.get("/camera/white_balance").await.json();
     let gains = [&start["red"], &start["green"], &start["blue"]].map(|g| g.as_f64().unwrap());
