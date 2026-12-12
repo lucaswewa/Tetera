@@ -1,7 +1,9 @@
 //! The binary serving, as a user and the app's end-to-end tests run it: on port 0, read from
-//! its listening line; the built app at `/` beside the Things; and an app's folder without its
-//! page refused at start. Each server is stopped by its process's id.
+//! its listening line; the built app at `/` beside the Things; an app's folder without its
+//! page refused at start; and a scan far below focus given its frame, as a debug server's
+//! simulator renders it. Each server is stopped by its process's id.
 
+use serde_json::Value;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
@@ -11,6 +13,9 @@ use std::time::{Duration, Instant};
 
 /// How long a server may take to say it listens: it assembles the instrument first.
 const READY: Duration = Duration::from_secs(120);
+
+/// How long an action, or a job, may take to end on a loaded machine.
+const ENDS: Duration = Duration::from_secs(120);
 
 /// A folder of the test's own, removed when it drops.
 struct Scratch(PathBuf);
@@ -85,6 +90,19 @@ fn start(args: &[&str]) -> Result<(Child, String), (ExitStatus, String)> {
     }
 }
 
+/// A server killed when the test ends, unless it was stopped: a test that fails leaves none
+/// running.
+struct Serving(Option<Child>);
+
+impl Drop for Serving {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.0.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
 /// Stops the server by its process's id, as a service manager does: how it ended.
 fn stop(mut child: Child) -> ExitStatus {
     let id = child.id().to_string();
@@ -104,8 +122,27 @@ fn stop(mut child: Child) -> ExitStatus {
 
 /// `GET path` on `address`: the status line, the headers in lower case, and the body.
 fn get(address: &str, path: &str) -> (String, String, String) {
+    send(
+        address,
+        format!("GET {path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n"),
+    )
+}
+
+/// `POST path` on `address` with the JSON `body`: as `get` answers.
+fn post(address: &str, path: &str, body: &str) -> (String, String, String) {
+    send(
+        address,
+        format!(
+            "POST {path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\
+             Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        ),
+    )
+}
+
+/// `request` sent to `address`: the status line, the headers in lower case, and the body.
+fn send(address: &str, request: String) -> (String, String, String) {
     let mut stream = TcpStream::connect(address).unwrap();
-    let request = format!("GET {path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n");
     stream.write_all(request.as_bytes()).unwrap();
     let mut answer = String::new();
     stream.read_to_string(&mut answer).unwrap();
@@ -166,4 +203,71 @@ fn an_apps_folder_without_its_page_is_refused_at_start_and_says_why() {
     .expect_err("it won't start");
     assert_eq!(status.code(), Some(1));
     assert!(said.contains("holds no index.html"), "{said}");
+}
+
+/// Invokes the action at `path` with the JSON `body`, and waits for the invocation to end:
+/// its last state.
+fn invoke(address: &str, path: &str, body: &str) -> Value {
+    let (status, _, started) = post(address, path, body);
+    assert!(
+        status.ends_with("201 Created"),
+        "{path}: {status} {started}"
+    );
+    let started: Value = serde_json::from_str(&started).unwrap();
+    let href = format!("/action_invocations/{}", started["id"].as_str().unwrap());
+    let began = Instant::now();
+    loop {
+        let now: Value = serde_json::from_str(&get(address, &href).2).unwrap();
+        if !matches!(now["status"].as_str(), Some("pending" | "running")) {
+            return now;
+        }
+        assert!(
+            began.elapsed() < ENDS,
+            "{path} didn't end within {ENDS:?}: {now}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The scan that found a debug build's simulator too slow, on the binary as a debug server
+/// runs it: one plane 900 µm below focus, where the simulator blurs a frame as far as it
+/// blurs, from the small sensor on the CPU. The scan waits 10 s for a frame exposed after its
+/// settle; with the simulator built unoptimised, each such frame took 6 to 17 s, and every
+/// scan there failed.
+#[test]
+fn a_plane_far_below_focus_is_scanned_from_the_small_sensor_on_the_cpu() {
+    let scratch = Scratch::new("scan");
+    let config = config(&scratch.0);
+    let (server, address) = start(&["--config", config.to_str().unwrap()]).expect("it serves");
+    let mut server = Serving(Some(server));
+    let made = invoke(&address, "/datasets/create_project", r#"{"name": "p"}"#);
+    assert_eq!(made["status"], "completed", "{made}");
+    let started = invoke(
+        &address,
+        "/scan/scan",
+        r#"{"project": "p", "name": "far", "pattern": {"kind": "z_range", "from": 100, "to": 100, "step": 10}}"#,
+    );
+    assert_eq!(started["status"], "completed", "{started}");
+    let id = started["output"]["id"].as_str().unwrap();
+    let began = Instant::now();
+    let job = loop {
+        let job = invoke(&address, "/jobs/get", &format!(r#"{{"id": "{id}"}}"#))["output"].clone();
+        if matches!(
+            job["state"].as_str(),
+            Some("succeeded" | "failed" | "cancelled")
+        ) {
+            break job;
+        }
+        assert!(
+            began.elapsed() < ENDS,
+            "the scan didn't end within {ENDS:?}: {job}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(job["state"], "succeeded", "{job}");
+    let tiles = job["result"]["tiles"].as_array().unwrap();
+    assert_eq!(tiles.len(), 1, "{job}");
+    let z = tiles[0]["recorded"]["z"].as_f64().unwrap();
+    assert!((z - 100.0).abs() < 1.0, "{job}");
+    assert!(stop(server.0.take().unwrap()).success());
 }
