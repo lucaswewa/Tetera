@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { h } from 'vue'
 import { createI18n } from 'vue-i18n'
 import Field from './Field.vue'
@@ -16,6 +16,7 @@ const strings = () =>
           refused: {
             notANumber: 'not a number',
             comma: 'use a point',
+            notWhole: 'a whole number',
             below: 'at least {min}',
             above: 'at most {max}',
           },
@@ -182,6 +183,27 @@ describe('a number field', () => {
     await stepped.get('input').trigger('keydown', { key: 'ArrowUp' })
     expect(committed(stepped)).toEqual([20.5])
     stepped.unmount()
+  })
+
+  it('a count, refuses a fraction, and says so', async () => {
+    const f = field({ whole: true })
+    await f.get('input').setValue('2.5')
+    await f.get('input').trigger('blur')
+    expect(committed(f)).toBeUndefined()
+    expect(f.get('.refusal').text()).toBe('a whole number')
+    f.unmount()
+  })
+
+  it('gone while refused, is settled, as nothing is left to put right; gone otherwise, says nothing', async () => {
+    const settled = vi.fn()
+    const refused = field({ onSettled: settled })
+    await refused.get('input').setValue('500')
+    await refused.get('input').trigger('keydown', { key: 'Enter' })
+    expect(settled).not.toHaveBeenCalled()
+    refused.unmount()
+    expect(settled).toHaveBeenCalledTimes(1)
+    field({ onSettled: settled }).unmount()
+    expect(settled).toHaveBeenCalledTimes(1)
   })
 
   it('read-only, is reached and read but neither committed nor stepped', async () => {

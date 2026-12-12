@@ -16,7 +16,7 @@ import ToggleGroup from '../../ui/ToggleGroup.vue'
 import { useNotices } from '../../ui/notices'
 import StepPad from './StepPad.vue'
 import { HOLD_MS, JOG_HOLD_MS, RENEW_MS } from './press'
-import type { Capabilities } from './stage'
+import type { Capabilities } from '../../api/stage'
 
 const strings = () =>
   createI18n({

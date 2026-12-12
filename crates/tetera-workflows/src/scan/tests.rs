@@ -222,6 +222,48 @@ fn bad_patterns_and_positions_beyond_the_travel_are_refused() {
 }
 
 #[test]
+fn a_plan_of_more_positions_than_a_scan_takes_is_refused_before_it_is_made() {
+    let here = at(1_000.0, 1_000.0, 5_000.0);
+    let most = f64::from(MOST_POSITIONS);
+    let range = |planes: f64| Pattern::ZRange {
+        from: 0.0,
+        to: (planes - 1.0) * 0.01,
+        step: 0.01,
+    };
+    let around = |planes| Pattern::ZAround { planes, step: 1e-3 };
+    let field = [10.0, 10.0];
+    for (fine, bad) in [
+        (range(most), range(most + 1.0)),
+        (around(MOST_POSITIONS), around(MOST_POSITIONS + 1)),
+        // 400 × 250 tiles, and a row more.
+        (
+            snake(0.0, 0.0, 4_000.0, 2_500.0, 0.0),
+            snake(0.0, 0.0, 4_000.0, 2_510.0, 0.0),
+        ),
+    ] {
+        let (p, _) = positions(&fine, here, field, &caps()).unwrap();
+        assert_eq!(p.len(), MOST_POSITIONS as usize, "{fine:?}");
+        let e = positions(&bad, here, field, &caps()).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidArgument, "{bad:?}");
+        assert!(e.to_string().contains("at most 100000"), "{e}");
+    }
+    // More than any memory holds, or a u32 counts: refused, and at once.
+    for huge in [
+        Pattern::ZRange {
+            from: 0.0,
+            to: 1e4,
+            step: 1e-9,
+        },
+        around(u32::MAX),
+        snake(0.0, 0.0, 1e300, 1e300, 0.0),
+        snake(0.0, 0.0, 1e6, 1e6, 0.0),
+    ] {
+        let e = positions(&huge, here, field, &caps()).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidArgument, "{huge:?}");
+    }
+}
+
+#[test]
 fn a_moves_time_is_the_simulated_stages_own() {
     let config = VirtualStageConfig::default();
     let limits = [

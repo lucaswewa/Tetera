@@ -518,3 +518,19 @@ The owner runs this. The agent ran it once at P4.06c″, from a script driving C
 - [ ] **In both themes,** and zoomed in by the wheel and dragged — expect the same, the scale bar following the zoom.
 - [ ] Ctrl-C in the terminal — expect the server stopped, and 8310 free.
 - **Result:** see [P4.06c″'s notes](notes/P4.06c3-centring-and-checkpoint-e.md#checkpoint-e).
+
+## P4.07a: The scan's form
+
+- **Prerequisites:** the server built for release, `cargo build --release -p tetera-server`, and the app, `npm run build` in `web/`.
+- [ ] A release server on 8312 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, serving `web/dist`, its process's id kept. Open `http://127.0.0.1:8312/#/scan` in a window of 1440 × 900 — expect both corners 2000, 2000, where the stage is, and beside the form *One tile, about 1 s.*
+- [ ] On `#/control`, *Move to* x 4000, y 3000; back on `#/scan`, press *Here* at *The opposite corner* — expect 4000, 3000 there, and *12 tiles, 4 × 3, about 6 s.* a third of a second after.
+- [ ] *Every few tiles*, 5 — expect about 34 s; *First tile* — about 15 s. Press ↑ five times on the settle — expect the plan asked once, in the browser's network panel.
+- [ ] *A z range* — expect 992 to 1012, and *21 planes*. Type −5 for *From* — expect *At least 0* at the field, and *What it will take is said once every field is right.*; press *Here* beside it — expect 1002 and 11 planes.
+- [ ] *Planes here*, 2.5 planes — expect *A whole number*; 21 planes of 0.5 µm — expect *21 planes*.
+- [ ] *An area* again, from 0, 0 to 100000, 75000 — expect some 32,000 tiles at 10 % overlap and 20x, its time in hours and minutes. Fit 50x on `#/control` and come back — expect *This scan can't be done*, a scan taking at most 100,000 positions. *None fitted* — expect that a scan needs an objective fitted. 20x again — expect the tiles again, the form as it was left.
+- [ ] The accessibility tree — expect each corner a group by its name, each number a spin button with its range, and the plan's line a status.
+- [ ] The browser's console — expect no failed request.
+- [ ] Stop the server by its id — expect 8312 free.
+- [ ] In `web/`, `npm test` — expect 664 passed. `npx playwright test e2e/scan.spec.ts` — expect 5 passed. `cargo test -p tetera-workflows --lib scan::tests` — expect 16 passed.
+- [ ] `npm run screenshots -- p4.07a` — expect an area, a z range with an end refused, and planes with no objective, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `web/src/features/scan/ScanTab.vue`, take `onMounted(() => void scan.ask())` out, and `npm run build` — expect the spec *come back to after a change made elsewhere…* to fail, the plan of before still shown. Put it back.

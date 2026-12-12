@@ -14,25 +14,23 @@ import { act } from '../../api/actions'
 import { useCalibration } from '../../api/calibration'
 import { useApi } from '../../api/client'
 import { useProperty, useThings } from '../../api/live'
-import Button from '../../ui/Button.vue'
-import Field from '../../ui/Field.vue'
-import NumberField from '../../ui/NumberField.vue'
-import StepPad from './StepPad.vue'
-import { useNotices } from '../../ui/notices'
 import {
   AXES,
-  SPEEDS,
+  CAPABILITIES_EVERY,
   places,
+  rounded,
   travel,
   type Axis,
   type Capabilities,
   type Position,
   type Range,
-  type State,
-} from './stage'
-
-/** How often the capabilities are read, ms: they don't change while the server runs. */
-const CAPABILITIES_EVERY = 600_000
+} from '../../api/stage'
+import Button from '../../ui/Button.vue'
+import Field from '../../ui/Field.vue'
+import NumberField from '../../ui/NumberField.vue'
+import StepPad from './StepPad.vue'
+import { useNotices } from '../../ui/notices'
+import { SPEEDS, type State } from './stage'
 
 const props = withDefaults(
   defineProps<{
@@ -70,9 +68,7 @@ watch(
   [at, caps],
   ([now, known]) => {
     if (target.value !== undefined || now === undefined || known === undefined) return
-    const shown = places(known.resolution)
-    const round = (value: number) => Number(value.toFixed(shown))
-    target.value = { x: round(now.x), y: round(now.y), z: round(now.z) }
+    target.value = rounded(now, known)
   },
   { immediate: true },
 )
