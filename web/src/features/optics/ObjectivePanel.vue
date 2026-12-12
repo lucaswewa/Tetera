@@ -33,10 +33,7 @@ const current = useProperty('objective', 'current')
 
 const listed = computed(() => catalogue.state.value?.value as Objective[] | undefined)
 /** The objective fitted, null for none; undefined until it is known. */
-const fitted = computed(() => {
-  const state = current.state.value
-  return state?.known === true ? (state.value as Objective | null) : undefined
-})
+const fitted = computed(() => current.state.value?.value as Objective | null | undefined)
 
 const options = computed(() =>
   objectiveChoices(listed.value ?? []).map(({ value, objective }) => ({

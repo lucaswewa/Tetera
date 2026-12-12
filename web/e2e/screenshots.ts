@@ -412,6 +412,57 @@ const PAGES: Record<string, Record<string, Shot>> = {
       },
     },
   },
+  'p4.06c': {
+    // The objective and the light panels: 10x fitted, the light at 40 % and 4,500 K, the live
+    // view streaming; the panels scrolled into view.
+    optics: {
+      route: '#/control',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        const put = (path: string, value: unknown) =>
+          page.request.put(new URL(path, page.url()).href, {
+            headers: { 'content-type': 'application/json' },
+            data: JSON.stringify(value),
+          })
+        await put('/objective/fitted', '10x')
+        await put('/illumination/intensity', 0.4)
+        await put('/illumination/colour_temperature', 4_500)
+        const button = page.locator('.live .bar button:enabled').first()
+        await button.waitFor()
+        if ((await button.textContent())?.includes('Start')) await button.click()
+        await page.waitForFunction(
+          () => Number(document.querySelector<HTMLElement>('.live')?.dataset.drawn) >= 5,
+          null,
+          { timeout: 30_000 },
+        )
+        await closeNotices(page)
+        await page.mouse.move(0, 0)
+        const light = page.locator('[data-panel="light"]')
+        await light
+          .locator('[data-field="intensity"] input')
+          .and(page.locator('[aria-valuenow="40"]'))
+          .waitFor()
+        await light.scrollIntoViewIfNeeded()
+      },
+    },
+    // A scan running: the pane names it under the title, and the camera's fields wait.
+    held: {
+      route: '#/control',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await act(page, '/datasets/create_project', { name: 'pictures' })
+        await act(page, '/scan/scan', {
+          project: 'pictures',
+          name: 'held',
+          pattern: { kind: 'z_range', from: 100, to: 400, step: 10 },
+        })
+        await page.locator('[data-held]').filter({ hasText: 'scan' }).waitFor({ timeout: 10_000 })
+        await closeNotices(page)
+        await page.mouse.move(0, 0)
+        await page.locator('.pane').evaluate((pane) => pane.scrollTo(0, 0))
+      },
+    },
+  },
   'p4.06b2': {
     // The stage jogging along x, *+x* held by the pointer past its hold, the live view streaming
     // and its frames sliding; the pad scrolled into view. A notice of the debug server's camera

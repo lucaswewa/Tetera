@@ -196,27 +196,25 @@ describe('the stage panel', () => {
   })
 
   it('holds moves, homing and the speed back while a hardware job holds the instrument', async () => {
-    const p = await panel((w) => {
-      w.alarm = 'a hard limit stopped the stage'
-      w.state = 'alarm'
-    })
-    const held = [
-      () => p.button('Move')?.props('disabled'),
-      () => p.button('Home')?.props('disabled'),
-      () => p.wrapper.getComponent(StepPad).props('disabled'),
-      () => p.number('speed').props('disabled'),
-      () => p.button('Reset')?.props('disabled'),
+    const p = await panel()
+    const held = () => [
+      p.button('Move')?.props('disabled'),
+      p.wrapper.getComponent(StepPad).props('disabled'),
+      p.number('speed').props('disabled'),
+      p.button('Reset')?.props('disabled'),
     ]
-    expect(held.map((f) => f())).toEqual([true, false, true, false, false])
+    expect(held()).toEqual([false, false, false, false])
     await p.wrapper.setProps({ held: true })
-    expect(held.map((f) => f())).toEqual([true, true, true, true, true])
-    p.world.alarm = null
-    p.world.state = 'idle'
+    expect(held()).toEqual([true, true, true, true])
+    // Home, shown in alarm, too.
+    p.world.alarm = 'a hard limit stopped the stage'
+    p.world.state = 'alarm'
     p.tell('alarm')
     p.tell('state')
-    await p.wrapper.setProps({ held: false })
     await flushPromises()
-    expect([held[0]!(), held[2]!(), held[3]!(), held[4]!()]).toEqual([false, false, false, false])
+    expect(p.button('Home')?.props('disabled')).toBe(true)
+    await p.wrapper.setProps({ held: false })
+    expect(p.button('Home')?.props('disabled')).toBe(false)
     p.wrapper.unmount()
   })
 

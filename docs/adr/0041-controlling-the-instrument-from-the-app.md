@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-11
-- Phase: P4.06a; amended in P4.06a′ (2026-12-12): the view's ROI made the camera's, and a mode's pixel size, decisions 5 and 6; in P4.06b (2026-12-12): the stage held by a job, a jog held by its page, and an alarm's reason, decisions 3, 7 and 8; and in P4.06b′ (2026-12-12): a press told from a hold, and the stage's keys, decision 9
+- Phase: P4.06a; amended in P4.06a′ (2026-12-12): the view's ROI made the camera's, and a mode's pixel size, decisions 5 and 6; in P4.06b (2026-12-12): the stage held by a job, a jog held by its page, and an alarm's reason, decisions 3, 7 and 8; in P4.06b′ (2026-12-12): a press told from a hold, and the stage's keys, decision 9; and in P4.06c (2026-12-12): the objective and the light observed and held by a job, and the controls waiting while one runs, decisions 1, 3 and 10
 
 ## Context
 
@@ -16,18 +16,19 @@
 
 ## Decision
 
-1. **The instrument's settings are observed through read-only data properties beside the functional ones** (Q83). The camera's is `configured`: the configuration as the camera last took it, whoever set it, kept from the HAL's `Configured` event on a thread of the camera Thing's own, and read once when the Thing starts, after it subscribed. Pages observe `configured`, and write `config` or one of its parts, whose API is unchanged. Nothing is needed from teta-wot.
+1. **The instrument's settings are observed through read-only data properties beside the functional ones** (Q83). The camera's is `configured`: the configuration as the camera last took it, whoever set it, kept from the HAL's `Configured` event on a thread of the camera Thing's own, and read once when the Thing starts, after it subscribed. Pages observe `configured`, and write `config` or one of its parts, whose API is unchanged. Nothing is needed from teta-wot. The objective's is `current`, the objective fitted in full or `null`, and the light's `state`, its channel's, each kept from its mount's events, `Fitted` and `Changed`, the same way (P4.06c).
 2. **A write while the camera streams is made around a stop and a start** (Q82):
    - the configuration is checked against the capabilities first, so a value the camera doesn't take is refused while the stream goes on;
    - then the camera is stopped, configured, and started again into the live view's sink, the frame bus, as a capture's `restore` does;
    - writes are made one at a time, under a lock held across the stop and the start.
-3. **A write while a hardware job runs is refused, naming the job** (Q85): `busy: <job> is using the camera, as job <id>`. A queued job doesn't hold the camera, and a compute job never does. The stage is held the same way (P4.06b): a move, a jog or homing is refused, `busy: <job> is using the stage, as job <id>`; a halt and a jog's end never are. Both ask the jobs, by one check of theirs.
+3. **A write while a hardware job runs is refused, naming the job** (Q85): `busy: <job> is using the camera, as job <id>`. A queued job doesn't hold the camera, and a compute job never does. The stage is held the same way (P4.06b): a move, a jog or homing is refused, `busy: <job> is using the stage, as job <id>`; a halt and a jog's end never are. So are the objective and the light (P4.06c): an objective fitted or removed, and the light turned on or off, dimmed or its colour temperature set, are refused, `busy: <job> is using the objective`, or `the light`. All ask the jobs, by one check of theirs.
 4. **The camera panel shows `configured` and writes each setting to its own property,** so a refusal is shown at that field, in the camera's words. The trigger, which has no property of its own, is written with the configuration. Its choices and ranges come from the camera's capabilities.
 5. **The live view's ROI is made the camera's own** (P4.06a′). *Crop to ROI* turns the view's ROI, in frame pixels, into the camera's, in the mode's pixels before binning: offset by the region read out now, multiplied by the binning, and widened outward to the camera's `roi_step` on each axis, held inside the sensor. *Whole sensor* writes the configuration with its ROI cleared: teta-wot takes a property's body of `null` as no body, even for one that may be `null`. Both are offered only for a camera with an `roi_step`. The view fits each new frame, and places its ROI afresh in its middle.
 6. **A mode tells its pixel's size,** µm on the sensor, a binned mode's pixel being its sites together (`pixel_um`; unknown when absent). The µm without a calibration come from it (Q86).
 7. **A jog is held by the page that asked for it** (Q84, P4.06b). `jog` takes `hold_ms`, 500 by default, 50 to 10,000: asked for again along the same axis at the same speed while the stage jogs, it goes on, held anew; not asked for within its hold, the stage Thing stops it. Any other jog is refused until it stops. The watchdog is the Thing's, a task of the server's, counting the server's own time, so every stage driver has it.
 8. **An alarm says why** (P4.06b): the stage Thing's `alarm`, observed, is the stage's last failure while it is in alarm, and `null` when it isn't, kept from the HAL's `Error` events as `configured` is from the camera's.
 9. **A press steps, and a hold jogs** (P4.06b′). A button or key let go within 300 ms steps, by `move_by`; held past it, it jogs at the stage's speed, held to the axis's fastest, asked for again every 200 ms with a hold of 500, and stopped on release. A renewal isn't asked for while the last is unanswered, and the stop waits for it. One press at a time. A press lost, the page hidden or left, the window's focus gone or the pad disabled, stops its jog and makes no step. The keys are the Control tab's while it is open, outside a field, a list, a menu, a dialog, a toolbar, a group of tabs or a slider, and not once something else has taken them: the arrows for x and y, up being +y, Page Up and Page Down for z, and Escape to halt.
+10. **While a hardware job runs, the Control tab's controls wait** (P4.06c). The tab reads the hardware job running from `jobs.active`, names it in a status line under its title, and tells each panel it is held: the camera's fields, the stage's moves, homing, pad and speed, the objective's chooser and the light's controls are disabled. *Halt* never is. The server's refusal stays the guard, and a refusal at a field still shows one already on its way.
 
 ## Consequences
 
@@ -37,10 +38,11 @@
   - A job's settings are its own until it ends.
   - The camera reads out only the region looked at, and a smaller one sooner: the virtual camera's frames of half the rows come at 100 a second rather than 53.
   - No page can leave the stage jogging, and no page can move it under a scan.
+  - While a job runs, no control is offered that the server would refuse, and the job is named once for all of them.
 - **Costs:**
   - A write while streaming leaves a gap of a frame or two in the live view.
   - Each Thing with such settings keeps a mirror and a thread to follow its device's events.
-  - The camera's `configured` and its functional properties say the same thing twice in its description.
+  - The camera's `configured` and its functional properties say the same thing twice in its description, and so do the objective's `current` and the light's `state`.
   - The virtual camera renders the whole sensor for a cut, so a crop costs it what the whole frame does.
   - After a crop, the view's ROI is placed afresh, not kept on the same sample.
   - A page whose renewals are late by more than the hold, a stalled tab or a slow network, stops its jog: the safe side, and it starts again on the next press.
@@ -62,4 +64,5 @@
 - **A jog's end left to the page,** with `stop_jog` on release and on the page's `pagehide`: a page that crashes, or loses the network, sends nothing, which is the case to guard.
 - **A jog of a set distance, asked for again and again:** each a move that ends by itself, as grblHAL's own jogs are; but the stage would stop and start between them, and each would be refused as busy while the last ran.
 - **A step on press and a jog only on a double press, or a jog on press and no step:** a step and a jog are both wanted from the same button, and a hold is how a hand tells them apart; 300 ms is about the longest a tap takes.
+- **Each control left enabled while a job runs, its write refused at its field** (P4.06a and P4.06b, until P4.06c): each refusal is found by trying, four panels' worth, and the job is named at whichever field was tried.
 - **The arrows as the live view's, panning it:** the view pans by dragging, and the stage is what an arrow is for in the Control tab; the view's own handles keep their arrows.

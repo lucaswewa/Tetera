@@ -67,6 +67,17 @@ describe('the objective panel', () => {
     })
     expect(waiting.text()).toContain('waiting')
     waiting.unmount()
+    // The catalogue read, but the objective fitted not known: still waiting, not none.
+    const unknown = opticsWorld()
+    unknown.world.unknown = true
+    const still = mount(ObjectivePanel, {
+      global: { plugins: [strings(), createPinia()], provide: unknown.provide },
+    })
+    await flushPromises()
+    expect(unknown.asked).toContain('GET /objective/catalogue')
+    expect(unknown.asked).toContain('GET /objective/current')
+    expect(still.text()).toContain('waiting')
+    still.unmount()
     const shown = await panel()
     expect(shown.wrapper.text()).not.toContain('waiting')
     expect(shown.select().props('options')).toEqual([

@@ -61,12 +61,14 @@ test('while a scan runs, the controls wait, naming it, the server refuses the li
   const api = new Api(server.url)
   await act(api, '/datasets/create_project', { name: 'optics' })
   await control(page)
+  const held = page.locator('[data-held]')
+  // Empty, the line takes no room under the title.
+  expect((await held.boundingBox())?.height).toBe(0)
   const job = (await act(api, '/scan/scan', {
     project: 'optics',
     name: 'held',
     pattern: { kind: 'z_range', from: 100, to: 400, step: 10 },
   })) as { id: string }
-  const held = page.locator('[data-held]')
   await expect(held).toContainText('scan', { timeout: 10_000 })
   await expect(held).toHaveAttribute('role', 'status')
   const waiting = [
@@ -80,6 +82,7 @@ test('while a scan runs, the controls wait, naming it, the server refuses the li
   ]
   for (const control of waiting) await expect(control).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Halt' })).toBeEnabled()
+  expect(await axeFaults(page)).toEqual([])
   // The light changed meanwhile, as another program would: refused, naming the scan.
   const before = await read(server.url, 'illumination', 'state')
   const refused = await fetch(`${server.url}/illumination/intensity`, {

@@ -59,6 +59,8 @@ export function opticsWorld() {
     catalogue: structuredClone(CATALOGUE),
     /** The objective fitted, by name; null for none. */
     fitted: '20x' as string | null,
+    /** Whether `current` can't be read: the objective fitted isn't known. */
+    unknown: false,
     capabilities: structuredClone(LIGHT),
     light: { on: true, intensity: 1, colour_temperature_k: 3_200 as number | null },
     /** Each write and `remove`, as it came: the property, or `remove`, and its value. */
@@ -77,7 +79,8 @@ export function opticsWorld() {
     }
     if (path === '/thing_descriptions/') return response(json(things.descriptions))
     if (path === '/objective/catalogue') return response(json(world.catalogue))
-    if (path === '/objective/current') return response(json(current()))
+    if (path === '/objective/current')
+      return response(world.unknown ? (answers.notFound as Recorded) : json(current()))
     if (path === '/objective/fitted' && request.method === 'PUT') {
       const name = (await request.json()) as string
       world.written.push(['fitted', name])
