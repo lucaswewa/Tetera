@@ -1100,6 +1100,52 @@
       },
       "actions": {},
       "events": {}
+    },
+    "autofocus": {
+      "id": "urn:uuid:a7dea225-1310-50a9-8067-b4d273d6243b",
+      "title": "AutofocusThing",
+      "description": "Autofocus.",
+      "forms": [
+        {
+          "href": "/autofocus/properties",
+          "op": ["readallproperties"]
+        },
+        {
+          "href": "/autofocus/properties",
+          "op": ["observeallproperties", "unobserveallproperties"],
+          "subprotocol": "sse"
+        },
+        {
+          "href": "/autofocus/actions",
+          "op": ["queryallactions"]
+        }
+      ],
+      "properties": {
+        "last": {
+          "description": "The last search's result, a focus found or not: where, why not, and its curve.",
+          "title": "The last search's result, a focus found or not: where, why not, and its curve.",
+          "writeOnly": false,
+          "readOnly": true,
+          "forms": [
+            {
+              "href": "/autofocus/last",
+              "op": ["readproperty"]
+            },
+            {
+              "href": "/autofocus/last",
+              "op": ["observeproperty", "unobserveproperty"],
+              "subprotocol": "sse"
+            },
+            {
+              "href": "ws://localhost:8311/autofocus/ws",
+              "op": ["observeproperty"]
+            }
+          ],
+          "observable": true
+        }
+      },
+      "actions": {},
+      "events": {}
     }
   }
 }

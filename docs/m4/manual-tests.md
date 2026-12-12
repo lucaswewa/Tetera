@@ -585,3 +585,18 @@ The owner runs this. The agent ran it once at P4.06c″, from a script driving C
 - [ ] In `web/`, `npm test` — expect 765 passed. `npx playwright test e2e/scan-run.spec.ts` — expect 6 passed.
 - [ ] `npm run screenshots -- p4.07b` — expect a scan paused, failed and done, light and dark, in `docs/m4/notes/img/`.
 - [ ] **Broken on purpose:** in `web/src/features/scan/runs.ts`, make Pause send `/scan/resume` — expect `npm test -- src/features/scan` to fail in the pause's tests, and, after `npm run build`, `npx playwright test e2e/scan-run.spec.ts -g paused` to fail. Put it back.
+
+## P4.07b′: Autofocus, and its curve
+
+- **Prerequisites:** the server built for release, `cargo build --release -p tetera-server`, and the app, `npm run build` in `web/`.
+- [ ] A release server on 8312 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, serving `web/dist`, its process's id kept. Open `http://127.0.0.1:8312/#/control` in two windows of 1440 × 900. In one, *Move to* z 1007, and scroll to *Autofocus* — expect the range's hint *1 to 100, each side of where the stage is*, and no curve.
+- [ ] Enter on *Autofocus* — expect both windows to show a bar and the sweep's step, and the pane's other controls greyed but *Halt*. Then *The last to finish found focus at* some 1001.8 µm *with 20x, 5.2 µm below where it started*; the curve with its coarse sweep, its fine one over the peak, and the focus marked; and the hint *With 20x, 27.2 µm each side of the stage*.
+- [ ] *Tenengrad*, and 12 for the range; to the Scan tab and back — expect both kept, and the hint 40.8 µm. *Autofocus* — expect *where it started*. Type 0 — expect it refused, and *Autofocus* greyed; then 8.
+- [ ] *Move to* z 1042, and *Autofocus* — expect *found no focus: the peak is at the range's end*, the stage back at 1042.0 µm, and a curve with no focus marked.
+- [ ] *Move to* z 1007, *Autofocus*, and *Cancel* at once — expect a notice that it was cancelled, the stage where the sweep had got to, and the search before it still said, as the last to finish.
+- [ ] *None fitted* for the objective, and *Autofocus* — expect, in red, that it needs an objective fitted. Fit 10× — expect the hint without µm; *Autofocus* — expect it in µm, with 10x.
+- [ ] On `#/dev/things/simulation`, run `unload`; *Move to* z 1010, and *Autofocus* — expect *found no focus: the curve is flat*, the curve a flat line at 0, and in *The curve's numbers* 17 rows.
+- [ ] Stop the server by its id — expect 8312 free.
+- [ ] In `web/`, `npm test` — expect 794 passed. `npx playwright test e2e/focus.spec.ts` — expect 5 passed.
+- [ ] `npm run screenshots -- p4.07b2` — expect a focus found, none found, and one running, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `web/src/features/focus/curve.ts`, replace the sweep's filter and sort by `.filter(() => sweep === 'coarse')`, so that one line takes every point in the order taken — expect `npm test -- src/features/focus` to fail in the curve's tests. Put it back.

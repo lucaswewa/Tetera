@@ -53,6 +53,18 @@ async function typeIn(page: Page, name: string, text: string) {
   await input.press('Enter')
 }
 
+/** Autofocus run from the Control tab with the stage at `z`, to its end, its curve in view. */
+async function focusing(page: Page, z: number) {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await act(page, '/stage/move_to', { x: 2000, y: 2000, z })
+  const panel = page.locator('[data-panel="autofocus"]')
+  await panel.locator('button:enabled', { hasText: 'Autofocus' }).click()
+  await panel.locator('[data-running]').waitFor()
+  await panel.locator('[data-running]').waitFor({ state: 'detached', timeout: 60_000 })
+  await panel.locator('summary').scrollIntoViewIfNeeded()
+  await closeNotices(page)
+}
+
 /** A scan started into project *Liver*, made if it isn't there, once `set` has set its form. */
 async function scanning(page: Page, set: () => Promise<void>) {
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -456,6 +468,31 @@ const PAGES: Record<string, Record<string, Shot>> = {
         await panel.getByRole('button', { name: 'Home' }).focus()
         await panel.locator('[data-field="speed"]').scrollIntoViewIfNeeded()
         await page.keyboard.press('Shift')
+      },
+    },
+  },
+  'p4.07b2': {
+    // Focus found from 5 µm above it, and its curve.
+    found: { route: '#/control', then: (page) => focusing(page, 1007) },
+    // None over bare glass: why, and a flat curve.
+    none: {
+      route: '#/control',
+      then: async (page) => {
+        await act(page, '/simulation/unload', null)
+        await focusing(page, 1010)
+      },
+    },
+    // Another, as it runs: the last one's curve, faded.
+    running: {
+      route: '#/control',
+      then: async (page) => {
+        await act(page, '/simulation/load', { seed: 1 })
+        await focusing(page, 1007)
+        await page
+          .locator('[data-panel="autofocus"] button:enabled', { hasText: 'Autofocus' })
+          .click()
+        await page.locator('[data-running]', { hasText: /: [6-9] of/ }).waitFor()
+        await closeNotices(page)
       },
     },
   },

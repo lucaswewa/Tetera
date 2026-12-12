@@ -1,12 +1,13 @@
 <script setup lang="ts">
 // The Control and Live View tab (P4.04a, P4.05a): the control pane, with the camera's panel
-// (P4.06a), the stage's (P4.06b), the objective's and the light's (P4.06c), Halt pinned at its
-// foot, nothing scrolled to under it, and the camera's live view beside it. While a hardware job
+// (P4.06a), the stage's (P4.06b), autofocus's (P4.07b′), the objective's and the light's (P4.06c),
+// Halt pinned at its foot, nothing scrolled to under it, and the camera's live view beside it. While a hardware job
 // holds the instrument, the panels' controls wait, and the pane says which job; Halt doesn't
 // (P4.06c). Made here, in `app/`, as the tab joins features.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import CameraPanel from '../features/camera/CameraPanel.vue'
+import FocusPanel from '../features/focus/FocusPanel.vue'
 import { hardwareJob } from '../features/jobs/jobs'
 import { useJobs } from '../features/jobs/store'
 import LiveView from '../features/live/LiveView.vue'
@@ -34,6 +35,7 @@ const held = computed(() => job.value !== undefined)
       </div>
       <CameraPanel :held="held" />
       <StagePanel :held="held" />
+      <FocusPanel :held="held" />
       <ObjectivePanel :held="held" />
       <LightPanel :held="held" />
       <HaltButton />
