@@ -75,6 +75,8 @@ test('while a scan runs, the controls wait, naming it, the server refuses the li
     page.locator('[data-panel="camera"] [data-field="exposure"] input'),
     page.locator('[data-panel="stage"] [data-way="x+"]'),
     panel(page, 'stage').getByRole('button', { name: 'Move', exact: true }),
+    panel(page, 'autofocus').getByRole('button', { name: 'Autofocus' }),
+    panel(page, 'autofocus').locator('[data-field="range"] input'),
     panel(page, 'objective').getByRole('combobox'),
     panel(page, 'light').getByRole('switch'),
     panel(page, 'light').locator('[data-field="intensity"] input'),

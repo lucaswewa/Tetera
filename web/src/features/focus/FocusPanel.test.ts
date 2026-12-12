@@ -5,6 +5,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { describe, expect, it } from 'vitest'
+import { nextTick } from 'vue'
 import { createI18n } from 'vue-i18n'
 import { flat, focusJob, focusWorld, search } from '../../../test/focus'
 import { CATALOGUE } from '../../../test/optics'
@@ -26,9 +27,10 @@ const strings = () =>
           cancel: 'cancel',
           cancelling: 'cancelling',
           waits: 'waits',
-          found: 'at {z} with {objective}, {moved} {way}',
-          above: 'above',
-          below: 'below',
+          found: 'at {z} with {objective}, {where}',
+          above: '{moved} above',
+          below: '{moved} below',
+          same: 'same',
           none: 'none: {why}, back at {start}',
           focusAt: 'focus {z}',
           point: '{z}: {value}',
@@ -113,6 +115,17 @@ describe('autofocus', () => {
     expect(shown.find('[role="alert"]').exists()).toBe(false)
   })
 
+  it('is asked for once, its controls waiting until the server has answered', async () => {
+    const { button, disabled, started } = await panel()
+    void button('start')!.trigger('click')
+    await nextTick()
+    expect(disabled()).toEqual([true, true, true])
+    await button('start')!.trigger('click')
+    await flushPromises()
+    expect(disabled()).toEqual([false, false, false])
+    expect(started).toHaveLength(1)
+  })
+
   it('waits while another job holds the instrument', async () => {
     const { shown, disabled, button } = await panel()
     await shown.setProps({ held: true })
@@ -189,6 +202,8 @@ describe('what was found', () => {
     expect(rows[9]).toEqual(['1001.00', '0.7882', 'fine'])
     await tell('autofocus', 'last', search({ start: 1_000 }))
     expect(found()).toBe('at 1002.2 with 20x, 2.2 above')
+    await tell('autofocus', 'last', search({ start: 1_002.24 }))
+    expect(found()).toBe('at 1002.2 with 20x, same')
   })
 
   it('is why none was, its curve without a focus, nor a legend for its one sweep', async () => {
@@ -232,6 +247,8 @@ describe('the focus', () => {
     const cancel = button('cancel')!.element
     cancel.focus()
     await runs(focusJob({ progress: 0.6 }))
+    expect(on()).toBe(cancel)
+    await runs(focusJob({ id: 'f2' }))
     expect(on()).toBe(cancel)
     await runs()
     expect(on()).toBe(shown.element)

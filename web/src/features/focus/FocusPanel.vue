@@ -65,8 +65,9 @@ const found = computed(() => {
   const { z, why_not: why, start } = now.focus
   if (typeof z !== 'number') return t('autofocus.none', { why, start: start.toFixed(1) })
   const moved = Math.abs(z - start).toFixed(1)
-  const way = t(z < start ? 'autofocus.below' : 'autofocus.above')
-  return t('autofocus.found', { z: z.toFixed(1), moved, way, objective: now.objective })
+  const way = moved === '0.0' ? 'same' : z < start ? 'below' : 'above'
+  const where = t(`autofocus.${way}`, { moved })
+  return t('autofocus.found', { z: z.toFixed(1), where, objective: now.objective })
 })
 
 async function start(): Promise<void> {

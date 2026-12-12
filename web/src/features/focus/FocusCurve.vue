@@ -34,7 +34,7 @@ const label = computed(() => {
     >
       <g v-for="{ at, value } in drawn.up" :key="value" data-up>
         <path class="grid" :d="`M${PLOT.left} ${at}H${PLOT.right}`" />
-        <text class="up" :x="PLOT.left - 6" :y="at" dy="0.35em">{{ compact.format(value) }}</text>
+        <text class="up" :x="PLOT.left - 8" :y="at" dy="0.35em">{{ compact.format(value) }}</text>
       </g>
       <text
         v-for="{ at, value } in drawn.along"

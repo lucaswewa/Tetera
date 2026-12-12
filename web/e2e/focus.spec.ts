@@ -46,7 +46,7 @@ test('from 5 µm out, autofocus leaves the stage within a depth of field of the 
   expect(Math.abs((await height(server.url)) - z)).toBeLessThan(0.5)
   const way = `${(found.focus.start - z).toFixed(1)} µm below where it started`
   await expect(panel(page).locator('[data-found]')).toHaveText(
-    `In focus at ${z.toFixed(1)} µm with 20x, ${way}.`,
+    `The last to finish found focus at ${z.toFixed(1)} µm with 20x, ${way}.`,
   )
   await expect(panel(page).locator('[data-focus] text')).toHaveText(`Focus ${z.toFixed(1)} µm`)
   const reach = (8 * found.focus.depth_of_field).toFixed(1)
@@ -71,8 +71,8 @@ test('over bare glass none is found, the panel says why, and the stage is back w
   await focused(page, server.url, 1010)
   expect((await last(server.url))!.focus.z).toBe(null)
   const said = panel(page).locator('[data-found]')
-  await expect(said).toContainText('No focus: the curve is flat')
-  await expect(said).toContainText('The stage is back at 1010.0 µm.')
+  await expect(said).toContainText('The last to finish found no focus: the curve is flat')
+  await expect(said).toContainText('The stage went back to 1010.0 µm.')
   expect(Math.abs((await height(server.url)) - 1010)).toBeLessThan(0.5)
   await expect(panel(page).locator('[data-curve]')).toBeVisible()
   await expect(panel(page).locator('[data-focus]')).toHaveCount(0)
