@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approvals:** P4.01 to P4.05 of 2026-12-09, with the owner's answers on merging, specs and npm packages, and the agent's to Q74–Q81; P4.06 to P4.12 of 2026-12-11, with the owner's answers on specs, checkpoints and three libraries (OpenSeadragon, VTK.js and Playwright's Firefox), and the agent's to Q82–Q94 |
-| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11. Forty-two in all |
+| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and one more from a split before its code, P4.06a′: twenty-two. Forty-three in all |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.13](../implementation-plan.md#613-the-frontend-m4) gives the design, its [§9](../implementation-plan.md#milestone-4-frontend) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | For P4.06 to P4.12: M4 as merged to P4.05b″ (`0e8dbaa`), the cancel race (`c55f83a`) and the scans on a debug server (`e501e45`), and surveys of the server for what the tabs need. For P4.01 to P4.05: M3 as merged (`5b45dc8`); [M3's retrospective](../m3/retrospective.md), how estimates went and what M4 inherits; [M1's](../m1/retrospective.md#what-later-milestones-inherit) and [M2's](../m2/retrospective.md) hand-offs to M4; OScope's documents on its app (its ADRs 0014, 0038–0049 and 0059, `look.md`, its M2 notes and retrospective), read for their ideas under ADR-0002 |
 
@@ -141,8 +141,9 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.05b′](#p405b-the-crosshair-and-the-roi) | The crosshair and the ROI | P4.05b | 335 | 435 | G1, G1w |
 | [P4.05b″](#p405b-the-histogram-saturation-and-the-profiles) | The histogram, saturation and the profiles | P4.05b′ | 385 | 500 | G1, G1w |
 | | **P4.01 to P4.05** | | **15,470** | **20,130** | |
-| [P4.06a](#p406a-the-camera-panel) | The camera panel | P4.05b″ | 1,260 | 1,640 | G1, G1w |
-| [P4.06b](#p406b-the-stage-panel) | The stage panel | P4.06a | 1,350 | 1,755 | G1, G1w |
+| [P4.06a](#p406a-the-camera-panel) | The camera panel | P4.05b″ | 1,110 | 1,445 | G1, G1w |
+| [P4.06a′](#p406a-the-cameras-roi) | The camera's ROI | P4.06a | 570 | 740 | G1, G1w |
+| [P4.06b](#p406b-the-stage-panel) | The stage panel | P4.06a′ | 1,350 | 1,755 | G1, G1w |
 | [P4.06c](#p406c-the-objective-the-light-and-the-scale-and-checkpoint-e) | The objective, the light and the scale, and Checkpoint E | P4.06b | 1,100 | 1,430 | G1, G1w |
 | [P4.07a](#p407a-the-scans-form-and-its-plan) | The scan's form and its plan | P4.06c | 1,300 | 1,690 | G1, G1w |
 | [P4.07b](#p407b-a-scan-run-and-autofocus) | A scan run, and autofocus | P4.07a | 1,100 | 1,430 | G1, G1w |
@@ -162,8 +163,8 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.11d](#p411d-power-and-checkpoint-g) | Power, and Checkpoint G | P4.11c | 650 | 845 | G1, G1w |
 | [P4.12a](#p412a-workflow-tests-keyboard-paths-and-firefox) | Workflow tests, keyboard paths and Firefox | P4.11d | 1,180 | 1,535 | G1, G1w, G2 (the gates' code) |
 | [P4.12b](#p412b-baselines-budgets-the-users-guide-and-the-close) | Baselines, budgets, the user's guide, and the close | P4.12a | 670 | 870 | G1, G1w, G2, **G3** |
-| | **P4.06 to P4.12** | | **25,235** | **32,810** | |
-| | **In all** | | **40,705** | **52,940** | |
+| | **P4.06 to P4.12** | | **25,655** | **33,355** | |
+| | **In all** | | **41,125** | **53,485** | |
 
 **ADRs.** ADR-0034 went to M3's code that extensions share, so the plan's numbers for M4 and M5 move up by one, and P4.01b adds one:
 
@@ -175,7 +176,7 @@ Built in P4.01a and P4.01b, from plan §8:
 | 0038 | Components on reka-ui | P4.02b, amended in P4.02b′, P4.02c, P4.02c′ and P4.07c |
 | 0039 | The typed client and live properties | P4.03a, amended in P4.03a′, P4.03b and P4.03b′ |
 | 0040 | The preview client | P4.05a, amended in P4.05a′, P4.05b, P4.05b′ and P4.05b″ |
-| 0041 | Controlling the instrument from the app | P4.06a |
+| 0041 | Controlling the instrument from the app | P4.06a, amended in P4.06a′ |
 | 0042 | The viewers: deep zoom and 3D | P4.08b, amended in P4.10c |
 | 0043 | The workspace and reports | P4.10a, amended in P4.10d |
 
@@ -1353,11 +1354,11 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
 
 | | |
 |---|---|
-| Changes | `tetera-hal` (the camera's capabilities), `tetera-sim`, `tetera-api` (`camera.rs`); `web/`: `features/camera/`, `features/live/`, `app/ControlTab.vue` |
+| Changes | `tetera-api` (`camera.rs`); `web/`: `features/camera/`, `app/ControlTab.vue` |
 | Depends on | P4.05b″ |
 | ADRs | 0041, new: controlling the instrument from the app |
 | Gates | G1, G1w |
-| First estimate | code 600 (the server's part 200: the configuration observable, a change while streaming, the sensor's pitch; the panel 300; the ROI made the camera's 100) · tests 650 (the server's 200; units 250; specs 200) · examples 0 · docs-as-code 10 · glue 0 = **1,260** (1,640 at ×1.3) |
+| First estimate | At the split before its code: code 540 (the server's part 140: the configuration observable, a change while streaming, refused during a hardware job; the panel and its fields 400) · tests 570 (the server's 200; units 220; specs 150) · examples 0 · docs-as-code 0 · glue 0 = **1,110** (1,445 at ×1.3) |
 
 **Goal.** The camera set from the Control tab, while it streams, and every page told of a change wherever it was made.
 
@@ -1368,7 +1369,6 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
   - A write to the configuration, or to one of its parts, while the camera streams stops the stream, configures the camera and starts it again into the sink it was streaming to, as a scan's `restore` does. So one write changes a live camera. The page sees a gap of a frame or two.
   - A write while a hardware job runs (the jobs' one-at-a-time kind: a scan, an autofocus, a calibration, a capture, a hardware workflow) is refused, naming the job.
   - Today a write while streaming fails as `busy`, a 500, and one during a job fails the same way or, between its frames, changes the job's own.
-- **The sensor's pitch,** in µm, in the camera's capabilities, for the µm shown without a calibration (Q86, P4.06c). The virtual camera knows it; the Tucsen's driver gives it in M5.
 - **The camera panel,** in the Control tab's pane:
   - the mode, from the capabilities, each with its size and rate;
   - the bit depth, from the mode's;
@@ -1378,28 +1378,21 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
   - the white balance, with its reset.
 
   A refusal shows at its field, in the camera's words, through `useProperty`'s refusal.
-- **The ROI made the camera's own,** from the live view's ROI (P4.05b′):
-  - *Crop to ROI* turns the view's region, in frame pixels, into the camera's, in sensor pixels before binning. It is offset by the region already set and widened outward to the camera's `roi_step`.
-  - *Whole sensor* clears it.
-  - The view fits the new frame.
 
-**Ideas from OScope.** Its W3.2: the fields' ranges from the camera's capabilities, and a refusal at its field in the camera's words; its W3.5: an ROI that is the camera's or the statistics', chosen by the user.
+**Ideas from OScope.** Its W3.2: the fields' ranges from the camera's capabilities, and a refusal at its field in the camera's words.
 
 **Out of scope.**
 
+- The camera's ROI (P4.06a′).
 - Auto exposure and auto white balance: the server has no routine for them yet.
 - The preview's look (black, white, gamma), which stays the preview's defaults (P4.11a).
 
-**Try it.** `cargo xtask app`, the Control tab, streaming:
-
-- set the exposure: the frames brighten within a second, and a second browser shows the new exposure;
-- draw an ROI, then *Crop to ROI*: the frame becomes that region; then *Whole sensor*.
+**Try it.** `cargo xtask app`, the Control tab, streaming: set the exposure; the frames brighten within a second, and a second browser shows the new exposure.
 
 **Done when.**
 
 - A change made on one page, or by a job, shows on every page within a second, with no reading each second.
 - A write while streaming takes effect without the user stopping the camera; the stream goes on.
-- The ROI cropped gives the frame its snapped size, over the pixels the view's ROI covered.
 - axe passes on the pane in both themes.
 
 **Tests.**
@@ -1407,10 +1400,55 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
 - **The server's:**
   - a configure tells every observer once;
   - a write while streaming restarts the stream, and a frame with the new exposure follows;
-  - a write while a job holds the camera is refused.
-- **Units:** the frame-to-sensor conversion, across binnings, steps and offsets, as properties; the panel's fields from capabilities.
-- **Specs against a server:** the exposure changed while streaming; a crop and *Whole sensor*.
+  - a write while a hardware job runs is refused, naming it.
+- **Units:** the panel's fields from capabilities; a refusal at its field.
+- **Specs against a server:** the exposure changed while streaming, and seen by a second page.
 - **Broken on purpose:** the restart around a write taken out: the spec that writes while streaming fails, `busy`.
+
+**Open questions.** None.
+
+---
+
+## P4.06a′: The camera's ROI
+
+| | |
+|---|---|
+| Changes | `tetera-hal` (a mode's pixel size), `tetera-sim` (the virtual camera's ROI); `web/`: `features/live/` |
+| Depends on | P4.06a |
+| ADRs | 0041 |
+| Gates | G1, G1w |
+| First estimate | At P4.06a's split: code 200 (the virtual camera's ROI and a mode's pixel size 90; the frame's region made the sensor's 50; *Crop to ROI* and *Whole sensor* 60) · tests 370 (the simulator's 100; units 150; specs 120) · examples 0 · docs-as-code 0 · glue 0 = **570** (740 at ×1.3) |
+
+**Goal.** The live view's ROI made the camera's own, so the camera reads out only that region.
+
+**Scope.**
+
+- **The virtual camera takes an ROI,** in steps of 2 so each region keeps the mosaic's phase: it renders only that part of the sensor, its frames' time shortened with their rows. Today it takes none (`roi_step` is `None`).
+- **A mode's pixel size,** µm on the sensor, in the camera's capabilities, for the µm shown without a calibration (Q86, P4.06c). The virtual camera knows it; the Tucsen's driver gives it in M5.
+- **The ROI made the camera's own,** from the live view's ROI (P4.05b′):
+  - *Crop to ROI* turns the view's region, in frame pixels, into the camera's, in the mode's pixels before binning. It is offset by the region already set and widened outward to the camera's `roi_step`.
+  - *Whole sensor* clears it.
+  - The view fits the new frame.
+
+  Both are hidden for a camera that takes no ROI.
+
+**Ideas from OScope.** Its W3.5: an ROI that is the camera's or the statistics', chosen by the user.
+
+**Out of scope.** An ROI drawn on the sensor's own map.
+
+**Try it.** `cargo xtask app`, the Control tab, streaming: draw an ROI, then *Crop to ROI*: the frame becomes that region; then *Whole sensor*.
+
+**Done when.**
+
+- The ROI cropped gives the frame its snapped size, over the pixels the view's ROI covered.
+- A cropped frame shows the sample the whole frame showed there.
+
+**Tests.**
+
+- **The simulator's:** a cropped frame against the same region of the whole one, in a frame without noise; ROIs refused off the step or past the sensor.
+- **Units:** the frame-to-sensor conversion, across binnings, steps and offsets, as properties.
+- **Specs against a server:** a crop and *Whole sensor*.
+- **Broken on purpose:** the region's offset left out of the conversion: a second crop, inside the first, lands in the wrong place, and its spec fails.
 
 **Open questions.** None.
 
@@ -1421,7 +1459,7 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
 | | |
 |---|---|
 | Changes | `tetera-api` (`stage.rs`, the jobs' hold on the stage); `web/`: `features/stage/`, `features/live/` |
-| Depends on | P4.06a |
+| Depends on | P4.06a′ |
 | ADRs | 0041 |
 | Gates | G1, G1w |
 | First estimate | code 650 (the server's part 200: a jog held by its page, the stage refused during a job; the panel 300; the keys 150) · tests 700 (the server's 200; units 250; specs 250) · examples 0 · docs-as-code 0 · glue 0 = **1,350** (1,755 at ×1.3) |
