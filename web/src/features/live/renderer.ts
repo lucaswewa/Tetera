@@ -1,14 +1,15 @@
 // The live view's drawing (P4.05a′, ADR-0040): WebGL2 where the browser gives it, and the 2D
 // canvas where it refuses.
-import { drawFitted } from './canvas'
+import { drawPlaced } from './canvas'
+import type { Placing } from './view'
 import { OPTIONS, WebGlRenderer } from './webgl'
 
 /** What draws the frames on a canvas. */
 export interface Renderer {
   /** WebGL2, or the 2D canvas. */
   readonly kind: 'webgl2' | '2d'
-  /** Draws `image` fitted to the canvas, the rest cleared. */
-  draw(image: ImageBitmap): void
+  /** Draws `image` as `placed`, the rest cleared; only clears when none of it shows. */
+  draw(image: ImageBitmap, placed: Placing | undefined): void
   /** Lets go of what it holds. */
   dispose(): void
 }
@@ -21,8 +22,8 @@ export function renderer(canvas: HTMLCanvasElement, restored: () => void): Rende
   const context = canvas.getContext('2d')
   return {
     kind: '2d',
-    draw: (image) => {
-      if (context !== null) drawFitted(context, image)
+    draw: (image, placed) => {
+      if (context !== null) drawPlaced(context, image, placed)
     },
     dispose: () => undefined,
   }

@@ -77,6 +77,7 @@ export default {
   },
   live: {
     label: "The camera's live view",
+    keys: 'The wheel, or plus and minus, zoom; dragging pans; 0 fits, and 1 shows one to one.',
     controls: "The camera's and the stage's panels come with P4.06.",
     start: 'Start',
     starting: 'Starting…',
@@ -92,6 +93,8 @@ export default {
     page: 'Receipt to paint',
     ms: '{ms} ms',
     none: '—',
+    zoom: 'Zoom',
+    zoomValue: '{percent} %',
     size: 'Frame',
     sizeValue: '{width} × {height}, quality {quality}',
     lowered: '{width} × {height}, quality {quality}, lowered for the link',

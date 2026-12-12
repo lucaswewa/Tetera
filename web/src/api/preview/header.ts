@@ -1,6 +1,7 @@
 // A preview frame as the server sends it (P4.05a, ADR-0019 §3): a header, little-endian, then
-// the JPEG. The header is 72 bytes, or 64 from before the latency was added; a longer one is
-// read as far as it is known, so fields can be added at its end.
+// the JPEG. The header is 96 bytes; 72 from before it said what the frame shows (P4.05b), or 64
+// from before the latency was added. A longer one is read as far as it is known, so fields can be
+// added at its end.
 
 /** What starts every frame's header. */
 export const MAGIC = 'TPV1'
@@ -13,6 +14,22 @@ export const JPEG = 1
 
 /** The latency before any frame was acknowledged. */
 export const NO_LATENCY = 0xffff_ffff
+
+/** The header's length once it says what the frame shows. */
+export const SHOWN_HEADER = 96
+
+/** What a frame shows, in the camera's frame's pixels (P4.05b). */
+export interface FrameShown {
+  /** The whole frame's size. */
+  readonly frame: { readonly width: number; readonly height: number }
+  /** The region of it the preview was made from: the whole frame when none was asked for. */
+  readonly region: {
+    readonly x: number
+    readonly y: number
+    readonly width: number
+    readonly height: number
+  }
+}
 
 /** A frame's header, its times as numbers: nanoseconds and microseconds stay exact below 2⁵³. */
 export interface FrameHeader {
@@ -35,6 +52,8 @@ export interface FrameHeader {
   /** The last frame acknowledged before it was sent, from its exposure's end to its
    * acknowledgement, ms on the server's clock; undefined before any, or in a short header. */
   readonly latency: number | undefined
+  /** What it shows; undefined from a server before P4.05b. */
+  readonly shown: FrameShown | undefined
 }
 
 /** A frame: its header, and its JPEG, a view into the message. */
@@ -69,6 +88,15 @@ export function readFrame(message: ArrayBuffer): Frame {
   }
   const big = (at: number) => Number(view.getBigUint64(at, true))
   const latency = length >= 68 ? view.getUint32(64, true) : NO_LATENCY
+  const u32 = (at: number) => view.getUint32(at, true)
+  // A frame of no size says nothing is known of what it shows.
+  const shown =
+    length >= SHOWN_HEADER && u32(72) > 0 && u32(76) > 0
+      ? {
+          frame: { width: u32(72), height: u32(76) },
+          region: { x: u32(80), y: u32(84), width: u32(88), height: u32(92) },
+        }
+      : undefined
   return {
     header: {
       sequence: big(8),
@@ -81,6 +109,7 @@ export function readFrame(message: ArrayBuffer): Frame {
       quality: view.getUint8(56),
       lowered: (view.getUint8(57) & 1) === 1,
       latency: latency === NO_LATENCY ? undefined : latency / 1000,
+      shown,
     },
     jpeg: new Uint8Array(message, length, payload),
   }

@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-28
-- Phase: P1.14b
+- Phase: P1.14b; amended in P4.05b, the region each frame shows
 
 ## Context
 
@@ -71,3 +71,22 @@
 - **Acknowledgements as their own messages:** natural, but teta-wot keeps only the client's latest message, so a settings change followed at once by an acknowledgement could be lost.
 - **teta-wot's MJPEG stream:** a viewer page and a TD link for free, but one stream of one size, encoded whether anyone watches or not.
 - **WebRTC or H.264:** less bandwidth, but much more machinery, and a latency the codec adds; H.264 waits for M5 if remote links need it (Q18).
+
+## Amendment, P4.05b: the region each frame shows
+
+- **The header is 96 bytes,** §3's 72 and six more fields. A zoomed view must draw each frame where its region is, and the frames in flight as a region changes were asked for under the one before. So each frame says what it shows:
+
+  | Offset | Size | Field |
+  |---|---|---|
+  | 4 | 2 | the header's length, 96 |
+  | 72 | 4 | the whole frame's width, as the camera gives it |
+  | 76 | 4 | its height |
+  | 80 | 4 | the region shown: its first column |
+  | 84 | 4 | its first row |
+  | 88 | 4 | its width |
+  | 92 | 4 | its height |
+
+  The region is the session's `roi`, or the whole frame without one. A frame of width or height 0 says nothing is known of what it shows, and the region is then not read.
+- **Readers take 64, 72 and 96 bytes,** and a longer header read as far as they know it, as §3 said. One of 72 bytes or fewer says nothing of the region.
+- **The client asks for a region with `roi`,** as §2 already allowed, in the frame's pixels. The server refuses a region outside the frame, as it did. It sends the region at the viewport's size or the region's own, whichever is less, so a zoomed view gets the region's pixels.
+- **Costs:** 24 bytes more a frame.

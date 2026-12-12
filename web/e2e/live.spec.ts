@@ -5,10 +5,18 @@
 // stale only until its frames' gap is known; and axe on the view with frames, in both themes.
 // Drawn with WebGL2, the same picture as the 2D canvas where WebGL2 is refused, each read from
 // the screen; a lost context made again, and the next frame drawn; Start and Stop (P4.05a′).
+// Zoomed by the wheel about the pointer and by the keys, panned by dragging, the region shown
+// asked for and its frames at its resolution, and the frame's pixels squares past one to one
+// (P4.05b).
 
 import type { Page } from '@playwright/test'
 import { axeFaults } from './axe.ts'
 import { expect, test } from './fixtures.ts'
+
+// In order, in one worker: each spec's debug server renders its frames on every core, and eleven
+// of them streaming side by side starve each other's camera, which then drops its frames
+// (P4.05b). One at a time, the file takes about as long as the rest of the suite.
+test.describe.configure({ mode: 'default' })
 
 /** Runs action `path` on the server at `url`, to its end. */
 async function act(url: string, path: string) {
@@ -29,6 +37,15 @@ async function act(url: string, path: string) {
 interface Session {
   readonly sent: number
   readonly in_flight: number
+  readonly params: { readonly roi: Region | null }
+}
+
+/** A region of the frame, its pixels. */
+interface Region {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
 }
 const sessions = async (url: string) =>
   (await (await fetch(`${url}/preview/sessions`)).json()) as Session[]
@@ -93,6 +110,15 @@ async function cells(page: Page): Promise<number[]> {
     await reader.close()
   }
 }
+
+/** The region the view asks for; undefined while it asks for the whole frame. */
+async function region(page: Page): Promise<Region | undefined> {
+  const said = await live(page).getAttribute('data-region')
+  return said === null || said === 'whole' ? undefined : (JSON.parse(said) as Region)
+}
+
+/** Device pixels a frame pixel. */
+const zoom = async (page: Page) => Number(await live(page).getAttribute('data-zoom'))
 
 /** Whether the camera streams, as the server says. */
 const cameraStreams = async (url: string) =>
@@ -267,6 +293,23 @@ test('draws with WebGL2 what the 2D canvas draws where WebGL2 is refused: the sa
   // Up to 1.2 apart on two frames of the slide, ten runs on eight workers; 3.9 flipped, 7.4 in a
   // quarter of the view.
   expect(apart, `${gl.join(' ')}\n${flat.join(' ')}`).toBeLessThan(2.5)
+  // Zoomed in, the camera stopped: each draws its last frame, of the whole slide, through the
+  // view, its part of the image where the view says (P4.05b).
+  await act(server.url, '/camera/stop_streaming')
+  for (const one of [page, refused]) {
+    await expect(live(one).getByRole('status')).toHaveText('The camera is stopped.')
+    const fit = await zoom(one)
+    await live(one).locator('canvas').focus()
+    for (let i = 0; i < 4; i += 1) await one.keyboard.press('+')
+    await expect.poll(() => zoom(one)).toBeCloseTo(fit * 1.25 ** 4, 9)
+  }
+  const [glZoomed, flatZoomed] = [await cells(page), await cells(refused)]
+  expect(Math.max(...glZoomed) - Math.min(...glZoomed), 'a picture, not a blank').toBeGreaterThan(
+    10,
+  )
+  const zoomedApart =
+    glZoomed.reduce((sum, one, i) => sum + Math.abs(one - flatZoomed[i]!), 0) / glZoomed.length
+  expect(zoomedApart, `${glZoomed.join(' ')}\n${flatZoomed.join(' ')}`).toBeLessThan(2.5)
   await refused.close()
 })
 
@@ -284,10 +327,150 @@ test('Start and Stop start and stop the camera, as it says', async ({ page, serv
   await expect(live(page).getByRole('status')).toHaveText('The camera is stopped.')
 })
 
+test('zooms by the wheel about the pointer, pans by dragging, and fits and shows one to one by the keys', async ({
+  page,
+  server,
+}) => {
+  await streaming(page, server.url)
+  const canvas = live(page).locator('canvas')
+  await expect(live(page)).toHaveAttribute('data-frame', /^\d+×\d+$/)
+  const [frameWidth] = (await live(page).getAttribute('data-frame'))!.split('×').map(Number)
+  const width = Number(await canvas.getAttribute('width'))
+  const box = (await canvas.boundingBox())!
+  const fit = await zoom(page)
+  expect(await region(page)).toBeUndefined()
+  // Three notches over the canvas's right quarter: zoomed about it, which stays put.
+  await page.mouse.move(box.x + box.width * 0.75, box.y + box.height / 2)
+  await page.mouse.wheel(0, -300)
+  await expect.poll(() => zoom(page)).toBeCloseTo(fit * 1.25 ** 3, 6)
+  const close = await zoom(page)
+  const right = (await region(page))!
+  // The frame's point under the pointer, from the middle a quarter of the canvas, before and after.
+  const centre = frameWidth! / 2 + (width / 4) * (1 / fit - 1 / close)
+  expect(Math.abs(right.x + right.width / 2 - centre)).toBeLessThanOrEqual(1)
+  // Dragged 100 CSS pixels to the left: the frame moves with it, the region to its right.
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width * 0.75 - 100, box.y + box.height / 2, { steps: 5 })
+  await page.mouse.up()
+  const step = (100 * (width / box.width)) / close
+  await expect
+    .poll(async () => (await region(page))!.x - right.x)
+    .toBeGreaterThanOrEqual(Math.floor(step) - 1)
+  expect((await region(page))!.x - right.x).toBeLessThanOrEqual(Math.ceil(step) + 1)
+  // Dragged from near the canvas's right edge to 300 CSS pixels past it: the pointer is the
+  // view's until it is let go, wherever it goes.
+  const dragged = (await region(page))!
+  await page.mouse.move(box.x + box.width - 20, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width + 280, box.y + box.height / 2, { steps: 10 })
+  await page.mouse.up()
+  const past = (300 * (width / box.width)) / close
+  expect(dragged.x - past, 'room to pan, not held at the edge').toBeGreaterThan(0)
+  await expect
+    .poll(async () => dragged.x - (await region(page))!.x)
+    .toBeGreaterThanOrEqual(Math.floor(past) - 1)
+  expect(dragged.x - (await region(page))!.x).toBeLessThanOrEqual(Math.ceil(past) + 1)
+  // The keys, on the focused view. The spec's small frame is fitted past one to one already, so
+  // one to one fits it.
+  await canvas.focus()
+  await page.keyboard.press('1')
+  await expect.poll(() => zoom(page)).toBeCloseTo(Math.max(1, fit), 9)
+  await page.keyboard.press('+')
+  await page.keyboard.press('0')
+  await expect.poll(() => zoom(page)).toBeCloseTo(fit, 9)
+  expect(await region(page)).toBeUndefined()
+  await page.keyboard.press('+')
+  await expect.poll(() => zoom(page)).toBeCloseTo(fit * 1.25, 9)
+  await page.keyboard.press('-')
+  await expect.poll(() => zoom(page)).toBeCloseTo(fit, 9)
+  await act(server.url, '/camera/stop_streaming')
+})
+
+test('zoomed in, asks for the region shown, and its frames come at its resolution', async ({
+  page,
+  server,
+}) => {
+  await streaming(page, server.url)
+  const fit = await zoom(page)
+  await live(page).locator('canvas').focus()
+  // Past one to one: the region has fewer pixels than the view, and comes at its own.
+  for (let i = 0; i < 3; i += 1) await page.keyboard.press('+')
+  await expect.poll(() => zoom(page)).toBeCloseTo(fit * 1.25 ** 3, 9)
+  expect(await zoom(page)).toBeGreaterThan(1)
+  const asked = (await region(page))!
+  expect(asked.width).toBeLessThan(Number(await live(page).locator('canvas').getAttribute('width')))
+  await expect
+    .poll(async () => (await sessions(server.url))[0]?.params.roi, { timeout: 10_000 })
+    .toEqual(asked)
+  await expect(live(page).locator('.numbers')).toContainText(
+    `${asked.width} × ${asked.height}, quality`,
+    { timeout: 15_000 },
+  )
+  await act(server.url, '/camera/stop_streaming')
+})
+
+test("past one to one, draws the frame's pixels as squares", async ({ page, server }) => {
+  await streaming(page, server.url)
+  await expect(live(page)).toHaveAttribute('data-renderer', 'webgl2')
+  const fit = await zoom(page)
+  await live(page).locator('canvas').focus()
+  for (let i = 0; i < 4; i += 1) await page.keyboard.press('+')
+  await expect.poll(() => zoom(page)).toBeCloseTo(fit * 1.25 ** 4, 9)
+  expect(await zoom(page)).toBeGreaterThan(3)
+  // The canvas's own buffer, as each frame is drawn: along every 16th row, each run of one
+  // colour, but those at the row's ends, and how many runs. Squares over 3 device pixels across
+  // leave none shorter than 3; smoothing leaves runs of 1 wherever the slide has texture. A
+  // blank buffer has no runs at all, and would pass.
+  await live(page).evaluate((view) => {
+    const canvas = view.querySelector('canvas')!
+    const reads: { least: number; runs: number }[] = []
+    Object.assign(window, { reads })
+    new MutationObserver(() => {
+      const copy = new OffscreenCanvas(canvas.width, canvas.height)
+      const context = copy.getContext('2d')!
+      context.drawImage(canvas, 0, 0)
+      const { data } = context.getImageData(0, 0, canvas.width, canvas.height)
+      let least = Infinity
+      let all = 0
+      for (let y = 8; y < canvas.height; y += 16) {
+        const runs: number[] = []
+        let run = 1
+        for (let x = 1; x < canvas.width; x += 1) {
+          const [a, b] = [4 * (y * canvas.width + x), 4 * (y * canvas.width + x - 1)]
+          const same =
+            data[a] === data[b] && data[a + 1] === data[b + 1] && data[a + 2] === data[b + 2]
+          if (same) run += 1
+          else {
+            runs.push(run)
+            run = 1
+          }
+        }
+        for (const length of runs.slice(1)) least = Math.min(least, length)
+        all += runs.length
+      }
+      reads.push({ least, runs: all })
+    }).observe(view, { attributeFilter: ['data-drawn'] })
+  })
+  const reads = () =>
+    page.evaluate(() =>
+      (window as unknown as { reads: { least: number; runs: number }[] }).reads.slice(),
+    )
+  await expect.poll(async () => (await reads()).length, { timeout: 30_000 }).toBeGreaterThan(2)
+  for (const read of (await reads()).slice(1)) {
+    expect(read.runs, 'a picture, not a blank').toBeGreaterThan(200)
+    expect(read.least).toBeGreaterThanOrEqual(3)
+  }
+  await act(server.url, '/camera/stop_streaming')
+})
+
 for (const scheme of ['light', 'dark'] as const) {
   test(`the live view with frames passes axe in ${scheme}`, async ({ page, server }) => {
     await page.emulateMedia({ colorScheme: scheme })
     await streaming(page, server.url)
+    // Zoomed in, the view focused.
+    await live(page).locator('canvas').focus()
+    await page.keyboard.press('+')
+    await expect.poll(() => region(page)).toBeDefined()
     expect(await axeFaults(page)).toEqual([])
   })
 }

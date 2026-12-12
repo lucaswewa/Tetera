@@ -9,7 +9,8 @@
 //   steps can move (R11). A browser on Windows has another clock, seconds away (ADR-0040);
 // - the server's exposure to acknowledgement, on its clock alone, as the next header says it. The
 //   acknowledgement leaves as the frame is drawn, so the two agree when the clocks do: a check
-//   on the first.
+//   on the first. Their medians more than 100 ms apart say the clocks disagree, and no verdict
+//   is given (P4.05b).
 import { chromium } from '@playwright/test'
 
 const url = process.argv[2] ?? 'http://127.0.0.1:8310'
@@ -18,6 +19,10 @@ const frames = Number(process.argv[3] ?? 200)
 const SKIPPED = 10
 /** §6.15's budget, exposure end to the browser's paint, ms. */
 const BUDGET = 100
+/** How far the medians of exposure end to paint and the server's exposure to acknowledgement may
+ * be apart before the clocks are taken to disagree, ms: the acknowledgement leaves as the frame is
+ * drawn, a paint before. */
+const AGREE = 100
 
 /** A frame, timed: each on the page's clock, as epoch ms, but `latency`, the server's alone. */
 interface Timed {
@@ -101,8 +106,16 @@ try {
       `  ${what}: median ${ms(percentile(values, 50))}, 95th percentile ${ms(percentile(values, 95))}, most ${ms(Math.max(...values))}`,
     )
   const p95 = percentile(toPaint, 95)
-  say(`  §6.15, at most ${BUDGET} ms at the 95th percentile: ${p95 <= BUDGET ? 'met' : 'missed'}`)
-  process.exitCode = p95 <= BUDGET ? 0 : 1
+  const apart = percentile(toPaint, 50) - percentile(server, 50)
+  if (server.length > 0 && Math.abs(apart) > AGREE) {
+    say(
+      `  the clocks disagree by ${ms(apart)}: the server's mapping to UTC has moved since it started, as WSL steps its clock (R11). Start the server again, and measure at once.`,
+    )
+    process.exitCode = 2
+  } else {
+    say(`  §6.15, at most ${BUDGET} ms at the 95th percentile: ${p95 <= BUDGET ? 'met' : 'missed'}`)
+    process.exitCode = p95 <= BUDGET ? 0 : 1
+  }
 } finally {
   await browser.close()
 }

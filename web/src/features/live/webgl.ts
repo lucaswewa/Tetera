@@ -1,14 +1,18 @@
-// A frame drawn with WebGL2 (P4.05a′, ADR-0040): one textured quad, fitted whole to the view
-// through its viewport, the rest cleared. A lost context is made again when the browser gives it
-// back, and the frame shown drawn again.
-import { fit } from './canvas'
+// A frame drawn with WebGL2 (P4.05a′, ADR-0040): one textured quad, the part of the image on the
+// canvas drawn through a viewport where the view places it (P4.05b), the rest cleared; smoothed,
+// or its pixels drawn as squares past one to one. A lost context is made again when the browser
+// gives it back, and the frame shown drawn again.
+import type { Placing } from './view'
 
 const VERTEX = `#version 300 es
+// The part of the image drawn: its first column and row, and its width and height, each over
+// the image's.
+uniform vec4 part;
 in vec2 corner;
 out vec2 at;
 void main() {
   // The image's first row is its top, and the texture's first row is drawn at the bottom.
-  at = vec2(corner.x, 1.0 - corner.y);
+  at = part.xy + vec2(corner.x, 1.0 - corner.y) * part.zw;
   gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
 }`
 
@@ -30,6 +34,7 @@ interface Held {
   program: WebGLProgram
   quad: WebGLBuffer
   texture: WebGLTexture
+  part: WebGLUniformLocation | null
 }
 
 function compile(gl: WebGL2RenderingContext, kind: GLenum, source: string): WebGLShader {
@@ -56,17 +61,24 @@ export class WebGlRenderer {
     if (!gl.isContextLost()) this.#held = this.#make()
   }
 
-  /** Draws `image` fitted to the canvas, the rest cleared; nothing while the context is lost. */
-  draw(image: ImageBitmap): void {
+  /** Draws `image` as `placed`, the rest cleared; only clears when none of it shows, and draws
+   * nothing while the context is lost. */
+  draw(image: ImageBitmap, placed: Placing | undefined): void {
     const gl = this.#gl
-    if (this.#held === undefined) return
-    const { width, height } = gl.canvas
-    gl.viewport(0, 0, width, height)
+    const held = this.#held
+    if (held === undefined) return
+    // The whole canvas, whatever the viewport: only a scissor bounds a clear.
     gl.clear(gl.COLOR_BUFFER_BIT)
+    if (placed === undefined) return
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image)
-    // Centred, so as far from the bottom, where the viewport starts, as from the top.
-    const at = fit(image.width, image.height, width, height)
-    gl.viewport(Math.round(at.x), Math.round(at.y), Math.round(at.width), Math.round(at.height))
+    const filter = placed.smooth ? gl.LINEAR : gl.NEAREST
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter)
+    const { source: s, target: t } = placed
+    const [w, h] = [image.width, image.height]
+    gl.uniform4f(held.part, s.x / w, s.y / h, s.width / w, s.height / h)
+    // The viewport counts its rows from the canvas's bottom.
+    gl.viewport(t.x, gl.canvas.height - t.y - t.height, t.width, t.height)
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
   }
 
@@ -105,12 +117,10 @@ export class WebGlRenderer {
     gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0)
     const texture = gl.createTexture()
     gl.bindTexture(gl.TEXTURE_2D, texture)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
     gl.clearColor(0, 0, 0, 0)
-    return { program, quad, texture }
+    return { program, quad, texture, part: gl.getUniformLocation(program, 'part') }
   }
 
   /** The context is lost: what it held is gone. Without `preventDefault` it isn't given back. */

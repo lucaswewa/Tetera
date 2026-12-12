@@ -395,6 +395,12 @@ async fn the_clients_state_changes_its_preview_and_a_bad_one_is_answered() {
         (256, 192),
         "the defaults: the whole frame"
     );
+    let whole = tetera_core::Rect::new(0, 0, 256, 192);
+    assert_eq!(
+        first.shown.map(|s| (s.frame, s.region)),
+        Some(((256, 192), whole)),
+        "it says it shows the whole frame"
+    );
     send(
         &mut socket,
         json!({"width": 32, "height": 32, "ack": first.seq}),
@@ -412,6 +418,31 @@ async fn the_clients_state_changes_its_preview_and_a_bad_one_is_answered() {
         }
     };
     assert_eq!(smaller.height, 24);
+    // A region: the frames that come say they show it.
+    let region = json!({"x": 64, "y": 32, "width": 96, "height": 64});
+    let state = |ack: u64| json!({"width": 32, "height": 32, "roi": region, "ack": ack});
+    send(&mut socket, state(smaller.seq)).await;
+    let cropped = loop {
+        let (h, _) = frame(&mut socket, Duration::from_secs(10)).await.unwrap();
+        send(&mut socket, state(h.seq)).await;
+        if h.shown.is_some_and(|s| s.region != whole) {
+            break h;
+        }
+    };
+    assert_eq!(
+        cropped.shown.map(|s| (s.frame, s.region)),
+        Some(((256, 192), tetera_core::Rect::new(64, 32, 96, 64)))
+    );
+    assert_eq!(
+        (cropped.width, cropped.height),
+        (32, 21),
+        "the region, fitted"
+    );
+    send(
+        &mut socket,
+        json!({"width": 32, "height": 32, "ack": cropped.seq}),
+    )
+    .await;
     for bad in [
         json!({"width": 32, "height": 32, "quality": 0}),
         json!({"zoom": 2}),
