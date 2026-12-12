@@ -199,7 +199,16 @@ async fn the_openapi_document_and_the_docs_cover_every_thing() {
             "illumination",
             &["capabilities", "on", "intensity", "colour_temperature"],
         ),
-        ("preview", &["defaults", "sessions", "statistics", "stream"]),
+        (
+            "preview",
+            &[
+                "defaults",
+                "sessions",
+                "statistics",
+                "statistics_region",
+                "stream",
+            ],
+        ),
         ("jobs", &["active", "get", "list", "cancel"]),
         ("capture", &["last", "capture"]),
         (

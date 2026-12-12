@@ -18,7 +18,7 @@ use tetera_acquire::stats::FASTEST;
 use tetera_acquire::{
     LiveStatistics, LiveStats, Preview, PreviewParams, Session, SessionStats, StatsParams,
 };
-use tetera_core::Clock;
+use tetera_core::{Clock, Error, Rect};
 use tokio::sync::Notify;
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -47,6 +47,53 @@ pub struct SessionInfo {
     pub latency: Option<f64>,
 }
 
+/// What the live statistics are worked out over, in the frame's pixels: each `null` for the
+/// server's own. Written whole: what it leaves out is `null`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct StatisticsRegion {
+    /// The region whose statistics are worked out; the whole frame when `null`.
+    pub roi: Option<Rect>,
+    /// The row the row profile runs along; the middle when `null`.
+    pub row: Option<u32>,
+    /// The column the column profile runs down; the middle when `null`.
+    pub column: Option<u32>,
+}
+
+impl StatisticsRegion {
+    /// Why it doesn't fit a `width` × `height` frame, if it doesn't.
+    fn misfit(&self, width: u32, height: u32) -> Option<String> {
+        let frame = Rect::new(0, 0, width, height);
+        if let Some(roi) = self.roi
+            && (roi.is_empty() || !frame.contains_rect(&roi))
+        {
+            return Some(format!(
+                "the region {roi:?} isn't inside the {width} × {height} frame, or is empty"
+            ));
+        }
+        match (self.row, self.column) {
+            (Some(row), _) if row >= height => {
+                Some(format!("row {row} is past the frame's {height} rows"))
+            }
+            (_, Some(column)) if column >= width => Some(format!(
+                "column {column} is past the frame's {width} columns"
+            )),
+            _ => None,
+        }
+    }
+
+    /// What the live statistics take for it.
+    fn params(&self) -> StatsParams {
+        StatsParams {
+            mask: STATISTICS_MASK,
+            roi: self.roi,
+            row: self.row,
+            column: self.column,
+            ..StatsParams::default()
+        }
+    }
+}
+
 /// The live preview.
 #[derive(Thing)]
 pub struct PreviewThing {
@@ -56,10 +103,12 @@ pub struct PreviewThing {
     #[setting(default = PreviewParams::default())]
     defaults: Prop<PreviewParams>,
     /// The live statistics of the camera's latest frame, up to 10 a second while it streams:
-    /// a histogram for each colour, the saturation mask (48 × 32), profiles through the middle
-    /// row and column, the whole frame's statistics, and a focus value.
+    /// a histogram for each colour, the saturation mask (48 × 32), profiles through a row and
+    /// a column, a region's statistics, and a focus value. `statistics_region` sets the row,
+    /// the column and the region, and each set says which they are of.
     #[property(readonly, default = None)]
     statistics: Prop<Option<LiveStatistics>>,
+    region: Mutex<StatisticsRegion>,
     instrument: OnceLock<Arc<Instrument>>,
     camera: OnceLock<Arc<CameraThing>>,
     open: Mutex<BTreeMap<u64, SessionInfo>>,
@@ -224,16 +273,15 @@ impl PreviewThing {
             .thing_ref::<PreviewThing>(ctx.name())
             .context("the preview Thing isn't on the server")?;
         let me = Arc::downgrade(ThingRef::thing(&me));
-        let params = StatsParams {
-            mask: STATISTICS_MASK,
-            ..StatsParams::default()
-        };
-        let live = LiveStats::start(&instrument.bus, FASTEST, params, move |worked| {
+        // Under the region's lock, as a write sets both.
+        let region = lock(&self.region);
+        let live = LiveStats::start(&instrument.bus, FASTEST, region.params(), move |worked| {
             if let (Ok(s), Some(me)) = (worked, me.upgrade()) {
                 let _ = me.statistics.set(Some(s));
             }
         })?;
         *lock(&self.live) = Some(live);
+        drop(region);
         let _ = self.instrument.set(instrument);
         Ok(())
     }
@@ -254,7 +302,39 @@ impl PreviewThing {
         Ok(lock(&self.open).values().cloned().collect())
     }
 
-    /// The live preview: a WebSocket of frames, each a 72-byte header and a JPEG (ADR-0019).
+    /// What the live statistics are worked out over: the region, and the row and column of
+    /// the profiles, in the frame's pixels.
+    #[property]
+    async fn statistics_region(&self) -> Result<StatisticsRegion, PropertyError> {
+        Ok(lock(&self.region).clone())
+    }
+
+    /// Sets what the live statistics are worked out over, from the next frame: refused unless
+    /// the region is inside the camera's frame and not empty, and the row and column are in it.
+    #[setter(statistics_region)]
+    async fn set_statistics_region(&self, value: StatisticsRegion) -> Result<(), PropertyError> {
+        let camera = self
+            .camera
+            .get()
+            .ok_or_else(|| PropertyError::failed(anyhow::anyhow!("not started")))?;
+        let (width, height) = camera.frame_size()?;
+        if let Some(why) = value.misfit(width, height) {
+            let json = serde_json::to_value(&value).unwrap_or_default();
+            return Err(crate::error::property(
+                Error::invalid_argument(why),
+                Some(&json),
+            ));
+        }
+        // Under the region's lock, so the property and what is worked out agree.
+        let mut region = lock(&self.region);
+        if let Some(live) = lock(&self.live).as_ref() {
+            live.set_params(value.params());
+        }
+        *region = value;
+        Ok(())
+    }
+
+    /// The live preview: a WebSocket of frames, each a 96-byte header and a JPEG (ADR-0019).
     /// The client sends its whole state as JSON, `{"width", "height", "roi", "quality",
     /// "max_rate", "ack"}`, when it changes and once it has painted each frame, by its
     /// sequence number; no more than two frames go unacknowledged.

@@ -76,6 +76,16 @@ impl CameraThing {
             .ok_or_else(|| PropertyError::failed(anyhow::anyhow!("not started")))
     }
 
+    /// Its frames' size, as its configuration makes it, binning and region included.
+    pub(crate) fn frame_size(&self) -> Result<(u32, u32), PropertyError> {
+        let camera = self.camera()?;
+        camera
+            .capabilities()
+            .layout(&camera.config())
+            .map(|l| (l.width, l.height))
+            .map_err(|e| error::property(e, None))
+    }
+
     /// Where its stream's frames go, as `start_streaming` makes it: counted, their metadata
     /// kept, and into the frame bus. A capture restarts the live view with it.
     pub(crate) fn live_sink(&self) -> Arc<dyn FrameSink> {

@@ -116,12 +116,13 @@ The instrument's health, its jobs, and what happens, said once (P4.04b, P4.04b�
 
 ## Its live view
 
-The camera's frames in the Control and Live View tab (P4.05a, P4.05a′ and P4.05b, [ADR-0040](../docs/adr/0040-the-preview-client.md)):
+The camera's frames in the Control and Live View tab (P4.05a, P4.05a′, P4.05b and P4.05b′, [ADR-0040](../docs/adr/0040-the-preview-client.md)):
 
 - **A worker holds the preview's stream** ([`src/api/preview/`](src/api/preview/)): its socket, each frame's header and JPEG, decoded off the page's thread.
 - **The page draws the newest frame,** at the next animation frame, fitted to the view ([`src/features/live/`](src/features/live/)), and only then is it acknowledged. The view asks for frames its own size in device pixels.
 - **It draws with WebGL2,** one textured quad, or on a 2D canvas where the browser refuses WebGL2. A lost context is made again, and the frame shown drawn again. The view's `data-renderer` says which.
 - **It zooms and pans:** the wheel zooms about the pointer, a drag pans, and on the focused view `+` and `−` zoom, `0` fits and `1` shows one to one. The view asks for the region it shows, and draws each frame where its header says its region is; past one to one, the frame's pixels are squares. One transform does it all ([`src/features/live/view.ts`](src/features/live/view.ts)).
+- **Its overlays,** switched from the toolbar beside Start and Stop, are elements over the canvas placed through that transform, so they follow the frame ([`LiveOverlays.vue`](src/features/live/LiveOverlays.vue)): the crosshair through the frame's centre, and an ROI. The ROI is drawn with Shift held, moved by a drag or the arrows, and stretched by its corners; the server works out its statistics, as `preview.statistics_region` says, and the view shows them once they are its own ([`roi.ts`](src/features/live/roi.ts)).
 - **Start and Stop** start and stop the camera, the button as the camera's `streaming` says: disabled until it is known, while the connection is lost, and while it is asked. A refusal is a notice in the server's words.
 - **Its numbers:** the rate; exposure to acknowledgement, the server's; receipt to paint, the page's own; and the zoom, 100 % at one to one. The view says when no frame has come for three frame gaps and at least 2 s, the rate then 0, or that the camera is stopped.
 - **It rests** while the page is hidden, or while the shell hides the tab as the server is lost, its session closed on the server; leaving the tab stops it.

@@ -273,6 +273,57 @@
           ]
         }
       }
+    },
+    "preview": {
+      "id": "urn:uuid:3355ef63-fe0a-57a5-a53d-a7f6bb4dbb7e",
+      "title": "PreviewThing",
+      "description": "The live preview.",
+      "forms": [
+        {
+          "href": "/preview/properties",
+          "op": ["readallproperties", "writemultipleproperties"]
+        },
+        {
+          "href": "/preview/properties",
+          "op": ["observeallproperties", "unobserveallproperties"],
+          "subprotocol": "sse"
+        }
+      ],
+      "properties": {
+        "statistics": {
+          "description": "The live statistics of the camera's latest frame, up to 10 a second while it streams:\na histogram for each colour, the saturation mask (48 × 32), profiles through a row and\na column, a region's statistics, and a focus value. `statistics_region` sets the row,\nthe column and the region, and each set says which they are of.",
+          "readOnly": true,
+          "writeOnly": false,
+          "forms": [
+            {
+              "href": "/preview/statistics",
+              "op": ["readproperty"]
+            },
+            {
+              "href": "/preview/statistics",
+              "op": ["observeproperty", "unobserveproperty"],
+              "subprotocol": "sse"
+            },
+            {
+              "href": "ws://127.0.0.1:8311/preview/ws",
+              "op": ["observeproperty"]
+            }
+          ],
+          "observable": true
+        },
+        "statistics_region": {
+          "description": "What the live statistics are worked out over: the region, and the row and column of\nthe profiles, in the frame's pixels.",
+          "readOnly": false,
+          "writeOnly": false,
+          "forms": [
+            {
+              "href": "/preview/statistics_region",
+              "op": ["readproperty", "writeproperty"]
+            }
+          ]
+        }
+      },
+      "actions": {}
     }
   }
 }

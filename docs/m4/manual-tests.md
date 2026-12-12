@@ -320,3 +320,25 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] `npm run screenshots -- p4.05b` — expect the live view zoomed and focused, light and dark, in `docs/m4/notes/img/`.
 - [ ] **Broken on purpose:** in `src/features/live/view.ts`'s `zoomed`, zoom about the canvas's corner: `about = { x: 0, y: 0 }` at its start. Expect the transform's tests to fail, and *zooms by the wheel about the pointer…*. Put it back.
 - [ ] **Broken on purpose:** in `src/features/live/LiveView.vue`'s `state`, always `return { width, height }`, so the region is never asked for. Expect *zoomed in, asks for the region shown, and its frames come at its resolution* to fail. Put it back.
+
+## P4.05b′: The crosshair and the ROI
+
+- **Prerequisites:** the servers and the app built: `cargo build -p tetera-server`, `cargo build --release -p tetera-server`, and `npm run build` in `web/`.
+- [ ] A release server on 8312 with `configs/tetera.toml`, its port, data root and `dry_run = true` changed, serving `web/dist`, its process's id kept. Open `http://127.0.0.1:8312/#/control` in a window of 1440 × 900, and press Start — expect the slide, and beside Stop *Crosshair* and *ROI*, neither pressed.
+- [ ] Press *Crosshair* — expect it pressed, and a line across the frame and one down it, through its centre, light on a dark halo. Turn the wheel off the middle, and drag — expect the lines to stay on the frame's centre, moving with the slide.
+- [ ] Press `0` on the view, then *ROI* — expect it pressed; a box in the view's middle, half of it each way, a handle at each corner; and under the numbers *The ROI's statistics*, its size and place, with each colour's mean, standard deviation, least and greatest, dashes until they come. `curl http://127.0.0.1:8312/preview/statistics_region` — expect the box's region.
+- [ ] Drag the box over bare glass — expect it to follow the pointer, dashes for a moment, then high means and small deviations, red and green at 255. Drag a corner — expect the opposite one to stay. Throughout, expect the view not to change size.
+- [ ] Hold Shift and drag from inside the box to a patch of tissue — expect a new box from where the drag began to where it ended, and lower means.
+- [ ] Click the view, then press Tab — expect the box focused, then each corner in turn. On the box, press the arrows, and with Shift — expect it to move a frame pixel, and ten; on a corner, to stretch the box.
+- [ ] Zoom and pan — expect the box and the crosshair to stay on the same features of the slide.
+- [ ] A second window on the same page, its ROI switched on elsewhere — expect the first window's statistics to be dashes: the server has one region, the last one written.
+- [ ] Press *ROI* again — expect the box and its statistics gone, and `statistics_region`'s `roi` `null`.
+- [ ] The accessibility tree — expect the toolbar a group, *Overlays*, its buttons pressed or not; the box a button, *The ROI*, its size and place, described by its keys.
+- [ ] The browser's console — expect nothing but headless Chromium's four warnings of a GPU stall due to ReadPixels.
+- [ ] Stop the server by its id — expect 8312 free.
+- [ ] `cargo test -p tetera-acquire --lib stats::` and `cargo test -p tetera-api --lib preview::` — expect them to pass.
+- [ ] In `web/`, `npm test` — expect 466 passed. `npm run e2e` — expect 94 passed, the live specs one at a time.
+- [ ] `npx playwright test e2e/live.spec.ts e2e/shell.spec.ts e2e/fixtures.spec.ts e2e/status.spec.ts --repeat-each 10 --workers 8` — expect 350 passed.
+- [ ] `npm run screenshots -- p4.05b2` — expect the overlays on, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `src/features/live/LiveView.vue`, take out the `watch` that tells the server the ROI. Expect *an ROI moved by the keys: its statistics are the server's for its region* to fail, its statistics dashes. Put it back.
+- [ ] **Broken on purpose:** in `crates/tetera-acquire/src/stats.rs`'s `statistics`, keep a region only when it is inside the frame: `.filter(|r| frame.contains_rect(r))` for `.and_then(|r| r.intersection(&frame))`. Expect `a_region_past_the_frame_is_clipped_to_it_and_one_outside_it_is_the_whole_frame` to fail. Put it back.

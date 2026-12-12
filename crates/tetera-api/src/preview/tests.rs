@@ -118,6 +118,16 @@ struct Publisher {
 
 impl Publisher {
     fn start(instrument: &Arc<Instrument>, every: Duration) -> Self {
+        Self::start_with(instrument, every, (256, 192), |_, _| 90)
+    }
+
+    /// Frames `size` across and down, each site `site(x, y)`.
+    fn start_with(
+        instrument: &Arc<Instrument>,
+        every: Duration,
+        (width, height): (u32, u32),
+        site: impl Fn(u32, u32) -> u8 + Send + 'static,
+    ) -> Self {
         let (last, stop) = (
             Arc::new(AtomicU64::new(0)),
             Arc::new(AtomicBool::new(false)),
@@ -128,17 +138,18 @@ impl Publisher {
             let format = PixelFormat::Bayer8 {
                 pattern: BayerPattern::Rggb,
             };
-            let pool = FramePool::new(
-                FrameLayout::new(format, 256, 192).unwrap(),
-                8,
-                &HostAllocator,
-            )
-            .unwrap();
+            let layout = FrameLayout::new(format, width, height).unwrap();
+            let stride = layout.stride;
+            let pool = FramePool::new(layout, 8, &HostAllocator).unwrap();
             let mut seq = 0;
             while !stopping.load(Ordering::Relaxed) {
                 seq += 1;
                 let mut f = pool.take(Duration::from_secs(5)).unwrap();
-                f.data_mut().fill(90);
+                for (y, row) in f.data_mut().chunks_mut(stride).enumerate() {
+                    for (x, v) in row.iter_mut().take(width as usize).enumerate() {
+                        *v = site(x as u32, y as u32);
+                    }
+                }
                 let now = clock.now();
                 let meta = f.meta_mut();
                 meta.seq = seq;
@@ -507,4 +518,92 @@ async fn an_mjpeg_stream_ends_with_the_server_at_once() {
         "the stream ended {:?} after the server began to stop, not after its 5 s grace",
         ended.duration_since(stopping)
     );
+}
+
+/// The live statistics once one of a frame after `seq` is worked out, within 10 s.
+async fn statistics_after(served: &Served, seq: u64) -> Value {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let stats = served.get("/preview/statistics").await;
+        if stats["seq"].as_u64().is_some_and(|s| s > seq) {
+            return stats;
+        }
+        assert!(Instant::now() < deadline, "no statistics after frame {seq}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_statistics_region_is_checked_against_the_frame_and_applies_from_the_next_frame() {
+    use tetera_hal::Camera;
+    let served = Served::start().await;
+    // The camera's frames, as its mode makes them, their left half dark, their right bright.
+    let camera = &served.instrument.camera;
+    let layout = camera.capabilities().layout(&camera.config()).unwrap();
+    let (w, h) = (layout.width, layout.height);
+    assert!(w % 4 == 0 && h % 4 == 0 && w >= 16 && h >= 16, "{w} × {h}");
+    let half = w / 2;
+    let publisher = Publisher::start_with(
+        &served.instrument,
+        Duration::from_millis(10),
+        (w, h),
+        move |x, _| if x < half { 40 } else { 200 },
+    );
+    let path = "/preview/statistics_region";
+    let unset = json!({"roi": null, "row": null, "column": null});
+    assert_eq!(served.get(path).await, unset);
+    let whole = statistics_after(&served, 0).await;
+    assert_eq!(
+        (&whole["region"], &whole["row"], &whole["column"]),
+        (
+            &json!({"x": 0, "y": 0, "width": w, "height": h}),
+            &json!(h / 2),
+            &json!(w / 2)
+        )
+    );
+    assert_eq!(whole["roi"][1]["mean"], json!(120.0));
+    for bad in [
+        json!({"roi": {"x": 2, "y": 2, "width": 0, "height": 4}}),
+        json!({"roi": {"x": w - 6, "y": 0, "width": 8, "height": 8}}),
+        json!({"roi": {"x": 0, "y": h - 2, "width": 8, "height": 4}}),
+        json!({"row": h}),
+        json!({"column": w}),
+        json!({"rows": 7}),
+    ] {
+        let answer = served.put(path, &bad).await;
+        assert!(answer.contains(" 422 "), "{bad}: {answer}");
+    }
+    assert_eq!(served.get(path).await, unset, "nothing refused is kept");
+    // A region in the dark half; the last row, and the last column, in the bright half.
+    let roi = json!({"x": 2, "y": 2, "width": half - 4, "height": h - 4});
+    let set = json!({"roi": roi, "row": h - 1, "column": w - 1});
+    let answer = served.put(path, &set).await;
+    assert!(answer.starts_with("HTTP/1.1 2"), "{answer}");
+    let before = publisher.last();
+    assert_eq!(served.get(path).await, set);
+    // From the frame after `before`: one published before the write may have been taken.
+    let after = statistics_after(&served, before + 1).await;
+    assert_eq!(
+        (&after["region"], &after["row"], &after["column"]),
+        (&roi, &json!(h - 1), &json!(w - 1))
+    );
+    for c in 0..3 {
+        assert_eq!(after["roi"][c]["mean"], json!(40.0), "{c}");
+    }
+    assert_eq!(after["roi"][0]["count"], json!((half - 4) * (h - 4) / 4));
+    let down = after["column_profile"][1].as_array().unwrap();
+    assert!(
+        down.len() == (h / 2) as usize && down.iter().all(|v| v == &json!(200.0)),
+        "{down:?}"
+    );
+    // Back to the server's own.
+    assert!(served.put(path, &json!({})).await.starts_with("HTTP/1.1 2"));
+    let before = publisher.last();
+    let again = statistics_after(&served, before + 1).await;
+    assert_eq!(again["region"], whole["region"]);
+    assert_eq!(
+        (&again["row"], &again["column"]),
+        (&whole["row"], &whole["column"])
+    );
+    drop(publisher);
 }
