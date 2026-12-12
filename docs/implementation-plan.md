@@ -740,11 +740,11 @@ Each phase is tried in the app, against the virtual instrument. Its notes have s
 | P4.03 | The typed client and live properties | OpenAPI → TypeScript; the client; observing properties and events over WebSocket; the connection's state | 0039 |
 | P4.04 | The shell | The navRail with the spec's tabs; the Status Indicator and its panel, jobs included; the rail → pane → view layout; notifications | — |
 | P4.05 | The live view | Preview client in a worker; WebGL or canvas; zoom and pan as an ROI; overlays (crosshair, ROI, histogram, saturation, profile) | 0040 |
-| P4.06 | Camera and stage control | Camera panel; stage panel (position, move, jog from keys and buttons, home, stop); objective and illumination. **Checkpoint E:** control and live view | — |
+| P4.06 | Camera and stage control | Camera panel; stage panel (position, move, jog from keys and buttons, home, stop); objective and illumination. **Checkpoint E:** control and live view | 0041 |
 | P4.07 | The Scan workflow tab | XY snake, z-scan and autofocus; forms from schemas for extension workflows; progress | — |
-| P4.08 | The Gallery | Dataset cards; details and metadata; a viewer (deep zoom, stacks); import, export, delete. **Checkpoint F** | — |
+| P4.08 | The Gallery | Dataset cards; details and metadata; a viewer (deep zoom, stacks); import, export, delete. **Checkpoint F** | 0042 |
 | P4.09 | Workspace I: processing | Recipes on datasets, edited as a list or a graph (Q39); runs as jobs; results with provenance | — |
-| P4.10 | Workspace II: analysis and reports | Measurements and annotations; object-recognition results; 3D in VTK.js; reports, with their server part | 0041 |
+| P4.10 | Workspace II: analysis and reports | Measurements and annotations; object-recognition results; 3D in VTK.js; reports, with their server part | 0042, 0043 |
 | P4.11 | Settings, Logging, About, Power | Settings (system, display, camera, stage, calibration and its wizard, simulated sample settings and load/unload, extensions); Logging; About; Power. **Checkpoint G** | — |
 | P4.12 | Milestone 4 close | Workflow tests of each checkpoint; axe and keyboard paths; screenshot baselines; the app's budgets; the user's guide; G3; the retrospective | — |
 
@@ -754,15 +754,15 @@ Each driver phase is *Done* only after the owner has run its manual test on the 
 
 | ID | Phase | Scope | ADRs |
 |---|---|---|---|
-| P5.01 | WSL2 device plumbing | usbipd-win auto-attach, udev rules, the service account's device permissions, the Windows boot task; `docs/hardware.md` brought up to date. If the spike failed: the Windows camera bridge | 0042 |
+| P5.01 | WSL2 device plumbing | usbipd-win auto-attach, udev rules, the service account's device permissions, the Windows boot task; `docs/hardware.md` brought up to date. If the spike failed: the Windows camera bridge | 0044 |
 | P5.02 | The grblHAL driver | `tetera-grbl`: the line protocol and real-time commands, `$J=` jog, `$H` homing, alarms, settings, position reports and their latency; a protocol fake and recorded sessions | — |
-| P5.03 | The Tucsen driver | `tetera-tucsen`: the TUCam Linux SDK, loaded at run time; modes and real rates; raw Bayer with the SDK's processing set explicitly; host timestamps; broken frames; reconnecting; a recorded-session fake | 0043 |
+| P5.03 | The Tucsen driver | `tetera-tucsen`: the TUCam Linux SDK, loaded at run time; modes and real rates; raw Bayer with the SDK's processing set explicitly; host timestamps; broken frames; reconnecting; a recorded-session fake | 0045 |
 | P5.04 | Objectives and calibration on real optics | Per-objective pixel size, darks and flats, CCM from a real chart, a measured PSF | — |
 | P5.05 | Workflows on the instrument | Autofocus tuning; snake and z-scans of real slides; M3's extension workflows on real hardware | — |
 | P5.06 | Performance | The raw path at the camera's rate to scratch; preview latency and rate; GPU tuning; memory; several clients; H.264 only if needed | — |
-| P5.07 | Packaging and release 1.0 | A `.deb` and the systemd unit for WSL; a Windows bootstrap (`.wslconfig`, the task, usbipd); a 24-hour soak; the user's guide; the release; the retrospective | 0044 |
+| P5.07 | Packaging and release 1.0 | A `.deb` and the systemd unit for WSL; a Windows bootstrap (`.wslconfig`, the task, usbipd); a 24-hour soak; the user's guide; the release; the retrospective | 0046 |
 
-**In all:** 117 phases, plus the spike: M1 49, as delivered; M2 29, as specified and split; M3 20, as specified and split; M4 12, M5 7.
+**In all:** 147 phases, plus the spike: M1 49, as delivered; M2 29, as specified and split; M3 20, as specified and split; M4 42, as specified and split; M5 7.
 
 **Each phase's status** is in its milestone's notes' index, [`m1/notes/README.md`](m1/notes/README.md), [`m2/notes/README.md`](m2/notes/README.md) and [`m3/notes/README.md`](m3/notes/README.md): *Not started*, *In review* or *Done*.
 
@@ -772,7 +772,7 @@ Each driver phase is *Done* only after the owner has run its manual test on the 
 
 **Milestone 3's** are in [`m3/phases.md`](m3/phases.md), written by the agent on 2026-12-04 under the owner's standing approval: about 22,600 lines by first estimates, 29,400 at ×1.3.
 
-**Milestone 4's first five,** P4.01 to P4.05, are in [`m4/phases.md`](m4/phases.md), written by the agent on 2026-12-09 under the owner's standing approval: split into eleven, about 13,300 lines by first estimates, 17,300 at ×1.3. P4.06 to P4.12 are specified when the owner approves them.
+**Milestone 4's** are in [`m4/phases.md`](m4/phases.md), written by the agent under the owner's standing approvals: P4.01 to P4.05 on 2026-12-09, split into eleven and then, before their code, twenty-one, about 15,500 lines by first estimates; P4.06 to P4.12 on 2026-12-11, split into twenty-one, about 25,200 lines by first estimates, 32,800 at ×1.3.
 
 ## 10. Planned ADRs
 
@@ -820,10 +820,12 @@ Numbered across the project. Each is written in the phase named.
 | 0038 | Components on reka-ui | P4.02b |
 | 0039 | The typed client and live properties | P4.03a |
 | 0040 | The preview client | P4.05a |
-| 0041 | Reports | P4.10 |
-| 0042 | Devices in WSL2 | P5.01 |
-| 0043 | The Tucsen driver | P5.03 |
-| 0044 | Packaging and release | P5.07 |
+| 0041 | Controlling the instrument from the app | P4.06a |
+| 0042 | The viewers: deep zoom and 3D | P4.08b |
+| 0043 | The workspace and reports | P4.10a |
+| 0044 | Devices in WSL2 | P5.01 |
+| 0045 | The Tucsen driver | P5.03 |
+| 0046 | Packaging and release | P5.07 |
 
 ## 11. Documentation layout
 
@@ -1121,6 +1123,22 @@ Asked with Milestone 4's specs on 2026-12-09, each explained in [`m4/phases.md`]
 - **Q79. The connection's state.** **From the `status` Thing's socket,** which brings its status each second; no health route.
 - **Q80. Licences in the app.** **Two tiers:** what ships follows deny.toml's list, 0BSD and MIT-0 read as public domain; the tools may also be MPL-2.0; anything else goes to the owner.
 - **Q81. ADR numbers.** **Moved up by one,** ADR-0034 having gone to M3's shared code, and one more for serving and testing the app.
+
+Asked with P4.06 to P4.12's specs on 2026-12-11, each explained in [`m4/phases.md`](m4/phases.md#questions-this-spec-answers). *The agent answered Q82–Q94 under the owner's standing approval of 2026-12-11 for P4.06–P4.12.*
+
+- **Q82. A change to the camera while it streams.** **The server stops, configures and starts again,** as a scan's `restore` does; refused while a job holds the camera.
+- **Q83. How the instrument's settings reach the pages.** **As read-only data properties kept from the HAL's events,** beside the functional ones; not read each second.
+- **Q84. A jog's safety.** **A watchdog in the stage Thing:** a jog not renewed within 500 ms stops.
+- **Q85. The instrument during a hardware job.** **Held by the job,** halt never refused.
+- **Q86. µm without a calibration.** **Nominal, from the sensor's pitch, the binning and the objective, and marked so.**
+- **Q87. Forms from schemas.** **Tetera's own renderer** for the subset the extensions use, JSON text for the rest.
+- **Q88. Viewing a dataset's frames.** **Developed and tiled on the server when first asked,** under a budget in scratch.
+- **Q89. Uploads.** **The file as the body,** staged in scratch by id, with a size limit and a reserve.
+- **Q90. Deleting.** **At once, after a dialog listing what goes;** no trash yet.
+- **Q91. Annotations and measurements.** **On the server, in a `workspace` Thing,** annotations as artifacts.
+- **Q92. A report's PDF.** **Printed from its HTML by the browser;** a PDF made on the server (Typst) is a new class of dependency, for the owner.
+- **Q93. Firefox.** **Playwright's build 1555,** for Checkpoints E and F's workflows.
+- **Q94. The app's budgets.** **OScope's figures,** measured by `cargo xtask perf`, outside the end-to-end tests.
 
 ### F. Data and the Workspace
 
@@ -1487,3 +1505,4 @@ Asked with Milestone 4's specs on 2026-12-09, each explained in [`m4/phases.md`]
 | 2026-12-12 | **P4.05b′ measured 1,845 lines against its second estimate of 1,235 (×1.49):** code 715, tests 1,127, docs-as-code 2, glue 1. Over 1,606 at ×1.3 by 239. The code came in ×1.25 over, the layer's styles and pointer handling, and the throttle P4.05b's state now shares; the tests ×1.71: the fakes for a new Thing, the writes in turn and the throttle's cancel the mutants asked for, and two fixes after the manual run, a drag with Shift begun on the ROI, and the statistics' table resizing the view as they went and came ([notes](m4/notes/P4.05b2-the-crosshair-and-the-roi.md)). Done, #141 |
 | 2026-12-12 | **P4.05b″'s second estimate:** 1,320 (1,716 at ×1.3), against 800 at P4.05b′'s split, its tests taken at P4.05b′'s measure. Under 2,000 at ×1.3, it isn't split. Code 500: their maths, the histogram's scales, the mask's cells in the frame's pixels and the profiles' points, 120; the histogram's panel over the view's corner, linear or logarithmic, 100; saturation over the frame 45; the profiles along the view's edges, and their lines over the frame, 85; the point picked by a click or its handle's arrows, and written with the ROI, 90; the toolbar's switches and the statistics shared 30; strings and tokens 30 · tests 815: the maths 170; the histogram's panel 90; saturation, the profiles and the point in the layer 180; the view's switches, and the point picked and written 130; the statistics by hand 40; specs 170, each overlay following a zoom and a pan, the profiles' point and values the server's, axe on the toolbar and the panel in both themes; the screenshots 35 · docs-as-code 5. The server is unchanged: its statistics hold the histogram, the mask and the profiles, and `statistics_region` already takes the row and column. No new package, nor change to the gates |
 | 2026-12-11 | **Scans without a frame on a debug server, 115 lines: tests 109, glue 6.** In the debug build, the simulator took 6 to 17 s for a full frame of the small sensor on the CPU far from focus, past the 10 s a scan waits for one, so every scan on a debug server failed with "no frame exposed after … within 10s"; a release build takes 0.3 s. `tetera-sim` is now built optimised in dev and test builds, as the dependencies are (ADR-0005's amendment), and takes 0.4 s. A test in `tetera-server`'s `serve.rs` scans one plane far below focus on the binary, as a debug server runs it; it failed every time before the fix ([notes](m4/notes/the-scans-on-a-debug-server.md)) |
+| 2026-12-11 | **Milestone 4's last seven phase specs,** P4.06 to P4.12, in `m4/phases.md`, written by the agent under the owner's standing approval of 2026-12-11: the seven split into twenty-one along their seams, about 25,240 lines by first estimates (32,810 at ×1.3), none over 2,000 at ×1.3. Surveys of the server found what the tabs lack: the instrument's settings observable and changed while streaming, a jog's watchdog, the stage held by a job, a scan's progress typed, the Gallery's events, any frame in deep zoom, uploads and import, a typed node catalogue, kept annotations, reports, and fixes to settings, the log's tail and power; each is closed in the phase that first needs it. Three ADRs for M4 (0041–0043), the plan's 0041 for reports becoming part of 0043, so M5's move up by two. OpenSeadragon, VTK.js and Playwright's Firefox approved by the owner. Q82–Q94 added (§14) |
