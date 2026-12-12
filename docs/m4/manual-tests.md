@@ -626,3 +626,17 @@ The owner runs this. The agent ran it once at P4.06c″, from a script driving C
 - [ ] In `web/`, `npm test` — expect 861 passed. `npx playwright test e2e/schemas.spec.ts` — expect 5 passed.
 - [ ] `npm run screenshots -- p4.07c` — expect `scans.raster` and `scans.positions`, light and dark, in `docs/m4/notes/img/`.
 - [ ] **Broken on purpose:** in `web/src/ui/schema/schema.ts`, have `resolved` return `[schema, within]` at once — expect `npm test -- src/ui/schema src/features/dev` to fail in 11 tests, `scans.raster`'s among them. Put it back.
+
+## P4.07c′: The extensions' workflows and panels
+
+- **Prerequisites:** the server built for release, `cargo build --release -p tetera-server`, the app, `npm run build` in `web/`, and the repository's extensions packed with `cargo run -p tetera-kit -- pack <each folder> --into <a folder>`.
+- [ ] A release server on 8312 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, serving `web/dist`, its process's id kept. Open `http://127.0.0.1:8312/#/scan` — expect the scan's form alone, with no *What to run*.
+- [ ] Install the packages (`curl -X POST -H 'content-type: application/octet-stream' --data-binary @<file> http://127.0.0.1:8312/extensions/packages`), start the server again by its id, and load the page again — expect *What to run*, *A scan* chosen, with the extensions' eleven workflows under it.
+- [ ] `scans.raster`, *Run* — expect *Needed* at each field it lacks, the focus on the first, and no job. Make a project on *A scan*, type its name, a name and an area of 900 × 200 µm, with an overlap of 0.1, and *Run* — expect its progress, *Done in* some seconds, and a link that opens its dataset in the Gallery. Back on the Scan tab, expect the workflow, its form and its run as they were.
+- [ ] Set the overlap to 0.9, *Run* — expect the server's refusal at *Overlap*, in the focus, gone as it is typed again.
+- [ ] Run `zstack.tiled` with 2 × 1 tiles, and load the page again as it runs — expect, once it is chosen, its progress. *Cancel* — expect *Cancelled.*
+- [ ] `stitch.mosaic`, with the raster's dataset ID from its address in the Gallery — expect it to fail, saying that the calibration has no dark, or no flat. On `#/dev/things`, set `camera.exposure` to 8, and run `simulation.unload`, `calibration.dark`, `calibration.flat` and `simulation.load` with seed 1; run the raster and then the mosaic again — expect *Done*, and *What it gave* to open.
+- [ ] Stop the server by its id — expect 8312 free.
+- [ ] In `web/`, `npm test` — expect 883 passed. After `cargo build -p tetera-server -p ext-fixture-artifacts -p ext-fixture-workflow`, `npx playwright test e2e/workflows.spec.ts` — expect 5 passed.
+- [ ] `npm run screenshots -- p4.07c2` — expect a workflow done and a panel refused, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `web/src/features/workflows/store.ts`, have `start` send `given(initial(offer.form))` in place of `given(mine.value)` — expect, after `npm run build`, all 5 of `npx playwright test e2e/workflows.spec.ts` to fail. Put it back.

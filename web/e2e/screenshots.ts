@@ -6,7 +6,7 @@
 import { chromium, type Page } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { installFixture } from './extension.ts'
+import { installFixture, VIEW, workflowPackage } from './extension.ts'
 import { removeServer, startServer, type Server } from './server.ts'
 
 /** A picture: its route, and what is done there first, as opening what floats. */
@@ -499,6 +499,32 @@ const PAGES: Record<string, Record<string, Shot>> = {
           await page.locator('[data-field$=".name"] input').last().fill(name)
         }
         await page.getByLabel('A refusal').fill('its name is taken')
+      },
+    },
+  },
+  'p4.07c2': {
+    // A workflow of an extension's, run from its form, with its dataset's link.
+    done: {
+      route: '#/scan',
+      then: async (page) => {
+        await act(page, '/datasets/create_project', { name: 'p' })
+        await act(page, '/pipeline/save_recipe', { recipe: VIEW })
+        await choosing(page, 'runs', 'fixture.does')
+        await page.locator('[data-field="x"] input').fill('2345')
+        await page.locator('[data-offer] button:enabled', { hasText: 'Run' }).click()
+        await page.locator('[data-run="succeeded"]').waitFor({ timeout: 60_000 })
+        await closeNotices(page)
+      },
+    },
+    // A panel of an extension's, refused by the server at the field it names.
+    refused: {
+      route: '#/scan',
+      then: async (page) => {
+        await choosing(page, 'runs', 'A tour')
+        await page.locator('[data-offer] button', { hasText: 'Do it' }).click()
+        await page.locator('[data-field="x"] > .error').waitFor()
+        await page.locator('[data-offer] button:enabled').waitFor()
+        await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)))
       },
     },
   },
@@ -1031,7 +1057,7 @@ const PAGES: Record<string, Record<string, Shot>> = {
 }
 
 /** The phases whose pictures run the fixture extension's workflow. */
-const FIXTURE: ReadonlySet<string> = new Set(['p4.04b2'])
+const FIXTURE: ReadonlySet<string> = new Set(['p4.04b2', 'p4.07c2'])
 
 const THEMES = ['light', 'dark'] as const
 
@@ -1052,7 +1078,7 @@ async function serve(): Promise<Server> {
   const first = await startServer()
   if (!FIXTURE.has(phase)) return first
   try {
-    await installFixture(first.url)
+    await installFixture(first.url, phase === 'p4.07c2' ? await workflowPackage() : undefined)
   } finally {
     await first.stop()
   }

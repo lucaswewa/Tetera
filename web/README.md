@@ -45,7 +45,7 @@ Every call the app makes is typed from the server's own OpenAPI document ([ADR-0
 
 ## Its end-to-end specs
 
-Playwright 1.64.1, on its Chromium build 1248 (`npx playwright install chromium` once; `cargo xtask doctor` checks it). The specs need the app built, the debug server, and the fixture extension the media spec installs: `npm run build`, and `cargo build -p tetera-server -p ext-fixture-artifacts` from the root.
+Playwright 1.64.1, on its Chromium build 1248 (`npx playwright install chromium` once; `cargo xtask doctor` checks it). The specs need the app built, the debug server, and the fixture extensions two specs install: `npm run build`, and `cargo build -p tetera-server -p ext-fixture-artifacts -p ext-fixture-workflow` from the root.
 
 - **Each test has a server of its own,** from the fixture in [`e2e/fixtures.ts`](e2e/fixtures.ts): the debug `tetera-server` (or `TETERA_SERVER`), on a port the system picks, read from its listening line; with its own configuration, data and scratch, the simulator on the CPU with the small sensor, power as dry runs. It is stopped by its id after the test, and its log attached when the test failed.
 - **The live specs run one at a time,** in one worker: the debug simulator renders each frame on every core, and a dozen servers streaming side by side starve each other's camera ([`e2e/live.spec.ts`](e2e/live.spec.ts)). The other specs run side by side.
@@ -100,7 +100,7 @@ The controls are in [`src/ui/`](src/ui/) ([ADR-0038](../docs/adr/0038-components
 
 The app's frame (P4.04a), [`src/app/AppShell.vue`](src/app/AppShell.vue), with its parts in [`src/features/shell/`](src/features/shell/):
 
-- **The rail:** the tabs in [`src/app/tabs.ts`](src/app/tabs.ts), in goal.md's order, the working ones at the top and the instrument's own at the bottom; then the Status Indicator, and the connection's state in one word. Each tab is at `#/<name>`, `#/` opening Control, its page in `features/<name>/`, a chunk loaded when first opened. The developer's pages, `#/dev/…`, are outside the shell.
+- **The rail:** the tabs in [`src/app/tabs.ts`](src/app/tabs.ts), in goal.md's order, the working ones at the top and the instrument's own at the bottom; then the Status Indicator, and the connection's state in one word. Each tab is at `#/<name>`, `#/` opening Control, its page in `features/<name>/`, or in `app/` where it joins two features, as the Scan tab joins the scan and the extensions' workflows; a chunk loaded when first opened. The developer's pages, `#/dev/…`, are outside the shell.
 - **A tab's page** has one `h1`, which takes the focus after a change of tab and from *Skip to the content*. A tab with a control pane puts it in [`PaneLayout`](src/ui/PaneLayout.vue)'s `pane` slot, 400 px wide, and its view in the other. A tab still to come is a [`TabPlaceholder`](src/ui/TabPlaceholder.vue) naming its phase.
 - **The keyboard:** the rail is one Tab stop, moved along with the arrows, Home and End; the digits 1 to 8 open the tabs, but in a field, a list, a menu or a dialog.
 - **While the server is away** for 2 s, Waiting or Lost, a page says so in the tab's place, and the tab is kept behind it, hidden. A tab whose page couldn't be loaded is asked for again once the server is back.

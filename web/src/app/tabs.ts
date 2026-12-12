@@ -26,7 +26,7 @@ export const TABS: readonly Tab[] = [
     place: 'top',
     page: () => import('./ControlTab.vue'),
   },
-  { name: 'scan', icon: 'scan', place: 'top', page: () => import('../features/scan/ScanTab.vue') },
+  { name: 'scan', icon: 'scan', place: 'top', page: () => import('./ScanTab.vue') },
   {
     name: 'gallery',
     icon: 'gallery',

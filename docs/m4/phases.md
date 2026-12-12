@@ -155,7 +155,7 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.07b′](#p407b-autofocus-and-its-curve) | Autofocus, and its curve | P4.07b | 670 | 870 | G1, G1w |
 | [P4.07b″](#p407b-halt-ends-the-job) | Halt ends the job | P4.07b′ | 360 | 470 | G1, G1w |
 | [P4.07c](#p407c-a-form-from-a-schema) | A form from a schema | P4.07b″ | 1,190 | 1,550 | G1, G1w |
-| [P4.07c′](#p407c-the-extensions-workflows-and-panels) | The extensions' workflows and panels | P4.07c | 1,120 | 1,460 | G1, G1w |
+| [P4.07c′](#p407c-the-extensions-workflows-and-panels) | The extensions' workflows and panels | P4.07c | 1,120 | 1,460 | G1, G1w, G2 |
 | [P4.08a](#p408a-projects-and-their-datasets) | Projects and their datasets | P4.07c′ | 1,400 | 1,820 | G1, G1w |
 | [P4.08b](#p408b-the-viewer) | The viewer | P4.08a | 1,360 | 1,770 | G1, G1w, G2 (the lock) |
 | [P4.08c](#p408c-import-export-and-checkpoint-f) | Import, export, and Checkpoint F | P4.08b | 1,305 | 1,695 | G1, G1w, G2 (the lock) |
