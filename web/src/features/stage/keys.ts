@@ -6,7 +6,7 @@
  * move the stage's own axes, up +y; or, once the pixel size is calibrated, the pad takes them as
  * the image shows them (P4.06c″, `imageWay`).
  */
-import type { Axis } from './stage'
+import type { Axis } from '../../api/stage'
 
 /** A move along an axis, one way. */
 export interface Way {

@@ -12,6 +12,7 @@
     "playwright.config.ts",
     "src/ui/css.ts",
     "src/ui/theme.ts",
+    "src/ui/time.ts",
     "src/features/live/view.ts",
     "src/features/stage/press.ts",
     "src/api/**/*.ts"

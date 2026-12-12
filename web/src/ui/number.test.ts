@@ -51,6 +51,16 @@ describe('a typed number', () => {
     expect(readNumber('1e6', { min: 1 })).toEqual({ ok: true, value: 1e6 })
   })
 
+  it('is refused when it is a fraction of a count, however it is written', () => {
+    const count = { min: 1, whole: true }
+    for (const text of ['2.5', '0.5', '1e-1'])
+      expect(readNumber(text, count), text).toEqual({ ok: false, refusal: { reason: 'not-whole' } })
+    for (const text of ['3', '3.0', '3e0'])
+      expect(readNumber(text, count), text).toEqual({ ok: true, value: 3 })
+    expect(readNumber('0', count)).toEqual({ ok: false, refusal: { reason: 'below', min: 1 } })
+    expect(readNumber('2.5', { whole: false })).toEqual({ ok: true, value: 2.5 })
+  })
+
   it('steps as written, and stops at the ends', () => {
     expect(stepNumber(0.2, 1, 0.1)).toBe(0.3)
     expect(stepNumber(0.3, -1, 0.1)).toBe(0.2)

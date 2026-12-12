@@ -1721,7 +1721,7 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
 
 | | |
 |---|---|
-| Changes | `web/`: `features/scan/` |
+| Changes | `web/`: `features/scan/`, `api/`, `ui/`; `tetera-workflows` (a plan's size bounded) |
 | Depends on | P4.06c″ |
 | ADRs | — |
 | Gates | G1, G1w |
@@ -1741,7 +1741,8 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
   - **planes around here:** how many, and the step;
   - **every scan:** the settle, in ms; the exposure, the live view's by default.
 - **Kept in a store,** so it and its plan are as they were left when the tab is come back to.
-- **The plan:** `scan.preview`, asked again 300 ms after the last change, and when the stage moves for a pattern that starts from it; only the latest's answer is kept. Nothing is asked while a field is refused.
+- **The plan:** `scan.preview`, asked as the tab opens, and again 300 ms after the last change to what it is made from: the form, where the stage is, the objective, its pixel size and the live view's exposure; only the latest's answer is kept. Nothing is asked while a field is refused.
+- **A plan holds at most 100,000 positions:** asked for as it is typed, one of more is refused by the server before it is made.
 - **What it will take:** its tiles or planes, and its time. A refusal, as for a position outside the travel or no objective fitted, in the server's words.
 
 **Ideas from OScope.** Its W5.1: estimates before anything moves. Its lesson: whole-workflow tests found the plan no longer asked after the tab was left.

@@ -70,19 +70,35 @@ pub struct Plan {
     pub timing: Timing,
 }
 
+/// The most positions a plan holds (P4.07a): a day's scan, at one a second. A preview is asked
+/// for as its form is typed in, and a step of a nanometre, or a corner a digit too long, would
+/// plan more than the memory holds.
+pub const MOST_POSITIONS: u32 = 100_000;
+
+/// `count` positions, if a plan holds as many.
+fn bounded(count: f64) -> Result<u32> {
+    if count <= f64::from(MOST_POSITIONS) {
+        Ok(count as u32)
+    } else {
+        Err(Error::invalid_argument(format!(
+            "a plan of {count:.0} positions; a scan takes at most {MOST_POSITIONS}"
+        )))
+    }
+}
+
 /// One axis of a snake: the first tile's centre, the step, and how many, the grid centred on
 /// `lo` to `hi` and covering it.
-fn axis_tiles(lo: f64, hi: f64, field: f64, overlap: f64) -> (f64, f64, u32) {
+fn axis_tiles(lo: f64, hi: f64, field: f64, overlap: f64) -> Result<(f64, f64, u32)> {
     let step = field * (1.0 - overlap);
     let span = hi - lo;
     // A hair under each whole step, so a span of exactly n steps isn't taken for more.
     let n = if span <= field {
         1
     } else {
-        ((span - field) / step - 1e-9).ceil() as u32 + 1
+        bounded(((span - field) / step - 1e-9).ceil() + 1.0)?
     };
     let covered = field + f64::from(n - 1) * step;
-    (lo + field / 2.0 - (covered - span) / 2.0, step, n)
+    Ok((lo + field / 2.0 - (covered - span) / 2.0, step, n))
 }
 
 /// The positions `pattern` takes from `here`, with a field of view of `field` µm, each within
@@ -111,9 +127,10 @@ pub fn positions(
                     "a snake over ({x0}, {y0}) to ({x1}, {y1}) with an overlap of {overlap} and a field of {field:?} µm: corners, a field above 0, and an overlap of 0 to 0.5"
                 )));
             }
-            let (sx, dx, nx) = axis_tiles(x0.min(x1), x0.max(x1), field[0], overlap);
-            let (sy, dy, ny) = axis_tiles(y0.min(y1), y0.max(y1), field[1], overlap);
-            let mut at = Vec::with_capacity((nx * ny) as usize);
+            let (sx, dx, nx) = axis_tiles(x0.min(x1), x0.max(x1), field[0], overlap)?;
+            let (sy, dy, ny) = axis_tiles(y0.min(y1), y0.max(y1), field[1], overlap)?;
+            let count = bounded(f64::from(nx) * f64::from(ny))?;
+            let mut at = Vec::with_capacity(count as usize);
             for j in 0..ny {
                 for k in 0..nx {
                     // Serpentine: odd rows run back.
@@ -134,7 +151,7 @@ pub fn positions(
                 )));
             }
             let (lo, hi) = (from.min(to), from.max(to));
-            let n = ((hi - lo) / step + 1e-9).floor() as u32 + 1;
+            let n = bounded(((hi - lo) / step + 1e-9).floor() + 1.0)?;
             let at = (0..n)
                 .map(|k| StagePos::new(here.x, here.y, Um(lo + f64::from(k) * step)))
                 .collect();
@@ -146,6 +163,7 @@ pub fn positions(
                     "a z-scan of {planes} planes {step} µm apart: a plane or more, a step above 0"
                 )));
             }
+            bounded(f64::from(planes))?;
             let middle = f64::from(planes - 1) / 2.0;
             let at = (0..planes)
                 .map(|k| {

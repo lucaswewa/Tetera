@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clockTime } from './time'
+import { clockTime, duration } from './time'
 
 describe('a time of day', () => {
   it('is hours, minutes and seconds on 24 hours, from a number or a text', () => {
@@ -9,5 +9,25 @@ describe('a time of day', () => {
 
   it('leaves what it cannot read as it is', () => {
     expect(clockTime('soon')).toBe('soon')
+  })
+})
+
+describe('how long something takes', () => {
+  it('is in seconds under an hour, and in minutes from there, a part of none left out', () => {
+    const cases: [number, string][] = [
+      [0, '1 s'],
+      [0.4, '1 s'],
+      [12.4, '12 s'],
+      [59.4, '59 s'],
+      [59.5, '1 min'],
+      [200, '3 min 20 s'],
+      [3_599.4, '59 min 59 s'],
+      [3_599.5, '1 h'],
+      [7_500, '2 h 5 min'],
+      [7_529, '2 h 5 min'],
+      [7_530, '2 h 6 min'],
+      [100_000, '27 h 47 min'],
+    ]
+    for (const [seconds, said] of cases) expect(duration(seconds), `${seconds}`).toBe(said)
   })
 })

@@ -1,16 +1,18 @@
 // A number as `NumberField` reads it (ADR-0038): a point is the only decimal separator, the
 // computer's locale isn't asked, and a value out of range is refused, never moved into it.
 
-/** What may be typed: the ends, either or both. */
+/** What may be typed: the ends, either or both; and whether only whole numbers, as a count. */
 export interface Range {
   readonly min?: number | undefined
   readonly max?: number | undefined
+  readonly whole?: boolean | undefined
 }
 
 /** Why a typed value was refused. */
 export type Refusal =
   | { readonly reason: 'not-a-number' }
   | { readonly reason: 'comma' }
+  | { readonly reason: 'not-whole' }
   | { readonly reason: 'below'; readonly min: number }
   | { readonly reason: 'above'; readonly max: number }
 
@@ -29,6 +31,9 @@ export function readNumber(text: string, range: Range = {}): Reading {
   }
   const value = Number(typed) + 0
   if (!Number.isFinite(value)) return { ok: false, refusal: { reason: 'not-a-number' } }
+  if (range.whole === true && !Number.isInteger(value)) {
+    return { ok: false, refusal: { reason: 'not-whole' } }
+  }
   if (range.min !== undefined && value < range.min) {
     return { ok: false, refusal: { reason: 'below', min: range.min } }
   }

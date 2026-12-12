@@ -46,6 +46,13 @@ async function streaming(page: Page) {
   )
 }
 
+/** Types `text` into the field marked `name`, and commits it with Enter. */
+async function typeIn(page: Page, name: string, text: string) {
+  const input = page.locator(`[data-field="${name}"] input`)
+  await input.fill(text)
+  await input.press('Enter')
+}
+
 /** The pointer over the canvas, `x` and `y` its width and height from its middle. */
 async function pointAt(page: Page, x: number, y: number) {
   const box = (await page.locator('.live canvas').boundingBox())!
@@ -428,6 +435,46 @@ const PAGES: Record<string, Record<string, Shot>> = {
         await panel.getByRole('button', { name: 'Home' }).focus()
         await panel.locator('[data-field="speed"]').scrollIntoViewIfNeeded()
         await page.keyboard.press('Shift')
+      },
+    },
+  },
+  'p4.07a': {
+    // An area with every choice open, and what it will take.
+    area: {
+      route: '#/scan',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await page.locator('[data-plan="planned"]').waitFor({ timeout: 30_000 })
+        await closeNotices(page)
+        await typeIn(page, 'area.x1', '2500')
+        await typeIn(page, 'area.y1', '2250')
+        await page.getByRole('button', { name: 'Every few tiles' }).click()
+        await page.getByRole('button', { name: "The scan's own" }).click()
+        await page.locator('[data-plan="planned"]').waitFor()
+      },
+    },
+    // A z range, one end refused as typed: what it will take waits.
+    'z-range': {
+      route: '#/scan',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await page.locator('[data-plan="planned"]').waitFor({ timeout: 30_000 })
+        await closeNotices(page)
+        await page.getByRole('button', { name: 'A z range' }).click()
+        await typeIn(page, 'range.from', '-5')
+        await page.locator('[data-plan="unsettled"]').waitFor()
+      },
+    },
+    // Planes here, with no objective fitted: the server's refusal. Last, as the server keeps it.
+    refused: {
+      route: '#/scan',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await page.locator('[data-plan="planned"]').waitFor({ timeout: 30_000 })
+        await page.getByRole('button', { name: 'Planes here' }).click()
+        await act(page, '/objective/remove', null)
+        await page.locator('[data-plan="refused"]').waitFor()
+        await closeNotices(page)
       },
     },
   },

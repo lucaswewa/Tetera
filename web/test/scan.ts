@@ -1,0 +1,105 @@
+// The scan's world by hand (P4.07a): `scan.preview` answered with the plan the test gives for what
+// was asked, or refused in the server's words, each request kept, or held until released; and what
+// a plan is made from, the stage, the camera, the objective and its calibration, which the test
+// sets and their sockets tell. The descriptions are those recorded.
+import { shallowRef } from 'vue'
+import { API } from '../src/api/client'
+import { CONNECTION, type ConnectionState } from '../src/api/connection'
+import { SOCKETS } from '../src/api/sockets'
+import type { Plan, PlanRequest } from '../src/features/scan/form'
+import answers from './answers.json'
+import { CAPABILITIES, CONFIGURED, OBJECTIVES, type calibrationFor, type Objective } from './camera'
+import { answering, response, type Recorded } from './fetch'
+import { fakeSockets, valueOf } from './sockets'
+import { STAGE, START } from './stage'
+import things from './things.json'
+
+const json = (body: unknown, status = 200): Recorded => ({ status, type: 'application/json', body })
+
+/** What makes up a plan's time, as a server gave it. */
+const TIMING = {
+  report_ms: 15,
+  settle_ms: 50,
+  frame_ms: 217,
+  write_ms: 9.2,
+  switch_ms: 700,
+  autofocus_ms: 9_200,
+}
+
+/** A plan of `pattern`, `across` by `down`, taking `seconds`, as a server gives one. */
+export function planOf(
+  pattern: PlanRequest['pattern'],
+  [across, down]: [number, number],
+  seconds: number,
+): Plan {
+  return {
+    pattern,
+    positions: Array.from({ length: across * down }, () => ({ ...START })),
+    grid: [across, down],
+    field: [109.44, 72.96],
+    estimate_s: seconds,
+    timing: TIMING,
+  }
+}
+
+/**
+ * A server that plans scans as `world` has it, each call kept in `asked` and each plan's request
+ * in `planned`; and the world the app's stores need, to `provide`. `holding` holds the plans until
+ * `release`, which lets the `n`th go.
+ */
+export function scanWorld() {
+  const asked: string[] = []
+  const planned: PlanRequest[] = []
+  /** Each plan's call's signal, aborted once the app has given it up. */
+  const signals: AbortSignal[] = []
+  const world = {
+    position: { ...START },
+    configured: { ...CONFIGURED } as typeof CONFIGURED | null,
+    objective: OBJECTIVES['20x'] as Objective | null,
+    calibration: null as ReturnType<typeof calibrationFor> | null,
+    /** The plan made of a request, or why it can't be. */
+    plan: ((request) => planOf(request.pattern, [1, 1], 1)) as (
+      request: PlanRequest,
+    ) => Plan | string,
+    holding: false,
+    held: [] as (() => void)[],
+  }
+  const { api } = answering(async (request) => {
+    const path = new URL(request.url).pathname
+    asked.push(`${request.method} ${path}`)
+    if (path === '/thing_descriptions/') return response(json(things.descriptions))
+    if (path === '/stage/capabilities') return response(json(STAGE))
+    if (path === '/stage/position') return response(json(world.position))
+    if (path === '/camera/capabilities') return response(json(CAPABILITIES))
+    if (path === '/camera/configured') return response(json(world.configured))
+    if (path === '/objective/current') return response(json(world.objective))
+    if (path === '/calibration/current') return response(json(world.calibration))
+    if (path === '/jobs/active') return response(json([]))
+    if (path === '/scan/preview' && request.method === 'POST') {
+      const input = (await request.json()) as PlanRequest
+      planned.push(input)
+      signals.push(request.signal)
+      const made = world.plan(input)
+      if (world.holding) await new Promise<void>((go) => world.held.push(go))
+      if (typeof made === 'string') {
+        const error = { ...answers.failed.body.error, detail: made }
+        return response(json({ ...answers.failed.body, action: path, error }, 201))
+      }
+      return response(json({ ...answers.completed.body, action: path, output: made }, 201))
+    }
+    return response(answers.notFound as Recorded)
+  })
+  const state = shallowRef<ConnectionState>('online')
+  const fake = fakeSockets()
+  const provide = {
+    [CONNECTION as symbol]: { state, start: () => undefined },
+    [API as symbol]: api,
+    [SOCKETS as symbol]: fake.sockets,
+  }
+  /** `thing`'s socket tells `property`, `value`. */
+  const tell = (thing: string, property: string, value: unknown) =>
+    fake.last(thing).tell(valueOf(property, value))
+  /** Lets the plan held `n`th go. */
+  const release = (n: number) => world.held[n]?.()
+  return { world, asked, planned, signals, api, state, fake, provide, tell, release }
+}

@@ -5,15 +5,30 @@
 // Escape takes back what was typed; the arrows step it. It tells when a refusal is gone, so a
 // form can wait for its fields (P4.06b). A value of NaN is none yet: the field is empty, with its
 // placeholder, nothing is committed until a number is typed, and the arrows step from its least
-// (P4.06c).
-import { computed, ref, useId, watch } from 'vue'
+// (P4.06c). A count is `whole`: a fraction is refused, not rounded (P4.07a).
+import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { CONTROL_DEFAULTS, useControl, type ControlProps } from './control'
 import { formatNumber, readNumber, stepNumber, type Refusal } from './number'
 
 const props = withDefaults(
-  defineProps<ControlProps & { min?: number; max?: number; step?: number; placeholder?: string }>(),
-  { ...CONTROL_DEFAULTS, min: undefined, max: undefined, step: 1, placeholder: undefined },
+  defineProps<
+    ControlProps & {
+      min?: number
+      max?: number
+      step?: number
+      placeholder?: string
+      whole?: boolean
+    }
+  >(),
+  {
+    ...CONTROL_DEFAULTS,
+    min: undefined,
+    max: undefined,
+    step: 1,
+    placeholder: undefined,
+    whole: false,
+  },
 )
 const value = defineModel<number>({ required: true })
 const emit = defineEmits<{ refused: [refusal: Refusal]; settled: [] }>()
@@ -28,7 +43,7 @@ const control = useControl(
   props,
   computed(() => (refusal.value === undefined ? undefined : refusalId)),
 )
-const range = computed(() => ({ min: props.min, max: props.max }))
+const range = computed(() => ({ min: props.min, max: props.max, whole: props.whole }))
 const changeable = computed(() => !props.disabled && !props.readonly)
 
 const said = computed(() => {
@@ -36,12 +51,17 @@ const said = computed(() => {
   if (r === undefined) return ''
   if (r.reason === 'below') return t('controls.refused.below', { min: formatNumber(r.min) })
   if (r.reason === 'above') return t('controls.refused.above', { max: formatNumber(r.max) })
+  if (r.reason === 'not-whole') return t('controls.refused.notWhole')
   return t(r.reason === 'comma' ? 'controls.refused.comma' : 'controls.refused.notANumber')
 })
 
-// A refusal gone, however it went.
+// A refusal gone, however it went: the field taken down with it, too, so a form whose fields
+// come and go isn't left waiting for one that is no longer there (P4.07a).
 watch(refusal, (now) => {
   if (now === undefined) emit('settled')
+})
+onBeforeUnmount(() => {
+  if (refusal.value !== undefined) emit('settled')
 })
 
 // A value set from outside is shown, and whatever was refused is gone.

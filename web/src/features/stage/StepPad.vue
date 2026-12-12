@@ -21,7 +21,8 @@ import type { IconName } from '../../ui/icons'
 import { useNotices } from '../../ui/notices'
 import { stageKey, type Way } from './keys'
 import { JOG_HOLD_MS, Press } from './press'
-import { STEPS, imageWay, jogSpeed, stepsOf, type Capabilities } from './stage'
+import type { Capabilities } from '../../api/stage'
+import { STEPS, imageWay, jogSpeed, stepsOf } from './stage'
 
 const props = defineProps<{
   caps: Capabilities
