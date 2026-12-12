@@ -88,3 +88,9 @@ all = { level = "warn", priority = -1 }
 # simulator and image code that use them run much faster (ADR-0005).
 [profile.dev.package."*"]
 opt-level = 2
+
+# So is the simulator, though it is the workspace's own: unoptimised, its camera took 6 to
+# 17 s for a frame of the small sensor far from focus on the CPU, past the 10 s a scan waits
+# for one, and every scan on a debug server failed (ADR-0005's amendment).
+[profile.dev.package.tetera-sim]
+opt-level = 2

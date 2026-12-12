@@ -4,8 +4,8 @@
 // log; a scan running and one queued, shown, and each cancelled from the panel on the server;
 // and the panel with jobs passing axe in both themes.
 //
-// A scan runs until it waits for a frame, and fails after some 30 s on the simulator: long
-// enough to be seen running, and cancelled.
+// A scan of 31 planes far below focus takes some 30 s on the simulator: long enough to be seen
+// running, and cancelled.
 
 import type { Page } from '@playwright/test'
 import { act } from '../src/api/actions.ts'

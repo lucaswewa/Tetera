@@ -52,3 +52,9 @@ A new crate, or a new edge within a layer, changes the table in the pull request
 - **cargo-nextest for the stress runs:** another tool to install, for what `taskset` and the test binaries do.
 - **Finer layers instead of allowed edges:** more layers than the plan has, and a crate would change layer whenever it gained an edge.
 - **Everything on every gate:** simple, but OScope's hour-long gates were why it stopped.
+
+## Amendment, after P4.05b″: the simulator optimised in debug builds
+
+- **The simulator is built optimised in dev and test builds,** `[profile.dev.package.tetera-sim] opt-level = 2`, as the dependencies are, though it is the workspace's own and changes. Unoptimised, its camera took 6 to 17 s for a full frame of the small sensor (912 × 608) on the CPU far from focus, where its blur is widest, against 0.3 s in a release build. A scan waits 10 s for a frame exposed after its settle, so every scan far from focus on a debug server failed: in the manual checks, and in the app's end-to-end tests, whose server is the debug build. Optimised, such a frame takes 0.4 s on 24 CPUs, and a scan of one plane 6 s on 2 ([the notes](../m4/notes/the-scans-on-a-debug-server.md)).
+- **Its cost:** `tetera-sim` builds in 4.4 s from clean rather than 0.9 s, and a debugger steps through optimised code there. Debug assertions and overflow checks stay on, as the dev profile has them.
+- **The other crates stay unoptimised:** the virtual camera's threads took nearly all of the debug server's CPU as it streamed full frames; the preview's, the statistics' and the stage's took little.

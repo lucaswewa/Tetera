@@ -29,3 +29,4 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 Between phases:
 
 - [the race in cancelling a running job](the-cancel-race.md), found finishing P4.01a′: `cancel` marks a running job `cancel_requested` with its flag, under one lock, so a job that ends as soon as it sees the flag keeps the mark in its record.
+- [scans without a frame on a debug server](the-scans-on-a-debug-server.md), seen in a manual check on 2026-12-11: the simulator is built optimised in debug builds, so a frame far from focus comes within the 10 s a scan waits for it.
