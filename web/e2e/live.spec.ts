@@ -7,9 +7,12 @@
 // the screen; a lost context made again, and the next frame drawn; Start and Stop (P4.05a′).
 // Zoomed by the wheel about the pointer and by the keys, panned by dragging, the region shown
 // asked for and its frames at its resolution, and the frame's pixels squares past one to one
-// (P4.05b).
+// (P4.05b). An ROI moved by the keys, and its statistics the server's for its region; the
+// crosshair and the ROI following the frame as it is zoomed and panned; and axe on the toolbar
+// and the handles (P4.05b′).
 
 import type { Page } from '@playwright/test'
+import { toDevice, type View } from '../src/features/live/view.ts'
 import { axeFaults } from './axe.ts'
 import { expect, test } from './fixtures.ts'
 
@@ -119,6 +122,12 @@ async function region(page: Page): Promise<Region | undefined> {
 
 /** Device pixels a frame pixel. */
 const zoom = async (page: Page) => Number(await live(page).getAttribute('data-zoom'))
+
+/** The ROI, the frame's pixels; undefined while it is off. */
+async function roi(page: Page): Promise<Region | undefined> {
+  const said = await live(page).getAttribute('data-roi')
+  return said === null ? undefined : (JSON.parse(said) as Region)
+}
 
 /** Whether the camera streams, as the server says. */
 const cameraStreams = async (url: string) =>
@@ -463,6 +472,171 @@ test("past one to one, draws the frame's pixels as squares", async ({ page, serv
   await act(server.url, '/camera/stop_streaming')
 })
 
+/** A colour's statistics in a region, as the server works them out. */
+interface ChannelStats {
+  readonly mean: number
+  readonly std: number
+  readonly min: number
+  readonly max: number
+}
+
+/** The live statistics, as much of them as the specs read. */
+interface Statistics {
+  readonly seq: number
+  readonly region: Region
+  readonly roi: readonly ChannelStats[]
+}
+
+const statistics = async (url: string) =>
+  (await (await fetch(`${url}/preview/statistics`)).json()) as Statistics
+
+test("an ROI moved by the keys: its statistics are the server's for its region", async ({
+  page,
+  server,
+}) => {
+  await streaming(page, server.url)
+  const roiSwitch = page.getByRole('button', { name: 'ROI', exact: true })
+  await roiSwitch.focus()
+  await page.keyboard.press('Enter')
+  await expect(roiSwitch).toHaveAttribute('aria-pressed', 'true')
+  const placed = (await roi(page))!
+  // Its statistics shown, the view keeps its size as they go with each move, and come again.
+  const table = page.locator('.statistics')
+  await expect(table).toHaveAttribute('data-statistics', 'shown', { timeout: 10_000 })
+  await live(page)
+    .locator('canvas')
+    .evaluate((canvas) => {
+      const sizes: string[] = []
+      Object.assign(window, { sizes })
+      new ResizeObserver(() => sizes.push(`${canvas.clientWidth}×${canvas.clientHeight}`)).observe(
+        canvas,
+      )
+    })
+  // From the view, Tab reaches the ROI, then its corners.
+  await live(page).locator('canvas').focus()
+  await page.keyboard.press('Tab')
+  await expect(page.locator(':focus')).toHaveAttribute('data-overlay', 'roi')
+  await page.keyboard.press('Shift+ArrowLeft')
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('Tab')
+  await expect(page.locator(':focus')).toHaveAttribute('data-corner', 'top-left')
+  await page.keyboard.press('Shift+ArrowRight')
+  const moved = { x: placed.x, y: placed.y - 1, width: placed.width - 10, height: placed.height }
+  expect(await roi(page)).toEqual(moved)
+  // The server works out that region's statistics, and the view shows them.
+  await expect(table).toHaveAttribute('data-statistics', 'shown', { timeout: 10_000 })
+  const sizes = await page.evaluate(() => (window as unknown as { sizes: string[] }).sizes)
+  expect(new Set(sizes).size, sizes.join(', ')).toBe(1)
+  const told = (await (await fetch(`${server.url}/preview/statistics_region`)).json()) as unknown
+  expect(told).toEqual({ roi: moved, row: null, column: null })
+  // The camera stopped, the last statistics stay; the view's, cell by cell, are the server's.
+  await act(server.url, '/camera/stop_streaming')
+  let seen = -1
+  await expect
+    .poll(
+      async () => {
+        const now = (await statistics(server.url)).seq
+        const still = now === seen
+        seen = now
+        return still
+      },
+      { intervals: [300] },
+    )
+    .toBe(true)
+  await expect(table).toHaveAttribute('data-seq', String(seen))
+  const last = await statistics(server.url)
+  expect(last.region).toEqual(moved)
+  const cells = await table
+    .locator('tbody tr')
+    .evaluateAll((rows) =>
+      rows.map((row) =>
+        [...(row as HTMLTableRowElement).cells].map((cell) => cell.textContent!.trim()),
+      ),
+    )
+  expect(cells).toEqual(
+    last.roi.map((c, i) => [
+      ['Red', 'Green', 'Blue'][i],
+      c.mean.toFixed(1),
+      c.std.toFixed(1),
+      String(c.min),
+      String(c.max),
+    ]),
+  )
+})
+
+test('the crosshair and the ROI follow the frame as it is zoomed and panned', async ({
+  page,
+  server,
+}) => {
+  await streaming(page, server.url)
+  await page.getByRole('button', { name: 'Crosshair' }).click()
+  await page.getByRole('button', { name: 'ROI', exact: true }).click()
+  const placed = (await roi(page))!
+  /** Where the crosshair's centre and the ROI are on the screen, CSS pixels, against where the
+   * view's transform puts the frame's centre and the ROI. */
+  const where = async () => {
+    const read = await live(page).evaluate((view) => {
+      const canvas = view.querySelector('canvas')!
+      const box = canvas.getBoundingClientRect()
+      const [across, down] = [...view.querySelectorAll('[data-overlay="crosshair"] line.line')]
+      const handle = view.querySelector('[data-overlay="roi"]')!.getBoundingClientRect()
+      return {
+        frame: view.dataset.frame!.split('×').map(Number),
+        centre: view.dataset.centre!.split(',').map(Number),
+        scale: Number(view.dataset.zoom),
+        canvas: [canvas.width, canvas.height],
+        box: [box.x, box.y, box.width, box.height],
+        cross: [
+          down!.getBoundingClientRect().x + down!.getBoundingClientRect().width / 2,
+          across!.getBoundingClientRect().y + across!.getBoundingClientRect().height / 2,
+        ],
+        roi: [handle.x, handle.y, handle.width, handle.height],
+      }
+    })
+    const [fw, fh] = read.frame as [number, number]
+    const [cw, ch] = read.canvas as [number, number]
+    const [bx, by, bw, bh] = read.box as [number, number, number, number]
+    const view: View = {
+      frame: { width: fw, height: fh },
+      canvas: { width: cw, height: ch },
+      scale: read.scale,
+      centre: { x: read.centre[0]!, y: read.centre[1]! },
+      fitted: false,
+    }
+    const css = (p: { x: number; y: number }) => [bx + (p.x * bw) / cw, by + (p.y * bh) / ch]
+    const [ex, ey] = css(toDevice(view, { x: fw / 2, y: fh / 2 }))
+    const [rx, ry] = css(toDevice(view, placed))
+    const [rr, rb] = css(
+      toDevice(view, { x: placed.x + placed.width, y: placed.y + placed.height }),
+    )
+    return {
+      cross: [read.cross[0]! - ex!, read.cross[1]! - ey!],
+      roi: [
+        read.roi[0]! - rx!,
+        read.roi[1]! - ry!,
+        read.roi[2]! - (rr! - rx!),
+        read.roi[3]! - (rb! - ry!),
+      ],
+    }
+  }
+  const within = (off: { cross: number[]; roi: number[] }, step: string) => {
+    for (const d of [...off.cross, ...off.roi]) expect(Math.abs(d), step).toBeLessThan(1)
+  }
+  within(await where(), 'fitted')
+  // Zoomed about a point off the middle, then panned: the ROI, the frame's pixels, unchanged.
+  const box = (await live(page).locator('canvas').boundingBox())!
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.4)
+  await page.mouse.wheel(0, -300)
+  await expect.poll(() => region(page)).toBeDefined()
+  within(await where(), 'zoomed')
+  await page.mouse.move(box.x + 20, box.y + box.height - 20)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 140, box.y + box.height - 100, { steps: 4 })
+  await page.mouse.up()
+  within(await where(), 'panned')
+  expect(await roi(page)).toEqual(placed)
+})
+
 for (const scheme of ['light', 'dark'] as const) {
   test(`the live view with frames passes axe in ${scheme}`, async ({ page, server }) => {
     await page.emulateMedia({ colorScheme: scheme })
@@ -471,6 +645,14 @@ for (const scheme of ['light', 'dark'] as const) {
     await live(page).locator('canvas').focus()
     await page.keyboard.press('+')
     await expect.poll(() => region(page)).toBeDefined()
+    expect(await axeFaults(page)).toEqual([])
+    // Its overlays on, their statistics shown, and the ROI's handle focused.
+    await page.getByRole('button', { name: 'Crosshair' }).click()
+    await page.getByRole('button', { name: 'ROI', exact: true }).click()
+    await expect(page.locator('.statistics')).toHaveAttribute('data-statistics', 'shown', {
+      timeout: 10_000,
+    })
+    await page.locator('[data-overlay="roi"]').focus()
     expect(await axeFaults(page)).toEqual([])
   })
 }

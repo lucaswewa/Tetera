@@ -23,5 +23,5 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P4.05a | The preview client | Done | [P4.05a](P4.05a-the-preview-client.md) |
 | P4.05a′ | WebGL2, and Start and Stop | Done | [P4.05a′](P4.05a2-webgl2-and-start-and-stop.md) |
 | P4.05b | Zoom and pan | Done | [P4.05b](P4.05b-zoom-and-pan.md) |
-| P4.05b′ | The crosshair and the ROI | Not started | — |
+| P4.05b′ | The crosshair and the ROI | In review | [P4.05b′](P4.05b2-the-crosshair-and-the-roi.md) |
 | P4.05b″ | The histogram, saturation and the profiles | Not started | — |

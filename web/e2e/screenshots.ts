@@ -358,6 +358,42 @@ const PAGES: Record<string, Record<string, Shot>> = {
       },
     },
   },
+  'p4.05b2': {
+    // The live view zoomed in two steps, its crosshair and ROI on: the ROI drawn with Shift
+    // around two nuclei, begun inside the one first placed, its statistics the server's, and its
+    // handle focused from the keyboard. The notice of the debug server's camera dropping frames closed.
+    overlays: {
+      route: '#/control',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        const button = page.locator('.live .bar button:enabled').first()
+        await button.waitFor()
+        if ((await button.textContent())?.includes('Start')) await button.click()
+        await page.waitForFunction(
+          () => Number(document.querySelector<HTMLElement>('.live')?.dataset.drawn) >= 5,
+          null,
+          { timeout: 30_000 },
+        )
+        const canvas = page.locator('.live canvas')
+        await canvas.focus()
+        for (let i = 0; i < 2; i += 1) await page.keyboard.press('+')
+        await page.getByRole('button', { name: 'Crosshair' }).click()
+        await page.getByRole('button', { name: 'ROI', exact: true }).click()
+        const box = (await canvas.boundingBox())!
+        await page.keyboard.down('Shift')
+        await page.mouse.move(box.x + box.width * 0.38, box.y + box.height * 0.45)
+        await page.mouse.down()
+        await page.mouse.move(box.x + box.width * 0.22, box.y + box.height * 0.12, { steps: 5 })
+        await page.mouse.up()
+        await page.keyboard.up('Shift')
+        await page.locator('.statistics[data-statistics="shown"]').waitFor({ timeout: 30_000 })
+        await page.mouse.move(0, 0)
+        await closeNotices(page)
+        await page.locator('[data-overlay="roi"]').focus()
+        await page.keyboard.press('Shift')
+      },
+    },
+  },
   'p4.05a': {
     // The live view: the simulator's slide as the camera streams it, and the view's numbers; the
     // notice of the debug server's camera dropping frames closed.

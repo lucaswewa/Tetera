@@ -6,8 +6,10 @@
 // stops it. Start and Stop start and stop the camera, as its `streaming` says (P4.05a′). The wheel
 // zooms about the pointer, dragging pans, and on the focused view `+` and `−` zoom, `0` fits and
 // `1` shows one to one; zoomed in, it asks for the region shown, and each frame is drawn where
-// the region it shows is (P4.05b).
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+// the region it shows is (P4.05b). Over it, the overlays switched from its toolbar: the crosshair,
+// and an ROI, drawn with Shift held, whose statistics the server works out for the region the
+// view tells it (P4.05b′).
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { act } from '../../api/actions'
@@ -19,9 +21,13 @@ import type { FrameHeader } from '../../api/preview/header'
 import { useVisible } from '../../host/visibility'
 import Button from '../../ui/Button.vue'
 import { useNotices } from '../../ui/notices'
+import LiveOverlays from './LiveOverlays.vue'
 import { renderer, type Renderer } from './renderer'
-import { fitted, oneToOne, panned, placing, resized, shown, STEP, zoomed } from './view'
-import { zoomedAtCentre, type Point, type View } from './view'
+import { placed, same, spanned, within } from './roi'
+import RoiStatistics from './RoiStatistics.vue'
+import { throttled } from './throttle'
+import { fitted, oneToOne, panned, placing, resized, shown, STEP, toFrame, zoomed } from './view'
+import { zoomedAtCentre, type Box, type Point, type View } from './view'
 
 const { t } = useI18n()
 const api = useApi()
@@ -47,6 +53,12 @@ const client = new PreviewClient({
 
 /** How the frame is shown; undefined until a frame says its size. */
 let look: View | undefined
+/** The same, for the overlays to follow. */
+const viewed = shallowRef<View>()
+/** The overlays switched on. */
+const overlays = reactive({ crosshair: false, roi: false })
+/** The ROI, in the frame's pixels; undefined while it is off, or until a frame says its size. */
+const roi = shallowRef<Box>()
 /** Device pixels a frame pixel, for the numbers. */
 const zoom = ref<number>()
 /** The whole frame's size, as its frames say it. */
@@ -85,6 +97,8 @@ function again() {
  * it again if `draw`. */
 function show(next: View, { draw = true, ask = true } = {}) {
   look = next
+  viewed.value = next
+  hold()
   zoom.value = next.scale
   frameSize.value = `${next.frame.width}×${next.frame.height}`
   const asked = shown(next)
@@ -96,32 +110,53 @@ function show(next: View, { draw = true, ask = true } = {}) {
   if (draw) again()
 }
 
+/** The ROI, while it is on: placed once a frame says its size, and held inside the frame. */
+function hold() {
+  if (!overlays.roi || look === undefined) return
+  const held = roi.value === undefined ? placed(look) : within(roi.value, look.frame)
+  if (!same(held, roi.value)) roi.value = held
+}
+
+/** Switches an overlay on or off; the ROI, on, is placed in the middle of what is shown. */
+function toggle(overlay: keyof typeof overlays) {
+  overlays[overlay] = !overlays[overlay]
+  if (overlay !== 'roi') return
+  roi.value = undefined
+  hold()
+}
+
 /** What the server is asked for: the canvas's size, and the region shown when it isn't all. */
 function state() {
   const { width, height } = canvasSize()
   return region.value === undefined ? { width, height } : { width, height, roi: region.value }
 }
 
-/** The most often the state goes to the server, ms: a zoom or a drag changes it every frame. */
+/** The most often the state, or the ROI, goes to the server, ms: a zoom, a drag or a move
+ * changes it every frame. */
 const EVERY = 100
-let sending: ReturnType<typeof setTimeout> | undefined
-let unsent = false
 
 /** Sends the state now, or once `EVERY` ms have passed since the last. */
-function send() {
-  if (sending !== undefined) {
-    unsent = true
-    return
+const send = throttled(() => client.ask(state()), EVERY)
+
+/** The writes of the statistics' region, one after another, so the last made is the last taken. */
+let telling = Promise.resolve()
+
+/** Tells the server the region whose statistics to work out: the ROI while it is on, the whole
+ * frame when it isn't. A refusal is a notice. */
+async function tellRegion() {
+  const value = { roi: overlays.roi ? (roi.value ?? null) : null }
+  await things.load()
+  const preview = things.thing('preview')
+  if (preview === undefined) return
+  if (!(await preview.write('statistics_region', value))) {
+    const why = preview.properties.statistics_region?.refusal ?? ''
+    notices.raise('warning', t('live.refusedRegion', { why }))
   }
-  client.ask(state())
-  sending = setTimeout(() => {
-    sending = undefined
-    if (unsent) {
-      unsent = false
-      send()
-    }
-  }, EVERY)
 }
+const tellingRegion = throttled(() => {
+  telling = telling.then(tellRegion).catch((e: unknown) => void notices.refused(e))
+}, EVERY)
+watch([() => overlays.roi, roi], () => tellingRegion())
 
 /** The canvas's device pixel under the pointer. */
 function under(event: MouseEvent): Point {
@@ -144,16 +179,25 @@ function wheel(event: WheelEvent) {
 
 /** Where a drag last was, device pixels; undefined when none is under way. */
 const dragging = ref<Point>()
+/** Where a drag with Shift began drawing the ROI, the frame's pixels. */
+let drawing: Point | undefined
 
+/** A press pans, or with Shift held and the ROI on, draws the ROI afresh. */
 function press(event: PointerEvent) {
   if (look === undefined || event.button !== 0 || !event.isPrimary) return
   ;(event.currentTarget as Element).setPointerCapture?.(event.pointerId)
-  dragging.value = under(event)
+  if (event.shiftKey && overlays.roi) drawing = toFrame(look, under(event))
+  else dragging.value = under(event)
 }
 
 function drag(event: PointerEvent) {
+  if (look === undefined) return
+  if (drawing !== undefined) {
+    roi.value = spanned(drawing, toFrame(look, under(event)), look.frame)
+    return
+  }
   const from = dragging.value
-  if (from === undefined || look === undefined) return
+  if (from === undefined) return
   const to = under(event)
   dragging.value = to
   show(panned(look, to.x - from.x, to.y - from.y))
@@ -161,6 +205,7 @@ function drag(event: PointerEvent) {
 
 function release() {
   dragging.value = undefined
+  drawing = undefined
 }
 
 /** On the focused view: `+` and `−` zoom about the middle, `0` fits, and `1` shows one to one.
@@ -264,7 +309,10 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  clearTimeout(sending)
+  send.cancel()
+  tellingRegion.cancel()
+  // The view's ROI goes with it.
+  if (overlays.roi) void things.thing('preview')?.write('statistics_region', { roi: null })
   observer?.disconnect()
   void client.stop()
   drawer?.dispose()
@@ -304,6 +352,8 @@ const size = computed(() => {
     :data-zoom="zoom"
     :data-frame="frameSize"
     :data-region="region === undefined ? 'whole' : JSON.stringify(region)"
+    :data-roi="roi === undefined ? undefined : JSON.stringify(roi)"
+    :data-centre="viewed === undefined ? undefined : `${viewed.centre.x},${viewed.centre.y}`"
   >
     <div
       ref="box"
@@ -324,6 +374,13 @@ const size = computed(() => {
         @keydown="key"
       />
       <span id="live-keys" class="visually-hidden">{{ t('live.keys') }}</span>
+      <LiveOverlays
+        v-if="viewed !== undefined"
+        :view="viewed"
+        :crosshair="overlays.crosshair"
+        :roi="overlays.roi ? roi : undefined"
+        @roi="(next) => (roi = next)"
+      />
       <p v-if="said !== ''" class="said" :role="numbers.refused === undefined ? 'status' : 'alert'">
         {{ said }}
       </p>
@@ -336,6 +393,17 @@ const size = computed(() => {
         :disabled="streaming === undefined || asking !== undefined"
         @click="run(streaming === true ? 'stop' : 'start')"
       />
+      <div class="overlays" role="group" :aria-label="t('live.overlays')">
+        <Button
+          v-for="overlay in ['crosshair', 'roi'] as const"
+          :key="overlay"
+          :icon="overlay"
+          :label="t(`live.${overlay}`)"
+          :aria-pressed="overlays[overlay]"
+          :data-overlay-switch="overlay"
+          @click="toggle(overlay)"
+        />
+      </div>
       <dl class="numbers">
         <div>
           <dt>{{ t('live.rate') }}</dt>
@@ -359,20 +427,22 @@ const size = computed(() => {
         </div>
       </dl>
     </div>
+    <RoiStatistics v-if="overlays.roi && roi !== undefined" :roi="roi" />
   </section>
 </template>
 
 <style scoped>
 .live {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr) auto auto;
   gap: var(--space-3);
   block-size: 100%;
 }
 .frame {
   position: relative;
   min-block-size: 240px;
-  overflow: hidden;
+  /* Clipped, not a scroller: focus on an overlay's handle off the canvas scrolls nothing. */
+  overflow: clip;
   border-radius: var(--radius-raised);
   background: var(--surface-rail);
 }
@@ -408,6 +478,14 @@ canvas:focus-visible {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3) var(--space-6);
+}
+.overlays {
+  display: flex;
+  gap: var(--space-2);
+}
+.overlays .button[aria-pressed='true'] {
+  background: var(--accent-tint);
+  box-shadow: inset 0 0 0 var(--hairline) var(--accent-text);
 }
 .numbers {
   display: flex;

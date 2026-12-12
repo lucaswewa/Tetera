@@ -3,7 +3,9 @@
 // coming, or refused; resting while hidden or without an area; and stopping as it goes. Drawn
 // with WebGL2 where it is given, again once a lost context is back; and Start and Stop as the
 // camera's `streaming` says (P4.05a′). Zoomed by the wheel and the keys, panned by dragging, the
-// region shown asked for, and each frame drawn where the region it shows is (P4.05b).
+// region shown asked for, and each frame drawn where the region it shows is (P4.05b). The
+// overlays switched from its toolbar, and the ROI placed, drawn with Shift, held in the frame,
+// and told to the server (P4.05b′).
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -16,7 +18,9 @@ import { PREVIEWS } from '../../api/preview/client'
 import type { FrameHeader } from '../../api/preview/header'
 import { useNotices } from '../../ui/notices'
 import LiveView from './LiveView.vue'
-import { fitted, oneToOne, panned, placing, shown, zoomed, zoomedAtCentre, type View } from './view'
+import { spanned, within } from './roi'
+import { fitted, oneToOne, panned, placing, shown, toFrame, zoomed, zoomedAtCentre } from './view'
+import type { Box, View } from './view'
 
 const strings = () =>
   createI18n({
@@ -39,6 +43,7 @@ const strings = () =>
           zoomValue: '{percent}%',
           sizeValue: '{width}×{height} q{quality}',
           lowered: '{width}×{height} q{quality} lowered',
+          refusedRegion: 'not taken: {why}',
         },
       },
     },
@@ -562,6 +567,166 @@ describe('the live view', () => {
       expect(states().slice(before)).toEqual([{ width: 1000, height: 600, roi: shown(wider) }])
       await vi.advanceTimersByTimeAsync(200)
       expect(states()).toHaveLength(before + 1)
+    })
+
+    describe('its overlays', () => {
+      const switchOf = (live: () => ReturnType<ReturnType<typeof view>['live']>, which: string) =>
+        live().get(`[data-overlay-switch="${which}"]`)
+      const roiOf = (live: () => ReturnType<ReturnType<typeof view>['live']>) => {
+        const said = live().attributes('data-roi')
+        return said === undefined ? undefined : (JSON.parse(said) as unknown)
+      }
+      /** A pointer event on the view's box at the canvas's (`x`, `y`). */
+      const pointer = (target: Element, type: string, x: number, y: number, more = {}) => {
+        target.dispatchEvent(
+          new PointerEvent(type, { clientX: x, clientY: y, isPrimary: true, button: 0, ...more }),
+        )
+        return flushPromises()
+      }
+
+      it('are switched from the toolbar, each pressed while on', async () => {
+        const { live } = await zooming()
+        const group = live().get('[role="group"]')
+        expect(group.attributes('aria-label')).toBe('live.overlays')
+        expect(group.findAll('button').map((b) => b.attributes('data-overlay-switch'))).toEqual([
+          'crosshair',
+          'roi',
+        ])
+        const crosshair = switchOf(live, 'crosshair')
+        expect(crosshair.attributes('aria-pressed')).toBe('false')
+        expect(live().find('[data-overlay="crosshair"]').exists()).toBe(false)
+        await crosshair.trigger('click')
+        expect(crosshair.attributes('aria-pressed')).toBe('true')
+        expect(live().find('.frame [data-overlay="crosshair"]').exists()).toBe(true)
+        expect(live().find('[data-overlay="roi"]').exists()).toBe(false)
+        await crosshair.trigger('click')
+        expect(crosshair.attributes('aria-pressed')).toBe('false')
+        expect(live().find('[data-overlay="crosshair"]').exists()).toBe(false)
+      })
+
+      it('place the ROI in the middle of what is shown, tell the server, and take it back when off', async () => {
+        const { live, world } = await zooming()
+        await switchOf(live, 'roi').trigger('click')
+        const middle = { x: 228, y: 152, width: 456, height: 304 }
+        expect(roiOf(live)).toEqual(middle)
+        expect(switchOf(live, 'roi').attributes('aria-pressed')).toBe('true')
+        expect(live().find('.frame [data-overlay="roi"]').exists()).toBe(true)
+        expect(live().find('.statistics').exists()).toBe(true)
+        await vi.waitFor(() => expect(world.regions).toEqual([{ roi: middle }]))
+        await switchOf(live, 'roi').trigger('click')
+        expect(roiOf(live)).toBeUndefined()
+        expect(live().find('[data-overlay="roi"]').exists()).toBe(false)
+        expect(live().find('.statistics').exists()).toBe(false)
+        await vi.waitFor(() => expect(world.regions).toEqual([{ roi: middle }, { roi: null }]))
+        // On again: placed afresh in what is shown now.
+        live()
+          .get('canvas')
+          .element.dispatchEvent(new KeyboardEvent('keydown', { key: '1' }))
+        await switchOf(live, 'roi').trigger('click')
+        const look = oneToOne(fitted(FRAME, CANVAS))
+        const seen = shown(look)!
+        expect(roiOf(live)).toEqual(
+          within(
+            {
+              x: seen.x + seen.width / 4,
+              y: seen.y + seen.height / 4,
+              width: seen.width / 2,
+              height: seen.height / 2,
+            },
+            FRAME,
+          ),
+        )
+      })
+
+      it('draw the ROI afresh by a drag with Shift, told at most every 100 ms; without it, pan', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        const { live, frame, world } = await zooming()
+        const box = frame().element
+        // Without the ROI, Shift pans: nothing to pan while it is all in view.
+        await pointer(box, 'pointerdown', 100, 100, { shiftKey: true })
+        await pointer(box, 'pointermove', 300, 250)
+        await pointer(box, 'pointerup', 300, 250)
+        expect(roiOf(live)).toBeUndefined()
+        await switchOf(live, 'roi').trigger('click')
+        await vi.waitFor(() => expect(world.regions).toHaveLength(1))
+        await vi.advanceTimersByTimeAsync(200)
+        const first = world.regions[0]
+        const look = fitted(FRAME, CANVAS)
+        await pointer(box, 'pointerdown', 100, 100, { shiftKey: true })
+        // Three moves, 30 ms apart.
+        await pointer(box, 'pointermove', 200, 150)
+        await vi.advanceTimersByTimeAsync(30)
+        await pointer(box, 'pointermove', 250, 200)
+        await vi.advanceTimersByTimeAsync(30)
+        await pointer(box, 'pointermove', 300, 250)
+        const drawn = spanned(
+          toFrame(look, { x: 100, y: 100 }),
+          toFrame(look, { x: 300, y: 250 }),
+          FRAME,
+        )
+        expect(roiOf(live)).toEqual(drawn)
+        await pointer(box, 'pointerup', 300, 250)
+        await pointer(box, 'pointermove', 500, 500)
+        expect(roiOf(live)).toEqual(drawn)
+        // The view didn't pan.
+        expect(live().attributes('data-region')).toBe('whole')
+        // Three moves within 100 ms: the first told at once, and the last as that time is up.
+        const begun = spanned(
+          toFrame(look, { x: 100, y: 100 }),
+          toFrame(look, { x: 200, y: 150 }),
+          FRAME,
+        )
+        await vi.advanceTimersByTimeAsync(200)
+        await vi.waitFor(() =>
+          expect(world.regions).toEqual([first, { roi: begun }, { roi: drawn }]),
+        )
+        // Begun on the ROI, a drag with Shift draws another, too.
+        const handle = live().get('[data-overlay="roi"]').element
+        await pointer(handle, 'pointerdown', 250, 200, { shiftKey: true, bubbles: true })
+        await pointer(box, 'pointermove', 150, 120)
+        await pointer(box, 'pointerup', 150, 120)
+        expect(roiOf(live)).toEqual(
+          spanned(toFrame(look, { x: 250, y: 200 }), toFrame(look, { x: 150, y: 120 }), FRAME),
+        )
+      })
+
+      it('write the ROI one write after another, so the last written is the last taken', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        const { live, world, release } = await zooming()
+        world.holding = true
+        await switchOf(live, 'roi').trigger('click')
+        await vi.waitFor(() => expect(world.regions).toHaveLength(1))
+        const first = roiOf(live) as Box
+        await live().get('[data-overlay="roi"]').trigger('keydown', { key: 'ArrowRight' })
+        // Its time up, the move waits on the first write's answer.
+        await vi.advanceTimersByTimeAsync(200)
+        expect(world.regions).toEqual([{ roi: first }])
+        release()
+        await vi.waitFor(() =>
+          expect(world.regions).toEqual([{ roi: first }, { roi: { ...first, x: first.x + 1 } }]),
+        )
+      })
+
+      it('hold the ROI inside a frame that shrinks', async () => {
+        const { live, tells } = await zooming()
+        await switchOf(live, 'roi').trigger('click')
+        const smaller = { width: 456, height: 304 }
+        tells(2, { shown: { frame: smaller, region: { x: 0, y: 0, ...smaller } } })
+        await vi.waitFor(() => expect(live().attributes('data-drawn')).toBe('2'))
+        expect(roiOf(live)).toEqual(within({ x: 228, y: 152, width: 456, height: 304 }, smaller))
+        expect(roiOf(live)).toEqual({ x: 0, y: 0, width: 456, height: 304 })
+      })
+
+      it('say when the server refuses the ROI, and take it from the server as the view goes', async () => {
+        const { live, world, notices, here } = await zooming()
+        world.refusingRegion = 'too big'
+        await switchOf(live, 'roi').trigger('click')
+        await vi.waitFor(() => expect(notices()).toHaveLength(1))
+        expect(notices()[0]![0]).toBe('warning')
+        expect(notices()[0]![1]).toMatch(/^not taken: .*too big/)
+        here.value = false
+        await vi.waitFor(() => expect(world.regions.at(-1)).toEqual({ roi: null }))
+      })
     })
   })
 })

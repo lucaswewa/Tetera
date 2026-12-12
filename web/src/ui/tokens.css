@@ -62,6 +62,11 @@
   --scrollbar-thumb: var(--line-list);
   --scrollbar-track: transparent;
   --line-clear: transparent;
+
+  /* Drawn over the camera's image, whatever its colours, in either scheme: a light line on a
+     dark halo (P4.05b′). */
+  --overlay-line: #ffffff;
+  --overlay-halo: rgb(0 0 0 / 0.75);
 }
 
 /*

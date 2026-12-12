@@ -9,8 +9,10 @@ import close from '@material-symbols/svg-300/outlined/close.svg?raw'
 import cancel from '@material-symbols/svg-300/outlined/cancel.svg?raw'
 import cloudOff from '@material-symbols/svg-300/outlined/cloud_off.svg?raw'
 import contrast from '@material-symbols/svg-300/outlined/contrast.svg?raw'
+import cropFree from '@material-symbols/svg-300/outlined/crop_free.svg?raw'
 import darkMode from '@material-symbols/svg-300/outlined/dark_mode.svg?raw'
 import error from '@material-symbols/svg-300/outlined/error.svg?raw'
+import centreFocus from '@material-symbols/svg-300/outlined/filter_center_focus.svg?raw'
 import gridOn from '@material-symbols/svg-300/outlined/grid_on.svg?raw'
 import help from '@material-symbols/svg-300/outlined/help.svg?raw'
 import info from '@material-symbols/svg-300/outlined/info.svg?raw'
@@ -79,6 +81,9 @@ const FILES = {
   // The camera started and stopped (P4.05a′).
   start: playArrow,
   stop,
+  // The live view's overlays (P4.05b′).
+  crosshair: centreFocus,
+  roi: cropFree,
 } as const
 
 /** The app's names for its icons. */

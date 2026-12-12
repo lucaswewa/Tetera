@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-11
-- Phase: P4.05a; amended in P4.05a′, WebGL2, Start and Stop, and the latency measured; and in P4.05b, zoom and pan
+- Phase: P4.05a; amended in P4.05a′, WebGL2, Start and Stop, and the latency measured; in P4.05b, zoom and pan; and in P4.05b′, the overlays' layer, the crosshair and the ROI
 
 ## Context
 
@@ -94,3 +94,28 @@
 - **Costs:**
   - while the region changes, the server is asked up to ten times a second, and the first frames after a zoom are the old region's, less sharp, for a frame or two;
   - a region smaller than the view's pixels still costs a whole frame's capture: the camera's region is P4.06's.
+
+## Amendment, P4.05b′: the overlays' layer, the crosshair and the ROI
+
+- **The overlays are elements over the canvas,** as OScope's ADR-0049 has them: lines in an SVG, in the canvas's device pixels, and handles as buttons, placed in hundredths of the canvas.
+  - Each is placed in the frame's pixels through the view's one transform, so it follows the frame as it is zoomed and panned. The wheel over one reaches the view.
+  - The layer, and the view's box, clip rather than scroll (`overflow: clip`): a handle focused off the canvas moves nothing.
+  - Over the image, whatever its colours, each is a light line on a dark halo: two tokens, the same in both schemes.
+- **A toolbar under the view** switches each overlay: a group of toggle buttons, each pressed while its overlay is on. P4.05b″ adds the histogram, saturation and the profiles.
+- **The crosshair** runs through the frame's centre, across the frame.
+- **The ROI:**
+  - switched on, it is placed in the middle of what is shown, half of it each way;
+  - a drag with Shift held draws it afresh, wherever it begins, on the ROI too. A drag on it moves it, and on a corner stretches it, the opposite corner staying;
+  - on the focused ROI, or a corner, the arrows move it a frame pixel, ten with Shift. Tab reaches the ROI, then its corners, right after the view;
+  - it is in whole frame pixels, at least 2 × 2 so each colour of the mosaic has a site, and held inside the frame, moved rather than cut. A frame that shrinks holds it again;
+  - it is written to the `preview` Thing's `statistics_region` at most every 100 ms, the last always, one write after another so the last made is the last taken. Switched off, or as the view goes, the whole frame is written. A refusal is a notice.
+- **The ROI's statistics,** each colour's mean, standard deviation, least and greatest, come from `preview.statistics`, which its socket tells up to ten times a second. They are followed only while the ROI is on, and shown only once they say they are of the ROI: until then, dashes, the caption saying so to a reader. The table keeps its three rows, and none wraps, so the view above keeps its size as they go and come with each move.
+- **The server's part:**
+  - `statistics_region` holds the region whose statistics are worked out, and the row and column of the profiles, in the frame's pixels. Each is `null` for the server's own: the whole frame, the middle row and column. It is written whole;
+  - it is checked against the camera's frame, its binning and region included. A region empty or outside it, or a row or column past it, is refused, a 422 in the server's words;
+  - it applies from the next frame the statistics are worked out from;
+  - **each set of statistics says its `region`, `row` and `column`.** A region set before the frame shrank is clipped to it, and one that holds none of it is the whole frame, rather than every frame's statistics failing.
+- **Costs:**
+  - there is one region for the server: a second page's ROI replaces the first's, and each page shows the statistics only while they are its own;
+  - while the ROI is on, the statistics' socket carries each set whole, profiles and mask included, up to ten times a second.
+

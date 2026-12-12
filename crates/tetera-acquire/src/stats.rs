@@ -23,8 +23,8 @@ pub struct StatsParams {
     pub bins: usize,
     /// The saturation mask's size, as the preview's: cells across and down.
     pub mask: [u32; 2],
-    /// The region whose statistics are worked out, in the frame's pixels; the whole frame
-    /// when `None`.
+    /// The region whose statistics are worked out, in the frame's pixels, clipped to the
+    /// frame; the whole frame when `None`, or when it holds none of the frame.
     pub roi: Option<Rect>,
     /// The row of the row profile; the middle when `None`.
     pub row: Option<u32>,
@@ -80,6 +80,13 @@ pub struct LiveStatistics {
     pub row_profile: [Vec<f32>; 3],
     /// Each colour down the profile's column.
     pub column_profile: [Vec<f32>; 3],
+    /// The row the row profile runs along, in the frame's pixels.
+    pub row: u32,
+    /// The column the column profile runs down.
+    pub column: u32,
+    /// The region `roi` is of, in the frame's pixels: the one asked for, clipped to the frame,
+    /// or the whole frame. A client tells by it which region the statistics are of.
+    pub region: Rect,
     /// Each colour's statistics in the region.
     pub roi: [ChannelStats; 3],
     /// Green's mean squared difference between sites two apart along a row (Brenner's
@@ -146,12 +153,13 @@ pub fn statistics(
             params.bins
         )));
     }
-    let roi = params.roi.unwrap_or(Rect::new(0, 0, w, h));
-    if roi.is_empty() || !Rect::new(0, 0, w, h).contains_rect(&roi) {
-        return Err(Error::invalid_argument(format!(
-            "the region {roi:?} isn't inside the {w} × {h} frame"
-        )));
-    }
+    let frame = Rect::new(0, 0, w, h);
+    // A region set for a larger frame, before the camera's binning or region changed, is
+    // clipped to this one; one that holds none of it is the whole frame.
+    let roi = params
+        .roi
+        .and_then(|r| r.intersection(&frame))
+        .unwrap_or(frame);
     let full = ((1u32 << layout.significant_bits) - 1) as u16;
     let sites = mosaic.sites();
     let pattern = layout.pattern;
@@ -228,8 +236,11 @@ pub fn statistics(
         std::array::from_fn(|c| sum[c] / n[c].max(1) as f32)
     };
     let (cw, ch) = (w / 2, h / 2);
-    let row = params.row.unwrap_or(h / 2).min(h - 1) / 2;
-    let column = params.column.unwrap_or(w / 2).min(w - 1) / 2;
+    let (row_at, column_at) = (
+        params.row.unwrap_or(h / 2).min(h - 1),
+        params.column.unwrap_or(w / 2).min(w - 1),
+    );
+    let (row, column) = (row_at / 2, column_at / 2);
     let profile = |values: Vec<[f32; 3]>| -> [Vec<f32>; 3] {
         std::array::from_fn(|c| values.iter().map(|v| v[c]).collect())
     };
@@ -243,6 +254,9 @@ pub fn statistics(
         saturated_fraction: sums.at_full as f64 / f64::from(w) / f64::from(h),
         row_profile: profile((0..cw).map(|cx| cell(cx, row)).collect()),
         column_profile: profile((0..ch).map(|cy| cell(column, cy)).collect()),
+        row: row_at,
+        column: column_at,
+        region: roi,
         roi: roi_stats,
         focus: sums.focus.0 / sums.focus.1.max(1) as f64 / (f64::from(full) * f64::from(full)),
     })
@@ -390,7 +404,8 @@ mod tests {
                 }
             }
         }
-        let roi = p.roi.unwrap_or(Rect::new(0, 0, w, h));
+        let frame = Rect::new(0, 0, w, h);
+        let roi = p.roi.and_then(|r| r.intersection(&frame)).unwrap_or(frame);
         let roi_stats = std::array::from_fn(|k| {
             let values: Vec<f64> = (roi.y..roi.y + roi.height)
                 .flat_map(|y| (roi.x..roi.x + roi.width).map(move |x| (x, y)))
@@ -419,7 +434,11 @@ mod tests {
             }
             [s[0] / n[0], s[1] / n[1], s[2] / n[2]]
         };
-        let (row, column) = (p.row.unwrap_or(h / 2) / 2, p.column.unwrap_or(w / 2) / 2);
+        let (row_at, column_at) = (
+            p.row.unwrap_or(h / 2).min(h - 1),
+            p.column.unwrap_or(w / 2).min(w - 1),
+        );
+        let (row, column) = (row_at / 2, column_at / 2);
         let rows: Vec<[f32; 3]> = (0..w / 2).map(|cx| cell(cx, row)).collect();
         let columns: Vec<[f32; 3]> = (0..h / 2).map(|cy| cell(column, cy)).collect();
         LiveStatistics {
@@ -432,6 +451,9 @@ mod tests {
             saturated_fraction: f64::from(at_full) / f64::from(w * h),
             row_profile: std::array::from_fn(|k| rows.iter().map(|v| v[k]).collect()),
             column_profile: std::array::from_fn(|k| columns.iter().map(|v| v[k]).collect()),
+            row: row_at,
+            column: column_at,
+            region: roi,
             roi: roi_stats,
             focus: focus / pairs as f64 / (f64::from(full) * f64::from(full)),
         }
@@ -445,6 +467,7 @@ mod tests {
         assert!((a.saturated_fraction - b.saturated_fraction).abs() < 1e-12);
         assert_eq!(a.row_profile, b.row_profile);
         assert_eq!(a.column_profile, b.column_profile);
+        assert_eq!((a.row, a.column, a.region), (b.row, b.column, b.region));
         for (x, y) in a.roi.iter().zip(&b.roi) {
             assert_eq!((x.min, x.max, x.count), (y.min, y.max, y.count));
             assert!(
@@ -608,10 +631,6 @@ mod tests {
                 mask: [0, 4],
                 ..p.clone()
             },
-            StatsParams {
-                roi: Some(Rect::new(60, 0, 10, 10)),
-                ..p.clone()
-            },
         ] {
             assert!(
                 statistics(&sharp, 0, Timestamp(0), &bad).is_err(),
@@ -656,10 +675,49 @@ mod tests {
             statistics(&varied, 0, Timestamp(0), &at).unwrap()
         };
         let (beyond, last) = (through(1_000, 1_000), through(47, 63));
+        assert_eq!((beyond.row, beyond.column), (47, 63), "said as the last");
         assert_eq!(
             (beyond.row_profile, beyond.column_profile),
             (last.row_profile, last.column_profile),
             "a row or column beyond the frame is its last"
         );
+        let middle = statistics(&varied, 0, Timestamp(0), &p).unwrap();
+        assert_eq!(
+            (middle.row, middle.column),
+            (24, 32),
+            "the middle, unless asked"
+        );
+    }
+
+    #[test]
+    fn a_region_past_the_frame_is_clipped_to_it_and_one_outside_it_is_the_whole_frame() {
+        // As when the camera's binning or region shrinks the frame after the region was set.
+        let m = mosaic(64, 48, 12, BayerPattern::Rggb, |x, _| {
+            if x < 60 { 100 } else { 900 }
+        });
+        let of = |roi| {
+            let p = StatsParams {
+                roi,
+                ..StatsParams::default()
+            };
+            statistics(&m, 0, Timestamp(0), &p).unwrap()
+        };
+        let whole = Rect::new(0, 0, 64, 48);
+        let inside = of(Some(Rect::new(60, 2, 4, 6)));
+        assert_eq!(inside.region, Rect::new(60, 2, 4, 6));
+        let past = of(Some(Rect::new(60, 2, 10, 100)));
+        assert_eq!(past.region, Rect::new(60, 2, 4, 46), "clipped");
+        assert_eq!(past.roi[0].count, 2 * 23);
+        assert!(past.roi.iter().all(|c| c.mean == 900.0), "{:?}", past.roi);
+        for gone in [
+            Rect::new(64, 0, 4, 4),
+            Rect::new(0, 48, 4, 4),
+            Rect::new(8, 8, 0, 4),
+        ] {
+            let it = of(Some(gone));
+            assert_eq!(it.region, whole, "{gone:?}");
+            assert_eq!(it.roi, of(None).roi, "{gone:?}");
+        }
+        assert_eq!(of(None).region, whole);
     }
 }
