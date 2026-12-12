@@ -106,7 +106,10 @@ describe('the notices region', () => {
     key(before, 'Escape')
     expect(shown(region).length, 'an Escape elsewhere').toBe(2)
     a?.focus()
-    key(a as HTMLElement, 'Escape')
+    expect(
+      key(a as HTMLElement, 'Escape').defaultPrevented,
+      'taken, as the stage halts on another',
+    ).toBe(true)
     await nextTick()
     await nextTick()
     expect(shown(region)).toEqual(['overlays.levels.failure: b'])

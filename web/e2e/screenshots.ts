@@ -412,6 +412,56 @@ const PAGES: Record<string, Record<string, Shot>> = {
       },
     },
   },
+  'p4.06b2': {
+    // The stage jogging along x, *+x* held by the pointer past its hold, the live view streaming
+    // and its frames sliding; the pad scrolled into view. A notice of the debug server's camera
+    // dropping frames may come while it jogs, and stays: a click to close it would end the hold.
+    jog: {
+      route: '#/control',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        const button = page.locator('.live .bar button:enabled').first()
+        await button.waitFor()
+        if ((await button.textContent())?.includes('Start')) await button.click()
+        await page.waitForFunction(
+          () => Number(document.querySelector<HTMLElement>('.live')?.dataset.drawn) >= 5,
+          null,
+          { timeout: 30_000 },
+        )
+        await closeNotices(page)
+        const pad = page.locator('[data-pad]')
+        await pad.scrollIntoViewIfNeeded()
+        const box = (await pad.locator('[data-way="x+"]').boundingBox())!
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+        await page.mouse.down()
+        const state = page.locator('[data-panel="stage"] [data-state] dd')
+        await state.filter({ hasText: 'Jogging' }).waitFor({ timeout: 10_000 })
+        await page.waitForFunction(
+          () =>
+            Number(document.querySelector('[data-panel="stage"] [data-axis="x"] dd')?.textContent) >
+            4_000,
+          null,
+          { timeout: 10_000 },
+        )
+      },
+    },
+    // The pad reached from the keyboard: *+x* focused, its tooltip in the empty cell above it,
+    // the step for x and y 1,000.
+    pad: {
+      route: '#/control',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        const pad = page.locator('[data-pad]')
+        await pad.waitFor()
+        await page.mouse.move(0, 0)
+        await closeNotices(page)
+        await pad.locator('[data-steps="xy"]').getByText('1,000', { exact: true }).click()
+        await tabTo(page, '[data-pad] [data-way="x-"]')
+        await pad.scrollIntoViewIfNeeded()
+        await page.locator('.ui-tooltip').waitFor()
+      },
+    },
+  },
   'p4.06a2': {
     // The live view cropped: the ROI drawn with Shift around two nuclei, then *Crop to ROI*, the
     // camera reading out that region alone and the view fitting it, the ROI placed afresh on
