@@ -423,3 +423,28 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] `cargo test -p tetera-api --lib stage` — expect 12 passed. In `web/`, `npm test` — expect 538 passed. `npx playwright test e2e/stage.spec.ts` — expect 7 passed.
 - [ ] `npm run screenshots -- p4.06b` — expect the stage moved to 4500, 3000 with the target's x focused, and the stage in alarm with *Home* focused, light and dark, in `docs/m4/notes/img/`.
 - [ ] **Broken on purpose:** in `crates/tetera-api/src/stage.rs`'s `jog`, take out the watchdog's `tokio::spawn(watch_jog(…))`. Expect `stage::tests::a_jog_not_asked_for_again_stops_within_its_hold` to fail, the stage still jogging after 30 s. Put it back. Then in `web/src/features/stage/HaltButton.vue`, take out the call to `/stage/halt`, and `npm run build` — expect the spec *Halt stops a long move on its way* to fail, the stage still moving. Put it back.
+
+## P4.06b′: Stepping and jogging, by buttons and keys
+
+- **Prerequisites:** the servers and the app built: `cargo build -p tetera-server -p ext-fixture-artifacts`, `cargo build --release -p tetera-server`, and `npm run build` in `web/`.
+- [ ] A release server on 8312 with `configs/tetera.toml`, its port, data root and `dry_run = true` changed, serving `web/dist`, its process's id kept. Open `http://127.0.0.1:8312/#/control` in a window of 1440 × 900, and *Start* the live view — expect, in the stage's panel, *Step and jog*: its hint, six buttons, *+y*, *−x*, *+x* and *−y* in a cross and *+z, up* and *−z, down* beside them; the step for x and y, 100 chosen of 1, 10, 100 and 1,000; and the step for z, 5 chosen of 0.5, 5 and 50.
+- [ ] Click *+x* — expect x 2100.0, within a few µm, as the server has it, and the frames moved.
+- [ ] Choose 50 for z, and click *−z, down* — expect z 952.0.
+- [ ] With the focus on the tab's heading, press and let go of the right arrow, then of Page Up — expect x 100 more, and z 50 more.
+- [ ] Hold the right arrow for about 2 s — expect *Jogging* after 300 ms, the position counting and the frames sliding, about 8 mm at 5,000 µm/s, and *Still* on release, within a fraction of a second.
+- [ ] Hold *−y* with the mouse for 2 s — expect the same along y, and the stage still on release. Hold it again, and move the pointer off the button before letting go — expect it to jog until let go.
+- [ ] Type 50000 in the speed, and hold *+z, up* for a second — expect `/stage/state` *jogging*, and z climbing at 2,000 µm/s, the axis's fastest; *Reset* the speed.
+- [ ] Hold the right arrow, and press the up arrow while it is held — expect only the jog along x; nothing along y.
+- [ ] Hold the left arrow, and Alt+Tab away from the window — expect the stage still within half a second.
+- [ ] Hold the left arrow in a second tab, and close it — expect the stage still within half a second.
+- [ ] Type 60000 in *Move to*'s x, and *Move*; while it moves, press Escape — expect the stage still, short of 60000.
+- [ ] Click in *Move to*'s x, and press the arrows and Page Up — expect the number stepped, not the stage. Focus a notice and press Escape — expect only the notice closed.
+- [ ] Tab from the tab's heading — expect the camera's controls, then *+y*, *−x*, *+x*, *−y*, *+z, up*, *−z, down*, the step for x and y, then for z. Enter on *+y* — expect a step; in the step for x and y, the right arrow and Space — expect 1,000 chosen.
+- [ ] Start a scan (`POST /scan/scan` with a project made first, a z range of 31 planes), then click *+x* — expect, at the pad, *The stage was refused: busy: scan is using the stage, as job …*. Cancel the scan.
+- [ ] `POST /simulation/inject` with `{"imperfection":"stage_alarm"}` — expect the pad's buttons disabled, and the arrows doing nothing. *Home*.
+- [ ] The accessibility tree — expect a group *Step and jog*, described by its hint, with six buttons by their names, and two groups of steps, each labelled.
+- [ ] The browser's console — expect only headless Chromium's warnings of a GPU stall due to ReadPixels.
+- [ ] Stop the server by its id — expect 8312 free.
+- [ ] In `web/`, `npm test` — expect 578 passed. `npx playwright test e2e/stage.spec.ts` — expect 14 passed.
+- [ ] `npm run screenshots -- p4.06b2` — expect the stage jogging along x with *+x* held, and the pad with a button focused from the keyboard, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `web/src/features/stage/press.ts`, take out the renewals' `setInterval`, and `npm run build` — expect the spec *a held arrow jogs, renewed past the server's hold, and stops on release* to fail, the stage stopping about half a second into the hold. Put it back.

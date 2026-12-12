@@ -1,8 +1,8 @@
 // The stage panel (P4.06b): where the stage is and what it is doing, as its socket tells them,
 // to the stage's resolution, with nothing read each second; an alarm in the stage's words, and
 // Home; Move to, from where the stage was, held to each axis's travel, sent whole, and refused at
-// the panel in the server's words; the speed written, refused at its field, and reset; and Halt,
-// never disabled.
+// the panel in the server's words; the speed written, refused at its field, and reset; the step
+// pad, let be in alarm and while the panel asks; and Halt, never disabled, and on Escape.
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -14,6 +14,7 @@ import NumberField from '../../ui/NumberField.vue'
 import { useNotices } from '../../ui/notices'
 import HaltButton from './HaltButton.vue'
 import StagePanel from './StagePanel.vue'
+import StepPad from './StepPad.vue'
 
 const strings = () =>
   createI18n({
@@ -115,6 +116,16 @@ describe('the stage panel', () => {
     p.wrapper.unmount()
   })
 
+  it("starts Move to where the stage is, to the resolution's places", async () => {
+    const p = await panel((w) => {
+      w.position = { x: 4_865.823385, y: 2_000.3125, z: 1_002.96875 }
+    })
+    expect(['x', 'y', 'z'].map((a) => p.number(`target.${a}`).props('modelValue'))).toEqual([
+      4_865.8, 2_000.3, 1_003,
+    ])
+    p.wrapper.unmount()
+  })
+
   it('shows a coordinate to as many places as the resolution needs', async () => {
     const p = await panel((w) => {
       w.capabilities = { ...w.capabilities!, resolution: 1 }
@@ -144,6 +155,7 @@ describe('the stage panel', () => {
     expect(alarm.attributes('role')).toBe('alert')
     expect(alarm.text()).toContain('alarm: a hard limit stopped the stage')
     expect(p.button('Move')?.props('disabled')).toBe(true)
+    expect(p.wrapper.getComponent(StepPad).props('disabled'), 'the pad').toBe(true)
     p.world.holding = true
     await p.button('Home')?.trigger('click')
     await flushPromises()
@@ -158,6 +170,28 @@ describe('the stage panel', () => {
     await flushPromises()
     expect(p.wrapper.find('[data-alarm]').exists()).toBe(false)
     expect(p.button('Move')?.props('disabled')).toBe(false)
+    expect(p.wrapper.getComponent(StepPad).props('disabled'), 'the pad').toBe(false)
+    p.wrapper.unmount()
+  })
+
+  it("shows the step pad at the stage's speed and capabilities, let be while a move is asked", async () => {
+    const p = await panel((w) => {
+      w.speed = 7_500
+    })
+    const pad = () => p.wrapper.getComponent(StepPad)
+    expect(pad().props()).toMatchObject({ speed: 7_500, disabled: false })
+    expect(
+      pad()
+        .props('caps')
+        .axes.map((a: { axis: string }) => a.axis),
+    ).toEqual(['x', 'y', 'z'])
+    p.world.holding = true
+    await p.button('Move')?.trigger('click')
+    await flushPromises()
+    expect(pad().props('disabled')).toBe(true)
+    p.release()
+    await flushPromises()
+    expect(pad().props('disabled')).toBe(false)
     p.wrapper.unmount()
   })
 
@@ -307,6 +341,27 @@ describe('Halt', () => {
     h.release()
     await flushPromises()
     h.wrapper.unmount()
+  })
+
+  it('halts on Escape outside a field, taking it, and says so', async () => {
+    const h = halt()
+    expect(h.button().attributes('aria-keyshortcuts')).toBe('Escape')
+    const escape = (target: Element) => {
+      const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+      target.dispatchEvent(event)
+      return event
+    }
+    expect(escape(document.body).defaultPrevented).toBe(true)
+    const input = document.createElement('input')
+    document.body.append(input)
+    expect(escape(input).defaultPrevented).toBe(false)
+    input.remove()
+    await flushPromises()
+    expect(h.world.invoked).toEqual([['/stage/halt', null]])
+    h.wrapper.unmount()
+    escape(document.body)
+    await flushPromises()
+    expect(h.world.invoked, 'once gone, no more').toEqual([['/stage/halt', null]])
   })
 
   it('tells a failure as a notice', async () => {

@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-11
-- Phase: P4.06a; amended in P4.06a′ (2026-12-12): the view's ROI made the camera's, and a mode's pixel size, decisions 5 and 6; and in P4.06b (2026-12-12): the stage held by a job, a jog held by its page, and an alarm's reason, decisions 3, 7 and 8
+- Phase: P4.06a; amended in P4.06a′ (2026-12-12): the view's ROI made the camera's, and a mode's pixel size, decisions 5 and 6; in P4.06b (2026-12-12): the stage held by a job, a jog held by its page, and an alarm's reason, decisions 3, 7 and 8; and in P4.06b′ (2026-12-12): a press told from a hold, and the stage's keys, decision 9
 
 ## Context
 
@@ -27,6 +27,7 @@
 6. **A mode tells its pixel's size,** µm on the sensor, a binned mode's pixel being its sites together (`pixel_um`; unknown when absent). The µm without a calibration come from it (Q86).
 7. **A jog is held by the page that asked for it** (Q84, P4.06b). `jog` takes `hold_ms`, 500 by default, 50 to 10,000: asked for again along the same axis at the same speed while the stage jogs, it goes on, held anew; not asked for within its hold, the stage Thing stops it. Any other jog is refused until it stops. The watchdog is the Thing's, a task of the server's, counting the server's own time, so every stage driver has it.
 8. **An alarm says why** (P4.06b): the stage Thing's `alarm`, observed, is the stage's last failure while it is in alarm, and `null` when it isn't, kept from the HAL's `Error` events as `configured` is from the camera's.
+9. **A press steps, and a hold jogs** (P4.06b′). A button or key let go within 300 ms steps, by `move_by`; held past it, it jogs at the stage's speed, held to the axis's fastest, asked for again every 200 ms with a hold of 500, and stopped on release. A renewal isn't asked for while the last is unanswered, and the stop waits for it. One press at a time. A press lost, the page hidden or left, the window's focus gone or the pad disabled, stops its jog and makes no step. The keys are the Control tab's while it is open, outside a field, a list, a menu, a dialog, a toolbar, a group of tabs or a slider, and not once something else has taken them: the arrows for x and y, up being +y, Page Up and Page Down for z, and Escape to halt.
 
 ## Consequences
 
@@ -43,10 +44,13 @@
   - The virtual camera renders the whole sensor for a cut, so a crop costs it what the whole frame does.
   - After a crop, the view's ROI is placed afresh, not kept on the same sample.
   - A page whose renewals are late by more than the hold, a stalled tab or a slow network, stops its jog: the safe side, and it starts again on the next press.
+  - A jog begins 300 ms after the press, the time it takes to tell it from a step.
+  - The arrows are the stage's in the Control tab, and so don't scroll its pane.
 - **To watch:**
   - A real camera that takes long to stop or start makes each write that long (M5's Tucsen).
   - A device whose events can be lost would leave its mirror stale; the HAL's channels don't lose events.
   - The Tucsen's ROI step and its timing, and the pixel size its driver gives (M5).
+  - Whether 300 ms suits the hand on a real stage, and whether a step of the pad should follow the objective (P4.06c).
   - grblHAL's own jog ends at its soft limits; the hold adds the end a page's going needs, over the serial line's latency (the real stage's driver, M5).
 
 ## Alternatives considered
@@ -57,3 +61,5 @@
 - **Holding the camera with a lock a job takes:** the jobs already run one hardware job at a time; asking the jobs which one runs needs no second lock to keep in step with them.
 - **A jog's end left to the page,** with `stop_jog` on release and on the page's `pagehide`: a page that crashes, or loses the network, sends nothing, which is the case to guard.
 - **A jog of a set distance, asked for again and again:** each a move that ends by itself, as grblHAL's own jogs are; but the stage would stop and start between them, and each would be refused as busy while the last ran.
+- **A step on press and a jog only on a double press, or a jog on press and no step:** a step and a jog are both wanted from the same button, and a hold is how a hand tells them apart; 300 ms is about the longest a tap takes.
+- **The arrows as the live view's, panning it:** the view pans by dragging, and the stage is what an arrow is for in the Control tab; the view's own handles keep their arrows.

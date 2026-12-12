@@ -104,7 +104,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', key))
         :class="notice.level"
         :data-level="notice.level"
         tabindex="0"
-        @keydown.esc="close(notice)"
+        @keydown.esc.prevent="close(notice)"
       >
         <Icon :name="notice.level" class="level" />
         <span :id="`${ids}-${notice.id}`" class="text">

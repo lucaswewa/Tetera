@@ -1,6 +1,7 @@
 /**
  * The stage as its panel shows it (P4.06b): its axes, each axis's travel, a coordinate's places
- * by the stage's resolution, and the range of the speed of moves that name none.
+ * by the stage's resolution, and the range of the speed of moves that name none; and the pad's
+ * steps, and a jog's speed (P4.06b′).
  */
 import type { components } from '../../api/schema'
 
@@ -35,4 +36,19 @@ export const MOST_PLACES = 3
 export function places(resolution: number): number {
   if (!(resolution > 0)) return MOST_PLACES
   return Math.min(MOST_PLACES, Math.max(0, Math.ceil(-Math.log10(resolution))))
+}
+
+/** The pad's steps, µm: along x and y, and along z; each with the one chosen first. */
+export const STEPS = {
+  xy: { choices: [1, 10, 100, 1_000], first: 100 },
+  z: { choices: [0.5, 5, 50], first: 5 },
+} as const
+
+/** Which of the pad's steps `axis` takes. */
+export const stepsOf = (axis: Axis): keyof typeof STEPS => (axis === 'z' ? 'z' : 'xy')
+
+/** A jog's speed along `axis`, µm/s: the stage's speed, held to the axis's fastest. */
+export function jogSpeed(caps: Capabilities, axis: Axis, speed: number): number {
+  const fastest = caps.axes.find((a) => a.axis === axis)?.max_speed
+  return fastest === undefined ? speed : Math.min(speed, fastest)
 }

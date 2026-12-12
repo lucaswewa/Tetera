@@ -13,6 +13,7 @@
     "src/ui/css.ts",
     "src/ui/theme.ts",
     "src/features/live/view.ts",
+    "src/features/stage/press.ts",
     "src/api/**/*.ts"
   ],
   "exclude": ["src/api/**/*.test.ts"]

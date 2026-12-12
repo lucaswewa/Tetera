@@ -40,4 +40,13 @@ describe("an icon button's tooltip", () => {
     expect(element.attributes('aria-label')).toBe('Close')
     expect(element.attributes('aria-describedby')).toBeUndefined()
   })
+
+  it('shows above its button, or on the side asked for', () => {
+    const side = (props: Record<string, unknown>) =>
+      mount(IconButton, { props: { icon: 'close', label: 'Close', ...props } })
+        .getComponent(Tooltip)
+        .props('side')
+    expect(side({})).toBe('top')
+    expect(side({ side: 'left' })).toBe('left')
+  })
 })

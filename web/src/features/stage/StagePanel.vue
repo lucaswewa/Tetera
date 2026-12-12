@@ -3,8 +3,9 @@
 // tells them; an alarm, in the stage's words, with Home to clear it; Move to, each coordinate
 // held to its axis's travel as it is typed, and nothing sent while one typed is refused; and the
 // speed of moves that name none, with its reset. A move the server refuses, the stage in a job's
-// hands or busy, says why at the panel, in the server's words. Halt is the stage's too, but the
-// tab pins it (`HaltButton.vue`).
+// hands or busy, says why at the panel, in the server's words. The step pad steps and jogs it, by
+// buttons and keys (P4.06b′, `StepPad.vue`). Halt is the stage's too, but the tab pins it
+// (`HaltButton.vue`).
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { act } from '../../api/actions'
@@ -13,6 +14,7 @@ import { useProperty, useThings } from '../../api/live'
 import Button from '../../ui/Button.vue'
 import Field from '../../ui/Field.vue'
 import NumberField from '../../ui/NumberField.vue'
+import StepPad from './StepPad.vue'
 import { useNotices } from '../../ui/notices'
 import {
   AXES,
@@ -49,12 +51,16 @@ const alarm = computed(() => {
 const speed = computed(() => speedProperty.state.value?.value as number | undefined)
 const caps = computed(() => capabilities.state.value?.value as Capabilities | undefined)
 
-/** Where Move to goes: where the stage was when first known, then as typed. */
+/** Where Move to goes: where the stage was when first known, to its resolution's places, then as
+ * typed. */
 const target = ref<Position>()
 watch(
-  at,
-  (now) => {
-    if (target.value === undefined && now !== undefined) target.value = { ...now }
+  [at, caps],
+  ([now, known]) => {
+    if (target.value !== undefined || now === undefined || known === undefined) return
+    const shown = places(known.resolution)
+    const round = (value: number) => Number(value.toFixed(shown))
+    target.value = { x: round(now.x), y: round(now.y), z: round(now.z) }
   },
   { immediate: true },
 )
@@ -137,6 +143,12 @@ const rangeText = (r: Range | undefined) =>
           @click="home"
         />
       </div>
+      <StepPad
+        v-if="speed !== undefined"
+        :caps="caps"
+        :speed="speed"
+        :disabled="asking !== undefined || alarm !== undefined"
+      />
       <fieldset v-if="target" class="target" data-move-to>
         <legend>{{ t('stage.moveTo') }}</legend>
         <div class="coordinates">

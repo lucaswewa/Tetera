@@ -1,6 +1,6 @@
 // The stage Thing by hand (P4.06b): its position, state, alarm and speed, which the test sets
-// and its socket tells; its capabilities, as a server gave them; `move_to`, `home` and `halt`
-// answered, each kept with its input, refused in the server's words when the test says, or held
+// and its socket tells; its capabilities, as a server gave them; `move_to`, `move_by`, `jog`,
+// `stop_jog`, `home` and `halt` answered, each kept with its input, refused in the server's words when the test says, or held
 // until released; its speed written to it, or refused, and reset. The descriptions are those
 // recorded.
 import { shallowRef } from 'vue'
@@ -37,7 +37,14 @@ export const STAGE = {
 export const START = { x: 2_000, y: 2_000, z: 1_002 }
 
 /** The actions answered, by their paths. */
-const ACTIONS = ['/stage/move_to', '/stage/home', '/stage/halt']
+const ACTIONS = [
+  '/stage/move_to',
+  '/stage/move_by',
+  '/stage/jog',
+  '/stage/stop_jog',
+  '/stage/home',
+  '/stage/halt',
+]
 
 /**
  * A server whose stage is as `world` has it, each call kept in `asked`, each action's input in

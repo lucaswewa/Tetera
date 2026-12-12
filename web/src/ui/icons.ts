@@ -2,6 +2,10 @@
 // from its package as its file's text, under the app's own name for it. Nothing is fetched at
 // run time; a name not here fails the type check where `Icon` is given it.
 import analytics from '@material-symbols/svg-300/outlined/analytics.svg?raw'
+import arrowBack from '@material-symbols/svg-300/outlined/arrow_back.svg?raw'
+import arrowDownward from '@material-symbols/svg-300/outlined/arrow_downward.svg?raw'
+import arrowForward from '@material-symbols/svg-300/outlined/arrow_forward.svg?raw'
+import arrowUpward from '@material-symbols/svg-300/outlined/arrow_upward.svg?raw'
 import barChart from '@material-symbols/svg-300/outlined/bar_chart.svg?raw'
 import biotech from '@material-symbols/svg-300/outlined/biotech.svg?raw'
 import brightnessAlert from '@material-symbols/svg-300/outlined/brightness_alert.svg?raw'
@@ -21,6 +25,8 @@ import centreFocus from '@material-symbols/svg-300/outlined/filter_center_focus.
 import gridOn from '@material-symbols/svg-300/outlined/grid_on.svg?raw'
 import help from '@material-symbols/svg-300/outlined/help.svg?raw'
 import home from '@material-symbols/svg-300/outlined/home.svg?raw'
+import doubleDown from '@material-symbols/svg-300/outlined/keyboard_double_arrow_down.svg?raw'
+import doubleUp from '@material-symbols/svg-300/outlined/keyboard_double_arrow_up.svg?raw'
 import info from '@material-symbols/svg-300/outlined/info.svg?raw'
 import arrowDown from '@material-symbols/svg-300/outlined/keyboard_arrow_down.svg?raw'
 import lightMode from '@material-symbols/svg-300/outlined/light_mode.svg?raw'
@@ -105,6 +111,13 @@ const FILES = {
   home,
   'move-to': nearMe,
   reset: restart,
+  // The stage stepped and jogged, along x and y, and along z (P4.06b′).
+  left: arrowBack,
+  right: arrowForward,
+  up: arrowUpward,
+  down: arrowDownward,
+  'z-up': doubleUp,
+  'z-down': doubleDown,
 } as const
 
 /** The app's names for its icons. */
