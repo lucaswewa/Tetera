@@ -5,7 +5,8 @@
 // speed of moves that name none, with its reset. A move the server refuses, the stage in a job's
 // hands or busy, says why at the panel, in the server's words. The step pad steps and jogs it, by
 // buttons and keys (P4.06b′, `StepPad.vue`). Halt is the stage's too, but the tab pins it
-// (`HaltButton.vue`).
+// (`HaltButton.vue`). While a hardware job holds the instrument, what would move the stage or
+// change its speed waits, as the server refuses it; Halt never does (P4.06c).
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { act } from '../../api/actions'
@@ -30,6 +31,14 @@ import {
 
 /** How often the capabilities are read, ms: they don't change while the server runs. */
 const CAPABILITIES_EVERY = 600_000
+
+const props = withDefaults(
+  defineProps<{
+    /** Whether a hardware job holds the instrument: moves and the speed wait. */
+    held?: boolean
+  }>(),
+  { held: false },
+)
 
 const { t } = useI18n()
 const api = useApi()
@@ -139,7 +148,7 @@ const rangeText = (r: Range | undefined) =>
         <Button
           :label="asking === 'home' ? t('stage.homing') : t('stage.home')"
           icon="home"
-          :disabled="asking !== undefined"
+          :disabled="asking !== undefined || props.held"
           @click="home"
         />
       </div>
@@ -147,7 +156,7 @@ const rangeText = (r: Range | undefined) =>
         v-if="speed !== undefined"
         :caps="caps"
         :speed="speed"
-        :disabled="asking !== undefined || alarm !== undefined"
+        :disabled="asking !== undefined || alarm !== undefined || props.held"
       />
       <fieldset v-if="target" class="target" data-move-to>
         <legend>{{ t('stage.moveTo') }}</legend>
@@ -172,7 +181,9 @@ const rangeText = (r: Range | undefined) =>
           :label="asking === 'move' ? t('stage.moving') : t('stage.move')"
           kind="primary"
           icon="move-to"
-          :disabled="asking !== undefined || alarm !== undefined || unsettled.size > 0"
+          :disabled="
+            asking !== undefined || alarm !== undefined || unsettled.size > 0 || props.held
+          "
           @click="moveTo"
         />
         <p v-if="refused !== undefined" class="refused" role="alert">
@@ -191,10 +202,17 @@ const rangeText = (r: Range | undefined) =>
             :min="SPEEDS.min"
             :max="SPEEDS.max"
             :step="100"
+            :disabled="props.held"
             @update:model-value="setSpeed"
           />
         </Field>
-        <Button :label="t('stage.reset')" icon="reset" kind="bare" @click="resetSpeed" />
+        <Button
+          :label="t('stage.reset')"
+          icon="reset"
+          kind="bare"
+          :disabled="props.held"
+          @click="resetSpeed"
+        />
       </div>
     </template>
   </section>

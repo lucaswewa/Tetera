@@ -101,6 +101,28 @@ export default {
       blue: 'Blue',
     },
   },
+  objective: {
+    title: 'Objective',
+    waiting: 'Reading the objectives.',
+    fitted: 'Fitted',
+    option: '{name}: {magnification}×, NA {na}',
+    none: 'None fitted',
+    about: '{model}, working distance {distance} mm.',
+    aboutNone: 'The camera sees nothing but its own noise.',
+    hint: 'Say which you fitted: objectives are swapped by hand.',
+  },
+  light: {
+    title: 'Light',
+    waiting: 'Reading the light.',
+    on: 'On',
+    intensity: 'Intensity, %',
+    temperature: 'Colour temperature, K',
+    own: "The light's own",
+    range: '{min} to {max}',
+  },
+  control: {
+    held: 'The {job} job is using the instrument: its controls wait until it ends. Halt still stops the stage.',
+  },
   stage: {
     title: 'Stage',
     waiting: "Reading the stage's position.",
@@ -146,7 +168,7 @@ export default {
   live: {
     label: "The camera's live view",
     keys: 'The wheel, or plus and minus, zoom; dragging pans; 0 fits, and 1 shows one to one.',
-    controls: 'The objective, the light and the scale come with P4.06c.',
+    controls: 'µm in the live view, and centring, come with P4.06c′.',
     start: 'Start',
     starting: 'Starting…',
     stop: 'Stop',

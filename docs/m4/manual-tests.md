@@ -448,3 +448,23 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] In `web/`, `npm test` — expect 581 passed. `npx playwright test e2e/stage.spec.ts` — expect 16 passed.
 - [ ] `npm run screenshots -- p4.06b2` — expect the stage jogging along x with *+x* held, and the pad with a button focused from the keyboard, light and dark, in `docs/m4/notes/img/`.
 - [ ] **Broken on purpose:** in `web/src/features/stage/press.ts`, take out the renewals' `setInterval`, and `npm run build` — expect the spec *a held arrow jogs, renewed past the server's hold, and stops on release* to fail, the stage stopping about half a second into the hold. Put it back.
+
+## P4.06c: The objective and the light
+
+- **Prerequisites:** the servers and the app built: `cargo build -p tetera-server -p ext-fixture-artifacts`, `cargo build --release -p tetera-server`, and `npm run build` in `web/`.
+- [ ] A release server on 8312 with `configs/tetera.toml`, its port, data root and `dry_run = true` changed, serving `web/dist`, its process's id kept. Open `http://127.0.0.1:8312/#/control` in a window of 1440 × 900, and *Start* the live view — expect, below the stage's panel, *Objective*: *Fitted* 20x: 20×, NA 0.42, its hint, and *Mitutoyo M Plan Apo 20X, working distance 20 mm.*; and *Light*: *On* switched on, *Intensity, %* 100 of 0 to 100, and *Colour temperature, K* 3200 of 2700 to 6500.
+- [ ] Open the objectives — expect 5x, 10x, 20x and 50x, each with its magnification and NA, and *None fitted*.
+- [ ] Open the same page in a second tab. In the first, choose 10x — expect the second to show 10x at once, with *working distance 33.5 mm*, and `/objective/current` 10x.
+- [ ] In the second, choose *None fitted* — expect the first to show it, and *The camera sees nothing but its own noise.*; `/objective/fitted` `null`. Choose 20x again.
+- [ ] Switch the ROI overlay on, and type 25 in *Intensity, %* — expect the frames darker, `/preview/statistics`' ROI means falling, `/illumination/state` 0.25, and 25 in the second tab.
+- [ ] Type 6000 in *Colour temperature, K* — expect the frames bluer. Type 9000 — expect *At most 6500* at the field, and nothing sent.
+- [ ] Switch the light off — expect the frames dark, at the black level; and on again.
+- [ ] `PUT /illumination/on` with `false` — expect both tabs' switches off at once. Turn it on again, at 100 %.
+- [ ] Start a scan (`POST /scan/scan` with a project made first, a z range of 31 planes) — expect, under the title, *The scan job is using the instrument: its controls wait until it ends. Halt still stops the stage.*; the camera's fields, the pad, *Move*, the speed, *Reset*, the objective's chooser and the light's controls disabled; *Halt* not. `PUT /illumination/intensity` with `0.5` — expect a refusal, *busy: scan is using the light, as job …*, and the light unchanged. Cancel the scan — expect the line gone, and the controls back.
+- [ ] On a fresh page, Tab from the tab's heading — expect, after the stage's *Reset*, the objective's chooser, the light's switch, its intensity and its colour temperature, then *Halt*.
+- [ ] The accessibility tree — expect regions *Objective* and *Light*, the chooser *Fitted* described by its hint, a switch *On*, and two spinbuttons with their ranges.
+- [ ] The browser's console — expect no failed request but the refusal asked for, and only headless Chromium's warnings of a GPU stall due to ReadPixels.
+- [ ] Stop the server by its id — expect 8312 free.
+- [ ] In `web/`, `npm test` — expect 602 passed. `npx playwright test e2e/optics.spec.ts e2e/camera.spec.ts e2e/stage.spec.ts` — expect 24 passed.
+- [ ] `npm run screenshots -- p4.06c` — expect the objective and the light panels, and a scan holding the controls, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `crates/tetera-api/src/illumination.rs`, take the refusal out of `change`, and `cargo build -p tetera-server` — expect the spec *while a scan runs, the controls wait, naming it, the server refuses the light, and all come back after* to fail, the write accepted. Put it back.

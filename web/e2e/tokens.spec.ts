@@ -81,7 +81,8 @@ test("the page follows the computer's scheme, unless data-theme names one", asyn
       return {
         page: style(document.body)?.backgroundColor ?? '',
         title: style(document.querySelector('h1'))?.color ?? '',
-        text: style(document.querySelector('main p'))?.color ?? '',
+        // A field's hint: muted text the pane keeps, whatever else it says first.
+        text: style(document.querySelector('main .hint'))?.color ?? '',
       }
     })
   const expectLooks = async (scheme: 'light' | 'dark') => {
@@ -90,6 +91,7 @@ test("the page follows the computer's scheme, unless data-theme names one", asyn
         const seen = await looks()
         return (
           seen.page !== '' &&
+          seen.text !== '' &&
           near(computed(seen.page), want('--surface-page', scheme)) &&
           near(computed(seen.title), want('--text-title', scheme)) &&
           near(computed(seen.text), want('--text-muted', scheme))

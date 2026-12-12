@@ -4,7 +4,8 @@
 // `configured`, which its socket tells whoever changes it, here, on another page, or in a job;
 // nothing is read each second. Each field writes its own property, so a refusal shows at that
 // field, in the camera's words; the trigger, which has none of its own, writes the configuration
-// with it changed. The choices and ranges are the camera's capabilities (`fields.ts`).
+// with it changed. The choices and ranges are the camera's capabilities (`fields.ts`). While a
+// hardware job holds the instrument, the fields wait, as the server refuses them (P4.06c).
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useProperty, useThings } from '../../api/live'
@@ -25,6 +26,14 @@ import {
   type Config,
   type Range,
 } from './fields'
+
+const props = withDefaults(
+  defineProps<{
+    /** Whether a hardware job holds the instrument: the fields wait. */
+    held?: boolean
+  }>(),
+  { held: false },
+)
 
 /** How often the capabilities are read, ms: they don't change while the server runs. */
 const CAPABILITIES_EVERY = 600_000
@@ -125,6 +134,7 @@ const rangeText = (r: Range) => t('camera.range', { min: r.min, max: r.max })
     <div v-if="ready && config && caps" class="fields">
       <Field data-field="mode" :label="t('camera.mode')" :error="refusal('mode')">
         <Select
+          :disabled="props.held"
           :model-value="String(config.mode)"
           :options="modeOptions"
           @update:model-value="(v: string) => set('mode', Number(v))"
@@ -132,6 +142,7 @@ const rangeText = (r: Range) => t('camera.range', { min: r.min, max: r.max })
       </Field>
       <Field data-field="bit_depth" :label="t('camera.depth')" :error="refusal('bit_depth')">
         <Select
+          :disabled="props.held"
           :model-value="String(config.bit_depth)"
           :options="depthOptions"
           @update:model-value="(v: string) => set('bit_depth', Number(v))"
@@ -144,6 +155,7 @@ const rangeText = (r: Range) => t('camera.range', { min: r.min, max: r.max })
         :error="refusal('binning')"
       >
         <Select
+          :disabled="props.held"
           :model-value="binningValue(config.binning)"
           :options="binningOptions"
           @update:model-value="setBinning"
@@ -156,6 +168,7 @@ const rangeText = (r: Range) => t('camera.range', { min: r.min, max: r.max })
         :error="refusal('exposure')"
       >
         <NumberField
+          :disabled="props.held"
           :model-value="config.exposure"
           :min="exposures(caps).min"
           :max="exposures(caps).max"
@@ -170,6 +183,7 @@ const rangeText = (r: Range) => t('camera.range', { min: r.min, max: r.max })
         :error="refusal('gain')"
       >
         <NumberField
+          :disabled="props.held"
           :model-value="config.gain"
           :min="gains(caps).min"
           :max="gains(caps).max"
@@ -179,6 +193,7 @@ const rangeText = (r: Range) => t('camera.range', { min: r.min, max: r.max })
       </Field>
       <Field data-field="trigger" :label="t('camera.trigger')" :error="refusal('config')">
         <Select
+          :disabled="props.held"
           :model-value="config.trigger"
           :options="triggerOptions"
           @update:model-value="setTrigger"
@@ -194,6 +209,7 @@ const rangeText = (r: Range) => t('camera.range', { min: r.min, max: r.max })
           :error="channel === 'red' ? refusal('white_balance') : undefined"
         >
           <NumberField
+            :disabled="props.held"
             :model-value="shownGain(gainsShown[channel])"
             :min="0"
             :step="0.01"

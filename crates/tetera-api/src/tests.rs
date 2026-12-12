@@ -52,6 +52,56 @@ pub(crate) async fn serve(
     (client, instrument)
 }
 
+/// A websocket on `path` observing `property`, once the observation is in place.
+pub(crate) async fn observe(
+    client: &TestClient,
+    path: &str,
+    property: &str,
+) -> teta_wot::testing::TestWebSocket {
+    let mut ws = client.websocket(path).await;
+    ws.send_json(&json!({"messageType": "addPropertyObservation", "data": {property: true}}))
+        .await;
+    // A bad request after it: its answer means the observation is in place.
+    ws.send_json(&json!({"messageType": "addPropertyObservation", "data": {"nothing": true}}))
+        .await;
+    ws.receive_json().await;
+    ws
+}
+
+/// A server whose hardware job `name` runs until the sender sends or drops: the client, the
+/// instrument, the job's id and the sender (P4.06c). The job is running when it returns.
+pub(crate) async fn holding(
+    scratch: &Scratch,
+    name: &str,
+) -> (
+    TestClient,
+    Arc<Instrument>,
+    String,
+    std::sync::mpsc::Sender<()>,
+) {
+    let roots = Roots::make(scratch.0.join("data"), scratch.0.join("scratch")).unwrap();
+    let instrument = Arc::new(instrument());
+    let service =
+        crate::build_with(instrument.clone(), roots, &crate::JobsOptions::default()).unwrap();
+    let jobs = service.jobs().clone();
+    let client = TestClient::start(service.into_inner()).await.unwrap();
+    let (go, gate) = std::sync::mpsc::channel::<()>();
+    let id = jobs
+        .submit(tetera_jobs::JobKind::Hardware, name, 0, move |_| {
+            let _ = gate.recv();
+            Ok(json!(null))
+        })
+        .unwrap();
+    for _ in 0..6_000 {
+        let job = invoke(&client, "/jobs/get", json!({ "id": id })).await["output"].clone();
+        if job["state"] == "running" {
+            return (client, instrument, id, go);
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("job {id} never ran");
+}
+
 /// Job `id`, once it has ended, within a minute.
 pub(crate) async fn ended(client: &TestClient, id: &str) -> Value {
     for _ in 0..6_000 {

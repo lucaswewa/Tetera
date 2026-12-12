@@ -693,6 +693,276 @@
         }
       },
       "actions": {}
+    },
+    "objective": {
+      "id": "urn:uuid:68210790-6be0-5790-954d-07e393524ada",
+      "title": "ObjectiveThing",
+      "description": "The objective mount.",
+      "forms": [
+        {
+          "href": "/objective/properties",
+          "op": ["readallproperties", "writemultipleproperties"]
+        },
+        {
+          "href": "/objective/properties",
+          "op": ["observeallproperties", "unobserveallproperties"],
+          "subprotocol": "sse"
+        },
+        {
+          "href": "/objective/actions",
+          "op": ["queryallactions"]
+        }
+      ],
+      "properties": {
+        "current": {
+          "description": "The objective fitted, in full, or `null` for none, as the mount last told it, whoever\nsaid so. Observe it to follow a change; write `fitted` to make one.",
+          "forms": [
+            {
+              "href": "/objective/current",
+              "op": ["readproperty"]
+            },
+            {
+              "href": "/objective/current",
+              "op": ["observeproperty", "unobserveproperty"],
+              "subprotocol": "sse"
+            },
+            {
+              "href": "ws://127.0.0.1:8311/objective/ws",
+              "op": ["observeproperty"]
+            }
+          ],
+          "observable": true,
+          "readOnly": true,
+          "title": "The objective fitted, in full, or `null` for none, as the mount last told it, whoever",
+          "writeOnly": false,
+          "oneOf": [
+            {
+              "description": "An objective, as the catalogue describes it.",
+              "type": "object",
+              "properties": {
+                "name": {
+                  "description": "The name the user knows it by, such as `10x`.",
+                  "type": "string"
+                },
+                "model": {
+                  "description": "Its maker and model.",
+                  "type": "string"
+                },
+                "magnification": {
+                  "description": "Its magnification, with the tube lens it was made for.",
+                  "type": "number"
+                },
+                "numerical_aperture": {
+                  "description": "Its numerical aperture.",
+                  "type": "number"
+                },
+                "working_distance_mm": {
+                  "description": "From its front to the sample in focus, in mm.",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "name",
+                "model",
+                "magnification",
+                "numerical_aperture",
+                "working_distance_mm"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "catalogue": {
+          "description": "The objectives it can take: name, model, magnification, NA, working distance.",
+          "forms": [
+            {
+              "href": "/objective/catalogue",
+              "op": ["readproperty"]
+            }
+          ],
+          "readOnly": true,
+          "title": "The objectives it can take: name, model, magnification, NA, working distance.",
+          "type": "array",
+          "writeOnly": false
+        },
+        "fitted": {
+          "description": "The objective fitted, by name, or `null` for none.",
+          "forms": [
+            {
+              "href": "/objective/fitted",
+              "op": ["readproperty", "writeproperty"]
+            }
+          ],
+          "readOnly": false,
+          "title": "The objective fitted, by name, or `null` for none.",
+          "writeOnly": false,
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "actions": {
+        "remove": {
+          "description": "Says that no objective is fitted: the camera sees nothing but its own noise. Refused\nwhile a hardware job runs.",
+          "forms": [
+            {
+              "href": "/objective/remove",
+              "op": ["invokeaction"]
+            },
+            {
+              "href": "/action_invocations/{id}",
+              "op": ["queryaction", "cancelaction"]
+            }
+          ],
+          "title": "Says that no objective is fitted: the camera sees nothing but its own noise. Refused",
+          "uriVariables": {
+            "id": {
+              "title": "Invocation ID",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "illumination": {
+      "id": "urn:uuid:d262a033-3dfc-589f-8a0e-d9acd3a6d732",
+      "title": "IlluminationThing",
+      "description": "The light.",
+      "forms": [
+        {
+          "href": "/illumination/properties",
+          "op": ["readallproperties", "writemultipleproperties"]
+        },
+        {
+          "href": "/illumination/properties",
+          "op": ["observeallproperties", "unobserveallproperties"],
+          "subprotocol": "sse"
+        }
+      ],
+      "properties": {
+        "capabilities": {
+          "description": "What the light can do: its channels, whether each dims, and its colour temperatures.",
+          "forms": [
+            {
+              "href": "/illumination/capabilities",
+              "op": ["readproperty"]
+            }
+          ],
+          "readOnly": true,
+          "title": "What the light can do: its channels, whether each dims, and its colour temperatures.",
+          "type": "object",
+          "writeOnly": false
+        },
+        "state": {
+          "description": "The light's state, as it last told it, whoever set it. Observe it to follow a change;\nwrite `on`, `intensity` or `colour_temperature` to make one.",
+          "forms": [
+            {
+              "href": "/illumination/state",
+              "op": ["readproperty"]
+            },
+            {
+              "href": "/illumination/state",
+              "op": ["observeproperty", "unobserveproperty"],
+              "subprotocol": "sse"
+            },
+            {
+              "href": "ws://127.0.0.1:8311/illumination/ws",
+              "op": ["observeproperty"]
+            }
+          ],
+          "observable": true,
+          "readOnly": true,
+          "title": "The light's state, as it last told it, whoever set it. Observe it to follow a change;",
+          "writeOnly": false,
+          "oneOf": [
+            {
+              "description": "The light's state while a frame was exposed.",
+              "type": "object",
+              "properties": {
+                "on": {
+                  "description": "Whether it was on.",
+                  "type": "boolean"
+                },
+                "intensity": {
+                  "description": "Its intensity, from 0 to 1.",
+                  "type": "number"
+                },
+                "colour_temperature_k": {
+                  "description": "Its colour temperature in kelvin, where the light reports one.",
+                  "oneOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": ["on", "intensity"]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "on": {
+          "description": "Whether the light is on.",
+          "forms": [
+            {
+              "href": "/illumination/on",
+              "op": ["readproperty", "writeproperty"]
+            }
+          ],
+          "readOnly": false,
+          "title": "Whether the light is on.",
+          "type": "boolean",
+          "writeOnly": false
+        },
+        "intensity": {
+          "description": "Its intensity, from 0 to 1.",
+          "forms": [
+            {
+              "href": "/illumination/intensity",
+              "op": ["readproperty", "writeproperty"]
+            }
+          ],
+          "readOnly": false,
+          "title": "Its intensity, from 0 to 1.",
+          "type": "number",
+          "writeOnly": false
+        },
+        "colour_temperature": {
+          "description": "Its colour temperature, K, or `null` for the light's own.",
+          "forms": [
+            {
+              "href": "/illumination/colour_temperature",
+              "op": ["readproperty", "writeproperty"]
+            }
+          ],
+          "readOnly": false,
+          "title": "Its colour temperature, K, or `null` for the light's own.",
+          "writeOnly": false,
+          "oneOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "actions": {}
     }
   }
 }
