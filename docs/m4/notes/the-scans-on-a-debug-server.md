@@ -1,6 +1,6 @@
 # Scans without a frame on a debug server
 
-- **Status:** In review, on its own branch, `m4/fix-scan-frames`, to be pushed, opened and merged on the owner's word of 2026-12-11
+- **Status:** Done: on its own branch, `m4/fix-scan-frames`, pushed, opened and merged on the owner's word of 2026-12-11
 - **Found in:** a manual check on 2026-12-11, on a debug `tetera-server` on port 8311, with `[simulator] gpu = false, sensor = "small"` and `[power] dry_run = true`. Every scan failed after "tile 1 of 1" with `no frame exposed after Timestamp(123370000000) within 10s`, whether the camera was streaming first or not. Meanwhile the camera's status said "213 of 214 frames dropped since the last look", and WSL's said the wall clock had drifted +6.0 s
 - **Size:** no estimate (not a phase) → measured 115: tests 109, glue 6
 
@@ -64,7 +64,7 @@ Then `POST /datasets/create_project {"name": "p"}` and `POST /scan/scan {"projec
 
 - **A first G0,** on `0e8dbaa` with the change uncommitted, failed one step of 47: xtask's `soak::tests::a_free_port_is_free_and_the_gpus_memory_is_read` couldn't bind a port that `free_port` had just let go of. That's a race with the gate's other servers on port 0, which may take the port in between. Alone, the test passed 3 of 3. It ran because `Cargo.toml` is the workspace's, and its change reaches every check.
 - **G0 passed** on `c55f83a` (#131 merged meanwhile), 20261212-061315, 47 steps; the notes' index kept both fixes' entries.
-- **G1** (`cargo xtask gate phase`): to run before the pull request.
+- **G1 passed** at `8526cb0` (20261212-061803, 29 min 21 s), first time: 155 steps over everything, as `Cargo.toml` changed. The tests in 4 min 29 s, the new one among them; every example's smoke run; the stress run, 52 test binaries 3 times side by side on 2 CPUs each, 0 failed, in 2 min 25 s; with CUDA, the tests in 2 min 35 s and every smoke run; Python's; and the app's, its 95 end-to-end specs passed in 42 s, `jobs.spec.ts`'s scan among them, and Vitest's stress run.
 
 ## Follow-ups and known gaps
 
