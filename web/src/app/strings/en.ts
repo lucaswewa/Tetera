@@ -272,7 +272,29 @@ export default {
     tiles: 'One tile | {n} tiles, {across} × {down}',
     planesPlanned: 'One plane | {n} planes',
     takes: '{what}, about {time}.',
-    map: "The plan's map comes with P4.07a′.",
+    map: {
+      label: "The plan's map: one tile | The plan's map: {n} tiles, in their order",
+      travel: "The stage's whole travel, with the plan and the stage in it",
+      span: '{from} to {to} µm',
+      size: '{width} × {height} µm',
+      at: '{at} µm',
+      facts: {
+        x: 'x, rightwards',
+        y: 'y, downwards',
+        z: 'z, upwards',
+        tile: 'A tile',
+        stage: 'The stage is at',
+      },
+    },
+    ruler: {
+      label: "The plan's ruler: one plane | The plan's ruler: {n} planes",
+      z: '{z} µm',
+      stage: {
+        on: 'The stage, {z} µm',
+        above: 'The stage is above, at {z} µm',
+        below: 'The stage is below, at {z} µm',
+      },
+    },
   },
   tabs: {
     coming: 'This tab comes with {phase}.',

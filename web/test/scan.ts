@@ -26,7 +26,9 @@ const TIMING = {
   autofocus_ms: 9_200,
 }
 
-/** A plan of `pattern`, `across` by `down`, taking `seconds`, as a server gives one. */
+/** A plan of `pattern`, `across` by `down`, taking `seconds`, as a server gives one: an area's
+ * tiles 100 by 60 µm apart from where the stage starts, every other row backwards; a z pattern's
+ * planes 1 µm apart, rising from there. */
 export function planOf(
   pattern: PlanRequest['pattern'],
   [across, down]: [number, number],
@@ -34,7 +36,13 @@ export function planOf(
 ): Plan {
   return {
     pattern,
-    positions: Array.from({ length: across * down }, () => ({ ...START })),
+    positions: Array.from({ length: across * down }, (_, i) => {
+      const row = Math.floor(i / across)
+      const along = row % 2 === 0 ? i % across : across - 1 - (i % across)
+      return pattern.kind === 'snake'
+        ? { x: START.x + 100 * along, y: START.y + 60 * row, z: START.z }
+        : { x: START.x, y: START.y, z: START.z + i }
+    }),
     grid: [across, down],
     field: [109.44, 72.96],
     estimate_s: seconds,

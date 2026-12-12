@@ -87,8 +87,10 @@ async fn a_plan_is_previewed_unmoved_and_a_z_scan_is_a_job_into_a_z_stack_read_b
     let id = job["id"].as_str().unwrap().to_string();
     let mut done = Vec::new();
     let mut messages = Vec::new();
+    let mut at = Vec::new();
     loop {
         let e = next(&mut events).await;
+        at.push(e["tile"].clone());
         assert_eq!(
             (e["job"].as_str(), e["paused"].as_bool()),
             (Some(id.as_str()), Some(false))
@@ -111,8 +113,20 @@ async fn a_plan_is_previewed_unmoved_and_a_z_scan_is_a_job_into_a_z_stack_read_b
         ]
     );
     assert_eq!(done, [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]);
+    // Each plane's place in the plan, in its order, and none once all are taken (P4.07a′).
+    assert_eq!(at.pop(), Some(Value::Null));
+    for (i, tile) in at.iter().enumerate() {
+        assert_eq!(
+            (tile["index"].as_u64(), tile["of"].as_u64()),
+            (Some(i as u64), Some(5)),
+            "{tile}"
+        );
+    }
     let job = ended(&client, &id).await;
     assert_eq!(job["state"], "succeeded", "{job}");
+    let planned: Vec<&Value> = at.iter().map(|tile| &tile["planned"]).collect();
+    let positions = job["result"]["plan"]["positions"].as_array().unwrap();
+    assert_eq!(planned, positions.iter().collect::<Vec<_>>());
     // The planes rising, each recorded where it was planned.
     let tiles = job["result"]["tiles"].as_array().unwrap();
     let zs: Vec<f64> = tiles

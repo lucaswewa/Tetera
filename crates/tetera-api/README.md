@@ -184,7 +184,7 @@ curl -X POST -H 'Content-Type: application/json' \
 curl -X POST -H 'Content-Type: application/json' \
   -d '{"project": "Tonsil 3", "name": "a snake", "pattern": {"kind": "snake", "x0": 2000, "y0": 2000, "x1": 4500, "y1": 3700, "overlap": 0.1}}' \
   http://127.0.0.1:8310/scan/scan                              # its invocation, whose output is the job
-curl -N http://127.0.0.1:8310/scan/progress -H 'Accept: text/event-stream'   # each tile as it goes
+curl -N http://127.0.0.1:8310/scan/progress -H 'Accept: text/event-stream'   # each tile as it goes, its place in the plan in `tile`
 curl -X POST http://127.0.0.1:8310/scan/pause                   # held at its next tile
 curl -X POST http://127.0.0.1:8310/scan/resume
 curl http://127.0.0.1:8310/scan/last                            # the dataset, each tile's positions, the time

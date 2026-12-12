@@ -19,7 +19,7 @@ use tetera_hal::objective::ObjectiveMount;
 use tetera_jobs::{Job, JobKind, JobService};
 use tetera_store::Store;
 use tetera_workflows::scan::{
-    AutofocusAt, Pattern, Plan, ScanControl, ScanRequest, ScanResult, ScanRig,
+    AutofocusAt, Pattern, Plan, ScanControl, ScanRequest, ScanResult, ScanRig, TileAt,
 };
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -35,6 +35,9 @@ pub struct ScanProgress {
     pub done: f64,
     /// What it is doing: `tile 3 of 25`, an autofocus at a tile, `paused`, `written`.
     pub message: String,
+    /// The tile, or plane, it is at, or takes next once resumed: `null` before its first, and
+    /// once its last is taken.
+    pub tile: Option<TileAt>,
     /// Whether it is paused, or will be at its next position.
     pub paused: bool,
 }
@@ -103,12 +106,13 @@ impl ScanThing {
     }
 
     /// Says where job `job`'s scan has got.
-    fn report(&self, job: &str, done: f64, message: &str, paused: bool) {
+    fn report(&self, job: &str, done: f64, message: &str, control: &ScanControl) {
         let progress = ScanProgress {
             job: job.into(),
             done,
             message: message.into(),
-            paused,
+            tile: control.tile(),
+            paused: control.is_paused(),
         };
         let _ = self.running.set(Some(progress.clone()));
         self.progress.emit(progress);
@@ -221,7 +225,7 @@ impl ScanThing {
                     &mut |done, message| {
                         ctx.progress(done, message);
                         if let Some(me) = &me {
-                            me.report(&job, done, message, control.is_paused());
+                            me.report(&job, done, message, &control);
                         }
                         ctx.check()
                     },

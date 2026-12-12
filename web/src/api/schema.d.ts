@@ -7519,6 +7519,25 @@ export interface components {
             done: number;
             /** @description What it is doing: `tile 3 of 25`, an autofocus at a tile, `paused`, `written`. */
             message: string;
+            /**
+             * @description The tile, or plane, it is at, or takes next once resumed: `null` before its first, and
+             *     once its last is taken.
+             */
+            tile?: {
+                /** @description Its place in the plan's positions, from 0: those before it are taken. */
+                index: number;
+                /** @description How many the plan has. */
+                of: number;
+                /** @description Where it is to be taken: the plan's place, at the last autofocus's z, after one. */
+                planned: {
+                    /** @description Along x. */
+                    x: number;
+                    /** @description Along y. */
+                    y: number;
+                    /** @description Along z, the focus axis. */
+                    z: number;
+                };
+            } | null;
             /** @description Whether it is paused, or will be at its next position. */
             paused: boolean;
         };
@@ -7552,6 +7571,25 @@ export interface components {
             done: number;
             /** @description What it is doing: `tile 3 of 25`, an autofocus at a tile, `paused`, `written`. */
             message: string;
+            /**
+             * @description The tile, or plane, it is at, or takes next once resumed: `null` before its first, and
+             *     once its last is taken.
+             */
+            tile?: {
+                /** @description Its place in the plan's positions, from 0: those before it are taken. */
+                index: number;
+                /** @description How many the plan has. */
+                of: number;
+                /** @description Where it is to be taken: the plan's place, at the last autofocus's z, after one. */
+                planned: {
+                    /** @description Along x. */
+                    x: number;
+                    /** @description Along y. */
+                    y: number;
+                    /** @description Along z, the focus axis. */
+                    z: number;
+                };
+            } | null;
             /** @description Whether it is paused, or will be at its next position. */
             paused: boolean;
         } | null;
