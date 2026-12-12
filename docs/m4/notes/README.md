@@ -25,6 +25,27 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P4.05b | Zoom and pan | Done | [P4.05b](P4.05b-zoom-and-pan.md) |
 | P4.05b′ | The crosshair and the ROI | Done | [P4.05b′](P4.05b2-the-crosshair-and-the-roi.md) |
 | P4.05b″ | The histogram, saturation and the profiles | In review | [P4.05b″](P4.05b3-the-histogram-saturation-and-the-profiles.md) |
+| P4.06a | The camera panel | Not started | |
+| P4.06b | The stage panel | Not started | |
+| P4.06c | The objective, the light and the scale, and Checkpoint E | Not started | |
+| P4.07a | The scan's form and its plan | Not started | |
+| P4.07b | A scan run, and autofocus | Not started | |
+| P4.07c | Forms from schemas, and the extensions' workflows | Not started | |
+| P4.08a | Projects and their datasets | Not started | |
+| P4.08b | The viewer | Not started | |
+| P4.08c | Import, export, and Checkpoint F | Not started | |
+| P4.09a | Recipes, edited as a list | Not started | |
+| P4.09b | Runs and their results | Not started | |
+| P4.10a | Annotations and measurements | Not started | |
+| P4.10b | Recognition's results | Not started | |
+| P4.10c | 3D, in VTK.js | Not started | |
+| P4.10d | Reports | Not started | |
+| P4.11a | Settings: the system, the display and the instrument's | Not started | |
+| P4.11b | Calibration's wizard, the simulator, and extensions | Not started | |
+| P4.11c | Logging, and About | Not started | |
+| P4.11d | Power, and Checkpoint G | Not started | |
+| P4.12a | Workflow tests, keyboard paths and Firefox | Not started | |
+| P4.12b | Baselines, budgets, the user's guide, and the close | Not started | |
 
 Between phases:
 

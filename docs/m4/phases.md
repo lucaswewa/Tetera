@@ -1,11 +1,11 @@
-# Milestone 4 phase specifications: P4.01 to P4.05
+# Milestone 4 phase specifications
 
 | | |
 |---|---|
-| Status | **Written under the owner's standing approval** of 2026-12-09 for P4.01 to P4.05, with the owner's answers on merging, specs and npm packages, and the agent's to Q74–Q81 |
-| Covers | The app's foundations, P4.01 to P4.05: the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. P4.06 to P4.12 are specified when the owner approves them |
+| Status | **Written under the owner's standing approvals:** P4.01 to P4.05 of 2026-12-09, with the owner's answers on merging, specs and npm packages, and the agent's to Q74–Q81; P4.06 to P4.12 of 2026-12-11, with the owner's answers on specs, checkpoints and three libraries (OpenSeadragon, VTK.js and Playwright's Firefox), and the agent's to Q82–Q94 |
+| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11. Forty-two in all |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.13](../implementation-plan.md#613-the-frontend-m4) gives the design, its [§9](../implementation-plan.md#milestone-4-frontend) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
-| Inputs | M3 as merged (`5b45dc8`); [M3's retrospective](../m3/retrospective.md), how estimates went and what M4 inherits; [M1's](../m1/retrospective.md#what-later-milestones-inherit) and [M2's](../m2/retrospective.md) hand-offs to M4; OScope's documents on its app (its ADRs 0014, 0038–0049 and 0059, `look.md`, its M2 notes and retrospective), read for their ideas under ADR-0002 |
+| Inputs | For P4.06 to P4.12: M4 as merged to P4.05b″ (`0e8dbaa`) and the cancel race (`c55f83a`), and surveys of the server for what the tabs need. For P4.01 to P4.05: M3 as merged (`5b45dc8`); [M3's retrospective](../m3/retrospective.md), how estimates went and what M4 inherits; [M1's](../m1/retrospective.md#what-later-milestones-inherit) and [M2's](../m2/retrospective.md) hand-offs to M4; OScope's documents on its app (its ADRs 0014, 0038–0049 and 0059, `look.md`, its M2 notes and retrospective), read for their ideas under ADR-0002 |
 
 ## How to read a spec
 
@@ -31,7 +31,7 @@ As [M3's](../m3/phases.md#how-to-read-a-spec). Each phase has a header table (wh
 
 ## What M4 builds on
 
-Surveys of the server found what a browser app lacks. **Each gap is closed in the phase that first needs it:**
+Surveys of the server found what a browser app lacks, on 2026-12-09 for P4.01 to P4.05 and on 2026-12-11 for P4.06 to P4.12. **Each gap is closed in the phase that first needs it:**
 
 | What is missing today | Why the app needs it | Closed in |
 |---|---|---|
@@ -44,6 +44,21 @@ Surveys of the server found what a browser app lacks. **Each gap is closed in th
 | The media routes and the preview stream are not in the OpenAPI document | The Gallery, the viewers, the live view | P4.03a′ and P4.05a, typed by hand and checked against a real server |
 | The live statistics' region, row and column are fixed when the server starts | An ROI's statistics and a profile where the user points | P4.05b′, and P4.05b″ for the profile |
 | A frame's header doesn't say which region it shows, nor the whole frame's size | Frames placed while a zoom takes effect | P4.05b |
+| The camera's configuration, the objective and the light are computed properties, read each second | Every page current at once | P4.06a and P4.06c |
+| A configuration written while the camera streams fails, `busy` | The camera set while watching it | P4.06a |
+| No way to make the view's ROI the camera's: sensor pixels before binning, its step | Crop to ROI | P4.06a |
+| A jog runs to the end of its travel if its page goes; a move isn't refused during a scan | Jogging from keys, safely | P4.06b |
+| No µm without a calibration; the sensor's pitch isn't known | A scale bar from the first start | P4.06a and P4.06c |
+| A scan's progress is a sentence, `"tile i of n"` | The map filled tile by tile | P4.07a |
+| No change events on datasets; no renaming; no deleting a project; a dataset sent with every frame's metadata | The Gallery current, and quick on long scans | P4.08a |
+| Deep zoom only for pyramids that an extension's workflow makes | Any frame in the viewer | P4.08b |
+| No uploads, and nothing imports | Import | P4.08c |
+| The node catalogue untyped in the OpenAPI document; a check's problems are text | The recipe editor | P4.09a |
+| No annotations kept for the user, no measurements of saved data | Measurements | P4.10a |
+| No reports beyond an extension's Markdown | Reports | P4.10d |
+| A restart needed is said in two places; the log filter can't go back to the configuration's; changing one root clears the other; the instrument's state is lost at a restart | Settings | P4.11a |
+| The log's tail can lose records; About has neither the build nor the licences | Logging, About | P4.11c |
+| Power isn't refused during a hardware job | Power | P4.11d |
 
 **Three things the server does that the app relies on:**
 
@@ -125,20 +140,46 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.05b](#p405b-zoom-and-pan) | Zoom and pan | P4.05a′ | 680 | 885 | G1, G1w |
 | [P4.05b′](#p405b-the-crosshair-and-the-roi) | The crosshair and the ROI | P4.05b | 335 | 435 | G1, G1w |
 | [P4.05b″](#p405b-the-histogram-saturation-and-the-profiles) | The histogram, saturation and the profiles | P4.05b′ | 385 | 500 | G1, G1w |
-| | **In all** | | **15,470** | **20,130** | |
+| | **P4.01 to P4.05** | | **15,470** | **20,130** | |
+| [P4.06a](#p406a-the-camera-panel) | The camera panel | P4.05b″ | 1,260 | 1,640 | G1, G1w |
+| [P4.06b](#p406b-the-stage-panel) | The stage panel | P4.06a | 1,350 | 1,755 | G1, G1w |
+| [P4.06c](#p406c-the-objective-the-light-and-the-scale-and-checkpoint-e) | The objective, the light and the scale, and Checkpoint E | P4.06b | 1,100 | 1,430 | G1, G1w |
+| [P4.07a](#p407a-the-scans-form-and-its-plan) | The scan's form and its plan | P4.06c | 1,300 | 1,690 | G1, G1w |
+| [P4.07b](#p407b-a-scan-run-and-autofocus) | A scan run, and autofocus | P4.07a | 1,100 | 1,430 | G1, G1w |
+| [P4.07c](#p407c-forms-from-schemas-and-the-extensions-workflows) | Forms from schemas, and the extensions' workflows | P4.07b | 1,250 | 1,625 | G1, G1w |
+| [P4.08a](#p408a-projects-and-their-datasets) | Projects and their datasets | P4.07c | 1,400 | 1,820 | G1, G1w |
+| [P4.08b](#p408b-the-viewer) | The viewer | P4.08a | 1,360 | 1,770 | G1, G1w, G2 (the lock) |
+| [P4.08c](#p408c-import-export-and-checkpoint-f) | Import, export, and Checkpoint F | P4.08b | 1,305 | 1,695 | G1, G1w, G2 (the lock) |
+| [P4.09a](#p409a-recipes-edited-as-a-list) | Recipes, edited as a list | P4.08c | 1,500 | 1,950 | G1, G1w |
+| [P4.09b](#p409b-runs-and-their-results) | Runs and their results | P4.09a | 1,150 | 1,495 | G1, G1w |
+| [P4.10a](#p410a-annotations-and-measurements) | Annotations and measurements | P4.09b | 1,400 | 1,820 | G1, G1w |
+| [P4.10b](#p410b-recognitions-results) | Recognition's results | P4.10a | 900 | 1,170 | G1, G1w |
+| [P4.10c](#p410c-3d-in-vtkjs) | 3D, in VTK.js | P4.10b | 1,260 | 1,640 | G1, G1w, G2 (the lock) |
+| [P4.10d](#p410d-reports) | Reports | P4.10c | 1,400 | 1,820 | G1, G1w |
+| [P4.11a](#p411a-settings-the-system-the-display-and-the-instruments) | Settings: the system, the display and the instrument's | P4.10d | 1,300 | 1,690 | G1, G1w |
+| [P4.11b](#p411b-calibrations-wizard-the-simulator-and-extensions) | Calibration's wizard, the simulator, and extensions | P4.11a | 1,450 | 1,885 | G1, G1w |
+| [P4.11c](#p411c-logging-and-about) | Logging, and About | P4.11b | 950 | 1,235 | G1, G1w |
+| [P4.11d](#p411d-power-and-checkpoint-g) | Power, and Checkpoint G | P4.11c | 650 | 845 | G1, G1w |
+| [P4.12a](#p412a-workflow-tests-keyboard-paths-and-firefox) | Workflow tests, keyboard paths and Firefox | P4.11d | 1,180 | 1,535 | G1, G1w, G2 (the gates' code) |
+| [P4.12b](#p412b-baselines-budgets-the-users-guide-and-the-close) | Baselines, budgets, the user's guide, and the close | P4.12a | 670 | 870 | G1, G1w, G2, **G3** |
+| | **P4.06 to P4.12** | | **25,235** | **32,810** | |
+| | **In all** | | **40,705** | **52,940** | |
 
 **ADRs.** ADR-0034 went to M3's code that extensions share, so the plan's numbers for M4 and M5 move up by one, and P4.01b adds one:
 
 | ADR | Title | Phase |
 |---|---|---|
 | 0035 | The web app: its layers, state, routing and checks | P4.01a, amended in P4.01a′ |
-| 0036 | Serving the app, and testing it end to end | P4.01b |
+| 0036 | Serving the app, and testing it end to end | P4.01b, amended in P4.12a and P4.12b |
 | 0037 | Design tokens and themes | P4.02a, amended in P4.02a′ |
-| 0038 | Components on reka-ui | P4.02b, amended in P4.02b′, P4.02c and P4.02c′ |
+| 0038 | Components on reka-ui | P4.02b, amended in P4.02b′, P4.02c, P4.02c′ and P4.07c |
 | 0039 | The typed client and live properties | P4.03a, amended in P4.03a′, P4.03b and P4.03b′ |
 | 0040 | The preview client | P4.05a, amended in P4.05a′, P4.05b, P4.05b′ and P4.05b″ |
+| 0041 | Controlling the instrument from the app | P4.06a |
+| 0042 | The viewers: deep zoom and 3D | P4.08b, amended in P4.10c |
+| 0043 | The workspace and reports | P4.10a, amended in P4.10d |
 
-The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01), 0043 (the Tucsen driver, P5.03) and 0044 (packaging and release, P5.07).
+The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by two: 0044 (devices in WSL2, P5.01), 0045 (the Tucsen driver, P5.03) and 0046 (packaging and release, P5.07).
 
 ---
 
@@ -1308,6 +1349,1302 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 
 ---
 
+## P4.06a: The camera panel
+
+| | |
+|---|---|
+| Changes | `tetera-hal` (the camera's capabilities), `tetera-sim`, `tetera-api` (`camera.rs`); `web/`: `features/camera/`, `features/live/`, `app/ControlTab.vue` |
+| Depends on | P4.05b″ |
+| ADRs | 0041, new: controlling the instrument from the app |
+| Gates | G1, G1w |
+| First estimate | code 600 (the server's part 200: the configuration observable, a change while streaming, the sensor's pitch; the panel 300; the ROI made the camera's 100) · tests 650 (the server's 200; units 250; specs 200) · examples 0 · docs-as-code 10 · glue 0 = **1,260** (1,640 at ×1.3) |
+
+**Goal.** The camera set from the Control tab, while it streams, and every page told of a change wherever it was made.
+
+**Scope.**
+
+- **The configuration observable (Q83).** A read-only data property, `configured`, holds the configuration as the camera last took it, kept from the HAL's `Configured` event. A change made by another page, a scan or a workflow reaches every page at once. `config` and its parts still read and write it; teta-wot observes data properties only, so today the app reads them each second.
+- **A change while streaming (Q82).**
+  - A write to the configuration, or to one of its parts, while the camera streams stops the stream, configures the camera and starts it again into the sink it was streaming to, as a scan's `restore` does. So one write changes a live camera. The page sees a gap of a frame or two.
+  - A write while a hardware job runs (the jobs' one-at-a-time kind: a scan, an autofocus, a calibration, a capture, a hardware workflow) is refused, naming the job.
+  - Today a write while streaming fails as `busy`, a 500, and one during a job fails the same way or, between its frames, changes the job's own.
+- **The sensor's pitch,** in µm, in the camera's capabilities, for the µm shown without a calibration (Q86, P4.06c). The virtual camera knows it; the Tucsen's driver gives it in M5.
+- **The camera panel,** in the Control tab's pane:
+  - the mode, from the capabilities, each with its size and rate;
+  - the bit depth, from the mode's;
+  - the binning, from those the camera offers;
+  - the exposure, in ms, and the gain, within the capabilities' ranges;
+  - the trigger;
+  - the white balance, with its reset.
+
+  A refusal shows at its field, in the camera's words, through `useProperty`'s refusal.
+- **The ROI made the camera's own,** from the live view's ROI (P4.05b′):
+  - *Crop to ROI* turns the view's region, in frame pixels, into the camera's, in sensor pixels before binning. It is offset by the region already set and widened outward to the camera's `roi_step`.
+  - *Whole sensor* clears it.
+  - The view fits the new frame.
+
+**Ideas from OScope.** Its W3.2: the fields' ranges from the camera's capabilities, and a refusal at its field in the camera's words; its W3.5: an ROI that is the camera's or the statistics', chosen by the user.
+
+**Out of scope.**
+
+- Auto exposure and auto white balance: the server has no routine for them yet.
+- The preview's look (black, white, gamma), which stays the preview's defaults (P4.11a).
+
+**Try it.** `cargo xtask app`, the Control tab, streaming:
+
+- set the exposure: the frames brighten within a second, and a second browser shows the new exposure;
+- draw an ROI, then *Crop to ROI*: the frame becomes that region; then *Whole sensor*.
+
+**Done when.**
+
+- A change made on one page, or by a job, shows on every page within a second, with no reading each second.
+- A write while streaming takes effect without the user stopping the camera; the stream goes on.
+- The ROI cropped gives the frame its snapped size, over the pixels the view's ROI covered.
+- axe passes on the pane in both themes.
+
+**Tests.**
+
+- **The server's:**
+  - a configure tells every observer once;
+  - a write while streaming restarts the stream, and a frame with the new exposure follows;
+  - a write while a job holds the camera is refused.
+- **Units:** the frame-to-sensor conversion, across binnings, steps and offsets, as properties; the panel's fields from capabilities.
+- **Specs against a server:** the exposure changed while streaming; a crop and *Whole sensor*.
+- **Broken on purpose:** the restart around a write taken out: the spec that writes while streaming fails, `busy`.
+
+**Open questions.** None.
+
+---
+
+## P4.06b: The stage panel
+
+| | |
+|---|---|
+| Changes | `tetera-api` (`stage.rs`, the jobs' hold on the stage); `web/`: `features/stage/`, `features/live/` |
+| Depends on | P4.06a |
+| ADRs | 0041 |
+| Gates | G1, G1w |
+| First estimate | code 650 (the server's part 200: a jog held by its page, the stage refused during a job; the panel 300; the keys 150) · tests 700 (the server's 200; units 250; specs 250) · examples 0 · docs-as-code 0 · glue 0 = **1,350** (1,755 at ×1.3) |
+
+**Goal.** The stage moved, stepped, jogged, homed and halted from the Control tab, by buttons and keys, and never left running by a page that has gone.
+
+**Scope.**
+
+- **A jog held by its page (Q84).**
+  - `jog{axis, speed, hold_ms}` (500 ms by default). The stage Thing stops a jog not renewed within `hold_ms`.
+  - A renewal is `jog` again with the same axis and direction while jogging, no longer refused as busy. Another axis or direction while jogging is still refused: the page stops first.
+  - The watchdog is the Thing's, so every stage driver has it. Today a page lost mid-jog leaves the stage running to the end of its travel.
+- **The stage refused during a hardware job (Q85).** Moves, jogs and homing are refused while a hardware job runs, naming the job, as the camera's writes are (P4.06a). Halt is never refused.
+- **The stage panel:**
+  - the position, x, y and z in µm, live from `stage.position`, with the stage's state;
+  - an alarm with its reason, and *Home* to clear it;
+  - *Move to*: x, y and z, each checked against the axis's travel before anything is sent, saying the range;
+  - a step pad for x, y and z, with a step chosen from 1, 10, 100 and 1,000 µm (0.5, 5 and 50 µm for z);
+  - the speed, with its reset;
+  - *Halt*, pinned so that it never scrolls away.
+- **Pressed and held:**
+  - a button or key pressed steps (`move_by`);
+  - held past 300 ms, it jogs at the speed, renewed every 200 ms, and stops on release (`stop_jog`).
+- **Keys,** in the Control tab, outside a field:
+  - the arrows for x and y, and Page Up and Page Down for z;
+  - Escape halts.
+
+  The arrows move the stage's axes; with a calibration, as the image shows them (P4.06c). The live view's own keys (P4.05b) are unchanged.
+
+**Ideas from OScope.** Its W3.3: Halt pinned and on Escape, hold-to-jog, moves past the limits refused before they are sent, an alarm's reason with a way to clear it. Its tests at real distances, with halt proven by taking its call out.
+
+**Out of scope.**
+
+- A diagonal jog, a joystick or a gamepad.
+- A list of places, which is a workflow's (`scans.positions`, P4.07c).
+
+**Try it.** `cargo xtask app`, the Control tab:
+
+- hold the right arrow: the stage jogs, the frames move, and it stops on release;
+- *Move to* 2,500, 2,000: the position counts to it;
+- start a long move, then Escape: it halts;
+- close the page mid-jog: the stage stops within half a second.
+
+**Done when.**
+
+- A move arrives, a held key jogs and stops on release, and Halt or Escape stops a move.
+- A page that goes mid-jog leaves the stage still within `hold_ms` and a report.
+- A move during a scan is refused, naming the scan.
+- axe passes on the pane in both themes, and the pad is reached by keyboard.
+
+**Tests.**
+
+- **The server's:**
+  - a jog not renewed stops within `hold_ms` and a report period;
+  - renewals keep it going, the position still changing;
+  - a move during a scan is refused.
+
+  Each waits for a condition.
+- **Units:** a press and a hold told apart; the travel's check; the steps.
+- **Specs against a server, at real distances on the real-time simulator:**
+  - *Move to* arrives;
+  - a held arrow jogs and stops on release;
+  - Halt stops a move, and Escape does.
+- **Broken on purpose:**
+  - the watchdog taken out: the test of a page closed mid-jog fails, the stage still jogging;
+  - Halt's call taken out: the halt spec fails.
+
+**Open questions.** None.
+
+---
+
+## P4.06c: The objective, the light and the scale, and Checkpoint E
+
+| | |
+|---|---|
+| Changes | `tetera-api` (`objective.rs`, `illumination.rs`); `web/`: `features/optics/`, `features/live/`, `features/stage/`; `docs/m4/manual-tests.md` |
+| Depends on | P4.06b |
+| ADRs | 0041 |
+| Gates | G1, G1w |
+| First estimate | code 500 (the server's part 100: the objective and the light observable, and refused during a job; the panels 150; the scale and the cursor's µm 150; centring by double-click 100) · tests 600 (the server's 100; units 250; specs 250) · examples 0 · docs-as-code 0 · glue 0 = **1,100** (1,430 at ×1.3) |
+
+**Goal.** The objective and the light set from the Control tab, the live view in µm, and the instrument's control complete: Checkpoint E.
+
+**Scope.**
+
+- **Observable (Q83):** read-only data properties, `objective.current` and `illumination.state`, kept from the HAL's events, so every page sees a change at once. The functional properties still read and write them.
+- **Refused during a hardware job (Q85),** as the stage is, naming the job.
+- **The objective panel:** the catalogue, each with its magnification and numerical aperture; the one fitted, chosen by the user, who swaps objectives by hand; and *None fitted*.
+- **The light panel:** on and off; the intensity, 0 to 100 %; and the colour temperature within the channel's range, when it has one.
+- **µm in the live view (Q86):**
+  - the pixel size is the calibration's when there is one (`calibration.current.geometry`);
+  - otherwise it is nominal, from the sensor's pitch, the binning and the objective's magnification, and marked *nominal*.
+
+  With it come:
+  - a scale bar, its length 1, 2 or 5 × 10ⁿ µm, at least 60 px;
+  - the cursor's place in frame pixels and in µm;
+  - a change of objective rescaling every µm shown.
+- **Centring by double-click,** with a calibration's `camera_to_stage`: the stage moves so that the point comes to the frame's centre. Without one, a notice says a pixel size calibration is needed (P4.11b). With a calibration, the arrows move as the image shows them.
+- **Controls greyed while a hardware job runs,** with its name, from `jobs.active`.
+- **Checkpoint E,** the owner's: an entry in `docs/m4/manual-tests.md`, control and the live view together, from a fresh start.
+
+**Ideas from OScope.** Its W3.4, every µm rescaled with the objective; its W3.3, double-click to centre through the calibration, saying what is missing without one; and its tests of centring within the calibration's error.
+
+**Out of scope.** Checking an objective against the catalogue by imaging a target: the calibration's (P4.11b).
+
+**Try it.** `cargo xtask app`, the Control tab:
+
+- fit 10× instead of 20×: the scale bar doubles its µm;
+- turn the light down: the frames darken;
+- calibrate the pixel size from `#/dev/things` (P4.11b's wizard later), then double-click a feature: it comes to the centre.
+
+**Done when.**
+
+- The objective and the light reach every page at once.
+- The scale bar and the cursor's µm are right for the calibration, or nominal and said so.
+- A double-click centres a point within the calibration's error.
+- The controls are greyed, named, while a scan runs.
+- Checkpoint E's entry is written, and run by the agent once.
+
+**Tests.**
+
+- **Units:** the scale bar's lengths; nominal and calibrated µm; centring's offsets through a rotation.
+- **Specs against a server:**
+  - the objective changed rescales the scale bar;
+  - a double-click centres within the calibration's error, the calibration made on the simulator first;
+  - the controls greyed during a scan.
+- **Broken on purpose:** the server's refusal during a job taken out: the spec that changes the light during a scan fails, the change accepted.
+
+**Open questions.** None.
+
+---
+
+## P4.07a: The scan's form and its plan
+
+| | |
+|---|---|
+| Changes | `tetera-workflows` and `tetera-api` (a scan's progress); `web/`: `features/scan/` |
+| Depends on | P4.06c |
+| ADRs | — |
+| Gates | G1, G1w |
+| First estimate | code 650 (the server's part 50: a tile's place in the progress; the form 300; the plan's map 300) · tests 650 (the server's 50; units 300; specs 300) · examples 0 · docs-as-code 0 · glue 0 = **1,300** (1,690 at ×1.3) |
+
+**Goal.** A scan set up in the Scan tab, and its plan seen, before anything moves.
+
+**Scope.**
+
+- **A tile's place in the progress:** `ScanProgress` gains `tile{index, of, planned}` beside its message, so the app needn't parse `"tile i of n"`.
+- **The form:**
+  - the pattern: an area (the snake), a z range or planes around here;
+  - **an area:**
+    - its corners, typed or taken from where the stage is (*Here*);
+    - the overlap, in %;
+    - when to autofocus: never, at the first tile, or every *n* tiles;
+  - **a z range:** from, to and the step, each typed or *Here*;
+  - **planes around here:** how many, and the step;
+  - **every scan:**
+    - the settle, in ms;
+    - the exposure, the live view's by default;
+    - the project, chosen or made (*New project…*);
+    - the dataset's name, by default the date and time.
+- **The plan:**
+  - `scan.preview`, asked again 300 ms after the last change, and when the stage moves for a pattern that starts from it.
+  - **Drawn as a map** in stage µm: the travel's extent; each tile, the field's size, in its order, with the path between them; and the stage and its field now.
+  - A z pattern is drawn as a ruler of planes.
+- **The estimate and warnings:**
+  - tiles, time and bytes;
+  - a position outside the travel, as the server refuses it;
+  - no objective fitted;
+  - a nominal pixel size, which makes the overlap uncertain;
+  - less free disk than the scan needs, from `system.disks`.
+
+**Ideas from OScope.** Its W5.1: the plan's tiles drawn in their order before anything moves; estimates of tiles, time and disk; warnings for limits, no calibration and disk. Its lesson: whole-workflow tests found the plan no longer asked after the tab was left.
+
+**Out of scope.**
+
+- Running the scan (P4.07b).
+- An overview image under the map, and regions drawn on it: a workflow's (`histo.overview`, P4.07c).
+
+**Try it.** `cargo xtask app`, the Scan tab: set an area of 3 × 2 tiles from *Here* and a corner typed; the map shows six tiles and their path, and the estimate.
+
+**Done when.**
+
+- The map's tiles are the server's plan, in its order.
+- The plan follows every change, including one made after leaving the tab and coming back.
+- Each warning shows when its cause does.
+- axe passes on the tab in both themes.
+
+**Tests.**
+
+- **Units:** the map's transform; the plan asked after the last change only; the warnings.
+- **Specs against a server:** a snake's map against `scan.preview`'s positions; a z range's ruler.
+- **Broken on purpose:** the plan not asked again on coming back to the tab: the spec that leaves and returns fails.
+
+**Open questions.** None.
+
+---
+
+## P4.07b: A scan run, and autofocus
+
+| | |
+|---|---|
+| Changes | `web/`: `features/scan/`, `features/focus/`, `app/ControlTab.vue` |
+| Depends on | P4.07a |
+| ADRs | — |
+| Gates | G1, G1w |
+| First estimate | code 500 (a scan run, followed, paused and cancelled 300; autofocus and its curve 200) · tests 600 (units 250; specs 350) · examples 0 · docs-as-code 0 · glue 0 = **1,100** (1,430 at ×1.3) |
+
+**Goal.** A scan run from the Scan tab and followed tile by tile; autofocus run from the Control tab, with its curve.
+
+**Scope.**
+
+- **Start:** `scan.scan`, a job, followed by `scan.running` and the `progress` event.
+- **On the map:**
+  - each tile filled as it is taken;
+  - the next one marked;
+  - a fault shown at its tile, with the job's error.
+- **Pause and Resume** (`scan.pause`, `scan.resume`), and **Cancel** (`jobs.cancel`), which keeps the tiles taken.
+- **At the end:** the tiles, the time and the dataset, with *Open in the Gallery* (`#/gallery/…`, P4.08a).
+- **Autofocus,** in the Control tab:
+  - the measure and the range, then `autofocus.autofocus`, a job;
+  - its curve, each sweep's values against z, drawn as an SVG chart with the focus found marked, or why none was.
+
+**Ideas from OScope.** Its W5.2: tiles turned as they are taken and the next marked; pause holding the stage; cancel keeping what was taken; a fault at its tile; at the end, the dataset. Its W3.7: autofocus as a job, with its curve.
+
+**Out of scope.** Stitching at the end: a workflow's (`stitch.mosaic`, P4.07c).
+
+**Try it.** `cargo xtask app`:
+
+- the Scan tab, a z range of three planes: start it, the planes fill, then *Open in the Gallery*;
+- a snake: pause it, see it hold, resume, then cancel;
+- the Control tab, 20 µm out of focus: autofocus, and its curve.
+
+**Done when.**
+
+- A scan's tiles fill as they are taken, and its end links to its dataset.
+- Pause holds the stage, no tile taken while paused, and Cancel keeps those taken.
+- Autofocus from near focus lands within a depth of field of the simulator's focus, and shows its curve.
+
+**Tests.**
+
+- **Units,** driven by recorded progress: the tiles' states; a fault at its tile.
+- **Specs against a server:**
+  - a z range of three planes runs to its end;
+  - a snake paused holds, then resumes, then is cancelled with its tiles kept;
+  - autofocus within a depth of field of the truth.
+- **Broken on purpose:** Pause sending `resume`: the hold's spec fails.
+
+**Open questions.** None.
+
+---
+
+## P4.07c: Forms from schemas, and the extensions' workflows
+
+| | |
+|---|---|
+| Changes | `web/`: `ui/schema/`, `features/workflows/`, `features/scan/` |
+| Depends on | P4.07b |
+| ADRs | 0038, amended: a form from a schema |
+| Gates | G1, G1w |
+| First estimate | code 600 (the form from a schema 400; the workflows and the panels 200) · tests 650 (units 450, over every schema the extensions give; specs 200) · examples 0 · docs-as-code 0 · glue 0 = **1,250** (1,625 at ×1.3) |
+
+**Goal.** Any extension's workflow run from the Scan tab, its parameters a form made from its schema.
+
+**Scope.**
+
+- **A form from a JSON Schema (Q87),** in `ui/`, for the schemas schemars and Tetera's Python make:
+  - an object's properties, in order, with `required`;
+  - a boolean, as a switch;
+  - an integer or a number, with its minimum, maximum and default;
+  - a string, and an `enum` as a chooser;
+  - a value that may be null, with *Unset*;
+  - a `oneOf` of objects tagged by a constant property, as a choice of tag and then that object's fields;
+  - an array of objects, as a list with add, remove and move;
+  - a fixed array of numbers, as that many fields;
+  - `$ref` into `$defs`;
+  - descriptions as hints.
+
+  Anything else is edited as JSON text. The server's check is the last word: `workflows.run` checks the parameters before making the job, and its refusal is shown at the field it names, else above the form.
+- **The workflows,** in the Scan tab: the catalogue, each with its summary and extension; the chosen one's form; *Run*, a job followed in the jobs panel; and its result, with a link to its dataset if it made one.
+- **The extensions' panels** for the Scan tab, their forms drawn by the same renderer and pressed through `extensions.act`.
+
+**Ideas from OScope.** Its W5.1: patterns from extensions, each with a form from its schema.
+
+**Out of scope.** Widgets an extension asks for by name; units beyond the descriptions; the schema's hints for order. The schemas carry none today.
+
+**Try it.** `cargo xtask app` with the first-party extensions installed: the Scan tab, `scans.raster`, set its area and its autofocus (a `oneOf`), and run it.
+
+**Done when.**
+
+- Every workflow schema in the repository's extensions renders, and its defaults make a value the server accepts.
+- A refusal shows at its field.
+- axe passes on a form of every kind of field, in both themes.
+
+**Tests.**
+
+- **Units:** the renderer over every schema in the repository's extensions, recorded as fixtures; defaults to a value and back; each kind of field.
+- **Specs against a server:** the fixture extension's workflow, with a `oneOf`, run from its form.
+- **Broken on purpose:** `$ref` left unresolved: the test over `scans.raster`'s schema fails.
+
+**Open questions.** None.
+
+---
+
+## P4.08a: Projects and their datasets
+
+| | |
+|---|---|
+| Changes | `tetera-store`, `tetera-api` (`datasets.rs`); `web/`: `features/gallery/` |
+| Depends on | P4.07c |
+| ADRs | — |
+| Gates | G1, G1w |
+| First estimate | code 700 (the server's part 200: an event for each change, renaming, a project's deletion, a dataset read without its frames, the frames a page at a time; the projects and cards 300; the details 200) · tests 700 (the server's 200; units 250; specs 250) · examples 0 · docs-as-code 0 · glue 0 = **1,400** (1,820 at ×1.3) |
+
+**Goal.** The Gallery's projects and datasets, kept current, each dataset's details and metadata, and deleting them.
+
+**Scope.**
+
+- **The server:**
+  - `datasets` gains a `changed` event: a project made, renamed or deleted; a dataset added, completed, renamed or deleted.
+  - `rename(id, name)` and `rename_project(id, name)`.
+  - `delete_project(id)`, with its datasets, refused while one of them is being written.
+  - `get(id)` without each frame's metadata, and `frames(id, from, count)` for them a page at a time: a long scan's thousands of frames are no longer sent whole.
+- **The Gallery tab:**
+  - the projects in the pane, each with its count, and *New project*;
+  - the chosen project's datasets as cards: the thumbnail, the name, the kind, the frames, the size and the date, a result marked with its recipe;
+  - search by name and kind, and sort by newest, name or size;
+  - the grid by keyboard: the arrows, Enter to open, Delete to delete;
+  - an empty state, and the cards' places held while they load.
+
+  The lists are read again after each `changed`, never patched (as the jobs are, P4.04b′).
+- **A dataset's details,** at `#/gallery/<project>/<dataset>`:
+  - the spec: size, format, pixel size, frames, z step and interval;
+  - the instrument as it was: the camera, the objective, the light, and the scan's request;
+  - each frame's metadata, a page at a time;
+  - the files, each to download;
+  - the artifacts, each with its kind and maker;
+  - for a result, its provenance: the recipe as it ran, each node's version, its inputs and its key, with a link to its source.
+- **Rename,** in place. **Delete (Q90),** after a dialog that lists what goes: the dataset, and each of its results.
+
+**Ideas from OScope.** Its W6.1: cards kept current by an event, search and sort, the grid by keyboard, an empty state, and deletion that lists what would go. Its W6.2: a record's metadata and a result's provenance. Its lesson: a project list answered out of order, found only by reading the trace.
+
+**Out of scope.** The viewer (P4.08b); import and export (P4.08c); tags; a trash.
+
+**Try it.** `cargo xtask app`: capture from `#/dev/things`; its card appears in the Gallery without a reload; open it; rename it; delete it.
+
+**Done when.**
+
+- A dataset made anywhere appears on every page's Gallery.
+- A scan of a thousand frames opens its details in under a second.
+- Delete lists what goes, and takes it.
+- axe passes on the cards and the details, in both themes.
+
+**Tests.**
+
+- **The server's:** an event for each change; renaming; a project deleted with its datasets, and refused while one is written; frames by the page.
+- **Units:** the grid by keyboard; search and sort.
+- **Specs against a server:** a capture made by another page appears; rename; delete with its results.
+- **Broken on purpose:** the cards patched from the event instead of read again, with an event dropped by a fake: the unit test fails.
+
+**Open questions.** None.
+
+---
+
+## P4.08b: The viewer
+
+| | |
+|---|---|
+| Changes | `tetera-api` (`zoom.rs`, a frame's deep zoom), `tetera-workflows`; `web/`: `features/viewer/`, `api/media.ts`; `package.json` (OpenSeadragon) |
+| Depends on | P4.08a |
+| ADRs | 0042, new: the viewers |
+| Gates | G1, G1w, G2 (the lock) |
+| First estimate | code 700 (the server's part 350: a frame developed and tiled on asking, kept under a budget, and an image artifact coloured; the viewer 350) · tests 650 (the server's 250; units 200; specs 200) · examples 0 · docs-as-code 0 · glue 10 = **1,360** (1,770 at ×1.3) |
+
+**Goal.** Any dataset's frames viewed in deep zoom, a stack's planes one after another, and the results' images over them.
+
+**Scope.**
+
+- **A frame as deep zoom (Q88).**
+  - `/api/v1/datasets/{id}/frames/{n}/image.dzi` and its tiles.
+  - The frame is developed through `raw-to-colour` with its calibration, on first asking, and its pyramid is kept in scratch under a budget (2 GiB by default), the least used going first.
+  - The look (black, white, gamma) as the pyramids' route takes it.
+  - Today only a pyramid artifact can be viewed, and only the workflow `zoom.pyramid` makes one.
+- **An image artifact coloured:** a label image, such as the nuclei's labels and cells, with each label its own colour.
+- **The viewer,** OpenSeadragon (approved by the owner, 2026-12-11), version at least two weeks old:
+  - wrapped in one component, with an ESLint rule keeping its import there;
+  - tile URLs from `api/media.ts`;
+  - its own buttons off;
+  - the navigator on;
+  - the cursor in µm, and a scale bar, from the dataset's pixel size;
+  - keys: +, −, 0 and the arrows.
+- **A stack or a series:**
+  - a slider through its frames, with z in µm for a stack;
+  - the previous and next frames by Page Up and Page Down;
+  - the neighbours' descriptions read ahead.
+- **A result's images** over its frame, each with its opacity.
+- **A pyramid artifact,** such as a stitched mosaic, as today's route serves it.
+
+**Ideas from OScope.** Its ADR-0050:
+
+- one component wraps the library;
+- the caller gives the tiles;
+- a tile with nothing in it is transparent;
+- a changed image is loaded beside the old, which stays until the new one's tiles come.
+
+Its W6.4: a navigator, the µm readout, and a stack's slider.
+
+**Out of scope.** Two datasets side by side; annotations (P4.10a); 3D (P4.10c).
+
+**Try it.** `cargo xtask app`: a capture's card, *View*: zoom to its pixels; a z range's card: slide through its planes.
+
+**Done when.**
+
+- Any frame of any dataset opens in the viewer.
+- The pyramids kept stay within their budget.
+- A stack's planes are reached by slider and keys.
+- axe passes on the viewer in both themes.
+
+**Tests.**
+
+- **The server's:**
+  - a frame's description gives its size;
+  - a tile's pixels equal the frame developed by the stock recipe, within JPEG's error;
+  - the budget evicts the least used.
+- **Units:** the tile source's addresses; the µm readout.
+- **Specs against a server:** a capture opened and zoomed, a tile loaded; a stack's slider.
+- **Broken on purpose:** the budget's check taken out: the eviction test fails.
+
+**Open questions.** None.
+
+---
+
+## P4.08c: Import, export, and Checkpoint F
+
+| | |
+|---|---|
+| Changes | `tetera-store` (TIFF and PNG read), `tetera-api` (uploads, `datasets.import`); `web/`: `features/gallery/`, `api/`; `docs/m4/manual-tests.md` |
+| Depends on | P4.08b |
+| ADRs | 0042 |
+| Gates | G1, G1w, G2 (the lock) |
+| First estimate | code 650 (uploads 150; TIFF, PNG and JPEG read 250; the import job 100; the page's part 150) · tests 650 (the server's 400; units 100; specs 150) · examples 0 · docs-as-code 0 · glue 5 = **1,305** (1,695 at ×1.3) |
+
+**Goal.** Images brought into a project, datasets taken out in the formats others read, and the Gallery complete: Checkpoint F.
+
+**Scope.**
+
+- **Uploads (Q89):**
+  - `POST /api/v1/uploads`, the file as the body, so the page can follow its progress;
+  - up to 4 GiB (413 beyond), and refused when it would leave less scratch than its reserve (507);
+  - its name checked: no folders, and none of Windows' reserved names;
+  - staged in scratch under an id the server gives;
+  - an upload cut short leaves nothing;
+  - a staged file is removed when used, or after a day.
+- **`datasets.import(project, upload, name?)`,** a compute job, into a dataset of kind `import`:
+  - **TIFF:** uncompressed or Deflate, 8 or 16 bits, grey or RGB, each page a frame, the pixel size from its resolution tags;
+  - **PNG:** 8 or 16 bits, grey or RGB;
+  - **JPEG,** through turbojpeg.
+
+  The readers are written for Tetera, as the export's writers were. PNG's and TIFF's Deflate is read through `flate2`, already in the lock through `zip`.
+- **Export,** from a dataset's details: OME-TIFF, TIFF, PNG, or DZI for a pyramid; a frame; the look. It runs as a job, with a download when done.
+- **The page:**
+  - files dropped on the Gallery, or chosen;
+  - each upload with its progress, then its import job;
+  - an error shown at its file.
+
+  The upload is a `XMLHttpRequest` in `api/`, for its progress.
+- **Checkpoint F,** the owner's: an entry in `docs/m4/manual-tests.md` covering the Gallery from capture to deletion.
+
+**Ideas from OScope.** Its ADR-0051:
+
+- the file as the body;
+- names checked;
+- a size limit and a scratch reserve;
+- an upload cut short leaving nothing;
+- staged files by id, removed when used or after a day.
+
+**Out of scope.** Resumable uploads; OME-TIFF's own metadata read beyond its pixels; formats beyond these three.
+
+**Try it.** `cargo xtask app`, the Gallery: drop a PNG, a 16-bit TIFF of three pages and a JPEG; three cards; export one as PNG and open it.
+
+**Done when.**
+
+- What export writes, import reads back pixel for pixel.
+- An upload cut short leaves nothing in scratch.
+- Checkpoint F's entry is written, and run by the agent once.
+
+**Tests.**
+
+- **The server's:**
+  - the upload's limits and names;
+  - an upload cut short;
+  - a staged file's expiry, on a manual clock;
+  - each format read back from export's writing;
+  - a TIFF's pages as frames.
+- **Specs against a server:** a PNG dropped becomes a card; an exported file's bytes equal the server's.
+- **Broken on purpose:** the clean-up of an upload cut short taken out: its test fails.
+
+**Open questions.** None.
+
+---
+
+## P4.09a: Recipes, edited as a list
+
+| | |
+|---|---|
+| Changes | `tetera-pipeline`, `tetera-api` (`pipeline.rs`); `web/`: `features/recipes/`, `features/workspace/` |
+| Depends on | P4.08c |
+| ADRs | — |
+| Gates | G1, G1w |
+| First estimate | code 750 (the server's part 100: the catalogue typed, a problem's place; the library 150; the editor 500) · tests 750 (the server's 100; units 450; specs 200) · examples 0 · docs-as-code 0 · glue 0 = **1,500** (1,950 at ×1.3) |
+
+**Goal.** Recipes made and changed in the Workspace, as a list of steps, checked as they are edited.
+
+**Scope.**
+
+- **The server:**
+  - the catalogue typed in the OpenAPI document, its descriptors and ports, instead of raw JSON;
+  - `check` gives each problem's place beside its message: a node, a port and a JSON Pointer into its parameters, where it has them. Every problem comes at once.
+- **The library:** the stock recipes, read-only and marked; the user's own, each with when it changed; open, *Save as*, delete (asking first).
+- **The editor (Q39: a list first):**
+  - **the inputs,** each with its name and type;
+  - **the steps in order,** each one:
+    - a node from a palette searched by name;
+    - its inputs, chosen from the recipe's inputs and earlier steps' outputs, only those of a matching type offered;
+    - its parameters, a form from its schema (P4.07c).
+  - **the outputs,** chosen the same way;
+  - steps moved up and down, by keyboard too, and removed, with what used them marked;
+  - undo and redo, a hundred recipes deep, every edit a pure function from one recipe to the next.
+- **The check:**
+  - `check` is asked 300 ms after the last edit;
+  - each problem is shown at its step, port or parameter, and those of no step above the list.
+- **Saving:**
+  - *Save* is disabled, with the reason, while the server would refuse it (a stock name, or a problem);
+  - leaving with unsaved changes asks first.
+
+**Ideas from OScope.** Its ADR-0052 and ADR-0053:
+
+- the recipe as the only state;
+- pure edits and a hundred undos;
+- the check after a pause, all problems at once and placed by structure, not parsed from text;
+- read-only stock recipes beside the user's.
+
+Its lesson: the Workspace's lists missed a project made after the tab opened.
+
+**Out of scope.**
+
+- The graph editor (Q39, later).
+- A recipe's live preview beside the editor: the live view's recipes are the preview's (M2).
+
+**Try it.** `cargo xtask app`, the Workspace: copy `crop-and-measure`, add a `bilateral` step before its crop, watch the check, and save it under your name.
+
+**Done when.**
+
+- Every stock recipe opens in the editor and saves back unchanged.
+- A step's input offers only outputs of its type.
+- Each problem shows at its place.
+- axe passes on the editor in both themes, and its every action is reached by keyboard.
+
+**Tests.**
+
+- **The server's:** problems placed; several at once.
+- **Units:**
+  - every stock recipe to the editor and back;
+  - pure edits and undo;
+  - the types' filter;
+  - the check after the last edit only.
+- **Specs against a server:** `crop-and-measure` built from nothing equals the stock one; save, reload, the same recipe.
+- **Broken on purpose:** the types' filter taken out: its unit test fails.
+
+**Open questions.** None.
+
+---
+
+## P4.09b: Runs and their results
+
+| | |
+|---|---|
+| Changes | `web/`: `features/recipes/`, `features/results/`, `features/workspace/` |
+| Depends on | P4.09a |
+| ADRs | — |
+| Gates | G1, G1w |
+| First estimate | code 550 (runs 150; results and provenance 250; tables and comparing 150) · tests 600 (units 300; specs 300) · examples 0 · docs-as-code 0 · glue 0 = **1,150** (1,495 at ×1.3) |
+
+**Goal.** A recipe run on datasets as jobs, and its results seen, opened, run again and compared, each with where it came from.
+
+**Scope.**
+
+- **A run:** from the library or the editor, *Run on…*:
+  - one or more datasets, chosen from the Gallery's projects;
+  - the run's options: whole frames or tiles, and colour;
+  - one job a dataset (`pipeline.run`), followed in the jobs panel.
+- **The results,** for a dataset (`pipeline.results`):
+  - each with its provenance: the recipe as it ran, each node's version, its inputs and their calibration, Tetera's version, the backend and the key;
+  - marked *reused* when the same key had run before.
+- **A result opened:** its images in the viewer (P4.08b); its tables as tables, sorted by any column.
+- **Run again,** the recipe as it ran.
+- **Two results compared:** the parameters that differ, and their outputs' scalars side by side.
+
+**Ideas from OScope.** Its W7.4: a result run again, and two results compared as a table that names the parameters that differ.
+
+**Out of scope.** Running on part of a dataset's frames, or a region: the server runs every frame.
+
+**Try it.** `cargo xtask app`: run `denoise` on a capture; its result, with its provenance; run it again, *reused*; change a parameter, run, and compare the two.
+
+**Done when.**
+
+- A run on several datasets makes a job each, and each result shows its provenance.
+- A run with the same key says *reused*.
+- A comparison names exactly the parameters that differ.
+
+**Tests.**
+
+- **Units:** the comparison over nested parameters; a table's sorting.
+- **Specs against a server:** a run, its result and provenance; *reused*; a comparison.
+- **Broken on purpose:** the comparison blind to nested parameters: its unit test fails.
+
+**Open questions.** None.
+
+---
+
+## P4.10a: Annotations and measurements
+
+| | |
+|---|---|
+| Changes | `tetera-store`, `tetera-api` (a `workspace` Thing); `web/`: `features/annotations/`, `features/viewer/` |
+| Depends on | P4.09b |
+| ADRs | 0043, new: the workspace and reports |
+| Gates | G1, G1w |
+| First estimate | code 700 (the server's part 300: annotations kept, measurements on asking; the tools 250; the table and CSV 150) · tests 700 (the server's 300; units 250; specs 150) · examples 0 · docs-as-code 0 · glue 0 = **1,400** (1,820 at ×1.3) |
+
+**Goal.** Shapes drawn on a dataset's frames and kept, and each measured: length, area, intensity and counts (Q39).
+
+**Scope.**
+
+- **The `workspace` Thing (Q91):**
+  - `annotations(dataset)`: the user's shapes, frame by frame;
+  - `save_annotations(dataset, frame, shapes)`: an `annotations` artifact whose maker is the user, replaced on each save;
+  - `delete_annotations(dataset, frame)`;
+  - `measure(dataset, frame, shapes, table?)`, for each shape:
+    - its length or perimeter, in µm;
+    - its area, in pixels and µm², by the shoelace formula;
+    - its intensity, the mean, deviation, least and most of each channel of the developed frame;
+    - the count of a table's points inside it, such as the nuclei's.
+  - a `changed` event.
+- **The tools,** on the viewer:
+  - a point, a line, a polygon and a box, the artifacts' own shapes;
+  - a label for each;
+  - select, move, and move a vertex;
+  - by keyboard: the arrows nudge, Enter closes a polygon, Delete removes.
+- **Measures as the shape changes:** its length and area, from the dataset's pixel size.
+- **The measurements' table:** each shape's label, kind, length or area, intensity and counts, asked of `measure`, and exported as CSV from the table's own rows.
+
+**Ideas from OScope.** Its W7.5, written spec-first:
+
+- shapes on the tile viewer, measured live in µm and µm² by the shoelace formula;
+- a table exported as CSV;
+- shapes placed by keyboard.
+
+**Out of scope.** Freehand shapes and ellipses; annotations on the live view; sharing a shape between frames.
+
+**Try it.** `cargo xtask app`: a capture in the viewer, a box around a nucleus: its area and intensity; save; reload: the box is back; export the table.
+
+**Done when.**
+
+- A box's area is right to a pixel, a polygon's by the shoelace formula, either way round.
+- Shapes saved come back after a reload.
+- The CSV holds the table's rows.
+- axe passes on the tools in both themes.
+
+**Tests.**
+
+- **The server's:** `measure` on synthetic frames: areas exact, intensities known, counts of known points.
+- **Units:** the shoelace formula; µm at several zooms; the CSV against the table.
+- **Specs against a server:** a box drawn, measured, saved, and back after a reload.
+- **Broken on purpose:** the area without its absolute value: a polygon drawn clockwise measures negative, and the test fails.
+
+**Open questions.** None.
+
+---
+
+## P4.10b: Recognition's results
+
+| | |
+|---|---|
+| Changes | `web/`: `features/results/`, `features/viewer/` |
+| Depends on | P4.10a |
+| ADRs | — |
+| Gates | G1, G1w |
+| First estimate | code 450 (outlines in the view 200; the table and its links 150; densities and the summary 100) · tests 450 (units 300; specs 150) · examples 0 · docs-as-code 0 · glue 0 = **900** (1,170 at ×1.3) |
+
+**Goal.** Object recognition's results (P3.08) seen over their frame, and found from their table.
+
+**Scope.**
+
+- **Outlines,** the `annotations` artifact's polygons, drawn over the frame:
+  - only those in the view, so thousands stay quick;
+  - each with its label.
+- **The label images,** labels and cells, as layers with their opacity (P4.08b).
+- **The table,** the nuclei's:
+  - sorted by any column;
+  - a row centres the viewer on its cell;
+  - a cell clicked selects its row.
+- **Densities:** the count per mm² in the view and in the whole frame.
+- **The summary,** the result's report artifact, shown as text until P4.10d renders it.
+
+**Ideas from OScope.** Its W7.6: outlines drawn only in the view, a row that jumps to its cell, and the count per mm².
+
+**Out of scope.** Editing outlines; stain channels and scores, which no node makes yet.
+
+**Try it.** `cargo xtask app` with the Python nuclei extension (`TETERA_PYTHON=1`): run `nuclei.find` on a capture; its outlines over the frame; a row, and the view goes to its cell.
+
+**Done when.**
+
+- The outlines drawn equal the table's rows, across the frame.
+- A row and its cell find each other both ways.
+- Panning over thousands of outlines keeps the view at the camera's rate.
+
+**Tests.**
+
+- **Units:** the culling; a row and its cell; the density.
+- **Specs against a server,** on the fixture extension's artifacts: the outlines' count against the table's rows.
+- **Broken on purpose:** the culling's box off by a field: the unit test of what is drawn fails.
+
+**Open questions.** None.
+
+---
+
+## P4.10c: 3D, in VTK.js
+
+| | |
+|---|---|
+| Changes | `tetera-api` (`volume.rs`, bricks served at once); `web/`: `features/volume/`; `package.json` (VTK.js) |
+| Depends on | P4.10b |
+| ADRs | 0042, amended: 3D |
+| Gates | G1, G1w, G2 (the lock) |
+| First estimate | code 700 (the server's part 50; volumes, the cache and the slices 400; surfaces 250) · tests 550 (units 350; specs 200) · examples 0 · docs-as-code 0 · glue 10 = **1,260** (1,640 at ×1.3) |
+
+**Goal.** Volumes and depth maps seen in 3D, in the browser.
+
+**Scope.**
+
+- **VTK.js** (`@kitware/vtk.js`, approved by the owner, 2026-12-11), version at least two weeks old:
+  - in a chunk of its own, loaded when a 3D view first opens;
+  - an ESLint rule keeping its import in `features/volume/`.
+- **A volume** (a `volume` artifact, `volume.make`):
+  - its bricks read at the level that fits the screen;
+  - kept in the page in a cache of at most 256 MiB, the least used going first;
+  - ray-cast with a transfer function chosen from presets and an opacity ramp;
+  - three linked slices, read through the slice route;
+  - a clipping box.
+- **The server's limit on bricks made at once** (M3's hand-off): beyond it a brick waits its turn.
+- **A depth map as a surface:**
+  - its mesh built by the app, two triangles a square, with gaps left out;
+  - the heights exaggerated;
+  - a colour map;
+  - a profile along a line drawn on it.
+- **Without WebGL2:** the slices alone, as images.
+
+**Ideas from OScope.** Its ADR-0054:
+
+- VTK.js loaded on first use and kept to one folder;
+- the mesh built by the app and the profile sampled by it, so both are tested without a browser;
+- the level of detail kept within a few hundred thousand voxels.
+
+Its W7.8: a brick cache under a memory budget.
+
+**Out of scope.** Before-and-after views linked side by side; a transfer function drawn by hand.
+
+**Try it.** `cargo xtask app` with the volume extension: make a volume of a z range; open it in 3D; turn it; move a slice.
+
+**Done when.**
+
+- A volume opens and turns.
+- Its slices equal the server's slice route.
+- The cache stays within its budget.
+- Without WebGL2, the slices show, and say why.
+
+**Tests.**
+
+- **Units:** the mesh; the level chosen; the cache's eviction.
+- **Specs against a server,** on the fixture extension's volume: a slice's pixels against the route's.
+- **Broken on purpose:** the cache's budget ignored: its unit test fails.
+
+**Open questions.** None.
+
+---
+
+## P4.10d: Reports
+
+| | |
+|---|---|
+| Changes | `tetera-store`, `tetera-api` (reports), `tetera-workflows`; `web/`: `features/reports/` |
+| Depends on | P4.10c |
+| ADRs | 0043, amended: reports |
+| Gates | G1, G1w |
+| First estimate | code 750 (the server's part 450: a report's blocks, made into HTML that holds everything, Markdown's subset, templates; the page's part 300) · tests 650 (the server's 400; units 100; specs 150) · examples 0 · docs-as-code 0 · glue 0 = **1,400** (1,820 at ×1.3) |
+
+**Goal.** A dataset's results made into a report, seen in the app, and printed.
+
+**Scope.**
+
+- **A report** is a list of blocks:
+  - a heading;
+  - text, in a subset of Markdown: paragraphs, emphasis, lists and tables;
+  - a frame, with its region and look;
+  - an artifact: an image, a table, or annotations over their frame;
+  - a measurements table (P4.10a);
+  - a chart of a table's column, as a histogram or a series, in SVG.
+- **Templates:**
+  - JSON lists of blocks, filled from a dataset;
+  - two stock ones, *A dataset's summary* and *Recognition's summary*;
+  - the user's own, saved.
+- **`reports.make(template, dataset)`,** a compute job:
+  - it makes a `report` artifact holding `report.html`;
+  - the HTML holds everything it shows: images as data URIs, charts as SVG;
+  - it is served with `Content-Security-Policy: sandbox`;
+  - a report cancelled keeps nothing.
+- **The extensions' `report.md`** is rendered by the same Markdown subset.
+- **The page:**
+  - the templates;
+  - a template's blocks, edited as a list, P4.09a's way;
+  - *Make*, a job, and the report in a sandboxed frame;
+  - *Print*, the browser's, to PDF;
+  - the HTML to download.
+- **The PDF, printed from the HTML (Q92):**
+  - a print stylesheet: A4, margins, page breaks kept out of a figure or a table's row, and the frame's chrome hidden;
+  - Q38's answer, both forms from one template, holds: the HTML from the server, the PDF from it by the browser.
+  - A PDF made on the server, by Typst in process as Q38 thought, is a new class of dependency, and goes to the owner first; the report's model doesn't change if it comes later.
+
+**Ideas from OScope.** Its ADR-0030:
+
+- one model making every form of the report;
+- an HTML file that holds its images and charts;
+- served sandboxed;
+- a cancelled report keeping nothing.
+
+**Out of scope.** A template's own language; reports across datasets; a PDF made on the server.
+
+**Try it.** `cargo xtask app`: *Recognition's summary* on a nuclei result; the report shows; print it to PDF from the browser.
+
+**Done when.**
+
+- A report of every kind of block holds no address outside itself.
+- An extension's Markdown report renders.
+- A report prints to PDF from the browser, its figures whole on their pages.
+
+**Tests.**
+
+- **The server's:**
+  - every kind of block;
+  - nothing fetched from outside;
+  - Markdown's subset, case by case;
+  - a cancelled report keeps nothing.
+- **Units:** a template's blocks edited.
+- **Specs against a server:** a report made of a capture, its title in the frame.
+- **Broken on purpose:** an image left as a URL: the test of a report holding everything fails.
+
+**Open questions.** None; Typst on the server is the owner's to raise.
+
+---
+
+## P4.11a: Settings: the system, the display and the instrument's
+
+| | |
+|---|---|
+| Changes | `tetera-api` (`settings.rs`, the camera's, objective's and light's kept), `tetera-server`; `web/`: `features/settings/`, `features/theme/` |
+| Depends on | P4.10d |
+| ADRs | — |
+| Gates | G1, G1w |
+| First estimate | code 650 (the server's part 250: one restart needed with its reasons, the log filter back to the configuration's, a root changed alone, the instrument's state kept; the tab and its sections 400) · tests 650 (the server's 250; units 200; specs 200) · examples 0 · docs-as-code 0 · glue 0 = **1,300** (1,690 at ×1.3) |
+
+**Goal.** Tetera's settings changed in the Settings tab, and a change that waits for a restart said so, with the restart offered.
+
+**Scope.**
+
+- **The server:**
+  - `settings.restart_needed` gathers every change that waits for a restart: the roots, and the extensions' pending changes. Each comes with its reason.
+  - `set_log_filter(null)` goes back to the configuration's.
+  - `set_roots` changes only the root it is given. Today it clears the other.
+  - The objective fitted, the light, and the live view's camera settings are kept across a restart.
+  - A `changed` event when a setting changes.
+- **The Settings tab:** sections in a list:
+  - **System:**
+    - the data and scratch folders, applied at the next start;
+    - the log filter, with its reset;
+    - the restart needed, with its reasons and *Restart*, through Power's confirmation (P4.11d).
+  - **Display:**
+    - the theme and the accent, moved from the developer's gallery;
+    - a reset.
+
+    They are kept in the browser, as today.
+  - **Camera:** the white balance and the live view's defaults, each with its reset.
+  - **Stage:** the speed, with its reset.
+  - Calibration, the simulator and extensions come in P4.11b.
+
+**Ideas from OScope.** Its W8.1: a change waiting for a restart flagged, and the restart offered; display preferences reset to defaults; a list of sections.
+
+**Out of scope.**
+
+- The configuration file's own settings (`[server]`, `[simulator]`, `[jobs]`, `[python]`), read-only in About's details.
+- Exporting and importing settings.
+
+**Try it.** `cargo xtask app`, Settings:
+
+- set the log filter to `debug`, then reset it;
+- change the scratch folder: *restart needed*, saying why;
+- fit 10×, restart: still 10×.
+
+**Done when.**
+
+- Every change that waits for a restart is listed with its reason.
+- The log filter goes back to the configuration's.
+- One root changes alone.
+- The objective, the light and the camera's settings survive a restart.
+
+**Tests.**
+
+- **The server's:**
+  - the reasons;
+  - the filter's reset;
+  - one root changed alone;
+  - the instrument's state across a restart in the same folder.
+- **Units:** the sections; the resets.
+- **Specs against a server:** the log filter set and reset; the restart banner.
+- **Broken on purpose:** `set_roots` clearing the other root again: its test fails.
+
+**Open questions.** None.
+
+---
+
+## P4.11b: Calibration's wizard, the simulator, and extensions
+
+| | |
+|---|---|
+| Changes | `tetera-api` (`calibration.rs`); `web/`: `features/calibration/`, `features/simulator/`, `features/extensions/`, `api/` (the package's upload) |
+| Depends on | P4.11a |
+| ADRs | — |
+| Gates | G1, G1w |
+| First estimate | code 750 (the wizard 300; the simulator's section 150; extensions and their upload 300) · tests 700 (units 250; specs 450) · examples 0 · docs-as-code 0 · glue 0 = **1,450** (1,885 at ×1.3) |
+
+**Goal.** The instrument calibrated step by step from the app, the simulated sample set, and extensions installed.
+
+**Scope.**
+
+- **Calibration's wizard,** for the objective fitted:
+  - the steps from `calibration.steps`: dark, flat, pixel size and colour, each done or not;
+  - each a job, with its progress, retried if it fails;
+  - each step's words in the app's strings, by its part; the server's English isn't shown;
+  - the colour step loads the colour chart itself on the simulator (`simulation.load_target`), and unloads it after;
+  - the current set, with its version and parts, and the older versions to choose from.
+
+  The wizard's place is the server's, the steps done, so a reload or another page resumes it.
+- **The simulator,** shown only when the instrument is simulated:
+  - the sample: its seed, thickness and folds; *Load* and *Unload*;
+  - a target, the micrometer or the colour chart, at a place;
+  - faults to inject, for trying the app: the stage stalled, in alarm or at its limit, and the camera stalled; and *Clear*.
+- **Extensions:**
+  - each installed one: its name, version, publisher, licence, kind and what it adds (nodes, workflows, panels, permissions);
+  - enable, disable and remove, each pending until the next start (P4.11a's restart);
+  - a package uploaded: the file as the body, through `api/`, with its progress.
+
+**Ideas from OScope.** Its W8.2 and W8.3:
+
+- each routine a job;
+- the wizard's state the server's, so a reload resumes it;
+- retry.
+
+Its W8.5: extensions' panels as data alone.
+
+**Out of scope.** Viewing a calibration's master images; deleting a version.
+
+**Try it.** `cargo xtask app`, Settings:
+
+- *Calibration*: run the dark and the pixel size; reload mid-way, and the wizard is where it was;
+- *Simulator*: inject a stage alarm; the stage panel says it; home;
+- *Extensions*: upload a package; it waits for a restart.
+
+**Done when.**
+
+- The wizard runs dark and pixel size on the simulator, the pixel size within the simulator's truth.
+- A reload resumes the wizard at its step.
+- An injected fault shows where the app shows that fault.
+- An uploaded package is listed, pending.
+
+**Tests.**
+
+- **Units:** the wizard's steps from the server's; the upload's progress.
+- **Specs against a server:**
+  - the wizard's dark and pixel size, against the truth;
+  - a reload mid-way;
+  - a fault injected and cleared;
+  - the fixture extension uploaded.
+- **Broken on purpose:** the wizard's place kept in the page instead of read from the server: the reload's spec fails.
+
+**Open questions.** None.
+
+---
+
+## P4.11c: Logging, and About
+
+| | |
+|---|---|
+| Changes | `tetera-api` (`logs.rs`, `system.rs`, the licences' route), `tetera-server` (the build's commit); `web/`: `features/logging/`, `features/about/` |
+| Depends on | P4.11b |
+| ADRs | — |
+| Gates | G1, G1w |
+| First estimate | code 500 (the server's part 100: records after a sequence number, the build and uptime, the licences; the log's list 250; About 150) · tests 450 (the server's 100; units 250; specs 100) · examples 0 · docs-as-code 0 · glue 0 = **950** (1,235 at ×1.3) |
+
+**Goal.** Tetera's log read and followed in the app, and what Tetera is and runs on, with its licences.
+
+**Scope.**
+
+- **The server:**
+  - `logs.search` gains `after_seq`, so a gap in the tail is filled from the ring;
+  - `system` gains the build's commit and date, and the uptime;
+  - `/api/v1/about/licences` serves the Rust crates' notices (`THIRD_PARTY_NOTICES.md`) and the app's packages (`.packages.json`).
+- **The Logging tab:**
+  - a list of the ring's records, only those in view drawn, read with `search` on opening, then followed by the `record` event;
+  - filters: the least level, the target and text, applied to both;
+  - the tail followed while at the bottom; scrolled up, it holds, with *n new* and *Follow*;
+  - a gap in the sequence numbers filled by `search(after_seq)`;
+  - a record's fields shown on asking;
+  - the counts by level;
+  - the log files, each to download, when `[log] file` is set.
+- **About:**
+  - the version, the build and the uptime;
+  - the platform: the kernel, the distribution and WSL;
+  - the compute, GPU or CPU, and why;
+  - the memory and the disks;
+  - the licences: the server's crates and the app's packages;
+  - a link to the user's guide (P4.12b).
+
+**Ideas from OScope.** Its W4.2:
+
+- a list that draws only what shows;
+- a tail held when scrolled up, with a count of new records and a way back;
+- counts by level;
+- the files to download.
+
+Its user's guide: licences from the app's own packages.
+
+**Out of scope.** Changing the log filter (P4.11a); a search across the files.
+
+**Try it.** `cargo xtask app`: Logging, then change a setting in another tab: its record arrives; scroll up: the tail holds; About: the version and the licences.
+
+**Done when.**
+
+- A record made arrives at the tail.
+- A gap is filled.
+- A hundred thousand records scroll at the screen's rate.
+- About shows the build and the licences.
+
+**Tests.**
+
+- **The server's:** `after_seq`; the licences' route.
+- **Units:** the list over 100,000 records, only the window drawn; holding and following; a gap filled.
+- **Specs against a server:** a record at the tail; the filters.
+- **Broken on purpose:** the gap's filling taken out: its unit test fails.
+
+**Open questions.** None.
+
+---
+
+## P4.11d: Power, and Checkpoint G
+
+| | |
+|---|---|
+| Changes | `tetera-api` (`power.rs`); `web/`: `features/power/`, `api/` (the connection after a restart); `docs/m4/manual-tests.md` |
+| Depends on | P4.11c |
+| ADRs | — |
+| Gates | G1, G1w |
+| First estimate | code 300 (the server's part 50: refused during a hardware job, unless forced; the tab 250) · tests 350 (the server's 50; units 100; specs 200) · examples 0 · docs-as-code 0 · glue 0 = **650** (845 at ×1.3) |
+
+**Goal.** The service, WSL and the PC restarted or shut down from the app, each confirmed, and the app back by itself after a restart: Checkpoint G.
+
+**Scope.**
+
+- **The server:** a power action is refused while a hardware job runs, naming the job, unless forced.
+- **The Power tab:**
+  - each action, what it does and its commands, with *dry run* marked when it is one;
+  - `power.request`, then a dialog with the commands and the 30 s left to confirm, then `power.confirm`;
+  - the outcome;
+  - a refusal during a job, naming it, with *Force*.
+- **After restarting the service,** the app says *Restarting…* and reconnects by itself (P4.03b's connection).
+- **Checkpoint G,** the owner's: an entry in `docs/m4/manual-tests.md` covering Settings, Logging, About and Power.
+
+**Ideas from OScope.**
+
+- Its W4.3: actions confirmed, refused during a hardware job unless forced, the dry run shown, and the app back by itself after a restart.
+- Its ADR-0060: tests restart the server themselves, in its folder and on its port, as the end-to-end tests' fixture already can.
+
+**Out of scope.** Typing an action's name to confirm it: the dialog and the server's 30 s token are the confirmation.
+
+**Try it.** `cargo xtask app` (power is a dry run): *Restart the service*: the commands, confirm, the outcome; start a scan, then *Reboot*: refused, naming the scan.
+
+**Done when.**
+
+- Every action is confirmed and its outcome shown.
+- A refusal during a job names it.
+- The app reconnects after the server restarts.
+- Checkpoint G's entry is written, and run by the agent once.
+
+**Tests.**
+
+- **The server's:** refused during a job; forced.
+- **Units:** the dialog's countdown.
+- **Specs against a server:**
+  - a dry run requested and confirmed;
+  - the server restarted by the fixture, and the app back.
+- **Broken on purpose:** the job's guard taken out: its test fails.
+
+**Open questions.** None.
+
+---
+
+## P4.12a: Workflow tests, keyboard paths and Firefox
+
+| | |
+|---|---|
+| Changes | `web/` (`e2e/workflows/`, Playwright's configuration), `xtask` (G3's steps, `doctor`) |
+| Depends on | P4.11d |
+| ADRs | 0036, amended: workflows and Firefox |
+| Gates | G1, G1w, G2 (the gates' code) |
+| First estimate | code 200 (G3's steps and the doctor's check 150; Playwright's projects 50) · tests 950 (three checkpoints' workflows 600; the keyboard's paths 200; axe on every route and dialog 150) · examples 0 · docs-as-code 0 · glue 30 = **1,180** (1,535 at ×1.3) |
+
+**Goal.** Each checkpoint tested as a user would go through it, by keyboard too, in Chromium and Firefox.
+
+**Scope.**
+
+- **A workflow for each checkpoint,** from a clean data folder, at real distances on the simulator:
+  - **E:** start the live view, set the exposure, move, jog and halt, change the objective and the light, crop to an ROI, the overlays, and centre by double-click after calibrating the pixel size;
+  - **F:** capture, the card, the viewer, a stack, import, export, delete;
+  - **G:** a setting that waits for a restart, the log showing it, About, a power action as a dry run, and the restart.
+
+  Each workflow has one deliberate fault that it is shown to catch.
+- **The keyboard:** each workflow's main path walked by keyboard alone.
+- **axe** on every route and every dialog, in both themes, as a step of its own.
+- **Firefox (Q93):** build 1555, which Playwright 1.64.1 wants and which is already in its cache, for workflows E and F. `cargo xtask doctor` checks it.
+- **G3's web steps** gain `web workflows`, `web firefox` and `web axe`.
+
+**Ideas from OScope.** Its W10.1:
+
+- each checkpoint a suite, from clean data;
+- Chromium for all of them, other browsers for the main paths;
+- one deliberate fault each;
+- its workflow tests found five bugs the phases' own had missed.
+
+**Out of scope.** WebKit: the owner's browsers are Chromium's and Firefox's (Q49).
+
+**Try it.** `cargo xtask gate milestone`'s web steps alone: `cargo xtask web workflows`, then `cargo xtask web firefox`.
+
+**Done when.**
+
+- The three workflows pass three times in a row in Chromium.
+- E and F pass in Firefox.
+- Each workflow fails on its deliberate fault.
+- axe passes on every route and dialog.
+
+**Tests.** These are the tests. **Broken on purpose:** each workflow's fault, recorded in the notes.
+
+**Open questions.** None.
+
+---
+
+## P4.12b: Baselines, budgets, the user's guide, and the close
+
+| | |
+|---|---|
+| Changes | `web/` (`e2e/baselines/`, the budgets' measures), `xtask` (`perf` for the app); `docs/user-guide/`, `docs/m4/retrospective.md`, `docs/m4/manual-tests.md` |
+| Depends on | P4.12a |
+| ADRs | 0036, amended: baselines and the app's budgets |
+| Gates | G1, G1w, G2, **G3** |
+| First estimate | code 350 (the budgets' measures 300; the baselines' fixtures 50) · tests 300 (sixteen baselines and their fixtures) · examples 0 · docs-as-code 0 · glue 20 = **670** (870 at ×1.3) |
+
+**Goal.** Milestone 4 closed: its pictures fixed, its budgets measured, its user's guide written, G3 passed, and its retrospective.
+
+**Scope.**
+
+- **Baselines (Q49):**
+  - one per tab in each theme, sixteen;
+  - fixed data and a fixed seed, in Chromium on Linux;
+  - the live frame masked, as its noise changes.
+
+  A token's colour changed breaks the baselines that use it, shown once.
+- **The app's budgets (Q94),** measured by `cargo xtask perf`'s app part, not in the end-to-end tests:
+
+  | Measure | Budget |
+  |---|---|
+  | The entry's bundle, gzipped | ≤ 100 kB |
+  | The largest chunk, gzipped | ≤ 300 kB |
+  | The whole app, gzipped | ≤ 1,200 kB |
+  | The first frame after opening the Control tab | ≤ 2 s |
+  | A cold deep zoom, sharp, the median of 20 | ≤ 150 ms |
+  | The live view's rate | the camera's |
+  | Exposure to the page | ≤ 100 ms (§6.15) |
+
+- **The user's guide,** `docs/user-guide/`:
+  - one page a tab;
+  - a page of the keys;
+  - its links checked by the docs' gate.
+- **The close:**
+  - **G3:** every step on a fresh clone, with the workflows, Firefox, axe and the baselines;
+  - **the retrospective:** `docs/m4/retrospective.md`, as M3's;
+  - **the milestone's demo:** an entry in `docs/m4/manual-tests.md`, the owner's.
+
+**Ideas from OScope.** Its ADR-0059: the budgets and their figures, kept out of the end-to-end tests. Its W10.2: baselines on fixed data, broken once by a token's change. Its W10.4: one page of the guide a tab.
+
+**Out of scope.** Baselines of every dialog; the heap's growth over an hour.
+
+**Try it.** `cargo xtask perf --app`: the budgets' table; `npx playwright test e2e/baselines` in `web/`.
+
+**Done when.**
+
+- Every budget is measured and met, or missed and explained.
+- The baselines pass three times in a row and break on a token's change.
+- The guide covers every tab.
+- G3 passes, and the retrospective is written.
+
+**Tests.** The baselines; the budgets' measures' own units. **Broken on purpose:** a token's colour changed, and the baselines that use it fail.
+
+**Open questions.** None.
+
+---
+
 ## Questions this spec answers
 
 The agent's answers, under the owner's standing approval; the owner can change any.
@@ -1325,3 +2662,19 @@ The agent's answers, under the owner's standing approval; the owner can change a
 - **Q79. The connection's state.** **From the `status` Thing's socket,** which brings its status each second. A health route isn't added.
 - **Q80. Licences in the app.** **Two tiers, as OScope's:** what ships follows deny.toml's list, with 0BSD and MIT-0 read as public domain. The tools may also be MPL-2.0. Anything else goes to the owner.
 - **Q81. ADR numbers.** **Moved up by one,** since ADR-0034 went to M3's shared code, with one more for serving and testing the app (P4.01b).
+
+P4.06 to P4.12's, answered by the agent under the owner's standing approval of 2026-12-11:
+
+- **Q82. A change to the camera while it streams.** **The server stops the stream, configures the camera and starts it again,** as a scan's `restore` does, so one write changes a live camera. It is refused while a job holds the camera. Today's refusal would have every page stop and start the stream around each change.
+- **Q83. How the instrument's settings reach the pages.** **As read-only data properties beside the functional ones, kept from the HAL's events,** sent to every observer at once. teta-wot observes data properties only; a mirror needs nothing upstream (Q51), and the functional properties keep their API.
+- **Q84. A jog's safety.** **A watchdog in the stage Thing:** its page renews a jog every 200 ms, and a jog not renewed within its `hold_ms` (500 ms) stops. The Thing's, not a driver's, so every stage has it.
+- **Q85. The instrument during a hardware job.** **Held by the job:** a move, a jog, homing, the objective and the light are refused, naming the job. Halt is never refused.
+- **Q86. µm without a calibration.** **Nominal,** from the sensor's pitch, the binning and the objective's magnification, and marked so; the calibration's whenever there is one.
+- **Q87. Forms from schemas.** **Tetera's own renderer,** in `ui/`, for the subset the extensions' schemas use, with JSON text for the rest, and the server's check the last word. A form library would bring its own components and still not read `oneOf` as schemars writes it.
+- **Q88. Viewing a dataset's frames.** **Each frame developed and tiled on the server when first asked,** kept in scratch under a budget. A pyramid made for every frame as it is saved would double a scan's disk.
+- **Q89. Uploads.** **The file as the request's body,** staged in scratch by an id, with a size limit and a scratch reserve. Multipart would need a parser and carries nothing more.
+- **Q90. Deleting.** **At once, after a dialog that lists what goes;** no trash. A trash would need its own quota and clean-up; it can come later.
+- **Q91. Where annotations and measurements live.** **On the server, in a `workspace` Thing:** annotations as artifacts whose maker is the user, kept with their dataset and seen by every page; measurements made by the server on the developed frame.
+- **Q92. A report's PDF.** **Printed from the report's HTML by the browser,** with a print stylesheet, so Q38's two forms come from one template. A PDF made on the server, by Typst, is a new class of dependency, for the owner.
+- **Q93. Firefox.** **Playwright's own build,** 1555 for Playwright 1.64.1, approved by the owner on 2026-12-11, for the workflows of Checkpoints E and F (P4.12a).
+- **Q94. The app's budgets.** **OScope's figures,** measured by `cargo xtask perf` outside the end-to-end tests (P4.12b). A budget missed is explained, not hidden.
