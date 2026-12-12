@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-10
-- Phase: P4.02b; amended in P4.02b′ (2026-12-10): buttons, checkboxes and switches, decisions 10 to 13; in P4.02c (2026-12-10): choosers, tooltips, and what is drawn at the page's root, decisions 14 to 17; and in P4.02c′ (2026-12-10): dialogs and notices, decisions 18 to 21
+- Phase: P4.02b; amended in P4.02b′ (2026-12-10): buttons, checkboxes and switches, decisions 10 to 13; in P4.02c (2026-12-10): choosers, tooltips, and what is drawn at the page's root, decisions 14 to 17; in P4.02c′ (2026-12-10): dialogs and notices, decisions 18 to 21; and in P4.07c (2026-12-12): a form from a schema, decisions 22 to 25
 
 ## Context
 
@@ -66,6 +66,14 @@
     - **F8 takes the focus to the first.** Escape on a notice closes it alone; whether by Escape or its button, the focus passes to the next, or back where it was.
 21. **A warning has a colour of its own,** `--warning`, promised as a line, 3 to 1, on what a page and what floats sit on, as success's and danger's are.
 
+22. **A form from a JSON Schema is ours,** `ui/schema/`, for the schemas schemars and Tetera's Python make (M4's Q87): objects, switches, numbers, texts, choices, one of a few objects told apart by a constant, lists, fixed arrays, null or left out, and references, with what stands beside one said over what it refers to. **Anything else is typed as JSON,** and so is a schema where it begins again in itself. The reading is a module of its own, with no Vue in it.
+23. **What must be given comes first, in `required`'s order,** which is the order its author declared: schemars sorts the properties by name. The rest goes under *More settings*, where there are two or more of it. Labels are titles, or names with their unit said as one; descriptions are hints.
+24. **A value typed is never guessed at:**
+    - what is required and has no default starts empty, and is lacking until it is typed;
+    - what may be unset is so when it is emptied, or by a choice or a button of its own: null where the schema takes null, left out where it may be;
+    - **`check`, before it is sent,** says at each field what it lacks, opens what hides the first, and takes the focus to it.
+25. **The server's check is the last word.** Its refusal is shown whole: at the field it names, in code marks or in words after *its*, which takes the focus; or above the form, read out, if it names none, or two. **What sends a form stands beside it:** under it, it moves from under a press as what the last field lacked is said no more.
+
 ## Consequences
 
 - **Gains:**
@@ -100,6 +108,8 @@
 - **`<input type="number">`:** browsers show and take the decimal separator by locale, give an empty value for one they can't read rather than refusing it, and draw spin buttons under 24 px.
 - **Ids passed by hand** from a field to its control: each page would wire them, and one forgotten leaves a control unnamed.
 - **A form library:** a new class of dependency for what provide and inject do here.
+- **A form library that reads schemas:** it would bring components of its own beside these, and not read `oneOf` as schemars writes it.
+- **The schema checked in the browser too,** by a validator: the server checks it in the extension's own code, which knows more than the schema says; two would differ.
 - **`<input type="checkbox">`, drawn by our own styles:** it has no switch and no read-only state either, so the guard would be ours as it is; reka-ui gives a switch its role and both their states to style, and the same library is P4.02c's choosers and what floats.
 - **reka-ui's `SelectValue`** for the select's field: the placeholder flashed after each choice.
 - **reka-ui's `Toast`** for the notices: each closed on any Escape in the window, and dropped the focus when it went.

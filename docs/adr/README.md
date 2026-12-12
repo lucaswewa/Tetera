@@ -43,7 +43,7 @@ The [plan's §10](../implementation-plan.md#10-planned-adrs) lists the ADRs stil
 | [0035](0035-the-web-app.md) | The web app: its layers, state, routing and checks | Accepted | P4.01a; amended in P4.01a′ |
 | [0036](0036-serving-the-app-and-testing-it-end-to-end.md) | Serving the app, and testing it end to end | Accepted | P4.01b |
 | [0037](0037-design-tokens-and-themes.md) | Design tokens and themes | Accepted | P4.02a, amended in P4.02a′ |
-| [0038](0038-components-on-reka-ui.md) | Components on reka-ui | Accepted | P4.02b, amended in P4.02b′, P4.02c and P4.02c′ |
+| [0038](0038-components-on-reka-ui.md) | Components on reka-ui | Accepted | P4.02b, amended in P4.02b′, P4.02c, P4.02c′ and P4.07c |
 | [0039](0039-the-typed-client-and-live-properties.md) | The typed client and live properties | Accepted | P4.03a, amended in P4.03a′, P4.03b and P4.03b′ |
 | [0040](0040-the-preview-client.md) | The preview client | Accepted | P4.05a; amended in P4.05a′, P4.05b, P4.05b′ and P4.05b″ |
 | [0041](0041-controlling-the-instrument-from-the-app.md) | Controlling the instrument from the app | Accepted | P4.06a, amended in P4.06a′, P4.06b, P4.06b′, P4.06c, P4.06c′, P4.06c″ and P4.07b″ |

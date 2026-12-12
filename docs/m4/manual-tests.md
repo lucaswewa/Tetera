@@ -612,3 +612,17 @@ The owner runs this. The agent ran it once at P4.06c″, from a script driving C
 - [ ] Stop the server by its id — expect 8312 free.
 - [ ] `cargo test -p tetera-api --lib halt` — expect 3 passed. In `web/`, `npx playwright test e2e/focus.spec.ts` — expect 6 passed.
 - [ ] **Broken on purpose:** in `crates/tetera-api/src/stage.rs`, take the line that spawns `end_jobs` out of `halt` — expect `cargo test -p tetera-api --lib a_halt` to fail in both its tests and, after `cargo build -p tetera-server`, `npx playwright test e2e/focus.spec.ts -g Escape` to fail. Put it back.
+
+## P4.07c: A form from a schema
+
+- **Prerequisites:** the server built for release, `cargo build --release -p tetera-server`, the app, `npm run build` in `web/`, and the extensions packed: `cargo run -p tetera-kit -- pack extensions/rust/ext-scans extensions/rust/ext-zstack --into <a folder>`.
+- [ ] A release server on 8312 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, serving `web/dist`, its process's id kept. Open `http://127.0.0.1:8312/#/dev/gallery/schemas` — expect *every kind*: a field of each kind, and the value they make beside them.
+- [ ] *Check* — expect *Needed* at each field that is empty and must not be, and the focus on *Name*. By keyboard alone, fill them — expect each *Needed* to go, the value to follow, and *Check* to say *It lacks nothing.*
+- [ ] In *Points*, *Add* twice, and move the last up — expect the focus on its arrow, and what was typed to go with it. Remove one — expect the focus on the next one's cross.
+- [ ] *More settings*, *Crop*, *Set* — expect its three fields; *Clear* — expect *Unset*, and null in the value. Empty *Settle, ms* — expect the same.
+- [ ] `scans.raster`, *Autofocus*, *Every* — expect *Tiles* under it, and gone with *First*. Type `its settle is 0 ms or more, not -1` as a refusal — expect *More settings* to open, and *Settle* in the focus with those words; `the stage is busy` — expect it above the form.
+- [ ] Install the packages (`curl -X POST -H 'content-type: application/octet-stream' --data-binary @<file> http://127.0.0.1:8312/extensions/packages`), start the server again by its id, and make a project on the Scan tab. Fill `scans.raster` with it and an area of 900 × 200 µm, and run `workflows.run` on `#/dev/things/workflows` with the value made — expect it accepted, and two frames.
+- [ ] Stop the server by its id — expect 8312 free.
+- [ ] In `web/`, `npm test` — expect 861 passed. `npx playwright test e2e/schemas.spec.ts` — expect 5 passed.
+- [ ] `npm run screenshots -- p4.07c` — expect `scans.raster` and `scans.positions`, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `web/src/ui/schema/schema.ts`, have `resolved` return `[schema, within]` at once — expect `npm test -- src/ui/schema src/features/dev` to fail in 11 tests, `scans.raster`'s among them. Put it back.

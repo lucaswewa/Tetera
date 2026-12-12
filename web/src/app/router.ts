@@ -48,6 +48,11 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
         name: 'dev-overlays',
         component: () => import('../features/dev/OverlaysPage.vue'),
       },
+      {
+        path: '/dev/gallery/schemas',
+        name: 'dev-schemas',
+        component: () => import('../features/dev/SchemasPage.vue'),
+      },
       // The developer's page of Things (P4.03a′), each Thing at its own address.
       {
         path: '/dev/things/:thing?',

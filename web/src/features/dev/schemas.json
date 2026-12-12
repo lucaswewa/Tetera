@@ -1,0 +1,1506 @@
+{
+  "every kind": {
+    "title": "Every kind",
+    "type": "object",
+    "required": [
+      "name",
+      "count",
+      "place",
+      "mode",
+      "light",
+      "at",
+      "points",
+      "tags",
+      "size",
+      "turned",
+      "raw"
+    ],
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "A text."
+      },
+      "count": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100,
+        "default": 4,
+        "description": "A count, 1 to 100."
+      },
+      "place": {
+        "$ref": "#/$defs/Place",
+        "description": "An object, in one of its own."
+      },
+      "mode": {
+        "enum": ["fast", "slow"],
+        "description": "One of a few."
+      },
+      "light": {
+        "$ref": "#/$defs/Light",
+        "default": "lamp",
+        "description": "One of a few, each with what it is."
+      },
+      "at": {
+        "$ref": "#/$defs/At",
+        "default": {
+          "at": "every"
+        },
+        "description": "One of a few objects, told apart by a tag."
+      },
+      "points": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/Place"
+        },
+        "minItems": 1,
+        "description": "A list of objects, one at least."
+      },
+      "tags": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "A list of texts, none at first."
+      },
+      "size": {
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "minItems": 2,
+        "maxItems": 2,
+        "description": "Two numbers."
+      },
+      "turned": {
+        "type": "boolean",
+        "description": "On or off."
+      },
+      "raw": {
+        "description": "Anything, as JSON."
+      },
+      "settle_ms": {
+        "type": ["number", "null"],
+        "minimum": 0,
+        "default": null,
+        "description": "A number that may be null."
+      },
+      "note": {
+        "type": "string",
+        "description": "A text that may be left out."
+      },
+      "sure": {
+        "type": ["boolean", "null"],
+        "default": null,
+        "description": "On, off, or neither."
+      },
+      "colour": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Light"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "A choice that may be null."
+      },
+      "crop": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Place"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "An object that may be null."
+      },
+      "window": {
+        "type": ["array", "null"],
+        "items": {
+          "type": "number"
+        },
+        "minItems": 2,
+        "maxItems": 2,
+        "default": null,
+        "description": "Two numbers, or null."
+      }
+    },
+    "$defs": {
+      "Place": {
+        "type": "object",
+        "description": "A place.",
+        "required": ["x", "y"],
+        "properties": {
+          "x": {
+            "type": "number",
+            "description": "Its x, µm."
+          },
+          "y": {
+            "type": "number"
+          },
+          "z": {
+            "type": ["number", "null"],
+            "default": null
+          }
+        }
+      },
+      "Light": {
+        "oneOf": [
+          {
+            "const": "lamp",
+            "type": "string",
+            "description": "The lamp."
+          },
+          {
+            "const": "none",
+            "type": "string",
+            "description": "No light."
+          }
+        ]
+      },
+      "At": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["at"],
+            "properties": {
+              "at": {
+                "const": "never"
+              }
+            },
+            "description": "Never."
+          },
+          {
+            "type": "object",
+            "required": ["at", "tiles"],
+            "properties": {
+              "at": {
+                "const": "every"
+              },
+              "tiles": {
+                "type": "integer",
+                "minimum": 1,
+                "default": 3,
+                "description": "How many apart."
+              }
+            },
+            "description": "Every so many."
+          }
+        ]
+      }
+    }
+  },
+  "fixture.keeps": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Acts",
+    "description": "What the workflow does, in turn.",
+    "type": "object",
+    "properties": {
+      "acts": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/Act"
+        }
+      }
+    },
+    "additionalProperties": false,
+    "required": ["acts"],
+    "$defs": {
+      "Act": {
+        "description": "One thing the workflow does.",
+        "oneOf": [
+          {
+            "description": "Starts dataset `name`, of one frame.",
+            "type": "object",
+            "properties": {
+              "dataset": {
+                "type": "string"
+              }
+            },
+            "required": ["dataset"],
+            "additionalProperties": false
+          },
+          {
+            "description": "Adds a frame to it.",
+            "type": "string",
+            "const": "frame"
+          },
+          {
+            "description": "Finishes it.",
+            "type": "string",
+            "const": "finish"
+          },
+          {
+            "description": "Makes an artifact.",
+            "type": "object",
+            "properties": {
+              "make": {
+                "$ref": "#/$defs/Make"
+              }
+            },
+            "required": ["make"],
+            "additionalProperties": false
+          },
+          {
+            "description": "Writes a pyramid by regions.",
+            "type": "object",
+            "properties": {
+              "regions": {
+                "$ref": "#/$defs/ByRegions"
+              }
+            },
+            "required": ["regions"],
+            "additionalProperties": false
+          },
+          {
+            "description": "Writes a volume plane by plane.",
+            "type": "object",
+            "properties": {
+              "planes": {
+                "$ref": "#/$defs/ByPlanes"
+              }
+            },
+            "required": ["planes"],
+            "additionalProperties": false
+          },
+          {
+            "description": "Fails.",
+            "type": "string",
+            "const": "fail"
+          }
+        ]
+      },
+      "Make": {
+        "description": "An artifact to make.",
+        "type": "object",
+        "properties": {
+          "artifact": {
+            "description": "What it is, as the SDK's type says. A report's `\"#0\"` shows the first one finished."
+          },
+          "parts": {
+            "description": "The parts to give: each its number, its samples' type and how many there are.",
+            "type": "array",
+            "items": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "integer",
+                  "format": "uint32",
+                  "minimum": 0
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer",
+                  "format": "uint",
+                  "minimum": 0
+                }
+              ],
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "default": []
+          },
+          "leave": {
+            "description": "Leaves it open until the run ends, and never finishes it.",
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "required": ["artifact"]
+      },
+      "ByRegions": {
+        "description": "A pyramid to write by regions.",
+        "type": "object",
+        "properties": {
+          "name": {
+            "description": "Its name.",
+            "type": "string"
+          },
+          "size": {
+            "description": "Its largest level's width and height.",
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "channels": {
+            "description": "Its channels.",
+            "type": "integer",
+            "format": "uint8",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "sample": {
+            "description": "Its samples' type.",
+            "type": "string"
+          },
+          "dataset": {
+            "description": "The dataset it names, if it names one.",
+            "type": ["string", "null"],
+            "default": null
+          },
+          "regions": {
+            "description": "The regions to give, in turn: each its top left, and its width and height.",
+            "type": "array",
+            "items": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "uint32",
+                    "minimum": 0
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "uint32",
+                    "minimum": 0
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                }
+              ],
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "default": []
+          },
+          "tiles": {
+            "description": "Or tiles of this side over the whole picture, row by row, as the progress says.",
+            "type": ["integer", "null"],
+            "format": "uint32",
+            "minimum": 0,
+            "default": null
+          },
+          "leave": {
+            "description": "Leaves it open until the run ends, and never finishes it.",
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "required": ["name", "size", "channels", "sample"]
+      },
+      "ByPlanes": {
+        "description": "A volume to write plane by plane.",
+        "type": "object",
+        "properties": {
+          "name": {
+            "description": "Its name.",
+            "type": "string"
+          },
+          "size": {
+            "description": "Its width, height and planes.",
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "channels": {
+            "description": "Its channels.",
+            "type": "integer",
+            "format": "uint8",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "sample": {
+            "description": "Its samples' type.",
+            "type": "string"
+          },
+          "pixel_size_um": {
+            "description": "A pixel's side, µm, if it is known.",
+            "type": ["number", "null"],
+            "format": "double",
+            "default": null
+          },
+          "z_step_um": {
+            "description": "From one plane to the next, µm, if it is known.",
+            "type": ["number", "null"],
+            "format": "double",
+            "default": null
+          },
+          "dataset": {
+            "description": "The dataset it names, if it names one.",
+            "type": ["string", "null"],
+            "default": null
+          },
+          "leave": {
+            "description": "Leaves it open until the run ends, and never finishes it.",
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "required": ["name", "size", "channels", "sample"]
+      }
+    }
+  },
+  "fixture.does": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Params",
+    "description": "What to do.",
+    "oneOf": [
+      {
+        "description": "Each call once, and what each said.",
+        "type": "object",
+        "properties": {
+          "does": {
+            "type": "string",
+            "const": "tour"
+          },
+          "x": {
+            "description": "Where to, in x, µm: 0 or more.",
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "additionalProperties": false,
+        "required": ["does", "x"]
+      },
+      {
+        "description": "Takes `count` frames, keeping `kept` of them, the camera binned `binning` times if\ngiven (P3.09a).",
+        "type": "object",
+        "properties": {
+          "does": {
+            "type": "string",
+            "const": "frames"
+          },
+          "count": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "kept": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "binning": {
+            "type": ["integer", "null"],
+            "format": "uint32",
+            "minimum": 0,
+            "default": null
+          }
+        },
+        "additionalProperties": false,
+        "required": ["does", "count", "kept"]
+      },
+      {
+        "description": "Moves until it is cancelled, then ends as it should.",
+        "type": "object",
+        "properties": {
+          "does": {
+            "type": "string",
+            "const": "moves"
+          }
+        },
+        "required": ["does"],
+        "additionalProperties": false
+      },
+      {
+        "description": "Moves until it is cancelled, then says that all is well.",
+        "type": "object",
+        "properties": {
+          "does": {
+            "type": "string",
+            "const": "glosses"
+          }
+        },
+        "required": ["does"],
+        "additionalProperties": false
+      },
+      {
+        "description": "Goes on for `ms` after it is cancelled.",
+        "type": "object",
+        "properties": {
+          "does": {
+            "type": "string",
+            "const": "lingers"
+          },
+          "ms": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false,
+        "required": ["does", "ms"]
+      },
+      {
+        "description": "Says it is cancelled, when it isn't.",
+        "type": "object",
+        "properties": {
+          "does": {
+            "type": "string",
+            "const": "fibs"
+          }
+        },
+        "required": ["does"],
+        "additionalProperties": false
+      },
+      {
+        "description": "Fails.",
+        "type": "object",
+        "properties": {
+          "does": {
+            "type": "string",
+            "const": "fails"
+          }
+        },
+        "required": ["does"],
+        "additionalProperties": false
+      },
+      {
+        "description": "Panics.",
+        "type": "object",
+        "properties": {
+          "does": {
+            "type": "string",
+            "const": "panics"
+          }
+        },
+        "required": ["does"],
+        "additionalProperties": false
+      },
+      {
+        "description": "Only logs, and gives its result.",
+        "type": "object",
+        "properties": {
+          "does": {
+            "type": "string",
+            "const": "nothing"
+          }
+        },
+        "required": ["does"],
+        "additionalProperties": false
+      },
+      {
+        "description": "On the GPU (P3.06b): a buffer of `bytes`, the first of them written and read back; the\nbuffer never freed, if it `leaks`, for the host to free at the run's end; and held\nuntil the run is cancelled, if it `holds`.",
+        "type": "object",
+        "properties": {
+          "does": {
+            "type": "string",
+            "const": "gpu"
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "leaks": {
+            "type": "boolean",
+            "default": false
+          },
+          "holds": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "required": ["does", "bytes"]
+      }
+    ]
+  },
+  "zoom.pyramid": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "What to make a pyramid of.",
+    "properties": {
+      "band_rows": {
+        "default": null,
+        "description": "The rows written at once: as many as a region holds, in whole chunks of 512 when it\nholds as many, if not given.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": ["integer", "null"]
+      },
+      "dataset": {
+        "description": "The dataset's ID, or a result's.",
+        "type": "string"
+      },
+      "frame": {
+        "default": 0,
+        "description": "The frame, from 0.",
+        "format": "uint64",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "name": {
+        "default": null,
+        "description": "The pyramid's name: the dataset's, and the frame's number, if not given.",
+        "type": ["string", "null"]
+      },
+      "recipe": {
+        "default": null,
+        "description": "The recipe the frame is read through: raw, as the camera took it, if not given.",
+        "type": ["string", "null"]
+      }
+    },
+    "required": ["dataset"],
+    "title": "Params",
+    "type": "object"
+  },
+  "depth.map": {
+    "$defs": {
+      "Device": {
+        "description": "Where `depth.map` runs (P3.06b).",
+        "oneOf": [
+          {
+            "const": "auto",
+            "description": "The GPU, if the library was built with its kernels and the server lends one with room\nfor the stack's buffers; else the CPU, the result saying why.",
+            "type": "string"
+          },
+          {
+            "const": "cpu",
+            "description": "The CPU.",
+            "type": "string"
+          },
+          {
+            "const": "gpu",
+            "description": "The GPU; else the run fails, saying why.",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Which stack, and how.",
+    "properties": {
+      "dataset": {
+        "description": "The z-stack's dataset ID.",
+        "type": "string"
+      },
+      "device": {
+        "$ref": "#/$defs/Device",
+        "description": "Where it runs: `auto`, the GPU when it can, else the CPU; `cpu`; or `gpu`, else it\nfails. `auto` when not given."
+      },
+      "min_confidence": {
+        "default": 0.2,
+        "description": "The least confidence of a depth, from 0 to 1: a pixel whose peak rises above its\ncurve's floor by less than this fraction of the peak is marked. 0.2 when not given.",
+        "format": "double",
+        "type": "number"
+      },
+      "recipe": {
+        "default": "raw-to-colour",
+        "description": "The recipe each plane is read through: one that gives 8-bit colour.",
+        "type": "string"
+      },
+      "spacing": {
+        "default": null,
+        "description": "The pixels between those each second difference takes, from 1 to 50: when not given,\n`λ / NA` at the sample, with λ 0.55 µm and NA the objective's, in pixels, rounded; or\n1 if the dataset doesn't say its objective.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": ["integer", "null"]
+      },
+      "tile": {
+        "default": null,
+        "description": "The tile, by name, such as `r1c2`, if the dataset is a tiled z-stack: its frames are\nthose named for it.",
+        "type": ["string", "null"]
+      },
+      "window_radius": {
+        "default": null,
+        "description": "The focus measure's window: this many pixels either side of each pixel, from 1 to 100;\ntwice the spacing when not given.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": ["integer", "null"]
+      }
+    },
+    "required": ["dataset"],
+    "title": "Params",
+    "type": "object"
+  },
+  "histo.overview": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "`histo.overview`'s parameters.",
+    "properties": {
+      "binning": {
+        "default": 2,
+        "description": "The camera's binning, 1 to 8: 2 when not given.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "close_um": {
+        "default": 50.0,
+        "description": "The radius of the disc the tissue is closed by, µm, 0 to 500: gaps and bays in it\nnarrower than the disc are filled. 50 when not given.",
+        "format": "double",
+        "type": "number"
+      },
+      "exposure_ms": {
+        "default": null,
+        "description": "The frames' exposure, ms: the camera's, when not given.",
+        "format": "double",
+        "type": ["number", "null"]
+      },
+      "focus_inset_um": {
+        "default": 100.0,
+        "description": "How far into the tissue each focus point lies from its glass, at least, µm, 0 to 5,000:\n100 when not given.",
+        "format": "double",
+        "type": "number"
+      },
+      "focus_points": {
+        "default": 16,
+        "description": "How many points the focus map focuses at, at most, 0 to 100: 0 for no map. 16 when not\ngiven (P3.09a′).",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "focus_range": {
+        "default": null,
+        "description": "How far each focus point's search reaches either side of the surface so far, in depths\nof field, more than 0 and at most 20: the stock search's 8 when not given.",
+        "format": "double",
+        "type": ["number", "null"]
+      },
+      "holes_um2": {
+        "default": 100000.0,
+        "description": "Holes in the tissue up to this are filled, µm², 0 to 10⁸: 100,000 when not given.",
+        "format": "double",
+        "type": "number"
+      },
+      "least": {
+        "default": 0.05,
+        "description": "The least optical density tissue has, 0 to 3: the level is never below it. 0.05 when\nnot given.",
+        "format": "double",
+        "type": "number"
+      },
+      "margin_um": {
+        "default": 100.0,
+        "description": "How far each region's box reaches beyond its tissue, µm, 0 to 5,000: 100 when not given.",
+        "format": "double",
+        "type": "number"
+      },
+      "name": {
+        "description": "The dataset's name.",
+        "type": "string"
+      },
+      "overlap": {
+        "default": 0.05,
+        "description": "The least share of a tile's field that overlaps its neighbour's, 0 to 0.5: 0.05 when\nnot given.",
+        "format": "double",
+        "type": "number"
+      },
+      "pixel_um": {
+        "default": 10.0,
+        "description": "The overview's pixel, µm, 1 to 100 and at least a binned frame's: 10 when not given.",
+        "format": "double",
+        "type": "number"
+      },
+      "project": {
+        "description": "The project the dataset of tiles goes into.",
+        "type": "string"
+      },
+      "settle_ms": {
+        "default": null,
+        "description": "How long the stage has been still when a frame's exposure starts, ms: 50 when not given.",
+        "format": "double",
+        "type": ["number", "null"]
+      },
+      "smallest_um2": {
+        "default": 10000.0,
+        "description": "Parts of the tissue smaller are removed, µm², 0 to 10⁸: 10,000 when not given.",
+        "format": "double",
+        "type": "number"
+      },
+      "x0": {
+        "description": "One corner of the slide's rectangle: its x, µm.",
+        "format": "double",
+        "type": "number"
+      },
+      "x1": {
+        "description": "The opposite corner's x, µm.",
+        "format": "double",
+        "type": "number"
+      },
+      "y0": {
+        "description": "Its y, µm.",
+        "format": "double",
+        "type": "number"
+      },
+      "y1": {
+        "description": "Its y, µm.",
+        "format": "double",
+        "type": "number"
+      },
+      "z": {
+        "default": null,
+        "description": "The overview's one z, µm: where the stage is, when not given.",
+        "format": "double",
+        "type": ["number", "null"]
+      }
+    },
+    "required": ["project", "name", "x0", "y0", "x1", "y1"],
+    "title": "OverviewParams",
+    "type": "object"
+  },
+  "histo.scan": {
+    "$defs": {
+      "OverviewParams": {
+        "additionalProperties": false,
+        "description": "`histo.overview`'s parameters.",
+        "properties": {
+          "binning": {
+            "default": 2,
+            "description": "The camera's binning, 1 to 8: 2 when not given.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "close_um": {
+            "default": 50.0,
+            "description": "The radius of the disc the tissue is closed by, µm, 0 to 500: gaps and bays in it\nnarrower than the disc are filled. 50 when not given.",
+            "format": "double",
+            "type": "number"
+          },
+          "exposure_ms": {
+            "default": null,
+            "description": "The frames' exposure, ms: the camera's, when not given.",
+            "format": "double",
+            "type": ["number", "null"]
+          },
+          "focus_inset_um": {
+            "default": 100.0,
+            "description": "How far into the tissue each focus point lies from its glass, at least, µm, 0 to 5,000:\n100 when not given.",
+            "format": "double",
+            "type": "number"
+          },
+          "focus_points": {
+            "default": 16,
+            "description": "How many points the focus map focuses at, at most, 0 to 100: 0 for no map. 16 when not\ngiven (P3.09a′).",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "focus_range": {
+            "default": null,
+            "description": "How far each focus point's search reaches either side of the surface so far, in depths\nof field, more than 0 and at most 20: the stock search's 8 when not given.",
+            "format": "double",
+            "type": ["number", "null"]
+          },
+          "holes_um2": {
+            "default": 100000.0,
+            "description": "Holes in the tissue up to this are filled, µm², 0 to 10⁸: 100,000 when not given.",
+            "format": "double",
+            "type": "number"
+          },
+          "least": {
+            "default": 0.05,
+            "description": "The least optical density tissue has, 0 to 3: the level is never below it. 0.05 when\nnot given.",
+            "format": "double",
+            "type": "number"
+          },
+          "margin_um": {
+            "default": 100.0,
+            "description": "How far each region's box reaches beyond its tissue, µm, 0 to 5,000: 100 when not given.",
+            "format": "double",
+            "type": "number"
+          },
+          "name": {
+            "description": "The dataset's name.",
+            "type": "string"
+          },
+          "overlap": {
+            "default": 0.05,
+            "description": "The least share of a tile's field that overlaps its neighbour's, 0 to 0.5: 0.05 when\nnot given.",
+            "format": "double",
+            "type": "number"
+          },
+          "pixel_um": {
+            "default": 10.0,
+            "description": "The overview's pixel, µm, 1 to 100 and at least a binned frame's: 10 when not given.",
+            "format": "double",
+            "type": "number"
+          },
+          "project": {
+            "description": "The project the dataset of tiles goes into.",
+            "type": "string"
+          },
+          "settle_ms": {
+            "default": null,
+            "description": "How long the stage has been still when a frame's exposure starts, ms: 50 when not given.",
+            "format": "double",
+            "type": ["number", "null"]
+          },
+          "smallest_um2": {
+            "default": 10000.0,
+            "description": "Parts of the tissue smaller are removed, µm², 0 to 10⁸: 10,000 when not given.",
+            "format": "double",
+            "type": "number"
+          },
+          "x0": {
+            "description": "One corner of the slide's rectangle: its x, µm.",
+            "format": "double",
+            "type": "number"
+          },
+          "x1": {
+            "description": "The opposite corner's x, µm.",
+            "format": "double",
+            "type": "number"
+          },
+          "y0": {
+            "description": "Its y, µm.",
+            "format": "double",
+            "type": "number"
+          },
+          "y1": {
+            "description": "Its y, µm.",
+            "format": "double",
+            "type": "number"
+          },
+          "z": {
+            "default": null,
+            "description": "The overview's one z, µm: where the stage is, when not given.",
+            "format": "double",
+            "type": ["number", "null"]
+          }
+        },
+        "required": ["project", "name", "x0", "y0", "x1", "y1"],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "`histo.scan`'s parameters.",
+    "properties": {
+      "exposure_ms": {
+        "default": null,
+        "description": "The tiles' exposure, ms: the camera's, when not given.",
+        "format": "double",
+        "type": ["number", "null"]
+      },
+      "overlap": {
+        "default": 0.1,
+        "description": "The least share of a tile's field that overlaps its neighbour's, for the stitch, 0.05 to\n0.5: 0.1 when not given.",
+        "format": "double",
+        "type": "number"
+      },
+      "overview": {
+        "$ref": "#/$defs/OverviewParams",
+        "description": "The overview, the tissue and the focus map, as `histo.overview` takes them. Its project\ntakes every dataset of the scan; its name is the overview's, and each region's is that\nname, a comma and `region N`."
+      },
+      "radius_px": {
+        "default": null,
+        "description": "How far off the stage may be, in pixels along each axis, for the stitch: more than 0, and\nthe stitch's own, 64, when not given.",
+        "format": "double",
+        "type": ["number", "null"]
+      }
+    },
+    "required": ["overview"],
+    "title": "ScanParams",
+    "type": "object"
+  },
+  "samples.spiral_scan": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "`samples.spiral_scan`'s parameters.",
+    "properties": {
+      "frames": {
+        "description": "How many frames, from 1 to 10,000.",
+        "format": "uint64",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "name": {
+        "description": "The dataset's name.",
+        "type": "string"
+      },
+      "project": {
+        "description": "The project the dataset goes into.",
+        "type": "string"
+      },
+      "spacing_um": {
+        "default": null,
+        "description": "How far apart the spiral's turns are, and the frames along it, µm: nine tenths of the\nframe's shorter side when not given. The first frames are closer, as the spiral is most\ncurled in its middle.",
+        "format": "double",
+        "type": ["number", "null"]
+      }
+    },
+    "required": ["project", "name", "frames"],
+    "title": "Params",
+    "type": "object"
+  },
+  "scans.raster": {
+    "$defs": {
+      "Autofocus": {
+        "description": "When a raster autofocuses.",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "description": "Never: every tile at the raster's z.",
+            "properties": {
+              "at": {
+                "const": "never",
+                "type": "string"
+              }
+            },
+            "required": ["at"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "At the first tile; the rest at its focus.",
+            "properties": {
+              "at": {
+                "const": "first",
+                "type": "string"
+              }
+            },
+            "required": ["at"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "At every `tiles`th tile, the first included; those after at its focus.",
+            "properties": {
+              "at": {
+                "const": "every",
+                "type": "string"
+              },
+              "tiles": {
+                "description": "How many tiles apart, 1 or more.",
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": ["at", "tiles"],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "`scans.raster`'s parameters.",
+    "properties": {
+      "approach_um": {
+        "default": null,
+        "description": "How far below each row's start the stage comes from, in x and in y, µm: 20 when not\ngiven.",
+        "format": "double",
+        "type": ["number", "null"]
+      },
+      "autofocus": {
+        "$ref": "#/$defs/Autofocus",
+        "default": {
+          "at": "first"
+        },
+        "description": "When to autofocus: at the first tile, when not given."
+      },
+      "name": {
+        "description": "The dataset's name.",
+        "type": "string"
+      },
+      "overlap": {
+        "description": "What neighbouring tiles share, a fraction of the field: 0 to 0.5.",
+        "format": "double",
+        "type": "number"
+      },
+      "project": {
+        "description": "The project the dataset goes into.",
+        "type": "string"
+      },
+      "settle_ms": {
+        "default": null,
+        "description": "How long the stage has been still when a frame's exposure starts, ms: 50 when not given.",
+        "format": "double",
+        "type": ["number", "null"]
+      },
+      "x0": {
+        "description": "One corner's x, µm.",
+        "format": "double",
+        "type": "number"
+      },
+      "x1": {
+        "description": "The opposite corner's x, µm.",
+        "format": "double",
+        "type": "number"
+      },
+      "y0": {
+        "description": "Its y, µm.",
+        "format": "double",
+        "type": "number"
+      },
+      "y1": {
+        "description": "Its y, µm.",
+        "format": "double",
+        "type": "number"
+      },
+      "z": {
+        "default": null,
+        "description": "The z the tiles are taken at, µm, until a focus is found: where the stage is, when not\ngiven.",
+        "format": "double",
+        "type": ["number", "null"]
+      }
+    },
+    "required": ["project", "name", "x0", "y0", "x1", "y1", "overlap"],
+    "title": "RasterParams",
+    "type": "object"
+  },
+  "scans.positions": {
+    "$defs": {
+      "Place": {
+        "additionalProperties": false,
+        "description": "A place to take a frame at.",
+        "properties": {
+          "name": {
+            "description": "Its name, which its frame is given: up to 64 characters, not blank, and no other\nplace's.",
+            "type": "string"
+          },
+          "x": {
+            "description": "Its x, µm.",
+            "format": "double",
+            "type": "number"
+          },
+          "y": {
+            "description": "Its y, µm.",
+            "format": "double",
+            "type": "number"
+          },
+          "z": {
+            "description": "Its z, µm: when not given, the last focus found, or else where the stage was at the\nstart.",
+            "format": "double",
+            "type": ["number", "null"]
+          }
+        },
+        "required": ["name", "x", "y"],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "`scans.positions`' parameters.",
+    "properties": {
+      "approach_um": {
+        "default": null,
+        "description": "How far below each place the stage comes from, in x and in y, µm: 20 when not given.",
+        "format": "double",
+        "type": ["number", "null"]
+      },
+      "autofocus": {
+        "default": false,
+        "description": "Whether to autofocus at each place: not, when not given.",
+        "type": "boolean"
+      },
+      "name": {
+        "description": "The dataset's name.",
+        "type": "string"
+      },
+      "places": {
+        "description": "The places, in the order taken: from 1 to 1,000.",
+        "items": {
+          "$ref": "#/$defs/Place"
+        },
+        "type": "array"
+      },
+      "project": {
+        "description": "The project the dataset goes into.",
+        "type": "string"
+      },
+      "settle_ms": {
+        "default": null,
+        "description": "How long the stage has been still when a frame's exposure starts, ms: 50 when not given.",
+        "format": "double",
+        "type": ["number", "null"]
+      }
+    },
+    "required": ["project", "name", "places"],
+    "title": "PositionsParams",
+    "type": "object"
+  },
+  "stitch.mosaic": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "What to stitch, and how.",
+    "properties": {
+      "band_rows": {
+        "default": null,
+        "description": "The rows of the mosaic blended at once: as many as 256 MiB holds, in whole chunks of\n512, if not given.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": ["integer", "null"]
+      },
+      "dataset": {
+        "description": "The scan's dataset ID.",
+        "type": "string"
+      },
+      "name": {
+        "default": null,
+        "description": "The mosaic's name: the scan's, stitched, if not given.",
+        "type": ["string", "null"]
+      },
+      "radius_px": {
+        "default": 64.0,
+        "description": "How far off the stage may be, in pixels along each axis.",
+        "format": "double",
+        "type": "number"
+      },
+      "recipe": {
+        "default": "raw-to-colour",
+        "description": "The recipe each tile is read through: one that gives 8-bit colour.",
+        "type": "string"
+      }
+    },
+    "required": ["dataset"],
+    "title": "Params",
+    "type": "object"
+  },
+  "volume.make": {
+    "$defs": {
+      "Crop": {
+        "additionalProperties": false,
+        "description": "A box, µm: x and y from the frame's left and top edges, z from the stack's lowest plane.",
+        "properties": {
+          "at_um": {
+            "description": "Its corner: x, y and z.",
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "size_um": {
+            "description": "Its width, height and depth, each above 0.",
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          }
+        },
+        "required": ["at_um", "size_um"],
+        "type": "object"
+      },
+      "Values": {
+        "description": "What each voxel holds.",
+        "oneOf": [
+          {
+            "const": "colour",
+            "description": "The plane's colour through the recipe: 3 channels of 8 bits.",
+            "type": "string"
+          },
+          {
+            "const": "absorbance",
+            "description": "Its optical density, the mean of its channels': 1 channel of 32-bit floats, from 0 for\nglass to 3.",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Which stack, and how.",
+    "properties": {
+      "crop": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Crop"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The box to keep, µm; the whole stack if not given."
+      },
+      "dataset": {
+        "description": "The z-stack's dataset ID.",
+        "type": "string"
+      },
+      "recipe": {
+        "default": "raw-to-colour",
+        "description": "The recipe each plane is read through: one that gives 8-bit colour.",
+        "type": "string"
+      },
+      "tile": {
+        "default": null,
+        "description": "The tile, by name, such as `r1c2`, if the dataset is a tiled z-stack: its frames are\nthose named for it.",
+        "type": ["string", "null"]
+      },
+      "values": {
+        "$ref": "#/$defs/Values",
+        "default": "colour",
+        "description": "What each voxel holds: `colour`, by default, or `absorbance`."
+      }
+    },
+    "required": ["dataset"],
+    "title": "Params",
+    "type": "object"
+  },
+  "zstack.tiled": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "`zstack.tiled`'s parameters.",
+    "properties": {
+      "approach_um": {
+        "default": null,
+        "description": "How far below each row's start the stage comes from, in x and in y, µm: 20 when not\ngiven.",
+        "format": "double",
+        "type": ["number", "null"]
+      },
+      "check_every": {
+        "default": null,
+        "description": "A check every so many tiles, 1 or more: every 4th when not given.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": ["integer", "null"]
+      },
+      "check_range": {
+        "default": null,
+        "description": "How far a check searches either side of its prediction, in depths of field: more than 0\nand at most 20; 2 when not given.",
+        "format": "double",
+        "type": ["number", "null"]
+      },
+      "name": {
+        "description": "The dataset's name.",
+        "type": "string"
+      },
+      "overlap": {
+        "default": null,
+        "description": "What neighbouring tiles share, a fraction of the field: 0 to 0.5; 0.1 when not given.",
+        "format": "double",
+        "type": ["number", "null"]
+      },
+      "planes": {
+        "default": null,
+        "description": "How many planes each stack has: odd, from 1 to 101; 11 when not given.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": ["integer", "null"]
+      },
+      "project": {
+        "description": "The project the dataset goes into.",
+        "type": "string"
+      },
+      "settle_ms": {
+        "default": null,
+        "description": "How long the stage has been still when a frame's exposure starts, ms: 50 when not given.",
+        "format": "double",
+        "type": ["number", "null"]
+      },
+      "step_um": {
+        "default": null,
+        "description": "From one plane to the next, µm: more than 0 and at most 100; half the depth of field\nwhen not given.",
+        "format": "double",
+        "type": ["number", "null"]
+      },
+      "tiles": {
+        "description": "How many tiles across, up x, and how many rows, up y: 1 or more each.",
+        "items": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxItems": 2,
+        "minItems": 2,
+        "type": "array"
+      },
+      "x": {
+        "description": "The first tile's middle, µm: the grid's least x.",
+        "format": "double",
+        "type": "number"
+      },
+      "y": {
+        "description": "Its y: the grid's least y.",
+        "format": "double",
+        "type": "number"
+      },
+      "z": {
+        "default": null,
+        "description": "The z the first tile's autofocus searches about, µm: where the stage is, when not given.",
+        "format": "double",
+        "type": ["number", "null"]
+      }
+    },
+    "required": ["project", "name", "x", "y", "tiles"],
+    "title": "TiledParams",
+    "type": "object"
+  },
+  "samples.py_spiral_scan": {
+    "type": "object",
+    "properties": {
+      "project": {
+        "type": "string",
+        "description": "The project the dataset goes into."
+      },
+      "name": {
+        "type": "string",
+        "description": "The dataset's name."
+      },
+      "frames": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000,
+        "description": "How many frames."
+      },
+      "spacing_um": {
+        "type": ["number", "null"],
+        "minimum": 0.001,
+        "maximum": 1000000.0,
+        "description": "How far apart the spiral's turns are, and the frames along it, µm: nine tenths of the frame's shorter side when not given. The first frames are closer, as the spiral is most curled in its middle.",
+        "default": null
+      }
+    },
+    "required": ["project", "name", "frames"],
+    "additionalProperties": false
+  },
+  "samples.py_regions_panel": {
+    "type": "object",
+    "properties": {
+      "level": {
+        "type": "number",
+        "title": "Level",
+        "description": "Pixels above it are in a region.",
+        "default": 128
+      },
+      "smallest": {
+        "type": "integer",
+        "title": "Smallest",
+        "description": "The fewest pixels in a region.",
+        "default": 4,
+        "minimum": 1,
+        "maximum": 1000000
+      }
+    }
+  },
+  "samples.regions_panel": {
+    "type": "object",
+    "properties": {
+      "level": {
+        "type": "number",
+        "title": "Level",
+        "description": "Pixels above it are in a region.",
+        "default": 128
+      },
+      "smallest": {
+        "type": "integer",
+        "title": "Smallest",
+        "description": "The fewest pixels in a region.",
+        "default": 4,
+        "minimum": 1,
+        "maximum": 1000000
+      }
+    }
+  }
+}
