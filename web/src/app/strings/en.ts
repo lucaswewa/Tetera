@@ -266,6 +266,43 @@ export default {
     exposures: { live: "The live view's", own: "The scan's own" },
     liveNow: '{ms} ms now',
     exposureMs: "The scan's exposure, ms",
+    form: "The scan's form",
+    start: 'Start the scan',
+    needsProject: 'Choose a project, or make one, for the scan to go in.',
+    run: {
+      label: 'The scan',
+      queued: 'Waiting for the job before it to end.',
+      running: 'Scanning.',
+      pausing: 'Pausing at the next position.',
+      paused: 'Paused: the stage holds where it is.',
+      cancelling: 'Cancelling.',
+      cancelled: 'Cancelled.',
+      failed: {
+        tile: 'Failed at tile {at} of {n}: {why}',
+        plane: 'Failed at plane {at} of {n}: {why}',
+      },
+      done: {
+        tile: 'Done: one tile in {time}, as “{name}” in {project}. | Done: {n} tiles in {time}, as “{name}” in {project}.',
+        plane:
+          'Done: one plane in {time}, as “{name}” in {project}. | Done: {n} planes in {time}, as “{name}” in {project}.',
+      },
+      at: {
+        tile: 'Tile {at} of {n}, about {left} left',
+        plane: 'Plane {at} of {n}, about {left} left',
+      },
+      kept: {
+        tile: 'No tile of {of} was taken. | One tile of {of} is kept. | {taken} tiles of {of} are kept.',
+        plane:
+          'No plane of {of} was taken. | One plane of {of} is kept. | {taken} planes of {of} are kept.',
+      },
+      lost: 'Nothing of it is kept.',
+      progress: 'How much of the scan is done',
+      pause: 'Pause',
+      resume: 'Resume',
+      cancel: 'Cancel',
+      open: 'Open in the Gallery',
+      clear: 'Back to the plan',
+    },
     asking: 'Asking what it will take.',
     unsettled: 'What it will take is said once every field is right.',
     refused: "This scan can't be done: {why}",

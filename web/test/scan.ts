@@ -2,17 +2,20 @@
 // was asked, or refused in the server's words, each request kept, or held until released; and what
 // a plan is made from, the stage, the camera, the objective and its calibration, which the test
 // sets and their sockets tell; and the projects, one made or refused in the server's words, and
-// the disks (P4.07a″). The descriptions are those recorded.
+// the disks (P4.07a″); and a scan run (P4.07b), its job and each step as the test has them told.
+// The descriptions are those recorded.
 import { shallowRef } from 'vue'
 import { API } from '../src/api/client'
 import { CONNECTION, type ConnectionState } from '../src/api/connection'
 import { SOCKETS } from '../src/api/sockets'
 import type { components } from '../src/api/schema'
 import type { Plan, PlanRequest } from '../src/features/scan/form'
+import type { Running } from '../src/features/scan/run'
 import type { Disk } from '../src/features/scan/warnings'
 import answers from './answers.json'
 import { CAPABILITIES, CONFIGURED, OBJECTIVES, type calibrationFor, type Objective } from './camera'
 import { answering, response, type Recorded } from './fetch'
+import { job } from './jobs'
 import { fakeSockets, valueOf } from './sockets'
 import { STAGE, START } from './stage'
 import things from './things.json'
@@ -60,14 +63,28 @@ export function planOf(
   }
 }
 
+/** Job `j1`'s scan of `plan` at its `index`th tile, from 0, as the server tells it; with `null`,
+ * at none of them. */
+export function stepOf(plan: Plan, index: number | null, told: Partial<Running> = {}): Running {
+  const of = plan.positions.length
+  const tile = index === null ? null : { index, of, planned: plan.positions[index]! }
+  const message = index === null ? 'written' : `tile ${index + 1} of ${of}`
+  return { job: 'j1', done: (index ?? of) / of, message, tile, paused: false, ...told }
+}
+
+/** Job `j1`, a scan. */
+export const scanJob = (given: Parameters<typeof job>[0] = {}) =>
+  job({ id: 'j1', kind: 'hardware', name: 'scan', state: 'running', ...given })
+
 /**
  * A server that plans scans as `world` has it, each call kept in `asked` and each plan's request
  * in `planned`; and the world the app's stores need, to `provide`. `holding` holds the plans until
- * `release`, which lets the `n`th go.
+ * `release`, which lets the `n`th go. Each scan's request is kept in `started`.
  */
 export function scanWorld() {
   const asked: string[] = []
   const planned: PlanRequest[] = []
+  const started: unknown[] = []
   /** Each plan's call's signal, aborted once the app has given it up. */
   const signals: AbortSignal[] = []
   const world = {
@@ -86,6 +103,12 @@ export function scanWorld() {
       { role: 'data', path: '/data', total: 2 ** 40, free: 2 ** 39 },
       { role: 'scratch', path: '/scratch', total: 2 ** 40, free: 2 ** 39 },
     ] as Disk[],
+    /** The scan's job, as it stands; none, and the server knows of none. */
+    job: scanJob() as ReturnType<typeof job> | undefined,
+    /** The running scan's plan. */
+    running: null as Plan | null,
+    /** Why the action at a path is refused, if it is. */
+    refuses: {} as Record<string, string>,
     /** What each path's answer waits for, if for anything. */
     slow: {} as Record<string, Promise<void>>,
     holding: false,
@@ -103,6 +126,15 @@ export function scanWorld() {
     if (path === '/objective/current') return response(json(world.objective))
     if (path === '/calibration/current') return response(json(world.calibration))
     if (path === '/jobs/active') return response(json([]))
+    if (path === '/scan/running') return response(json(null))
+    if (path === '/scan/plan') return response(json(world.running))
+    if (/^\/(scan\/(scan|pause|resume)|jobs\/(get|cancel))$/.test(path)) {
+      if (path === '/scan/scan') started.push(await request.json())
+      const why = world.refuses[path] ?? (world.job === undefined ? 'not_found: no job j1' : '')
+      if (why !== '') return refused(path, why)
+      const output = path === '/scan/scan' || path === '/jobs/get' ? world.job : null
+      return response(json({ ...answers.completed.body, action: path, output }, 201))
+    }
     if (path === '/system/disks') return response(json(world.disks))
     if (path === '/datasets/projects') return response(json(world.projects))
     if (path === '/datasets/create_project' && request.method === 'POST') {
@@ -135,5 +167,5 @@ export function scanWorld() {
     fake.last(thing).tell(valueOf(property, value))
   /** Lets the plan held `n`th go. */
   const release = (n: number) => world.held[n]?.()
-  return { world, asked, planned, signals, api, state, fake, provide, tell, release }
+  return { world, asked, planned, started, signals, api, state, fake, provide, tell, release }
 }

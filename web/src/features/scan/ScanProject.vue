@@ -3,7 +3,7 @@
 // dataset's name. A name the server refuses is refused at the field, in its words, with the
 // dialog still open; one made is chosen. The list is read again now and then, as another page or
 // an extension may make one.
-import { computed, ref } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { act } from '../../api/actions'
 import { useApi } from '../../api/client'
@@ -24,7 +24,8 @@ const EVERY = 10_000
 const { t } = useI18n()
 const api = useApi()
 const things = useThings()
-const { form } = useScan()
+const scan = useScan()
+const { form } = scan
 const projects = useProperty('datasets', 'projects', EVERY)
 
 const options = computed(() =>
@@ -32,6 +33,17 @@ const options = computed(() =>
     value: name,
     label: name,
   })),
+)
+
+/** The choice and the button. A scan to be started with no project chosen says so here, and takes
+ * the focus to what can give it one (P4.07b). */
+const where = useTemplateRef('where')
+const needed = computed(() =>
+  scan.unplaced > 0 && form.project === '' ? t('scan.needsProject') : undefined,
+)
+watch(
+  () => scan.unplaced,
+  () => where.value?.querySelector<HTMLElement>('button:not(:disabled)')?.focus(),
 )
 
 const open = ref(false)
@@ -64,8 +76,8 @@ async function make(): Promise<void> {
 </script>
 
 <template>
-  <div class="where">
-    <Field data-field="project" :label="t('scan.project')">
+  <div ref="where" class="where">
+    <Field data-field="project" :label="t('scan.project')" :error="needed">
       <Select
         v-model="form.project"
         :options="options"
@@ -91,11 +103,15 @@ async function make(): Promise<void> {
 </template>
 
 <style scoped>
-/* The choice, and the button level with its box. */
+/* The choice, and the button level with its box, whatever is under it. */
 .where {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
+  align-items: start;
   gap: var(--space-2);
+}
+
+.where > :deep(.button) {
+  margin-block-start: calc(1lh + var(--space-1));
 }
 </style>

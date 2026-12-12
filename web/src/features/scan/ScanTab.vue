@@ -3,8 +3,10 @@
 // long the form is, what the scan will take: the server's plan. It is asked as the tab opens, and
 // again 300 ms after the last change to anything it is made from: the form, where the stage is,
 // the objective, its pixel size, the live view's exposure, and the server, back after being lost.
-// Under it, what may spoil the scan (P4.07a″), and the plan drawn (P4.07a′).
-import { computed, onMounted, onScopeDispose, watch } from 'vue'
+// Under it, what may spoil the scan (P4.07a″), and the plan drawn (P4.07a′). Started, the scan is
+// shown in the plan's place until it is put away or the form is changed (P4.07b); while it runs the
+// form waits, and no plan is asked for, as the stage goes from tile to tile.
+import { computed, nextTick, onMounted, onScopeDispose, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useCalibration } from '../../api/calibration'
 import { useConnection } from '../../api/connection'
@@ -12,11 +14,16 @@ import { useProperty } from '../../api/live'
 import type { components } from '../../api/schema'
 import { CAPABILITIES_EVERY, type Capabilities, type Position } from '../../api/stage'
 import PaneLayout from '../../ui/PaneLayout.vue'
+import Button from '../../ui/Button.vue'
+import { useNotices } from '../../ui/notices'
 import { isPlaced, place, request } from './form'
 import PlanLine from './PlanLine.vue'
 import PlanView from './PlanView.vue'
 import PlanWarnings from './PlanWarnings.vue'
+import { filled, type Running } from './run'
+import { useRuns } from './runs'
 import ScanForm from './ScanForm.vue'
+import ScanRun from './ScanRun.vue'
 import { useScan } from './store'
 import { free, size, warnings, type Disk } from './warnings'
 
@@ -28,12 +35,16 @@ const DISKS_EVERY = 10_000
 
 const { t } = useI18n()
 const scan = useScan()
+const runs = useRuns()
+const notices = useNotices()
 const connection = useConnection()
 const position = useProperty('stage', 'position')
 const capabilities = useProperty('stage', 'capabilities', CAPABILITIES_EVERY)
 const camera = useProperty('camera', 'configured')
 const sensor = useProperty('camera', 'capabilities', CAPABILITIES_EVERY)
 const disks = useProperty('system', 'disks', DISKS_EVERY)
+const running = useProperty('scan', 'running')
+const active = useProperty('jobs', 'active')
 const { objective, geometry, nominal } = useCalibration()
 
 const at = computed(() => position.state.value?.value as Position | undefined)
@@ -77,29 +88,90 @@ watch(
       geometry.value?.camera_to_stage,
       (camera.state.value?.value as Configured | null | undefined)?.exposure,
       connection.state.value === 'online',
+      runs.busy,
     ]),
-  () => scan.askSoon(),
+  () => (runs.busy ? scan.stop() : scan.askSoon()),
 )
-onMounted(() => void scan.ask())
+onMounted(() => {
+  if (!runs.busy) void scan.ask()
+})
+
+// The run, told as the server says it; its end read as its job leaves the active ones.
+watch(
+  () => running.state.value?.value as Running | null | undefined,
+  (now) => runs.tell(now),
+  { immediate: true },
+)
+watch(
+  () => active.state.value?.value as { id: string }[] | undefined,
+  (now) => now && void runs.settle(now),
+  { immediate: true },
+)
+// One that is over makes way for the plan of a form that was changed.
+watch(
+  () => JSON.stringify(request(scan.form)),
+  () => runs.clear(),
+)
+
+// A button that goes as the scan starts, ends or is put away leaves the focus by its line.
+const beside = useTemplateRef('beside')
+watch([() => runs.run?.job, () => runs.busy], async () => {
+  if (beside.value?.contains(document.activeElement) !== true) return
+  await nextTick()
+  if (beside.value?.contains(document.activeElement) !== true) beside.value?.focus()
+})
+
+/** Starts the scan planned, if it has a project to go in. */
+async function start(): Promise<void> {
+  if (plan.value === undefined) return
+  if (scan.form.project === '') {
+    scan.unplaced += 1
+    return
+  }
+  try {
+    await runs.start(scan.form, plan.value)
+  } catch (e) {
+    notices.refused(e)
+  }
+}
 onScopeDispose(() => scan.stop())
 </script>
 
 <template>
-  <PaneLayout>
+  <PaneLayout :held="runs.busy ? t('scan.form') : undefined">
     <template #pane>
       <h1>{{ t('tabs.scan.title') }}</h1>
       <p v-if="at === undefined || caps === undefined || !isPlaced(scan.form)" class="waiting">
         {{ t('scan.waiting') }}
       </p>
-      <ScanForm v-else :at="at" :caps="caps" />
+      <ScanForm v-else :at="at" :caps="caps" :held="runs.busy" />
     </template>
     <div class="planned">
-      <div class="said">
-        <PlanLine :size="needs" />
-        <PlanWarnings :warnings="spoilt" />
+      <div ref="beside" class="said" tabindex="-1">
+        <ScanRun v-if="runs.run" :run="runs.run" />
+        <template v-else>
+          <div class="start">
+            <PlanLine :size="needs" />
+            <Button
+              kind="primary"
+              :label="t('scan.start')"
+              :disabled="scan.state !== 'planned'"
+              @click="start"
+            />
+          </div>
+          <PlanWarnings :warnings="spoilt" />
+        </template>
       </div>
       <PlanView
-        v-if="at && caps && plan"
+        v-if="runs.run && at && caps && runs.run.plan"
+        :plan="runs.run.plan"
+        :at="at"
+        :caps="caps"
+        :stale="false"
+        :filled="filled(runs.run)"
+      />
+      <PlanView
+        v-else-if="!runs.run && at && caps && plan"
         :plan="plan"
         :at="at"
         :caps="caps"
@@ -121,6 +193,13 @@ onScopeDispose(() => scan.stop())
 .said {
   display: grid;
   justify-items: start;
+}
+
+.start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
 }
 
 .waiting {

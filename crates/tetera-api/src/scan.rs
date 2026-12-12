@@ -148,6 +148,15 @@ impl ScanThing {
         Ok(())
     }
 
+    /// The running scan's plan (P4.07b): its positions in their order, which `running`'s `tile`
+    /// counts in, so a page opened in the middle of a scan can draw it; `null` when none runs.
+    #[property]
+    async fn plan(&self) -> Option<Plan> {
+        lock(&self.current)
+            .as_ref()
+            .and_then(|(_, control)| control.plan().cloned())
+    }
+
     /// The plan a scan of `pattern` makes from where the stage is: its positions, its grid,
     /// the field of view, and its estimated time and what that is made of. Nothing moves. The
     /// rest as `scan` takes them. Refused without an objective fitted, or with a request a

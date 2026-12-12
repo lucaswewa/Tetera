@@ -47,10 +47,16 @@ export function viewBox({ x, y, width, height }: Box, margin = 0): string {
   return [x - margin, y - margin, width + 2 * margin, height + 2 * margin].map(short).join(' ')
 }
 
-/** The tiles, each its field's rectangle about its place, in the plan's order. */
-export function tilesPath({ positions, field: [width = 0, height = 0] }: Plan): string {
+/** The tiles, each its field's rectangle about its place, in the plan's order; or those of them
+ * from `from` to before `to`, counted from 0. */
+export function tilesPath(
+  { positions, field: [width = 0, height = 0] }: Plan,
+  from = 0,
+  to = positions.length,
+): string {
   const [w, h] = [short(width), short(height)]
   return positions
+    .slice(from, to)
     .map((p) => `M${short(p.x - width / 2)} ${short(p.y - height / 2)}h${w}v${h}h${-w}z`)
     .join('')
 }
@@ -75,4 +81,13 @@ export function ruler({ positions, pattern }: Plan): Ruler {
   const spare = most > least ? 0 : step / 2
   const [foot, top] = [least - spare, most + spare]
   return { foot, top, down: (z) => (top - z) / (top - foot) }
+}
+
+/** A z pattern's planes from `from` to before `to`, each a line across a drawing 100 wide and
+ * 1000 high. */
+export function planesPath({ positions }: Plan, { down }: Ruler, from = 0, to = positions.length) {
+  return positions
+    .slice(from, to)
+    .map((p) => `M0 ${Number((down(p.z) * 1_000).toFixed(3))}H100`)
+    .join('')
 }

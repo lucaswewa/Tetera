@@ -568,6 +568,7 @@ fn a_scan_paused_waits_and_resumed_goes_on() {
     let mut resuming = None;
     let mut held_at = Vec::new();
     assert_eq!(control.tile(), None, "none before its first");
+    assert_eq!(control.plan(), None, "nor a plan before it begins");
     let r = scan(
         &b.rig(),
         &request(three_by_two()),
@@ -596,6 +597,7 @@ fn a_scan_paused_waits_and_resumed_goes_on() {
     .unwrap();
     resuming.unwrap().join().unwrap();
     assert_eq!(r.tiles.len(), 6);
+    assert_eq!(control.plan(), Some(&r.plan));
     assert!(paused_seen >= 2, "{paused_seen}");
     // Held, it is at the tile it takes next.
     assert!(held_at.iter().all(|t| *t == Some((3, 6))), "{held_at:?}");

@@ -33,7 +33,12 @@ import { useScan } from './store'
 type Camera = components['schemas']['camera_capabilities_value']
 type Configured = components['schemas']['camera_configured_value']
 
-const props = defineProps<{ at: Position; caps: Capabilities }>()
+const props = defineProps<{
+  at: Position
+  caps: Capabilities
+  /** Whether a scan runs (P4.07b): the form waits. */
+  held: boolean
+}>()
 
 const { t } = useI18n()
 const { form } = useScan()
@@ -82,7 +87,7 @@ function choose(exposure: string): void {
 </script>
 
 <template>
-  <div class="form">
+  <fieldset class="form" :disabled="held" :aria-label="t('scan.form')">
     <Field data-field="pattern" :label="t('scan.pattern')">
       <ToggleGroup
         :model-value="form.kind"
@@ -196,13 +201,17 @@ function choose(exposure: string): void {
       :range="exposures"
     />
     <ScanProject />
-  </div>
+  </fieldset>
 </template>
 
 <style scoped>
 .form {
   display: grid;
   gap: var(--space-3);
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
 /* A place's fields, and *Here* level with their boxes, whatever is under them. */

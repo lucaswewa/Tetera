@@ -568,3 +568,20 @@ The owner runs this. The agent ran it once at P4.06c″, from a script driving C
 - [ ] In `web/`, `npm test` — expect 722 passed. `npx playwright test e2e/scan.spec.ts` — expect 9 passed.
 - [ ] `npm run screenshots -- p4.07a3` — expect a project's name refused, and an area with both warnings, light and dark, in `docs/m4/notes/img/`.
 - [ ] **Broken on purpose:** in `web/src/features/scan/warnings.ts`, make `free` find the disk whose role is `scratch` — expect `npm test -- src/features/scan` to fail, in the disks' test and the tab's warnings. Put it back.
+
+## P4.07b: A scan run
+
+- **Prerequisites:** the server built for release, `cargo build --release -p tetera-server`, and the app, `npm run build` in `web/`.
+- [ ] A release server on 8312 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, serving `web/dist`, its process's id kept. Open `http://127.0.0.1:8312/#/scan` in a window of 1440 × 900, and press *Start the scan* — expect nothing started, *Choose a project, or make one, for the scan to go in.* at its field, and the focus on *New project…*.
+- [ ] Make *Liver 2026*; type 4500 and 3500 for the opposite corner — expect 20 tiles. Enter on *Start the scan* — expect *Scanning.*, the tile it is at and the time left; on the map, each tile filled as it is taken and the next outlined; the form greyed.
+- [ ] Open the same address in a second window — expect the same scan there. *Pause* in the second — expect both windows paused within a tile, the stage's place still, and no tile more for as long as you wait.
+- [ ] Load the first window again — expect the scan as it was. On its Control tab — expect that the scan job is using the instrument. Back, *Resume* — expect it to go on.
+- [ ] At the end — expect *Done: 20 tiles in* its time, the date and time as its name, in *Liver 2026*; *Open in the Gallery* — expect the Gallery at `#/gallery/` and its id, a placeholder until P4.08a. Back on the Scan tab, *Back to the plan* — expect the plan.
+- [ ] On `#/dev/things/autofocus`, run `autofocus`, and at once start the 20 tiles again — expect *Waiting for the job before it to end.*, then the scan. *Cancel* after a few tiles — expect *Cancelled.* and how many of the 20 are kept.
+- [ ] Start again, and on `#/dev/things/simulation` run `inject` with `stage_alarm` — expect *Failed at tile …*, the server's reason, and that tile in red. Home the stage on the Control tab.
+- [ ] Start again; stop the server with `kill -9` and its id, and start it again on the same data — expect *interrupted: the service stopped before it ended*, and *Nothing of it is kept.*
+- [ ] *Planes here*, and start — expect the planes thicken on the ruler from the lowest, to *Done: 11 planes*.
+- [ ] Stop the server by its id — expect 8312 free.
+- [ ] In `web/`, `npm test` — expect 765 passed. `npx playwright test e2e/scan-run.spec.ts` — expect 6 passed.
+- [ ] `npm run screenshots -- p4.07b` — expect a scan paused, failed and done, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `web/src/features/scan/runs.ts`, make Pause send `/scan/resume` — expect `npm test -- src/features/scan` to fail in the pause's tests, and, after `npm run build`, `npx playwright test e2e/scan-run.spec.ts -g paused` to fail. Put it back.

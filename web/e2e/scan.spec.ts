@@ -18,32 +18,9 @@ import { duration } from '../src/ui/time.ts'
 import { bytes } from '../src/ui/bytes.ts'
 import { axeFaults } from './axe.ts'
 import { expect, test } from './fixtures.ts'
+import { choose, field, plan, planned, scanTab, type } from './scan.ts'
 
 type Request = Parameters<typeof act<'/scan/preview'>>[2]
-
-const field = (page: Page, name: string) => page.locator(`[data-field="${name}"]`)
-const plan = (page: Page) => page.locator('[data-plan]')
-
-/** The Scan tab, its first plan made. */
-async function scanTab(page: Page) {
-  await page.goto('/#/scan')
-  await planned(page)
-}
-
-/** Waits until the page has the server's answer to what the form says now. */
-async function planned(page: Page, how = 'planned') {
-  await expect(plan(page)).toHaveAttribute('data-plan', how, { timeout: 20_000 })
-}
-
-/** Types `text` into field `name`, and commits it with Enter. */
-async function type(page: Page, name: string, text: string) {
-  const input = field(page, name).locator('input')
-  await input.fill(text)
-  await input.press('Enter')
-}
-
-const choose = (page: Page, name: string, label: string) =>
-  field(page, name).getByRole('button', { name: label, exact: true }).click()
 
 /** Compares what the page says with what the server plans for `request`: its count, which must be
  * `count`, and its time. */
