@@ -6,7 +6,7 @@
 // Under it, what may spoil the scan (P4.07a″), and the plan drawn (P4.07a′). Started, the scan is
 // shown in the plan's place until it is put away or the form is changed (P4.07b); while it runs the
 // form waits, and no plan is asked for, as the stage goes from tile to tile.
-import { computed, nextTick, onMounted, onScopeDispose, useTemplateRef, watch } from 'vue'
+import { computed, onMounted, onScopeDispose, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useCalibration } from '../../api/calibration'
 import { useConnection } from '../../api/connection'
@@ -15,6 +15,7 @@ import type { components } from '../../api/schema'
 import { CAPABILITIES_EVERY, type Capabilities, type Position } from '../../api/stage'
 import PaneLayout from '../../ui/PaneLayout.vue'
 import Button from '../../ui/Button.vue'
+import { useKeptFocus } from '../../ui/focus'
 import { useNotices } from '../../ui/notices'
 import { isPlaced, place, request } from './form'
 import PlanLine from './PlanLine.vue'
@@ -115,11 +116,7 @@ watch(
 
 // A button that goes as the scan starts, ends or is put away leaves the focus by its line.
 const beside = useTemplateRef('beside')
-watch([() => runs.run?.job, () => runs.busy], async () => {
-  if (beside.value?.contains(document.activeElement) !== true) return
-  await nextTick()
-  if (beside.value?.contains(document.activeElement) !== true) beside.value?.focus()
-})
+useKeptFocus(beside, [() => runs.run?.job, () => runs.busy])
 
 /** Starts the scan planned, if it has a project to go in. */
 async function start(): Promise<void> {
