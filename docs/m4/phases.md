@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approval** of 2026-12-09 for P4.01 to P4.05, with the owner's answers on merging, specs and npm packages, and the agent's to Q74–Q81 |
-| Covers | The app's foundations, P4.01 to P4.05: the plan's five phases split into eleven, and P4.01a′, P4.02a′, P4.02b′, P4.02c′ and P4.03a′ from splits before their code: sixteen. P4.06 to P4.12 are specified when the owner approves them |
+| Covers | The app's foundations, P4.01 to P4.05: the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. P4.06 to P4.12 are specified when the owner approves them |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.13](../implementation-plan.md#613-the-frontend-m4) gives the design, its [§9](../implementation-plan.md#milestone-4-frontend) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | M3 as merged (`5b45dc8`); [M3's retrospective](../m3/retrospective.md), how estimates went and what M4 inherits; [M1's](../m1/retrospective.md#what-later-milestones-inherit) and [M2's](../m2/retrospective.md) hand-offs to M4; OScope's documents on its app (its ADRs 0014, 0038–0049 and 0059, `look.md`, its M2 notes and retrospective), read for their ideas under ADR-0002 |
 
@@ -42,7 +42,7 @@ Surveys of the server found what a browser app lacks. **Each gap is closed in th
 | No health route, and the observation socket sends no pings | The connection's state | P4.03b, from the `status` Thing's updates, one a second |
 | One observation socket per Thing; no unsubscribe; no first value on subscribing; a slow client's newest message is dropped when five wait | Live properties | P4.03b and P4.03b′, handled by the client |
 | The media routes and the preview stream are not in the OpenAPI document | The Gallery, the viewers, the live view | P4.03a′ and P4.05a, typed by hand and checked against a real server |
-| The live statistics' region, row and column are fixed when the server starts | An ROI's statistics and a profile where the user points | P4.05b′ |
+| The live statistics' region, row and column are fixed when the server starts | An ROI's statistics and a profile where the user points | P4.05b′, and P4.05b″ for the profile |
 | A frame's header doesn't say which region it shows, nor the whole frame's size | Frames placed while a zoom takes effect | P4.05b |
 
 **Three things the server does that the app relies on:**
@@ -123,7 +123,8 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.05a](#p405a-the-preview-client) | The preview client | P4.04b′ | 1,000 | 1,300 | G1, G1w |
 | [P4.05a′](#p405a-webgl2-and-start-and-stop) | WebGL2, and Start and Stop | P4.05a | 280 | 365 | G1, G1w |
 | [P4.05b](#p405b-zoom-and-pan) | Zoom and pan | P4.05a′ | 680 | 885 | G1, G1w |
-| [P4.05b′](#p405b-the-overlays) | The overlays | P4.05b | 720 | 935 | G1, G1w |
+| [P4.05b′](#p405b-the-crosshair-and-the-roi) | The crosshair and the ROI | P4.05b | 335 | 435 | G1, G1w |
+| [P4.05b″](#p405b-the-histogram-saturation-and-the-profiles) | The histogram, saturation and the profiles | P4.05b′ | 385 | 500 | G1, G1w |
 | | **In all** | | **15,470** | **20,130** | |
 
 **ADRs.** ADR-0034 went to M3's code that extensions share, so the plan's numbers for M4 and M5 move up by one, and P4.01b adds one:
@@ -135,7 +136,7 @@ Built in P4.01a and P4.01b, from plan §8:
 | 0037 | Design tokens and themes | P4.02a, amended in P4.02a′ |
 | 0038 | Components on reka-ui | P4.02b, amended in P4.02b′, P4.02c and P4.02c′ |
 | 0039 | The typed client and live properties | P4.03a, amended in P4.03a′, P4.03b and P4.03b′ |
-| 0040 | The preview client | P4.05a, amended in P4.05a′, P4.05b and P4.05b′ |
+| 0040 | The preview client | P4.05a, amended in P4.05a′, P4.05b, P4.05b′ and P4.05b″ |
 
 The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01), 0043 (the Tucsen driver, P5.03) and 0044 (packaging and release, P5.07).
 
@@ -1065,7 +1066,7 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 **Out of scope.**
 
 - WebGL2, a lost context, Start and Stop, and the latency measured (P4.05a′).
-- Zoom and pan (P4.05b), and the overlays (P4.05b′).
+- Zoom and pan (P4.05b), and the overlays (P4.05b′ and P4.05b″).
 - The camera's and stage's panels (P4.06).
 
 **Try it.** `cargo xtask app`: start the camera from `#/dev/things/camera`, then `#/control`: the simulator's slide at the camera's rate; hide the browser's tab and show it again; stop the camera, and the view says it is stale.
@@ -1115,7 +1116,7 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 
 **Ideas from OScope.** Its ADR-0047: WebGL2 with a canvas fallback, and a lost context made again.
 
-**Out of scope.** Zoom and pan (P4.05b), and the overlays (P4.05b′).
+**Out of scope.** Zoom and pan (P4.05b), and the overlays (P4.05b′ and P4.05b″).
 
 **Try it.** `cargo xtask app`, `#/control`: Start, and the simulator's slide at the camera's rate; Stop.
 
@@ -1171,7 +1172,7 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 
 **Out of scope.**
 
-- The overlays (P4.05b′).
+- The overlays (P4.05b′ and P4.05b″).
 - The region made the camera's own (P4.06).
 - False colour; saving a picture.
 
@@ -1201,55 +1202,107 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 
 ---
 
-## P4.05b′: The overlays
+## P4.05b′: The crosshair and the ROI
 
 | | |
 |---|---|
-| Changes | `tetera-api` (the live statistics' region, row and column); `web/`: `features/live/` |
+| Changes | `tetera-acquire` (the region the statistics were worked out for); `tetera-api` (the live statistics' region, row and column); `web/`: `features/live/` |
 | Depends on | P4.05b |
 | ADRs | 0040, amended |
 | Gates | G1, G1w |
-| First estimate | From the spec's P4.05b, split before its code: code 390 (the statistics' region on the server 40; the overlays: crosshair 40, the ROI 90, the histogram 110, saturation 60, the profiles 50) · tests 330 (the server's part 60; the overlays' maths 140; specs 130) · examples 0 · docs-as-code 0 · glue 0 = **720** (935 at ×1.3). Second, at the split: 1,375 (code 635 · tests 710 · docs-as-code 8 · glue 22; 1,790 at ×1.3) |
+| First estimate | From the spec's P4.05b, split before its code: code 170 (the statistics' region on the server 40; the crosshair 40; the ROI 90) · tests 165 (the server's part 60; the ROI's maths 40; specs 65) · examples 0 · docs-as-code 0 · glue 0 = **335** (435 at ×1.3). Second, at P4.05b's split, for all five overlays: 1,375 (code 635 · tests 710 · docs-as-code 8 · glue 22; 1,790 at ×1.3). **Again before its code, the whole: 2,035 (2,646 at ×1.3); split,** the histogram, saturation and the profiles becoming P4.05b″: P4.05b′ is 1,235 (code 570 · tests 660 · docs-as-code 5; 1,606 at ×1.3) |
 
-**Goal.** The overlays that read the live statistics, over the zoomed and panned view.
+**Goal.** The overlays' layer and its toolbar over the zoomed and panned view, with the crosshair, and an ROI whose statistics the server works out.
 
 **Scope.**
 
 - **The server's part:**
-  - the `preview` Thing gets a writable `statistics_region`: the region whose statistics are worked out, and the row and column of the profiles, in the frame's pixels;
-  - the server checks it against the frame;
-  - it applies from the next frame (`LiveStats::set_params`).
-- **The overlays,** each switched from the view's toolbar, placed in the frame's pixels by P4.05b's transform:
-  - a crosshair at the frame's centre;
-  - an ROI, drawn and moved by pointer or by keyboard handles, whose statistics the server works out;
-  - the histogram of three channels, from `preview.statistics`, linear or logarithmic;
-  - saturation, from its 48 × 32 mask, drawn over the frame;
-  - the profiles through a row and a column, which follow the crosshair, or a point the user picks.
+  - the `preview` Thing gets a writable `statistics_region`: the region whose statistics are worked out, and the row and column of the profiles, in the frame's pixels, each `null` for the server's own: the whole frame, the middle row and column;
+  - the server checks it against the camera's frame: the region not empty and inside it, the row and column within it;
+  - it applies from the next frame (`LiveStats::set_params`);
+  - **the statistics say the region, row and column they were worked out for.** A correction to the spec, made before the code: without it, the app would show the last region's statistics as the new one's for a frame or two. A region set before the frame shrank, as the camera's binning or its own region changes, is clipped to the frame, rather than failing every frame.
+- **The overlays' layer:** elements over the canvas, placed in the frame's pixels by P4.05b's transform, so each follows the frame zoomed and panned. The wheel over them still zooms.
+- **The toolbar:** a switch for each overlay, under the view. P4.05b″ adds its three.
+- **The crosshair** at the frame's centre.
+- **The ROI:**
+  - switched on, placed in the middle of what is shown, half of it each way;
+  - drawn afresh by a drag with Shift held, moved by dragging it, and resized by its corners;
+  - by keyboard, the ROI and each of its corners are handles that Tab reaches: the arrows move them a frame pixel, ten with Shift;
+  - held inside the frame, and at least 2 × 2 frame pixels, so each colour has a site;
+  - written to the server as `statistics_region`, at most every 100 ms;
+  - its statistics shown beside the view, each colour's mean, standard deviation, least and greatest, once the server's statistics say they are for it.
 
 **Ideas from OScope.** Its ADR-0049: geometry drawn over the canvas as elements, its handles reached by the keyboard.
 
 **Out of scope.**
 
+- The histogram, saturation and the profiles (P4.05b″).
 - The ROI made the camera's own region (P4.06).
+- More than one ROI, or one kept when the page reloads.
 - False colour.
 
 **Try it.** `#/control`, the camera started:
 
-- draw an ROI over the background and read its statistics;
-- switch on each overlay.
+- switch the crosshair on, and zoom and pan;
+- switch the ROI on, move it over the background by its handles, and read its statistics.
 
 **Done when.**
 
 - The ROI's statistics are the server's for that region.
+- The crosshair and the ROI follow the frame, zoomed and panned.
+- axe passes on the view, its handles and its toolbar.
+
+**Tests.**
+
+- The server: the region set; refused when empty or outside the frame, or with a row or column past it; applied from the next frame; the statistics saying their region; a region clipped to a smaller frame.
+- The ROI's maths: drawn, moved and resized, by pointer and keys, and held in the frame.
+- Specs: an ROI moved by keyboard, and its statistics the server's; the crosshair and the ROI following a zoom and a pan; axe on the toolbar and the handles in both themes.
+- **Broken on purpose:** the ROI not sent to the server: the spec of its statistics fails.
+
+**Open questions.** None.
+
+---
+
+## P4.05b″: The histogram, saturation and the profiles
+
+| | |
+|---|---|
+| Changes | `web/`: `features/live/` |
+| Depends on | P4.05b′ |
+| ADRs | 0040, amended |
+| Gates | G1, G1w |
+| First estimate | From the spec's P4.05b, split before its code: code 220 (the histogram 110, saturation 60, the profiles 50) · tests 165 (the overlays' maths 100; specs 65) · examples 0 · docs-as-code 0 · glue 0 = **385** (500 at ×1.3). Second, at the split: 800 (code 365 · tests 430 · docs-as-code 5; 1,040 at ×1.3) |
+
+**Goal.** The overlays that read the rest of the live statistics, over the zoomed and panned view.
+
+**Scope.** Each switched from the view's toolbar:
+
+- **The histogram** of three channels, from `preview.statistics`, linear or logarithmic, in a panel over the view's corner.
+- **Saturation,** from its 48 × 32 mask, drawn over the frame.
+- **The profiles** through a row and a column, drawn along the view's edges, and their lines over the frame:
+  - through the crosshair, the frame's middle, until the user picks a point: a click on the frame, or the point's handle moved by the arrows;
+  - the point written as `statistics_region`'s row and column, beside the ROI.
+
+**Ideas from OScope.** Its ADR-0049 draws the saturated pixels in the renderer's shader; here, the server's mask is drawn as elements, as the rest of the overlays are.
+
+**Out of scope.**
+
+- False colour.
+- Saturation drawn pixel by pixel.
+
+**Try it.** `#/control`, the camera started: switch on each overlay, zoom and pan, and pick a point for the profiles.
+
+**Done when.**
+
 - Each overlay follows the frame, zoomed and panned.
+- The profiles are the server's, through the point picked.
 - axe passes on the view and its toolbar.
 
 **Tests.**
 
-- The server: the region set, refused outside the frame, applied from the next frame.
 - The overlays' maths: the histogram's scales, the mask's cells, the profiles.
-- Specs: an ROI drawn by keyboard, and its statistics the server's; each overlay switched; axe on the toolbar in both themes.
-- **Broken on purpose:** the ROI not sent to the server: the spec of its statistics fails.
+- Specs: each overlay switched; the profiles' point the server's; axe on the toolbar in both themes.
+- **Broken on purpose:** the point not sent to the server: the spec of the profiles fails.
 
 **Open questions.** None.
 
