@@ -919,9 +919,8 @@ async fn the_camera_is_configured_property_by_property_and_streams() {
     let last = client.get("/camera/last_frame").await.json();
     assert_eq!(last["mode"], 2, "{last}");
     assert!(last["position"].is_object(), "{last}");
-    let busy = client.put_json("/camera/exposure", &json!(5.0)).await;
-    assert_eq!(busy.status, 500, "busy while streaming");
-    assert!(busy.json().to_string().contains("busy"), "{}", busy.json());
+    let live = client.put_json("/camera/exposure", &json!(5.0)).await;
+    assert_eq!(live.status, 201, "taken while streaming (P4.06a)");
     let again = invoke(&client, "/camera/start_streaming", json!({})).await;
     assert_eq!(again["status"], "error", "a second start: {again}");
     let stopped = invoke(&client, "/camera/stop_streaming", json!({})).await;

@@ -358,6 +358,40 @@ const PAGES: Record<string, Record<string, Shot>> = {
       },
     },
   },
+  'p4.06a': {
+    // The Control tab streaming, the camera panel beside the live view: the exposure typed in
+    // it, 6.3 ms, and taken while the camera streams, the frames darker for it; the mode's
+    // chooser focused from the keyboard. The notice of the debug server's camera dropping
+    // frames closed.
+    camera: {
+      route: '#/control',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        const button = page.locator('.live .bar button:enabled').first()
+        await button.waitFor()
+        if ((await button.textContent())?.includes('Start')) await button.click()
+        const exposure = page.locator('[data-field="exposure"] input')
+        await exposure.fill('6.3')
+        await exposure.press('Enter')
+        const shown = new URL('/camera/last_frame', page.url()).href
+        for (let tries = 0; tries < 300; tries += 1) {
+          const frame = (await (await page.request.get(shown)).json()) as { exposure?: number }
+          if (frame?.exposure === 6.3) break
+          await new Promise((done) => setTimeout(done, 100))
+        }
+        await page.waitForFunction(
+          () => Number(document.querySelector<HTMLElement>('.live')?.dataset.drawn) >= 5,
+          null,
+          { timeout: 30_000 },
+        )
+        await page.locator('.connection-word[data-state="online"]').waitFor()
+        await page.mouse.move(0, 0)
+        await closeNotices(page)
+        await page.locator('[data-field="mode"] [role="combobox"]').focus()
+        await page.keyboard.press('Shift')
+      },
+    },
+  },
   'p4.05b3': {
     // The live view zoomed in a step, the histogram, saturation and the profiles on: exposed for
     // 6.3 ms, against the simulator's 10, so the brightest glass saturates and the rest doesn't;
@@ -370,7 +404,7 @@ const PAGES: Record<string, Record<string, Shot>> = {
         await page.setViewportSize({ width: 1440, height: 900 })
         const button = page.locator('.live .bar button:enabled').first()
         await button.waitFor()
-        // The camera takes an exposure only while it is stopped.
+        // Stopped, as the camera took an exposure only while stopped before P4.06a.
         if ((await button.textContent())?.includes('Stop')) {
           await button.click()
           await page.locator('.live .bar button:enabled', { hasText: 'Start' }).waitFor()

@@ -129,9 +129,17 @@ describe('the page of Things', () => {
     const draft = page.get('[data-property="exposure"] input').element as HTMLInputElement
     expect(draft.value).toBe('10')
     expect(asked.sort()).toEqual([
+      'GET /camera/binning',
+      'GET /camera/bit_depth',
+      'GET /camera/capabilities',
+      'GET /camera/config',
+      'GET /camera/configured',
       'GET /camera/exposure',
+      'GET /camera/gain',
+      'GET /camera/mode',
       'GET /camera/pixel_format',
       'GET /camera/streaming',
+      'GET /camera/white_balance',
       'GET /thing_descriptions/',
     ])
   })

@@ -364,3 +364,23 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] `npm run screenshots -- p4.05b3` — expect the three on, light and dark, in `docs/m4/notes/img/`.
 - [ ] **Broken on purpose:** in `src/features/live/LiveView.vue`'s `statisticsRegion`, write `row: null` for the point's row. Expect *the profiles are the server's through the point a click picks* to fail, the server's row not the point's. Put it back.
 - [ ] **Broken on purpose:** in `src/features/live/readings.ts`'s `through`, take out the check of the row. Expect *are the statistics' once they are through the point, for a frame of this size* to fail. Put it back.
+
+## P4.06a: The camera panel
+
+- **Prerequisites:** the servers and the app built: `cargo build -p tetera-server -p ext-fixture-artifacts`, `cargo build --release -p tetera-server`, and `npm run build` in `web/`.
+- [ ] A release server on 8312 with `configs/tetera.toml`, its port, data root and `dry_run = true` changed, serving `web/dist`, its process's id kept. Open `http://127.0.0.1:8312/#/control` in a window of 1440 × 900 — expect the camera panel at the top of the pane: *Mode*, *Bit depth*, *Exposure, ms*, *Gain*, *Trigger* and *White balance*, and no *Binning*: the virtual camera offers none.
+- [ ] Open *Mode* — expect the camera's three modes, each with its size and its fastest rate: *full, 5472 × 3648, 14 fps*, *binned 2 × 2, 2736 × 1824, 53 fps*, *binned 3 × 3, 1824 × 1216, 67 fps*. *Bit depth* — expect *12 bits* and *8 bits*. *Trigger* — expect *Free-running* and *By software*. Under the exposure and the gain — expect *0.1 to 10000* and *1 to 16*.
+- [ ] Press Start. Type 6.3 in *Exposure, ms*, and Enter — expect the frames darker within a second, *Stop* still shown, and `curl http://127.0.0.1:8312/camera/last_frame` to say `"exposure":6.3`. A second window on the same page — expect it to show 6.3.
+- [ ] Type 20000 — expect *At most 10000* at the field, and nothing written.
+- [ ] Choose the full mode — expect the view's frame 5472 × 3648, the camera streaming, and the second window to show the mode. Choose the binned 2 × 2 again.
+- [ ] Choose 12 bits — expect the modes' rates halved, and `pixel_format` `bayer16`, 12 significant bits. Type 2 in *Gain* — expect the frames' gain 2.
+- [ ] Choose *By software* — expect the view to stop drawing: nothing triggers a frame. Choose *Free-running* — expect it to draw again.
+- [ ] Type 1.5 in *Red* — expect `white_balance` `{"red":1.5,…}`, green and blue unchanged, and the second window to show 1.5. Put it back with `curl -X PUT`.
+- [ ] `curl -X PUT -H 'content-type: application/json' -d 12 http://127.0.0.1:8312/camera/exposure` — expect both windows to show 12, and no `GET /camera/configured` in the browser's network log.
+- [ ] Start a scan (`POST /scan/scan` with a project made first, a z range of 31 planes). Type 5 in the exposure — expect *busy: scan is using the camera, as job …; set it when the job has ended* at the field, the exposure not changed, and the panel showing the scan's own mode. Cancel the scan, and type 5 again — expect it taken, the refusal gone, and the panel's mode the camera's again.
+- [ ] The accessibility tree — expect the region *Camera*, its heading, three comboboxes and two spinbuttons named by their labels, the ranges as text, and a group *White balance* with three spinbuttons.
+- [ ] The browser's console — expect only headless Chromium's warnings of a GPU stall due to ReadPixels, and the scan's refusal, a 500.
+- [ ] Stop the server by its id — expect 8312 free.
+- [ ] `cargo test -p tetera-api --lib camera` — expect the three camera tests to pass. In `web/`, `npm test` — expect 505 passed. `npx playwright test e2e/camera.spec.ts` — expect 4 passed.
+- [ ] `npm run screenshots -- p4.06a` — expect the panel beside the live view, streaming at 6.3 ms, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `crates/tetera-api/src/camera.rs`'s `configure_live`, configure the camera without stopping it whatever it is doing. Expect `a_write_while_streaming_changes_the_live_camera_and_it_streams_on` to fail with *busy: the camera is streaming; stop it to configure it*, and the spec *the exposure typed while the camera streams reaches it, and a second page* to fail, the exposure still 10. Put it back.
