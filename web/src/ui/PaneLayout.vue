@@ -1,11 +1,13 @@
 <script setup lang="ts">
 // A tab with a control pane (P4.04a): the pane, 400 px wide, then the view, which takes the rest
-// of the tab. A tab without a pane doesn't use it.
+// of the tab. A tab without a pane doesn't use it. A pane whose every control waits takes the focus
+// itself, under the name given (P4.07b), so the arrow keys still scroll it (WCAG 2.1.1).
+defineProps<{ held?: string | undefined }>()
 </script>
 
 <template>
   <div class="pane-layout">
-    <section class="pane">
+    <section class="pane" :tabindex="held && 0" :aria-label="held">
       <slot name="pane" />
     </section>
     <section class="view">

@@ -2918,6 +2918,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/scan/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The running scan's plan (P4.07b): its positions in their order, which `running`'s `tile`
+         * @description ## The running scan's plan (P4.07b): its positions in their order, which `running`'s `tile`
+         *
+         *     The running scan's plan (P4.07b): its positions in their order, which `running`'s `tile`
+         *     counts in, so a page opened in the middle of a scan can draw it; `null` when none runs.
+         */
+        get: operations["get_property_scan_plan_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/scan/preview": {
         parameters: {
             query?: never;
@@ -7383,6 +7406,69 @@ export interface components {
             log: components["schemas"]["LogRecordModel"][];
             error?: components["schemas"]["ProblemDetails"] | null;
         };
+        scan_plan_value: {
+            /** @description What it covers. */
+            pattern: {
+                /** @constant */
+                kind: "snake";
+                /** @description One corner's x, µm. */
+                x0: number;
+                /** @description Its y, µm. */
+                y0: number;
+                /** @description The opposite corner's x, µm. */
+                x1: number;
+                /** @description Its y, µm. */
+                y1: number;
+                /** @description What neighbouring tiles share, a fraction of the field: 0 to 0.5. */
+                overlap: number;
+            } | {
+                /** @constant */
+                kind: "z_range";
+                /** @description One end, µm. */
+                from: number;
+                /** @description The other, µm. */
+                to: number;
+                /** @description The step, µm. */
+                step: number;
+            } | {
+                /** @constant */
+                kind: "z_around";
+                /** @description How many. */
+                planes: number;
+                /** @description The step, µm. */
+                step: number;
+            };
+            /** @description Each position, in order. */
+            positions: {
+                /** @description Along x. */
+                x: number;
+                /** @description Along y. */
+                y: number;
+                /** @description Along z, the focus axis. */
+                z: number;
+            }[];
+            /** @description Tiles across and down for a snake; 1 by the planes for a z-scan. */
+            grid: number[];
+            /** @description The field of view at the sample, µm, across and down. */
+            field: number[];
+            /** @description The estimated time, s. */
+            estimate_s: number;
+            /** @description What it is made of, beyond the moves. */
+            timing: {
+                /** @description From a move's end to the stage's report that it is still, ms. */
+                report_ms: number;
+                /** @description The settle after it, ms. */
+                settle_ms: number;
+                /** @description A frame at full resolution, ms. */
+                frame_ms: number;
+                /** @description Writing a frame, ms, overlapped with the next position's move and frame. */
+                write_ms: number;
+                /** @description The switch to full resolution and back, ms. */
+                switch_ms: number;
+                /** @description An autofocus, ms. */
+                autofocus_ms: number;
+            };
+        } | null;
         scan_preview_input: {
             /** @description What a scan covers. */
             pattern: {
@@ -13903,6 +13989,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_property_scan_plan_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Value of plan */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["scan_plan_value"];
                 };
             };
         };

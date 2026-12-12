@@ -184,6 +184,11 @@ async fn a_scan_is_paused_resumed_and_cancelled_over_http_saying_how_far_it_has_
         (Some(id.as_str()), Some(true), Some("paused")),
         "{running}"
     );
+    // Its plan, for a page opened now: the tile it is at is the plan's, at its place (P4.07b).
+    let plan = client.get("/scan/plan").await.json();
+    assert_eq!(plan["grid"], json!([3, 2]), "{plan}");
+    let at = running["tile"]["index"].as_u64().unwrap() as usize;
+    assert_eq!(plan["positions"][at], running["tile"]["planned"]);
     let job = invoke(&client, "/jobs/get", json!({ "id": id })).await["output"].clone();
     assert_eq!(
         (job["state"].as_str(), job["message"].as_str()),
@@ -205,6 +210,7 @@ async fn a_scan_is_paused_resumed_and_cancelled_over_http_saying_how_far_it_has_
     let job = ended(&client, &id).await;
     assert_eq!(job["state"], "succeeded", "{job}");
     assert_eq!(job["result"]["tiles"].as_array().unwrap().len(), 6);
+    assert_eq!(client.get("/scan/plan").await.json(), Value::Null);
     // Another, cancelled through the `jobs` Thing while paused: its tiles kept.
     let started = invoke(
         &client,

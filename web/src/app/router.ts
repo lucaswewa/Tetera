@@ -16,7 +16,12 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
         component: AppShell,
         children: [
           { path: '', redirect: { name: 'control' } },
-          ...TABS.map((tab) => ({ path: tab.name, name: tab.name, component: tab.page })),
+          // The Gallery's, at a dataset's own address (P4.07b's link; P4.08a opens it).
+          ...TABS.map((tab) => ({
+            path: tab.name === 'gallery' ? 'gallery/:dataset?' : tab.name,
+            name: tab.name,
+            component: tab.page,
+          })),
         ],
       },
       // The developer's gallery, not in the rail (ADR-0037).

@@ -15,6 +15,13 @@ export function clockTime(time: number | string): string {
   return Number.isNaN(date.getTime()) ? String(time) : CLOCK.format(date)
 }
 
+/** `date` as a name that sorts by time: `2026-12-12 18:05:07`, in the computer's time zone. */
+export function stamp(date: Date): string {
+  const two = (part: number) => String(part).padStart(2, '0')
+  const day = [date.getFullYear(), two(date.getMonth() + 1), two(date.getDate())].join('-')
+  return `${day} ${clockTime(date.getTime())}`
+}
+
 /** `seconds` as a reader takes it in: whole seconds under an hour, `12 s` or `3 min 20 s`, and
  * minutes from there, `2 h 5 min`; a part of none left out, and never under 1 s. */
 export function duration(seconds: number): string {

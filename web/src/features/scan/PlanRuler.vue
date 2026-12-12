@@ -1,22 +1,30 @@
 <script setup lang="ts">
 // A z pattern's plan, drawn (P4.07a′): a ruler of its planes, +z up, its ends named, the highest
-// plane and the lowest, and where the stage is, at the ruler's end when it is beyond it.
+// plane and the lowest, and where the stage is, at the ruler's end when it is beyond it. Of a scan
+// being run (P4.07b), the planes taken are thicker, and the next is marked, or the one it failed
+// at.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Position } from '../../api/stage'
 import type { Plan } from './form'
-import { ruler } from './map'
+import { planesPath, ruler } from './map'
+import type { Filled } from './run'
 
-const props = defineProps<{ plan: Plan; at: Position; shown: (value: number) => string }>()
+const props = defineProps<{
+  plan: Plan
+  at: Position
+  shown: (value: number) => string
+  /** How far the scan has got, of one being run. */
+  filled?: Filled | undefined
+}>()
 const { t } = useI18n()
 
 const scale = computed(() => ruler(props.plan))
-/** Each plane a line across, from the top. */
-const planes = computed(() =>
-  props.plan.positions
-    .map((p) => `M0 ${Number((scale.value.down(p.z) * 1_000).toFixed(3))}H100`)
-    .join(''),
-)
+const planes = computed(() => planesPath(props.plan, scale.value))
+/** The planes taken, and the one after them. */
+const taken = computed(() => props.filled?.taken ?? 0)
+const done = computed(() => planesPath(props.plan, scale.value, 0, taken.value))
+const next = computed(() => planesPath(props.plan, scale.value, taken.value, taken.value + 1))
 const stage = computed(() => scale.value.down(props.at.z))
 const held = computed(() => Math.min(1, Math.max(0, stage.value)))
 const beyond = computed(() => (stage.value < 0 ? 'above' : stage.value > 1 ? 'below' : 'on'))
@@ -33,6 +41,8 @@ const beyond = computed(() => (stage.value < 0 ? 'above' : stage.value > 1 ? 'be
       :aria-label="t('scan.ruler.label', { n: plan.positions.length }, plan.positions.length)"
     >
       <path :d="planes" data-planes />
+      <path v-if="filled" class="taken" :d="done" data-taken />
+      <path v-if="filled?.mark" :class="filled.mark" :d="next" :data-mark="filled.mark" />
     </svg>
     <span class="end foot">{{ t('scan.ruler.z', { z: shown(scale.foot) }) }}</span>
     <div class="beside">
@@ -69,6 +79,20 @@ const beyond = computed(() => (stage.value < 0 ? 'above' : stage.value > 1 ? 'be
   fill: none;
   stroke: var(--accent-text);
   vector-effect: non-scaling-stroke;
+}
+
+.planes .taken {
+  stroke-width: 5;
+}
+
+.planes .next {
+  stroke: var(--text);
+  stroke-width: 3;
+}
+
+.planes .fault {
+  stroke: var(--danger);
+  stroke-width: 5;
 }
 
 .beside {

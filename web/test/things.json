@@ -1049,6 +1049,57 @@
         }
       },
       "actions": {}
+    },
+    "scan": {
+      "id": "urn:uuid:4590fbf4-209d-5ded-b84f-db143d02bbae",
+      "title": "ScanThing",
+      "description": "Scans.",
+      "forms": [
+        {
+          "href": "/scan/properties",
+          "op": ["readallproperties"]
+        },
+        {
+          "href": "/scan/properties",
+          "op": ["observeallproperties", "unobserveallproperties"],
+          "subprotocol": "sse"
+        },
+        {
+          "href": "/scan/actions",
+          "op": ["queryallactions"]
+        },
+        {
+          "href": "/scan/events",
+          "op": ["subscribeallevents", "unsubscribeallevents"],
+          "subprotocol": "sse"
+        }
+      ],
+      "properties": {
+        "running": {
+          "description": "The running scan's progress; `null` when none runs.",
+          "title": "The running scan's progress; `null` when none runs.",
+          "writeOnly": false,
+          "readOnly": true,
+          "forms": [
+            {
+              "href": "/scan/running",
+              "op": ["readproperty"]
+            },
+            {
+              "href": "/scan/running",
+              "op": ["observeproperty", "unobserveproperty"],
+              "subprotocol": "sse"
+            },
+            {
+              "href": "ws://localhost:8311/scan/ws",
+              "op": ["observeproperty"]
+            }
+          ],
+          "observable": true
+        }
+      },
+      "actions": {},
+      "events": {}
     }
   }
 }

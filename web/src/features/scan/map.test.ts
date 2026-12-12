@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { planOf } from '../../../test/scan'
 import { MOST_POSITIONS } from './form'
-import { covered, ends, routePath, ruler, tilesPath, viewBox } from './map'
+import { covered, ends, planesPath, routePath, ruler, tilesPath, viewBox } from './map'
 
 const AREA = { kind: 'snake', x0: 2_000, y0: 2_000, x1: 2_200, y1: 2_060, overlap: 0.1 } as const
 const area = () => planOf(AREA, [3, 2], 10)
@@ -31,6 +31,13 @@ describe("an area's map", () => {
     expect(tiles[3]).toBe('M2145.28 2023.52h109.44v72.96h-109.44z')
   })
 
+  it('draws some of them, from one to before another', () => {
+    const tiles = tilesPath(area()).split(/(?=M)/)
+    expect(tilesPath(area(), 0, 2)).toBe(tiles.slice(0, 2).join(''))
+    expect(tilesPath(area(), 4, 5)).toBe(tiles[4])
+    expect(tilesPath(area(), 6, 7)).toBe('')
+  })
+
   it('goes from tile to tile in the plan’s order, every other row backwards', () => {
     expect(routePath(area())).toBe('M2000 2000L2100 2000L2200 2000L2200 2060L2100 2060L2000 2060')
   })
@@ -44,6 +51,13 @@ describe("an area's map", () => {
 })
 
 describe("a z pattern's ruler", () => {
+  it('draws its planes, all or some of them, each a line across, in thousandths', () => {
+    const plan = planOf({ kind: 'z_range', from: 1_002, to: 1_006, step: 1 }, [1, 5], 5)
+    const planes = planesPath(plan, ruler(plan)).split(/(?=M)/)
+    expect(planes).toEqual(['M0 1000H100', 'M0 750H100', 'M0 500H100', 'M0 250H100', 'M0 0H100'])
+    expect(planesPath(plan, ruler(plan), 1, 3)).toBe('M0 750H100M0 500H100')
+  })
+
   it('runs from its highest plane at the top to its lowest', () => {
     const plan = planOf({ kind: 'z_range', from: 1_002, to: 1_012, step: 1 }, [1, 11], 5)
     const { foot, top, down } = ruler(plan)

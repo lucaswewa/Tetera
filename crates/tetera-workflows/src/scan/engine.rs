@@ -10,7 +10,7 @@ use crate::capture::{restore, to_full};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::sync::mpsc::sync_channel;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 use tetera_acquire::FrameBus;
 use tetera_core::frame::meta::FrameMeta;
@@ -185,11 +185,12 @@ pub struct TileAt {
     pub planned: StagePos,
 }
 
-/// Pause and resume, from outside the scan; and which tile it is at.
+/// Pause and resume, from outside the scan; and its plan, and which tile it is at.
 #[derive(Debug, Default)]
 pub struct ScanControl {
     paused: Mutex<bool>,
     changed: Condvar,
+    plan: OnceLock<Plan>,
     tile: Mutex<Option<TileAt>>,
 }
 
@@ -213,6 +214,11 @@ impl ScanControl {
     /// Whether it is paused.
     pub fn is_paused(&self) -> bool {
         *self.lock()
+    }
+
+    /// The plan the scan takes, made from where the stage was as it began: none before that.
+    pub fn plan(&self) -> Option<&Plan> {
+        self.plan.get()
     }
 
     /// The tile the scan is at, or, paused, takes next: none before its first, and once its
@@ -336,6 +342,7 @@ pub fn scan(
     let began = Instant::now();
     let plan = preview(rig, request)?;
     rig.store.project(&request.project)?;
+    let _ = control.plan.set(plan.clone());
     let camera = rig.camera;
     let before = camera.config();
     let streaming = camera.is_streaming();

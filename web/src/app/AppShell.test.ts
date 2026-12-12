@@ -138,6 +138,17 @@ describe('the shell', () => {
     expect(wrapper.get('[role="status"]').text()).toBe('The server: Online')
   })
 
+  it('opens the Gallery at a dataset’s address too, its own link going back to the tab’s', async () => {
+    const { wrapper, router, heading } = await shell('/gallery/0198c5d2')
+    expect(heading().text()).toBe(en.tabs.gallery.title)
+    expect(router.currentRoute.value.params).toEqual({ dataset: '0198c5d2' })
+    const current = wrapper.get('nav [aria-current="page"]')
+    expect([current.text(), current.attributes('href')]).toEqual([
+      en.tabs.gallery.label,
+      '/gallery',
+    ])
+  })
+
   it("moves the focus to the tab's heading after a change of tab, but not as the app opens", async () => {
     const { router, heading } = await shell('/control')
     expect(document.activeElement).toBe(document.body)

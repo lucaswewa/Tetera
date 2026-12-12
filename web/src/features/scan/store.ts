@@ -28,6 +28,8 @@ export const useScan = defineStore('scan', () => {
   /** The last answer, kept while another is asked. */
   const answer = shallowRef<Answer>()
   const asking = ref(false)
+  /** How often a scan was to be started with no project chosen (P4.07b): said at its field. */
+  const unplaced = ref(0)
   let timer: ReturnType<typeof setTimeout> | undefined
   let asked: AbortController | undefined
 
@@ -73,5 +75,5 @@ export const useScan = defineStore('scan', () => {
     return 'plan' in answer.value ? 'planned' : 'refused'
   })
 
-  return { form, unsettled, answer, state, ask, askSoon, stop }
+  return { form, unsettled, answer, state, unplaced, ask, askSoon, stop }
 })

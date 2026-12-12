@@ -10,6 +10,7 @@ import { covered, ends, viewBox, type Box } from './map'
 import type { Plan } from './form'
 import PlanMap from './PlanMap.vue'
 import PlanRuler from './PlanRuler.vue'
+import type { Filled } from './run'
 
 const props = defineProps<{
   plan: Plan
@@ -17,6 +18,8 @@ const props = defineProps<{
   caps: Capabilities
   /** Whether the form has changed since: another is asked, or waits for a field. */
   stale: boolean
+  /** How far the scan has got, of one being run (P4.07b). */
+  filled?: Filled | undefined
 }>()
 const { t } = useI18n()
 
@@ -57,8 +60,8 @@ const facts = computed(() => {
 <template>
   <div class="view">
     <div class="drawing" :class="{ stale }">
-      <PlanMap v-if="area" :plan="plan" :at="at" :travel="travel" />
-      <PlanRuler v-else :plan="plan" :at="at" :shown="shown" />
+      <PlanMap v-if="area" :plan="plan" :at="at" :travel="travel" :filled="filled" />
+      <PlanRuler v-else :plan="plan" :at="at" :shown="shown" :filled="filled" />
     </div>
     <div class="beside">
       <svg
