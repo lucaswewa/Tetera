@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use tetera_acquire::protocol::Header;
 use tetera_api::instrument::{Instrument, ObjectivesConfig, SensorSize, SimulatorConfig};
 use tetera_api::server::{Roots, build};
-use tetera_core::UtcTime;
+use tetera_core::{Clock, SystemClock};
 use tokio_tungstenite::tungstenite::Message;
 
 /// What a client got.
@@ -125,9 +125,13 @@ async fn client(addr: SocketAddr, paint: Duration, seconds: f64) -> anyhow::Resu
         lowered: 0,
     };
     // Each frame's receipt, when it was sent and when its exposure ended, µs. The server's
-    // times are on its clock's mapping to UTC, which can disagree with this clock by seconds
-    // in WSL2 (ADR-0019): the least gap between a receipt and its sending is that
-    // disagreement, plus the shortest trip, a fraction of a millisecond on localhost.
+    // times are on its clock's one mapping to UTC, and the receipts on this clock's: two
+    // monotonic clocks, each mapped once, so they disagree by the same amount all through
+    // the run (ADR-0019). The least gap between a receipt and its sending is that
+    // disagreement, plus the shortest trip, a fraction of a millisecond on localhost. The
+    // wall clock wouldn't do: WSL2's is stepped by seconds at a time, every half a minute on
+    // this PC, and a step during the run would be added to every frame after it.
+    let receipts = SystemClock::new();
     let mut times = Vec::new();
     while started.elapsed().as_secs_f64() < seconds {
         let Ok(Some(message)) = tokio::time::timeout(Duration::from_secs(5), socket.next()).await
@@ -138,7 +142,7 @@ async fn client(addr: SocketAddr, paint: Duration, seconds: f64) -> anyhow::Resu
             continue;
         };
         let (header, _jpeg) = Header::parse(&bytes)?;
-        let now = UtcTime::now().unix_nanos() / 1_000;
+        let now = receipts.utc(receipts.now()).unix_nanos() / 1_000;
         times.push((now, header.sent_utc_us, header.exposure_end_utc_us));
         got.frames += 1;
         got.lowest_quality = got.lowest_quality.min(header.quality);
