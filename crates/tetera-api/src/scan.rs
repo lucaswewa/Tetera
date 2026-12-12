@@ -227,7 +227,7 @@ impl ScanThing {
                 if let Some(me) = &me {
                     *lock(&me.current) = Some((job.clone(), control.clone()));
                 }
-                let scanned = tetera_workflows::scan::scan(
+                let scanned = tetera_workflows::scan::scan_while(
                     &parts.rig(),
                     &request,
                     &control,
@@ -238,6 +238,7 @@ impl ScanThing {
                         }
                         ctx.check()
                     },
+                    &|| ctx.check(),
                 );
                 if let Some(me) = &me {
                     *lock(&me.current) = None;

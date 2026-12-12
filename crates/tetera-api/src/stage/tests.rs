@@ -4,11 +4,12 @@
 
 use crate::instrument::tests::instrument;
 use crate::server::Roots;
-use crate::tests::{Scratch, client, invoke};
+use crate::tests::{Scratch, client, ended, invoke};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use teta_wot::testing::TestClient;
+use tetera_core::{StagePos, Um};
 use tetera_hal::stage::{Stage, StageEvent, StageState};
 use tetera_jobs::{JobKind, JobService};
 
@@ -237,5 +238,52 @@ async fn while_a_hardware_job_runs_the_stage_is_refused_naming_it_but_halts() {
     assert!(gone(&ended), "{ended}");
     let moved = invoke(&client, "/stage/move_by", json!({"dx": 100.0})).await;
     assert_eq!(moved["status"], "completed", "once it has ended: {moved}");
+    client.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_halt_cancels_the_hardware_jobs_and_stops_a_move_one_makes_after_it() {
+    let scratch = Scratch::new();
+    let roots = Roots::make(scratch.0.join("data"), scratch.0.join("scratch")).unwrap();
+    let instrument = Arc::new(instrument());
+    let stage = instrument.stage.clone();
+    let service = crate::build_with(instrument, roots, &crate::JobsOptions::default()).unwrap();
+    let jobs: Arc<JobService> = service.jobs().clone();
+    let client = TestClient::start(service.into_inner()).await.unwrap();
+    // The latest a job could hear its cancel: it sets off after the halt, 18 s of the stage's
+    // clock across the slide, and only then looks.
+    let far = StagePos::new(Um(20_000.0), Um(2_000.0), Um(1_000.0));
+    let running = jobs
+        .submit(JobKind::Hardware, "late", 0, move |ctx| {
+            while !ctx.is_cancelled() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            // After the halt's own stop.
+            std::thread::sleep(Duration::from_millis(100));
+            stage.move_to(far, Some(1_000.0))?;
+            let reached = stage.wait(WITHIN)?;
+            Ok(json!(reached.position.x.um()))
+        })
+        .unwrap();
+    let waiting = jobs
+        .submit(JobKind::Hardware, "waiting", 0, |_| Ok(json!("ran")))
+        .unwrap();
+    until(&client, "/jobs/active", |a| a[0]["state"] == "running").await;
+    let halted = invoke(&client, "/stage/halt", json!({})).await;
+    assert_eq!(halted["status"], "completed", "{halted}");
+    let late = ended(&client, &running).await;
+    let x = late["result"].as_f64().unwrap_or_else(|| panic!("{late}"));
+    assert!(x < far.x.um() - 1_000.0, "stopped on its way, at {x}");
+    let waited = ended(&client, &waiting).await;
+    assert_eq!(
+        (waited["state"].as_str(), waited["error"].as_str()),
+        (Some("cancelled"), Some("cancelled before it ran")),
+        "{waited}"
+    );
+    // Over, the stage is the next caller's, and isn't stopped again.
+    let moved = invoke(&client, "/stage/move_by", json!({"dx": 100.0})).await;
+    assert_eq!(moved["status"], "completed", "{moved}");
+    let to = moved["output"]["position"]["x"].as_f64().unwrap();
+    assert!((to - x - 100.0).abs() < 1.0, "from {x} to {to}");
     client.stop().await;
 }

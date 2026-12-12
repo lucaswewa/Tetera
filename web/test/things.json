@@ -463,8 +463,8 @@
           }
         },
         "halt": {
-          "description": "Stops whatever the stage is doing: its reading once it is still. Never refused. (`stop`\nis the Thing's own, for the server to stop it.)",
-          "title": "Stops whatever the stage is doing: its reading once it is still. Never refused. (`stop`",
+          "description": "The hardware jobs, the one running and those waiting, are cancelled, as their next step\nwould move it again. (`stop` is the Thing's own, for the server to stop it.)",
+          "title": "Stops whatever the stage is doing: its reading once it is still. Never refused.",
           "forms": [
             {
               "href": "/stage/halt",

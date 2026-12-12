@@ -5,6 +5,7 @@ use crate::{History, Job, JobKind, JobService, JobState, JobsConfig};
 use serde_json::json;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tetera_compute::budget::VramBudgets;
@@ -191,6 +192,52 @@ fn hardware_jobs_run_one_at_a_time_in_the_order_they_came() {
         *order.lock().unwrap(),
         (0..6).collect::<Vec<_>>(),
         "in order"
+    );
+}
+
+#[test]
+fn the_hardware_jobs_are_cancelled_together_none_waiting_started_and_compute_let_be() {
+    let scratch = Scratch::new();
+    let jobs = service(&scratch);
+    assert!(jobs.cancel_hardware().is_empty(), "none to cancel");
+    let (go, gate) = channel::<()>();
+    let compute = jobs
+        .submit(JobKind::Compute, "sum", 0, move |ctx| {
+            gate.recv().unwrap();
+            ctx.check()?;
+            Ok(json!("summed"))
+        })
+        .unwrap();
+    let ran = Arc::new(AtomicUsize::new(0));
+    let hardware: Vec<String> = (0..3)
+        .map(|_| {
+            let ran = ran.clone();
+            jobs.submit(JobKind::Hardware, "move", 0, move |ctx| {
+                ran.fetch_add(1, Ordering::SeqCst);
+                ctx.sleep(LONG)?;
+                Ok(json!(null))
+            })
+            .unwrap()
+        })
+        .collect();
+    while ran.load(Ordering::SeqCst) == 0 {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    // The one running last, so that none waiting starts as it ends.
+    let cancelled = jobs.cancel_hardware();
+    let [running, second, third] = &hardware[..] else {
+        unreachable!()
+    };
+    assert_eq!(cancelled, [second.clone(), third.clone(), running.clone()]);
+    for id in &hardware {
+        assert_eq!(jobs.wait(id, LONG).unwrap().state, JobState::Cancelled);
+    }
+    assert_eq!(ran.load(Ordering::SeqCst), 1, "only the first began");
+    assert!(!jobs.get(&compute).unwrap().cancel_requested);
+    go.send(()).unwrap();
+    assert_eq!(
+        jobs.wait(&compute, LONG).unwrap().state,
+        JobState::Succeeded
     );
 }
 

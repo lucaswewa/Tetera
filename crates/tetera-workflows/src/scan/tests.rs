@@ -671,6 +671,32 @@ fn a_scan_cancelled_at_any_tile_keeps_those_taken_as_a_valid_dataset() {
     assert_eq!(e.kind(), ErrorKind::Cancelled);
 }
 
+/// As a halt is heard (P4.07b″): after the tile's start, as the stage is on its way.
+#[test]
+fn a_scan_cancelled_on_its_way_to_a_tile_takes_no_frame_there() {
+    let _cpu = crate::tests::shared();
+    let b = bench(FOCUS);
+    let halted = std::cell::Cell::new(false);
+    let e = scan_while(
+        &b.rig(),
+        &request(three_by_two()),
+        &ScanControl::default(),
+        &mut |_, msg| {
+            halted.set(msg == "tile 3 of 6");
+            Ok(())
+        },
+        &|| match halted.get() {
+            true => Err(Error::cancelled("cancelled")),
+            false => Ok(()),
+        },
+    )
+    .unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::Cancelled);
+    let kept = b.store.datasets("p").unwrap();
+    let read = b.store.read(&kept[0].id).unwrap();
+    assert_eq!(read.frames(), 2, "the two before it");
+}
+
 #[test]
 fn a_z_scan_takes_its_planes_rising() {
     let _cpu = crate::tests::shared();

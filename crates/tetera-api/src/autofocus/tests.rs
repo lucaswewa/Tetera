@@ -6,6 +6,7 @@ use crate::tests::{Scratch, ended, invoke, serve};
 use serde_json::{Value, json};
 use std::time::Duration;
 use teta_wot::testing::TestClient;
+use tetera_hal::stage::Stage;
 
 /// The test instrument's true focus: the section's bottom at 1,000 µm, its middle 2 µm up.
 const FOCUS: f64 = 1_002.0;
@@ -43,6 +44,23 @@ async fn to(client: &TestClient, z: f64) {
     )
     .await;
     assert_eq!(moved["status"], "completed", "{moved}");
+}
+
+/// An autofocus started, and measuring: its job's id.
+async fn sweeping(client: &TestClient) -> String {
+    let started = invoke(client, "/autofocus/autofocus", json!({})).await;
+    let id = started["output"]["id"].as_str().unwrap().to_string();
+    loop {
+        let job = invoke(client, "/jobs/get", json!({ "id": id })).await["output"].clone();
+        if job["progress"].as_f64().is_some_and(|p| p > 0.0) {
+            return id;
+        }
+        assert!(
+            job["state"] == "queued" || job["state"] == "running",
+            "{job}"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -135,19 +153,7 @@ async fn autofocus_is_refused_without_an_objective_or_with_bad_options_and_cance
     // Cancelled once it has measured a position.
     let fitted = client.put_json("/objective/fitted", &json!("20x")).await;
     assert!(fitted.status.is_success(), "{}", fitted.text());
-    let started = invoke(&client, "/autofocus/autofocus", json!({})).await;
-    let id = started["output"]["id"].as_str().unwrap().to_string();
-    loop {
-        let job = invoke(&client, "/jobs/get", json!({ "id": id })).await["output"].clone();
-        if job["progress"].as_f64().is_some_and(|p| p > 0.0) {
-            break;
-        }
-        assert!(
-            job["state"] == "queued" || job["state"] == "running",
-            "{job}"
-        );
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    let id = sweeping(&client).await;
     let asked = invoke(&client, "/jobs/cancel", json!({ "id": id })).await;
     assert_eq!(asked["output"]["cancel_requested"], true, "{asked}");
     assert_eq!(ended(&client, &id).await["state"], "cancelled");
@@ -156,5 +162,24 @@ async fn autofocus_is_refused_without_an_objective_or_with_bad_options_and_cance
         json!(false),
         "the stream it started, stopped"
     );
+    client.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_halt_in_a_sweep_ends_the_autofocus_and_leaves_the_stage_where_it_stopped() {
+    let _cpu = crate::tests::CPU.write().await;
+    let scratch = Scratch::new();
+    let (client, instrument) = client(&scratch).await;
+    to(&client, FOCUS + 2.5 * D).await;
+    let id = sweeping(&client).await;
+    let halted = invoke(&client, "/stage/halt", json!({})).await;
+    assert_eq!(halted["status"], "completed", "{halted}");
+    let at = halted["output"]["position"]["z"].as_f64().unwrap();
+    let job = ended(&client, &id).await;
+    assert_eq!(job["state"], "cancelled", "{job}");
+    // Where it stopped, but for the step it may have been setting off on.
+    let left = instrument.stage.reading().unwrap().position.z.um();
+    assert!((left - at).abs() <= D, "halted at {at}, left at {left}");
+    assert_eq!(client.get("/autofocus/last").await.json(), Value::Null);
     client.stop().await;
 }

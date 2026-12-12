@@ -12,6 +12,7 @@ pub mod engine;
 
 pub use engine::{
     AutofocusAt, ScanControl, ScanRequest, ScanResult, ScanRig, Tile, TileAt, preview, scan,
+    scan_while,
 };
 
 use schemars::JsonSchema;

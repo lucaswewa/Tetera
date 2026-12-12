@@ -503,6 +503,18 @@ impl JobService {
         self.get(id)
     }
 
+    /// Cancels every hardware job there is now, those waiting first, so that none starts as the
+    /// one running ends: their ids. One that ends by itself meanwhile is let be.
+    pub fn cancel_hardware(&self) -> Vec<String> {
+        let mut jobs = self.active();
+        jobs.retain(|job| job.kind == JobKind::Hardware);
+        jobs.sort_by_key(|job| job.state == JobState::Running);
+        for job in &jobs {
+            let _ = self.cancel(&job.id);
+        }
+        jobs.into_iter().map(|job| job.id).collect()
+    }
+
     /// Waits up to `timeout` for job `id` to end: the job as it ended.
     pub fn wait(&self, id: &str, timeout: Duration) -> Result<Job> {
         let until = Instant::now() + timeout;
