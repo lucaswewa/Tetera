@@ -174,11 +174,23 @@ impl ScanRig<'_> {
     }
 }
 
-/// Pause and resume, from outside the scan.
+/// Which of its plan's tiles, or planes, a scan is at (P4.07a′).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TileAt {
+    /// Its place in the plan's positions, from 0: those before it are taken.
+    pub index: u32,
+    /// How many the plan has.
+    pub of: u32,
+    /// Where it is to be taken: the plan's place, at the last autofocus's z, after one.
+    pub planned: StagePos,
+}
+
+/// Pause and resume, from outside the scan; and which tile it is at.
 #[derive(Debug, Default)]
 pub struct ScanControl {
     paused: Mutex<bool>,
     changed: Condvar,
+    tile: Mutex<Option<TileAt>>,
 }
 
 impl ScanControl {
@@ -201,6 +213,16 @@ impl ScanControl {
     /// Whether it is paused.
     pub fn is_paused(&self) -> bool {
         *self.lock()
+    }
+
+    /// The tile the scan is at, or, paused, takes next: none before its first, and once its
+    /// last is taken.
+    pub fn tile(&self) -> Option<TileAt> {
+        *self.tile.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn reach(&self, tile: Option<TileAt>) {
+        *self.tile.lock().unwrap_or_else(PoisonError::into_inner) = tile;
     }
 
     /// Waits while paused, saying so through `step`, which can cancel it.
@@ -415,12 +437,17 @@ fn take(
     let mut z = None;
     for (i, &position) in plan.positions.iter().enumerate() {
         let done = i as f64 / n as f64;
-        control.hold(done, step)?;
-        step(done, &format!("tile {} of {n}", i + 1))?;
         let mut planned = match z {
             Some(z) => StagePos::new(position.x, position.y, z),
             None => position,
         };
+        control.reach(Some(TileAt {
+            index: i as u32,
+            of: n as u32,
+            planned,
+        }));
+        control.hold(done, step)?;
+        step(done, &format!("tile {} of {n}", i + 1))?;
         rig.stage.move_to(planned, None)?;
         let mut still_at = rig.stage.wait(MOVE)?.at;
         if request.autofocus.at(i) {
@@ -467,6 +494,7 @@ fn take(
             .send((frame, meta))
             .map_err(|_| Error::internal("the scan's writer stopped"))?;
     }
+    control.reach(None);
     step(1.0, "written")?;
     Ok(())
 }

@@ -534,3 +534,20 @@ The owner runs this. The agent ran it once at P4.06c″, from a script driving C
 - [ ] In `web/`, `npm test` — expect 664 passed. `npx playwright test e2e/scan.spec.ts` — expect 5 passed. `cargo test -p tetera-workflows --lib scan::tests` — expect 16 passed.
 - [ ] `npm run screenshots -- p4.07a` — expect an area, a z range with an end refused, and planes with no objective, light and dark, in `docs/m4/notes/img/`.
 - [ ] **Broken on purpose:** in `web/src/features/scan/ScanTab.vue`, take `onMounted(() => void scan.ask())` out, and `npm run build` — expect the spec *come back to after a change made elsewhere…* to fail, the plan of before still shown. Put it back.
+
+## P4.07a′: The plan's map
+
+- **Prerequisites:** the server built for release, `cargo build --release -p tetera-server`, and the app, `npm run build` in `web/`.
+- [ ] A release server on 8312 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, serving `web/dist`, its process's id kept. Open `http://127.0.0.1:8312/#/scan` in a window of 1440 × 900 — expect beside the form one tile, a dot in its middle, the stage, a black square, on it, and its field dotted round it; and to the right, the whole travel, with a mark near its top left corner.
+- [ ] Type 3500 and 2700 for the opposite corner — expect six tiles, 3 × 2, each overlapping its neighbours by a tenth, and a line from the dot rightwards along the top row, down, and leftwards along the second; x 1830.7 to 3669.3 µm, y 1934.1 to 2765.9 µm, a tile 656.6 × 437.8 µm.
+- [ ] On `#/control`, *Move to* x 3000, y 2600; back on `#/scan` — expect the stage's square and its field to the right and down from where they were, the tiles unmoved.
+- [ ] Type 60 for *Overlap* — expect *At most 50* at the field, and the drawing faded, as it was. 10 again — expect it full.
+- [ ] *A z range* — expect a ruler of 21 planes from 992.0 at its foot to 1012.0 µm at its top, and *The stage, 1002.0 µm* at its middle. Move z to 1030 on `#/control` — expect *The stage is above, at 1030.0 µm*, at the ruler's top; to 950 — *below*, at its foot. Back to 1002.
+- [ ] *Planes here*, 1 plane — expect one line in the ruler's middle, 1002.5 and 1001.5 µm at its ends.
+- [ ] *An area*, from 0, 0 to 100000, 75000 — expect some 32,000 tiles drawn as the area they cover, with no outlines, and the page as quick as before. *None fitted* on `#/control` — expect no drawing, only why; 20x again.
+- [ ] `curl -N http://127.0.0.1:8312/scan/progress -H 'Accept: text/event-stream'`, and on `#/dev/things/scan` run `scan` over the area of six, its autofocus at the first, a project made first; `pause` it at its second tile, then `resume` — expect each event's `tile` with its `index` from 0, `of` 6 and where it is `planned`; *paused* with the tile it takes next; from the second on, z at the first's focus; and `null` with *written*.
+- [ ] The accessibility tree — expect the map an image named *The plan's map: 6 tiles, in their order*, the travel an image, and what it covers a list of terms.
+- [ ] Stop the server by its id — expect 8312 free.
+- [ ] In `web/`, `npm test` — expect 687 passed. `npx playwright test e2e/scan.spec.ts` — expect 7 passed. `cargo test -p tetera-workflows --lib scan::tests` — expect 16 passed; `cargo test -p tetera-api --lib scan::tests` — expect 3.
+- [ ] `npm run screenshots -- p4.07a2` — expect an area's map and a z range's ruler, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `web/src/features/scan/map.ts`, make `routePath` go through `[...positions].sort((a, b) => a.y - b.y || a.x - b.x)`, row by row, and `npm run build` — expect the spec *an area is drawn as the server plans it, in its order…* to fail at its fourth tile. Put it back.

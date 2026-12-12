@@ -10,7 +10,9 @@
 
 pub mod engine;
 
-pub use engine::{AutofocusAt, ScanControl, ScanRequest, ScanResult, ScanRig, Tile, preview, scan};
+pub use engine::{
+    AutofocusAt, ScanControl, ScanRequest, ScanResult, ScanRig, Tile, TileAt, preview, scan,
+};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

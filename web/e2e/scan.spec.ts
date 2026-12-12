@@ -3,8 +3,10 @@
 // range and planes around here, each set by hand, *Here* among it, and what the page says it will
 // take compared with what the server plans for the same request; a corner outside the travel
 // refused at its field, and an objective taken off refused in the server's words; the plan asked
-// again on coming back to the tab, after a change made meanwhile; and the tab passing axe in both
-// themes, with each pattern's fields.
+// again on coming back to the tab, after a change made meanwhile; the plan drawn (P4.07a′), an
+// area's tiles and their way the server's positions in its order, all in sight, and the stage among
+// them as it moves, and a z range's planes on their ruler; and the tab passing axe in both themes,
+// with each pattern's fields and its drawing.
 
 import type { Page } from '@playwright/test'
 import { act } from '../src/api/actions.ts'
@@ -159,6 +161,96 @@ test('come back to after a change made elsewhere, the plan is what the server pl
   )
   await act(api, '/objective/remove', null)
   await planned(page, 'refused')
+})
+
+/** The places a path goes through, from its `M`s and `L`s. */
+const through = (d: string) =>
+  [...d.matchAll(/[ML](-?[\d.]+) (-?[\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])] as const)
+
+/** `[found, wanted]` places, the same to a hundredth of a µm, in order. */
+function same(
+  found: readonly (readonly [number, number])[],
+  wanted: readonly (readonly [number, number])[],
+) {
+  expect(found).toHaveLength(wanted.length)
+  found.forEach(([x, y], i) => {
+    expect(Math.abs(x - wanted[i]![0]), `${i}: x`).toBeLessThan(0.011)
+    expect(Math.abs(y - wanted[i]![1]), `${i}: y`).toBeLessThan(0.011)
+  })
+}
+
+test('an area is drawn as the server plans it, in its order, with the stage where it is', async ({
+  page,
+  server,
+}) => {
+  const api = new Api(server.url)
+  await scanTab(page)
+  await type(page, 'area.x1', '2250')
+  await type(page, 'area.y1', '2100')
+  await expect(plan(page)).toContainText('6 tiles, 3 × 2')
+  await planned(page)
+  const pattern = { kind: 'snake', x0: 2000, y0: 2000, x1: 2250, y1: 2100, overlap: 0.1 } as const
+  const made = await act(api, '/scan/preview', { pattern, settle_ms: 50 })
+  const places = made.positions.map((p) => [p.x, p.y] as const)
+  // A snake: its second row is taken backwards, so the order is the plan's, not the rows'.
+  expect(places[3]![0]).toBeGreaterThan(places[5]![0])
+  const map = page.locator('[data-map]')
+  same(through((await map.locator('[data-route]').getAttribute('d'))!), places)
+  const [width, height] = made.field as [number, number]
+  same(
+    through((await map.locator('[data-tiles]').getAttribute('d'))!),
+    places.map(([x, y]) => [x - width / 2, y - height / 2] as const),
+  )
+  // All of it on the screen, to the right of the form.
+  const box = (await map.locator('[data-tiles]').boundingBox())!
+  const view = page.viewportSize()!
+  const form = (await field(page, 'settle').boundingBox())!
+  expect(box.x).toBeGreaterThan(form.x + form.width)
+  expect(box.x + box.width).toBeLessThan(view.width)
+  expect(box.y + box.height).toBeLessThan(view.height)
+  // At the scale of what it covers, across and down.
+  const across = places.map(([x]) => x)
+  const down = places.map(([, y]) => y)
+  const spanned = (of: number[], field: number) => Math.max(...of) - Math.min(...of) + field
+  expect(box.width / box.height).toBeCloseTo(spanned(across, width) / spanned(down, height), 1)
+  // The stage, moved along +x and +y, goes right and down, as the live view does.
+  const stage = map.locator('[data-stage]')
+  const before = (await stage.boundingBox())!
+  await act(api, '/stage/move_to', { x: 2100, y: 2050, z: 1002 })
+  await expect(page.locator('[data-fact="stage"]')).toContainText('2100.0, 2050.0')
+  const after = (await stage.boundingBox())!
+  const scale = box.width / spanned(across, width)
+  expect(after.x - before.x).toBeCloseTo(100 * scale, -1)
+  expect(after.y - before.y).toBeCloseTo(50 * scale, -1)
+})
+
+test('a z range is drawn as a ruler of the server’s planes, with the stage beside it', async ({
+  page,
+  server,
+}) => {
+  const api = new Api(server.url)
+  await scanTab(page)
+  await choose(page, 'pattern', 'A z range')
+  await type(page, 'range.from', '990')
+  await type(page, 'range.to', '1010')
+  await type(page, 'range.step', '2')
+  await planned(page)
+  const made = await act(api, '/scan/preview', {
+    pattern: { kind: 'z_range', from: 990, to: 1010, step: 2 },
+    settle_ms: 50,
+  })
+  const ruler = page.locator('[data-ruler]')
+  const planes = (await ruler.locator('[data-planes]').getAttribute('d'))!
+  const wanted = made.positions.map((p) => (1_000 * (1_010 - p.z)) / 20)
+  same(
+    through(planes),
+    wanted.map((y) => [0, y] as const),
+  )
+  const stage = ruler.locator('[data-stage]')
+  await expect(stage).toHaveText('The stage, 1002.0 µm')
+  await act(api, '/stage/move_to', { x: 2000, y: 2000, z: 1030 })
+  await expect(stage).toHaveText('The stage is above, at 1030.0 µm')
+  await expect(page.locator('[data-map]')).toHaveCount(0)
 })
 
 for (const scheme of ['light', 'dark'] as const) {

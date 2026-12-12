@@ -11,6 +11,7 @@ import { planOf, scanWorld } from '../../../test/scan'
 import Button from '../../ui/Button.vue'
 import NumberField from '../../ui/NumberField.vue'
 import ToggleGroup from '../../ui/ToggleGroup.vue'
+import PlanView from './PlanView.vue'
 import ScanTab from './ScanTab.vue'
 import { AFTER } from './store'
 
@@ -186,12 +187,31 @@ describe('the Scan tab', () => {
     expect(plan().text()).toBe('21 planes in 2 h 5 min')
   })
 
-  it('says why the server refused it, in its words', async () => {
+  it('says why the server refused it, in its words, and draws nothing', async () => {
     const world = scanWorld()
     world.world.plan = () => 'a scan needs an objective fitted'
-    const { plan } = await tab(world)
+    const { plan, shown } = await tab(world)
     expect(plan().attributes('data-plan')).toBe('refused')
     expect(plan().text()).toBe('no: a scan needs an objective fitted')
+    expect(shown.findComponent(PlanView).exists()).toBe(false)
+  })
+
+  it('draws the plan, the last one muted until the next, and the stage as it moves', async () => {
+    const world = scanWorld()
+    world.world.plan = (request) =>
+      planOf(request.pattern, request.pattern.kind === 'snake' ? [3, 2] : [1, 21], 10)
+    const { shown, choose, settled, type, tell } = await tab(world)
+    const drawn = () => shown.getComponent(PlanView).props()
+    expect(drawn()).toMatchObject({ plan: { grid: [3, 2] }, stale: false, at: { x: 2_000 } })
+    await choose('pattern', 'z_range')
+    expect(drawn()).toMatchObject({ plan: { grid: [3, 2] }, stale: true })
+    await settled()
+    expect(drawn()).toMatchObject({ plan: { grid: [1, 21] }, stale: false })
+    await type('settle', '-1')
+    expect(drawn()).toMatchObject({ plan: { grid: [1, 21] }, stale: true })
+    tell('stage', 'position', { x: 2_000, y: 2_000, z: 1_005 })
+    await flushPromises()
+    expect(drawn().at.z).toBe(1_005)
   })
 
   it('asks nothing while a field is refused, and again once it is right, or gone', async () => {

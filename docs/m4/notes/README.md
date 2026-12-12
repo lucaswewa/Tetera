@@ -32,8 +32,8 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P4.06c | The objective and the light | Done | [P4.06c](P4.06c-the-objective-and-the-light.md) |
 | P4.06c′ | µm in the live view | Done | [P4.06c′](P4.06c2-um-in-the-live-view.md) |
 | P4.06c″ | Centring, the arrows by the image, and Checkpoint E | Done | [P4.06c″](P4.06c3-centring-and-checkpoint-e.md) |
-| P4.07a | The scan's form | In review | [P4.07a](P4.07a-the-scans-form.md) |
-| P4.07a′ | The plan's map | Not started | |
+| P4.07a | The scan's form | Done | [P4.07a](P4.07a-the-scans-form.md) |
+| P4.07a′ | The plan's map | In review | [P4.07a′](P4.07a2-the-plans-map.md) |
 | P4.07a″ | The project, and the plan's warnings | Not started | |
 | P4.07b | A scan run, and autofocus | Not started | |
 | P4.07c | Forms from schemas, and the extensions' workflows | Not started | |

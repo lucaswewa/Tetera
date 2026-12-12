@@ -3,7 +3,7 @@
 // long the form is, what the scan will take: the server's plan. It is asked as the tab opens, and
 // again 300 ms after the last change to anything it is made from: the form, where the stage is,
 // the objective, its pixel size, the live view's exposure, and the server, back after being lost.
-// Its map is P4.07a′'s.
+// Under it, the plan drawn (P4.07a′).
 import { computed, onMounted, onScopeDispose, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useCalibration } from '../../api/calibration'
@@ -14,6 +14,7 @@ import { CAPABILITIES_EVERY, type Capabilities, type Position } from '../../api/
 import PaneLayout from '../../ui/PaneLayout.vue'
 import { isPlaced, place, request } from './form'
 import PlanLine from './PlanLine.vue'
+import PlanView from './PlanView.vue'
 import ScanForm from './ScanForm.vue'
 import { useScan } from './store'
 
@@ -28,6 +29,11 @@ const camera = useProperty('camera', 'configured')
 const { objective, geometry } = useCalibration()
 
 const at = computed(() => position.state.value?.value as Position | undefined)
+/** The plan last made, while nothing is refused since. */
+const plan = computed(() => {
+  const answer = scan.answer
+  return answer !== undefined && 'plan' in answer ? answer.plan : undefined
+})
 const caps = computed(() => capabilities.state.value?.value as Capabilities | undefined)
 
 watch(
@@ -66,16 +72,28 @@ onScopeDispose(() => scan.stop())
     </template>
     <div class="planned">
       <PlanLine />
-      <p class="waiting">{{ t('scan.map') }}</p>
+      <PlanView
+        v-if="at && caps && plan"
+        :plan="plan"
+        :at="at"
+        :caps="caps"
+        :stale="scan.state !== 'planned'"
+      />
     </div>
   </PaneLayout>
 </template>
 
 <style scoped>
+/* The plan's line, and its drawing in what is left of the window. */
 .planned {
   display: grid;
-  justify-items: start;
+  grid-template-rows: auto minmax(0, 1fr);
   gap: var(--space-4);
+  block-size: 100%;
+}
+
+.planned > :first-child {
+  justify-self: start;
 }
 
 .waiting {

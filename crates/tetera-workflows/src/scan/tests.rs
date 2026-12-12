@@ -566,6 +566,8 @@ fn a_scan_paused_waits_and_resumed_goes_on() {
     let resumed = Arc::new(std::sync::Mutex::new(None::<Timestamp>));
     let mut paused_seen = 0;
     let mut resuming = None;
+    let mut held_at = Vec::new();
+    assert_eq!(control.tile(), None, "none before its first");
     let r = scan(
         &b.rig(),
         &request(three_by_two()),
@@ -577,6 +579,7 @@ fn a_scan_paused_waits_and_resumed_goes_on() {
             // Once it says it is paused: resumed 300 ms on, the moment noted.
             if msg == "paused" {
                 paused_seen += 1;
+                held_at.push(control.tile().map(|t| (t.index, t.of)));
                 if resuming.is_none() {
                     let (c, at, clock) =
                         (control.clone(), resumed.clone(), b.stage.clock().clone());
@@ -594,6 +597,8 @@ fn a_scan_paused_waits_and_resumed_goes_on() {
     resuming.unwrap().join().unwrap();
     assert_eq!(r.tiles.len(), 6);
     assert!(paused_seen >= 2, "{paused_seen}");
+    // Held, it is at the tile it takes next.
+    assert!(held_at.iter().all(|t| *t == Some((3, 6))), "{held_at:?}");
     // Asked at the third tile's start, the pause held the fourth until it was resumed.
     let resumed = resumed.lock().unwrap().unwrap();
     assert!(
@@ -701,8 +706,26 @@ fn a_snake_autofocused_at_its_first_tile_takes_the_rest_at_its_focus() {
     let b = bench(FOCUS + 5.0);
     let mut asked = request(snake(2_000.0, 2_000.0, 2_040.0, 2_010.0, 0.1));
     asked.autofocus = AutofocusAt::First;
-    let r = scan(&b.rig(), &asked, &ScanControl::default(), &mut going).unwrap();
+    let control = ScanControl::default();
+    let mut at = Vec::new();
+    let r = scan(&b.rig(), &asked, &control, &mut |_, msg| {
+        at.push((msg.to_string(), control.tile()));
+        Ok(())
+    })
+    .unwrap();
     assert_eq!(r.tiles.len(), 2);
+    // Its place is told through the autofocus, and the second's where it goes: at that focus.
+    let (written, steps) = at.split_last().unwrap();
+    assert_eq!((written.0.as_str(), written.1), ("written", None));
+    let (second, first) = steps.split_last().unwrap();
+    assert!(first.len() > 2, "the autofocus's steps among them: {at:?}");
+    for (msg, tile) in first {
+        assert!(msg.starts_with("tile 1 of 2"), "{msg}");
+        assert_eq!(tile.map(|t| (t.index, t.of)), Some((0, 2)), "{msg}");
+    }
+    let second = second.1.unwrap();
+    assert_eq!((second.index, second.of), (1, 2));
+    assert_eq!(second.planned, r.tiles[1].planned);
     let d = depth_of_field(20.0, 0.42, 2.4);
     for t in &r.tiles {
         assert!((t.recorded.z.um() - FOCUS).abs() <= d / 4.0, "{t:?}");

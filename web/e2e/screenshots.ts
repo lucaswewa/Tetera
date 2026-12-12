@@ -438,6 +438,32 @@ const PAGES: Record<string, Record<string, Shot>> = {
       },
     },
   },
+  'p4.07a2': {
+    // An area's map: its tiles, the way between them, and the stage at the first corner.
+    map: {
+      route: '#/scan',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await page.locator('[data-plan="planned"]').waitFor({ timeout: 30_000 })
+        await closeNotices(page)
+        await typeIn(page, 'area.x1', '2500')
+        await typeIn(page, 'area.y1', '2250')
+        await page.locator('[data-plan="planned"]').waitFor()
+      },
+    },
+    // A z range's ruler, the stage among its planes.
+    ruler: {
+      route: '#/scan',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await page.locator('[data-plan="planned"]').waitFor({ timeout: 30_000 })
+        await closeNotices(page)
+        await page.getByRole('button', { name: 'A z range' }).click()
+        await page.locator('[data-ruler]').waitFor()
+        await page.locator('[data-plan="planned"]').waitFor()
+      },
+    },
+  },
   'p4.07a': {
     // An area with every choice open, and what it will take.
     area: {
