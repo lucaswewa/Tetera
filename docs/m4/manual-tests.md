@@ -301,3 +301,22 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] `npx playwright test e2e/live.spec.ts e2e/shell.spec.ts e2e/fixtures.spec.ts e2e/status.spec.ts --repeat-each 10 --workers 8` — expect 300 passed.
 - [ ] `npm run screenshots -- p4.05a2` — expect the live view streaming and stopped, light and dark, in `docs/m4/notes/img/`.
 - [ ] **Broken on purpose:** in `src/features/live/webgl.ts`'s `#back`, leave out `this.#held = this.#make()`, so a restored context is never made again. Expect *draws with WebGL2, on the screen; and again once a lost context is made again* to fail. Put it back.
+
+## P4.05b: Zoom and pan
+
+- **Prerequisites:** the servers and the app built: `cargo build -p tetera-server`, `cargo build --release -p tetera-server`, and `npm run build` in `web/`.
+- [ ] A release server on 8312 with `configs/tetera.toml`, its port, data root and `dry_run = true` changed, serving `web/dist`, its process's id kept. Open `http://127.0.0.1:8312/#/control` in a window of 1440 × 900, and press Start — expect the slide fitted, *Zoom* about 33 %, and `data-region` *whole*.
+- [ ] Over a feature near the view's right edge, turn the wheel three notches towards you — expect the feature to stay under the pointer, *Zoom* 1.95 times what it was, and within a second *Frame* the size of `data-region`, sharper than before.
+- [ ] Drag to the left — expect the slide to follow the pointer, and `data-region` to move right. Drag past the frame's right edge — expect it to stop at the edge.
+- [ ] Click the view, then press `0`, and `1` — expect *Zoom 100 %*, and *Frame* the size of the view: one frame pixel a screen pixel. Press `+` four times — expect *Zoom 244 %*, the pixels squares, not blurred. (Fitted first: the frame's right edge is bare glass, all white.) Press `−`, then `0` — expect fitted again, *whole*.
+- [ ] With the view focused, press the arrows, and Ctrl and `+` — expect neither to zoom: the arrows are the stage's, and Ctrl and `+` is the browser's.
+- [ ] A screen reader, or the accessibility tree, on the view — expect *The camera's live view*, then its keys described.
+- [ ] Zoomed in, resize the window — expect the zoom kept, and the region the new view shows asked for. Fitted, resize it — expect fitted again.
+- [ ] Stop the server by its id, start it again, and at once, in `web/`, `npm run latency -- http://127.0.0.1:8312 500` — expect exposure end to paint under 100 ms at the 95th percentile, and *met*. Run it three times. A run that says the clocks disagree, as WSL steps its wall clock, gives no verdict: start the server again.
+- [ ] The browser's console — expect nothing but headless Chromium's four warnings of a GPU stall due to ReadPixels.
+- [ ] Stop the server by its id — expect 8312 free.
+- [ ] In `web/`, `npm test` — expect 441 passed. `npm run e2e` — expect 92 passed, the live specs one at a time.
+- [ ] `npx playwright test e2e/live.spec.ts e2e/shell.spec.ts e2e/fixtures.spec.ts e2e/status.spec.ts --repeat-each 10 --workers 8` — expect 330 passed.
+- [ ] `npm run screenshots -- p4.05b` — expect the live view zoomed and focused, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `src/features/live/view.ts`'s `zoomed`, zoom about the canvas's corner: `about = { x: 0, y: 0 }` at its start. Expect the transform's tests to fail, and *zooms by the wheel about the pointer…*. Put it back.
+- [ ] **Broken on purpose:** in `src/features/live/LiveView.vue`'s `state`, always `return { width, height }`, so the region is never asked for. Expect *zoomed in, asks for the region shown, and its frames come at its resolution* to fail. Put it back.

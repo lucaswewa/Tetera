@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-11
-- Phase: P4.05a; amended in P4.05a′, WebGL2, Start and Stop, and the latency measured
+- Phase: P4.05a; amended in P4.05a′, WebGL2, Start and Stop, and the latency measured; and in P4.05b, zoom and pan
 
 ## Context
 
@@ -74,3 +74,23 @@
   - a texture uploaded with each frame, from a bitmap the GPU may already hold;
   - while a context is lost, frames are acknowledged that weren't seen;
   - Start and Stop act on the instrument, not on the view: a second window's view sees its camera stop too.
+
+## Amendment, P4.05b: zoom and pan
+
+- **One transform** (`features/live/view.ts`) maps the frame's pixels to the canvas's device pixels: a scale, and the frame's point at the canvas's centre. Everything the view draws or asks for goes through it. It is held to the frame:
+  - no further out than fitted, the whole frame in view, as the view starts;
+  - no closer than 16 device pixels a frame pixel;
+  - an axis the canvas shows whole stays centred; along another, the frame's edges never come inside the canvas.
+- **Zoom and pan,** as OScope's ADR-0049 has them:
+  - **the wheel** zooms about the pointer, which stays over the same point of the frame, 1.25 a notch. A notch is 100 pixels, 3 lines or a page, and a hard flick zooms four notches at most;
+  - **a drag** with the primary button pans, the pointer captured;
+  - **the keys,** on the focused view: `+` (or `=`) and `−` zoom about the middle, `0` fits, `1` shows one frame pixel a device pixel. Keys with Ctrl, Alt or Meta are the browser's, and the arrows are left for the stage (P4.06). The view says its keys to a screen reader;
+  - the zoom is shown with the numbers, 100 % at one to one.
+- **The region shown is asked for** as the state's `roi`, with the canvas's size. It is the frame's pixels the view shows, rounded outwards, within the frame, and at least 16 each way. The whole frame is asked for without one. A zoom or a drag changes it with each event, so it is sent at most every 100 ms, and the last one always. The server then sends the region at its own resolution, or the view's, whichever is less (ADR-0019's amendment).
+- **Each frame is drawn where its header says its region is,** not where the view is now. A zoom or pan moves the frame shown at once. The frames already asked for are drawn where they belong until the new region's come, sharper. A frame whose header says nothing of what it shows, from a server before P4.05b, is drawn fitted, and the view doesn't zoom.
+- **A new frame size,** as when the camera's binning changes, fits the view afresh.
+- **Placing:** the frame's part on the canvas goes in whole device pixels, and the part of the image drawn is matched to them, fractions of a pixel included. Up to one to one the image is smoothed. Past it, its pixels are drawn as squares: `NEAREST` in WebGL2, no smoothing on the 2D canvas. WebGL2 draws the part through its viewport, the quad's texture coordinates set to the part.
+- **The latency's measure checks its clocks:** `npm run latency` sets its median exposure end to paint against the server's median exposure to acknowledgement. Over 100 ms apart, the server's mapping to UTC has moved with a step of WSL's wall clock, and it says so rather than give a verdict. On this PC that happened within half a minute of a server's start.
+- **Costs:**
+  - while the region changes, the server is asked up to ten times a second, and the first frames after a zoom are the old region's, less sharp, for a frame or two;
+  - a region smaller than the view's pixels still costs a whole frame's capture: the camera's region is P4.06's.

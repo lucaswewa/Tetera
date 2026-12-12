@@ -11,8 +11,9 @@ export class FakeWorker implements WorkerLike {
   onmessage: ((event: MessageEvent<FromWorker>) => void) | null = null
   terminated = false
 
+  /** Kept as the worker would get it: cloned, which a reactive proxy can't be. */
   postMessage(message: ToWorker): void {
-    this.posted.push(message)
+    this.posted.push(structuredClone(message))
   }
 
   terminate(): void {
@@ -72,6 +73,7 @@ export function header(given: Partial<FrameHeader> = {}): FrameHeader {
     quality: 80,
     lowered: false,
     latency: undefined,
+    shown: undefined,
     ...given,
   }
 }
@@ -79,7 +81,7 @@ export function header(given: Partial<FrameHeader> = {}): FrameHeader {
 /** What a frame's bytes say, beyond its header: how they may be wrong. */
 export interface Bytes extends Partial<FrameHeader> {
   readonly magic?: string
-  /** The header's length: 72, 64, or more. */
+  /** The header's length: 96, 72, 64, or more. */
   readonly length?: number
   readonly format?: number
   /** The payload's length, as the header says it. */
@@ -92,7 +94,7 @@ export interface Bytes extends Partial<FrameHeader> {
 /** A frame's bytes, as the server sends them. */
 export function frameBytes(given: Bytes = {}): ArrayBuffer {
   const said = header(given)
-  const length = given.length ?? 72
+  const length = given.length ?? 96
   const jpeg = given.jpeg ?? Uint8Array.of(0xff, 0xd8, 1, 2, 3, 0xff, 0xd9)
   const message = new ArrayBuffer(length + jpeg.length)
   const view = new DataView(message)
@@ -113,6 +115,14 @@ export function frameBytes(given: Bytes = {}): ArrayBuffer {
   if (length >= 68) {
     const latency = said.latency === undefined ? NO_LATENCY : Math.round(said.latency * 1000)
     view.setUint32(64, latency, true)
+  }
+  if (length >= 96) {
+    const { frame, region } = said.shown ?? {
+      frame: { width: 0, height: 0 },
+      region: { x: 0, y: 0, width: 0, height: 0 },
+    }
+    const values = [frame.width, frame.height, region.x, region.y, region.width, region.height]
+    values.forEach((value, i) => view.setUint32(72 + 4 * i, value, true))
   }
   new Uint8Array(message, length).set(jpeg)
   return message

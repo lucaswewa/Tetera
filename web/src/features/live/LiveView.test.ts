@@ -2,7 +2,8 @@
 // it changes; each frame drawn fitted, and its numbers; what it says when frames are late, not
 // coming, or refused; resting while hidden or without an area; and stopping as it goes. Drawn
 // with WebGL2 where it is given, again once a lost context is back; and Start and Stop as the
-// camera's `streaming` says (P4.05a′).
+// camera's `streaming` says (P4.05a′). Zoomed by the wheel and the keys, panned by dragging, the
+// region shown asked for, and each frame drawn where the region it shows is (P4.05b).
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -15,6 +16,7 @@ import { PREVIEWS } from '../../api/preview/client'
 import type { FrameHeader } from '../../api/preview/header'
 import { useNotices } from '../../ui/notices'
 import LiveView from './LiveView.vue'
+import { fitted, oneToOne, panned, placing, shown, zoomed, zoomedAtCentre, type View } from './view'
 
 const strings = () =>
   createI18n({
@@ -34,6 +36,7 @@ const strings = () =>
           rateValue: '{rate} a second',
           ms: '{ms} ms',
           none: '—',
+          zoomValue: '{percent}%',
           sizeValue: '{width}×{height} q{quality}',
           lowered: '{width}×{height} q{quality} lowered',
         },
@@ -45,12 +48,15 @@ const strings = () =>
 
 let observed: ((entries: unknown[]) => void) | undefined
 let drawn: unknown[][] = []
+/** Whether the 2D canvas smoothed each image it drew. */
+let smoothed: boolean[] = []
 /** Whether the canvas gives WebGL2; and the context it gave, by hand. */
 let givesGl = false
 let gl: ReturnType<typeof fakeGl> | undefined
 
 beforeEach(() => {
   drawn = []
+  smoothed = []
   givesGl = false
   gl = undefined
   vi.stubGlobal(
@@ -74,12 +80,17 @@ beforeEach(() => {
       gl = fakeGl(this)
       return gl.gl
     }
-    return {
+    const context = {
       canvas: this,
       clearRect: () => undefined,
-      drawImage: (...args: unknown[]) => drawn.push(args.slice(1)),
+      drawImage: (...args: unknown[]) => {
+        drawn.push(args.slice(1))
+        smoothed.push(context.imageSmoothingEnabled)
+      },
+      imageSmoothingEnabled: true,
       imageSmoothingQuality: 'low',
-    } as unknown as CanvasRenderingContext2D
+    }
+    return context as unknown as CanvasRenderingContext2D
   } as never)
 })
 
@@ -152,16 +163,22 @@ describe('the live view', () => {
     observed!([{ devicePixelContentBoxSize: [{ inlineSize: 912, blockSize: 304 }] }])
     tells(4, { latency: 41.6, width: 456, height: 304, quality: 80 })
     await vi.waitFor(() => expect(live().attributes('data-drawn')).toBe('1'))
-    expect(drawn).toEqual([[228, 0, 456, 304]])
+    // A frame that doesn't say what it shows: fitted whole, and smoothed, though past one to one.
+    expect(drawn).toEqual([[0, 0, 456, 304, 228, 0, 456, 304]])
+    expect(smoothed).toEqual([true])
     expect(worker().posted.at(-1)).toEqual({ kind: 'drawn', sequence: 4 })
     expect(live().get('.numbers').text()).toMatch(
-      /^live\.rate0\.0 a secondlive\.server42 mslive\.page\d+ mslive\.size456×304 q80$/,
+      /^live\.rate0\.0 a secondlive\.server42 mslive\.page\d+ mslive\.zoom—live\.size456×304 q80$/,
     )
     expect(live().attributes('data-sequence')).toBe('4')
     observed!([{ devicePixelContentBoxSize: [{ inlineSize: 456, blockSize: 608 }] }])
-    expect(drawn.at(-1)).toEqual([0, 152, 456, 304])
+    expect(drawn.at(-1)).toEqual([0, 0, 456, 304, 0, 152, 456, 304])
     tells(5, { lowered: true, quality: 40 })
     await vi.waitFor(() => expect(live().text()).toContain('q40 lowered'))
+    // Twice its size: still smoothed, as nothing says where its pixels are.
+    observed!([{ devicePixelContentBoxSize: [{ inlineSize: 912, blockSize: 608 }] }])
+    expect(drawn.at(-1)).toEqual([0, 0, 456, 304, 0, 0, 912, 608])
+    expect(smoothed.at(-1)).toBe(true)
   })
 
   it('says frames are not coming, then late, and what stopped the stream, in its words', async () => {
@@ -188,7 +205,10 @@ describe('the live view', () => {
     expect(live().get('canvas').attributes()).toMatchObject({
       role: 'img',
       'aria-label': 'live.label',
+      tabindex: '0',
+      'aria-describedby': 'live-keys',
     })
+    expect(live().get('#live-keys').text()).toBe('live.keys')
     Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
     const hidden = view()
     expect(hidden.worker().posted).toEqual([])
@@ -333,5 +353,215 @@ describe('the live view', () => {
     expect(notices()).toEqual([['failure', 'busy: a scan holds the camera']])
     expect(button().text()).toBe('start')
     expect(button().attributes('disabled')).toBeUndefined()
+  })
+
+  describe('zoomed and panned', () => {
+    /** The simulator's small frame, 912 × 608, whole. */
+    const FRAME = { width: 912, height: 608 }
+    const WHOLE = { frame: FRAME, region: { x: 0, y: 0, ...FRAME } }
+    const CANVAS = { width: 800, height: 600 }
+
+    /** The view on an 800 × 600 canvas, its first frame drawn, saying it shows the whole frame. */
+    async function zooming(box = new DOMRect(0, 0, 800, 600)) {
+      vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockReturnValue(box)
+      const shown = view()
+      shown.tells(1, { shown: WHOLE })
+      await vi.waitFor(() => expect(shown.live().attributes('data-drawn')).toBe('1'))
+      const frame = () => shown.live().get('.frame')
+      const states = () =>
+        shown
+          .worker()
+          .posted.flatMap((message) => (message.kind === 'state' ? [message.state] : []))
+      return { ...shown, frame, states, canvas: () => shown.live().get('canvas') }
+    }
+
+    /** A turn of the wheel at the canvas's point (`x`, `y`). happy-dom's wheel events have no
+     * pointer, which a browser's do. */
+    const wheel = (deltaY: number, x: number, y: number, deltaMode = 0) =>
+      Object.defineProperties(new WheelEvent('wheel', { deltaY, deltaMode, cancelable: true }), {
+        clientX: { value: x },
+        clientY: { value: y },
+      })
+    const asked = (look: View) => ({ ...CANVAS, roi: shown(look) })
+
+    it('fits the frame first, and says its zoom', async () => {
+      const { live, states, frame } = await zooming()
+      expect(live().attributes('data-region')).toBe('whole')
+      expect(live().attributes('data-frame')).toBe('912×608')
+      expect(live().get('.numbers').text()).toContain('live.zoom88%')
+      expect(Number(live().attributes('data-zoom'))).toBeCloseTo(800 / 912, 9)
+      expect(states()).toEqual([])
+      // Nothing to drag while it is all in view.
+      expect(frame().classes()).not.toContain('zoomed')
+    })
+
+    it("takes the pointer to the canvas's device pixels, from the canvas's box", async () => {
+      // A box of 400 × 300 CSS pixels at (100, 50), on a screen of two device pixels to one.
+      vi.stubGlobal('devicePixelRatio', 2)
+      const { frame, live, canvas } = await zooming(new DOMRect(100, 50, 400, 300))
+      expect([canvas().attributes('width'), canvas().attributes('height')]).toEqual(['800', '600'])
+      frame().element.dispatchEvent(wheel(-100, 400, 125))
+      await flushPromises()
+      const look = zoomed(fitted(FRAME, CANVAS), 1.25, { x: 600, y: 150 })
+      expect(JSON.parse(live().attributes('data-region')!)).toEqual(shown(look))
+    })
+
+    it('zooms with the wheel about the pointer, a notch 1.25, and asks for the region shown', async () => {
+      const { frame, live, states } = await zooming()
+      const event = wheel(-100, 600, 150)
+      frame().element.dispatchEvent(event)
+      await flushPromises()
+      expect(event.defaultPrevented).toBe(true)
+      const look = zoomed(fitted(FRAME, CANVAS), 1.25, { x: 600, y: 150 })
+      expect(Number(live().attributes('data-zoom'))).toBeCloseTo(look.scale, 9)
+      expect(states()).toEqual([asked(look)])
+      expect(JSON.parse(live().attributes('data-region')!)).toEqual(shown(look))
+      // Lines, not pixels; four notches at most at once; and out again.
+      frame().element.dispatchEvent(wheel(-3, 600, 150, 1))
+      await flushPromises()
+      const twice = zoomed(look, 1.25, { x: 600, y: 150 })
+      expect(Number(live().attributes('data-zoom'))).toBeCloseTo(twice.scale, 9)
+      frame().element.dispatchEvent(wheel(-10_000, 400, 300))
+      await flushPromises()
+      const flick = zoomed(twice, 1.25 ** 4, { x: 400, y: 300 })
+      expect(Number(live().attributes('data-zoom'))).toBeCloseTo(flick.scale, 9)
+      frame().element.dispatchEvent(wheel(100_000, 400, 300))
+      await flushPromises()
+      expect(Number(live().attributes('data-zoom'))).toBeCloseTo(flick.scale / 1.25 ** 4, 9)
+    })
+
+    it('asks the server at most every 100 ms, and then for the last region', async () => {
+      const { frame, states } = await zooming()
+      frame().element.dispatchEvent(wheel(-100, 600, 150))
+      await flushPromises()
+      frame().element.dispatchEvent(wheel(-100, 600, 150))
+      frame().element.dispatchEvent(wheel(-100, 200, 450))
+      await flushPromises()
+      expect(states()).toHaveLength(1)
+      const base = fitted(FRAME, CANVAS)
+      const last = [
+        [600, 150],
+        [600, 150],
+        [200, 450],
+      ].reduce((look, [x, y]) => zoomed(look, 1.25, { x: x!, y: y! }), base)
+      await vi.waitFor(() => expect(states()).toHaveLength(2))
+      expect(states()[1]).toEqual(asked(last))
+    })
+
+    it('pans by dragging, the region following; not once the pointer is up', async () => {
+      const { frame, live } = await zooming()
+      frame().element.dispatchEvent(wheel(-300, 400, 300))
+      await flushPromises()
+      const look = zoomed(fitted(FRAME, CANVAS), 1.25 ** 3, { x: 400, y: 300 })
+      const pointer = async (type: string, x: number, y: number, more: PointerEventInit = {}) => {
+        frame().element.dispatchEvent(
+          new PointerEvent(type, { clientX: x, clientY: y, isPrimary: true, ...more }),
+        )
+        await flushPromises()
+      }
+      await pointer('pointerdown', 400, 300, { button: 0 })
+      expect(frame().classes()).toEqual(expect.arrayContaining(['zoomed', 'dragging']))
+      await pointer('pointermove', 300, 250)
+      const moved = panned(look, -100, -50)
+      expect(JSON.parse(live().attributes('data-region')!)).toEqual(shown(moved))
+      await pointer('pointerup', 300, 250)
+      await pointer('pointermove', 100, 100)
+      expect(JSON.parse(live().attributes('data-region')!)).toEqual(shown(moved))
+      // Another button pans nothing.
+      await pointer('pointerdown', 300, 250, { button: 2 })
+      await pointer('pointermove', 600, 500)
+      expect(JSON.parse(live().attributes('data-region')!)).toEqual(shown(moved))
+    })
+
+    it('zooms by the keys on the focused view: + and − about the middle, 0 fits, 1 one to one', async () => {
+      const { canvas, live } = await zooming()
+      const press = (key: string, more: KeyboardEventInit = {}) => {
+        const event = new KeyboardEvent('keydown', {
+          key,
+          cancelable: true,
+          bubbles: true,
+          ...more,
+        })
+        canvas().element.dispatchEvent(event)
+        return event.defaultPrevented
+      }
+      const zoom = () => Number(live().attributes('data-zoom'))
+      const base = fitted(FRAME, CANVAS)
+      expect(await press('+')).toBe(true)
+      expect(zoom()).toBeCloseTo(zoomedAtCentre(base, 1.25).scale, 9)
+      await press('=')
+      await press('-')
+      expect(zoom()).toBeCloseTo(zoomedAtCentre(base, 1.25).scale, 9)
+      expect(await press('1')).toBe(true)
+      expect(zoom()).toBeCloseTo(oneToOne(base).scale, 9)
+      expect(JSON.parse(live().attributes('data-region')!)).toEqual(shown(oneToOne(base)))
+      expect(await press('0')).toBe(true)
+      expect(zoom()).toBeCloseTo(base.scale, 9)
+      expect(live().attributes('data-region')).toBe('whole')
+      // The arrows are the stage's; a key with Control or Alt is the browser's.
+      expect(await press('ArrowLeft')).toBe(false)
+      expect(await press('+', { ctrlKey: true })).toBe(false)
+      expect(await press('1', { altKey: true })).toBe(false)
+      expect(zoom()).toBeCloseTo(base.scale, 9)
+    })
+
+    it('draws each frame where the region it shows is, not where the view is now', async () => {
+      const { frame, tells, live } = await zooming()
+      frame().element.dispatchEvent(wheel(-300, 600, 150))
+      await flushPromises()
+      const look = zoomed(fitted(FRAME, CANVAS), 1.25 ** 3, { x: 600, y: 150 })
+      // The first frame again, at once: the whole frame, a 456 × 304 image of it.
+      const of = (at: ReturnType<typeof placing>) => {
+        const { source: s, target: d } = at!
+        return [s.x, s.y, s.width, s.height, d.x, d.y, d.width, d.height]
+      }
+      expect(drawn.at(-1)).toEqual(of(placing(look, { width: 456, height: 304 }, WHOLE.region)))
+      // A frame of the region asked for, its pixels drawn as squares past one to one.
+      const region = shown(look)!
+      tells(2, { shown: { frame: FRAME, region }, width: region.width, height: region.height })
+      await vi.waitFor(() => expect(live().attributes('data-drawn')).toBe('2'))
+      expect(drawn.at(-1)).toEqual(of(placing(look, { width: 456, height: 304 }, region)))
+      // Past one to one: squares.
+      expect(look.scale).toBeGreaterThan(1)
+      expect(smoothed.at(-1)).toBe(false)
+    })
+
+    it('fits afresh when the frame changes size, and does nothing before one says its size', async () => {
+      const { frame, tells, live, states } = await zooming()
+      frame().element.dispatchEvent(wheel(-300, 600, 150))
+      await flushPromises()
+      const bigger = { width: 1824, height: 1216 }
+      tells(2, { shown: { frame: bigger, region: { x: 0, y: 0, ...bigger } } })
+      await vi.waitFor(() => expect(live().attributes('data-drawn')).toBe('2'))
+      expect(Number(live().attributes('data-zoom'))).toBeCloseTo(800 / 1824, 9)
+      expect(live().attributes('data-region')).toBe('whole')
+      await vi.waitFor(() => expect(states().at(-1)).toEqual(CANVAS))
+      // A view whose frames haven't said their size yet.
+      const before = view()
+      const box = before.live().get('.frame').element
+      box.dispatchEvent(wheel(-100, 1, 1))
+      await flushPromises()
+      before
+        .live()
+        .get('canvas')
+        .element.dispatchEvent(new KeyboardEvent('keydown', { key: '1' }))
+      expect(before.live().attributes('data-zoom')).toBeUndefined()
+      expect(before.worker().kinds()).toEqual(['open'])
+    })
+
+    it('keeps its zoom as the view changes size, asking once, at once, for the region shown there', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      const { frame, states } = await zooming()
+      frame().element.dispatchEvent(wheel(-300, 400, 300))
+      await flushPromises()
+      const before = states().length
+      // Within the wheel's 100 ms: a new size isn't held back.
+      observed!([{ devicePixelContentBoxSize: [{ inlineSize: 1000, blockSize: 600 }] }])
+      const look = zoomed(fitted(FRAME, CANVAS), 1.25 ** 3, { x: 400, y: 300 })
+      const wider = { ...look, canvas: { width: 1000, height: 600 } }
+      expect(states().slice(before)).toEqual([{ width: 1000, height: 600, roi: shown(wider) }])
+      await vi.advanceTimersByTimeAsync(200)
+      expect(states()).toHaveLength(before + 1)
+    })
   })
 })

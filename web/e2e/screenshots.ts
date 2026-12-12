@@ -314,6 +314,50 @@ const PAGES: Record<string, Record<string, Shot>> = {
       },
     },
   },
+  'p4.05b': {
+    // The live view zoomed in: four steps by the keys, then three notches of the wheel over a
+    // nucleus, about 9.5 device pixels a frame pixel, its pixels squares; the zoom said, the frame
+    // the size of the region asked for; and the view focused from the keyboard, its ring inside
+    // the canvas. The notice of the debug server's camera dropping frames closed.
+    zoomed: {
+      route: '#/control',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        const button = page.locator('.live .bar button:enabled')
+        await button.waitFor()
+        if ((await button.textContent())?.includes('Start')) await button.click()
+        await page.waitForFunction(
+          () => Number(document.querySelector<HTMLElement>('.live')?.dataset.drawn) >= 5,
+          null,
+          { timeout: 30_000 },
+        )
+        const canvas = page.locator('.live canvas')
+        await canvas.focus()
+        for (let i = 0; i < 4; i += 1) await page.keyboard.press('+')
+        // A nucleus, at four steps, in the simulator's slide.
+        const box = (await canvas.boundingBox())!
+        await page.mouse.move(box.x + 202, box.y + 238)
+        await page.mouse.wheel(0, -300)
+        // A frame of the region asked for, drawn.
+        await page.waitForFunction(
+          () => {
+            const view = document.querySelector<HTMLElement>('.live')
+            const region = view?.dataset.region
+            if (region === undefined || region === 'whole') return false
+            const { width, height } = JSON.parse(region) as { width: number; height: number }
+            return view!.querySelector('.numbers')!.textContent!.includes(`${width} × ${height},`)
+          },
+          null,
+          { timeout: 30_000 },
+        )
+        await page.mouse.move(0, 0)
+        await closeNotices(page)
+        // Focused from the keyboard, as a key that does nothing there says.
+        await canvas.focus()
+        await page.keyboard.press('Shift')
+      },
+    },
+  },
   'p4.05a': {
     // The live view: the simulator's slide as the camera streams it, and the view's numbers; the
     // notice of the debug server's camera dropping frames closed.

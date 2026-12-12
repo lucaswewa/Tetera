@@ -174,6 +174,8 @@ pub struct Preview {
     pub height: u32,
     /// The quality it was encoded at.
     pub quality: u8,
+    /// The region of the frame it was made from, and the whole frame's size (P4.05b).
+    pub shown: crate::protocol::Shown,
     /// The JPEG.
     pub jpeg: Vec<u8>,
     /// How long each stage took.
@@ -710,6 +712,12 @@ fn preview(
         width: image.width(),
         height: image.height(),
         quality: encoder.quality(),
+        shown: crate::protocol::Shown {
+            frame: (whole.width, whole.height),
+            region: params
+                .roi
+                .unwrap_or(Rect::new(0, 0, whole.width, whole.height)),
+        },
         jpeg,
         times: StageTimes {
             convert: ms(convert),
@@ -1002,10 +1010,19 @@ mod tests {
         let pool = pool();
         let (s, rx) = session(&bus, PreviewParams::default());
         bus.publish(frame(&pool, 1, 1_000));
+        let whole = next_or(&rx, &s);
         assert_eq!(
-            (next_or(&rx, &s).width, s.params().width),
+            (whole.width, s.params().width),
             (256, 1_920),
             "the whole frame"
+        );
+        assert_eq!(
+            whole.shown,
+            crate::protocol::Shown {
+                frame: (256, 192),
+                region: Rect::new(0, 0, 256, 192),
+            },
+            "it says it shows the whole frame"
         );
         assert_eq!(s.last_error(), None, "none failed yet");
         s.set_params(PreviewParams {
@@ -1023,6 +1040,11 @@ mod tests {
             (p.width, p.height, p.quality),
             (64, 32, 50),
             "the region, fitted"
+        );
+        assert_eq!(
+            (p.shown.frame, p.shown.region),
+            ((256, 192), Rect::new(32, 16, 128, 64)),
+            "it says which region it shows"
         );
         let decoded = tetera_imaging::jpeg::decode_rgb(&p.jpeg).unwrap();
         let red: f64 = decoded
