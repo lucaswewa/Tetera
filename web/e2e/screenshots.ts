@@ -162,6 +162,12 @@ async function withJobs(page: Page) {
   await page.mouse.move(0, 0)
 }
 
+/** Chooses `option` in the field `name` of a form from a schema. */
+async function choosing(page: Page, name: string, option: string): Promise<void> {
+  await page.locator(`[data-field="${name}"]`).getByRole('combobox').click()
+  await page.getByRole('option', { name: option, exact: true }).click()
+}
+
 /** The pictures each phase names: each one's name, and its route. */
 const PAGES: Record<string, Record<string, Shot>> = {
   'p4.01b': { welcome: '#/' },
@@ -468,6 +474,31 @@ const PAGES: Record<string, Record<string, Shot>> = {
         await panel.getByRole('button', { name: 'Home' }).focus()
         await panel.locator('[data-field="speed"]').scrollIntoViewIfNeeded()
         await page.keyboard.press('Shift')
+      },
+    },
+  },
+  'p4.07c': {
+    // A raster's form, checked with nothing typed but its overlap, its other settings open.
+    raster: {
+      route: '#/dev/gallery/schemas',
+      then: async (page) => {
+        await choosing(page, 'schema', 'scans.raster')
+        await page.locator('summary').click()
+        await choosing(page, 'autofocus', 'Every')
+        await page.locator('[data-field="overlap"] input').fill('0.1')
+        await page.getByRole('button', { name: 'Check' }).click()
+      },
+    },
+    // A list of places, and a refusal at the field it names.
+    places: {
+      route: '#/dev/gallery/schemas',
+      then: async (page) => {
+        await choosing(page, 'schema', 'scans.positions')
+        for (const name of ['edge', 'middle']) {
+          await page.getByRole('button', { name: 'Add' }).click()
+          await page.locator('[data-field$=".name"] input').last().fill(name)
+        }
+        await page.getByLabel('A refusal').fill('its name is taken')
       },
     },
   },

@@ -30,6 +30,8 @@ const swatch = (name: string) => ({ background: `var(${name})` })
       <a href="#/dev/gallery/choosers">{{ t('gallery.choosers') }}</a>
       ·
       <a href="#/dev/gallery/overlays">{{ t('gallery.overlays') }}</a>
+      ·
+      <a href="#/dev/gallery/schemas">{{ t('gallery.schemas') }}</a>
     </p>
 
     <section v-if="chooser">

@@ -93,6 +93,7 @@ The controls are in [`src/ui/`](src/ui/) ([ADR-0038](../docs/adr/0038-components
 - **`Dialog`** for a task of its own, and **`AlertDialog`** for a question to answer first, open as `v-model:open`, each with a title and a description; the focus goes back to what opened it.
 - **Notices:** `useNotices().raise(level, text)` from anywhere, `info`, `success`, `warning` or `failure`; the app's one `NoticeRegion` shows them. F8 reaches them, Escape closes the one with the focus. On the gallery's page of what floats, `#/dev/gallery/overlays`.
 - **What reka-ui draws at the page's root,** a list, a tooltip or a dialog, is styled in [`src/ui/layer.css`](src/ui/layer.css), as a scoped style doesn't reach it. On the gallery's choosers page, `#/dev/gallery/choosers`.
+- **A form from a JSON Schema:** `read` it once, start its value with `initial`, and give both to [`SchemaForm`](src/ui/schema/SchemaForm.vue); ask its `check()` before sending `given(value)`, and give it the server's refusal as `refused`. Keep the value in a `shallowRef`: it is never changed in place. On the gallery's page of forms, `#/dev/gallery/schemas`.
 - **reka-ui** only where the pattern is intricate; an HTML element as it is where it does the work.
 
 ## Its shell

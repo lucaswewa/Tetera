@@ -221,6 +221,35 @@ describe('a number field', () => {
     f.unmount()
   })
 
+  it('that need not be given is none as it is emptied, and one that must be, refused', async () => {
+    const empty = async (f: ReturnType<typeof field>) => {
+      await f.get('input').setValue('')
+      await f.get('input').trigger('blur')
+    }
+    const f = field({ optional: true })
+    await empty(f)
+    expect(committed(f)).toEqual([NaN])
+    f.unmount()
+    const must = field()
+    await empty(must)
+    expect(committed(must)).toBeUndefined()
+    expect(must.get('.refusal').text()).toBe('not a number')
+    must.unmount()
+  })
+
+  it('that is none, what was refused in it emptied, is refused no more', async () => {
+    const f = field({ modelValue: Number.NaN })
+    await f.get('input').setValue('q')
+    await f.get('input').trigger('blur')
+    expect(f.get('.refusal').text()).toBe('not a number')
+    await f.get('input').setValue('')
+    await f.get('input').trigger('blur')
+    expect(f.get('.refusal').text()).toBe('')
+    expect(f.emitted('settled')).toHaveLength(1)
+    expect(committed(f)).toBeUndefined()
+    f.unmount()
+  })
+
   it("in a field, is described by the field's hint, and its refusal after it", async () => {
     const f = mount(Field, {
       props: { label: 'Exposure', hint: '0 to 100' },

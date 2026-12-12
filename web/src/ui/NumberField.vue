@@ -5,7 +5,8 @@
 // Escape takes back what was typed; the arrows step it. It tells when a refusal is gone, so a
 // form can wait for its fields (P4.06b). A value of NaN is none yet: the field is empty, with its
 // placeholder, nothing is committed until a number is typed, and the arrows step from its least
-// (P4.06c). A count is `whole`: a fraction is refused, not rounded (P4.07a).
+// (P4.06c). A count is `whole`: a fraction is refused, not rounded (P4.07a). One that need not be
+// given is `optional`: emptied, it is none again (P4.07c).
 import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { CONTROL_DEFAULTS, useControl, type ControlProps } from './control'
@@ -19,6 +20,7 @@ const props = withDefaults(
       step?: number
       placeholder?: string
       whole?: boolean
+      optional?: boolean
     }
   >(),
   {
@@ -28,6 +30,7 @@ const props = withDefaults(
     step: 1,
     placeholder: undefined,
     whole: false,
+    optional: false,
   },
 )
 const value = defineModel<number>({ required: true })
@@ -72,7 +75,11 @@ watch(value, (now) => {
 
 function commit(): void {
   if (!changeable.value) return
-  if (Number.isNaN(value.value) && draft.value.trim() === '') return
+  if (draft.value.trim() === '' && (props.optional || Number.isNaN(value.value))) {
+    refusal.value = undefined
+    if (!Number.isNaN(value.value)) value.value = NaN
+    return
+  }
   const read = readNumber(draft.value, range.value)
   if (!read.ok) {
     refusal.value = read.refusal
