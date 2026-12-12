@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approvals:** P4.01 to P4.05 of 2026-12-09, with the owner's answers on merging, specs and npm packages, and the agent's to Q74–Q81; P4.06 to P4.12 of 2026-12-11, with the owner's answers on specs, checkpoints and three libraries (OpenSeadragon, VTK.js and Playwright's Firefox), and the agent's to Q82–Q94 |
-| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and four more from splits before their code, P4.06a′, P4.06b′, P4.06c′ and P4.06c″: twenty-five. Forty-six in all |
+| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and six more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′ and P4.07a″: twenty-seven. Forty-eight in all |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.13](../implementation-plan.md#613-the-frontend-m4) gives the design, its [§9](../implementation-plan.md#milestone-4-frontend) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | For P4.06 to P4.12: M4 as merged to P4.05b″ (`0e8dbaa`), the cancel race (`c55f83a`) and the scans on a debug server (`e501e45`), and surveys of the server for what the tabs need. For P4.01 to P4.05: M3 as merged (`5b45dc8`); [M3's retrospective](../m3/retrospective.md), how estimates went and what M4 inherits; [M1's](../m1/retrospective.md#what-later-milestones-inherit) and [M2's](../m2/retrospective.md) hand-offs to M4; OScope's documents on its app (its ADRs 0014, 0038–0049 and 0059, `look.md`, its M2 notes and retrospective), read for their ideas under ADR-0002 |
 
@@ -49,7 +49,7 @@ Surveys of the server found what a browser app lacks, on 2026-12-09 for P4.01 to
 | No way to make the view's ROI the camera's: sensor pixels before binning, its step | Crop to ROI | P4.06a |
 | A jog runs to the end of its travel if its page goes; a move isn't refused during a scan | Jogging from keys, safely | P4.06b and P4.06b′ |
 | No µm without a calibration; the sensor's pitch isn't known | A scale bar from the first start | P4.06a and P4.06c′ |
-| A scan's progress is a sentence, `"tile i of n"` | The map filled tile by tile | P4.07a |
+| A scan's progress is a sentence, `"tile i of n"` | The map filled tile by tile | P4.07a′ |
 | No change events on datasets; no renaming; no deleting a project; a dataset sent with every frame's metadata | The Gallery current, and quick on long scans | P4.08a |
 | Deep zoom only for pyramids that an extension's workflow makes | Any frame in the viewer | P4.08b |
 | No uploads, and nothing imports | Import | P4.08c |
@@ -148,8 +148,10 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.06c](#p406c-the-objective-and-the-light) | The objective and the light | P4.06b′ | 1,410 | 1,835 | G1, G1w |
 | [P4.06c′](#p406c-µm-in-the-live-view) | µm in the live view | P4.06c | 1,035 | 1,345 | G1, G1w |
 | [P4.06c″](#p406c-centring-the-arrows-by-the-image-and-checkpoint-e) | Centring, the arrows by the image, and Checkpoint E | P4.06c′ | 655 | 850 | G1, G1w |
-| [P4.07a](#p407a-the-scans-form-and-its-plan) | The scan's form and its plan | P4.06c″ | 1,300 | 1,690 | G1, G1w |
-| [P4.07b](#p407b-a-scan-run-and-autofocus) | A scan run, and autofocus | P4.07a | 1,100 | 1,430 | G1, G1w |
+| [P4.07a](#p407a-the-scans-form) | The scan's form | P4.06c″ | 1,480 | 1,925 | G1, G1w |
+| [P4.07a′](#p407a-the-plans-map) | The plan's map | P4.07a | 1,060 | 1,380 | G1, G1w |
+| [P4.07a″](#p407a-the-project-and-the-plans-warnings) | The project, and the plan's warnings | P4.07a′ | 730 | 950 | G1, G1w |
+| [P4.07b](#p407b-a-scan-run-and-autofocus) | A scan run, and autofocus | P4.07a″ | 1,100 | 1,430 | G1, G1w |
 | [P4.07c](#p407c-forms-from-schemas-and-the-extensions-workflows) | Forms from schemas, and the extensions' workflows | P4.07b | 1,250 | 1,625 | G1, G1w |
 | [P4.08a](#p408a-projects-and-their-datasets) | Projects and their datasets | P4.07c | 1,400 | 1,820 | G1, G1w |
 | [P4.08b](#p408b-the-viewer) | The viewer | P4.08a | 1,360 | 1,770 | G1, G1w, G2 (the lock) |
@@ -166,8 +168,8 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.11d](#p411d-power-and-checkpoint-g) | Power, and Checkpoint G | P4.11c | 650 | 845 | G1, G1w |
 | [P4.12a](#p412a-workflow-tests-keyboard-paths-and-firefox) | Workflow tests, keyboard paths and Firefox | P4.11d | 1,180 | 1,535 | G1, G1w, G2 (the gates' code) |
 | [P4.12b](#p412b-baselines-budgets-the-users-guide-and-the-close) | Baselines, budgets, the user's guide, and the close | P4.12a | 670 | 870 | G1, G1w, G2, **G3** |
-| | **P4.06 to P4.12** | | **28,855** | **37,515** | |
-| | **In all** | | **44,325** | **57,645** | |
+| | **P4.06 to P4.12** | | **30,825** | **40,080** | |
+| | **In all** | | **46,295** | **60,210** | |
 
 **ADRs.** ADR-0034 went to M3's code that extensions share, so the plan's numbers for M4 and M5 move up by one, and P4.01b adds one:
 
@@ -1715,66 +1717,140 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
 
 ---
 
-## P4.07a: The scan's form and its plan
+## P4.07a: The scan's form
 
 | | |
 |---|---|
-| Changes | `tetera-workflows` and `tetera-api` (a scan's progress); `web/`: `features/scan/` |
+| Changes | `web/`: `features/scan/` |
 | Depends on | P4.06c″ |
 | ADRs | — |
 | Gates | G1, G1w |
-| First estimate | code 650 (the server's part 50: a tile's place in the progress; the form 300; the plan's map 300) · tests 650 (the server's 50; units 300; specs 300) · examples 0 · docs-as-code 0 · glue 0 = **1,300** (1,690 at ×1.3) |
+| First estimate | At its split before its code: code 500 (the form's patterns, defaults, what is wrong with them, and the request they make 130; its store, and the plan asked 120; the fields and *Here* 200; the estimate's line 15; strings 35) · tests 980 (units 620; the scan's world by hand 140; specs and pictures 180; the mutants' 40) · examples 0 · docs-as-code 0 · glue 0 = **1,480** (1,925 at ×1.3) |
 
-**Goal.** A scan set up in the Scan tab, and its plan seen, before anything moves.
+**Goal.** A scan set up in the Scan tab, and what it will take said, before anything moves.
 
 **Scope.**
 
-- **A tile's place in the progress:** `ScanProgress` gains `tile{index, of, planned}` beside its message, so the app needn't parse `"tile i of n"`.
 - **The form:**
   - the pattern: an area (the snake), a z range or planes around here;
   - **an area:**
     - its corners, typed or taken from where the stage is (*Here*);
     - the overlap, in %;
     - when to autofocus: never, at the first tile, or every *n* tiles;
-  - **a z range:** from, to and the step, each typed or *Here*;
+  - **a z range:** from, to and the step, each end typed or *Here*;
   - **planes around here:** how many, and the step;
-  - **every scan:**
-    - the settle, in ms;
-    - the exposure, the live view's by default;
-    - the project, chosen or made (*New project…*);
-    - the dataset's name, by default the date and time.
-- **The plan:**
-  - `scan.preview`, asked again 300 ms after the last change, and when the stage moves for a pattern that starts from it.
-  - **Drawn as a map** in stage µm: the travel's extent; each tile, the field's size, in its order, with the path between them; and the stage and its field now.
-  - A z pattern is drawn as a ruler of planes.
-- **The estimate and warnings:**
-  - tiles, time and bytes;
-  - a position outside the travel, as the server refuses it;
-  - no objective fitted;
-  - a nominal pixel size, which makes the overlap uncertain;
-  - less free disk than the scan needs, from `system.disks`.
+  - **every scan:** the settle, in ms; the exposure, the live view's by default.
+- **Kept in a store,** so it and its plan are as they were left when the tab is come back to.
+- **The plan:** `scan.preview`, asked again 300 ms after the last change, and when the stage moves for a pattern that starts from it; only the latest's answer is kept. Nothing is asked while a field is refused.
+- **What it will take:** its tiles or planes, and its time. A refusal, as for a position outside the travel or no objective fitted, in the server's words.
 
-**Ideas from OScope.** Its W5.1: the plan's tiles drawn in their order before anything moves; estimates of tiles, time and disk; warnings for limits, no calibration and disk. Its lesson: whole-workflow tests found the plan no longer asked after the tab was left.
+**Ideas from OScope.** Its W5.1: estimates before anything moves. Its lesson: whole-workflow tests found the plan no longer asked after the tab was left.
 
 **Out of scope.**
 
+- The plan drawn (P4.07a′); the project, the dataset's name, and the warnings (P4.07a″).
 - Running the scan (P4.07b).
-- An overview image under the map, and regions drawn on it: a workflow's (`histo.overview`, P4.07c).
 
-**Try it.** `cargo xtask app`, the Scan tab: set an area of 3 × 2 tiles from *Here* and a corner typed; the map shows six tiles and their path, and the estimate.
+**Try it.** `cargo xtask app`, the Scan tab: set an area from *Here* and a corner typed, and the tiles and the time follow each change.
 
 **Done when.**
 
-- The map's tiles are the server's plan, in its order.
+- The tiles and the time are the server's plan for what the form says.
 - The plan follows every change, including one made after leaving the tab and coming back.
-- Each warning shows when its cause does.
+- A request the server refuses says why.
 - axe passes on the tab in both themes.
 
 **Tests.**
 
-- **Units:** the map's transform; the plan asked after the last change only; the warnings.
-- **Specs against a server:** a snake's map against `scan.preview`'s positions; a z range's ruler.
+- **Units:** the request each pattern makes; what is wrong with a form; the plan asked after the last change only, and a late answer to an earlier one let be.
+- **Specs against a server:** an area, a z range and planes around here, each against `scan.preview`; a corner outside the travel refused.
 - **Broken on purpose:** the plan not asked again on coming back to the tab: the spec that leaves and returns fails.
+
+**Open questions.** None.
+
+---
+
+## P4.07a′: The plan's map
+
+| | |
+|---|---|
+| Changes | `tetera-workflows` and `tetera-api` (a scan's progress); `web/`: `features/scan/` |
+| Depends on | P4.07a |
+| ADRs | — |
+| Gates | G1, G1w |
+| First estimate | At P4.07a's split before its code: code 360 (a tile's place in the scan's progress 50; the map's scale 70; the map 160; the z pattern's ruler 60; strings 20) · tests 700 (the server's 60; units 400; specs and pictures 200; the mutants' 40) · examples 0 · docs-as-code 0 · glue 0 = **1,060** (1,380 at ×1.3) |
+
+**Goal.** A scan's plan seen before anything moves.
+
+**Scope.**
+
+- **Drawn as a map** in stage µm: the travel's extent; each tile, the field's size, in its order, with the path between them; and the stage and its field now.
+- **A z pattern as a ruler** of planes, and where the stage's z is.
+- **A tile's place in the progress:** `ScanProgress` gains `tile{index, of, planned}` beside its message, so the app needn't parse `"tile i of n"` (P4.07b fills the map with it).
+
+**Ideas from OScope.** Its W5.1: the plan's tiles drawn in their order before anything moves.
+
+**Out of scope.**
+
+- The tiles filled as they are taken (P4.07b).
+- An overview image under the map, and regions drawn on it: a workflow's (`histo.overview`, P4.07c).
+
+**Try it.** `cargo xtask app`, the Scan tab: set an area of 3 × 2 tiles; the map shows six tiles and their path, and the stage.
+
+**Done when.**
+
+- The map's tiles are the server's plan, in its order.
+- A scan's progress says which tile it is at.
+- axe passes on the tab with its map in both themes.
+
+**Tests.**
+
+- **The server's:** each tile's place told, and kept through an autofocus and a pause.
+- **Units:** the map's scale; the tiles, the path and the stage drawn; the ruler.
+- **Specs against a server:** a snake's map against `scan.preview`'s positions; a z range's ruler.
+- **Broken on purpose:** the path drawn row by row, not in the plan's order: the map's spec fails.
+
+**Open questions.** None.
+
+---
+
+## P4.07a″: The project, and the plan's warnings
+
+| | |
+|---|---|
+| Changes | `web/`: `features/scan/` |
+| Depends on | P4.07a′ |
+| ADRs | — |
+| Gates | G1, G1w |
+| First estimate | At P4.07a's split before its code: code 240 (the project, chosen or made, 100; the dataset's name 20; the bytes, and the disk's free 50; the warnings 50; strings 20) · tests 490 (units 320; specs and pictures 140; the mutants' 30) · examples 0 · docs-as-code 0 · glue 0 = **730** (950 at ×1.3) |
+
+**Goal.** Where a scan goes chosen, and what may spoil it said, before it is run.
+
+**Scope.**
+
+- **The project,** chosen or made (*New project…*, `datasets.create_project`), and **the dataset's name,** by default the date and time.
+- **The bytes,** before compression: each tile the whole sensor's pixels, 2 bytes each.
+- **The warnings:**
+  - no objective fitted;
+  - a nominal pixel size, which makes the overlap uncertain;
+  - less free disk than the scan needs, from `system.disks`.
+
+**Ideas from OScope.** Its W5.1: warnings for limits, no calibration and disk.
+
+**Out of scope.** Running the scan (P4.07b).
+
+**Try it.** `cargo xtask app`, the Scan tab: make a project; remove the objective, and the tab says a scan needs one.
+
+**Done when.**
+
+- A project can be chosen and made from the tab.
+- Each warning shows when its cause does, and goes with it.
+
+**Tests.**
+
+- **Units:** the bytes; each warning with its cause and without; a project's name refused in the server's words.
+- **Specs against a server:** a project made and chosen; the nominal pixel size's warning gone once it is calibrated.
+- **Broken on purpose:** the free disk read from the scratch folder's: the disk's warning's unit fails.
 
 **Open questions.** None.
 
@@ -1785,7 +1861,7 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
 | | |
 |---|---|
 | Changes | `web/`: `features/scan/`, `features/focus/`, `app/ControlTab.vue` |
-| Depends on | P4.07a |
+| Depends on | P4.07a″ |
 | ADRs | — |
 | Gates | G1, G1w |
 | First estimate | code 500 (a scan run, followed, paused and cancelled 300; autofocus and its curve 200) · tests 600 (units 250; specs 350) · examples 0 · docs-as-code 0 · glue 0 = **1,100** (1,430 at ×1.3) |
