@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approvals:** P4.01 to P4.05 of 2026-12-09, with the owner's answers on merging, specs and npm packages, and the agent's to Q74–Q81; P4.06 to P4.12 of 2026-12-11, with the owner's answers on specs, checkpoints and three libraries (OpenSeadragon, VTK.js and Playwright's Firefox), and the agent's to Q82–Q94 |
-| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and three more from splits before their code, P4.06a′, P4.06b′ and P4.06c′: twenty-four. Forty-five in all |
+| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and four more from splits before their code, P4.06a′, P4.06b′, P4.06c′ and P4.06c″: twenty-five. Forty-six in all |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.13](../implementation-plan.md#613-the-frontend-m4) gives the design, its [§9](../implementation-plan.md#milestone-4-frontend) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | For P4.06 to P4.12: M4 as merged to P4.05b″ (`0e8dbaa`), the cancel race (`c55f83a`) and the scans on a debug server (`e501e45`), and surveys of the server for what the tabs need. For P4.01 to P4.05: M3 as merged (`5b45dc8`); [M3's retrospective](../m3/retrospective.md), how estimates went and what M4 inherits; [M1's](../m1/retrospective.md#what-later-milestones-inherit) and [M2's](../m2/retrospective.md) hand-offs to M4; OScope's documents on its app (its ADRs 0014, 0038–0049 and 0059, `look.md`, its M2 notes and retrospective), read for their ideas under ADR-0002 |
 
@@ -146,8 +146,9 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.06b](#p406b-the-stage-panel) | The stage panel | P4.06a′ | 1,490 | 1,935 | G1, G1w |
 | [P4.06b′](#p406b-stepping-and-jogging-by-buttons-and-keys) | Stepping and jogging, by buttons and keys | P4.06b | 1,060 | 1,380 | G1, G1w |
 | [P4.06c](#p406c-the-objective-and-the-light) | The objective and the light | P4.06b′ | 1,410 | 1,835 | G1, G1w |
-| [P4.06c′](#p406c-µm-in-the-live-view-centring-and-checkpoint-e) | µm in the live view, centring, and Checkpoint E | P4.06c | 1,390 | 1,805 | G1, G1w |
-| [P4.07a](#p407a-the-scans-form-and-its-plan) | The scan's form and its plan | P4.06c′ | 1,300 | 1,690 | G1, G1w |
+| [P4.06c′](#p406c-µm-in-the-live-view) | µm in the live view | P4.06c | 1,035 | 1,345 | G1, G1w |
+| [P4.06c″](#p406c-centring-the-arrows-by-the-image-and-checkpoint-e) | Centring, the arrows by the image, and Checkpoint E | P4.06c′ | 655 | 850 | G1, G1w |
+| [P4.07a](#p407a-the-scans-form-and-its-plan) | The scan's form and its plan | P4.06c″ | 1,300 | 1,690 | G1, G1w |
 | [P4.07b](#p407b-a-scan-run-and-autofocus) | A scan run, and autofocus | P4.07a | 1,100 | 1,430 | G1, G1w |
 | [P4.07c](#p407c-forms-from-schemas-and-the-extensions-workflows) | Forms from schemas, and the extensions' workflows | P4.07b | 1,250 | 1,625 | G1, G1w |
 | [P4.08a](#p408a-projects-and-their-datasets) | Projects and their datasets | P4.07c | 1,400 | 1,820 | G1, G1w |
@@ -165,8 +166,8 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.11d](#p411d-power-and-checkpoint-g) | Power, and Checkpoint G | P4.11c | 650 | 845 | G1, G1w |
 | [P4.12a](#p412a-workflow-tests-keyboard-paths-and-firefox) | Workflow tests, keyboard paths and Firefox | P4.11d | 1,180 | 1,535 | G1, G1w, G2 (the gates' code) |
 | [P4.12b](#p412b-baselines-budgets-the-users-guide-and-the-close) | Baselines, budgets, the user's guide, and the close | P4.12a | 670 | 870 | G1, G1w, G2, **G3** |
-| | **P4.06 to P4.12** | | **28,555** | **37,125** | |
-| | **In all** | | **44,025** | **57,255** | |
+| | **P4.06 to P4.12** | | **28,855** | **37,515** | |
+| | **In all** | | **44,325** | **57,645** | |
 
 **ADRs.** ADR-0034 went to M3's code that extensions share, so the plan's numbers for M4 and M5 move up by one, and P4.01b adds one:
 
@@ -1546,7 +1547,7 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
   - the arrows for x and y, and Page Up and Page Down for z;
   - Escape halts.
 
-  The arrows move the stage's axes; with a calibration, as the image shows them (P4.06c′). The live view's own keys (P4.05b) are unchanged.
+  The arrows move the stage's axes; with a calibration, as the image shows them (P4.06c″). The live view's own keys (P4.05b) are unchanged.
 
 **Ideas from OScope.** Its W3.3: hold-to-jog, and Halt on Escape.
 
@@ -1601,7 +1602,7 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
 
 **Ideas from OScope.** P4.06a's, from its W3.2: each control writes its own property, and a refusal shows at it, in the server's words.
 
-**Out of scope.** µm in the live view, the scale bar, the cursor's place and centring by double-click (P4.06c′).
+**Out of scope.** µm in the live view, the scale bar and the cursor's place (P4.06c′); centring by double-click (P4.06c″).
 
 **Try it.** `cargo xtask app`, the Control tab:
 
@@ -1629,52 +1630,85 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
 
 ---
 
-## P4.06c′: µm in the live view, centring, and Checkpoint E
+## P4.06c′: µm in the live view
 
 | | |
 |---|---|
-| Changes | `web/`: `features/live/`, `features/stage/`; `docs/m4/manual-tests.md` |
+| Changes | `web/`: `features/live/`, `app/ControlTab.vue` |
 | Depends on | P4.06c |
 | ADRs | 0041 |
 | Gates | G1, G1w |
-| First estimate | At the split before its code: code 470 (a frame pixel's size 80; the scale bar 110; the cursor's place 80; centring by double-click 100; the arrows as the image shows them 70; strings 30) · tests 920 (units 600; specs and pictures 260; the mutants' 60) · examples 0 · docs-as-code 0 · glue 0 = **1,390** (1,805 at ×1.3) |
+| First estimate | At P4.06c′'s split before its code: code 335 (a frame pixel's size, the calibration's or nominal and said so, read again as the objective changes, 120; the scale bar 110; the cursor's place 80; strings 25) · tests 700 (units 330; the camera's world with the objective and the calibration, and the calibration's description recorded, 180; specs and pictures 150; the mutants' 40) · examples 0 · docs-as-code 0 · glue 0 = **1,035** (1,345 at ×1.3) |
 
-**Goal.** The live view in µm, a point centred by a double-click, and the instrument's control complete: Checkpoint E.
+**Goal.** The live view in µm: a scale bar, and the cursor's place.
 
 **Scope.**
 
-- **µm in the live view (Q86):**
-  - the pixel size is the calibration's when there is one (`calibration.current.geometry`);
-  - otherwise it is nominal, from the sensor's pitch, the binning and the objective's magnification, and marked *nominal*.
+- **A frame pixel's size (Q86):**
+  - the calibration's when there is one for the objective fitted (`calibration.current.geometry`), its sensor pixel, unbinned, times the first mode's width over the mode's and times the binning, as the workflows take it;
+  - otherwise nominal, the first mode's pitch over the objective's magnification, the same way, and marked *nominal*;
+  - none without an objective, or without the sensor's pitch.
 
-  With it come:
-  - a scale bar, its length 1, 2 or 5 × 10ⁿ µm, at least 60 px;
-  - the cursor's place in frame pixels and in µm;
-  - a change of objective rescaling every µm shown.
-- **Centring by double-click,** with a calibration's `camera_to_stage`: the stage moves so that the point comes to the frame's centre. Without one, a notice says a pixel size calibration is needed (P4.11b). With a calibration, the arrows move as the image shows them.
-- **Checkpoint E,** the owner's: an entry in `docs/m4/manual-tests.md`, control and the live view together, from a fresh start.
+  `calibration.current` is read, not observed: it is read again when the objective changes and when a hardware job, a calibration among them, ends.
+- **A scale bar** over the view, its length 1, 2 or 5 × 10ⁿ µm, the shortest at least 60 px on the screen, following the zoom.
+- **The cursor's place,** among the view's readings: in frame pixels, and in µm from the frame's middle.
+- **A change of objective,** or of the mode or the binning, rescales every µm shown.
 
-**Ideas from OScope.** Its W3.4, every µm rescaled with the objective; its W3.3, double-click to centre through the calibration, saying what is missing without one; and its tests of centring within the calibration's error.
+**Ideas from OScope.** Its W3.4: every µm rescaled with the objective.
 
-**Out of scope.** Checking an objective against the catalogue by imaging a target: the calibration's (P4.11b).
+**Out of scope.** Centring by double-click, and the arrows as the image shows them (P4.06c″).
 
-**Try it.** `cargo xtask app`, the Control tab:
-
-- fit 10× instead of 20×: the scale bar doubles its µm;
-- calibrate the pixel size from `#/dev/things` (P4.11b's wizard later), then double-click a feature: it comes to the centre.
+**Try it.** `cargo xtask app`, the Control tab: fit 10× instead of 20×, and the scale bar's µm double; bin 2 × 2, and they double again.
 
 **Done when.**
 
 - The scale bar and the cursor's µm are right for the calibration, or nominal and said so.
+- A change of objective, mode or binning rescales them at once.
+
+**Tests.**
+
+- **Units:** the scale bar's lengths; a frame pixel nominal and calibrated, in each mode and binning; the cursor's place.
+- **Specs against a server:** the objective changed rescales the scale bar; binned, it doubles.
+- **Broken on purpose:** a frame pixel's size taken without the binning: the scale bar's spec, binned, fails.
+
+**Open questions.** None.
+
+---
+
+## P4.06c″: Centring, the arrows by the image, and Checkpoint E
+
+| | |
+|---|---|
+| Changes | `web/`: `features/live/`, `features/stage/`; `docs/m4/manual-tests.md` |
+| Depends on | P4.06c′ |
+| ADRs | 0041 |
+| Gates | G1, G1w |
+| First estimate | At P4.06c′'s split before its code: code 215 (centring by double-click 100; the arrows and keys as the image shows them 100; strings 15) · tests 440 (units 290; specs and pictures 130; the mutants' 20) · examples 0 · docs-as-code 0 · glue 0 = **655** (850 at ×1.3) |
+
+**Goal.** A point centred by a double-click, the arrows moving as the image shows them, and the instrument's control complete: Checkpoint E.
+
+**Scope.**
+
+- **Centring by double-click,** with a calibration's `camera_to_stage`: the point's offset from the frame's middle, in frame pixels, taken to the sensor's, unbinned, by the mode and the binning, and through the matrix to the stage's, `M · p`, as the SDK's `to_stage` takes it; the stage moves by it, so the point comes to the frame's middle. Without a calibration, a notice says a pixel size calibration is needed (P4.11b).
+- **The arrows as the image shows them,** with a calibration: the pad's four ways and the arrow keys go right, left, up and down in the image, a step by `move_by` along the image's way exactly, a jog along the stage's axis nearest it, as the stage jogs along one axis only. Without one, they move the stage's axes, as now.
+- **Checkpoint E,** the owner's: an entry in `docs/m4/manual-tests.md`, control and the live view together, from a fresh start.
+
+**Ideas from OScope.** Its W3.3: double-click to centre through the calibration, saying what is missing without one; and its tests of centring within the calibration's error.
+
+**Out of scope.** Checking an objective against the catalogue by imaging a target: the calibration's (P4.11b).
+
+**Try it.** `cargo xtask app`, the Control tab: calibrate the pixel size from `#/dev/things` (P4.11b's wizard later), then double-click a feature: it comes to the middle; press the right arrow, and the view moves right.
+
+**Done when.**
+
 - A double-click centres a point within the calibration's error.
+- With a calibration, the arrows move the view as the image shows them.
 - Checkpoint E's entry is written, and run by the agent once.
 
 **Tests.**
 
-- **Units:** the scale bar's lengths; nominal and calibrated µm; centring's offsets through a rotation.
-- **Specs against a server:**
-  - the objective changed rescales the scale bar;
-  - a double-click centres within the calibration's error, the calibration made on the simulator first.
+- **Units:** centring's offsets through a rotation, a mode and a binning; the image's ways, and the axis nearest each.
+- **Specs against a server:** a double-click centres within the calibration's error, the calibration made on the simulator first, the move checked against the simulator's truths; with it, a step of the right arrow moves the stage along the image's rows.
 - **Broken on purpose:** centring's offset taken without the binning: the centring spec, in a binned mode, fails.
 
 **Open questions.** None.
@@ -1686,7 +1720,7 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
 | | |
 |---|---|
 | Changes | `tetera-workflows` and `tetera-api` (a scan's progress); `web/`: `features/scan/` |
-| Depends on | P4.06c′ |
+| Depends on | P4.06c″ |
 | ADRs | — |
 | Gates | G1, G1w |
 | First estimate | code 650 (the server's part 50: a tile's place in the progress; the form 300; the plan's map 300) · tests 650 (the server's 50; units 300; specs 300) · examples 0 · docs-as-code 0 · glue 0 = **1,300** (1,690 at ×1.3) |
