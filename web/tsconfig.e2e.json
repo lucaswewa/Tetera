@@ -13,6 +13,7 @@
     "src/ui/css.ts",
     "src/ui/theme.ts",
     "src/ui/time.ts",
+    "src/ui/bytes.ts",
     "src/features/live/view.ts",
     "src/features/stage/press.ts",
     "src/api/**/*.ts"

@@ -993,6 +993,62 @@
         }
       },
       "actions": {}
+    },
+    "datasets": {
+      "id": "urn:uuid:edb2a9ba-284f-5428-8070-3c9809f750de",
+      "title": "DatasetsThing",
+      "description": "The datasets.",
+      "forms": [
+        {
+          "href": "/datasets/properties",
+          "op": ["readallproperties"]
+        },
+        {
+          "href": "/datasets/actions",
+          "op": ["queryallactions"]
+        }
+      ],
+      "properties": {
+        "projects": {
+          "description": "Every project, by name.",
+          "title": "Every project, by name.",
+          "writeOnly": false,
+          "readOnly": true,
+          "forms": [
+            {
+              "href": "/datasets/projects",
+              "op": ["readproperty"]
+            }
+          ]
+        }
+      },
+      "actions": {}
+    },
+    "system": {
+      "id": "urn:uuid:092f4ec6-afd3-5062-b2a6-fbb9c6742e73",
+      "title": "System",
+      "description": "What Tetera runs on.",
+      "forms": [
+        {
+          "href": "/system/properties",
+          "op": ["readallproperties"]
+        }
+      ],
+      "properties": {
+        "disks": {
+          "description": "The disks of the data root and the scratch root: their size and free space, bytes.",
+          "title": "The disks of the data root and the scratch root: their size and free space, bytes.",
+          "writeOnly": false,
+          "readOnly": true,
+          "forms": [
+            {
+              "href": "/system/disks",
+              "op": ["readproperty"]
+            }
+          ]
+        }
+      },
+      "actions": {}
     }
   }
 }

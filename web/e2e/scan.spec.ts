@@ -1,17 +1,21 @@
-// Covers: src/features/scan/, src/api/stage.ts, src/ui/NumberField.vue, src/ui/time.ts
+// Covers: src/features/scan/, src/api/stage.ts, src/api/calibration.ts, src/ui/NumberField.vue,
+// src/ui/time.ts, src/ui/bytes.ts
 // The Scan tab in Chromium (P4.07a), against a real server's simulated instrument: an area, a z
 // range and planes around here, each set by hand, *Here* among it, and what the page says it will
 // take compared with what the server plans for the same request; a corner outside the travel
 // refused at its field, and an objective taken off refused in the server's words; the plan asked
 // again on coming back to the tab, after a change made meanwhile; the plan drawn (P4.07a′), an
 // area's tiles and their way the server's positions in its order, all in sight, and the stage among
-// them as it moves, and a z range's planes on their ruler; and the tab passing axe in both themes,
-// with each pattern's fields and its drawing.
+// them as it moves, and a z range's planes on their ruler; a project made and chosen, and a name
+// refused; what may spoil the scan said while it may (P4.07a″), a nominal pixel size until it is
+// calibrated, an objective taken off, a disk too full; and the tab passing axe in both themes, with
+// each pattern's fields, its drawing, its warnings and the new project's dialog.
 
 import type { Page } from '@playwright/test'
 import { act } from '../src/api/actions.ts'
 import { Api } from '../src/api/client.ts'
 import { duration } from '../src/ui/time.ts'
+import { bytes } from '../src/ui/bytes.ts'
 import { axeFaults } from './axe.ts'
 import { expect, test } from './fixtures.ts'
 
@@ -46,7 +50,11 @@ const choose = (page: Page, name: string, label: string) =>
 async function compare(page: Page, url: string, request: Request, count: number, what: string) {
   const made = await act(new Api(url), '/scan/preview', request)
   expect(made.positions).toHaveLength(count)
-  await expect(plan(page)).toHaveText(`${what}, about ${duration(made.estimate_s)}.`)
+  // The debug server's sensor, 912 × 608, two bytes a pixel.
+  const held = bytes(count * 912 * 608 * 2)
+  await expect(plan(page)).toHaveText(
+    `${what}, about ${duration(made.estimate_s)}, ${held} before compression.`,
+  )
 }
 
 test('what an area, a z range and planes around here will take is the server’s plan', async ({
@@ -253,8 +261,106 @@ test('a z range is drawn as a ruler of the server’s planes, with the stage bes
   await expect(page.locator('[data-map]')).toHaveCount(0)
 })
 
+const warning = (page: Page, about: string) => page.locator(`[data-warning="${about}"]`)
+
+test('a project is made and chosen, and a name that can’t be one is refused in the server’s words', async ({
+  page,
+  server,
+}) => {
+  const api = new Api(server.url)
+  const names = async () =>
+    ((await (await fetch(`${server.url}/datasets/projects`)).json()) as { name: string }[]).map(
+      (p) => p.name,
+    )
+  await scanTab(page)
+  const project = field(page, 'project').getByRole('combobox')
+  await expect(project).toBeDisabled()
+  await expect(project).toHaveText('None yet')
+  const make = page.getByRole('button', { name: 'New project…' })
+  await make.click()
+  const dialog = page.getByRole('dialog', { name: 'New project' })
+  const name = dialog.getByRole('textbox', { name: 'Its name' })
+  await expect(name).toBeFocused()
+  await name.fill('liver/2026')
+  await name.press('Enter')
+  await expect(field(page, 'newProject')).toContainText('1 to 64 letters, digits, spaces')
+  await expect(name).toHaveAttribute('aria-invalid', 'true')
+  expect(await names()).toEqual([])
+  await name.fill('Liver 2026')
+  await dialog.getByRole('button', { name: 'Make it' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(make).toBeFocused()
+  await expect(project).toHaveText('Liver 2026')
+  expect(await names()).toEqual(['Liver 2026'])
+  // The same again is refused, and what was chosen is let be.
+  await make.click()
+  await name.fill('Liver 2026')
+  await name.press('Enter')
+  await expect(field(page, 'newProject')).toContainText('a project named "Liver 2026" exists')
+  await name.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  // One made elsewhere is there to choose, and both choices stay as the tab is left.
+  await act(api, '/datasets/create_project', { name: 'Skin' })
+  await expect(async () => {
+    await project.click()
+    const skin = page.getByRole('option', { name: 'Skin' })
+    const there = await skin.isVisible()
+    await (there ? skin.click() : page.keyboard.press('Escape'))
+    expect(there).toBe(true)
+  }).toPass({ timeout: 30_000 })
+  await field(page, 'name').locator('input').fill('Slide 4')
+  await page.getByRole('link', { name: 'Control' }).click()
+  await page.getByRole('link', { name: 'Scan' }).click()
+  await expect(project).toHaveText('Skin')
+  await expect(field(page, 'name').locator('input')).toHaveValue('Slide 4')
+})
+
+test('what may spoil the scan is said while it may: a nominal pixel size, no objective, a full disk', async ({
+  page,
+  server,
+}) => {
+  const api = new Api(server.url)
+  // The disk's free space is the test's: as it is, then a byte short of a tile, its scratch
+  // folder's as large as ever.
+  const tile = 912 * 608 * 2
+  let free = tile
+  await page.route('**/system/disks', async (route) => {
+    const disks = (await (await route.fetch()).json()) as { role: string }[]
+    await route.fulfill({ json: disks.map((d) => (d.role === 'data' ? { ...d, free } : d)) })
+  })
+  await scanTab(page)
+  await expect(warning(page, 'nominal')).toContainText("20x's pixel size isn't calibrated")
+  await expect(warning(page, 'disk')).toHaveCount(0)
+  const job = (await act(api, '/calibration/pixel_size', {})) as { id: string }
+  await expect
+    .poll(async () => ((await act(api, '/jobs/get', { id: job.id })) as { state: string }).state, {
+      timeout: 60_000,
+    })
+    .toBe('succeeded')
+  await expect(warning(page, 'nominal')).toHaveCount(0)
+  free = tile - 1
+  await expect(warning(page, 'disk')).toContainText(
+    "The scan needs 1.06 MiB before compression, and the data's disk has 1.06 MiB free.",
+    { timeout: 20_000 },
+  )
+  await act(api, '/objective/remove', null)
+  await planned(page, 'refused')
+  // Nothing is planned, so nothing is known to be needed.
+  await expect(warning(page, 'disk')).toHaveCount(0)
+  await expect(warning(page, 'objective')).toContainText('No objective is fitted')
+  await warning(page, 'objective').getByRole('link', { name: 'Control tab' }).click()
+  await page.locator('[data-panel="objective"]').getByRole('combobox').click()
+  await page.getByRole('option', { name: '20x' }).click()
+  await page.getByRole('link', { name: 'Scan' }).click()
+  await planned(page)
+  await expect(page.locator('[data-warning]').filter({ hasNotText: 'disk' })).toHaveCount(0)
+})
+
 for (const scheme of ['light', 'dark'] as const) {
-  test(`the Scan tab passes axe in ${scheme}, with each pattern's fields`, async ({ page }) => {
+  test(`the Scan tab passes axe in ${scheme}, with each pattern's fields`, async ({
+    page,
+    server,
+  }) => {
     await page.emulateMedia({ colorScheme: scheme })
     await scanTab(page)
     await choose(page, 'autofocus', 'Every few tiles')
@@ -268,6 +374,14 @@ for (const scheme of ['light', 'dark'] as const) {
     }
     await type(page, 'settle', '-1')
     await planned(page, 'unsettled')
+    expect(await axeFaults(page)).toEqual([])
+    // A warning with its link, and the dialog with a name refused.
+    await act(new Api(server.url), '/objective/remove', null)
+    await expect(warning(page, 'objective')).toHaveCount(1)
+    expect(await axeFaults(page)).toEqual([])
+    await page.getByRole('button', { name: 'New project…' }).click()
+    await field(page, 'newProject').locator('input').press('Enter')
+    await expect(field(page, 'newProject').locator('input')).toHaveAttribute('aria-invalid', 'true')
     expect(await axeFaults(page)).toEqual([])
   })
 }

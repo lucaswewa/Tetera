@@ -1,12 +1,15 @@
 <script setup lang="ts">
 // What a scan will take (P4.07a), said before anything moves: the server's plan's tiles or planes,
-// and its time; or, in its words, why it can't be done. While another is asked, the last one is
+// its time, and its bytes before compression (P4.07a″); or, in its words, why it can't be done. While another is asked, the last one is
 // kept, muted; a live region, heard once it has settled.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { bytes } from '../../ui/bytes'
 import { duration } from '../../ui/time'
 import { useScan } from './store'
 
+/** What the plan's tiles hold, once the camera's sensor is known. */
+const props = defineProps<{ size: number | undefined }>()
 const { t } = useI18n()
 const scan = useScan()
 
@@ -21,7 +24,10 @@ const said = computed(() => {
     pattern.kind === 'snake'
       ? t('scan.tiles', { n: count, across: grid[0], down: grid[1] }, count)
       : t('scan.planesPlanned', { n: count }, count)
-  return t('scan.takes', { what, time: duration(estimate_s) })
+  const time = duration(estimate_s)
+  return props.size === undefined
+    ? t('scan.takes', { what, time })
+    : t('scan.holds', { what, time, size: bytes(props.size) })
 })
 </script>
 

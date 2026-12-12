@@ -1,12 +1,15 @@
 // The scan's world by hand (P4.07a): `scan.preview` answered with the plan the test gives for what
 // was asked, or refused in the server's words, each request kept, or held until released; and what
 // a plan is made from, the stage, the camera, the objective and its calibration, which the test
-// sets and their sockets tell. The descriptions are those recorded.
+// sets and their sockets tell; and the projects, one made or refused in the server's words, and
+// the disks (P4.07a″). The descriptions are those recorded.
 import { shallowRef } from 'vue'
 import { API } from '../src/api/client'
 import { CONNECTION, type ConnectionState } from '../src/api/connection'
 import { SOCKETS } from '../src/api/sockets'
+import type { components } from '../src/api/schema'
 import type { Plan, PlanRequest } from '../src/features/scan/form'
+import type { Disk } from '../src/features/scan/warnings'
 import answers from './answers.json'
 import { CAPABILITIES, CONFIGURED, OBJECTIVES, type calibrationFor, type Objective } from './camera'
 import { answering, response, type Recorded } from './fetch'
@@ -15,6 +18,13 @@ import { STAGE, START } from './stage'
 import things from './things.json'
 
 const json = (body: unknown, status = 200): Recorded => ({ status, type: 'application/json', body })
+type Project = components['schemas']['datasets_projects_value'][number]
+
+/** The action at `path` refused, saying `why`. */
+const refused = (path: string, why: string) => {
+  const error = { ...answers.failed.body.error, detail: why }
+  return response(json({ ...answers.failed.body, action: path, error }, 201))
+}
 
 /** What makes up a plan's time, as a server gave it. */
 const TIMING = {
@@ -69,12 +79,22 @@ export function scanWorld() {
     plan: ((request) => planOf(request.pattern, [1, 1], 1)) as (
       request: PlanRequest,
     ) => Plan | string,
+    projects: [] as Project[],
+    /** Why a project can't be made, if it can't. */
+    unmade: undefined as string | undefined,
+    disks: [
+      { role: 'data', path: '/data', total: 2 ** 40, free: 2 ** 39 },
+      { role: 'scratch', path: '/scratch', total: 2 ** 40, free: 2 ** 39 },
+    ] as Disk[],
+    /** What each path's answer waits for, if for anything. */
+    slow: {} as Record<string, Promise<void>>,
     holding: false,
     held: [] as (() => void)[],
   }
   const { api } = answering(async (request) => {
     const path = new URL(request.url).pathname
     asked.push(`${request.method} ${path}`)
+    await world.slow[path]
     if (path === '/thing_descriptions/') return response(json(things.descriptions))
     if (path === '/stage/capabilities') return response(json(STAGE))
     if (path === '/stage/position') return response(json(world.position))
@@ -83,16 +103,22 @@ export function scanWorld() {
     if (path === '/objective/current') return response(json(world.objective))
     if (path === '/calibration/current') return response(json(world.calibration))
     if (path === '/jobs/active') return response(json([]))
+    if (path === '/system/disks') return response(json(world.disks))
+    if (path === '/datasets/projects') return response(json(world.projects))
+    if (path === '/datasets/create_project' && request.method === 'POST') {
+      const { name } = (await request.json()) as { name: string }
+      if (world.unmade !== undefined) return refused(path, world.unmade)
+      const made = { id: name, name, created: '2026-12-12T18:00:00Z' }
+      world.projects = [...world.projects, made]
+      return response(json({ ...answers.completed.body, action: path, output: made }, 201))
+    }
     if (path === '/scan/preview' && request.method === 'POST') {
       const input = (await request.json()) as PlanRequest
       planned.push(input)
       signals.push(request.signal)
       const made = world.plan(input)
       if (world.holding) await new Promise<void>((go) => world.held.push(go))
-      if (typeof made === 'string') {
-        const error = { ...answers.failed.body.error, detail: made }
-        return response(json({ ...answers.failed.body, action: path, error }, 201))
-      }
+      if (typeof made === 'string') return refused(path, made)
       return response(json({ ...answers.completed.body, action: path, output: made }, 201))
     }
     return response(answers.notFound as Recorded)

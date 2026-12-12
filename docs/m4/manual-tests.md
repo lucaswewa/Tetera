@@ -551,3 +551,20 @@ The owner runs this. The agent ran it once at P4.06c″, from a script driving C
 - [ ] In `web/`, `npm test` — expect 687 passed. `npx playwright test e2e/scan.spec.ts` — expect 7 passed. `cargo test -p tetera-workflows --lib scan::tests` — expect 16 passed; `cargo test -p tetera-api --lib scan::tests` — expect 3.
 - [ ] `npm run screenshots -- p4.07a2` — expect an area's map and a z range's ruler, light and dark, in `docs/m4/notes/img/`.
 - [ ] **Broken on purpose:** in `web/src/features/scan/map.ts`, make `routePath` go through `[...positions].sort((a, b) => a.y - b.y || a.x - b.x)`, row by row, and `npm run build` — expect the spec *an area is drawn as the server plans it, in its order…* to fail at its fourth tile. Put it back.
+
+## P4.07a″: The project, and the plan's warnings
+
+- **Prerequisites:** the server built for release, `cargo build --release -p tetera-server`, and the app, `npm run build` in `web/`.
+- [ ] A release server on 8312 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, serving `web/dist`, its process's id kept. Open `http://127.0.0.1:8312/#/scan` in a window of 1440 × 900 — expect *One tile, about 1 s, 38.1 MiB before compression.*, under it that 20x's pixel size isn't calibrated; and at the form's foot *Project*, *None yet*, which doesn't open.
+- [ ] By the keyboard alone: Enter on *New project…* — expect the dialog, the focus in its field. `liver/2026` and Enter — expect the server's rule for a name at the field, the dialog still open. `Liver 2026` in its place — expect the refusal gone as it is typed; Enter — expect the dialog closed, *Liver 2026* chosen, and the focus on *New project…*.
+- [ ] Tab, and type *Slide 4* as the dataset's name.
+- [ ] Type 3500 and 2700 for the opposite corner — expect *6 tiles, 3 × 2, about 3 s, 228 MiB before compression.* On `#/control`, the camera's mode *binned 3 × 3* — expect the same on `#/scan`. The whole sensor again.
+- [ ] *A z range* — expect no warning; *An area* — expect the pixel size's again.
+- [ ] From 0, 0 to 100000, 75000 — expect 1.18 TiB; and, with less than that free where the data root is, that the scan needs it and the data's disk has less.
+- [ ] On `#/dev/things/calibration`, run `pixel_size`, its input left empty, and wait some 5 s — expect, back on `#/scan`, its warning gone and the plan a little different.
+- [ ] *None fitted* on `#/control` — expect that no objective is fitted, with a link that goes to the Control tab; 20x again — expect no warning, and the project and the name as they were.
+- [ ] The accessibility tree — expect *Project* a combo box, the warnings in a status.
+- [ ] Stop the server by its id — expect 8312 free.
+- [ ] In `web/`, `npm test` — expect 722 passed. `npx playwright test e2e/scan.spec.ts` — expect 9 passed.
+- [ ] `npm run screenshots -- p4.07a3` — expect a project's name refused, and an area with both warnings, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `web/src/features/scan/warnings.ts`, make `free` find the disk whose role is `scratch` — expect `npm test -- src/features/scan` to fail, in the disks' test and the tab's warnings. Put it back.
