@@ -35,7 +35,8 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P4.07a | The scan's form | Done | [P4.07a](P4.07a-the-scans-form.md) |
 | P4.07a′ | The plan's map | Done | [P4.07a′](P4.07a2-the-plans-map.md) |
 | P4.07a″ | The project, and the plan's warnings | In review | [P4.07a″](P4.07a3-the-project-and-the-warnings.md) |
-| P4.07b | A scan run, and autofocus | Not started | |
+| P4.07b | A scan run | Not started | |
+| P4.07b′ | Autofocus, and its curve | Not started | |
 | P4.07c | Forms from schemas, and the extensions' workflows | Not started | |
 | P4.08a | Projects and their datasets | Not started | |
 | P4.08b | The viewer | Not started | |

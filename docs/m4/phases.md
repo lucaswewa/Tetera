@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approvals:** P4.01 to P4.05 of 2026-12-09, with the owner's answers on merging, specs and npm packages, and the agent's to Q74–Q81; P4.06 to P4.12 of 2026-12-11, with the owner's answers on specs, checkpoints and three libraries (OpenSeadragon, VTK.js and Playwright's Firefox), and the agent's to Q82–Q94 |
-| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and six more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′ and P4.07a″: twenty-seven. Forty-eight in all |
+| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and seven more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″ and P4.07b′: twenty-eight. Forty-nine in all |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.13](../implementation-plan.md#613-the-frontend-m4) gives the design, its [§9](../implementation-plan.md#milestone-4-frontend) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | For P4.06 to P4.12: M4 as merged to P4.05b″ (`0e8dbaa`), the cancel race (`c55f83a`) and the scans on a debug server (`e501e45`), and surveys of the server for what the tabs need. For P4.01 to P4.05: M3 as merged (`5b45dc8`); [M3's retrospective](../m3/retrospective.md), how estimates went and what M4 inherits; [M1's](../m1/retrospective.md#what-later-milestones-inherit) and [M2's](../m2/retrospective.md) hand-offs to M4; OScope's documents on its app (its ADRs 0014, 0038–0049 and 0059, `look.md`, its M2 notes and retrospective), read for their ideas under ADR-0002 |
 
@@ -151,8 +151,9 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.07a](#p407a-the-scans-form) | The scan's form | P4.06c″ | 1,480 | 1,925 | G1, G1w |
 | [P4.07a′](#p407a-the-plans-map) | The plan's map | P4.07a | 1,060 | 1,380 | G1, G1w |
 | [P4.07a″](#p407a-the-project-and-the-plans-warnings) | The project, and the plan's warnings | P4.07a′ | 730 | 950 | G1, G1w |
-| [P4.07b](#p407b-a-scan-run-and-autofocus) | A scan run, and autofocus | P4.07a″ | 1,100 | 1,430 | G1, G1w |
-| [P4.07c](#p407c-forms-from-schemas-and-the-extensions-workflows) | Forms from schemas, and the extensions' workflows | P4.07b | 1,250 | 1,625 | G1, G1w |
+| [P4.07b](#p407b-a-scan-run) | A scan run | P4.07a″ | 1,260 | 1,640 | G1, G1w |
+| [P4.07b′](#p407b-autofocus-and-its-curve) | Autofocus, and its curve | P4.07b | 670 | 870 | G1, G1w |
+| [P4.07c](#p407c-forms-from-schemas-and-the-extensions-workflows) | Forms from schemas, and the extensions' workflows | P4.07b′ | 1,250 | 1,625 | G1, G1w |
 | [P4.08a](#p408a-projects-and-their-datasets) | Projects and their datasets | P4.07c | 1,400 | 1,820 | G1, G1w |
 | [P4.08b](#p408b-the-viewer) | The viewer | P4.08a | 1,360 | 1,770 | G1, G1w, G2 (the lock) |
 | [P4.08c](#p408c-import-export-and-checkpoint-f) | Import, export, and Checkpoint F | P4.08b | 1,305 | 1,695 | G1, G1w, G2 (the lock) |
@@ -168,8 +169,8 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.11d](#p411d-power-and-checkpoint-g) | Power, and Checkpoint G | P4.11c | 650 | 845 | G1, G1w |
 | [P4.12a](#p412a-workflow-tests-keyboard-paths-and-firefox) | Workflow tests, keyboard paths and Firefox | P4.11d | 1,180 | 1,535 | G1, G1w, G2 (the gates' code) |
 | [P4.12b](#p412b-baselines-budgets-the-users-guide-and-the-close) | Baselines, budgets, the user's guide, and the close | P4.12a | 670 | 870 | G1, G1w, G2, **G3** |
-| | **P4.06 to P4.12** | | **30,825** | **40,080** | |
-| | **In all** | | **46,295** | **60,210** | |
+| | **P4.06 to P4.12** | | **31,655** | **41,160** | |
+| | **In all** | | **47,125** | **61,290** | |
 
 **ADRs.** ADR-0034 went to M3's code that extensions share, so the plan's numbers for M4 and M5 move up by one, and P4.01b adds one:
 
@@ -1857,55 +1858,88 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
 
 ---
 
-## P4.07b: A scan run, and autofocus
+## P4.07b: A scan run
 
 | | |
 |---|---|
-| Changes | `web/`: `features/scan/`, `features/focus/`, `app/ControlTab.vue` |
+| Changes | `web/`: `features/scan/`, `app/router.ts`; `tetera-workflows` and `tetera-api` (the running scan's plan) |
 | Depends on | P4.07a″ |
 | ADRs | — |
 | Gates | G1, G1w |
-| First estimate | code 500 (a scan run, followed, paused and cancelled 300; autofocus and its curve 200) · tests 600 (units 250; specs 350) · examples 0 · docs-as-code 0 · glue 0 = **1,100** (1,430 at ×1.3) |
+| First estimate | At its split before its code: code 505 (the running scan's plan in the server 35; the run, its states from what the server tells 70; its store, started, followed, paused and cancelled 110; its line, buttons and end 130; the map and the ruler filled 60; the tab, the form held and the route 65; strings 35) · tests 755 (the server's 25; the scan's world 60; units 380; specs and pictures 250; the mutants' 40) · examples 0 · docs-as-code 0 · glue 0 = **1,260** (1,640 at ×1.3) |
 
-**Goal.** A scan run from the Scan tab and followed tile by tile; autofocus run from the Control tab, with its curve.
+**Goal.** A scan run from the Scan tab and followed tile by tile.
 
 **Scope.**
 
-- **Start:** `scan.scan`, a job, followed by `scan.running` and the `progress` event; into the project chosen, none chosen said at its field; a dataset left nameless given the date and time (P4.07a″'s form).
-- **On the map:**
+- **Start:** `scan.scan`, a job, followed by `scan.running`; into the project chosen, none chosen said at its field; a dataset left nameless given the date and time (P4.07a″'s form). One behind another hardware job says it waits for its turn.
+- **The running scan's plan,** `scan.plan`, so a page loaded again in the middle of a scan, or another page, draws it and follows it too.
+- **On the map,** and on a z pattern's ruler:
   - each tile filled as it is taken;
   - the next one marked;
   - a fault shown at its tile, with the job's error.
 - **Pause and Resume** (`scan.pause`, `scan.resume`), and **Cancel** (`jobs.cancel`), which keeps the tiles taken.
 - **At the end:** the tiles, the time and the dataset, with *Open in the Gallery* (`#/gallery/…`, P4.08a).
-- **Autofocus,** in the Control tab:
-  - the measure and the range, then `autofocus.autofocus`, a job;
-  - its curve, each sweep's values against z, drawn as an SVG chart with the focus found marked, or why none was.
+- **The form waits while a scan runs,** and no plan is asked for, as the stage moves from tile to tile.
 
-**Ideas from OScope.** Its W5.2: tiles turned as they are taken and the next marked; pause holding the stage; cancel keeping what was taken; a fault at its tile; at the end, the dataset. Its W3.7: autofocus as a job, with its curve.
+**Ideas from OScope.** Its W5.2: tiles turned as they are taken and the next marked; pause holding the stage; cancel keeping what was taken; a fault at its tile; at the end, the dataset.
 
-**Out of scope.** Stitching at the end: a workflow's (`stitch.mosaic`, P4.07c).
+**Out of scope.** Autofocus from the Control tab (P4.07b′); stitching at the end: a workflow's (`stitch.mosaic`, P4.07c).
 
 **Try it.** `cargo xtask app`:
 
 - the Scan tab, a z range of three planes: start it, the planes fill, then *Open in the Gallery*;
-- a snake: pause it, see it hold, resume, then cancel;
-- the Control tab, 20 µm out of focus: autofocus, and its curve.
+- a snake: pause it, see it hold, resume, then cancel.
 
 **Done when.**
 
 - A scan's tiles fill as they are taken, and its end links to its dataset.
 - Pause holds the stage, no tile taken while paused, and Cancel keeps those taken.
-- Autofocus from near focus lands within a depth of field of the simulator's focus, and shows its curve.
+- A page loaded again in the middle of a scan shows it, and can pause and cancel it.
 
 **Tests.**
 
+- **The server's:** the running scan's plan told while it runs, and none after.
 - **Units,** driven by recorded progress: the tiles' states; a fault at its tile.
 - **Specs against a server:**
   - a z range of three planes runs to its end;
-  - a snake paused holds, then resumes, then is cancelled with its tiles kept;
-  - autofocus within a depth of field of the truth.
+  - a snake paused holds, the page loaded again, then resumes, then is cancelled with its tiles kept.
 - **Broken on purpose:** Pause sending `resume`: the hold's spec fails.
+
+**Open questions.** None.
+
+---
+
+## P4.07b′: Autofocus, and its curve
+
+| | |
+|---|---|
+| Changes | `web/`: `features/focus/`, `app/ControlTab.vue` |
+| Depends on | P4.07b |
+| ADRs | — |
+| Gates | G1, G1w |
+| First estimate | At P4.07b's split before its code: code 250 (the panel, its job run and followed 110; the curve 110; strings 30) · tests 420 (units 260; specs and pictures 130; the mutants' 30) · examples 0 · docs-as-code 0 · glue 0 = **670** (870 at ×1.3) |
+
+**Goal.** Autofocus run from the Control tab, with its curve.
+
+**Scope.**
+
+- The measure and the range, then `autofocus.autofocus`, a job.
+- Its curve, each sweep's values against z, drawn as an SVG chart with the focus found marked, or why none was.
+
+**Ideas from OScope.** Its W3.7: autofocus as a job, with its curve.
+
+**Out of scope.** Autofocus within a scan, which the scan's form asks for (P4.07a).
+
+**Try it.** `cargo xtask app`, the Control tab, some 5 µm out of focus: autofocus, and its curve.
+
+**Done when.** Autofocus from near focus lands within a depth of field of the simulator's focus, and shows its curve.
+
+**Tests.**
+
+- **Units:** the curve's scale and its marks; a search that found none.
+- **Specs against a server:** autofocus within a depth of field of the truth; none found over bare glass, and why.
+- **Broken on purpose:** the coarse sweep's points drawn in the order taken as one line with the fine's: the curve's unit fails.
 
 **Open questions.** None.
 
@@ -1916,7 +1950,7 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
 | | |
 |---|---|
 | Changes | `web/`: `ui/schema/`, `features/workflows/`, `features/scan/` |
-| Depends on | P4.07b |
+| Depends on | P4.07b′ |
 | ADRs | 0038, amended: a form from a schema |
 | Gates | G1, G1w |
 | First estimate | code 600 (the form from a schema 400; the workflows and the panels 200) · tests 650 (units 450, over every schema the extensions give; specs 200) · examples 0 · docs-as-code 0 · glue 0 = **1,250** (1,625 at ×1.3) |
