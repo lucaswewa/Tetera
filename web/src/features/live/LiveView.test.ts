@@ -6,7 +6,8 @@
 // region shown asked for, and each frame drawn where the region it shows is (P4.05b). The
 // overlays switched from its toolbar, and the ROI placed, drawn with Shift, held in the frame,
 // and told to the server (P4.05b′). The ROI made the camera's own, and cleared, for a camera
-// that takes one (P4.06a′).
+// that takes one (P4.06a′). In µm: a frame pixel's size, the scale bar and the cursor (P4.06c′);
+// and a double-click centring the point under it, through the calibration (P4.06c″).
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -53,6 +54,7 @@ const strings = () =>
           mm: '{length} mm',
           nominal: '{length} nominal',
           scale: 'scale {length}',
+          uncalibrated: 'calibrate first',
           pixelCalibrated: '{size} µm calibrated',
           pixelNominal: '{size} µm nominal',
           cursorPixels: '{x},{y}',
@@ -1305,6 +1307,90 @@ describe('the live view', () => {
         await pointer('pointerleave', 400, 300)
         expect(reading(live, 'cursor')).toBe('—')
         expect(live().attributes('data-cursor')).toBeUndefined()
+      })
+
+      describe('a double-click', () => {
+        const double = async (
+          { frame }: { frame: () => { element: Element } },
+          x: number,
+          y: number,
+        ) => {
+          const event = new MouseEvent('dblclick', { clientX: x, clientY: y, bubbles: true })
+          frame().element.dispatchEvent(event)
+          await flushPromises()
+        }
+
+        it("centres the point under it through the calibration's matrix, the mode's and the camera's binning taken out", async () => {
+          const shown = await zooming(undefined, (world) => {
+            world.objective = OBJECTIVES['20x']
+            world.calibration = calibrationFor('20x', 0.1187)
+            world.config = { ...world.config, binning: { x: 2, y: 2 } }
+          })
+          await flushPromises()
+          // 200 CSS pixels right of the frame's middle and 100 above it: 228 and −114 frame
+          // pixels, of 2 × 2 sensor pixels by the mode and 2 × 2 by the camera.
+          await double(shown, 600, 200)
+          const [[a, b], [c, d]] = calibrationFor('20x', 0.1187).geometry.camera_to_stage as [
+            [number, number],
+            [number, number],
+          ]
+          expect(shown.world.moves).toHaveLength(1)
+          const [move] = shown.world.moves
+          expect(move!.dx).toBeCloseTo(a * 912 + b * -456, 6)
+          expect(move!.dy).toBeCloseTo(c * 912 + d * -456, 6)
+          expect(move!.dz).toBe(0)
+          expect(shown.notices()).toEqual([])
+        })
+
+        it("on the histogram, over the frame, is the histogram's", async () => {
+          const shown = await zooming(undefined, (world) => {
+            world.objective = OBJECTIVES['20x']
+            world.calibration = calibrationFor('20x', 0.1187)
+          })
+          await shown.live().get('[data-overlay-switch="histogram"]').trigger('click')
+          await flushPromises()
+          const button = () => shown.live().get('.histogram button')
+          await double({ frame: button }, 100, 60)
+          expect(shown.world.moves).toEqual([])
+          // The same place, on the frame itself, moves.
+          await double(shown, 100, 60)
+          expect(shown.world.moves).toHaveLength(1)
+        })
+
+        it('off the frame moves nothing, and says nothing', async () => {
+          const shown = await zooming(undefined, (world) => {
+            world.objective = OBJECTIVES['20x']
+            world.calibration = calibrationFor('20x', 0.1187)
+          })
+          await flushPromises()
+          // The frame fitted leaves 33 CSS pixels above and below it.
+          await double(shown, 400, 10)
+          await double(shown, 400, 590)
+          expect(shown.world.moves).toEqual([])
+          expect(shown.notices()).toEqual([])
+        })
+
+        it('without a calibration for the objective fitted, says one is needed, and moves nothing', async () => {
+          const shown = await zooming(undefined, (world) => {
+            world.objective = OBJECTIVES['10x']
+            world.calibration = calibrationFor('20x', 0.1187)
+          })
+          await flushPromises()
+          await double(shown, 600, 200)
+          expect(shown.world.moves).toEqual([])
+          expect(shown.notices()).toEqual([['warning', 'calibrate first']])
+        })
+
+        it("refused, says why in the server's words", async () => {
+          const shown = await zooming(undefined, (world) => {
+            world.objective = OBJECTIVES['20x']
+            world.calibration = calibrationFor('20x', 0.1187)
+            world.refusingMove = 'the scan holds the stage'
+          })
+          await flushPromises()
+          await double(shown, 600, 200)
+          expect(shown.notices()).toEqual([['failure', 'the scan holds the stage']])
+        })
       })
     })
   })

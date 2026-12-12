@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { CAPABILITIES } from '../../../test/camera'
-import { barLength, fromMiddle, framePixel, places, type Optics } from './scale'
+import { barLength, centring, fromMiddle, framePixel, places, type Optics } from './scale'
 
 /** The virtual camera's modes: the whole sensor, 912 × 608 at 2.4 µm, and binned 2 × 2 and 3 × 3. */
 const MODES = CAPABILITIES.modes
@@ -97,5 +97,52 @@ describe("a pixel's place in µm", () => {
 
   it("is shown to as many places as a pixel's step needs", () => {
     expect([2.4, 1, 0.5, 0.12, 0.1, 0.024, 0.0099].map(places)).toEqual([0, 0, 1, 1, 1, 2, 3])
+  })
+})
+
+describe("the stage's move that centres a point", () => {
+  const FRAME = { width: 456, height: 304 }
+  const still = { modes: MODES, mode: 0, binning: { x: 1, y: 1 } }
+  /** The move for the point `across` and `down` of the frame's middle. */
+  const move = (
+    across: number,
+    down: number,
+    readout = still,
+    matrix = [
+      [0.12, 0],
+      [0, 0.12],
+    ],
+  ) => {
+    const at = { x: FRAME.width / 2 + across, y: FRAME.height / 2 + down }
+    const { x, y } = centring(at, FRAME, readout, matrix)!
+    return [x, y].map((v) => Number(v.toFixed(9)) + 0)
+  }
+
+  it("is its offset from the middle, through the calibration's matrix, rows before columns", () => {
+    expect(move(0, 0)).toEqual([0, 0])
+    expect(move(100, -50)).toEqual([12, -6])
+    // Turned by 90°: the image's columns run along the stage's y, its rows against its x. The
+    // other way round, `p · M`, would go to (−6, −12).
+    const turned = [
+      [0, -0.12],
+      [0.12, 0],
+    ]
+    expect(move(100, -50, still, turned)).toEqual([6, 12])
+  })
+
+  it("is taken to the sensor's pixels, unbinned, by the mode and the camera's binning, across and down apart", () => {
+    expect(move(100, -50, { ...still, mode: 1 })).toEqual([24, -12])
+    expect(move(100, -50, { ...still, mode: 1, binning: { x: 2, y: 3 } })).toEqual([48, -36])
+    expect(move(0, 101, { ...still, mode: 2 })).toEqual([0, 36.48])
+  })
+
+  it('is none in a mode the camera has not', () => {
+    const at = { x: 0, y: 0 }
+    expect(
+      centring(at, FRAME, { ...still, mode: 7 }, [
+        [1, 0],
+        [0, 1],
+      ]),
+    ).toBeUndefined()
   })
 })

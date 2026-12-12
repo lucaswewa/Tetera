@@ -6,10 +6,12 @@
 // hands or busy, says why at the panel, in the server's words. The step pad steps and jogs it, by
 // buttons and keys (P4.06b′, `StepPad.vue`). Halt is the stage's too, but the tab pins it
 // (`HaltButton.vue`). While a hardware job holds the instrument, what would move the stage or
-// change its speed waits, as the server refuses it; Halt never does (P4.06c).
+// change its speed waits, as the server refuses it; Halt never does (P4.06c). With a calibration
+// for the objective fitted, the pad's ways are the image's (P4.06c″).
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { act } from '../../api/actions'
+import { useCalibration } from '../../api/calibration'
 import { useApi } from '../../api/client'
 import { useProperty, useThings } from '../../api/live'
 import Button from '../../ui/Button.vue'
@@ -49,6 +51,7 @@ const stateProperty = useProperty('stage', 'state')
 const alarmProperty = useProperty('stage', 'alarm')
 const speedProperty = useProperty('stage', 'speed')
 const capabilities = useProperty('stage', 'capabilities', CAPABILITIES_EVERY)
+const { geometry } = useCalibration()
 
 const at = computed(() => position.state.value?.value as Position | undefined)
 const state = computed(() => stateProperty.state.value?.value as State | undefined)
@@ -157,6 +160,7 @@ const rangeText = (r: Range | undefined) =>
         :caps="caps"
         :speed="speed"
         :disabled="asking !== undefined || alarm !== undefined || props.held"
+        :matrix="geometry?.camera_to_stage"
       />
       <fieldset v-if="target" class="target" data-move-to>
         <legend>{{ t('stage.moveTo') }}</legend>

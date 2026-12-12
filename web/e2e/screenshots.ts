@@ -431,6 +431,38 @@ const PAGES: Record<string, Record<string, Shot>> = {
       },
     },
   },
+  'p4.06c3': {
+    // Without a calibration: what a double-click says. First, as the server keeps the next one's.
+    uncalibrated: {
+      route: '#/control',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await streaming(page)
+        await closeNotices(page)
+        const box = (await page.locator('.live canvas').boundingBox())!
+        await page.mouse.dblclick(box.x + 0.7 * box.width, box.y + 0.4 * box.height)
+        await page.getByText(/^Warning: A double-click centres/).waitFor()
+      },
+    },
+    // The pixel's size calibrated on the simulator: the pad's ways named for the image, one's
+    // name shown, its hint, and a nucleus centred under the crosshair by a double-click.
+    calibrated: {
+      route: '#/control',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await streaming(page)
+        await act(page, '/calibration/pixel_size', {})
+        await page.locator('.live[data-nominal="false"]').waitFor({ timeout: 60_000 })
+        await page.locator('[data-overlay-switch="crosshair"]').click()
+        const box = (await page.locator('.live canvas').boundingBox())!
+        await page.mouse.dblclick(box.x + 0.422 * box.width, box.y + 0.222 * box.height)
+        await closeNotices(page)
+        await page.locator('[data-pad]').scrollIntoViewIfNeeded()
+        await page.locator('[data-way="x+"]').hover()
+        await page.locator('.ui-tooltip').waitFor()
+      },
+    },
+  },
   'p4.06c2': {
     // The live view in µm, 20x fitted, nominal: its scale bar, and the pointer over a nucleus,
     // the frame pixel's size and the cursor's place among its numbers.

@@ -6,7 +6,8 @@
 // white balance are read from it, as a server gave them, and its settings written to it, each
 // kept, or refused in its words (P4.06a); its ROI among them, and its capabilities a test's to
 // change (P4.06a′). The objective fitted, the calibration for it and the jobs, each a test's to
-// set, read and told by their sockets, for the live view's µm (P4.06c′).
+// set, read and told by their sockets, for the live view's µm (P4.06c′); and the stage's `move_by`,
+// each kept, or refused in its words (P4.06c″).
 import { shallowRef } from 'vue'
 import { API } from '../src/api/client'
 import { CONNECTION, type ConnectionState } from '../src/api/connection'
@@ -160,6 +161,10 @@ export function cameraWorld(streaming = true) {
     calibration: null as ReturnType<typeof calibrationFor> | null,
     /** The jobs queued and running, as `jobs.active` gives them. */
     active: [] as { id: string; kind: 'hardware' | 'compute'; name: string; state: string }[],
+    /** Each move the stage was asked for, as it came. */
+    moves: [] as { dx: number; dy: number; dz: number }[],
+    /** Why the next move is refused, if it is. */
+    refusingMove: undefined as string | undefined,
   }
   const { api } = answering(async (request) => {
     const path = new URL(request.url).pathname
@@ -186,6 +191,13 @@ export function cameraWorld(streaming = true) {
     if (path === '/objective/current') return response(json(world.objective))
     if (path === '/calibration/current') return response(json(world.calibration))
     if (path === '/jobs/active') return response(json(world.active))
+    if (path === '/stage/move_by') {
+      world.moves.push((await request.json()) as (typeof world.moves)[number])
+      const refusal = world.refusingMove
+      world.refusingMove = undefined
+      if (refusal !== undefined) return response(json({ detail: refusal }, 422))
+      return response(json({ ...answers.completed.body, output: null }, 201))
+    }
     if (path === '/preview/statistics') return response(json(null))
     if (path === '/preview/statistics_region' && request.method === 'PUT') {
       world.regions.push(await request.json())

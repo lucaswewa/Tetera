@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-11
-- Phase: P4.06a; amended in P4.06a′ (2026-12-12): the view's ROI made the camera's, and a mode's pixel size, decisions 5 and 6; in P4.06b (2026-12-12): the stage held by a job, a jog held by its page, and an alarm's reason, decisions 3, 7 and 8; in P4.06b′ (2026-12-12): a press told from a hold, and the stage's keys, decision 9; in P4.06c (2026-12-12): the objective and the light observed and held by a job, and the controls waiting while one runs, decisions 1, 3 and 10; and in P4.06c′ (2026-12-12): the live view in µm, decision 11
+- Phase: P4.06a; amended in P4.06a′ (2026-12-12): the view's ROI made the camera's, and a mode's pixel size, decisions 5 and 6; in P4.06b (2026-12-12): the stage held by a job, a jog held by its page, and an alarm's reason, decisions 3, 7 and 8; in P4.06b′ (2026-12-12): a press told from a hold, and the stage's keys, decision 9; in P4.06c (2026-12-12): the objective and the light observed and held by a job, and the controls waiting while one runs, decisions 1, 3 and 10; in P4.06c′ (2026-12-12): the live view in µm, decision 11; and in P4.06c″ (2026-12-12): a point centred, and the arrows as the image shows them, decision 12
 
 ## Context
 
@@ -30,6 +30,7 @@
 9. **A press steps, and a hold jogs** (P4.06b′). A button or key let go within 300 ms steps, by `move_by`; held past it, it jogs at the stage's speed, held to the axis's fastest, asked for again every 200 ms with a hold of 500, and stopped on release. A renewal isn't asked for while the last is unanswered, and the stop waits for it. One press at a time. A press lost, the page hidden or left, the window's focus gone or the pad disabled, stops its jog and makes no step. The keys are the Control tab's while it is open, outside a field, a list, a menu, a dialog, a toolbar, a group of tabs or a slider, and not once something else has taken them: the arrows for x and y, up being +y, Page Up and Page Down for z, and Escape to halt.
 10. **While a hardware job runs, the Control tab's controls wait** (P4.06c). The tab reads the hardware job running from `jobs.active`, names it in a status line under its title, and tells each panel it is held: the camera's fields, the stage's moves, homing, pad and speed, the objective's chooser and the light's controls are disabled. *Halt* never is. The server's refusal stays the guard, and a refusal at a field still shows one already on its way.
 11. **The live view in µm** (P4.06c′). A frame pixel's size is a sensor pixel's at the sample, unbinned, times the first mode's width over the mode's and times the camera's binning, as the workflows take it. The sensor pixel is the calibration's, from `calibration.current` when its objective is the one fitted, or else nominal, the first mode's pitch over the objective's magnification, and said to be. There is none without an objective. `calibration.current` is read, not observed: the page reads it again when the objective changes and when a hardware job ends, as a calibration is one, and once a minute besides. With it come a scale bar over the frame, 1, 2 or 5 × 10ⁿ µm, the shortest at least 60 CSS pixels long, in the overlays' line and halo; and, among the view's numbers, the frame pixel's size and the cursor's place, in frame pixels and in µm from the frame's middle.
+12. **A point centred, and the arrows as the image shows them** (P4.06c″), through the calibration's `camera_to_stage` for the objective fitted. A double-click on the frame moves the stage by `M · p`: `p` the point's offset from the frame's middle, taken to the sensor's unbinned pixels by the first mode's width over the mode's and the camera's binning, as the SDK's `to_stage` takes it. Without a calibration, a notice says one is needed, and nothing moves. The pad's ways along x and y, and the arrow keys, go right, left, up and down in the image, and the buttons are named so: the stage goes towards what lies that way. A step is one `move_by` along the image's way exactly; a jog is along the stage's axis nearest it, as a jog is along one axis, the two ways always taking an axis each. Without a calibration they are the stage's own axes, as in decision 9. z is never the image's. Both features take the calibration from one place, `api/calibration.ts`.
 
 ## Consequences
 
@@ -41,6 +42,7 @@
   - No page can leave the stage jogging, and no page can move it under a scan.
   - While a job runs, no control is offered that the server would refuse, and the job is named once for all of them.
   - What is seen is measured in µm as soon as an objective is fitted, and in the calibration's µm once there is one, the same as a scan's dataset says.
+  - What the user sees is what they point at: a feature is centred by a double-click, and an arrow moves the view the way it points, however the camera is turned (P4.06c″).
 - **Costs:**
   - A write while streaming leaves a gap of a frame or two in the live view.
   - Each Thing with such settings keeps a mirror and a thread to follow its device's events.
@@ -51,6 +53,8 @@
   - A jog begins 300 ms after the press, the time it takes to tell it from a step.
   - The arrows are the stage's in the Control tab, and so don't scroll its pane.
   - A nominal µm is off by the objective's own error, about 0.6 % on the simulator; it is said to be nominal.
+  - The arrows change their meaning when the pixel size is first calibrated: on the simulator ↑ goes from the stage's +y to its −y. The buttons' names and the pad's hint say which (P4.06c″).
+  - A held arrow jogs up to 45° off the image's way on a camera turned that far; by the camera's own turn, usually under a degree.
 - **To watch:**
   - A real camera that takes long to stop or start makes each write that long (M5's Tucsen).
   - A device whose events can be lost would leave its mirror stale; the HAL's channels don't lose events.
@@ -71,3 +75,6 @@
 - **`calibration.current` observed,** kept by the server as the objective's `current` is: the server would have to follow the calibration store's changes as well as the objective's; a calibration is made only by a job, whose end the page sees, so a read then is as soon.
 - **The scale bar in the theme's colours:** its text's colour is light in the dark theme, and a light bar is lost on a bright field; the overlays' line and halo are seen on either, as the crosshair's are.
 - **The arrows as the live view's, panning it:** the view pans by dragging, and the stage is what an arrow is for in the Control tab; the view's own handles keep their arrows.
+- **A jog along the image's way exactly,** by two axes at once: the stage's `jog` takes one axis, as grblHAL's pendants do, and a held arrow is for going somewhere, not for going straight; a step is exact.
+- **The arrows always the stage's axes:** an arrow that moves the view at an angle, or the other way, is what the calibration is there to end.
+- **Centring nominally, without a calibration:** the pixel's size is known within a per cent, but not which way the camera is turned or mirrored, so the stage could go the wrong way.

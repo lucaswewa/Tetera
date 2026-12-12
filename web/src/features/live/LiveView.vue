@@ -14,11 +14,12 @@
 // out only that region, and *Whole sensor* clears it; the view fits the new frame, and its ROI is
 // placed afresh on it (P4.06a′). A scale bar over it, and among its numbers a frame pixel's size
 // and the cursor's place, in µm, the calibration's for the objective fitted or nominal
-// (P4.06c′).
+// (P4.06c′). A double-click centres the point under it, through the calibration (P4.06c″).
 import { computed, effectScope, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { shallowRef, watch, type EffectScope } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { act } from '../../api/actions'
+import { useCalibration } from '../../api/calibration'
 import { useApi } from '../../api/client'
 import { useConnection } from '../../api/connection'
 import { useProperty, useThings } from '../../api/live'
@@ -35,7 +36,7 @@ import { middle, pixelAt, saturatedBoxes, type LiveStatistics } from './readings
 import { renderer, type Renderer } from './renderer'
 import { placed, same, spanned, within } from './roi'
 import RoiStatistics from './RoiStatistics.vue'
-import { framePixel, fromMiddle, places } from './scale'
+import { centring, framePixel, fromMiddle, places } from './scale'
 import { sensorRegion, type Readout } from './sensor'
 import { throttled } from './throttle'
 import { fitted, oneToOne, panned, placing, resized, shown, STEP, toFrame, zoomed } from './view'
@@ -321,6 +322,31 @@ function release(event: PointerEvent) {
   point.value = pixelAt(toFrame(look, at), look.frame)
 }
 
+/** A double-click centres the point under it (P4.06c″): the stage moves by its offset through the
+ * calibration's `camera_to_stage`. Without a calibration, a notice says one is needed; a move
+ * refused, as while a job holds the stage, is a notice in the server's words. */
+async function centre(event: MouseEvent) {
+  if (look === undefined) return
+  const at = toFrame(look, under(event))
+  const { width, height } = look.frame
+  if (at.x < 0 || at.y < 0 || at.x >= width || at.y >= height) return
+  const caps = capabilities.state.value?.value as Capabilities | undefined
+  const now = config.value
+  const matrix = geometry.value?.camera_to_stage
+  if (matrix === undefined) {
+    notices.raise('warning', t('live.uncalibrated'))
+    return
+  }
+  if (caps === undefined || now === undefined) return
+  const move = centring(at, look.frame, { ...now, modes: caps.modes }, matrix)
+  if (move === undefined) return
+  try {
+    await act(api, '/stage/move_by', { dx: move.x, dy: move.y, dz: 0 })
+  } catch (e) {
+    notices.refused(e)
+  }
+}
+
 /** On the focused view: `+` and `−` zoom about the middle, `0` fits, and `1` shows one to one.
  * The arrows are the stage's (P4.06). */
 function key(event: KeyboardEvent) {
@@ -394,26 +420,8 @@ const readout = computed<Readout | undefined>(() => {
   return { sensor: mode, roi: now.roi ?? null, binning: now.binning, step }
 })
 
-/** How often the calibration for the objective fitted is read, ms: it is read, not observed, so
- * it is read again too when the objective changes and when a hardware job ends. */
-const CALIBRATION_EVERY = 60_000
-type Objective = NonNullable<components['schemas']['objective_current_value']>
-type CalibrationSet = NonNullable<components['schemas']['calibration_current_value']>
-type Active = readonly { id: string; kind: string }[]
-const objective = useProperty('objective', 'current')
-const calibration = useProperty('calibration', 'current', CALIBRATION_EVERY)
-const active = useProperty('jobs', 'active')
-/** The objective fitted; null for none, undefined until it is known. */
-const fittedObjective = computed(() => objective.state.value?.value as Objective | null | undefined)
-/** A sensor pixel at the sample, µm, unbinned, as the calibration for the objective fitted
- * measured it; undefined without one. */
-const calibrated = computed(() => {
-  const set = calibration.state.value?.value as CalibrationSet | null | undefined
-  const now = fittedObjective.value
-  if (set === null || set === undefined || now === null || now === undefined) return undefined
-  if (set.objective !== now.name) return undefined
-  return set.geometry?.pixel_um ?? undefined
-})
+/** The objective fitted, and its calibration's geometry. */
+const { objective, geometry } = useCalibration()
 /** A frame pixel's size at the sample; undefined while it can't be known. */
 const pixel = computed(() => {
   const caps = capabilities.state.value?.value as Capabilities | undefined
@@ -423,32 +431,10 @@ const pixel = computed(() => {
     modes: caps.modes,
     mode: now.mode,
     binning: now.binning,
-    magnification: fittedObjective.value?.magnification,
-    calibrated: calibrated.value,
+    magnification: objective.value?.magnification,
+    calibrated: geometry.value?.pixel_um,
   })
 })
-/** Reads the calibration again: the objective changed, or a hardware job that may have measured
- * it ended. */
-async function recalibrate() {
-  await things.load()
-  await things.thing('calibration')?.read('current')
-}
-watch(
-  () => (fittedObjective.value === undefined ? undefined : (fittedObjective.value?.name ?? null)),
-  (now, before) => {
-    if (before !== undefined && now !== before) void recalibrate()
-  },
-)
-watch(
-  () =>
-    ((active.state.value?.value as Active | undefined) ?? [])
-      .filter((job) => job.kind === 'hardware')
-      .map((job) => job.id),
-  (now, before) => {
-    if (before.some((id) => !now.includes(id))) void recalibrate()
-  },
-)
-
 /** A crop asked for here, until the camera answers. */
 const cropping = ref(false)
 /** Whether the next frame of a new size is the camera's after a crop made here. */
@@ -616,6 +602,7 @@ const cursorText = computed(() => {
       @pointerup="release"
       @pointercancel="release"
       @pointerleave="cursor = undefined"
+      @dblclick="centre"
     >
       <canvas
         ref="canvas"
