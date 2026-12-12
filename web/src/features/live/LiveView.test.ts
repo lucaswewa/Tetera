@@ -12,12 +12,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
 import { createI18n } from 'vue-i18n'
 import { cameraWorld } from '../../../test/camera'
+import { observing, valueOf } from '../../../test/sockets'
 import { bitmap, fakePreviews, header } from '../../../test/preview'
 import { fakeGl } from '../../../test/webgl'
 import { PREVIEWS } from '../../api/preview/client'
 import type { FrameHeader } from '../../api/preview/header'
 import { useNotices } from '../../ui/notices'
 import LiveView from './LiveView.vue'
+import { middle, pixelAt, saturatedBoxes, type LiveStatistics } from './readings'
 import { spanned, within } from './roi'
 import { fitted, oneToOne, panned, placing, shown, toFrame, zoomed, zoomedAtCentre } from './view'
 import type { Box, View } from './view'
@@ -44,6 +46,7 @@ const strings = () =>
           sizeValue: '{width}×{height} q{quality}',
           lowered: '{width}×{height} q{quality} lowered',
           refusedRegion: 'not taken: {why}',
+          refusedPoint: 'point not taken: {why}',
         },
       },
     },
@@ -576,6 +579,12 @@ describe('the live view', () => {
         const said = live().attributes('data-roi')
         return said === undefined ? undefined : (JSON.parse(said) as unknown)
       }
+      /** The statistics' region written for `roi`, the profiles' point the server's own. */
+      const told = (roi: Box | null, row: number | null = null, column: number | null = null) => ({
+        roi,
+        row,
+        column,
+      })
       /** A pointer event on the view's box at the canvas's (`x`, `y`). */
       const pointer = (target: Element, type: string, x: number, y: number, more = {}) => {
         target.dispatchEvent(
@@ -591,6 +600,9 @@ describe('the live view', () => {
         expect(group.findAll('button').map((b) => b.attributes('data-overlay-switch'))).toEqual([
           'crosshair',
           'roi',
+          'histogram',
+          'saturation',
+          'profiles',
         ])
         const crosshair = switchOf(live, 'crosshair')
         expect(crosshair.attributes('aria-pressed')).toBe('false')
@@ -612,12 +624,12 @@ describe('the live view', () => {
         expect(switchOf(live, 'roi').attributes('aria-pressed')).toBe('true')
         expect(live().find('.frame [data-overlay="roi"]').exists()).toBe(true)
         expect(live().find('.statistics').exists()).toBe(true)
-        await vi.waitFor(() => expect(world.regions).toEqual([{ roi: middle }]))
+        await vi.waitFor(() => expect(world.regions).toEqual([told(middle)]))
         await switchOf(live, 'roi').trigger('click')
         expect(roiOf(live)).toBeUndefined()
         expect(live().find('[data-overlay="roi"]').exists()).toBe(false)
         expect(live().find('.statistics').exists()).toBe(false)
-        await vi.waitFor(() => expect(world.regions).toEqual([{ roi: middle }, { roi: null }]))
+        await vi.waitFor(() => expect(world.regions).toEqual([told(middle), told(null)]))
         // On again: placed afresh in what is shown now.
         live()
           .get('canvas')
@@ -677,9 +689,7 @@ describe('the live view', () => {
           FRAME,
         )
         await vi.advanceTimersByTimeAsync(200)
-        await vi.waitFor(() =>
-          expect(world.regions).toEqual([first, { roi: begun }, { roi: drawn }]),
-        )
+        await vi.waitFor(() => expect(world.regions).toEqual([first, told(begun), told(drawn)]))
         // Begun on the ROI, a drag with Shift draws another, too.
         const handle = live().get('[data-overlay="roi"]').element
         await pointer(handle, 'pointerdown', 250, 200, { shiftKey: true, bubbles: true })
@@ -700,10 +710,10 @@ describe('the live view', () => {
         await live().get('[data-overlay="roi"]').trigger('keydown', { key: 'ArrowRight' })
         // Its time up, the move waits on the first write's answer.
         await vi.advanceTimersByTimeAsync(200)
-        expect(world.regions).toEqual([{ roi: first }])
+        expect(world.regions).toEqual([told(first)])
         release()
         await vi.waitFor(() =>
-          expect(world.regions).toEqual([{ roi: first }, { roi: { ...first, x: first.x + 1 } }]),
+          expect(world.regions).toEqual([told(first), told({ ...first, x: first.x + 1 })]),
         )
       })
 
@@ -725,7 +735,167 @@ describe('the live view', () => {
         expect(notices()[0]![0]).toBe('warning')
         expect(notices()[0]![1]).toMatch(/^not taken: .*too big/)
         here.value = false
-        await vi.waitFor(() => expect(world.regions.at(-1)).toEqual({ roi: null }))
+        await vi.waitFor(() => expect(world.regions.at(-1)).toEqual(told(null)))
+      })
+
+      /** Statistics of the frame of 912 × 608, through `at`: its first two cells saturated. */
+      const statisticsThrough = (at = middle(FRAME), seq = 3) =>
+        ({
+          seq,
+          full_scale: 255,
+          histogram: [
+            [1, 2, 3],
+            [4, 5, 6],
+            [7, 8, 9],
+          ],
+          mask: [48, 32],
+          saturated: [true, true, ...Array(48 * 32 - 2).fill(false)],
+          saturated_fraction: 0.001,
+          row: at.y,
+          column: at.x,
+          row_profile: [0, 1, 2].map(() => Array(456).fill(100)),
+          column_profile: [0, 1, 2].map(() => Array(304).fill(50)),
+          region: { x: 0, y: 0, ...FRAME },
+          roi: [],
+        }) as unknown as LiveStatistics
+
+      it('follow the statistics only while one that reads them is on, and draw them', async () => {
+        const { live, previewSocket } = await zooming()
+        expect(live().find('[data-overlay="histogram"]').exists()).toBe(false)
+        await switchOf(live, 'histogram').trigger('click')
+        await flushPromises()
+        const socket = previewSocket()
+        socket.open()
+        await flushPromises()
+        expect(socket.sent).toContainEqual(observing('statistics'))
+        socket.tell(valueOf('statistics', statisticsThrough()))
+        await flushPromises()
+        expect(live().findAll('.frame [data-overlay="histogram"] polyline')).toHaveLength(3)
+        await switchOf(live, 'saturation').trigger('click')
+        await switchOf(live, 'profiles').trigger('click')
+        const cells = saturatedBoxes([48, 32], statisticsThrough().saturated, FRAME)
+        expect(cells).toEqual([{ x: 0, y: 0, width: 38, height: 19 }])
+        expect(live().get('[data-overlay="saturation"]').attributes('data-cells')).toBe('1')
+        // Through the frame's middle, as the server's are.
+        expect(live().attributes('data-point')).toBe('456,304')
+        expect(live().get('[data-overlay="profiles"]').attributes('data-profiles')).toBe('shown')
+        // Each switched off: no longer followed, and none drawn.
+        for (const overlay of ['histogram', 'saturation'])
+          await switchOf(live, overlay).trigger('click')
+        await flushPromises()
+        expect(socket.closedBy).toBeUndefined()
+        await switchOf(live, 'profiles').trigger('click')
+        await flushPromises()
+        expect(socket.closedBy).toEqual({ code: 1000, reason: 'no one follows the Thing' })
+        // And none opened after it.
+        expect(previewSocket()).toBe(socket)
+        expect(live().find('[data-overlay="saturation"]').exists()).toBe(false)
+        expect(live().find('[data-overlay="profiles"]').exists()).toBe(false)
+        expect(live().attributes('data-point')).toBeUndefined()
+      })
+
+      it('stop following the statistics as the view goes', async () => {
+        const { live, previewSocket, here } = await zooming()
+        await switchOf(live, 'histogram').trigger('click')
+        await flushPromises()
+        const socket = previewSocket()
+        socket.open()
+        await flushPromises()
+        expect(socket.sent).toContainEqual(observing('statistics'))
+        here.value = false
+        await flushPromises()
+        expect(socket.closedBy).toEqual({ code: 1000, reason: 'no one follows the Thing' })
+      })
+
+      it('pick the profiles’ point by a click, not a drag, and write it with the ROI', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        const { live, frame, world } = await zooming()
+        const box = frame().element
+        const look = fitted(FRAME, CANVAS)
+        // Without the profiles, a click picks nothing, and tells the server nothing.
+        await pointer(box, 'pointerdown', 100, 100)
+        await pointer(box, 'pointerup', 100, 100)
+        await vi.advanceTimersByTimeAsync(200)
+        expect(world.regions).toEqual([])
+        // Switched on, they run through the middle, and the server is told so: its row and column
+        // may be a point another page left.
+        await switchOf(live, 'profiles').trigger('click')
+        expect(live().attributes('data-point')).toBe('456,304')
+        await vi.advanceTimersByTimeAsync(200)
+        expect(world.regions).toEqual([told(null)])
+        // A click may move a little.
+        await pointer(box, 'pointerdown', 100, 100)
+        await pointer(box, 'pointerup', 103, 102)
+        const picked = pixelAt(toFrame(look, { x: 103, y: 102 }), FRAME)
+        expect(live().attributes('data-point')).toBe(`${picked.x},${picked.y}`)
+        await vi.advanceTimersByTimeAsync(200)
+        expect(world.regions.at(-1)).toEqual(told(null, picked.y, picked.x))
+        // Further, it is a drag; and a cancelled press is neither.
+        await pointer(box, 'pointerdown', 300, 300)
+        await pointer(box, 'pointermove', 310, 300)
+        await pointer(box, 'pointerup', 310, 300)
+        await pointer(box, 'pointerdown', 300, 300)
+        await pointer(box, 'pointercancel', 300, 300)
+        expect(live().attributes('data-point')).toBe(`${picked.x},${picked.y}`)
+        // A click on the histogram's panel is its own: it picks nothing.
+        await switchOf(live, 'histogram').trigger('click')
+        const panel = live().get('[data-overlay="histogram"] button').element
+        for (const type of ['pointerdown', 'pointerup'])
+          panel.dispatchEvent(
+            new PointerEvent(type, {
+              bubbles: true,
+              button: 0,
+              isPrimary: true,
+              clientX: 5,
+              clientY: 5,
+            }),
+          )
+        expect(live().attributes('data-point')).toBe(`${picked.x},${picked.y}`)
+        await switchOf(live, 'histogram').trigger('click')
+        // The ROI and the point, written whole.
+        await switchOf(live, 'roi').trigger('click')
+        await vi.advanceTimersByTimeAsync(200)
+        const placed = roiOf(live) as Box
+        expect(world.regions.at(-1)).toEqual(told(placed, picked.y, picked.x))
+        // The arrows on its handle move it.
+        await live().get('[data-overlay="point"]').trigger('keydown', { key: 'ArrowUp' })
+        expect(live().attributes('data-point')).toBe(`${picked.x},${picked.y - 1}`)
+        await vi.advanceTimersByTimeAsync(200)
+        expect(world.regions.at(-1)).toEqual(told(placed, picked.y - 1, picked.x))
+        // Off, the server's own; on again, through the middle.
+        await switchOf(live, 'profiles').trigger('click')
+        await vi.advanceTimersByTimeAsync(200)
+        expect(world.regions.at(-1)).toEqual(told(placed))
+        await switchOf(live, 'profiles').trigger('click')
+        expect(live().attributes('data-point')).toBe('456,304')
+      })
+
+      it('hold the point inside a frame that shrinks', async () => {
+        const { live, frame, tells } = await zooming()
+        await switchOf(live, 'profiles').trigger('click')
+        await pointer(frame().element, 'pointerdown', 790, 590)
+        await pointer(frame().element, 'pointerup', 790, 590)
+        // Past the frame's foot, the last row.
+        const picked = pixelAt(toFrame(fitted(FRAME, CANVAS), { x: 790, y: 590 }), FRAME)
+        expect(picked.y).toBe(607)
+        expect(live().attributes('data-point')).toBe(`${picked.x},${picked.y}`)
+        const smaller = { width: 456, height: 304 }
+        tells(2, { shown: { frame: smaller, region: { x: 0, y: 0, ...smaller } } })
+        await vi.waitFor(() => expect(live().attributes('data-drawn')).toBe('2'))
+        expect(live().attributes('data-point')).toBe('455,303')
+      })
+
+      it('say when the server refuses the point, and take it from the server as the view goes', async () => {
+        const { live, frame, world, notices, here } = await zooming()
+        await switchOf(live, 'profiles').trigger('click')
+        await vi.waitFor(() => expect(world.regions).toHaveLength(1))
+        world.refusingRegion = 'past it'
+        await pointer(frame().element, 'pointerdown', 50, 50)
+        await pointer(frame().element, 'pointerup', 50, 50)
+        await vi.waitFor(() => expect(notices()).toHaveLength(1))
+        expect(notices()[0]![1]).toMatch(/^point not taken: .*past it/)
+        here.value = false
+        await vi.waitFor(() => expect(world.regions.at(-1)).toEqual(told(null)))
       })
     })
   })

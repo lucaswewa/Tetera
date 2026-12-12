@@ -1,8 +1,9 @@
-// `npm run latency -- [url] [frames]` (P4.05a′, §6.15): the live view's latency, from a frame's
-// exposure end to the page's paint, on localhost, against a server already running; `cargo
-// xtask app` serves the release one on 8310. Outside the specs, as timings under the gates' load
-// are noise. It opens the Control tab in Chromium, starts the camera if it is stopped, and times
-// each frame drawn:
+// `npm run latency -- [url] [frames] [overlay…]` (P4.05a′, §6.15): the live view's latency, from a
+// frame's exposure end to the page's paint, on localhost, against a server already running; `cargo
+// xtask app` serves the release one on 8310. The overlays named are switched on first, by their
+// buttons' names, as `Histogram Saturation Profiles` (P4.05b″). Outside the specs, as timings
+// under the gates' load are noise. It opens the Control tab in Chromium, starts the camera if it
+// is stopped, and times each frame drawn:
 // - exposure end to paint: the header's exposure end in UTC, from the server's clock, against
 //   the page's clock just after the frame is painted. Its Chromium runs in WSL, beside the
 //   server, so the two are one clock, but for the server's mapping of its own to UTC, which WSL's
@@ -15,6 +16,7 @@ import { chromium } from '@playwright/test'
 
 const url = process.argv[2] ?? 'http://127.0.0.1:8310'
 const frames = Number(process.argv[3] ?? 200)
+const overlays = process.argv.slice(4)
 /** Frames skipped at the start, while the stream and the page settle. */
 const SKIPPED = 10
 /** §6.15's budget, exposure end to the browser's paint, ms. */
@@ -85,6 +87,8 @@ try {
   const streams = async () => (await (await fetch(`${url}/camera/streaming`)).json()) as boolean
   const started = !(await streams())
   if (started) await page.getByRole('button', { name: 'Start' }).click()
+  // From the keyboard: a notice may cover the toolbar's right end.
+  for (const name of overlays) await page.getByRole('button', { name, exact: true }).press('Enter')
   const begun = Date.now()
   const count = () => page.evaluate(() => (window as unknown as { timed: unknown[] }).timed.length)
   while ((await count()) < SKIPPED + frames) await new Promise((wait) => setTimeout(wait, 250))

@@ -12,7 +12,7 @@
 // and the handles (P4.05b′).
 
 import type { Page } from '@playwright/test'
-import { toDevice, type View } from '../src/features/live/view.ts'
+import { toDevice, toFrame, type View } from '../src/features/live/view.ts'
 import { axeFaults } from './axe.ts'
 import { expect, test } from './fixtures.ts'
 
@@ -485,10 +485,34 @@ interface Statistics {
   readonly seq: number
   readonly region: Region
   readonly roi: readonly ChannelStats[]
+  readonly full_scale: number
+  readonly mask: readonly number[]
+  readonly saturated: readonly boolean[]
+  readonly row: number
+  readonly column: number
+  readonly row_profile: readonly (readonly number[])[]
+  readonly column_profile: readonly (readonly number[])[]
 }
 
 const statistics = async (url: string) =>
   (await (await fetch(`${url}/preview/statistics`)).json()) as Statistics
+
+/** The server's last statistics, once no more come: the camera stopped. */
+async function settled(url: string) {
+  let seen = -1
+  await expect
+    .poll(
+      async () => {
+        const now = (await statistics(url)).seq
+        const still = now === seen
+        seen = now
+        return still
+      },
+      { intervals: [300] },
+    )
+    .toBe(true)
+  return statistics(url)
+}
 
 test("an ROI moved by the keys: its statistics are the server's for its region", async ({
   page,
@@ -531,20 +555,8 @@ test("an ROI moved by the keys: its statistics are the server's for its region",
   expect(told).toEqual({ roi: moved, row: null, column: null })
   // The camera stopped, the last statistics stay; the view's, cell by cell, are the server's.
   await act(server.url, '/camera/stop_streaming')
-  let seen = -1
-  await expect
-    .poll(
-      async () => {
-        const now = (await statistics(server.url)).seq
-        const still = now === seen
-        seen = now
-        return still
-      },
-      { intervals: [300] },
-    )
-    .toBe(true)
-  await expect(table).toHaveAttribute('data-seq', String(seen))
-  const last = await statistics(server.url)
+  const last = await settled(server.url)
+  await expect(table).toHaveAttribute('data-seq', String(last.seq))
   expect(last.region).toEqual(moved)
   const cells = await table
     .locator('tbody tr')
@@ -637,6 +649,140 @@ test('the crosshair and the ROI follow the frame as it is zoomed and panned', as
   expect(await roi(page)).toEqual(placed)
 })
 
+/** The view's transform as the page has it, and where a device pixel of its canvas is on the
+ * screen. */
+async function placement(page: Page) {
+  const read = await live(page).evaluate((view) => {
+    const canvas = view.querySelector('canvas')!
+    const box = canvas.getBoundingClientRect()
+    return {
+      frame: view.dataset.frame!.split('×').map(Number),
+      centre: view.dataset.centre!.split(',').map(Number),
+      scale: Number(view.dataset.zoom),
+      canvas: [canvas.width, canvas.height],
+      box: [box.x, box.y, box.width, box.height],
+    }
+  })
+  const [fw, fh] = read.frame as [number, number]
+  const [cw, ch] = read.canvas as [number, number]
+  const [bx, by, bw, bh] = read.box as [number, number, number, number]
+  const view: View = {
+    frame: { width: fw, height: fh },
+    canvas: { width: cw, height: ch },
+    scale: read.scale,
+    centre: { x: read.centre[0]!, y: read.centre[1]! },
+    fitted: false,
+  }
+  return {
+    view,
+    /** The screen's point, CSS pixels, as the canvas's device pixel. */
+    device: (x: number, y: number) => ({ x: ((x - bx) * cw) / bw, y: ((y - by) * ch) / bh }),
+  }
+}
+
+/** An SVG polyline's or path's numbers, in order. */
+const numbers = (text: string | null) => (text ?? '').match(/-?[\d.]+/g)!.map(Number)
+
+test("the profiles are the server's through the point a click picks; they and saturation follow a zoom and a pan", async ({
+  page,
+  server,
+}) => {
+  // Exposed long enough that the bare glass saturates.
+  const exposure = (await (await fetch(`${server.url}/camera/exposure`)).json()) as number
+  const put = await fetch(`${server.url}/camera/exposure`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(exposure * 4),
+  })
+  expect(put.status).toBe(201)
+  await streaming(page, server.url)
+  // Switched from the keyboard: under load, the debug camera's notice of dropped frames can cover
+  // the toolbar's right end.
+  for (const name of ['Saturation', 'Profiles'])
+    await page.getByRole('button', { name, exact: true }).press('Enter')
+  const profiles = live(page).locator('[data-overlay="profiles"]')
+  await expect(profiles).toHaveAttribute('data-profiles', 'shown', { timeout: 10_000 })
+  // A click on the frame picks the point.
+  const box = (await live(page).locator('canvas').boundingBox())!
+  const click = { x: box.x + box.width * 0.3, y: box.y + box.height * 0.6 }
+  const before = await placement(page)
+  const at = toFrame(before.view, before.device(click.x, click.y))
+  const picked = { x: Math.floor(at.x), y: Math.floor(at.y) }
+  await page.mouse.click(click.x, click.y)
+  await expect(live(page)).toHaveAttribute('data-point', `${picked.x},${picked.y}`)
+  await expect
+    .poll(async () => (await fetch(`${server.url}/preview/statistics_region`)).json())
+    .toEqual({ roi: null, row: picked.y, column: picked.x })
+  await expect(profiles).toHaveAttribute('data-row', String(picked.y))
+  await expect(profiles).toHaveAttribute('data-profiles', 'shown', { timeout: 10_000 })
+  // The camera stopped, the last statistics stay; those drawn are the server's, point by point.
+  await act(server.url, '/camera/stop_streaming')
+  const last = await settled(server.url)
+  expect([last.row, last.column]).toEqual([picked.y, picked.x])
+  await expect(profiles).toHaveAttribute('data-seq', String(last.seq))
+  const { view } = before
+  const band = Math.min(view.canvas.width, view.canvas.height) * 0.2
+  const share = (value: number) => Math.min(1, value / last.full_scale)
+  for (const [c, colour] of ['red', 'green', 'blue'].entries()) {
+    const graph = async (which: string) =>
+      numbers(
+        await profiles
+          .locator(`polyline[data-profile="${which}"][data-colour="${colour}"]`)
+          .getAttribute('points'),
+      )
+    const row = last.row_profile[c]!.flatMap((value, k) => [
+      toDevice(view, { x: 2 * k + 1, y: 0 }).x,
+      view.canvas.height - share(value) * band,
+    ])
+    const column = last.column_profile[c]!.flatMap((value, k) => [
+      view.canvas.width - share(value) * band,
+      toDevice(view, { x: 0, y: 2 * k + 1 }).y,
+    ])
+    for (const [drawn, server] of [
+      [await graph('row'), row],
+      [await graph('column'), column],
+    ] as const) {
+      expect(drawn).toHaveLength(server.length)
+      expect(
+        drawn.every((value, i) => Math.abs(value - server[i]!) < 0.01),
+        colour,
+      ).toBe(true)
+    }
+  }
+  // The saturated cells, as the server's mask has them: the glass saturates.
+  const [across, down] = last.mask as [number, number]
+  const runs = last.saturated.filter((on, i) => on && (i % across === 0 || !last.saturated[i - 1]))
+  expect(runs.length).toBeGreaterThan(0)
+  const saturation = live(page).locator('[data-overlay="saturation"]')
+  await expect(saturation).toHaveAttribute('data-cells', String(runs.length))
+  const first = last.saturated.indexOf(true)
+  const cell = {
+    x: Math.ceil(((first % across) * view.frame.width) / across),
+    y: Math.ceil((Math.floor(first / across) * view.frame.height) / down),
+  }
+  // Zoomed about a point off the middle, then panned: each where the transform now puts it.
+  await page.mouse.move(box.x + box.width * 0.7, box.y + box.height * 0.4)
+  await page.mouse.wheel(0, -300)
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.45, { steps: 4 })
+  await page.mouse.up()
+  const after = await placement(page)
+  expect(after.view.scale).toBeGreaterThan(view.scale * 1.9)
+  const through = toDevice(after.view, { x: picked.x + 0.5, y: picked.y + 0.5 })
+  const lines = await profiles
+    .locator('line.line')
+    .evaluateAll((all) =>
+      all.map((line) => ['x1', 'y1', 'x2', 'y2'].map((name) => Number(line.getAttribute(name)))),
+    )
+  expect(Math.abs(lines[0]![1]! - through.y)).toBeLessThan(0.01)
+  expect(Math.abs(lines[1]![0]! - through.x)).toBeLessThan(0.01)
+  const corner = toDevice(after.view, cell)
+  const path = numbers(await saturation.locator('path').getAttribute('d'))
+  expect(Math.abs(path[0]! - Math.round(corner.x * 100) / 100)).toBeLessThan(0.01)
+  expect(Math.abs(path[1]! - Math.round(corner.y * 100) / 100)).toBeLessThan(0.01)
+})
+
 for (const scheme of ['light', 'dark'] as const) {
   test(`the live view with frames passes axe in ${scheme}`, async ({ page, server }) => {
     await page.emulateMedia({ colorScheme: scheme })
@@ -653,6 +799,15 @@ for (const scheme of ['light', 'dark'] as const) {
       timeout: 10_000,
     })
     await page.locator('[data-overlay="roi"]').focus()
+    expect(await axeFaults(page)).toEqual([])
+    // Those that read the statistics on too: the histogram's panel drawn, the point focused.
+    // From the keyboard, as a notice may cover the toolbar's right end.
+    for (const name of ['Histogram', 'Saturation', 'Profiles'])
+      await page.getByRole('button', { name, exact: true }).press('Enter')
+    await expect(page.locator('[data-overlay="histogram"] polyline')).toHaveCount(3, {
+      timeout: 10_000,
+    })
+    await page.locator('[data-overlay="point"]').focus()
     expect(await axeFaults(page)).toEqual([])
   })
 }

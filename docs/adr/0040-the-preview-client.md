@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-11
-- Phase: P4.05a; amended in P4.05a′, WebGL2, Start and Stop, and the latency measured; in P4.05b, zoom and pan; and in P4.05b′, the overlays' layer, the crosshair and the ROI
+- Phase: P4.05a; amended in P4.05a′, WebGL2, Start and Stop, and the latency measured; in P4.05b, zoom and pan; in P4.05b′, the overlays' layer, the crosshair and the ROI; and in P4.05b″, the histogram, saturation and the profiles
 
 ## Context
 
@@ -119,3 +119,17 @@
   - there is one region for the server: a second page's ROI replaces the first's, and each page shows the statistics only while they are its own;
   - while the ROI is on, the statistics' socket carries each set whole, profiles and mask included, up to ten times a second.
 
+## Amendment, P4.05b″: the histogram, saturation and the profiles
+
+- **Three more switches on the toolbar,** for the overlays that read the rest of the live statistics: *Histogram*, *Saturation* and *Profiles*. While any of them is on, the view follows `preview.statistics`, in a scope of its own that ends as the last of them goes, and as the view does.
+- **The histogram** is a panel over the view's top-left corner, away from the profiles along the right and bottom edges: each colour's counts from 0 to the full scale, a line in its colour, each scaled to its own tallest bin, so a colour bunched at a few levels doesn't flatten the others. *Logarithmic* switches the scale to log(1 + count). Under it, the share of sites at the full scale. A press on the panel is its own: it neither pans nor picks a point.
+- **Saturation** is the server's 48 × 32 mask, drawn as elements, as the other overlays are, not in the renderer's shader as OScope's ADR-0049 has it: each saturated cell a box in the frame's pixels, filled red at 0.45 over the image, a row's neighbours one box. A cell begins where the server's begins: pixel *x* is in cell ⌊*x* · 48 / width⌋.
+- **The profiles:**
+  - through a point, a frame pixel: the frame's middle, as the server's are, until one is picked. A click on the frame picks one, a press that moves no more than 4 device pixels; further, it is a pan. The point's handle, a button, takes Tab after the ROI's, and the arrows move it a pixel, ten with Shift, held in the frame;
+  - the point picked is written as `statistics_region`'s `row` and `column`, beside the ROI, the whole region at once, as P4.05b′ writes it. Switched off, or as the view goes, the server's own again;
+  - their lines, dashed, run across and down the frame through the middle of the point's pixel;
+  - each colour's values, one for each 2 × 2 cell at the cell's middle, are drawn along the canvas's edges: the row's along the bottom under the frame's columns, the column's along the right beside its rows, the full scale a fifth of the canvas's shorter side in from the edge. Only statistics through the point, of a frame of the size shown, are drawn; until then, the lines alone.
+- **The channels' colours** are three tokens, a red, a green and a blue, darker in the light scheme and lighter in the dark, each at least 3:1 against the panel.
+- **Costs:**
+  - one point for the server, as one region: a second page's point replaces the first's, and the first draws its lines alone until it picks again;
+  - while any of the three is on, the statistics' socket carries each set whole, up to ten times a second, and each set redraws the profiles' six lines, one point for each 2 × 2 cell.
