@@ -358,6 +358,53 @@ const PAGES: Record<string, Record<string, Shot>> = {
       },
     },
   },
+  'p4.06a2': {
+    // The live view cropped: the ROI drawn with Shift around two nuclei, then *Crop to ROI*, the
+    // camera reading out that region alone and the view fitting it, the ROI placed afresh on
+    // it; *Whole sensor* focused from the keyboard. The notice of the debug server's camera
+    // dropping frames closed.
+    crop: {
+      route: '#/control',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        const button = page.locator('.live .bar button:enabled').first()
+        await button.waitFor()
+        if ((await button.textContent())?.includes('Start')) await button.click()
+        await page.waitForFunction(
+          () => Number(document.querySelector<HTMLElement>('.live')?.dataset.drawn) >= 5,
+          null,
+          { timeout: 30_000 },
+        )
+        await page.getByRole('button', { name: 'ROI', exact: true }).click()
+        const canvas = page.locator('.live canvas')
+        const box = (await canvas.boundingBox())!
+        await page.keyboard.down('Shift')
+        await page.mouse.move(box.x + box.width * 0.27, box.y + box.height * 0.2)
+        await page.mouse.down()
+        await page.mouse.move(box.x + box.width * 0.44, box.y + box.height * 0.52, { steps: 5 })
+        await page.mouse.up()
+        await page.keyboard.up('Shift')
+        await page.getByRole('button', { name: 'Crop to ROI' }).click()
+        await page.getByRole('button', { name: 'Whole sensor' }).waitFor({ state: 'visible' })
+        await page.waitForFunction(
+          () => document.querySelector<HTMLElement>('.live')?.dataset.frame !== '456×304',
+          null,
+          { timeout: 30_000 },
+        )
+        const drawn = Number(await page.locator('.live').getAttribute('data-drawn'))
+        await page.waitForFunction(
+          (after) => Number(document.querySelector<HTMLElement>('.live')?.dataset.drawn) >= after,
+          drawn + 5,
+          { timeout: 30_000 },
+        )
+        await page.locator('.statistics[data-statistics="shown"]').waitFor({ timeout: 30_000 })
+        await page.mouse.move(0, 0)
+        await closeNotices(page)
+        await page.getByRole('button', { name: 'Whole sensor' }).focus()
+        await page.keyboard.press('Shift')
+      },
+    },
+  },
   'p4.06a': {
     // The Control tab streaming, the camera panel beside the live view: the exposure typed in
     // it, 6.3 ms, and taken while the camera streams, the frames darker for it; the mode's

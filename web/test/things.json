@@ -34,6 +34,50 @@
             }
           ]
         },
+        "roi": {
+          "description": "The region read out, or `null` for the whole sensor.",
+          "title": "The region read out, or `null` for the whole sensor.",
+          "writeOnly": false,
+          "readOnly": false,
+          "oneOf": [
+            {
+              "description": "A rectangle of whole pixels: columns `x..x + width`, rows `y..y + height`.",
+              "type": "object",
+              "properties": {
+                "x": {
+                  "description": "Its first column.",
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "y": {
+                  "description": "Its first row.",
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "width": {
+                  "description": "Its width in pixels.",
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "height": {
+                  "description": "Its height in pixels.",
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": ["x", "y", "width", "height"]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "forms": [
+            {
+              "href": "/camera/roi",
+              "op": ["readproperty", "writeproperty"]
+            }
+          ]
+        },
         "bit_depth": {
           "description": "The bits each sample carries: 12 or 16 in 16-bit words, or 8.",
           "title": "The bits each sample carries: 12 or 16 in 16-bit words, or 8.",

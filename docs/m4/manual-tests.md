@@ -384,3 +384,21 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] `cargo test -p tetera-api --lib camera` — expect the three camera tests to pass. In `web/`, `npm test` — expect 505 passed. `npx playwright test e2e/camera.spec.ts` — expect 4 passed.
 - [ ] `npm run screenshots -- p4.06a` — expect the panel beside the live view, streaming at 6.3 ms, light and dark, in `docs/m4/notes/img/`.
 - [ ] **Broken on purpose:** in `crates/tetera-api/src/camera.rs`'s `configure_live`, configure the camera without stopping it whatever it is doing. Expect `a_write_while_streaming_changes_the_live_camera_and_it_streams_on` to fail with *busy: the camera is streaming; stop it to configure it*, and the spec *the exposure typed while the camera streams reaches it, and a second page* to fail, the exposure still 10. Put it back.
+
+## P4.06a′: The camera's ROI
+
+- **Prerequisites:** the servers and the app built: `cargo build -p tetera-server -p ext-fixture-artifacts`, `cargo build --release -p tetera-server`, and `npm run build` in `web/`.
+- [ ] A release server on 8312 with `configs/tetera.toml`, its port, data root and `dry_run = true` changed, serving `web/dist`, its process's id kept. Open `http://127.0.0.1:8312/#/control` in a window of 1440 × 900 — expect, under the overlays, a group *The camera's sensor* with *Crop to ROI* and *Whole sensor*, both disabled. `curl http://127.0.0.1:8312/camera/capabilities` — expect `"roi_step":[2,2]`, and each mode's `pixel_um`: 2.4, 4.8 and about 7.2.
+- [ ] Press Start, then *ROI* — expect the ROI in the frame's middle, 684, 456, 1368 × 912, and *Crop to ROI* enabled. Note the ROI's statistics' means under the view.
+- [ ] *Crop to ROI* — expect `curl http://127.0.0.1:8312/camera/roi` to say 684, 456, 1368 × 912, the camera streaming, and the view's frame 1368 × 912, fitted, its ROI placed afresh in its middle; *Rate* near 100 frames a second rather than 53. Turn *ROI* off — expect the whole frame's statistics to be the means noted, to a tenth.
+- [ ] A second window on the same page — expect its frame 1368 × 912, and *Whole sensor* enabled.
+- [ ] Turn *ROI* on, and *Crop to ROI* again — expect the camera's `roi` 1026, 684, 684 × 456: the view's 342, 228 offset by the region read out. Both windows' frames 684 × 456.
+- [ ] Tab to *Whole sensor*, and Enter — expect `roi` `null`, the frame 2736 × 1824, the ROI in its middle again, and *Whole sensor* disabled.
+- [ ] Draw an ROI with Shift whose height is odd, and *Crop to ROI* — expect the camera's region widened to even edges, holding every pixel drawn. *Whole sensor*.
+- [ ] Close any notices. Start a scan (`POST /scan/scan` with a project made first, a z range of 31 planes), then *Crop to ROI* — expect the warning *The camera didn't take the ROI: busy: scan is using the camera, as job …; set it when the job has ended*, and `roi` still `null`. Cancel the scan.
+- [ ] The accessibility tree — expect a group *Overlays*, then a group *The camera's sensor* with the buttons *Crop to ROI* and *Whole sensor*.
+- [ ] The browser's console — expect only headless Chromium's warnings of a GPU stall due to ReadPixels, and the scan's refusal, a 500 on `PUT /camera/roi`.
+- [ ] Stop the server by its id — expect 8312 free.
+- [ ] `cargo test -p tetera-sim --lib camera::` — expect 24 passed; with `TETERA_CUDA=1` and `--features cuda`, 25. In `web/`, `npm test` — expect 522 passed. `npx playwright test e2e/crop.spec.ts` — expect 3 passed.
+- [ ] `npm run screenshots -- p4.06a2` — expect the view cropped around two nuclei, *Whole sensor* focused, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `web/src/features/live/sensor.ts`'s `sensorRegion`, take `at` as the whole sensor whatever the ROI. Expect `sensor.test.ts`'s offset example and three of its properties to fail, `LiveView.test.ts`'s *crop to the view's ROI, a crop inside a crop where it shows…*, and the spec *crops to the ROI, again inside it where it shows…*, its second crop at the wrong place. Put it back.

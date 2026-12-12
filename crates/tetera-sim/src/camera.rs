@@ -261,14 +261,23 @@ pub struct FrameTiming {
 }
 
 impl FrameTiming {
-    /// The timing of `config`'s frames in `mode`, `rows` rows.
+    /// The timing of `config`'s frames in `mode`, whose sensor has `rows` rows: a row reads out
+    /// in the mode's readout over them, and a frame cut to an ROI reads its own rows alone, so
+    /// it comes sooner (P4.06a′).
     pub fn of(mode: &ModeRate, rows: u32, config: &CameraConfig) -> Self {
         let readout = mode.interval(config.bit_depth);
+        let line_time = readout / rows.max(1);
+        let read = config.roi.map_or(rows, |r| r.height.min(rows));
         Self {
             exposure: config.exposure,
-            line_time: readout / rows.max(1),
-            rows,
-            interval: readout.max(config.exposure),
+            line_time,
+            rows: read,
+            interval: if read == rows {
+                readout
+            } else {
+                line_time * read
+            }
+            .max(config.exposure),
         }
     }
 
@@ -363,11 +372,12 @@ impl VirtualCamera {
                         bit_depths: vec![deep, 8],
                         max_fps: m.fast_fps,
                         max_fps_16: m.deep_fps,
+                        pixel_um: Some(s.pixel),
                     }
                 })
                 .collect(),
             binnings: Vec::new(),
-            roi_step: None,
+            roi_step: Some((2, 2)),
             exposure_ms: Span {
                 min: 0.1,
                 max: 10_000.0,
@@ -552,13 +562,25 @@ impl Shared {
         let m = mode(config.mode)?;
         let sensor = self.made.sensor.binned(m.binning);
         let timing = FrameTiming::of(m, sensor.height, config);
-        let span = timing.span();
+        // The region read out, in the mode's pixels. The whole sensor is rendered and the
+        // region cut from it, its first row exposing at `start`: a cut frame is the whole
+        // frame's own there, noise and all (P4.06a′).
+        let cut = config
+            .roi
+            .unwrap_or(Rect::new(0, 0, sensor.width, sensor.height));
+        let begun =
+            Timestamp::from_duration(start.as_duration().saturating_sub(timing.line_time * cut.y));
+        let span = FrameTiming {
+            rows: sensor.height,
+            ..timing
+        }
+        .span();
         let stage = &self.scene.stage;
         // The camera sees where the stage truly is; the frame records where it was sent too.
-        let first = stage.truth_at(start);
-        let last = stage.truth_at(start.saturating_add(span));
-        let middle = stage.truth_at(start.saturating_add(span / 2));
-        let sent = stage.position_at(start.saturating_add(span / 2));
+        let first = stage.truth_at(begun);
+        let last = stage.truth_at(begun.saturating_add(span));
+        let middle = stage.truth_at(begun.saturating_add(span / 2));
+        let sent = stage.position_at(begun.saturating_add(span / 2));
         let secs = span.as_secs_f64();
         let velocity = if secs > 0.0 {
             (
@@ -620,6 +642,7 @@ impl Shared {
         let model = self.made.model;
         let width = sensor.width as usize;
         let stride = frame.layout().stride;
+        let (x0, y0, across) = (cut.x as usize, cut.y as usize, cut.width as usize);
         match &self.renderer {
             Renderer::Cpu => {
                 let field = match (&target, &sample) {
@@ -641,27 +664,41 @@ impl Shared {
                 frame
                     .data_mut()
                     .par_chunks_mut(stride)
-                    .zip(raw.par_chunks(width))
+                    .zip(raw.par_chunks(width).skip(y0))
                     .for_each(|(out, line)| {
-                        for (pair, v) in out.as_chunks_mut::<2>().0.iter_mut().zip(line) {
+                        for (pair, v) in out
+                            .as_chunks_mut::<2>()
+                            .0
+                            .iter_mut()
+                            .zip(&line[x0..x0 + across])
+                        {
                             *pair = v.to_le_bytes();
                         }
                     });
             }
             #[cfg(feature = "cuda")]
-            Renderer::Gpu(tiles, _) => tiles.frame_into(
-                &fov,
-                &motion,
-                &light,
-                focus,
-                &crate::gpu::Shot {
+            Renderer::Gpu(tiles, _) => {
+                let shot = crate::gpu::Shot {
                     model,
                     exposure,
                     seed: self.made.seed,
                     frame: seq,
-                },
-                frame.data_mut(),
-            )?,
+                };
+                if config.roi.is_none() {
+                    tiles.frame_into(&fov, &motion, &light, focus, &shot, frame.data_mut())?;
+                } else {
+                    // The whole sensor, rows unpadded, and the region copied out of it.
+                    let mut whole = vec![0; 2 * width * sensor.height as usize];
+                    tiles.frame_into(&fov, &motion, &light, focus, &shot, &mut whole)?;
+                    frame
+                        .data_mut()
+                        .par_chunks_mut(stride)
+                        .zip(whole.par_chunks(2 * width).skip(y0))
+                        .for_each(|(out, line)| {
+                            out[..2 * across].copy_from_slice(&line[2 * x0..2 * (x0 + across)]);
+                        });
+                }
+            }
         }
         let mut black = model.black_level;
         if let Some(sdk) = sdk {
@@ -671,14 +708,15 @@ impl Shared {
                 .par_chunks_mut(stride)
                 .enumerate()
                 .for_each(|(row, line)| {
-                    for (col, pair) in line[..2 * width]
+                    for (col, pair) in line[..2 * across]
                         .as_chunks_mut::<2>()
                         .0
                         .iter_mut()
                         .enumerate()
                     {
                         let count = u16::from_le_bytes(*pair);
-                        let c = sdk.apply(count, model.black_level, bayer(col as u32, row as u32));
+                        let site = bayer((x0 + col) as u32, (y0 + row) as u32);
+                        let c = sdk.apply(count, model.black_level, site);
                         *pair = (c >> shift).to_le_bytes();
                     }
                 });
@@ -695,7 +733,7 @@ impl Shared {
         meta.gain = config.gain;
         meta.mode = config.mode;
         meta.binning = config.binning;
-        meta.roi = Rect::new(0, 0, sensor.width, sensor.height);
+        meta.roi = cut;
         meta.black_level = black;
         meta.objective = fitted.map(|o| o.name);
         meta.light = self.scene.light.state(CHANNEL).ok();
@@ -1034,10 +1072,217 @@ mod tests {
         v.iter().map(|&x| f64::from(x)).sum::<f64>() / v.len() as f64
     }
 
+    /// The region `cut` of a frame `width` samples wide, `whole`, row by row.
+    fn region(whole: &[u16], width: u32, cut: Rect) -> Vec<u16> {
+        whole
+            .chunks(width as usize)
+            .skip(cut.y as usize)
+            .take(cut.height as usize)
+            .flat_map(|row| row[cut.x as usize..][..cut.width as usize].to_vec())
+            .collect()
+    }
+
+    /// The first frame `camera` streams with its ROI set to `roi`, on its stepped clock.
+    fn first_frame(camera: &VirtualCamera, roi: Option<Rect>) -> Frame {
+        let config = CameraConfig {
+            roi,
+            ..camera.config()
+        };
+        camera.configure(&config).unwrap();
+        stream_stepped(camera, 1).remove(0)
+    }
+
+    /// A camera's ROI cuts the whole frame's own pixels: the same samples, noise and all, its
+    /// Bayer phase kept by the step of 2, in a frame of its size that says its region.
+    fn an_roi_is_the_whole_frames_pixels_there(make: &dyn Fn() -> VirtualCamera) {
+        let cut = Rect::new(10, 6, 40, 20);
+        let whole = first_frame(&make(), None);
+        let part = first_frame(&make(), Some(cut));
+        let (w, p) = (whole.layout(), part.layout());
+        assert_eq!((p.width, p.height), (40, 20));
+        assert_eq!(p.format, w.format, "the same phase");
+        assert_eq!(part.meta().roi, cut);
+        assert_eq!(whole.meta().roi, Rect::new(0, 0, w.width, w.height));
+        assert_eq!(samples(&part), region(&samples(&whole), w.width, cut));
+    }
+
+    #[test]
+    fn an_roi_cuts_the_whole_frames_own_pixels() {
+        an_roi_is_the_whole_frames_pixels_there(&|| {
+            camera(scene(Rate::Stepped, Some("20x")), None)
+        });
+        // Through the SDK's processing, whose gains go by each site's colour: unequal, so a
+        // site taken from the cut's own columns rather than the sensor's would show.
+        an_roi_is_the_whole_frames_pixels_there(&|| {
+            camera(
+                scene(Rate::Stepped, Some("20x")),
+                Some(SdkProcessing {
+                    white_balance: [0.5, 1.0, 2.0],
+                    ..SdkProcessing::default()
+                }),
+            )
+        });
+    }
+
+    #[test]
+    fn through_the_sdks_processing_a_cut_takes_each_sensor_sites_gain() {
+        // Unequal gains, so each sample's colour shows: the plain camera's count through the
+        // processing at the sensor's own site, not at the cut's.
+        let sdk = SdkProcessing {
+            white_balance: [0.5, 1.0, 2.0],
+            ..SdkProcessing::default()
+        };
+        let cut = Rect::new(10, 6, 40, 20);
+        // Each at its mode's deepest: the plain camera's 12 bits, the SDK's 16.
+        let deepest = |camera: VirtualCamera| {
+            let deep = camera.capabilities().modes[0].bit_depths[0];
+            set(&camera, |c| {
+                c.bit_depth = deep;
+                c.roi = Some(cut);
+            });
+            stream_stepped(&camera, 1).remove(0)
+        };
+        let plain = deepest(camera(scene(Rate::Stepped, Some("20x")), None));
+        let processed = deepest(camera(scene(Rate::Stepped, Some("20x")), Some(sdk)));
+        let black = VirtualCameraConfig::default().model.black_level;
+        let expected: Vec<u16> = samples(&plain)
+            .into_iter()
+            .enumerate()
+            .map(|(i, count)| {
+                let (col, row) = (i as u32 % cut.width, i as u32 / cut.width);
+                sdk.apply(count, black, bayer(cut.x + col, cut.y + row))
+            })
+            .collect();
+        assert_eq!(samples(&processed), expected);
+    }
+
+    #[test]
+    fn while_the_stage_moves_a_cut_is_exposed_when_the_whole_frames_rows_were() {
+        // The stage jogging, a frame's rows see it at their own moments. A cut starting as its
+        // first row would have in the whole frame is that frame's region, blur and all, and
+        // records where the stage was at the whole frame's middle.
+        let cut = Rect::new(0, 30, 96, 24);
+        let jogging = || {
+            let scene = scene(Rate::Stepped, Some("20x"));
+            let stage = scene.stage.clone();
+            let camera = camera(scene, None);
+            stage.jog(Axis::Y, 300.0).unwrap();
+            // At its speed before the frame starts.
+            camera.clock().step(Duration::from_millis(20)).unwrap();
+            (camera, stage)
+        };
+        let (whole, stage) = jogging();
+        let start = whole.clock().now();
+        let span = whole.timing().unwrap().span();
+        let all = stream_stepped(&whole, 1).remove(0);
+        assert_eq!(
+            all.meta().truth,
+            Some(stage.truth_at(start.saturating_add(span / 2))),
+            "where the stage truly was halfway through"
+        );
+        let (part, _) = jogging();
+        part.configure(&CameraConfig {
+            roi: Some(cut),
+            ..part.config()
+        })
+        .unwrap();
+        let line = part.timing().unwrap().line_time;
+        part.clock().step(line * cut.y).unwrap();
+        let some = stream_stepped(&part, 1).remove(0);
+        assert_eq!(
+            some.meta().truth,
+            all.meta().truth,
+            "the whole frame's middle"
+        );
+        assert_eq!(samples(&some), region(&samples(&all), 96, cut));
+        // Started when the whole frame did instead, it sees the stage further on.
+        let (late, _) = jogging();
+        late.configure(&CameraConfig {
+            roi: Some(cut),
+            ..late.config()
+        })
+        .unwrap();
+        let early = stream_stepped(&late, 1).remove(0);
+        assert_ne!(samples(&early), region(&samples(&all), 96, cut));
+    }
+
+    #[test]
+    fn an_roi_off_the_step_or_past_the_sensor_is_refused() {
+        let camera = camera(scene(Rate::Stepped, Some("20x")), None);
+        assert_eq!(camera.capabilities().roi_step, Some((2, 2)));
+        let with = |mode: u32, roi: Rect| CameraConfig {
+            mode,
+            roi: Some(roi),
+            ..camera.config()
+        };
+        for (mode, bad) in [
+            (0, Rect::new(1, 0, 8, 8)),
+            (0, Rect::new(0, 3, 8, 8)),
+            (0, Rect::new(0, 0, 9, 8)),
+            (0, Rect::new(0, 0, 8, 7)),
+            (0, Rect::new(90, 0, 8, 8)),
+            (0, Rect::new(0, 70, 8, 4)),
+            (0, Rect::new(0, 0, 0, 0)),
+            // Inside mode 0's 96 × 72, past mode 2's 32 × 24.
+            (2, Rect::new(0, 0, 40, 8)),
+        ] {
+            let refused = camera.configure(&with(mode, bad)).unwrap_err();
+            assert_eq!(refused.kind(), ErrorKind::InvalidArgument, "{bad:?}");
+        }
+        assert_eq!(camera.config().roi, None, "none taken");
+        // The last sites of each mode are its own.
+        camera.configure(&with(0, Rect::new(94, 70, 2, 2))).unwrap();
+        camera.configure(&with(2, Rect::new(0, 0, 32, 24))).unwrap();
+    }
+
+    #[test]
+    fn an_roi_reads_out_its_own_rows_so_its_frames_come_sooner() {
+        let camera = camera(scene(Rate::Stepped, Some("20x")), None);
+        let whole = camera.timing().unwrap();
+        assert_eq!(whole.rows, 72);
+        let config = CameraConfig {
+            roi: Some(Rect::new(0, 20, 96, 18)),
+            ..camera.config()
+        };
+        camera.configure(&config).unwrap();
+        let cut = camera.timing().unwrap();
+        assert_eq!(cut.line_time, whole.line_time, "each row as long");
+        assert_eq!(cut.rows, 18);
+        assert_eq!(cut.interval, whole.line_time * 18);
+        assert!(
+            cut.interval > config.exposure,
+            "the readout, not the exposure"
+        );
+        let frames = stream_stepped(&camera, 3);
+        for pair in frames.windows(2) {
+            let gap = pair[1]
+                .meta()
+                .exposure_start
+                .saturating_since(pair[0].meta().exposure_start);
+            assert_eq!(gap, cut.interval);
+        }
+        // An exposure longer than its readout sets the interval, as for the whole sensor.
+        let long = CameraConfig {
+            exposure: Duration::from_millis(100),
+            ..config
+        };
+        camera.configure(&long).unwrap();
+        assert_eq!(camera.timing().unwrap().interval, long.exposure);
+    }
+
     #[test]
     fn the_modes_are_the_michrome_20s_at_its_rates() {
         let camera = camera(scene(Rate::Stepped, Some("20x")), None);
         let caps = camera.capabilities();
+        // A binned mode's pixel is its sites together.
+        for (m, sites) in caps.modes.iter().zip([1.0, 2.0, 3.0]) {
+            let pixel = m.pixel_um.expect("known");
+            assert!(
+                (pixel - 2.4 * sites).abs() < 1e-12,
+                "mode {}: {pixel}",
+                m.id
+            );
+        }
         let shapes: Vec<(u32, u32, u32, Vec<u8>, f64)> = caps
             .modes
             .iter()
@@ -1661,6 +1906,12 @@ mod tests {
         };
         let a = run(true);
         assert_eq!(a, run(true), "the same frames again on the GPU");
+        an_roi_is_the_whole_frames_pixels_there(&|| {
+            on_gpu(
+                scene(Rate::Stepped, Some("20x")),
+                tetera_compute::CudaBackend::new(0).unwrap(),
+            )
+        });
         // The same scene on the CPU: the same light, within the twins' tolerance.
         for (g, c) in a.iter().zip(&run(false)) {
             assert!(

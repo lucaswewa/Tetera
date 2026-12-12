@@ -4,7 +4,8 @@
 // Thing's statistics region is written to it, each value kept, or refused in its words; its
 // statistics are told by its socket (P4.05b′). The camera's capabilities, configuration and
 // white balance are read from it, as a server gave them, and its settings written to it, each
-// kept, or refused in its words (P4.06a).
+// kept, or refused in its words (P4.06a); its ROI among them, and its capabilities a test's to
+// change (P4.06a′).
 import { shallowRef } from 'vue'
 import { API } from '../src/api/client'
 import { CONNECTION, type ConnectionState } from '../src/api/connection'
@@ -16,7 +17,8 @@ import things from './things.json'
 
 const json = (body: unknown, status = 200): Recorded => ({ status, type: 'application/json', body })
 
-/** The virtual camera's capabilities, as a server gave them (P4.06a). */
+/** The virtual camera's capabilities, as a server gave them (P4.06a), with its ROI and its
+ * modes' pixels (P4.06a′). */
 export const CAPABILITIES = {
   model: 'Tetera virtual MIChrome 20',
   pattern: 'RGGB',
@@ -29,6 +31,7 @@ export const CAPABILITIES = {
       bit_depths: [12, 8],
       max_fps: 14.49,
       max_fps_16: 7.24,
+      pixel_um: 2.4,
     },
     {
       id: 1,
@@ -38,6 +41,7 @@ export const CAPABILITIES = {
       bit_depths: [12, 8],
       max_fps: 53.14,
       max_fps_16: 26.57,
+      pixel_um: 4.8,
     },
     {
       id: 2,
@@ -47,10 +51,11 @@ export const CAPABILITIES = {
       bit_depths: [12, 8],
       max_fps: 67.26,
       max_fps_16: 33.87,
+      pixel_um: 7.199999999999999,
     },
   ],
   binnings: [] as { x: number; y: number }[],
-  roi_step: null,
+  roi_step: [2, 2] as [number, number] | null,
   exposure_ms: { min: 0.1, max: 10_000 },
   gain: { min: 1, max: 16 },
   triggers: ['free_run', 'software'],
@@ -68,12 +73,21 @@ export const CONFIGURED = {
 }
 
 /** The camera's settings, each a property of its own, as `PUT /camera/<name>` writes them. */
-const SETTINGS = ['mode', 'bit_depth', 'binning', 'exposure', 'gain', 'config', 'white_balance']
+const SETTINGS = [
+  'mode',
+  'bit_depth',
+  'binning',
+  'roi',
+  'exposure',
+  'gain',
+  'config',
+  'white_balance',
+]
 
 /**
  * A server whose camera streams while `streaming`, each call kept in `asked`; and the world the
  * app's stores need, to `provide`. `refusing` makes the next start or stop refused in its words;
- * `holding` holds their answers, and the statistics region's, until `release`.
+ * `holding` holds their answers, the statistics region's and the settings', until `release`.
  */
 export function cameraWorld(streaming = true) {
   const asked: string[] = []
@@ -86,6 +100,8 @@ export function cameraWorld(streaming = true) {
     regions: [] as unknown[],
     /** Why the next statistics region written is refused, if it is. */
     refusingRegion: undefined as string | undefined,
+    /** What the camera can do, as `capabilities` gives it. */
+    capabilities: structuredClone(CAPABILITIES),
     /** The camera's configuration, as `configured` gives it. */
     config: structuredClone(CONFIGURED) as Record<string, unknown>,
     /** Its white balance. */
@@ -100,7 +116,7 @@ export function cameraWorld(streaming = true) {
     asked.push(`${request.method} ${path}`)
     if (path === '/thing_descriptions/') return response(json(things.descriptions))
     if (path === '/camera/streaming') return response(json(world.streaming))
-    if (path === '/camera/capabilities') return response(json(CAPABILITIES))
+    if (path === '/camera/capabilities') return response(json(world.capabilities))
     if (path === '/camera/configured') return response(json(world.config))
     if (path === '/camera/white_balance' && request.method === 'GET')
       return response(json(world.balance))
@@ -108,6 +124,7 @@ export function cameraWorld(streaming = true) {
     if (path.startsWith('/camera/') && SETTINGS.includes(setting) && request.method === 'PUT') {
       const value: unknown = await request.json()
       world.written.push([setting, value])
+      if (world.holding) await new Promise<void>((go) => world.held.push(go))
       const refusal = world.refusingSetting[setting]
       delete world.refusingSetting[setting]
       if (refusal !== undefined) return response(json({ detail: refusal }, 422))

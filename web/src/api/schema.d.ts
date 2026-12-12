@@ -5314,6 +5314,12 @@ export interface components {
                  *     carries twice the bytes.
                  */
                 max_fps_16: number;
+                /**
+                 * @description A pixel's size on the sensor in this mode, µm, a binned mode's pixel being its sites
+                 *     together; unknown when `None` (P4.06a′). With the objective's magnification it gives a
+                 *     pixel's size on the slide before any calibration (Q86).
+                 */
+                pixel_um?: number | null;
             }[];
             /** @description The binnings it offers; no binning is always one. */
             binnings: {

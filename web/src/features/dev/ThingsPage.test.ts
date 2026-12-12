@@ -138,6 +138,7 @@ describe('the page of Things', () => {
       'GET /camera/gain',
       'GET /camera/mode',
       'GET /camera/pixel_format',
+      'GET /camera/roi',
       'GET /camera/streaming',
       'GET /camera/white_balance',
       'GET /thing_descriptions/',

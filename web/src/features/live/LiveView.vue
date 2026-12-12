@@ -10,6 +10,9 @@
 // and an ROI, drawn with Shift held, whose statistics the server works out for the region the
 // view tells it (P4.05b′); and those that read the server's statistics, followed while one is on:
 // the histogram, saturation, and the profiles through a point, which a click picks (P4.05b″).
+// For a camera that takes an ROI, *Crop to ROI* makes the view's ROI the camera's own, so it reads
+// out only that region, and *Whole sensor* clears it; the view fits the new frame, and its ROI is
+// placed afresh on it (P4.06a′).
 import { computed, effectScope, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { shallowRef, watch, type EffectScope } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -19,6 +22,7 @@ import { useConnection } from '../../api/connection'
 import { useProperty, useThings } from '../../api/live'
 import { NO_NUMBERS, PreviewClient, usePreviews } from '../../api/preview/client'
 import type { FrameHeader } from '../../api/preview/header'
+import type { components } from '../../api/schema'
 import { useVisible } from '../../host/visibility'
 import Button from '../../ui/Button.vue'
 import { useNotices } from '../../ui/notices'
@@ -28,6 +32,7 @@ import { middle, pixelAt, saturatedBoxes, type LiveStatistics } from './readings
 import { renderer, type Renderer } from './renderer'
 import { placed, same, spanned, within } from './roi'
 import RoiStatistics from './RoiStatistics.vue'
+import { sensorRegion, type Readout } from './sensor'
 import { throttled } from './throttle'
 import { fitted, oneToOne, panned, placing, resized, shown, STEP, toFrame, zoomed } from './view'
 import { zoomedAtCentre, type Box, type Point, type View } from './view'
@@ -93,8 +98,12 @@ function paint(bitmap: ImageBitmap, header: FrameHeader) {
     return
   }
   const { frame } = says
-  if (look?.frame.width !== frame.width || look.frame.height !== frame.height)
+  if (look?.frame.width !== frame.width || look.frame.height !== frame.height) {
+    // The frame the camera now reads out after a crop: the ROI is placed afresh on it.
+    if (recropped) roi.value = undefined
+    recropped = false
     show(fitted(frame, canvasSize()), { draw: false })
+  }
   drawer?.draw(bitmap, placing(look!, bitmap, says.region))
 }
 
@@ -141,6 +150,8 @@ function toggle(overlay: keyof typeof overlays) {
   overlays[overlay] = !overlays[overlay]
   if (overlay === 'profiles') point.value = undefined
   if (overlay !== 'roi') return
+  // Afresh, and none while it is off: a drawing under way ends with it.
+  drawing = undefined
   roi.value = undefined
   hold()
 }
@@ -345,6 +356,59 @@ async function run(asked: 'start' | 'stop') {
   }
 }
 
+/** How often the camera's capabilities are read, ms: they don't change while the server runs. */
+const CAPABILITIES_EVERY = 600_000
+const capabilities = useProperty('camera', 'capabilities', CAPABILITIES_EVERY)
+const configured = useProperty('camera', 'configured')
+type Capabilities = components['schemas']['camera_capabilities_value']
+type Config = components['schemas']['camera_config_value']
+
+/** The camera's configuration as it last took it; undefined until it is known. */
+const config = computed(
+  () => (configured.state.value?.value as Config | null | undefined) ?? undefined,
+)
+/** How the camera reads its sensor out now; undefined for one that takes no ROI, and until its
+ * capabilities and configuration are known. */
+const readout = computed<Readout | undefined>(() => {
+  const caps = capabilities.state.value?.value as Capabilities | undefined
+  const now = config.value
+  const step = caps?.roi_step ?? undefined
+  const mode = caps?.modes.find((m) => m.id === now?.mode)
+  if (now === undefined || step === undefined || mode === undefined) return undefined
+  return { sensor: mode, roi: now.roi ?? null, binning: now.binning, step }
+})
+/** A crop asked for here, until the camera answers. */
+const cropping = ref(false)
+/** Whether the next frame of a new size is the camera's after a crop made here. */
+let recropped = false
+
+/** Makes the view's ROI the camera's own, or, for `whole`, has it read out its whole sensor. The
+ * whole sensor is written with the configuration, its ROI cleared: teta-wot takes a property's
+ * body of `null` for none. A refusal is a notice, in the camera's words. */
+async function crop(to: 'roi' | 'whole') {
+  const now = readout.value
+  const [property, value] =
+    to === 'whole'
+      ? ['config', config.value && { ...config.value, roi: null }]
+      : ['roi', roi.value && now && sensorRegion(roi.value, now)]
+  if (value === undefined) return
+  cropping.value = true
+  try {
+    await things.load()
+    const camera = things.thing('camera')
+    if (camera === undefined) return
+    if (await camera.write(property, value)) recropped = true
+    else {
+      const why = camera.properties[property]?.refusal ?? ''
+      notices.raise('warning', t('live.refusedCrop', { why }))
+    }
+  } catch (e) {
+    notices.refused(e)
+  } finally {
+    cropping.value = false
+  }
+}
+
 /** The server takes a viewport of 16 to 8,192 pixels each way. */
 const viewport = (pixels: number) => Math.min(8_192, Math.max(16, Math.round(pixels)))
 
@@ -498,6 +562,22 @@ const size = computed(() => {
           @click="toggle(overlay)"
         />
       </div>
+      <div v-if="readout !== undefined" class="sensor" role="group" :aria-label="t('live.sensor')">
+        <Button
+          icon="crop"
+          :label="t('live.cropToRoi')"
+          :disabled="roi === undefined || cropping"
+          data-crop="roi"
+          @click="crop('roi')"
+        />
+        <Button
+          icon="whole-sensor"
+          :label="t('live.wholeSensor')"
+          :disabled="readout.roi === null || cropping"
+          data-crop="whole"
+          @click="crop('whole')"
+        />
+      </div>
       <dl class="numbers">
         <div>
           <dt>{{ t('live.rate') }}</dt>
@@ -573,7 +653,8 @@ canvas:focus-visible {
   align-items: center;
   gap: var(--space-3) var(--space-6);
 }
-.overlays {
+.overlays,
+.sensor {
   display: flex;
   gap: var(--space-2);
 }
