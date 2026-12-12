@@ -445,8 +445,8 @@ const PAGES: Record<string, Record<string, Shot>> = {
         )
       },
     },
-    // The pad reached from the keyboard: *+x* focused, its tooltip to its right, the step for x
-    // and y 1,000.
+    // The pad reached from the keyboard: *+x* focused, its tooltip in the empty cell above it,
+    // the step for x and y 1,000.
     pad: {
       route: '#/control',
       then: async (page) => {

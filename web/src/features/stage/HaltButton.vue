@@ -34,13 +34,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', key))
 </template>
 
 <style scoped>
+/* Down to the pane's foot, over its padding, so nothing scrolls into view beneath it; the margin
+   gives back what the padding takes. */
 .halt {
   position: sticky;
-  inset-block-end: 0;
-  padding-block: var(--space-2);
+  inset-block-end: calc(-1 * var(--space-6));
+  margin-block-end: calc(-1 * var(--space-6));
+  padding-block: var(--space-2) calc(var(--space-2) + var(--space-6));
   background: var(--surface-pane);
-  /* The pane's padding below it, filled, so nothing scrolls into view beneath it. */
-  box-shadow: 0 var(--space-6) 0 var(--surface-pane);
 }
 
 .halt :deep(.button) {

@@ -157,6 +157,16 @@ test('a control reached by Tab is never under Halt, in a short window', async ({
   }
   // The camera's controls, the pad's, the steps, Move to's and the speed's.
   expect(reached).toBeGreaterThan(15)
+  // Halt down to the pane's foot, nothing showing beneath it, the pane at its top and its end.
+  const pane = (await page.locator('.pane').boundingBox())!
+  for (const to of [0, 100_000]) {
+    await page.locator('.pane').evaluate((p, y) => p.scrollTo(0, y), to)
+    const below = await page.evaluate(
+      ({ x, y }) => document.elementFromPoint(x, y)?.closest('[data-halt]') !== null,
+      { x: pane.x + pane.width / 2, y: pane.y + pane.height - 4 },
+    )
+    expect(below, `the pane's foot is Halt's, scrolled to ${to}`).toBe(true)
+  }
 })
 
 /** The step pad. */
@@ -264,6 +274,30 @@ test('a page closed mid-jog leaves the stage still within half a second', async 
   expect(took).toBeLessThan(JOG_HOLD_MS + 150)
   const stopped = await position(server.url)
   await expect.poll(async () => (await position(server.url)).y).toBe(stopped.y)
+})
+
+test("the pad's tooltips cover none of its buttons, each reached by Tab", async ({ page }) => {
+  await control(page)
+  await pad(page).locator('[data-way="y+"]').focus()
+  await page.keyboard.press('Shift+Tab')
+  const boxes = await pad(page)
+    .locator('[data-way]')
+    .evaluateAll((all) => all.map((b) => b.getBoundingClientRect().toJSON() as DOMRect))
+  for (const name of ['y+', 'x-', 'x+', 'y-', 'z+', 'z-']) {
+    await page.keyboard.press('Tab')
+    const button = pad(page).locator(`[data-way="${name}"]`)
+    await expect(button).toBeFocused()
+    const label = (await button.getAttribute('aria-label'))!
+    const box = (await page.locator('.ui-tooltip', { hasText: label }).boundingBox())!
+    for (const other of boxes) {
+      const apart =
+        box.x >= other.right ||
+        box.x + box.width <= other.left ||
+        box.y >= other.bottom ||
+        box.y + box.height <= other.top
+      expect(apart, `${name}'s tooltip over a button`).toBe(true)
+    }
+  }
 })
 
 for (const scheme of ['light', 'dark'] as const) {

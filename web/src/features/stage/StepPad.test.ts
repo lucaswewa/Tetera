@@ -147,6 +147,20 @@ describe('the step pad', () => {
     p.wrapper.unmount()
   })
 
+  it('takes a press of the main button alone', async () => {
+    const p = pad()
+    for (const button of [1, 2]) {
+      p.way('x+').element.dispatchEvent(
+        new PointerEvent('pointerdown', { bubbles: true, button, pointerId: 1 }),
+      )
+      await vi.advanceTimersByTimeAsync(HOLD_MS * 2)
+      p.lift()
+    }
+    await vi.advanceTimersByTimeAsync(0)
+    expect(p.invoked()).toEqual([])
+    p.wrapper.unmount()
+  })
+
   it("steps when a button is pressed by Enter or Space, and not again for a pointer's click", async () => {
     const p = pad()
     await p.way('x-').trigger('click')
@@ -261,6 +275,8 @@ describe("the stage's keys", () => {
     p.press('z+', 2)
     p.lift(2)
     p.lift(1)
+    // A button's Enter, too.
+    await p.way('y-').trigger('click')
     await vi.advanceTimersByTimeAsync(0)
     expect(p.invoked()).toEqual([jog('x', 5_000)])
     p.up('ArrowRight')
@@ -283,6 +299,26 @@ describe("the stage's keys", () => {
     p.up('ArrowRight')
     await vi.advanceTimersByTimeAsync(0)
     expect(p.invoked()).toEqual([])
+    p.wrapper.unmount()
+  })
+
+  it('held on after their press was lost, begin none until pressed again', async () => {
+    const p = pad()
+    p.down('ArrowRight')
+    await vi.advanceTimersByTimeAsync(HOLD_MS)
+    p.down('Escape')
+    window.dispatchEvent(new Event('blur'))
+    for (let n = 0; n < 10; n++) {
+      expect(p.down('ArrowRight', { repeat: true }).defaultPrevented).toBe(true)
+      await vi.advanceTimersByTimeAsync(RENEW_MS)
+    }
+    p.up('ArrowRight')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(p.invoked()).toEqual([jog('x', 5_000), STOP])
+    p.down('ArrowRight')
+    p.up('ArrowRight')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(p.invoked()).toEqual([jog('x', 5_000), STOP, moveBy(100, 0, 0)])
     p.wrapper.unmount()
   })
 

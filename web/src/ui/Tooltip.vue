@@ -4,8 +4,7 @@
 // so a tooltip never showed for a control reached that way (OScope's finding): this one stays
 // while the keyboard's focus is on its control, until Escape. Its control is the one element in
 // its slot, described by the tooltip, as reka-ui gives it a hidden copy to point at; what is drawn
-// is hidden from a screen reader, which would otherwise meet it again at the page's root. It is
-// above its control unless asked for another side, as a pad of buttons asks, so as to cover none.
+// is hidden from a screen reader, which would otherwise meet it again at the page's root.
 import {
   TooltipContent,
   TooltipPortal,
@@ -15,10 +14,7 @@ import {
 } from 'reka-ui'
 import { computed, ref } from 'vue'
 
-/** A side of its control. */
-export type Side = 'top' | 'right' | 'bottom' | 'left'
-
-withDefaults(defineProps<{ text: string; side?: Side }>(), { side: 'top' })
+defineProps<{ text: string }>()
 
 /** reka-ui's own reading: the pointer, or a focus it hasn't let go of. */
 const pointed = ref(false)
@@ -47,7 +43,7 @@ function blur() {
         <TooltipContent
           class="ui-tooltip"
           aria-hidden="true"
-          :side="side"
+          side="top"
           :side-offset="4"
           @escape-key-down="dismissed = true"
         >

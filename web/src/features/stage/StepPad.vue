@@ -13,7 +13,6 @@ import { useApi } from '../../api/client'
 import Field from '../../ui/Field.vue'
 import IconButton from '../../ui/IconButton.vue'
 import ToggleGroup from '../../ui/ToggleGroup.vue'
-import type { Side } from '../../ui/Tooltip.vue'
 import type { IconName } from '../../ui/icons'
 import { useNotices } from '../../ui/notices'
 import { stageKey, type Way } from './keys'
@@ -32,22 +31,21 @@ const { t } = useI18n()
 const api = useApi()
 const notices = useNotices()
 
-/** A button of the pad: its way, its icon, where it sits in the pad's grid, and the side its
- * tooltip shows on, where no other button is. */
+/** A button of the pad: its way, its icon, and where it sits in the pad's grid, each with an
+ * empty cell above it, where its tooltip shows. */
 interface Pad {
   name: string
   way: Way
   icon: IconName
   area: string
-  side: Side
 }
 const PADS: readonly Pad[] = [
-  { name: 'y+', way: { axis: 'y', sign: 1 }, icon: 'up', area: 'up', side: 'top' },
-  { name: 'x-', way: { axis: 'x', sign: -1 }, icon: 'left', area: 'left', side: 'left' },
-  { name: 'x+', way: { axis: 'x', sign: 1 }, icon: 'right', area: 'right', side: 'right' },
-  { name: 'y-', way: { axis: 'y', sign: -1 }, icon: 'down', area: 'down', side: 'left' },
-  { name: 'z+', way: { axis: 'z', sign: 1 }, icon: 'z-up', area: 'z-up', side: 'right' },
-  { name: 'z-', way: { axis: 'z', sign: -1 }, icon: 'z-down', area: 'z-down', side: 'right' },
+  { name: 'y+', way: { axis: 'y', sign: 1 }, icon: 'up', area: 'up' },
+  { name: 'x-', way: { axis: 'x', sign: -1 }, icon: 'left', area: 'left' },
+  { name: 'x+', way: { axis: 'x', sign: 1 }, icon: 'right', area: 'right' },
+  { name: 'y-', way: { axis: 'y', sign: -1 }, icon: 'down', area: 'down' },
+  { name: 'z+', way: { axis: 'z', sign: 1 }, icon: 'z-up', area: 'z-up' },
+  { name: 'z-', way: { axis: 'z', sign: -1 }, icon: 'z-down', area: 'z-down' },
 ]
 
 /** The step chosen for x and y and for z, µm, as the toggles' values. */
@@ -133,9 +131,10 @@ function pointerDown(way: Way, event: PointerEvent): void {
   begin(way, `pointer ${event.pointerId}`)
 }
 const pointerUp = (event: PointerEvent) => end(`pointer ${event.pointerId}`)
-/** A button pressed by its keys, Enter or Space, which `click` tells with no pointer's: a step. */
+/** A button pressed by its keys, Enter or Space, which `click` tells with no pointer's: a step. A
+ * disabled button tells none. */
 function clicked(way: Way, event: MouseEvent): void {
-  if (event.detail !== 0 || current !== undefined || props.disabled) return
+  if (event.detail !== 0 || current !== undefined) return
   refused.value = undefined
   void stepBy(way)
 }
@@ -146,6 +145,8 @@ function keyDown(event: KeyboardEvent): void {
   // Halt takes Escape; the press is only dropped here.
   if (asked === 'halt') return lose()
   event.preventDefault()
+  // A key held after its press was lost, by Escape or the focus gone, begins none until pressed
+  // again.
   if (!event.repeat) begin(asked, `key ${event.key}`)
 }
 const keyUp = (event: KeyboardEvent) => end(`key ${event.key}`)
@@ -193,7 +194,6 @@ const hintId = useId()
         :key="pad.name"
         :icon="pad.icon"
         :label="t(`stage.pad.ways.${pad.name}`)"
-        :side="pad.side"
         kind="outlined"
         :disabled="disabled"
         :data-way="pad.name"
@@ -243,7 +243,8 @@ const hintId = useId()
     '. up . . z-up'
     'left . right . .'
     '. down . . z-down';
-  grid-template-columns: repeat(5, max-content);
+  /* z's column set apart from the cross, wide enough that a tooltip over either side clears the other. */
+  grid-template-columns: repeat(3, var(--control)) var(--space-6) var(--control);
   gap: var(--space-1);
   justify-self: start;
 }

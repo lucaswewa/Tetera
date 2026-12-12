@@ -3,7 +3,7 @@
 // required, as nothing else names it; a tooltip shows it, and doesn't describe it too, or a screen
 // reader would say it twice. One control square; bare unless asked otherwise. What a page puts on it goes to the button, as the tooltip around it draws nothing.
 import Icon from './Icon.vue'
-import Tooltip, { type Side } from './Tooltip.vue'
+import Tooltip from './Tooltip.vue'
 import type { ButtonKind } from './Button.vue'
 import type { IconName } from './icons'
 
@@ -14,17 +14,15 @@ withDefaults(
     id?: string
     disabled?: boolean
     kind?: ButtonKind
-    /** Where its tooltip shows: above it unless asked. */
-    side?: Side
   }>(),
-  { id: undefined, disabled: false, kind: 'bare', side: 'top' },
+  { id: undefined, disabled: false, kind: 'bare' },
 )
 const emit = defineEmits<{ click: [event: MouseEvent] }>()
 defineOptions({ inheritAttrs: false })
 </script>
 
 <template>
-  <Tooltip :text="label" :side="side">
+  <Tooltip :text="label">
     <button
       v-bind="$attrs"
       :id="id"
