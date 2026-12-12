@@ -34,6 +34,25 @@ async function closeNotices(page: Page) {
 }
 
 /** Runs action `path` with `input` on the page's server, to its end. */
+/** The live view started, if it isn't, and five frames drawn. */
+async function streaming(page: Page) {
+  const button = page.locator('.live .bar button:enabled').first()
+  await button.waitFor()
+  if ((await button.textContent())?.includes('Start')) await button.click()
+  await page.waitForFunction(
+    () => Number(document.querySelector<HTMLElement>('.live')?.dataset.drawn) >= 5,
+    null,
+    { timeout: 30_000 },
+  )
+}
+
+/** The pointer over the canvas, `x` and `y` its width and height from its middle. */
+async function pointAt(page: Page, x: number, y: number) {
+  const box = (await page.locator('.live canvas').boundingBox())!
+  await page.mouse.move(box.x + box.width * (0.5 + x), box.y + box.height * (0.5 + y))
+  await page.locator('.live[data-cursor]').waitFor()
+}
+
 async function act(page: Page, path: string, input: unknown) {
   const posted = await page.request.post(new URL(path, page.url()).href, {
     headers: { 'content-type': 'application/json' },
@@ -409,6 +428,39 @@ const PAGES: Record<string, Record<string, Shot>> = {
         await panel.getByRole('button', { name: 'Home' }).focus()
         await panel.locator('[data-field="speed"]').scrollIntoViewIfNeeded()
         await page.keyboard.press('Shift')
+      },
+    },
+  },
+  'p4.06c2': {
+    // The live view in µm, 20x fitted, nominal: its scale bar, and the pointer over a nucleus,
+    // the frame pixel's size and the cursor's place among its numbers.
+    nominal: {
+      route: '#/control',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await streaming(page)
+        await closeNotices(page)
+        await page.locator('.live .scale').waitFor()
+        await pointAt(page, 0.25, -0.2)
+      },
+    },
+    // The pixel's size calibrated on the simulator, the view zoomed in two notches: the
+    // calibration's, its scale bar shorter in µm.
+    calibrated: {
+      route: '#/control',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await streaming(page)
+        await act(page, '/calibration/pixel_size', {})
+        await page.locator('.live[data-nominal="false"]').waitFor({ timeout: 60_000 })
+        await closeNotices(page)
+        const box = (await page.locator('.live canvas').boundingBox())!
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+        await page.mouse.wheel(0, -200)
+        await page.waitForFunction(
+          () => Number(document.querySelector<HTMLElement>('.live')?.dataset.zoom) > 1.5,
+        )
+        await pointAt(page, -0.1, 0.15)
       },
     },
   },

@@ -963,6 +963,36 @@
         }
       },
       "actions": {}
+    },
+    "calibration": {
+      "id": "urn:uuid:d40385bb-086c-579f-a8f4-28499e14d6db",
+      "title": "CalibrationThing",
+      "description": "Calibration: each objective's sets, the routines that make them, and the wizard's steps.",
+      "forms": [
+        {
+          "href": "/calibration/properties",
+          "op": ["readallproperties"]
+        },
+        {
+          "href": "/calibration/actions",
+          "op": ["queryallactions"]
+        }
+      ],
+      "properties": {
+        "current": {
+          "description": "The fitted objective's current set: `null` without an objective, or before its first.",
+          "forms": [
+            {
+              "href": "/calibration/current",
+              "op": ["readproperty"]
+            }
+          ],
+          "readOnly": true,
+          "title": "The fitted objective's current set: `null` without an objective, or before its first.",
+          "writeOnly": false
+        }
+      },
+      "actions": {}
     }
   }
 }

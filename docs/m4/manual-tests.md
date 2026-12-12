@@ -468,3 +468,19 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] In `web/`, `npm test` — expect 602 passed. `npx playwright test e2e/optics.spec.ts e2e/camera.spec.ts e2e/stage.spec.ts` — expect 24 passed.
 - [ ] `npm run screenshots -- p4.06c` — expect the objective and the light panels, and a scan holding the controls, light and dark, in `docs/m4/notes/img/`.
 - [ ] **Broken on purpose:** in `crates/tetera-api/src/illumination.rs`, take the refusal out of `change`, and `cargo build -p tetera-server` — expect the spec *while a scan runs, the controls wait, naming it, the server refuses the light, and all come back after* to fail, the write accepted. Put it back.
+
+## P4.06c′: µm in the live view
+
+- **Prerequisites:** the server built for release, `cargo build --release -p tetera-server`, and the app, `npm run build` in `web/`.
+- [ ] A release server on 8312 with `configs/tetera.toml`, its port, data root and `dry_run = true` changed, serving `web/dist`, its process's id kept. Open `http://127.0.0.1:8312/#/control` in a window of 1440 × 900, and *Start* the live view — expect, with 20x fitted and the camera binned 2 × 2 by its mode, *Pixel* 0.24 µm, nominal: 2.4 µm over 20, twice; and a scale bar at the frame's bottom-left, *50 µm, nominal*, 60 CSS pixels long or more.
+- [ ] Zoom in with the wheel, a notch at a time — expect the bar to keep its µm while it grows, and to step down, 50, 20, 10, 5 µm, as 60 CSS pixels come to less; its width the µm over the pixel's size, times the zoom. *0* fits it again.
+- [ ] Move the pointer over the frame — expect *Cursor* to say the frame pixel under it, and its middle's µm from the frame's middle, as its pixels from the middle times the pixel's size; above the frame, *—*.
+- [ ] Choose 10x in the objective panel — expect *Pixel* 0.48 µm at once, and the bar's µm doubled. Choose the camera's whole-sensor mode, then binned 3 × 3 — expect 0.24 µm, then 0.72 µm, each at once.
+- [ ] The binned 2 × 2 mode and 20x again; once the mode is taken, `POST /calibration/pixel_size` with `{}`, and wait for its job — expect, as it ends, *Pixel* about 0.238 µm, *calibrated*, within 0.5 % of the simulator's truth (`/simulation/truths`, 20x's `pixel_um`, twice), and the bar without *nominal*.
+- [ ] Choose 10x — expect *nominal* again, as 10x has no calibration; 20x — expect *calibrated*.
+- [ ] The accessibility tree — expect an image *Scale bar, 50 µm*, and the numbers' terms *Pixel* and *Cursor* with their values.
+- [ ] The browser's console — expect no failed request, and only headless Chromium's warnings of a GPU stall due to ReadPixels.
+- [ ] Stop the server by its id — expect 8312 free.
+- [ ] In `web/`, `npm test` — expect 616 passed. `npx playwright test e2e/scale.spec.ts` — expect 4 passed.
+- [ ] `npm run screenshots -- p4.06c2` — expect the view nominal and calibrated, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `web/src/features/live/scale.ts`, take the first mode's width over the mode's out of `framePixel`, and `npm run build` — expect the spec *a frame pixel nominal…* to fail in the binned mode, 0.12 µm for 0.24. Put it back.

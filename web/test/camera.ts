@@ -5,7 +5,8 @@
 // statistics are told by its socket (P4.05b′). The camera's capabilities, configuration and
 // white balance are read from it, as a server gave them, and its settings written to it, each
 // kept, or refused in its words (P4.06a); its ROI among them, and its capabilities a test's to
-// change (P4.06a′).
+// change (P4.06a′). The objective fitted, the calibration for it and the jobs, each a test's to
+// set, read and told by their sockets, for the live view's µm (P4.06c′).
 import { shallowRef } from 'vue'
 import { API } from '../src/api/client'
 import { CONNECTION, type ConnectionState } from '../src/api/connection'
@@ -72,6 +73,49 @@ export const CONFIGURED = {
   trigger: 'free_run',
 }
 
+/** Two of the catalogue's objectives, as the objective Thing gives them. */
+export const OBJECTIVES = {
+  '10x': {
+    name: '10x',
+    model: 'Mitutoyo M Plan Apo 10X',
+    magnification: 10,
+    numerical_aperture: 0.28,
+    working_distance_mm: 33.5,
+  },
+  '20x': {
+    name: '20x',
+    model: 'Mitutoyo M Plan Apo 20X',
+    magnification: 20,
+    numerical_aperture: 0.42,
+    working_distance_mm: 20,
+  },
+}
+export type Objective = (typeof OBJECTIVES)['20x']
+
+/** A calibration set for `objective`, its pixel's size measured as `pixel_um`, a sensor pixel at
+ * the sample, unbinned, as `calibration.current` gives it; the rest of it trimmed. */
+export function calibrationFor(objective: string, pixel_um: number) {
+  const turn = (0.6 * Math.PI) / 180
+  const [cos, sin] = [Math.cos(turn), Math.sin(turn)]
+  return {
+    objective,
+    version: 1,
+    created: '2026-12-12T12:00:00Z',
+    darks: [],
+    flats: [],
+    geometry: {
+      pixel_um,
+      angle_deg: 0.6,
+      camera_to_stage: [
+        [pixel_um * cos, -pixel_um * sin],
+        [pixel_um * sin, pixel_um * cos],
+      ],
+      measured: { at: '2026-12-12T12:00:00Z', version: 1, report: null },
+    },
+    colour: null,
+  }
+}
+
 /** The camera's settings, each a property of its own, as `PUT /camera/<name>` writes them. */
 const SETTINGS = [
   'mode',
@@ -110,6 +154,12 @@ export function cameraWorld(streaming = true) {
     written: [] as [string, unknown][],
     /** Why the next write to a setting is refused, by its name, if it is. */
     refusingSetting: {} as Record<string, string>,
+    /** The objective fitted, in full; null for none. */
+    objective: null as Objective | null,
+    /** The calibration set for it, as `calibration.current` gives it; null for none. */
+    calibration: null as ReturnType<typeof calibrationFor> | null,
+    /** The jobs queued and running, as `jobs.active` gives them. */
+    active: [] as { id: string; kind: 'hardware' | 'compute'; name: string; state: string }[],
   }
   const { api } = answering(async (request) => {
     const path = new URL(request.url).pathname
@@ -133,6 +183,9 @@ export function cameraWorld(streaming = true) {
       else world.config = { ...world.config, [setting]: value }
       return response({ status: 201, type: 'application/json', body: null })
     }
+    if (path === '/objective/current') return response(json(world.objective))
+    if (path === '/calibration/current') return response(json(world.calibration))
+    if (path === '/jobs/active') return response(json(world.active))
     if (path === '/preview/statistics') return response(json(null))
     if (path === '/preview/statistics_region' && request.method === 'PUT') {
       world.regions.push(await request.json())
@@ -167,6 +220,10 @@ export function cameraWorld(streaming = true) {
   const tell = () => socket().tell(valueOf('streaming', world.streaming))
   /** The socket tells the camera's configuration, as the server has it now. */
   const tellConfigured = () => socket().tell(valueOf('configured', world.config))
+  /** The objective's socket tells the objective fitted, as the server has it now. */
+  const tellObjective = () => fake.last('objective').tell(valueOf('current', world.objective))
+  /** The jobs' socket tells the jobs queued and running, as the server has them now. */
+  const tellActive = () => fake.last('jobs').tell(valueOf('active', world.active))
   /** Lets the held answers go. */
   const release = () => {
     world.holding = false
@@ -183,6 +240,8 @@ export function cameraWorld(streaming = true) {
     previewSocket,
     tell,
     tellConfigured,
+    tellObjective,
+    tellActive,
     release,
   }
 }

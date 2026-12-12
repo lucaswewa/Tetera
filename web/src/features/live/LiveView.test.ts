@@ -12,7 +12,7 @@ import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
 import { createI18n } from 'vue-i18n'
-import { cameraWorld } from '../../../test/camera'
+import { calibrationFor, cameraWorld, OBJECTIVES } from '../../../test/camera'
 import { observing, valueOf } from '../../../test/sockets'
 import { bitmap, fakePreviews, header } from '../../../test/preview'
 import { fakeGl } from '../../../test/webgl'
@@ -49,6 +49,14 @@ const strings = () =>
           refusedRegion: 'not taken: {why}',
           refusedPoint: 'point not taken: {why}',
           refusedCrop: 'crop not taken: {why}',
+          um: '{length} µm',
+          mm: '{length} mm',
+          nominal: '{length} nominal',
+          scale: 'scale {length}',
+          pixelCalibrated: '{size} µm calibrated',
+          pixelNominal: '{size} µm nominal',
+          cursorPixels: '{x},{y}',
+          cursorValue: '{x},{y} {dx},{dy} µm',
         },
       },
     },
@@ -178,7 +186,7 @@ describe('the live view', () => {
     expect(smoothed).toEqual([true])
     expect(worker().posted.at(-1)).toEqual({ kind: 'drawn', sequence: 4 })
     expect(live().get('.numbers').text()).toMatch(
-      /^live\.rate0\.0 a secondlive\.server42 mslive\.page\d+ mslive\.zoom—live\.size456×304 q80$/,
+      /^live\.rate0\.0 a secondlive\.server42 mslive\.page\d+ mslive\.zoom—live\.size456×304 q80live\.pixel—live\.cursor—$/,
     )
     expect(live().attributes('data-sequence')).toBe('4')
     observed!([{ devicePixelContentBoxSize: [{ inlineSize: 456, blockSize: 608 }] }])
@@ -371,10 +379,15 @@ describe('the live view', () => {
     const WHOLE = { frame: FRAME, region: { x: 0, y: 0, ...FRAME } }
     const CANVAS = { width: 800, height: 600 }
 
-    /** The view on an 800 × 600 canvas, its first frame drawn, saying it shows the whole frame. */
-    async function zooming(box = new DOMRect(0, 0, 800, 600)) {
+    /** The view on an 800 × 600 canvas, its first frame drawn, saying it shows the whole frame;
+     * the server's world as `given` makes it first. */
+    async function zooming(
+      box = new DOMRect(0, 0, 800, 600),
+      given: (world: ReturnType<typeof cameraWorld>['world']) => void = () => undefined,
+    ) {
       vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockReturnValue(box)
       const shown = view()
+      given(shown.world)
       shown.tells(1, { shown: WHOLE })
       await vi.waitFor(() => expect(shown.live().attributes('data-drawn')).toBe('1'))
       const frame = () => shown.live().get('.frame')
@@ -1123,6 +1136,175 @@ describe('the live view', () => {
           expect(roiOf(live)).toEqual({ x: 228, y: 152, width: 456, height: 304 })
           expect(cropOf(live, 'roi').attributes('disabled')).toBeUndefined()
         })
+      })
+    })
+    describe('in µm', () => {
+      const reading = (live: ReturnType<typeof view>['live'], name: string) =>
+        live().get(`[data-reading="${name}"] dd`).text()
+      /** The scale bar's length, µm, and its width, CSS pixels. */
+      const bar = (shown: { live: ReturnType<typeof view>['live'] }) => {
+        const scale = shown.live().get('.scale')
+        const width = /inline-size: ([\d.]+)px/.exec(scale.get('.bar').attributes('style') ?? '')
+        return { length: Number(scale.attributes('data-length')), width: Number(width?.[1]) }
+      }
+
+      it("says a frame pixel's size, nominal, with a scale bar that follows the zoom, the objective and the binning; none without an objective", async () => {
+        const shown = await zooming()
+        const { live, world, frame, fake, tellObjective, socket, tellConfigured } = shown
+        expect(reading(live, 'pixel')).toBe('—')
+        expect(live().find('.scale').exists()).toBe(false)
+        world.objective = OBJECTIVES['20x']
+        fake.last('objective').open()
+        await flushPromises()
+        // Mode 1, binned 2 × 2 by the mode: a frame pixel 2.4 × 2 / 20 µm.
+        expect(reading(live, 'pixel')).toBe('0.24 µm nominal')
+        expect(Number(live().attributes('data-pixel'))).toBeCloseTo(0.24, 12)
+        expect(live().attributes('data-nominal')).toBe('true')
+        // Fitted, 800 / 912 CSS pixels a frame pixel: 60 of them are 16.4 µm, so 20 µm.
+        const fit = 800 / 912
+        expect(bar(shown).length).toBe(20)
+        expect(bar(shown).width).toBeCloseTo((20 / 0.24) * fit, 9)
+        expect(live().get('.scale').attributes('aria-label')).toBe('scale 20 µm nominal')
+        // Zoomed in 1.25³: 60 CSS pixels are 8.4 µm, so 10.
+        frame().element.dispatchEvent(wheel(-300, 400, 300))
+        await flushPromises()
+        expect(bar(shown).length).toBe(10)
+        expect(bar(shown).width).toBeCloseTo((10 / 0.24) * fit * 1.25 ** 3, 9)
+        // 10x fitted: each µm doubles.
+        world.objective = OBJECTIVES['10x']
+        tellObjective()
+        await flushPromises()
+        expect(reading(live, 'pixel')).toBe('0.48 µm nominal')
+        expect(bar(shown).length).toBe(20)
+        // Binned 2 × 2 by the camera too: doubled again.
+        world.config = { ...world.config, binning: { x: 2, y: 2 } }
+        socket().open()
+        tellConfigured()
+        await flushPromises()
+        expect(reading(live, 'pixel')).toBe('0.96 µm nominal')
+        expect(bar(shown).length).toBe(50)
+        expect(bar(shown).width).toBeGreaterThanOrEqual(60)
+        // None fitted: no µm.
+        world.objective = null
+        tellObjective()
+        await flushPromises()
+        expect(reading(live, 'pixel')).toBe('—')
+        expect(live().find('.scale').exists()).toBe(false)
+      })
+
+      it("measures the bar in CSS pixels on a dense screen, and again as the screen's density changes", async () => {
+        // A box of 400 × 300 CSS pixels on a screen of two device pixels to one: a canvas of
+        // 800 × 600, the frame fitted at 400 / 912 CSS pixels a frame pixel.
+        vi.stubGlobal('devicePixelRatio', 2)
+        const shown = await zooming(new DOMRect(0, 0, 400, 300), (world) => {
+          world.objective = OBJECTIVES['20x']
+        })
+        await flushPromises()
+        // 0.24 µm a frame pixel: 60 CSS pixels are 32.8 µm, so 50, 91.2 CSS pixels.
+        expect(bar(shown).length).toBe(50)
+        expect(bar(shown).width).toBeCloseTo((50 / 0.24) * (400 / 912), 9)
+        // The window moved to a screen of one to one: the canvas 400 × 300, the bar the same.
+        vi.stubGlobal('devicePixelRatio', 1)
+        observed!([{ contentRect: { width: 400, height: 300 } }])
+        await flushPromises()
+        expect(shown.canvas().attributes('width')).toBe('400')
+        expect(bar(shown).length).toBe(50)
+        expect(bar(shown).width).toBeCloseTo((50 / 0.24) * (400 / 912), 9)
+      })
+
+      it('says a scale bar of 1 mm and more in mm', async () => {
+        const shown = await zooming(undefined, (world) => {
+          world.objective = { ...OBJECTIVES['10x'], magnification: 0.01 }
+        })
+        await flushPromises()
+        // A frame pixel 480 µm: 60 CSS pixels are 32.8 mm, so 50.
+        expect(bar(shown).length).toBe(50_000)
+        expect(shown.live().get('.scale').text()).toBe('50 mm nominal')
+      })
+
+      it('takes the calibration for the objective fitted, read again as the objective changes and as a hardware job ends', async () => {
+        const shown = await zooming(undefined, (world) => {
+          world.objective = OBJECTIVES['20x']
+          world.calibration = calibrationFor('20x', 0.1187)
+        })
+        const { live, world, fake, tellObjective, tellActive, asked } = shown
+        await flushPromises()
+        const reads = () => asked.filter((a) => a === 'GET /calibration/current').length
+        // Mode 1: its sensor pixel, 0.1187 µm, binned 2 × 2.
+        expect(reading(live, 'pixel')).toBe('0.237 µm calibrated')
+        expect(live().attributes('data-nominal')).toBe('false')
+        expect(live().get('.scale').attributes('data-nominal')).toBe('false')
+        expect(live().get('.scale').text()).toBe('20 µm')
+        // 10x fitted: the calibration read again, the 10x's none yet, so nominal.
+        const before = reads()
+        world.objective = OBJECTIVES['10x']
+        world.calibration = null
+        fake.last('objective').open()
+        await flushPromises()
+        tellObjective()
+        await flushPromises()
+        expect(reads()).toBeGreaterThan(before)
+        expect(reading(live, 'pixel')).toBe('0.48 µm nominal')
+        // A compute job ending reads nothing; a hardware job, a calibration, ending reads it.
+        world.active = [
+          { id: 'a', kind: 'compute', name: 'stitch', state: 'running' },
+          { id: 'b', kind: 'hardware', name: 'pixel size', state: 'running' },
+        ]
+        fake.last('jobs').open()
+        await flushPromises()
+        tellActive()
+        await flushPromises()
+        const running = reads()
+        world.active = [world.active[1]!]
+        tellActive()
+        await flushPromises()
+        expect(reads()).toBe(running)
+        world.calibration = calibrationFor('10x', 0.2375)
+        world.active = []
+        tellActive()
+        await flushPromises()
+        expect(reads()).toBe(running + 1)
+        expect(reading(live, 'pixel')).toBe('0.475 µm calibrated')
+      })
+
+      it('takes no calibration for another objective than the one fitted', async () => {
+        const shown = await zooming(undefined, (world) => {
+          world.objective = OBJECTIVES['10x']
+          world.calibration = calibrationFor('20x', 0.1187)
+        })
+        await flushPromises()
+        expect(reading(shown.live, 'pixel')).toBe('0.48 µm nominal')
+      })
+
+      it("says the cursor's place in frame pixels, and in µm from the middle once a pixel's size is known; nothing off the frame", async () => {
+        const shown = await zooming()
+        const { live, frame, world, fake } = shown
+        const pointer = async (type: string, x: number, y: number) => {
+          frame().element.dispatchEvent(
+            new PointerEvent(type, { clientX: x, clientY: y, isPrimary: true }),
+          )
+          await flushPromises()
+        }
+        expect(reading(live, 'cursor')).toBe('—')
+        // The canvas's middle is the frame's, 456, 304.
+        await pointer('pointermove', 400, 300)
+        expect(reading(live, 'cursor')).toBe('456,304')
+        expect(live().attributes('data-cursor')).toBe('456,304')
+        world.objective = OBJECTIVES['20x']
+        fake.last('objective').open()
+        await flushPromises()
+        // A frame pixel 0.24 µm: the pixel's middle half of one from the frame's.
+        expect(reading(live, 'cursor')).toBe('456,304 0.1,0.1 µm')
+        // Near the left edge: 390 CSS pixels left, 444.6 frame pixels.
+        await pointer('pointermove', 10, 300)
+        expect(reading(live, 'cursor')).toBe('11,304 -106.7,0.1 µm')
+        // The frame fitted leaves 33 CSS pixels above it: off the frame there.
+        await pointer('pointermove', 400, 10)
+        expect(reading(live, 'cursor')).toBe('—')
+        await pointer('pointermove', 400, 300)
+        await pointer('pointerleave', 400, 300)
+        expect(reading(live, 'cursor')).toBe('—')
+        expect(live().attributes('data-cursor')).toBeUndefined()
       })
     })
   })

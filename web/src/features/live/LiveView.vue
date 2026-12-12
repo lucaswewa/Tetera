@@ -12,7 +12,9 @@
 // the histogram, saturation, and the profiles through a point, which a click picks (P4.05b″).
 // For a camera that takes an ROI, *Crop to ROI* makes the view's ROI the camera's own, so it reads
 // out only that region, and *Whole sensor* clears it; the view fits the new frame, and its ROI is
-// placed afresh on it (P4.06a′).
+// placed afresh on it (P4.06a′). A scale bar over it, and among its numbers a frame pixel's size
+// and the cursor's place, in µm, the calibration's for the objective fitted or nominal
+// (P4.06c′).
 import { computed, effectScope, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { shallowRef, watch, type EffectScope } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -28,10 +30,12 @@ import Button from '../../ui/Button.vue'
 import { useNotices } from '../../ui/notices'
 import LiveHistogram from './LiveHistogram.vue'
 import LiveOverlays from './LiveOverlays.vue'
+import LiveScale from './LiveScale.vue'
 import { middle, pixelAt, saturatedBoxes, type LiveStatistics } from './readings'
 import { renderer, type Renderer } from './renderer'
 import { placed, same, spanned, within } from './roi'
 import RoiStatistics from './RoiStatistics.vue'
+import { framePixel, fromMiddle, places } from './scale'
 import { sensorRegion, type Readout } from './sensor'
 import { throttled } from './throttle'
 import { fitted, oneToOne, panned, placing, resized, shown, STEP, toFrame, zoomed } from './view'
@@ -280,7 +284,19 @@ function press(event: PointerEvent) {
   }
 }
 
+/** The frame pixel under the pointer; undefined while it is off the frame. */
+const cursor = ref<Point>()
+
+function hover(event: PointerEvent) {
+  if (look === undefined) return
+  const at = toFrame(look, under(event))
+  const { width, height } = look.frame
+  const on = at.x >= 0 && at.y >= 0 && at.x < width && at.y < height
+  cursor.value = on ? pixelAt(at, look.frame) : undefined
+}
+
 function drag(event: PointerEvent) {
+  hover(event)
   if (look === undefined) return
   if (drawing !== undefined) {
     roi.value = spanned(drawing, toFrame(look, under(event)), look.frame)
@@ -377,6 +393,62 @@ const readout = computed<Readout | undefined>(() => {
   if (now === undefined || step === undefined || mode === undefined) return undefined
   return { sensor: mode, roi: now.roi ?? null, binning: now.binning, step }
 })
+
+/** How often the calibration for the objective fitted is read, ms: it is read, not observed, so
+ * it is read again too when the objective changes and when a hardware job ends. */
+const CALIBRATION_EVERY = 60_000
+type Objective = NonNullable<components['schemas']['objective_current_value']>
+type CalibrationSet = NonNullable<components['schemas']['calibration_current_value']>
+type Active = readonly { id: string; kind: string }[]
+const objective = useProperty('objective', 'current')
+const calibration = useProperty('calibration', 'current', CALIBRATION_EVERY)
+const active = useProperty('jobs', 'active')
+/** The objective fitted; null for none, undefined until it is known. */
+const fittedObjective = computed(() => objective.state.value?.value as Objective | null | undefined)
+/** A sensor pixel at the sample, µm, unbinned, as the calibration for the objective fitted
+ * measured it; undefined without one. */
+const calibrated = computed(() => {
+  const set = calibration.state.value?.value as CalibrationSet | null | undefined
+  const now = fittedObjective.value
+  if (set === null || set === undefined || now === null || now === undefined) return undefined
+  if (set.objective !== now.name) return undefined
+  return set.geometry?.pixel_um ?? undefined
+})
+/** A frame pixel's size at the sample; undefined while it can't be known. */
+const pixel = computed(() => {
+  const caps = capabilities.state.value?.value as Capabilities | undefined
+  const now = config.value
+  if (caps === undefined || now === undefined) return undefined
+  return framePixel({
+    modes: caps.modes,
+    mode: now.mode,
+    binning: now.binning,
+    magnification: fittedObjective.value?.magnification,
+    calibrated: calibrated.value,
+  })
+})
+/** Reads the calibration again: the objective changed, or a hardware job that may have measured
+ * it ended. */
+async function recalibrate() {
+  await things.load()
+  await things.thing('calibration')?.read('current')
+}
+watch(
+  () => (fittedObjective.value === undefined ? undefined : (fittedObjective.value?.name ?? null)),
+  (now, before) => {
+    if (before !== undefined && now !== before) void recalibrate()
+  },
+)
+watch(
+  () =>
+    ((active.state.value?.value as Active | undefined) ?? [])
+      .filter((job) => job.kind === 'hardware')
+      .map((job) => job.id),
+  (now, before) => {
+    if (before.some((id) => !now.includes(id))) void recalibrate()
+  },
+)
+
 /** A crop asked for here, until the camera answers. */
 const cropping = ref(false)
 /** Whether the next frame of a new size is the camera's after a crop made here. */
@@ -412,6 +484,10 @@ async function crop(to: 'roi' | 'whole') {
 /** The server takes a viewport of 16 to 8,192 pixels each way. */
 const viewport = (pixels: number) => Math.min(8_192, Math.max(16, Math.round(pixels)))
 
+/** CSS pixels a device pixel of the canvas: less than one on a dense screen, and less again
+ * once the canvas is held to the most the server takes. */
+const perDevice = ref(1 / devicePixelRatio)
+
 /** Sizes the canvas to `width` × `height` device pixels, asks for frames that size, and draws
  * the frame shown again; or, with no area, keeps the canvas and rests. */
 function resize(width: number, height: number) {
@@ -420,6 +496,7 @@ function resize(width: number, height: number) {
   sized.value = width > 0 && height > 0
   if (!sized.value) return
   const [w, h] = [viewport(width), viewport(height)]
+  perDevice.value = width / devicePixelRatio / w
   if (view.width === w && view.height === h) return
   view.width = w
   view.height = h
@@ -440,6 +517,7 @@ onMounted(() => {
   sized.value = width > 0 && height > 0
   view.width = viewport(width * devicePixelRatio)
   view.height = viewport(height * devicePixelRatio)
+  if (width > 0) perDevice.value = width / view.width
   client.start({ width: view.width, height: view.height }, !wanted.value)
   observer = new ResizeObserver(([entry]) => {
     if (entry === undefined) return
@@ -492,6 +570,22 @@ const size = computed(() => {
   const { width, height, quality } = last
   return t(last.lowered ? 'live.lowered' : 'live.sizeValue', { width, height, quality })
 })
+const pixelText = computed(() => {
+  const now = pixel.value
+  if (now === undefined) return t('live.none')
+  const size = Number(now.x.toPrecision(3)).toLocaleString()
+  return t(now.nominal ? 'live.pixelNominal' : 'live.pixelCalibrated', { size })
+})
+const cursorText = computed(() => {
+  const at = cursor.value
+  const now = viewed.value
+  if (at === undefined || now === undefined) return t('live.none')
+  const size = pixel.value
+  if (size === undefined) return t('live.cursorPixels', { x: at.x, y: at.y })
+  const um = fromMiddle(at, now.frame, size)
+  const n = places(Math.min(size.x, size.y))
+  return t('live.cursorValue', { x: at.x, y: at.y, dx: um.x.toFixed(n), dy: um.y.toFixed(n) })
+})
 </script>
 
 <template>
@@ -508,6 +602,9 @@ const size = computed(() => {
     :data-roi="roi === undefined ? undefined : JSON.stringify(roi)"
     :data-point="profiles === undefined ? undefined : `${profiles.point.x},${profiles.point.y}`"
     :data-centre="viewed === undefined ? undefined : `${viewed.centre.x},${viewed.centre.y}`"
+    :data-pixel="pixel?.x"
+    :data-nominal="pixel?.nominal"
+    :data-cursor="cursor === undefined ? undefined : `${cursor.x},${cursor.y}`"
   >
     <div
       ref="box"
@@ -518,6 +615,7 @@ const size = computed(() => {
       @pointermove="drag"
       @pointerup="release"
       @pointercancel="release"
+      @pointerleave="cursor = undefined"
     >
       <canvas
         ref="canvas"
@@ -537,6 +635,12 @@ const size = computed(() => {
         :profiles="profiles"
         @roi="(next) => (roi = next)"
         @point="(next) => (point = next)"
+      />
+      <LiveScale
+        v-if="viewed !== undefined && pixel !== undefined"
+        :view="viewed"
+        :pixel="pixel"
+        :per-device="perDevice"
       />
       <LiveHistogram v-if="overlays.histogram" :statistics="statistics" />
       <p v-if="said !== ''" class="said" :role="numbers.refused === undefined ? 'status' : 'alert'">
@@ -598,6 +702,14 @@ const size = computed(() => {
         <div>
           <dt>{{ t('live.size') }}</dt>
           <dd>{{ size }}</dd>
+        </div>
+        <div data-reading="pixel">
+          <dt>{{ t('live.pixel') }}</dt>
+          <dd>{{ pixelText }}</dd>
+        </div>
+        <div data-reading="cursor">
+          <dt>{{ t('live.cursor') }}</dt>
+          <dd>{{ cursorText }}</dd>
         </div>
       </dl>
     </div>
