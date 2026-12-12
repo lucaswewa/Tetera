@@ -1,6 +1,6 @@
 # The race in cancelling a running job
 
-- **Status:** In review, on its own branch, `m4/fix-cancel-running-job-race`, pushed and opened on the owner's word of 2026-12-11, [#131](https://github.com/lucaswewa/Tetera/pull/131)
+- **Status:** Done: on its own branch, `m4/fix-cancel-running-job-race`, pushed and opened on the owner's word of 2026-12-11, [#131](https://github.com/lucaswewa/Tetera/pull/131), and merged on their word of the same day
 - **Found in:** G0 while finishing P4.01a′, on 2026-12-10: `tetera-api`'s `the_jobs_are_followed_listed_and_cancelled_over_http` failed once, the job it had cancelled returned as `"state":"cancelled","cancel_requested":false`, about 25 ms after it started
 - **Size:** no estimate (not a phase) → measured 68: code 24, of which the test hook is 13; tests 44
 
@@ -39,6 +39,7 @@ Now the mark goes in with the flag, under the same lock. A worker that sees the 
 - **Rebased after G1** on `main` at `7e667f7` (P4.02a′), whose changes since `fe02a85` were the app's and the docs': the code G1 passed is unchanged; G0 passed on the rebased branch. The change log's two new rows from each side are both kept.
 - **Rebased again** on `main` at `1d71df2` (P4.03a), whose changes reach `tetera-api`, `tetera-server` and the gates: the change log's rows from each side kept; G0 passed.
 - **G1 passed again** at `a0b4948` (20261211-144316, 44 min 28 s), on the new base and a quiet machine: 102 steps, every one passed, over the same 6 crates, their suites and smoke runs (`checkpoint-c` in 1 min 42 s), the stress runs, 12 binaries 3 times side by side, none failed, and the app's steps, P4.03a's `web api` among them, the API's types in step, and every spec.
+- **Merged with `main` twice more** (`7bc9f72`, then `e6641e3` at P4.05b″'s `0e8dbaa`), only `docs/m4/notes/README.md` in conflict, both sides' lines kept; G0 passed. `main`'s Rust changes since G1's base are the preview's, the statistics' and the gates', none in the jobs, so G1 wasn't run a third time.
 - **G2 isn't due:** the lock files, the toolchain, `.cargo/` and the gates' code are unchanged by this change.
 
 ## Follow-ups and known gaps
