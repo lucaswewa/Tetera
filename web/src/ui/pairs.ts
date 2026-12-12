@@ -58,4 +58,6 @@ export const PAIRS: readonly Pair[] = [
   ...on(['--line-field'], PLAIN, 'line'),
   // The focus ring, on every surface.
   ...on(['--focus-colour'], SURFACES, 'line'),
+  // The histogram's lines, on its panel (P4.05b″).
+  ...on(['--channel-red', '--channel-green', '--channel-blue'], ['--surface-raised'], 'line'),
 ]

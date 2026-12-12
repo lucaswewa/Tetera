@@ -342,3 +342,25 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] `npm run screenshots -- p4.05b2` — expect the overlays on, light and dark, in `docs/m4/notes/img/`.
 - [ ] **Broken on purpose:** in `src/features/live/LiveView.vue`, take out the `watch` that tells the server the ROI. Expect *an ROI moved by the keys: its statistics are the server's for its region* to fail, its statistics dashes. Put it back.
 - [ ] **Broken on purpose:** in `crates/tetera-acquire/src/stats.rs`'s `statistics`, keep a region only when it is inside the frame: `.filter(|r| frame.contains_rect(r))` for `.and_then(|r| r.intersection(&frame))`. Expect `a_region_past_the_frame_is_clipped_to_it_and_one_outside_it_is_the_whole_frame` to fail. Put it back.
+
+## P4.05b″: The histogram, saturation and the profiles
+
+- **Prerequisites:** the servers and the app built: `cargo build -p tetera-server -p ext-fixture-artifacts`, `cargo build --release -p tetera-server`, and `npm run build` in `web/`.
+- [ ] A release server on 8312 with `configs/tetera.toml`, its port, data root and `dry_run = true` changed, serving `web/dist`, its process's id kept. Open `http://127.0.0.1:8312/#/control` in a window of 1440 × 900, and press Start — expect the slide, and beside *Crosshair* and *ROI*, *Histogram*, *Saturation* and *Profiles*, none pressed.
+- [ ] Press *Histogram* — expect it pressed, and a panel over the view's top-left corner: *Histogram, 0 to 255, linear*, a line for each colour, and the share saturated. Press *Logarithmic* — expect it pressed, the caption *logarithmic*, and the low counts raised.
+- [ ] Press *Saturation* — expect the bare glass covered in red blocks, the tissue clear. Stop the camera, set `curl -X PUT -H 'content-type: application/json' -d 6.3 http://127.0.0.1:8312/camera/exposure`, and Start — expect fewer blocks, on the brightest glass, and a smaller share in the histogram's panel.
+- [ ] Press *Profiles* — expect dashed lines across and down the frame through its middle, and each colour's values along the canvas's bottom and right edges. Click a nucleus — expect the lines through it, and the values to dip there. `curl http://127.0.0.1:8312/preview/statistics_region` — expect its `row` and `column` the point's.
+- [ ] Drag the view — expect it to pan, and the point to stay where it was on the slide.
+- [ ] Click the view, then press Tab — expect the point's handle focused, *The profiles' point*, its pixel. Press the arrows, and with Shift — expect it to move a frame pixel, and ten, and the server's row and column to follow.
+- [ ] Zoom and pan — expect the blocks, the lines and the point to stay on the same features of the slide, and the values along the edges to line up with them.
+- [ ] A second window on the same page, *Profiles* on, a point clicked elsewhere — expect the first window's values gone, its lines alone: the server has one point, the last one written.
+- [ ] Press *Profiles* again — expect the lines and values gone, and `statistics_region`'s `row` and `column` `null`.
+- [ ] The accessibility tree — expect the toolbar's five buttons; the histogram a figure, named by its caption; the point's handle a button, described by its keys.
+- [ ] The browser's console — expect nothing but headless Chromium's warnings of a GPU stall due to ReadPixels.
+- [ ] `npm run latency -- http://127.0.0.1:8312 500 Histogram Saturation Profiles` — expect exposure end to paint within 100 ms at the 95th percentile.
+- [ ] Stop the server by its id — expect 8312 free.
+- [ ] In `web/`, `npm test` — expect 486 passed. `npm run e2e` — expect 95 passed, the live specs one at a time.
+- [ ] `npx playwright test e2e/live.spec.ts e2e/shell.spec.ts e2e/fixtures.spec.ts e2e/status.spec.ts --repeat-each 10 --workers 8` — expect 360 passed.
+- [ ] `npm run screenshots -- p4.05b3` — expect the three on, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `src/features/live/LiveView.vue`'s `statisticsRegion`, write `row: null` for the point's row. Expect *the profiles are the server's through the point a click picks* to fail, the server's row not the point's. Put it back.
+- [ ] **Broken on purpose:** in `src/features/live/readings.ts`'s `through`, take out the check of the row. Expect *are the statistics' once they are through the point, for a frame of this size* to fail. Put it back.

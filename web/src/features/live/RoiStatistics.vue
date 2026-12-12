@@ -7,12 +7,9 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useProperty } from '../../api/live'
-import type { components } from '../../api/schema'
+import type { LiveStatistics } from './readings'
 import { same } from './roi'
 import type { Box } from './view'
-
-/** A frame's live statistics, as the server sends them. */
-export type LiveStatistics = components['schemas']['preview_statistics_value']
 
 const props = defineProps<{ roi: Box }>()
 const { t } = useI18n()

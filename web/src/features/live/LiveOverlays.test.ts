@@ -1,10 +1,13 @@
 // The overlays' layer (P4.05b′): the crosshair through the frame's centre and the ROI with its
 // corners, placed through the view's transform; the ROI moved by a drag on it or the arrows, and
-// stretched by a corner the same ways, in the frame's pixels, without panning the view.
+// stretched by a corner the same ways, in the frame's pixels, without panning the view. And those
+// that read the statistics (P4.05b″): the saturated cells, and the profiles through their point,
+// which the arrows move.
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
-import LiveOverlays from './LiveOverlays.vue'
+import LiveOverlays, { type Profiles } from './LiveOverlays.vue'
+import type { LiveStatistics } from './readings'
 import { fitted, toDevice, zoomed, type Box, type View } from './view'
 
 const strings = () =>
@@ -16,6 +19,8 @@ const strings = () =>
         live: {
           roiMove: 'roi {width}×{height} at {x},{y}',
           roiKeys: 'keys',
+          point: 'point {x},{y}',
+          pointKeys: 'point keys',
           corner: {
             'top-left': 'tl',
             'top-right': 'tr',
@@ -45,7 +50,15 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-function layer(props: { view?: View; crosshair?: boolean; roi?: Box } = {}) {
+function layer(
+  props: {
+    view?: View
+    crosshair?: boolean
+    roi?: Box
+    saturated?: readonly Box[]
+    profiles?: Profiles
+  } = {},
+) {
   return mount(LiveOverlays, {
     props: { view: HALF, crosshair: false, roi: undefined, ...props },
     global: { plugins: [strings()] },
@@ -219,6 +232,129 @@ describe('the overlays', () => {
       expect(press('button.roi', 'Enter')).toBe(false)
       expect(press('button.corner', '+')).toBe(false)
       expect(wrapper.emitted('roi')).toHaveLength(4)
+    })
+  })
+})
+
+describe('what reads the statistics', () => {
+  /** Twice as close, about a point off the canvas's corner: a frame pixel a device pixel, the
+   * frame's (100, 50) at the canvas's corner, so no point is where it would be untransformed. */
+  const CLOSE = zoomed(HALF, 2, { x: 100, y: 50 })
+
+  it('draws the saturated cells where the transform puts them, as one path', () => {
+    const cells = [
+      { x: 0, y: 0, width: 19, height: 19 },
+      { x: 456, y: 304, width: 38, height: 19 },
+    ]
+    const wrapper = layer({ view: CLOSE, saturated: cells })
+    const svg = wrapper.get('svg[data-overlay="saturation"]')
+    expect(svg.attributes('viewBox')).toBe('0 0 456 304')
+    expect(svg.attributes('aria-hidden')).toBe('true')
+    expect(svg.attributes('data-cells')).toBe('2')
+    const at = (x: number, y: number) => toDevice(CLOSE, { x, y })
+    const [a, b, c, d] = [at(0, 0), at(19, 19), at(456, 304), at(494, 323)]
+    expect(svg.get('path').attributes('d')).toBe(
+      `M${a.x} ${a.y}H${b.x}V${b.y}H${a.x}Z` + `M${c.x} ${c.y}H${d.x}V${d.y}H${c.x}Z`,
+    )
+    expect(layer({ view: CLOSE, saturated: [] }).get('path').attributes('d')).toBe('')
+    expect(layer().find('[data-overlay="saturation"]').exists()).toBe(false)
+  })
+
+  describe('the profiles', () => {
+    const point = { x: 100, y: 60 }
+    /** Statistics through `at`, for the frame of 912 × 608, each cell's value its number. */
+    const through = (at = point) =>
+      ({
+        seq: 9,
+        full_scale: 1000,
+        row: at.y,
+        column: at.x,
+        row_profile: [0, 1, 2].map((c) => Array.from({ length: 456 }, (_, k) => k + c)),
+        column_profile: [0, 1, 2].map((c) => Array.from({ length: 304 }, (_, k) => 2 * k + c)),
+      }) as unknown as LiveStatistics
+
+    it('run through the middle of their point’s pixel, across and down the frame', () => {
+      const wrapper = layer({ view: CLOSE, profiles: { point, statistics: undefined } })
+      const svg = wrapper.get('svg[data-overlay="profiles"]')
+      expect([svg.attributes('data-row'), svg.attributes('data-column')]).toEqual(['60', '100'])
+      const lines = svg
+        .findAll('line.line')
+        .map((line) => ['x1', 'y1', 'x2', 'y2'].map((at) => Number(line.attributes(at))))
+      const [from, to, at] = [
+        toDevice(CLOSE, { x: 0, y: 0 }),
+        toDevice(CLOSE, { x: 912, y: 608 }),
+        toDevice(CLOSE, { x: 100.5, y: 60.5 }),
+      ]
+      expect(lines).toEqual([
+        [from.x, at.y, to.x, at.y],
+        [at.x, from.y, at.x, to.y],
+      ])
+      // Until the statistics are through it, no profile is drawn.
+      expect(svg.attributes('data-profiles')).toBe('working')
+      expect(svg.findAll('polyline')).toHaveLength(0)
+      expect(layer().find('[data-overlay="profiles"]').exists()).toBe(false)
+    })
+
+    it('draw each colour’s values along the canvas’s edges once the statistics are through it', async () => {
+      const wrapper = layer({
+        view: CLOSE,
+        profiles: { point, statistics: through({ x: 7, y: 60 }) },
+      })
+      expect(wrapper.get('svg[data-overlay="profiles"]').attributes('data-profiles')).toBe(
+        'working',
+      )
+      await wrapper.setProps({ profiles: { point, statistics: through() } })
+      const svg = wrapper.get('svg[data-overlay="profiles"]')
+      expect(svg.attributes('data-profiles')).toBe('shown')
+      expect(svg.attributes('data-seq')).toBe('9')
+      const graph = (which: string, colour: string) =>
+        svg
+          .get(`polyline[data-profile="${which}"][data-colour="${colour}"]`)
+          .attributes('points')!
+          .split(' ')
+          .map((p) => p.split(',').map(Number))
+      // A fifth of the canvas's shorter side, 304 device pixels, at the full scale.
+      const band = 304 * 0.2
+      const row = graph('row', 'green')
+      expect(row).toHaveLength(456)
+      // Cell 10 is the frame's pixels 20 and 21: its middle at 21; its value 11 of 1,000.
+      const near = (value: number) => Math.round(value * 100) / 100
+      expect(row[10]).toEqual([near(toDevice(CLOSE, { x: 21, y: 0 }).x), near(304 - 0.011 * band)])
+      const column = graph('column', 'blue')
+      expect(column).toHaveLength(304)
+      expect(column[3]).toEqual([near(456 - 0.008 * band), near(toDevice(CLOSE, { x: 0, y: 7 }).y)])
+      // Each on a halo of its own.
+      expect(svg.findAll('polyline.halo')).toHaveLength(6)
+    })
+
+    it('have a point the arrows move a pixel, ten with Shift, within the frame', async () => {
+      const wrapper = layer({ profiles: { point, statistics: undefined } })
+      const handle = wrapper.get('button[data-overlay="point"]')
+      expect(handle.attributes('aria-label')).toBe('point 100,60')
+      expect(handle.attributes('aria-describedby')).toBe('live-point-keys')
+      // At its pixel's middle: 100.5 of 912 across.
+      expect(share(handle.attributes('style')?.match(/left: ([\d.]+)%/)?.[1])).toBeCloseTo(
+        (100.5 / 912) * 100,
+        6,
+      )
+      const press = (key: string, shiftKey = false) => {
+        const event = new KeyboardEvent('keydown', {
+          key,
+          shiftKey,
+          cancelable: true,
+          bubbles: true,
+        })
+        wrapper.get('button[data-overlay="point"]').element.dispatchEvent(event)
+        return event.defaultPrevented
+      }
+      expect(press('ArrowLeft')).toBe(true)
+      expect(press('ArrowDown', true)).toBe(true)
+      expect(press('Enter')).toBe(false)
+      expect(wrapper.emitted('point')).toEqual([[{ x: 99, y: 60 }], [{ x: 100, y: 70 }]])
+      await wrapper.setProps({ profiles: { point: { x: 905, y: 0 }, statistics: undefined } })
+      press('ArrowRight', true)
+      press('ArrowUp')
+      expect(wrapper.emitted('point')!.slice(2)).toEqual([[{ x: 911, y: 0 }], [{ x: 905, y: 0 }]])
     })
   })
 })

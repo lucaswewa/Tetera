@@ -67,6 +67,13 @@
      dark halo (P4.05b′). */
   --overlay-line: #ffffff;
   --overlay-halo: rgb(0 0 0 / 0.75);
+  /* The saturated cells, over the image (P4.05b″). */
+  --overlay-saturated: rgb(255 0 0 / 0.45);
+  /* Each colour's line: the histogram's on a raised surface, and the profiles' over the image,
+     on the halo (P4.05b″). */
+  --channel-red: light-dark(#d32f2f, #ef5350);
+  --channel-green: light-dark(#2e7d32, #66bb6a);
+  --channel-blue: light-dark(#1565c0, #42a5f5);
 }
 
 /*

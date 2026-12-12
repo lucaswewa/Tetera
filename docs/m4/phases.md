@@ -1271,7 +1271,7 @@ The plan's later ADRs become 0041 (reports, P4.10), 0042 (devices in WSL2, P5.01
 | Depends on | P4.05b′ |
 | ADRs | 0040, amended |
 | Gates | G1, G1w |
-| First estimate | From the spec's P4.05b, split before its code: code 220 (the histogram 110, saturation 60, the profiles 50) · tests 165 (the overlays' maths 100; specs 65) · examples 0 · docs-as-code 0 · glue 0 = **385** (500 at ×1.3). Second, at the split: 800 (code 365 · tests 430 · docs-as-code 5; 1,040 at ×1.3) |
+| First estimate | From the spec's P4.05b, split before its code: code 220 (the histogram 110, saturation 60, the profiles 50) · tests 165 (the overlays' maths 100; specs 65) · examples 0 · docs-as-code 0 · glue 0 = **385** (500 at ×1.3). Second, at the split: 800 (code 365 · tests 430 · docs-as-code 5; 1,040 at ×1.3). **Again before its code: 1,320** (code 500 · tests 815 · docs-as-code 5; 1,716 at ×1.3), its tests taken at P4.05b′'s measure |
 
 **Goal.** The overlays that read the rest of the live statistics, over the zoomed and panned view.
 
