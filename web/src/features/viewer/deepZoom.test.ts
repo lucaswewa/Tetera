@@ -1,7 +1,7 @@
 // Deep zoom's wrapper (P4.08b′) over OpenSeadragon by hand and a server by hand: a frame shown once
 // the tiles for the view have come, the one before kept until then; one passed while it loads let
 // go, its requests with it; the frames either side read ahead, and that let go too; a picture that
-// can't be had said, and nothing left looking like it; and the app's keys.
+// can't be had said, and nothing left looking like it; and the app's keys, and a zoom about a point.
 import { flushPromises } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { answering, response, silent, type Recorded } from '../../../test/fetch'
@@ -52,9 +52,13 @@ const fake = vi.hoisted(() => {
     }
     readonly world = { removeItem: (item: Item) => (item.removed = true) }
     readonly viewport = {
-      zoomBy: (by: number) => {
-        this.calls.push(['zoomBy', by])
+      zoomBy: (by: number, about?: { x: number; y: number }) => {
+        this.calls.push(about === undefined ? ['zoomBy', by] : ['zoomBy', by, about.x, about.y])
         return { applyConstraints: () => this.calls.push(['constrained']) }
+      },
+      pointFromPixel: ({ x, y }: { x: number; y: number }, current: boolean) => {
+        this.calls.push(['pointFromPixel', current])
+        return { x: x / 100, y: y / 100 }
       },
       panBy: (by: { x: number; y: number }) => {
         this.calls.push(['panBy', by.x, by.y])
@@ -447,12 +451,17 @@ describe('deep zoom', () => {
     zoom.zoomBy(1.5)
     zoom.panBy(80, -40)
     zoom.home()
+    // About a point, for the wheel over the shapes' layer (P4.10a′): where it is now.
+    zoom.zoomAt(1.2, 30, 50)
     expect(viewer.calls).toEqual([
       ['zoomBy', 1.5],
       ['constrained'],
       ['panBy', 0.8, -0.4],
       ['constrained'],
       ['home'],
+      ['pointFromPixel', true],
+      ['zoomBy', 1.2, 0.3, 0.5],
+      ['constrained'],
     ])
     held.add(tileOf(0, 9))
     zoom.show(layer(0), [], [])

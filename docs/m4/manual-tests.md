@@ -920,3 +920,22 @@ The owner runs this. The agent ran it once at P4.08c′, from a script driving C
 - [ ] `cargo run -p tetera-api --example annotations -- --smoke` — expect the box's and the triangle's areas, the shapes back after the restart, and *smoke: ok*.
 - [ ] `cargo test -p tetera-store -- annotations measures` — expect 18 passed; `cargo test -p tetera-api workspace` — expect 3 passed. In `web/`, `npx vitest run src/features/annotations` — expect 15 passed.
 - [ ] **Broken on purpose:** in `crates/tetera-store/src/annotations/measure.rs` and `web/src/features/annotations/shapes.ts`, take the absolute value off the area (`twice / 2.0`, `twice / 2`) — expect the polygon's unit to fail on the server, and the two either-way-round units in the browser's. Put them back.
+
+## P4.10a′: Drawing on the viewer
+
+- **Prerequisites:** the server built, `cargo build -p tetera-server`, and the app, `npm run build` in `web/`.
+- [ ] A server on 8313 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, serving `web/dist`, its process's id kept.
+- [ ] Make a project *Kidney*, and capture a burst of two frames into it as *cortex* (`capture.capture`). Read its pixel's size, *p*, from `datasets.get`.
+- [ ] Open `http://127.0.0.1:8313/#/gallery`, then *cortex*, then *View* — expect frame 1 in deep zoom, and in the pane *Shapes*: the tools *Choose*, *Point*, *Line*, *Polygon* and *Box*, *Choose* pressed, and *No shapes drawn on this frame.*
+- [ ] Press *Box*, and drag across a nucleus — expect a dashed box to the pointer, and under the tools *Drawing:* its area in µm² and its perimeter in µm as it goes; let go — expect *Box 1* drawn and labelled over the frame, listed and chosen, its area and perimeter beside it.
+- [ ] Turn the wheel over the frame — expect it nearer about the pointer, the box larger on the page and its measures the same. Press *Point*, and press on the frame — expect *Point 2*, at its place in µm.
+- [ ] Press *Line*, press at one end and then at the other — expect *Line 3*, its length in µm.
+- [ ] Press *Polygon*, Tab to the frame, and press Space — expect a crosshair at the frame's middle, and a point at it. Move the frame by the arrows and press Space twice more, then Enter — expect *Polygon 4*, its area and perimeter. Begin another, press Space once and then Escape — expect it let go.
+- [ ] Press *Choose*, then *Box 1* in the list — expect it chosen, with a handle at each corner. Type *a nucleus* in *Label* — expect the label over the frame to follow. Drag the box by its middle, and its bottom right handle outward — expect it moved and larger, its area larger.
+- [ ] Focus the frame, and press the right arrow, then Shift and the down arrow — expect the box nudged one pixel of the frame, then ten, and the frame not moved. Press Escape — expect none chosen, and the arrows moving the frame again.
+- [ ] Choose *Point 2*, and press Delete — expect it gone from the frame and the list.
+- [ ] Page Down to frame 2 — expect no shapes; Page Up to frame 1 — expect the three still there.
+- [ ] Switch the theme to dark — expect the shapes, their labels and the handles as clear over the frame, a light line on a dark halo.
+- [ ] Stop the server by its id — expect 8313 free, and in its log no warnings and no errors.
+- [ ] In `web/`, `npx vitest run src/features/annotations src/features/viewer` — expect 157 passed; `npx playwright test e2e/drawing.spec.ts` — expect 4 passed.
+- [ ] **Broken on purpose:** in `web/src/features/annotations/ShapesLayer.vue`, nudge by a CSS pixel rather than a frame's, `(event.shiftKey ? SHIFTED : NUDGE) / props.view.scale` — expect the nudge's units at zooms 0.5 and 4 to fail, and at 1 to pass. Put it back.
