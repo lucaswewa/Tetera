@@ -446,7 +446,11 @@ impl Place {
     }
 }
 
-fn check_shapes(width: u32, height: u32, shapes: &[Shape]) -> Result<()> {
+/// Whether `shapes` may be annotations of a frame of `width` × `height`: each within it, a line of
+/// two points or more, a polygon of three, a box not empty; each label no longer than a name, and
+/// each property a number, text, true or false; no more shapes, nor points, than an artifact may
+/// hold.
+pub fn check_shapes(width: u32, height: u32, shapes: &[Shape]) -> Result<()> {
     // Shapes take no pixels, so their frame may be as large as a pyramid's (P3.02d).
     check_sides(width, height, 1)?;
     if shapes.len() > MAX_SHAPES {
@@ -795,4 +799,33 @@ pub fn csv(columns: &[Column], rows: &[Vec<Value>]) -> String {
         out.push_str("\r\n");
     }
     out
+}
+
+/// `text`, as [`csv`] writes it, as rows of cells: a quoted cell's quotes doubled within it, and
+/// its commas and line ends its own.
+pub fn parse_csv(text: &str) -> Vec<Vec<String>> {
+    let (mut rows, mut row, mut cell) = (Vec::new(), Vec::new(), String::new());
+    let mut chars = text.chars().peekable();
+    let mut quoted = false;
+    while let Some(c) = chars.next() {
+        match (quoted, c) {
+            (true, '"') if chars.peek() == Some(&'"') => {
+                cell.push('"');
+                chars.next();
+            }
+            (_, '"') => quoted = !quoted,
+            (false, ',') => row.push(std::mem::take(&mut cell)),
+            (false, '\r') => {}
+            (false, '\n') => {
+                row.push(std::mem::take(&mut cell));
+                rows.push(std::mem::take(&mut row));
+            }
+            (_, c) => cell.push(c),
+        }
+    }
+    if !cell.is_empty() || !row.is_empty() {
+        row.push(cell);
+        rows.push(row);
+    }
+    rows
 }

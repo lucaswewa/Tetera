@@ -20,6 +20,7 @@
 //!   programs write (P4.08c).
 //! - [`import`](mod@import): a PNG, TIFF or JPEG made a dataset (P4.08c).
 
+pub mod annotations;
 pub mod artifact;
 pub mod calibration;
 pub mod change;
@@ -32,6 +33,7 @@ pub mod ingest;
 pub mod recipes;
 pub mod store;
 
+pub use annotations::Annotated;
 pub use artifact::{
     ArtifactInfo, ArtifactWriter, Brick, Contents, Kind, MadeArtifact, Maker, NewArtifact, Pixels,
     PyramidReader, Region, VolumeReader,

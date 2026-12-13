@@ -443,4 +443,4 @@ impl DatasetsThing {
 #[cfg(test)]
 mod changes;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

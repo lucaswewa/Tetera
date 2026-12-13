@@ -902,3 +902,21 @@ The owner runs this. The agent ran it once at P4.08c′, from a script driving C
 - [ ] In `web/`, `npm test` — expect 1,088 passed. `npx playwright test e2e/results.spec.ts` — expect 4 passed.
 - [ ] `npm run screenshots -- p4.09b2` — expect a run's values sorted, and two runs compared, light and dark, in `docs/m4/notes/img/`.
 - [ ] **Broken on purpose:** in `web/src/features/recipes/compare.ts`, make `leaves` blind to nested parameters (`if (true) put(…)`) — expect `npx vitest run src/features/recipes/compare.test.ts` to fail at the nested parameter that differs. Put it back.
+
+## P4.10a: Annotations and measurements: the server's part, and the shapes' model
+
+- **Prerequisites:** the server built, `cargo build -p tetera-server`, and the app, `npm run build` in `web/`.
+- [ ] A server on 8313 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, serving `web/dist`, its process's id kept.
+- [ ] Make a project *Kidney*, and capture one frame into it as *cortex* (`capture.capture`, `burst` of 1). Read its pixel's size, *p*, from `datasets.get`.
+- [ ] Follow `GET /workspace/changed` in another terminal (`curl -N`).
+- [ ] `workspace.save_annotations` on frame 0: a box at (40, 30), 100 × 50, labelled *a nucleus*; and a triangle (300, 200), (300, 320), (460, 200) — expect them back with an artifact's id, and one `changed` event, the dataset and frame 0.
+- [ ] `workspace.measure` with the two — expect the box's area 5,000 px and 5,000 *p*² µm², its perimeter 300 px; the triangle's area 9,600 px, its perimeter 480 px; each with three channels' mean, deviation, least and most, over 5,000 and about 9,600 pixels.
+- [ ] Again with the triangle's points the other way round — expect the same area.
+- [ ] Open `http://127.0.0.1:8313/#/gallery`, then *cortex* — expect among its artifacts *shapes*, of frame 1, annotations by user, and its `annotations.json`.
+- [ ] Stop the server by its id, and start it again on the same data root. `workspace.annotations` of *cortex* — expect frame 0, the same two shapes, the same artifact.
+- [ ] `workspace.delete_annotations` of frame 0 — expect `true`, and a `changed` event. Again — expect `false`, and no event.
+- [ ] A box at (5470, 0), 20 × 20, saved — expect it refused, *invalid_argument*, the box beyond the frame, whichever sensor the simulator took. Frame 1 measured — expect *not_found*, there is no frame 1.
+- [ ] Stop the server by its id — expect 8313 free, and in its log no warnings, and no errors but the two refusals.
+- [ ] `cargo run -p tetera-api --example annotations -- --smoke` — expect the box's and the triangle's areas, the shapes back after the restart, and *smoke: ok*.
+- [ ] `cargo test -p tetera-store -- annotations measures` — expect 18 passed; `cargo test -p tetera-api workspace` — expect 3 passed. In `web/`, `npx vitest run src/features/annotations` — expect 15 passed.
+- [ ] **Broken on purpose:** in `crates/tetera-store/src/annotations/measure.rs` and `web/src/features/annotations/shapes.ts`, take the absolute value off the area (`twice / 2.0`, `twice / 2`) — expect the polygon's unit to fail on the server, and the two either-way-round units in the browser's. Put them back.

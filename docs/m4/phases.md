@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approvals:** P4.01 to P4.05 of 2026-12-09, with the owner's answers on merging, specs and npm packages, and the agent's to Q74–Q81; P4.06 to P4.12 of 2026-12-11, with the owner's answers on specs, checkpoints and three libraries (OpenSeadragon, VTK.js and Playwright's Firefox), and the agent's to Q82–Q94 |
-| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and sixteen more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″, P4.07b′, P4.07c′, P4.08a′, P4.08a″, P4.08b′, P4.08b″, P4.08c′, P4.09a′, P4.09a″, P4.09a‴ and P4.09b′, and one added for what a manual run found, P4.07b″: thirty-nine. Sixty in all |
+| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and eighteen more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″, P4.07b′, P4.07c′, P4.08a′, P4.08a″, P4.08b′, P4.08b″, P4.08c′, P4.09a′, P4.09a″, P4.09a‴, P4.09b′ and P4.10a′, and one added for what a manual run found, P4.07b″: forty. Sixty-one in all |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.13](../implementation-plan.md#613-the-frontend-m4) gives the design, its [§9](../implementation-plan.md#milestone-4-frontend) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | For P4.06 to P4.12: M4 as merged to P4.05b″ (`0e8dbaa`), the cancel race (`c55f83a`) and the scans on a debug server (`e501e45`), and surveys of the server for what the tabs need. For P4.01 to P4.05: M3 as merged (`5b45dc8`); [M3's retrospective](../m3/retrospective.md), how estimates went and what M4 inherits; [M1's](../m1/retrospective.md#what-later-milestones-inherit) and [M2's](../m2/retrospective.md) hand-offs to M4; OScope's documents on its app (its ADRs 0014, 0038–0049 and 0059, `look.md`, its M2 notes and retrospective), read for their ideas under ADR-0002 |
 
@@ -170,8 +170,9 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.09a‴](#p409a-the-check-placed-and-saving) | The check, placed, and saving | P4.09a″ | 495 | 645 | G1, G1w |
 | [P4.09b](#p409b-runs-and-their-results) | Runs and their results | P4.09a‴ | 1,370 | 1,780 | G1, G1w |
 | [P4.09b′](#p409b-a-results-tables-and-two-compared) | A result's tables, and two compared | P4.09b | 870 | 1,130 | G1, G1w |
-| [P4.10a](#p410a-annotations-and-measurements) | Annotations and measurements | P4.09b′ | 1,400 | 1,820 | G1, G1w |
-| [P4.10b](#p410b-recognitions-results) | Recognition's results | P4.10a | 900 | 1,170 | G1, G1w |
+| [P4.10a](#p410a-annotations-and-measurements-the-servers-part-and-the-shapes-model) | Annotations and measurements: the server's part, and the shapes' model | P4.09b′ | 1,180 | 1,530 | G1, G1w |
+| [P4.10a′](#p410a-the-tools-and-the-measurements-table) | The tools, and the measurements' table | P4.10a | 1,150 | 1,500 | G1, G1w |
+| [P4.10b](#p410b-recognitions-results) | Recognition's results | P4.10a′ | 900 | 1,170 | G1, G1w |
 | [P4.10c](#p410c-3d-in-vtkjs) | 3D, in VTK.js | P4.10b | 1,260 | 1,640 | G1, G1w, G2 (the lock) |
 | [P4.10d](#p410d-reports) | Reports | P4.10c | 1,400 | 1,820 | G1, G1w |
 | [P4.11a](#p411a-settings-the-system-the-display-and-the-instruments) | Settings: the system, the display and the instrument's | P4.10d | 1,300 | 1,690 | G1, G1w |
@@ -2727,17 +2728,17 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 
 ---
 
-## P4.10a: Annotations and measurements
+## P4.10a: Annotations and measurements: the server's part, and the shapes' model
 
 | | |
 |---|---|
-| Changes | `tetera-store`, `tetera-api` (a `workspace` Thing); `web/`: `features/annotations/`, `features/viewer/` |
+| Changes | `tetera-store`, `tetera-api` (a `workspace` Thing); `web/`: `features/annotations/` (the model) |
 | Depends on | P4.09b′ |
 | ADRs | 0044, new: the workspace and reports |
 | Gates | G1, G1w |
-| First estimate | code 700 (the server's part 300: annotations kept, measurements on asking; the tools 250; the table and CSV 150) · tests 700 (the server's 300; units 250; specs 150) · examples 0 · docs-as-code 0 · glue 0 = **1,400** (1,820 at ×1.3) |
+| First estimate | At its split, 2026-12-13: code 570 (the store's part 120: the user's annotations read, replaced and deleted, a table's points read back; the `workspace` Thing 330: its actions and event, and `measure`, the geometry, the intensity over the developed frame, and the counts; the shapes' model 120: length, perimeter and area in pixels and µm, a point in a shape, and a table's CSV) · tests 490 (the store's 120; the Thing's 250; units 120) · examples 120 (`annotations`, with `--smoke`) · docs-as-code 0 · glue 0 = **1,180** (1,530 at ×1.3). The whole was 2,330, 3,030 at ×1.3 |
 
-**Goal.** Shapes drawn on a dataset's frames and kept, and each measured: length, area, intensity and counts (Q39).
+**Goal.** Shapes on a dataset's frames kept by the server, and each measured: length, area, intensity and counts (Q39); and the shapes' measures in the browser, for the tools.
 
 **Scope.**
 
@@ -2751,19 +2752,54 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
     - its intensity, the mean, deviation, least and most of each channel of the developed frame;
     - the count of a table's points inside it, such as the nuclei's.
   - a `changed` event.
+- **The store:** the user's annotations of a frame, replaced as one and deleted; a table's points read back from its file.
+- **The shapes' model** (`features/annotations/`): each shape's length or perimeter and area, in pixels and in µm from the dataset's pixel, as the server measures them; whether a point is in a shape; a table's rows as CSV.
+
+**Ideas from OScope.** Its W7.5, written spec-first: shapes measured in µm and µm² by the shoelace formula.
+
+**Out of scope.** The tools, the labels and the measurements' table (P4.10a′). Freehand shapes and ellipses; annotations on the live view; sharing a shape between frames.
+
+**Try it.** `cargo run -p tetera-api --example annotations`: a capture, a box and a polygon saved on it and measured, read back after the server starts again.
+
+**Done when.**
+
+- A box's area is right to a pixel, a polygon's by the shoelace formula, either way round, on the server and in the model alike.
+- Shapes saved come back after the server starts again.
+
+**Tests.**
+
+- **The server's:** `measure` on synthetic frames: areas exact, intensities known, counts of known points; annotations replaced and deleted, and told.
+- **Units:** the shoelace formula, either way round; µm from the pixel; a point in each shape; the CSV against its rows.
+- **Broken on purpose:** the area without its absolute value: a polygon clockwise measures negative, and the test fails.
+
+**Open questions.** None.
+
+---
+
+## P4.10a′: The tools, and the measurements' table
+
+| | |
+|---|---|
+| Changes | `web/`: `features/annotations/`, `features/viewer/` |
+| Depends on | P4.10a |
+| ADRs | — |
+| Gates | G1, G1w |
+| First estimate | At its split from P4.10a: code 610 (the tools on the viewer 300: a point, a line, a polygon and a box, select, move and move a vertex, by keyboard too; the annotations read and saved 70; the measures as a shape changes 40; the measurements' table, asked of `measure`, and its CSV 130; strings 40; the viewer's wiring 30) · tests 540 (units 300; the units' server 40; specs 160; pictures 40) · examples 0 · docs-as-code 0 · glue 0 = **1,150** (1,500 at ×1.3) |
+
+**Goal.** Shapes drawn on a frame in the viewer, kept, and measured in a table.
+
+**Scope.**
+
 - **The tools,** on the viewer:
   - a point, a line, a polygon and a box, the artifacts' own shapes;
   - a label for each;
   - select, move, and move a vertex;
   - by keyboard: the arrows nudge, Enter closes a polygon, Delete removes.
 - **Measures as the shape changes:** its length and area, from the dataset's pixel size.
+- **Kept:** saved to the `workspace` Thing, and read again as it tells of a change.
 - **The measurements' table:** each shape's label, kind, length or area, intensity and counts, asked of `measure`, and exported as CSV from the table's own rows.
 
-**Ideas from OScope.** Its W7.5, written spec-first:
-
-- shapes on the tile viewer, measured live in µm and µm² by the shoelace formula;
-- a table exported as CSV;
-- shapes placed by keyboard.
+**Ideas from OScope.** Its W7.5: shapes on the tile viewer, measured live; a table exported as CSV; shapes placed by keyboard.
 
 **Out of scope.** Freehand shapes and ellipses; annotations on the live view; sharing a shape between frames.
 
@@ -2771,17 +2807,15 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 
 **Done when.**
 
-- A box's area is right to a pixel, a polygon's by the shoelace formula, either way round.
-- Shapes saved come back after a reload.
+- Shapes drawn and saved come back after a reload.
 - The CSV holds the table's rows.
 - axe passes on the tools in both themes.
 
 **Tests.**
 
-- **The server's:** `measure` on synthetic frames: areas exact, intensities known, counts of known points.
-- **Units:** the shoelace formula; µm at several zooms; the CSV against the table.
+- **Units:** µm at several zooms; each tool, by pointer and by keyboard; the table and its CSV.
 - **Specs against a server:** a box drawn, measured, saved, and back after a reload.
-- **Broken on purpose:** the area without its absolute value: a polygon drawn clockwise measures negative, and the test fails.
+- **Broken on purpose:** a shape moved by keyboard not saved: the spec's reload finds it where it was.
 
 **Open questions.** None.
 
@@ -2792,7 +2826,7 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 | | |
 |---|---|
 | Changes | `web/`: `features/results/`, `features/viewer/` |
-| Depends on | P4.10a |
+| Depends on | P4.10a′ |
 | ADRs | — |
 | Gates | G1, G1w |
 | First estimate | code 450 (outlines in the view 200; the table and its links 150; densities and the summary 100) · tests 450 (units 300; specs 150) · examples 0 · docs-as-code 0 · glue 0 = **900** (1,170 at ×1.3) |

@@ -33,6 +33,8 @@ pub(crate) struct Shared {
     index: Mutex<Index>,
     /// Who is told of each change (P4.08a).
     pub(crate) listeners: Mutex<Vec<Sender<Change>>>,
+    /// Held while the user's annotations are saved or deleted (P4.10a).
+    pub(crate) annotating: Mutex<()>,
 }
 
 impl Shared {
@@ -111,6 +113,7 @@ impl Store {
             root: root.to_path_buf(),
             index: Mutex::new(Index::open(&root.join(DATABASE))?),
             listeners: Mutex::default(),
+            annotating: Mutex::default(),
         });
         // First, as what is abandoned is found by its path.
         shared.finish_renaming()?;
