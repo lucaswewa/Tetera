@@ -210,6 +210,51 @@ fn a_master_that_isnt_for_the_frames_is_left_out() {
 }
 
 #[test]
+fn a_flat_is_taken_though_there_is_no_dark_for_the_frames() {
+    let _cpu = shared();
+    let b = bench();
+    // A dark at another exposure, left out; and a flat of the frames' size, twice as bright on the
+    // left, taken all the same.
+    b.record(dark(500, 40));
+    let halves = |left: u16| {
+        let at = |i: u32| {
+            if i % SIZE[0] < SIZE[0] / 2 {
+                left
+            } else {
+                left / 2
+            }
+        };
+        (0..SIZE[0] * SIZE[1]).map(at).collect::<Vec<u16>>()
+    };
+    let flat = Mosaic::new(layout(SIZE, 12), halves(3_000)).unwrap();
+    let version = b.record(Measurement::Flat(flat, Json::Null));
+    let id = b
+        .saved(bayer(), Some(version), vec![Samples::U16(halves(1_200))])
+        .id;
+    // The flat's mean is 2,250: 1,200 / (3,000 / 2,250) = 600 / (1,500 / 2,250) = 900.
+    close(b.colour(&id), [900.0 / 4_095.0; 3]);
+}
+
+#[test]
+fn a_calibration_that_cant_be_read_is_an_error_not_left_out() {
+    let _cpu = shared();
+    let b = bench();
+    let version = b.record(dark(64, 20));
+    let id = b.saved(bayer(), Some(version), vec![even(1_064)]).id;
+    // The dark's file cut short: not missing, but wrong, which the viewer doesn't hide.
+    let dir = b._scratch.0.join(format!("data/calibration/10x/{version}"));
+    let file = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.extension().is_some_and(|e| e == "raw"))
+        .expect("the dark's file");
+    let bytes = std::fs::read(&file).unwrap();
+    std::fs::write(&file, &bytes[..bytes.len() / 2]).unwrap();
+    let e = b.developed(&id, 0).unwrap_err();
+    assert_ne!(e.kind(), ErrorKind::NotFound, "{e}");
+}
+
+#[test]
 fn white_is_the_most_a_raw_frames_bits_hold() {
     let _cpu = shared();
     let b = bench();
