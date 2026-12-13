@@ -28,7 +28,7 @@ const router = useRouter()
 const state = useConnection().state
 const away = useAway(() => state.value)
 
-const tab = computed(() => tabNamed(route.name))
+const tab = computed(() => tabNamed(route.meta.tab ?? route.name))
 const title = (name: TabName) => t(`tabs.${name}.title`)
 const items = computed(() =>
   TABS.map(({ name, icon, place }) => ({ name, icon, place, label: t(`tabs.${name}.label`) })),

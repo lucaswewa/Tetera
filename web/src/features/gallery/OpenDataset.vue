@@ -18,7 +18,7 @@ import DeleteDialog from './DeleteDialog.vue'
 import { figures } from './details'
 import FrameTable from './FrameTable.vue'
 import JsonFacts from './JsonFacts.vue'
-import { useReading } from './useReading'
+import { useReading } from '../../api/reading'
 
 const props = defineProps<{ dataset: string }>()
 const emit = defineEmits<{ in: [project: string]; deleted: [] }>()
@@ -88,6 +88,9 @@ const deleting = useTemplateRef('deleting')
     <template v-if="all">
       <header>
         <h2>{{ all.info.name }}</h2>
+        <a v-if="all.info.frames > 0" class="view" :href="`#/gallery/${dataset}/view/1`">{{
+          t('dataset.view')
+        }}</a>
         <Button :label="t('dataset.rename')" @click="renaming = true" />
         <Button
           kind="danger"
@@ -158,6 +161,11 @@ header {
 h2 {
   flex: 1;
   overflow-wrap: anywhere;
+}
+
+.view {
+  padding: 0 var(--space-2);
+  font-weight: var(--weight-semibold);
 }
 
 .holds {

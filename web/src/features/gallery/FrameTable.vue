@@ -9,7 +9,7 @@ import { act } from '../../api/actions'
 import { useApi } from '../../api/client'
 import Button from '../../ui/Button.vue'
 import { figures, PAGE, since, type Frame } from './details'
-import { useReading } from './useReading'
+import { useReading } from '../../api/reading'
 
 const props = defineProps<{ dataset: string; frames: number }>()
 const { t } = useI18n()
@@ -95,7 +95,9 @@ const taken = (frame: Frame) =>
         </thead>
         <tbody>
           <tr v-for="frame in rows" :key="frame.index">
-            <td class="number">{{ frame.index + 1 }}</td>
+            <td class="number">
+              <a :href="`#/gallery/${dataset}/view/${frame.index + 1}`">{{ frame.index + 1 }}</a>
+            </td>
             <td v-if="named">{{ frame.name }}</td>
             <td class="number">{{ taken(frame) }}</td>
             <template v-if="placed">

@@ -5,7 +5,9 @@
 // calibration measured it.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { barLength, type FramePixel } from './scale'
+import { barLength } from '../../ui/scale'
+import ScaleBar from '../../ui/ScaleBar.vue'
+import type { FramePixel } from './scale'
 import type { View } from './view'
 
 const props = defineProps<{
@@ -27,52 +29,16 @@ const bar = computed(() => {
     length >= 1_000
       ? t('live.mm', { length: (length / 1_000).toLocaleString() })
       : t('live.um', { length: length.toLocaleString() })
+  const said = pixel.nominal ? t('live.nominal', { length: text }) : text
   return {
     length,
-    width: `${device * perDevice}px`,
-    text: pixel.nominal ? t('live.nominal', { length: text }) : text,
+    width: device * perDevice,
+    text: said,
+    label: t('live.scale', { length: said }),
   }
 })
 </script>
 
 <template>
-  <div
-    v-if="bar !== undefined"
-    class="scale"
-    role="img"
-    :aria-label="t('live.scale', { length: bar.text })"
-    :data-length="bar.length"
-    :data-nominal="pixel.nominal"
-  >
-    <span class="text" aria-hidden="true">{{ bar.text }}</span>
-    <span class="bar" :style="{ inlineSize: bar.width }" />
-  </div>
+  <ScaleBar v-if="bar !== undefined" v-bind="bar" :data-nominal="pixel.nominal" />
 </template>
-
-<style scoped>
-.scale {
-  position: absolute;
-  inset-block-end: var(--space-3);
-  inset-inline-start: var(--space-3);
-  display: grid;
-  justify-items: start;
-  gap: var(--space-1);
-  pointer-events: none;
-}
-.text {
-  padding: 0 var(--space-1);
-  border-radius: var(--radius-raised);
-  background: var(--surface-raised);
-  color: var(--text);
-  font-size: var(--font-size-small);
-  font-variant-numeric: tabular-nums;
-}
-/* The overlays' line and halo, as the crosshair's, whatever the theme: seen on a bright field
- * and a dark one. */
-.bar {
-  block-size: 4px;
-  min-inline-size: 1px;
-  background: var(--overlay-line);
-  box-shadow: 0 0 0 1.5px var(--overlay-halo);
-}
-</style>

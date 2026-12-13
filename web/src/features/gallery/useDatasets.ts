@@ -8,7 +8,7 @@ import { act } from '../../api/actions'
 import { useApi } from '../../api/client'
 import { useProperty } from '../../api/live'
 import type { Project } from './datasets'
-import { useReading } from './useReading'
+import { useReading } from '../../api/reading'
 
 /** How often the projects are read, ms. */
 const EVERY = 10_000

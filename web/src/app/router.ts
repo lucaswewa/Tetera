@@ -22,6 +22,14 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
             name: tab.name,
             component: tab.page,
           })),
+          // A dataset's frame in deep zoom (P4.08b′): the Gallery's.
+          {
+            path: 'gallery/:dataset/view/:what',
+            name: 'viewer',
+            meta: { tab: 'gallery' },
+            component: () => import('../features/viewer/ViewerPage.vue'),
+            props: true,
+          },
         ],
       },
       // The developer's gallery, not in the rail (ADR-0037).

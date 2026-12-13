@@ -70,6 +70,16 @@ describe('the addresses', () => {
     )
   })
 
+  it("names a frame's DZI file and tiles, and an image's labels', in PNG", () => {
+    const frame = { dataset: 'd 1', frame: 4 }
+    expect(dziPath(frame)).toBe('/api/v1/datasets/d%201/frames/4/image.dzi')
+    expect(tilePath(frame, 9, [1, 0], { white: 255 })).toBe(
+      '/api/v1/datasets/d%201/frames/4/image_files/9/1_0.jpg?white=255',
+    )
+    expect(dziPath({ labels: 'a1' })).toBe('/api/v1/zoom/a1/labels.dzi')
+    expect(tilePath({ labels: 'a1' }, 10, [3, 2])).toBe('/api/v1/zoom/a1/labels_files/10/3_2.png')
+  })
+
   it("names a volume's metadata, slices and bricks, the query in the server's order", () => {
     expect(metaPath('v1')).toBe('/api/v1/volume/v1/meta')
     expect(slicePath('v1', { gamma: 2, at: 3, axis: 'z' })).toBe(

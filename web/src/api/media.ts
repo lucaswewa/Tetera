@@ -136,17 +136,37 @@ export const thumbnailPath = (dataset: string) =>
 export const filePath = (dataset: string, path: string) =>
   `/api/v1/datasets/${segment(dataset)}/files/${path.split('/').map(segment).join('/')}`
 
-/** Pyramid `pyramid`'s DZI file's address. */
-export const dziPath = (pyramid: string, look: Look = {}) =>
-  `/api/v1/zoom/${segment(pyramid)}/image.dzi${query(looked(look))}`
+/** A picture deep zoom serves: an artifact's pyramid or image, by its id; an image artifact's
+ * labels, each in a colour of its own; or a dataset's frame, from 0. */
+export type Picture = string | { labels: string } | { dataset: string; frame: number }
 
-/** The address of pyramid `pyramid`'s tile `[col, row]` of Deep Zoom's level `level`. */
-export const tilePath = (
-  pyramid: string,
+/** Where picture `picture` is served, and its tiles' format. */
+function served(picture: Picture): { at: string; format: string } {
+  if (typeof picture === 'string') {
+    return { at: `/api/v1/zoom/${segment(picture)}/image`, format: 'jpg' }
+  }
+  return 'labels' in picture
+    ? { at: `/api/v1/zoom/${segment(picture.labels)}/labels`, format: 'png' }
+    : {
+        at: `/api/v1/datasets/${segment(picture.dataset)}/frames/${picture.frame}/image`,
+        format: 'jpg',
+      }
+}
+
+/** Picture `picture`'s DZI file's address. */
+export const dziPath = (picture: Picture, look: Look = {}) =>
+  `${served(picture).at}.dzi${query(looked(look))}`
+
+/** The address of picture `picture`'s tile `[col, row]` of Deep Zoom's level `level`. */
+export function tilePath(
+  picture: Picture,
   level: number,
   [col, row]: [number, number],
   look: Look = {},
-) => `/api/v1/zoom/${segment(pyramid)}/image_files/${level}/${col}_${row}.jpg${query(looked(look))}`
+): string {
+  const { at, format } = served(picture)
+  return `${at}_files/${level}/${col}_${row}.${format}${query(looked(look))}`
+}
 
 /** Volume `volume`'s metadata's address. */
 export const metaPath = (volume: string) => `/api/v1/volume/${segment(volume)}/meta`
@@ -248,21 +268,21 @@ export const thumbnail = (api: Api, dataset: string, limits?: Limits) =>
 export const datasetFile = (api: Api, dataset: string, path: string, limits?: Limits) =>
   api.get(filePath(dataset, path), blob, limits)
 
-/** Pyramid `pyramid`'s DZI file: refused for what isn't a finished pyramid, or a look that
+/** Picture `picture`'s DZI file: refused for what isn't a finished one, or a look that
  * isn't one (400). */
-export const dzi = (api: Api, pyramid: string, look?: Look, limits?: Limits) =>
-  api.get(dziPath(pyramid, look), async (response) => readDzi(await response.text()), limits)
+export const dzi = (api: Api, picture: Picture, look?: Look, limits?: Limits) =>
+  api.get(dziPath(picture, look), async (response) => readDzi(await response.text()), limits)
 
-/** Pyramid `pyramid`'s tile `[col, row]` of Deep Zoom's level `level`, a JPEG: refused past
- * the picture's edge. */
+/** Picture `picture`'s tile `[col, row]` of Deep Zoom's level `level`, a JPEG, or labels' a PNG:
+ * refused past the picture's edge. */
 export const tile = (
   api: Api,
-  pyramid: string,
+  picture: Picture,
   level: number,
   at: [number, number],
   look?: Look,
   limits?: Limits,
-) => api.get(tilePath(pyramid, level, at, look), blob, limits)
+) => api.get(tilePath(picture, level, at, look), blob, limits)
 
 /** Volume `volume`'s metadata: refused for what isn't a finished volume. */
 export const volumeMeta = (api: Api, volume: string, limits?: Limits) =>
