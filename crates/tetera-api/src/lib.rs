@@ -19,6 +19,7 @@
 //! - [`extensions`]: the `extensions` Thing, and the route a package is uploaded to
 //!   (ADR-0025).
 //! - [`workflows`]: the `workflows` Thing: the extensions' workflows, run as jobs (ADR-0029).
+//! - [`workspace`]: the `workspace` Thing: the user's annotations, and measurements (ADR-0044).
 //! - [`zoom`]: deep zoom: a pyramid's DZI file and its tiles (ADR-0032).
 //! - [`volume`]: a volume's slices and bricks, as VTK.js draws them (ADR-0033).
 //! - [`web`]: the built app, served at `/` (ADR-0036).
@@ -59,6 +60,7 @@ pub mod uploads;
 pub mod volume;
 pub mod web;
 pub mod workflows;
+pub mod workspace;
 pub mod zoom;
 
 pub use instrument::{Instrument, ObjectivesConfig, Sample, SensorSize, SimulatorConfig};

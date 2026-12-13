@@ -49,3 +49,4 @@ The [plan's §10](../implementation-plan.md#10-planned-adrs) lists the ADRs stil
 | [0041](0041-controlling-the-instrument-from-the-app.md) | Controlling the instrument from the app | Accepted | P4.06a, amended in P4.06a′, P4.06b, P4.06b′, P4.06c, P4.06c′, P4.06c″ and P4.07b″ |
 | [0042](0042-the-viewers.md) | The viewers | Accepted | P4.08b, amended in P4.08b′ and P4.08b″ |
 | [0043](0043-uploads-and-import.md) | Uploads and import | Accepted | P4.08c |
+| [0044](0044-the-workspace-and-reports.md) | The workspace and reports | Accepted | P4.10a |

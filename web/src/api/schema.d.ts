@@ -4955,6 +4955,225 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/workspace/annotations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * All invocations of annotations.
+         * @description List all the invocations of annotations that the server is keeping, with their times and links.
+         */
+        get: operations["list_invocations_workspace_annotations_get"];
+        put?: never;
+        /**
+         * Dataset `dataset`'s annotations that the user made, by frame: each frame's shapes, in
+         * @description ## Dataset `dataset`'s annotations that the user made, by frame: each frame's shapes, in
+         *
+         *     Dataset `dataset`'s annotations that the user made, by frame: each frame's shapes, in
+         *     pixels from its top left corner.
+         *
+         *     ## Important note
+         *
+         *     This `POST` request starts an action: the server may carry on after answering. The answer is always a 201 with the invocation, whose `href` can be polled to follow it, and whose `output` link gives the result when it has completed.
+         */
+        post: operations["start_action_workspace_annotations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspace/changed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A frame's annotations saved or deleted.
+         * @description ## A frame's annotations saved or deleted.
+         *
+         *     A frame's annotations saved or deleted.
+         *
+         *     Server-sent events: each event's data, as JSON in a `data:` line, following this schema:
+         *
+         *     ```json
+         *     {
+         *       "$ref": "#/components/schemas/workspace_changed_data"
+         *     }
+         *     ```
+         */
+        get: operations["subscribe_event_workspace_changed_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspace/delete_annotations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * All invocations of delete_annotations.
+         * @description List all the invocations of delete_annotations that the server is keeping, with their times and links.
+         */
+        get: operations["list_invocations_workspace_delete_annotations_get"];
+        put?: never;
+        /**
+         * Deletes the user's annotations of frame `frame` of dataset `dataset`, and tells of it if
+         * @description ## Deletes the user's annotations of frame `frame` of dataset `dataset`, and tells of it if
+         *
+         *     Deletes the user's annotations of frame `frame` of dataset `dataset`, and tells of it if
+         *     there were any: whether there were.
+         *
+         *     ## Important note
+         *
+         *     This `POST` request starts an action: the server may carry on after answering. The answer is always a 201 with the invocation, whose `href` can be polled to follow it, and whose `output` link gives the result when it has completed.
+         */
+        post: operations["start_action_workspace_delete_annotations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspace/measure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * All invocations of measure.
+         * @description List all the invocations of measure that the server is keeping, with their times and links.
+         */
+        get: operations["list_invocations_workspace_measure_get"];
+        put?: never;
+        /**
+         * Each of `shapes` on frame `frame` of dataset `dataset`, measured: its length or perimeter
+         * @description ## Each of `shapes` on frame `frame` of dataset `dataset`, measured: its length or perimeter
+         *
+         *     Each of `shapes` on frame `frame` of dataset `dataset`, measured: its length or perimeter
+         *     and its area, in pixels and µm from the dataset's pixel; each channel's intensity over the
+         *     pixels it covers of the frame as the viewer shows it; and, given table `table`, an
+         *     artifact with `x` and `y` columns in pixels, the count of its points in it. A frame the
+         *     dataset hasn't is not found; a shape that isn't within it, or a table that isn't one, is
+         *     refused.
+         *
+         *     ## Important note
+         *
+         *     This `POST` request starts an action: the server may carry on after answering. The answer is always a 201 with the invocation, whose `href` can be polled to follow it, and whose `output` link gives the result when it has completed.
+         */
+        post: operations["start_action_workspace_measure_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspace/save_annotations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * All invocations of save_annotations.
+         * @description List all the invocations of save_annotations that the server is keeping, with their times and links.
+         */
+        get: operations["list_invocations_workspace_save_annotations_get"];
+        put?: never;
+        /**
+         * Replaces the user's annotations of frame `frame` of dataset `dataset` with `shapes`, and
+         * @description ## Replaces the user's annotations of frame `frame` of dataset `dataset` with `shapes`, and
+         *
+         *     Replaces the user's annotations of frame `frame` of dataset `dataset` with `shapes`, and
+         *     tells of it: them, as kept; none if there are no shapes, which deletes the frame's.
+         *     A frame the dataset hasn't is not found; a shape that isn't within it is refused.
+         *
+         *     ## Important note
+         *
+         *     This `POST` request starts an action: the server may carry on after answering. The answer is always a 201 with the invocation, whose `href` can be polled to follow it, and whose `output` link gives the result when it has completed.
+         */
+        post: operations["start_action_workspace_save_annotations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspace/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Query All Actions
+         * @description The invocations of each action of `workspace`, newest first (`queryallactions`).
+         */
+        get: operations["query_all_actions_workspace_actions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspace/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Subscribe All Events
+         * @description Server-sent events: every event of `workspace`, named after it (`subscribeallevents`).
+         */
+        get: operations["subscribe_all_events_workspace_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspace/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Thing Description
+         * @description The W3C Thing Description of `workspace`: its properties, actions and events, and how to use them.
+         */
+        get: operations["things_workspace_workspace__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -10206,6 +10425,295 @@ export interface components {
             links?: components["schemas"]["LinkElement"][];
             input: components["schemas"]["workflows_run_input"];
             output?: components["schemas"]["workflows_run_output"] | null;
+            log: components["schemas"]["LogRecordModel"][];
+            error?: components["schemas"]["ProblemDetails"] | null;
+        };
+        workspace_annotations_input: {
+            dataset: string;
+        };
+        workspace_annotations_output: {
+            /** @description The frame, from 0. */
+            frame: number;
+            /** @description The artifact that keeps them. */
+            artifact: string;
+            /**
+             * Format: date-time
+             * @description When they were saved.
+             */
+            saved: string;
+            /** @description The shapes. */
+            shapes: {
+                /** @description Where it is. */
+                at: {
+                    /** @constant */
+                    shape: "point";
+                    /** @description Its x. */
+                    x: number;
+                    /** @description Its y. */
+                    y: number;
+                } | {
+                    /** @constant */
+                    shape: "line";
+                    /** @description Its points, each an x and a y. */
+                    points: number[][];
+                } | {
+                    /** @constant */
+                    shape: "polygon";
+                    /** @description Its points, each an x and a y. */
+                    points: number[][];
+                } | {
+                    /** @constant */
+                    shape: "box";
+                    /** @description Its left side. */
+                    x: number;
+                    /** @description Its top. */
+                    y: number;
+                    /** @description Its width. */
+                    width: number;
+                    /** @description Its height. */
+                    height: number;
+                };
+                /** @description What it is of. */
+                label?: string;
+                /** @description What else is known of it: numbers, text, true or false. */
+                properties?: {
+                    [key: string]: unknown;
+                };
+            }[];
+        }[];
+        workspace_annotations_invocation: {
+            status: components["schemas"]["InvocationStatus"];
+            /** Format: uuid */
+            id: string;
+            action: string;
+            /** Format: uri */
+            href: string;
+            timeStarted: string | null;
+            timeRequested: string | null;
+            timeCompleted: string | null;
+            links?: components["schemas"]["LinkElement"][];
+            input: components["schemas"]["workspace_annotations_input"];
+            output?: components["schemas"]["workspace_annotations_output"] | null;
+            log: components["schemas"]["LogRecordModel"][];
+            error?: components["schemas"]["ProblemDetails"] | null;
+        };
+        /** @description A frame whose annotations changed. */
+        workspace_changed_data: {
+            /** @description The dataset. */
+            dataset: string;
+            /** @description The frame, from 0. */
+            frame: number;
+        };
+        workspace_delete_annotations_input: {
+            dataset: string;
+            frame: number;
+        };
+        workspace_delete_annotations_output: boolean;
+        workspace_delete_annotations_invocation: {
+            status: components["schemas"]["InvocationStatus"];
+            /** Format: uuid */
+            id: string;
+            action: string;
+            /** Format: uri */
+            href: string;
+            timeStarted: string | null;
+            timeRequested: string | null;
+            timeCompleted: string | null;
+            links?: components["schemas"]["LinkElement"][];
+            input: components["schemas"]["workspace_delete_annotations_input"];
+            output?: components["schemas"]["workspace_delete_annotations_output"] | null;
+            log: components["schemas"]["LogRecordModel"][];
+            error?: components["schemas"]["ProblemDetails"] | null;
+        };
+        workspace_measure_input: {
+            dataset: string;
+            frame: number;
+            shapes: {
+                /** @description Where it is. */
+                at: {
+                    /** @constant */
+                    shape: "point";
+                    /** @description Its x. */
+                    x: number;
+                    /** @description Its y. */
+                    y: number;
+                } | {
+                    /** @constant */
+                    shape: "line";
+                    /** @description Its points, each an x and a y. */
+                    points: number[][];
+                } | {
+                    /** @constant */
+                    shape: "polygon";
+                    /** @description Its points, each an x and a y. */
+                    points: number[][];
+                } | {
+                    /** @constant */
+                    shape: "box";
+                    /** @description Its left side. */
+                    x: number;
+                    /** @description Its top. */
+                    y: number;
+                    /** @description Its width. */
+                    width: number;
+                    /** @description Its height. */
+                    height: number;
+                };
+                /** @description What it is of. */
+                label?: string;
+                /** @description What else is known of it: numbers, text, true or false. */
+                properties?: {
+                    [key: string]: unknown;
+                };
+            }[];
+            table?: string | null;
+        };
+        workspace_measure_output: {
+            /** @description Its length, pixels: a line's, or a polygon's or a box's perimeter; none for a point. */
+            length_px?: number | null;
+            /** @description Its length, µm. */
+            length_um?: number | null;
+            /** @description Its area, pixels: a polygon's or a box's; none for a point or a line. */
+            area_px?: number | null;
+            /** @description Its area, µm². */
+            area_um2?: number | null;
+            /** @description The pixels its intensity is of. */
+            pixels: number;
+            /** @description Each channel's intensity, none if it covers no pixel of the frame. */
+            intensity: {
+                /** @description The mean. */
+                mean: number;
+                /** @description The standard deviation, of the pixels themselves. */
+                std: number;
+                /** @description The least. */
+                min: number;
+                /** @description The most. */
+                max: number;
+            }[];
+            /** @description The table's points in it: a polygon's or a box's, when a table is given. */
+            count?: number | null;
+        }[];
+        workspace_measure_invocation: {
+            status: components["schemas"]["InvocationStatus"];
+            /** Format: uuid */
+            id: string;
+            action: string;
+            /** Format: uri */
+            href: string;
+            timeStarted: string | null;
+            timeRequested: string | null;
+            timeCompleted: string | null;
+            links?: components["schemas"]["LinkElement"][];
+            input: components["schemas"]["workspace_measure_input"];
+            output?: components["schemas"]["workspace_measure_output"] | null;
+            log: components["schemas"]["LogRecordModel"][];
+            error?: components["schemas"]["ProblemDetails"] | null;
+        };
+        workspace_save_annotations_input: {
+            dataset: string;
+            frame: number;
+            shapes: {
+                /** @description Where it is. */
+                at: {
+                    /** @constant */
+                    shape: "point";
+                    /** @description Its x. */
+                    x: number;
+                    /** @description Its y. */
+                    y: number;
+                } | {
+                    /** @constant */
+                    shape: "line";
+                    /** @description Its points, each an x and a y. */
+                    points: number[][];
+                } | {
+                    /** @constant */
+                    shape: "polygon";
+                    /** @description Its points, each an x and a y. */
+                    points: number[][];
+                } | {
+                    /** @constant */
+                    shape: "box";
+                    /** @description Its left side. */
+                    x: number;
+                    /** @description Its top. */
+                    y: number;
+                    /** @description Its width. */
+                    width: number;
+                    /** @description Its height. */
+                    height: number;
+                };
+                /** @description What it is of. */
+                label?: string;
+                /** @description What else is known of it: numbers, text, true or false. */
+                properties?: {
+                    [key: string]: unknown;
+                };
+            }[];
+        };
+        workspace_save_annotations_output: {
+            /** @description The frame, from 0. */
+            frame: number;
+            /** @description The artifact that keeps them. */
+            artifact: string;
+            /**
+             * Format: date-time
+             * @description When they were saved.
+             */
+            saved: string;
+            /** @description The shapes. */
+            shapes: {
+                /** @description Where it is. */
+                at: {
+                    /** @constant */
+                    shape: "point";
+                    /** @description Its x. */
+                    x: number;
+                    /** @description Its y. */
+                    y: number;
+                } | {
+                    /** @constant */
+                    shape: "line";
+                    /** @description Its points, each an x and a y. */
+                    points: number[][];
+                } | {
+                    /** @constant */
+                    shape: "polygon";
+                    /** @description Its points, each an x and a y. */
+                    points: number[][];
+                } | {
+                    /** @constant */
+                    shape: "box";
+                    /** @description Its left side. */
+                    x: number;
+                    /** @description Its top. */
+                    y: number;
+                    /** @description Its width. */
+                    width: number;
+                    /** @description Its height. */
+                    height: number;
+                };
+                /** @description What it is of. */
+                label?: string;
+                /** @description What else is known of it: numbers, text, true or false. */
+                properties?: {
+                    [key: string]: unknown;
+                };
+            }[];
+        } | null;
+        workspace_save_annotations_invocation: {
+            status: components["schemas"]["InvocationStatus"];
+            /** Format: uuid */
+            id: string;
+            action: string;
+            /** Format: uri */
+            href: string;
+            timeStarted: string | null;
+            timeRequested: string | null;
+            timeCompleted: string | null;
+            links?: components["schemas"]["LinkElement"][];
+            input: components["schemas"]["workspace_save_annotations_input"];
+            output?: components["schemas"]["workspace_save_annotations_output"] | null;
             log: components["schemas"]["LogRecordModel"][];
             error?: components["schemas"]["ProblemDetails"] | null;
         };
@@ -17372,6 +17880,336 @@ export interface operations {
         };
     };
     things_workflows_workflows__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThingDescription"];
+                };
+            };
+        };
+    };
+    list_invocations_workspace_annotations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A list of every invocation of annotations. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvocationSummary"][];
+                };
+            };
+        };
+    };
+    start_action_workspace_annotations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["workspace_annotations_input"];
+            };
+        };
+        responses: {
+            /** @description Action completed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["workspace_annotations_output"];
+                };
+            };
+            /** @description Action has been invoked (and may still be running). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["workspace_annotations_invocation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    subscribe_event_workspace_changed_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Server-sent events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+        };
+    };
+    list_invocations_workspace_delete_annotations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A list of every invocation of delete_annotations. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvocationSummary"][];
+                };
+            };
+        };
+    };
+    start_action_workspace_delete_annotations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["workspace_delete_annotations_input"];
+            };
+        };
+        responses: {
+            /** @description Action completed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["workspace_delete_annotations_output"];
+                };
+            };
+            /** @description Action has been invoked (and may still be running). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["workspace_delete_annotations_invocation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_invocations_workspace_measure_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A list of every invocation of measure. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvocationSummary"][];
+                };
+            };
+        };
+    };
+    start_action_workspace_measure_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["workspace_measure_input"];
+            };
+        };
+        responses: {
+            /** @description Action completed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["workspace_measure_output"];
+                };
+            };
+            /** @description Action has been invoked (and may still be running). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["workspace_measure_invocation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_invocations_workspace_save_annotations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A list of every invocation of save_annotations. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvocationSummary"][];
+                };
+            };
+        };
+    };
+    start_action_workspace_save_annotations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["workspace_save_annotations_input"];
+            };
+        };
+        responses: {
+            /** @description Action completed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["workspace_save_annotations_output"];
+                };
+            };
+            /** @description Action has been invoked (and may still be running). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["workspace_save_annotations_invocation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    query_all_actions_workspace_actions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: components["schemas"]["InvocationSummary"][];
+                    };
+                };
+            };
+        };
+    };
+    subscribe_all_events_workspace_events_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Server-sent events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+        };
+    };
+    things_workspace_workspace__get: {
         parameters: {
             query?: never;
             header?: never;

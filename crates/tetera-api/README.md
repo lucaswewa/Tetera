@@ -646,3 +646,18 @@ Without, what export writes is read back:
 4. The frame's thumbnail, a colour JPEG, is imported as well.
 
 `-- --smoke` captures from a sensor of 912 × 608.
+
+## Annotations and measurements
+
+```bash
+cargo run --release -p tetera-api --example annotations
+```
+
+Shapes drawn on a frame, kept by the server through the `workspace` Thing, and measured (P4.10a, ADR-0044):
+
+1. A frame is captured.
+2. A box and a triangle are saved on it, the box's corners clockwise as the frame shows them and the triangle's points the other way round, with `workspace.save_annotations`. They are kept as an `annotations` artifact of the frame whose maker is the user; the next save of the frame replaces it.
+3. `workspace.measure` gives each one's perimeter and area, in pixels and in µm from the dataset's pixel, and each channel's mean and deviation over the pixels it covers, on the frame developed as deep zoom shows it. The areas must be the box's sides multiplied and half the triangle's base by its height, whichever way round its points go.
+4. The server stops and starts again on the same data root, and `workspace.annotations` gives the same shapes back.
+
+`-- --smoke` takes the simulator's small sensor. Both take under two seconds on the CPU.

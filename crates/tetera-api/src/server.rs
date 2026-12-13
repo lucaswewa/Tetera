@@ -103,7 +103,7 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const CAMERA: &str = "camera";
 
 /// The names the Things are served under.
-pub const THINGS: [&str; 20] = [
+pub const THINGS: [&str; 21] = [
     "system",
     "simulation",
     CAMERA,
@@ -124,6 +124,7 @@ pub const THINGS: [&str; 20] = [
     "power",
     "extensions",
     "workflows",
+    "workspace",
 ];
 
 /// The server for `instrument`, its settings under `roots`, its jobs as `JobsOptions`' defaults.
@@ -321,6 +322,8 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
         registry: registry.clone(),
         compute: Arc::new(tetera_compute::Compute::cpu_only()?),
     };
+    // The same for the workspace's measurements (P4.10a).
+    let developing = Arc::new(developer.clone());
     let zoom = crate::zoom::routes(store.clone(), developer, &roots.scratch, zoom)?;
     let volumes = crate::volume::routes(store.clone());
     let web = web.map_or_else(Router::new, crate::web::routes);
@@ -339,6 +342,7 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
         .service(extensions.clone())
         .service(uploads)
         .service(registry)
+        .service(developing)
         .thing(THINGS[0], System::default())
         .thing(THINGS[1], Simulation::default())
         .thing(THINGS[2], CameraThing::default())
@@ -362,6 +366,7 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
             THINGS[19],
             crate::workflows::WorkflowsThing::new(workflow_grace),
         )
+        .thing(THINGS[20], crate::workspace::WorkspaceThing::default())
         .merge(media)
         .merge(zoom)
         .merge(volumes)

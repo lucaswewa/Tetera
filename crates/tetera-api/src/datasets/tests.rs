@@ -18,7 +18,7 @@ use tetera_store::{DatasetSpec, Maker, NewArtifact, Pixels, Samples, Store};
 
 /// The server on the test's own roots, one compute job at a time: its client, its store and
 /// its job service.
-pub(super) async fn bench(scratch: &Scratch) -> (TestClient, Arc<Store>, Arc<JobService>) {
+pub(crate) async fn bench(scratch: &Scratch) -> (TestClient, Arc<Store>, Arc<JobService>) {
     let roots = Roots::make(scratch.0.join("data"), scratch.0.join("scratch")).unwrap();
     let service = build_with(
         Arc::new(instrument()),
@@ -38,7 +38,7 @@ pub(super) async fn bench(scratch: &Scratch) -> (TestClient, Arc<Store>, Arc<Job
 }
 
 /// An RGB dataset of three 64 × 48 frames in project `p`: its id.
-pub(super) fn rgb(store: &Store) -> String {
+pub(crate) fn rgb(store: &Store) -> String {
     let _ = store.create_project("p");
     let spec = DatasetSpec {
         name: "a result".into(),
