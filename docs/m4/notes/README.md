@@ -38,8 +38,8 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P4.07b | A scan run | Done | [P4.07b](P4.07b-a-scan-run.md) |
 | P4.07b′ | Autofocus, and its curve | Done | [P4.07b′](P4.07b2-autofocus-and-its-curve.md) |
 | P4.07b″ | Halt ends the job | Done | [P4.07b″](P4.07b3-halt-ends-the-job.md) |
-| P4.07c | A form from a schema | In review | [P4.07c](P4.07c-a-form-from-a-schema.md) |
-| P4.07c′ | The extensions' workflows and panels | Not started | |
+| P4.07c | A form from a schema | Done | [P4.07c](P4.07c-a-form-from-a-schema.md) |
+| P4.07c′ | The extensions' workflows and panels | In review | [P4.07c′](P4.07c2-the-extensions-workflows.md) |
 | P4.08a | Projects and their datasets | Not started | |
 | P4.08b | The viewer | Not started | |
 | P4.08c | Import, export, and Checkpoint F | Not started | |

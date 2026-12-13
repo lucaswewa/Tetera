@@ -20,6 +20,14 @@ const props = defineProps<{
 const value = defineModel<Value>()
 const { t } = useI18n()
 
+/** The form's own field: what is said of it, its page says; of one kind alone, its name is the
+ * form's, as a field has one. */
+const root = computed<Field>(() => {
+  const { field, label } = props
+  const named = field.kind === 'object' || field.kind === 'variants'
+  return { ...field, hint: undefined, label: named ? '' : label }
+})
+
 const unsettled = reactive(new Set<string>())
 /** Whether it was to be sent: what it lacks is said from then on. */
 const tried = ref(false)
@@ -61,7 +69,7 @@ defineExpose({ check })
 <template>
   <fieldset ref="form" class="form" :disabled="disabled" :aria-label="label">
     <p class="refused" role="alert">{{ refusedAt === undefined ? refused : '' }}</p>
-    <SchemaField v-model="value" :field="{ ...field, hint: undefined }" path="" />
+    <SchemaField v-model="value" :field="root" path="" />
   </fieldset>
 </template>
 

@@ -188,6 +188,14 @@ describe('a form from a schema', () => {
     expect(all.value()).toEqual({ at: 'every', tiles: 3 })
   })
 
+  it('may be of a schema that says nothing: JSON, named as the form is', async () => {
+    const all = show({})
+    const input = all.form.get('textarea')
+    expect(all.form.get(`label[for="${input.attributes('id')}"]`).text()).toBe('The form')
+    await all.type('', '{"a": 1}')
+    expect(all.value()).toEqual({ a: 1 })
+  })
+
   it('puts the rest under More settings, if some are required and it hides two or more', () => {
     const under = (properties: string[], required: string[]) => {
       const every = Object.fromEntries(properties.map((name) => [name, { type: 'number' }]))

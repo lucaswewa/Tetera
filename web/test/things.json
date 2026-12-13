@@ -1146,6 +1146,70 @@
       },
       "actions": {},
       "events": {}
+    },
+    "workflows": {
+      "id": "urn:uuid:8319b13c-ac8c-5ca7-8119-91175be075be",
+      "title": "WorkflowsThing",
+      "description": "The extensions' workflows.",
+      "forms": [
+        {
+          "href": "/workflows/properties",
+          "op": ["readallproperties"]
+        },
+        {
+          "href": "/workflows/actions",
+          "op": ["queryallactions"]
+        }
+      ],
+      "properties": {
+        "catalogue": {
+          "description": "The loaded extensions' workflows: each one's id, what it does, its parameters' schema,\nand the extension it is from.",
+          "title": "The loaded extensions' workflows: each one's id, what it does, its parameters' schema,",
+          "writeOnly": false,
+          "readOnly": true,
+          "type": "array",
+          "forms": [
+            {
+              "href": "/workflows/catalogue",
+              "op": ["readproperty"]
+            }
+          ]
+        }
+      },
+      "actions": {},
+      "events": {}
+    },
+    "extensions": {
+      "id": "urn:uuid:636c6987-e1c1-51aa-bfc0-3f1d60500459",
+      "title": "ExtensionsThing",
+      "description": "The installed extensions.",
+      "forms": [
+        {
+          "href": "/extensions/properties",
+          "op": ["readallproperties"]
+        },
+        {
+          "href": "/extensions/actions",
+          "op": ["queryallactions"]
+        }
+      ],
+      "properties": {
+        "panels": {
+          "description": "The panels of the extensions that this start loaded: each one's extension, where it goes,\nits form, its buttons, and the artifacts it shows.",
+          "title": "The panels of the extensions that this start loaded: each one's extension, where it goes,",
+          "writeOnly": false,
+          "readOnly": true,
+          "type": "array",
+          "forms": [
+            {
+              "href": "/extensions/panels",
+              "op": ["readproperty"]
+            }
+          ]
+        }
+      },
+      "actions": {},
+      "events": {}
     }
   }
 }

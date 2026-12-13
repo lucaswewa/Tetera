@@ -1,7 +1,10 @@
-// The fixture extension `ext-fixture-artifacts` (P2.07a′), packed and installed on a spec's
-// server (P4.03a′), as the Rust examples install it: its workflow `fixture.keeps` makes the
-// pyramids and volumes its parameters say, which no Thing of the server's own makes. Its
-// library is the workspace's debug build, which the gate's `web server` step builds.
+// The fixture extensions, packed and installed on a spec's server (P4.03a′), as the Rust examples
+// install them. `ext-fixture-artifacts` (P2.07a′): its workflow `fixture.keeps` makes the
+// pyramids and volumes its parameters say, which no Thing of the server's own makes.
+// `ext-fixture-workflow` (P2.07b): its workflow `fixture.does` does as its parameters, a `oneOf`,
+// say, and it is given a panel for the Scan tab here (P4.07c′), as no extension of the
+// repository's has one. Their libraries are the workspace's debug build, which the gate's
+// `web server` step builds.
 
 import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -13,6 +16,42 @@ const repository = resolve(import.meta.dirname, '../..')
 export const library =
   process.env.TETERA_FIXTURE_ARTIFACTS ??
   join(repository, 'target/debug/libext_fixture_artifacts.so')
+
+/** The workflow fixture's manifest, as `crates/tetera-api`'s tests give it, with a panel. */
+const DOES = `id = "org.example.workflow"
+name = "Workflow"
+publisher = "Example"
+version = "0.1.0"
+license = "MIT"
+description = "A workflow that does as its parameters say."
+extension-api = "^1"
+kind = "rust"
+permissions = ["instrument"]
+
+[provides]
+workflows = ["fixture.does"]
+panels = ["fixture.panel"]
+
+[rust]
+library = "lib/libext_fixture_workflow.so"
+`
+
+/** Its panel, for the Scan tab: two of its workflow's variants, neither field required, so that
+ * the server, not the form, says when `x` is missing. */
+const PANEL = {
+  id: 'fixture.panel',
+  title: 'A tour',
+  summary: 'Takes the microscope about.',
+  tab: 'scan',
+  form: {
+    type: 'object',
+    properties: {
+      does: { type: 'string', enum: ['nothing', 'tour'], default: 'tour' },
+      x: { type: 'number', title: 'Where to, in x' },
+    },
+  },
+  actions: [{ id: 'do', label: 'Do it', workflow: 'fixture.does' }],
+}
 
 /** Its manifest, as the Rust example `volume-routes` gives it. */
 const MANIFEST = `id = "org.example.artifacts"
@@ -31,6 +70,18 @@ workflows = ["fixture.keeps"]
 [rust]
 library = "lib/libext_fixture_artifacts.so"
 `
+
+/** The recipe its tour reads a frame through, as the Rust example `instrument` has it. */
+export const VIEW = {
+  name: 'view',
+  inputs: { raw: { kind: 'raw' } },
+  nodes: [
+    { id: 'small', node: 'tetera.bin', params: { factor: 2 }, inputs: { raw: 'raw' } },
+    { id: 'rgb', node: 'tetera.demosaic', inputs: { raw: 'raw' } },
+    { id: 'stats', node: 'tetera.statistics', inputs: { image: 'rgb.image' } },
+  ],
+  outputs: { small: 'small.raw', stats: 'stats.table' },
+}
 
 /** A zip of `files`, each stored as it is: what a package is (ADR-0025). */
 export function zip(files: Record<string, Uint8Array>): Uint8Array<ArrayBuffer> {
@@ -92,9 +143,25 @@ export async function fixturePackage(): Promise<Uint8Array<ArrayBuffer>> {
   })
 }
 
-/** Installs the fixture on the server at `url`: it loads at the server's next start. */
-export async function installFixture(url: string): Promise<void> {
-  const body = await fixturePackage()
+/** The workflow fixture's package. */
+export async function workflowPackage(): Promise<Uint8Array<ArrayBuffer>> {
+  const file = 'libext_fixture_workflow.so'
+  const built = await readFile(join(repository, 'target/debug', file)).catch((e: unknown) => {
+    const why = e instanceof Error ? e.message : String(e)
+    throw new Error(`${why}: build it with cargo build -p ext-fixture-workflow`)
+  })
+  const text = (what: string) => new TextEncoder().encode(what)
+  return zip({
+    'manifest.toml': text(DOES),
+    [`lib/${file}`]: new Uint8Array(built),
+    'panels/fixture.panel.json': text(JSON.stringify(PANEL)),
+  })
+}
+
+/** Installs the fixture, or the package given, on the server at `url`: it loads at the server's
+ * next start. */
+export async function installFixture(url: string, given?: Uint8Array<ArrayBuffer>): Promise<void> {
+  const body = given ?? (await fixturePackage())
   const answer = await fetch(`${url}/extensions/packages`, {
     method: 'POST',
     headers: { 'content-type': 'application/octet-stream' },

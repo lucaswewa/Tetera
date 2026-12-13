@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The Scan workflow tab (P4.07a): the scan's form, and beside it, so it stays in sight however
+// Tetera's own scan, in the Scan workflow tab (P4.07a): the scan's form, and beside it, so it stays in sight however
 // long the form is, what the scan will take: the server's plan. It is asked as the tab opens, and
 // again 300 ms after the last change to anything it is made from: the form, where the stage is,
 // the objective, its pixel size, the live view's exposure, and the server, back after being lost.
@@ -138,6 +138,7 @@ onScopeDispose(() => scan.stop())
   <PaneLayout :held="runs.busy ? t('scan.form') : undefined">
     <template #pane>
       <h1>{{ t('tabs.scan.title') }}</h1>
+      <slot name="what" />
       <p v-if="at === undefined || caps === undefined || !isPlaced(scan.form)" class="waiting">
         {{ t('scan.waiting') }}
       </p>

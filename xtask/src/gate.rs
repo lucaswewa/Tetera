@@ -528,18 +528,16 @@ fn web_steps(opts: &Options, reach: &Reach) -> Vec<Step> {
             xtask("advisories"),
         ));
         // The debug server: the API's document comes from it (P4.03a), and the specs serve it;
-        // and the fixture extension the media spec installs on its server (P4.03a′).
-        let server = [
-            "build",
-            "--locked",
-            "-p",
-            crate::e2e::SERVER,
-            "-p",
-            crate::e2e::FIXTURE,
-        ];
+        // and the fixture extensions two specs install on theirs (P4.03a′, P4.07c′).
+        let mut server = vec!["build", "--locked", "-p", crate::e2e::SERVER];
+        server.extend(
+            crate::e2e::FIXTURES
+                .iter()
+                .flat_map(|fixture| ["-p", *fixture]),
+        );
         steps.push(Step::new(
             "web server",
-            "the debug server: the API's document, and each spec's servers; and the fixture extension the media spec installs",
+            "the debug server: the API's document, and each spec's servers; and the fixture extensions two specs install",
             cargo(&server),
         ));
         steps.push(Step::new(
@@ -1002,7 +1000,7 @@ mod tests {
                 &cargo(&["xtask", "web", "licences"])
             );
             // The API's types, whatever the change reaches of the app: the server's document is
-            // made by the server built before them, with the fixture the media spec installs.
+            // made by the server built before them, with the fixtures two specs install.
             assert_eq!(
                 action(&steps, "web server"),
                 &cargo(&[
@@ -1011,7 +1009,9 @@ mod tests {
                     "-p",
                     "tetera-server",
                     "-p",
-                    "ext-fixture-artifacts"
+                    "ext-fixture-artifacts",
+                    "-p",
+                    "ext-fixture-workflow"
                 ])
             );
             assert_eq!(
@@ -1051,6 +1051,8 @@ mod tests {
             "tetera-server",
             "-p",
             "ext-fixture-artifacts",
+            "-p",
+            "ext-fixture-workflow",
         ];
         assert_eq!(action(&steps, "web server"), &cargo(&server));
         assert_eq!(

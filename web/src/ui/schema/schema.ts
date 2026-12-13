@@ -217,7 +217,9 @@ export const isValues = (value: Value): value is Values =>
 /** What `field` starts from: its default, with what that leaves to others' defaults; unset, if it
  * may be; or nothing typed. */
 export function initial(field: Field): Value {
-  if (field.start !== undefined) return filledIn(field, structuredClone(field.start))
+  // A copy by its JSON: `structuredClone` refuses what a Thing's property gives, which is reactive.
+  if (field.start !== undefined)
+    return filledIn(field, JSON.parse(JSON.stringify(field.start)) as Json)
   return field.unset === undefined ? blank(field) : field.unset === 'null' ? null : undefined
 }
 

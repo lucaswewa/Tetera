@@ -31,15 +31,15 @@ pub const CONFIGS: &str = "configs/";
 /// The package whose reach, with what it depends on, reaches every spec.
 pub const SERVER: &str = "tetera-server";
 
-/// The fixture extension the media spec installs on its server (P4.03a′): its reach, as the
-/// server's, reaches every spec.
-pub const FIXTURE: &str = "ext-fixture-artifacts";
+/// The fixture extensions the specs install on their servers, the media spec's (P4.03a′) and the
+/// workflows spec's (P4.07c′): their reach, as the server's, reaches every spec.
+pub const FIXTURES: [&str; 2] = ["ext-fixture-artifacts", "ext-fixture-workflow"];
 
 /// Why the change reaches every spec through a package it reaches, `packages` each with why:
-/// the server's why, or the fixture extension's.
+/// the server's why, or the first fixture extension's.
 pub fn server_reached(packages: &std::collections::BTreeMap<String, String>) -> Option<&str> {
-    [SERVER, FIXTURE]
-        .iter()
+    std::iter::once(&SERVER)
+        .chain(&FIXTURES)
         .find_map(|package| packages.get(*package))
         .map(String::as_str)
 }
@@ -250,6 +250,10 @@ mod tests {
         assert_eq!(
             reached(&[("ext-fixture-artifacts", "b"), ("tetera-server", "a")]),
             Some("a".to_string())
+        );
+        assert_eq!(
+            reached(&[("ext-fixture-workflow", "changed: lib.rs")]),
+            Some("changed: lib.rs".to_string())
         );
     }
 
