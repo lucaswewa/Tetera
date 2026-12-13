@@ -31,7 +31,17 @@ const strings = () =>
           opening: 'opening {name}',
           noName: 'no name',
           taken: 'taken',
-          from: 'from {source}',
+          nothing: 'nothing',
+          feedOf: '{port} of {id}',
+          outputFrom: 'feeds {name}',
+          parameters: 'parameters',
+          noParameters: 'none',
+          version: 'version',
+          latest: 'latest {version}',
+          versionMissing: '{version} missing',
+          lacking: 'lacks {fields}',
+          addOutput: 'add output',
+          json: 'json',
           unfed: { nothing: 'unfed', gone: '{source} gone', later: '{source} later' },
           notANode: 'not a node',
           moveUp: 'up {id}',
@@ -98,8 +108,10 @@ function parts(shown: VueWrapper) {
     unfed: () =>
       shown.findAll('[data-unfed]').map((one) => {
         const at = one.element.closest('[data-step], [data-output]') as HTMLElement
-        return `${at.dataset.step ?? at.dataset.output}: ${one.text()}`
+        return `${at.dataset.step ?? at.dataset.output}: ${one.get('.why').text()}`
       }),
+    /** What feeds what `selector` finds, as its chooser shows it. */
+    source: (selector: string) => shown.get(`${selector} [role="combobox"]`).text(),
     focused: () => {
       const at = document.activeElement as HTMLElement | null
       const part = at?.closest<HTMLElement>('[data-step], [data-input], [data-output]')
@@ -208,7 +220,7 @@ describe('the library', () => {
 
 describe('the editor', () => {
   it('adds, renames, retypes and removes inputs, a name refused while it is wrong', async () => {
-    const { shown, press, name, focused, key } = await tab(
+    const { shown, press, name, focused, key, source, unfed } = await tab(
       pipelineWorld(),
       '/workspace/crop and measure',
     )
@@ -234,7 +246,7 @@ describe('the editor', () => {
     await name('[data-input="frame"]', 'picture')
     expect(inputs()).toEqual(['picture', 'input'])
     expect(focused()).toBe('picture')
-    expect(shown.get('[data-step="crop"] [data-port="image"]').text()).toBe('from picture')
+    expect(source('[data-step="crop"] [data-port="image"]')).toBe('picture')
     // Retyped: a raw frame, then an image again, as it starts.
     const kind = () => shown.get('[data-input="input"]').findAllComponents(Select)[0]!
     kind().vm.$emit('update:modelValue', 'raw')
@@ -256,7 +268,7 @@ describe('the editor', () => {
     // Removed: what used it is marked.
     await press('remove input picture')
     expect(inputs()).toEqual(['input'])
-    expect(shown.get('[data-step="crop"] [data-port="image"]').text()).toBe('picture gone')
+    expect(unfed()).toEqual(['crop: picture gone'])
   })
 
   it('adds a step from the palette, searched, the focus on it once added', async () => {
@@ -270,7 +282,7 @@ describe('the editor', () => {
     ]
     let go = () => {}
     world.world.catalogueAfter = new Promise<void>((resolve) => (go = resolve))
-    const { shown, button, press, steps, focused, key } = await tab(
+    const { shown, button, press, steps, focused, key, source, unfed } = await tab(
       world,
       '/workspace/crop and measure',
     )
@@ -320,17 +332,18 @@ describe('the editor', () => {
     await flushPromises()
     expect(steps()).toEqual(['crop', 'measure', 'crop_2'])
     expect(focused()).toBe('crop_2')
-    expect(shown.get('[data-step="crop_2"] [data-port="image"]').text()).toBe('unfed')
+    expect(unfed()).toEqual(['crop_2: unfed'])
+    expect(source('[data-step="crop_2"] [data-port="image"]')).toBe('nothing')
   })
 
   it('renames steps, what used them following, an id refused while it is another’s', async () => {
-    const { shown, press, name, steps, focused, key } = await tab(
+    const { shown, press, name, steps, focused, key, source } = await tab(
       pipelineWorld(),
       '/workspace/crop and measure',
     )
-    // Its parameters as they are, where it has any.
-    expect(shown.get('[data-step="crop"] .params').text()).toContain('"width":256')
-    expect(shown.find('[data-step="measure"] .params').exists()).toBe(false)
+    // Its parameters as they are, or that it takes none.
+    expect(shown.get('[data-parameters="crop"] summary').text()).toContain('"width":256')
+    expect(shown.get('[data-parameters="measure"]').text()).toBe('parametersnone')
     await name('[data-step="crop"]', 'frame')
     expect(shown.get('[data-step="crop"] .part-name').text()).toContain('taken')
     // Its own id is no other's.
@@ -339,8 +352,8 @@ describe('the editor', () => {
     await name('[data-step="crop"]', 'cut')
     expect(steps()).toEqual(['cut', 'measure'])
     expect(focused()).toBe('cut')
-    expect(shown.get('[data-step="measure"] [data-port="image"]').text()).toBe('from cut.image')
-    expect(shown.get('[data-output="cropped"] .source').text()).toBe('from cut.image')
+    expect(source('[data-step="measure"] [data-port="image"]')).toBe('cut.image')
+    expect(source('[data-output="cropped"]')).toBe('cut.image')
     // The id it gave up taken by a new step: each its own.
     await press('add step')
     await shown.get('[data-node="tetera.crop"]').trigger('click')
@@ -454,5 +467,170 @@ describe('the editor', () => {
     await key('z', { ctrlKey: true, altKey: true })
     expect(steps()).toEqual(['look'])
     await nextTick()
+  })
+})
+
+describe('a step fed and set', () => {
+  /** The values a chooser offers, in order. */
+  const offered = (shown: VueWrapper, selector: string) =>
+    (shown.get(selector).getComponent(Select).props('options') as readonly { value: string }[]).map(
+      ({ value }) => value,
+    )
+  const choose = async (shown: VueWrapper, selector: string, value: string) => {
+    shown.get(selector).getComponent(Select).vm.$emit('update:modelValue', value)
+    await flushPromises()
+  }
+  /** The recipe as the page's JSON has it. */
+  const json = (shown: VueWrapper) =>
+    JSON.parse(shown.get('.recipe-json pre').text()) as {
+      nodes: { id: string; version?: number; params: object; inputs: object }[]
+      outputs: object
+    }
+
+  it('feeds a step’s input only from what is of a type it takes, above it', async () => {
+    const { shown, press, steps, unfed, source } = await tab(
+      pipelineWorld(),
+      '/workspace/raw-to-colour',
+    )
+    expect(steps()).toEqual(['less_dark', 'even', 'rgb', 'colour'])
+    // Demosaicking takes a raw frame: the recipe's three, and the raw steps above it.
+    const rgb = '[data-step="rgb"] [data-port="raw"]'
+    expect(offered(shown, rgb)).toEqual(['.', 'raw', 'dark', 'flat', 'less_dark.raw', 'even.raw'])
+    // Colour takes an image: only the demosaicked one.
+    const colour = '[data-step="colour"] [data-port="image"]'
+    expect(offered(shown, colour)).toEqual(['.', 'rgb.image'])
+    await choose(shown, rgb, 'less_dark.raw')
+    expect(source(rgb)).toBe('less_dark.raw')
+    expect(shown.find(`${rgb} .why`).exists()).toBe(false)
+    expect(json(shown).nodes[2]!.inputs).toEqual({ raw: 'less_dark.raw' })
+    // Fed by nothing: marked.
+    await choose(shown, colour, '.')
+    expect(unfed()).toEqual(['colour: unfed'])
+    expect(json(shown).nodes[3]!.inputs).toEqual({})
+    // What feeds it now kept among the choices when it isn't offered: the demosaicked image gone.
+    await press('undo')
+    await press('remove rgb')
+    expect(offered(shown, colour)).toEqual(['.', 'rgb.image'])
+    expect(unfed()).toEqual(['colour: rgb.image gone'])
+  })
+
+  it('chooses what feeds each output, and adds one from the last step’s output', async () => {
+    const { shown, press, focused, source } = await tab(
+      pipelineWorld(),
+      '/workspace/crop and measure',
+    )
+    expect(offered(shown, '[data-output="cropped"]')).toEqual(['crop.image', 'measure.table'])
+    await choose(shown, '[data-output="cropped"]', 'measure.table')
+    expect(source('[data-output="cropped"]')).toBe('measure.table')
+    expect(json(shown).outputs).toEqual({ statistics: 'measure.table', cropped: 'measure.table' })
+    await press('add output')
+    expect(focused()).toBe('output')
+    expect(source('[data-output="output"]')).toBe('measure.table')
+    await press('add output')
+    expect(Object.keys(json(shown).outputs)).toEqual([
+      'statistics',
+      'cropped',
+      'output',
+      'output_2',
+    ])
+    // Without a step, nothing to add from.
+    const bare = await tab(pipelineWorld())
+    await bare.press('new')
+    expect(bare.button('add output').attributes('disabled')).toBeDefined()
+  })
+
+  it('sets a step’s parameters by its form once it lacks nothing, an undo putting them back', async () => {
+    const { shown, press, key } = await tab(pipelineWorld(), '/workspace/crop and measure')
+    const crop = '[data-parameters="crop"]'
+    const said = (at: string) => shown.get(`${at} summary code`).text()
+    const field = (at: string, name: string) =>
+      shown.get<HTMLInputElement>(`${at} [data-field="${name}"] input`)
+    const type = async (at: string, name: string, text: string) => {
+      await field(at, name).setValue(text)
+      await field(at, name).trigger('blur')
+      await flushPromises()
+    }
+    expect(field(crop, 'width').element.value).toBe('256')
+    await type(crop, 'width', '128')
+    expect(said(crop)).toBe('{"x":64,"y":64,"width":128,"height":256}')
+    await press('undo')
+    expect(said(crop)).toBe('{"x":64,"y":64,"width":256,"height":256}')
+    expect(field(crop, 'width').element.value).toBe('256')
+    // A new step's: not an edit until it lacks nothing.
+    await press('add step')
+    await shown.get('[data-node="tetera.crop"]').trigger('click')
+    await flushPromises()
+    const added = '[data-parameters="crop_2"]'
+    await type(added, 'x', '1')
+    expect(said(added)).toBe('{}')
+    expect(shown.get(`${added} .lacking`).text()).toBe('lacks y, Width, Height')
+    await type(added, 'y', '2')
+    await type(added, 'width', '3')
+    expect(json(shown).nodes[2]!.params).toEqual({})
+    await type(added, 'height', '4')
+    expect(said(added)).toBe('{"x":1,"y":2,"width":3,"height":4}')
+    expect(shown.find(`${added} .lacking`).exists()).toBe(false)
+    // Undone, the form is as the step is again.
+    shown.get<HTMLElement>('h2#recipe-heading').element.focus()
+    await key('z', { ctrlKey: true })
+    expect(said(added)).toBe('{}')
+    expect(field(added, 'x').element.value).toBe('')
+    expect(shown.get(`${added} .lacking`).text()).toBe('lacks x, y, Width, Height')
+    // What the schema says it is when left out, shown.
+    await press('add step')
+    await shown.get('[data-node="tetera.jpeg"]').trigger('click')
+    await flushPromises()
+    expect(field('[data-parameters="jpeg"]', 'quality').element.value).toBe('80')
+    expect(said('[data-parameters="jpeg"]')).toBe('{}')
+    await press('undo')
+    // The same values again aren't an edit.
+    await press('redo')
+    await type(added, 'x', '1')
+    await press('undo')
+    expect(said(added)).toBe('{}')
+  })
+
+  it('chooses a step’s version: the latest, or one the catalogue has', async () => {
+    const world = pipelineWorld()
+    const crop = world.world.catalogue.find(({ id }) => id === 'tetera.crop')!
+    // The catalogue's versions in any order.
+    world.world.catalogue = [{ ...crop, version: 2 }, ...world.world.catalogue]
+    const { shown } = await tab(world, '/workspace/crop and measure')
+    const version = '[data-step="crop"] .version'
+    const chooser = () => shown.get(version).getComponent(Select)
+    expect(chooser().props('modelValue')).toBe('1')
+    expect(chooser().props('options')).toEqual([
+      { value: 'latest', label: 'latest 2' },
+      { value: '1', label: '1' },
+      { value: '2', label: '2' },
+    ])
+    await choose(shown, version, 'latest')
+    expect(json(shown).nodes[0]).not.toHaveProperty('version')
+    await choose(shown, version, '2')
+    expect(json(shown).nodes[0]!.version).toBe(2)
+    // One the catalogue hasn't: kept, and said.
+    const old = pipelineWorld()
+    const recipe = old.world.recipes.find(({ listed }) => listed.name === 'crop and measure')!
+    recipe.recipe = {
+      ...recipe.recipe,
+      nodes: recipe.recipe.nodes.map((one) => (one.id === 'crop' ? { ...one, version: 3 } : one)),
+    }
+    const missing = await tab(old, '/workspace/crop and measure')
+    expect(missing.shown.get(version).getComponent(Select).props('options')).toContainEqual({
+      value: '3',
+      label: '3 missing',
+    })
+    // None given, as the server may say: the latest.
+    const unsaid = pipelineWorld()
+    const own = unsaid.world.recipes.find(({ listed }) => listed.name === 'crop and measure')!
+    own.recipe = {
+      ...own.recipe,
+      nodes: own.recipe.nodes.map((one) => (one.id === 'crop' ? { ...one, version: null } : one)),
+    }
+    // A node the catalogue hasn't: no versions to choose from.
+    unsaid.world.catalogue = unsaid.world.catalogue.filter(({ id }) => id !== 'tetera.statistics')
+    const latest = await tab(unsaid, '/workspace/crop and measure')
+    expect(latest.shown.get(version).getComponent(Select).props('modelValue')).toBe('latest')
+    expect(latest.shown.find('[data-step="measure"] .version').exists()).toBe(false)
   })
 })

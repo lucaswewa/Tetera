@@ -1,8 +1,11 @@
 // Recipes as the units edit them (P4.09a): the stock nodes' ports, as the server's catalogue gave
-// them at P4.09a (`cargo run -p tetera-pipeline --example recipe -- --catalogue`), their
-// parameters left out; and Tetera's own recipes, read from the files the server ships.
+// them at P4.09a (`cargo run -p tetera-pipeline --example recipe -- --catalogue`), and four of
+// their parameters' schemas as it gave them (P4.09a″, `parameters.json`): the crop's, required
+// integers; JPEG's, an optional integer; demosaicking's, a choice; and the statistics', none. The
+// rest take any parameters. And Tetera's own recipes, read from the files the server ships.
 import type { Catalogue, Entry } from '../src/features/recipes/ports'
 import type { PortType, Recipe } from '../src/features/recipes/recipe'
+import PARAMETERS from './parameters.json'
 
 type Port = [name: string, type: PortType, follows?: string]
 
@@ -27,7 +30,7 @@ export function entry(id: string, inputs: Port[], outputs: Port[], version = 1):
     summary: id,
     inputs: inputs.map(port),
     outputs: outputs.map(port),
-    parameters: {},
+    parameters: (PARAMETERS as Record<string, object>)[id] ?? {},
     backends: { cpu: true, cuda: false },
     fusable: false,
     stateful: false,

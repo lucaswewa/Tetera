@@ -1,7 +1,9 @@
 <script setup lang="ts">
 // The open recipe edited as a list (P4.09a′, Q39): its name and what it does; its inputs; its
-// steps in running order, added from the palette, renamed, moved and removed; its outputs. What an
-// edit leaves unfed is marked where it is. Undo and Redo by their buttons, or Ctrl+Z, and
+// steps in running order, added from the palette, renamed, moved and removed, each fed from what
+// may feed it, of a type it takes, at its version, and set by its parameters' form (P4.09a″); its
+// outputs, chosen and added; and the recipe as JSON. What an edit leaves unfed is marked where it
+// is. Undo and Redo by their buttons, or Ctrl+Z, and
 // Ctrl+Shift+Z or Ctrl+Y, anywhere in it but a text field, which keeps its own. The focus follows
 // what is edited: a step moved, the step after one removed, a step added; and the heading once
 // what had it is gone.
@@ -15,8 +17,9 @@ import { useEditor } from './editor'
 import { stableKeys } from './keys'
 import { useCatalogue } from './library'
 import NodePalette from './NodePalette.vue'
-import { entryOf } from './ports'
+import { entryOf, outputSources, sourcesFor, type Source } from './ports'
 import {
+  fed,
   freeId,
   movedStep,
   named,
@@ -24,11 +27,14 @@ import {
   summarised,
   unfed,
   withoutStep,
+  withParams,
   withStep,
+  withVersion,
   type Recipe,
   type Unfed,
 } from './recipe'
 import RecipeInputs from './RecipeInputs.vue'
+import RecipeJson from './RecipeJson.vue'
 import RecipeOutputs from './RecipeOutputs.vue'
 import RecipeStep from './RecipeStep.vue'
 
@@ -59,6 +65,28 @@ const marks = computed(() => {
   return { ports, outputs }
 })
 const NONE: ReadonlyMap<string, Unfed> = new Map()
+
+/** What may feed each step's inputs, by step and port: P4.09a's filter. */
+const sources = computed(() => {
+  const all = catalogue.value ?? []
+  return new Map(
+    props.recipe.nodes.map((step) => [
+      step.id,
+      new Map(
+        (entryOf(all, step)?.inputs ?? []).map(({ name }) => [
+          name,
+          sourcesFor(props.recipe, all, step.id, name),
+        ]),
+      ),
+    ]),
+  )
+})
+const NO_SOURCES: ReadonlyMap<string, readonly Source[]> = new Map()
+const outputs = computed(() => outputSources(props.recipe, catalogue.value ?? []))
+
+/** The versions the catalogue has of `node`. */
+const versionsOf = (node: string) =>
+  (catalogue.value ?? []).filter(({ id }) => id === node).map(({ version }) => version)
 
 /** Whether a step other than `mine`, or an input, has `id`. */
 const taken = (mine: string) => (id: string) =>
@@ -187,10 +215,15 @@ function shortcut(event: KeyboardEvent): void {
           :count="recipe.nodes.length"
           :entry="entryOf(catalogue ?? [], step)"
           :unfed="marks.ports.get(step.id) ?? NONE"
+          :sources="sources.get(step.id) ?? NO_SOURCES"
+          :versions="versionsOf(step.node)"
           :taken="taken(step.id)"
           @rename="rename(step.id, $event)"
           @move="move(step.id, $event)"
           @remove="remove(at)"
+          @feed="(port, from) => editor.edit((r) => fed(r, step.id, port, from))"
+          @version="(version) => editor.edit((r) => withVersion(r, step.id, version))"
+          @params="(params) => editor.edit((r) => withParams(r, step.id, params))"
         />
       </ol>
       <NodePalette
@@ -209,7 +242,8 @@ function shortcut(event: KeyboardEvent): void {
         @click="openPalette"
       />
     </section>
-    <RecipeOutputs :recipe="recipe" :unfed="marks.outputs" />
+    <RecipeOutputs :recipe="recipe" :unfed="marks.outputs" :sources="outputs" />
+    <RecipeJson :recipe="recipe" />
   </section>
 </template>
 

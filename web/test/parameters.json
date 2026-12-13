@@ -1,0 +1,90 @@
+{
+  "tetera.crop": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "CropParameters",
+    "description": "`tetera.crop`'s parameters: the rectangle, in pixels.",
+    "type": "object",
+    "properties": {
+      "x": {
+        "description": "Its first column.",
+        "type": "integer",
+        "format": "uint32",
+        "minimum": 0
+      },
+      "y": {
+        "description": "Its first row.",
+        "type": "integer",
+        "format": "uint32",
+        "minimum": 0
+      },
+      "width": {
+        "description": "Its width, at least 1.",
+        "type": "integer",
+        "format": "uint32",
+        "minimum": 0
+      },
+      "height": {
+        "description": "Its height, at least 1.",
+        "type": "integer",
+        "format": "uint32",
+        "minimum": 0
+      }
+    },
+    "additionalProperties": false,
+    "required": ["x", "y", "width", "height"]
+  },
+  "tetera.demosaic": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "DemosaicParameters",
+    "description": "`tetera.demosaic`'s parameters.",
+    "type": "object",
+    "properties": {
+      "method": {
+        "description": "The method; Malvar-He-Cutler when left out.",
+        "$ref": "#/$defs/DemosaicParameter"
+      }
+    },
+    "additionalProperties": false,
+    "$defs": {
+      "DemosaicParameter": {
+        "description": "A demosaicking method.",
+        "oneOf": [
+          {
+            "description": "Each missing colour the mean of its nearest sites of that colour.",
+            "type": "string",
+            "const": "bilinear"
+          },
+          {
+            "description": "Malvar, He and Cutler's, corrected by the site's own colour's gradient.",
+            "type": "string",
+            "const": "malvar_he_cutler"
+          }
+        ]
+      }
+    }
+  },
+  "tetera.jpeg": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "JpegParameters",
+    "description": "`tetera.jpeg`'s parameters.",
+    "type": "object",
+    "properties": {
+      "quality": {
+        "description": "The quality, 1 to 100; 80 when left out.",
+        "type": "integer",
+        "format": "uint8",
+        "minimum": 0,
+        "maximum": 255,
+        "default": 80
+      }
+    },
+    "additionalProperties": false
+  },
+  "tetera.statistics": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "NoParameters",
+    "description": "The parameters of a node that takes none.",
+    "type": "object",
+    "additionalProperties": false
+  }
+}

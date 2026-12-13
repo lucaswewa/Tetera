@@ -3,7 +3,10 @@
 // opened from the library, at its own address, in running order, with nothing marked; one the user
 // saved listed with when it changed; a step added from the palette by keyboard alone, moved and
 // removed, what is left unfed marked and undone; the recipe come back to; and the tab passing axe
-// in both themes, the library alone, a recipe open, and the palette open.
+// in both themes, the library alone, a recipe open, and the palette open. And (P4.09a″) crop and
+// measure built from nothing, its inputs, steps, versions, parameters and outputs chosen, the
+// same as Tetera's own, step for step; and axe again with a step's parameters open, and a choice's
+// list open.
 
 import type { Page } from '@playwright/test'
 import { act } from '../src/api/actions.ts'
@@ -28,6 +31,22 @@ const steps = (page: Page) =>
     .evaluateAll((all) => all.map((one) => (one as HTMLElement).dataset.step))
 const unfed = (page: Page) => page.locator('[data-unfed]')
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+/** A recipe's steps by id, which their order doesn't change. */
+const byId = (recipe: { nodes: { id: string }[] }) => ({
+  ...recipe,
+  nodes: Object.fromEntries(recipe.nodes.map((one) => [one.id, one])),
+})
+/** Chooses `option` from the chooser `name`. */
+async function choose(page: Page, name: string, option: string) {
+  await page.getByRole('combobox', { name, exact: true }).click()
+  await page.getByRole('option', { name: option, exact: true }).click()
+}
+/** Gives `part`'s name `name`. */
+async function name(page: Page, part: string, name: string) {
+  const field = page.locator(`${part} .part-name input`)
+  await field.fill(name)
+  await field.press('Enter')
+}
 /** The step, or input, or output, that has the focus. */
 const focused = (page: Page) =>
   page.evaluate(() => {
@@ -81,7 +100,7 @@ test('a step is added from the palette by keyboard alone, moved, removed and und
   await page.keyboard.press('Enter')
   await expect.poll(() => steps(page)).toEqual(['smooth', 'show', 'crop'])
   expect(await focused(page)).toBe('crop')
-  await expect(page.locator('[data-step="crop"] [data-port="image"]')).toHaveAttribute(
+  await expect(page.locator('[data-step="crop"] [data-port="image"] .source')).toHaveAttribute(
     'data-unfed',
     'nothing',
   )
@@ -93,7 +112,7 @@ test('a step is added from the palette by keyboard alone, moved, removed and und
   // Smooth removed: show's input is marked, as is the output it fed.
   await button(page, 'Remove smooth').click()
   await expect.poll(() => steps(page)).toEqual(['crop', 'show'])
-  await expect(page.locator('[data-step="show"] [data-port="image"]')).toHaveAttribute(
+  await expect(page.locator('[data-step="show"] [data-port="image"] .source')).toHaveAttribute(
     'data-unfed',
     'gone',
   )
@@ -108,6 +127,71 @@ test('a step is added from the palette by keyboard alone, moved, removed and und
   await page.getByRole('link', { name: 'Workspace' }).click()
   await expect.poll(() => steps(page)).toEqual(['crop', 'smooth', 'show'])
   expect(new URL(page.url()).hash).toBe('#/workspace/denoise')
+})
+
+test("crop and measure built from nothing is the same as Tetera's own", async ({
+  page,
+  server,
+}) => {
+  const stock = await act(new Api(server.url), '/pipeline/get_recipe', {
+    name: 'crop and measure',
+  })
+  await page.goto('/#/workspace')
+  await button(page, 'New recipe').click()
+  await expect(heading(page)).toHaveText('A new recipe')
+  const about = page.locator('.about input')
+  await about.nth(0).fill('crop and measure')
+  await about.nth(0).press('Tab')
+  await about.nth(1).fill(stock.summary ?? '')
+  await about.nth(1).press('Tab')
+  // Its input: a three-channel, 16-bit image.
+  await button(page, 'Add an input').click()
+  await name(page, '[data-input="input"]', 'frame')
+  await choose(page, 'Channels', 'Three, colour')
+  await choose(page, 'Samples', '16-bit')
+  // Its steps, from the palette: the statistics first, then the crop, moved above it.
+  for (const node of ['tetera.statistics', 'tetera.crop']) {
+    await button(page, 'Add a step').click()
+    await page.locator(`[data-node="${node}"]`).click()
+  }
+  await name(page, '[data-step="statistics"]', 'measure')
+  await button(page, 'Move crop up').click()
+  await expect.poll(() => steps(page)).toEqual(['crop', 'measure'])
+  // Fed, each from what is of a type it takes, above it.
+  await page.getByRole('combobox', { name: 'image of crop' }).click()
+  await expect(page.getByRole('option')).toHaveText(['Nothing', 'frame'])
+  await page.getByRole('option', { name: 'frame', exact: true }).click()
+  await choose(page, 'image of measure', 'crop.image')
+  // The crop at version 1, and its rectangle: not an edit until it lacks nothing.
+  await page.locator('[data-step="crop"] .version').getByRole('combobox').click()
+  await page.getByRole('option', { name: '1', exact: true }).click()
+  const crop = page.locator('[data-parameters="crop"]')
+  await crop.locator('summary').click()
+  for (const [field, value] of [
+    ['x', '64'],
+    ['y', '64'],
+    ['width', '256'],
+    ['height', '256'],
+  ] as const) {
+    await expect(crop.locator('summary code')).toHaveText('{}')
+    const input = crop.locator(`[data-field="${field}"] input`)
+    await input.fill(value)
+    await input.press('Enter')
+  }
+  await expect(crop.locator('summary code')).toHaveText('{"x":64,"y":64,"width":256,"height":256}')
+  // Its outputs, added and chosen.
+  for (const [output, from] of [
+    ['statistics', 'measure.table'],
+    ['cropped', 'crop.image'],
+  ] as const) {
+    await button(page, 'Add an output').click()
+    await name(page, '[data-output="output"]', output)
+    await choose(page, `What feeds ${output}`, from)
+  }
+  await expect(unfed(page)).toHaveCount(0)
+  await page.locator('.recipe-json summary').click()
+  const built = JSON.parse(await page.locator('.recipe-json pre').innerText()) as typeof stock
+  expect(byId(built)).toEqual(byId(stock))
 })
 
 for (const scheme of ['light', 'dark'] as const) {
@@ -127,5 +211,15 @@ for (const scheme of ['light', 'dark'] as const) {
     await button(page, 'Add a step').click()
     await expect(page.getByLabel('Search the nodes')).toBeFocused()
     expect(await axeFaults(page)).toEqual([])
+    // A step's parameters open, the recipe as JSON open; and a choice's list open, alone, as the
+    // rest is hidden while it is.
+    await page.keyboard.press('Escape')
+    await button(page, 'Undo').click()
+    await page.locator('[data-parameters="crop"] summary').click()
+    await page.locator('.recipe-json summary').click()
+    expect(await axeFaults(page)).toEqual([])
+    await page.getByRole('combobox', { name: 'image of measure' }).click()
+    await expect(page.getByRole('option')).not.toHaveCount(0)
+    expect(await axeFaults(page, '[role="listbox"]')).toEqual([])
   })
 }

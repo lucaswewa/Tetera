@@ -137,7 +137,9 @@ describe('a recipe in the model', () => {
     ])
     expect(ids(withStep(r, 'tetera.crop', 'nowhere'))).toEqual(['a', 'b', 'c', 'crop'])
     // Given parameters, fed and unfed.
-    expect(withParams(r, 'b', { offset: 2 }).nodes[1]!.params).toEqual({ offset: 2 })
+    const given = withParams(r, 'b', { offset: 2 })
+    expect(given.nodes[1]!.params).toEqual({ offset: 2 })
+    expect(withParams(given, 'b', { offset: 2 })).toBe(given)
     expect(fed(r, 'b', 'b', 'a.sum').nodes[1]!.inputs).toEqual({ a: 'a.sum', b: 'a.sum' })
     expect(fed(r, 'b', 'a', undefined).nodes[1]!.inputs).toStrictEqual({ b: 'x' })
     expect(fed(r, 'nowhere', 'a', 'x')).toBe(r)

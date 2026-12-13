@@ -824,3 +824,22 @@ The owner runs this. The agent ran it once at P4.08c′, from a script driving C
 - [ ] In `web/`, `npm test` — expect 1,024 passed. `npx playwright test e2e/recipes.spec.ts` — expect 4 passed.
 - [ ] `npm run screenshots -- p4.09a2` — expect the library, a recipe open with a step marked, and the palette, light and dark, in `docs/m4/notes/img/`.
 - [ ] **Broken on purpose:** in `web/src/features/recipes/RecipeEditor.vue`, give every step `:unfed="NONE"` — expect `npx vitest run src/features/recipes` to fail at the inputs', the palette's, the moves' and the removal's tests. Put it back.
+
+## P4.09a″: A step's inputs and parameters
+
+- **Prerequisites:** the server built, `cargo build -p tetera-server`, and the app, `npm run build` in `web/`.
+- [ ] A server on 8313 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, serving `web/dist`, its process's id kept.
+- [ ] Open `http://127.0.0.1:8313/#/workspace/raw-to-colour` at 1440 × 900 — expect each step's inputs chosen (*rgb*'s *raw* is *even.raw*), each step's version *The latest, 1*, *Parameters* and *Takes none* for the dark and the flat, the demosaicking's and the colour's parameters as JSON, the output *image* from *colour.image*, and nothing marked.
+- [ ] Open *raw of rgb* — expect *Nothing*, *dark*, *flat*, *raw*, *less_dark.raw* and *even.raw*: the raw frames above it, and not *rgb.image* or *colour.image*. Open *image of colour* — expect *Nothing* and *rgb.image* alone.
+- [ ] Choose *Nothing* for *image of colour* — expect *Nothing feeds it* under it, and `{}` as its inputs in *The recipe as JSON*. Click the heading and press Ctrl+Z — expect *rgb.image* again and the mark gone.
+- [ ] Open *crop and measure*, and the crop's *Parameters*. Give *Width* 128 — expect `"width":128` in the summary. *Undo* — expect 256 in the summary and the field.
+- [ ] The crop's *Version* — expect *The latest, 1* and *1*, *1* chosen. Choose *The latest, 1* — expect no `version` in the crop's JSON.
+- [ ] *Remove crop* — expect *measure*'s *image* and the output *cropped* still showing *crop.image*, each marked *crop.image isn't there*. *Undo*.
+- [ ] *Add an output* — expect *output*, from *measure.table*, the focus in its name. Again — expect *output_2*.
+- [ ] *New recipe* — expect *Add an output* disabled. Build *crop and measure* from nothing: the input *frame*; a crop and a statistics step from the palette, the statistics renamed *measure*; the crop fed from *frame* and *measure* from *crop.image*; the crop at version 1; its *x*, *y* and *Width* given — expect the summary still `{}` and *Not yet an edit: it lacks Height.*; its *Height* — expect `{"x":64,"y":64,"width":256,"height":256}`; the outputs *statistics* from *measure.table* and *cropped* from *crop.image*. Expect nothing marked, and *The recipe as JSON* the same as `get_recipe`'s *crop and measure*, step for step.
+- [ ] Open *crop and measure*, add a *bilateral* step and move it first — expect *image of crop* to offer *Nothing* and *frame*. Feed the bilateral from *frame* — expect *bilateral.image* offered too, and chosen, nothing marked.
+- [ ] Nothing in the console throughout.
+- [ ] Stop the server by its id — expect 8313 free, and no warnings in its log.
+- [ ] In `web/`, `npm test` — expect 1,028 passed. `npx playwright test e2e/recipes.spec.ts` — expect 5 passed.
+- [ ] `npm run screenshots -- p4.09a3` — expect a step's parameters half given, a choice's list, and the recipe as JSON, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `web/src/features/recipes/RecipeEditor.vue`, offer every step's input `outputSources` as well as `sourcesFor`'s — expect `npx vitest run src/features/recipes` to fail at the choices' test. Put it back.
