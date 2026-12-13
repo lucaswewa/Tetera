@@ -1,8 +1,9 @@
 //! PNG (P1.19c), written and read without a dependency: grey, RGB, or RGB and how opaque each
-//! pixel is (P4.08b), 8 or 16 bits a sample, its image data zlib-wrapped deflate in stored blocks, uncompressed. From PNG's
-//! specification (ISO/IEC 15948:2004: the chunks, IHDR, filter type 0, the CRC), and zlib's
-//! and deflate's (RFC 1950, its header and Adler-32; RFC 1951 §3.2.4, stored blocks). The
-//! reader reads what the writer writes: stored blocks, and rows unfiltered.
+//! pixel is (P4.08b), 8 or 16 bits a sample, its image data zlib-wrapped deflate in stored
+//! blocks, uncompressed. From PNG's specification (ISO/IEC 15948:2004: the chunks, IHDR, filter
+//! type 0, the CRC), and zlib's and deflate's (RFC 1950, its header and Adler-32; RFC 1951
+//! §3.2.4, stored blocks). The reader reads what the writer writes: stored blocks, and rows
+//! unfiltered.
 
 use crate::dataset::Samples;
 use tetera_core::{Error, Result};

@@ -4,10 +4,10 @@
 //!   one before, as planes in one file, from which a block is read.
 //! - **Within a limit of bytes,** the frames used least lately dropped first. The file of one
 //!   dropped goes once nothing is reading it.
-//! - **One at a time,** as a frame takes a second and, of 20 megapixels, 160 MB. A browser asks for a
-//!   dozen of a frame's tiles at once: the first develops it, and the others wait for it. One that
-//!   is given up while it waits, as a viewer does that has gone on to another frame, asks for
-//!   nothing.
+//! - **One at a time,** as a frame takes half a second and, of 20 megapixels, 160 MB. A browser
+//!   asks for a dozen of a frame's tiles at once: the first develops it, and the others wait for
+//!   it. One that is given up while it waits, as a viewer does that has gone on to another frame,
+//!   asks for nothing.
 
 use super::cache::{Lru, locked};
 use super::source::Source;
