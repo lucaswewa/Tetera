@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approvals:** P4.01 to P4.05 of 2026-12-09, with the owner's answers on merging, specs and npm packages, and the agent's to Q74–Q81; P4.06 to P4.12 of 2026-12-11, with the owner's answers on specs, checkpoints and three libraries (OpenSeadragon, VTK.js and Playwright's Firefox), and the agent's to Q82–Q94 |
-| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and nineteen more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″, P4.07b′, P4.07c′, P4.08a′, P4.08a″, P4.08b′, P4.08b″, P4.08c′, P4.09a′, P4.09a″, P4.09a‴, P4.09b′, P4.10a′ and P4.10a″, and one added for what a manual run found, P4.07b″: forty-one. Sixty-two in all |
+| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and twenty more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″, P4.07b′, P4.07c′, P4.08a′, P4.08a″, P4.08b′, P4.08b″, P4.08c′, P4.09a′, P4.09a″, P4.09a‴, P4.09b′, P4.10a′, P4.10a″ and P4.10b′, and one added for what a manual run found, P4.07b″: forty-two. Sixty-three in all |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.13](../implementation-plan.md#613-the-frontend-m4) gives the design, its [§9](../implementation-plan.md#milestone-4-frontend) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | For P4.06 to P4.12: M4 as merged to P4.05b″ (`0e8dbaa`), the cancel race (`c55f83a`) and the scans on a debug server (`e501e45`), and surveys of the server for what the tabs need. For P4.01 to P4.05: M3 as merged (`5b45dc8`); [M3's retrospective](../m3/retrospective.md), how estimates went and what M4 inherits; [M1's](../m1/retrospective.md#what-later-milestones-inherit) and [M2's](../m2/retrospective.md) hand-offs to M4; OScope's documents on its app (its ADRs 0014, 0038–0049 and 0059, `look.md`, its M2 notes and retrospective), read for their ideas under ADR-0002 |
 
@@ -173,8 +173,9 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.10a](#p410a-annotations-and-measurements-the-servers-part-and-the-shapes-model) | Annotations and measurements: the server's part, and the shapes' model | P4.09b′ | 1,180 | 1,530 | G1, G1w |
 | [P4.10a′](#p410a-drawing-on-the-viewer) | Drawing on the viewer | P4.10a | 1,340 | 1,740 | G1, G1w |
 | [P4.10a″](#p410a-kept-and-the-measurements-table) | Kept, and the measurements' table | P4.10a′ | 880 | 1,140 | G1, G1w |
-| [P4.10b](#p410b-recognitions-results) | Recognition's results | P4.10a″ | 900 | 1,170 | G1, G1w |
-| [P4.10c](#p410c-3d-in-vtkjs) | 3D, in VTK.js | P4.10b | 1,260 | 1,640 | G1, G1w, G2 (the lock) |
+| [P4.10b](#p410b-outlines-over-the-frame) | Outlines over the frame | P4.10a″ | 970 | 1,260 | G1, G1w |
+| [P4.10b′](#p410b-recognitions-table-and-its-summary) | Recognition's table, and its summary | P4.10b | 780 | 1,010 | G1, G1w |
+| [P4.10c](#p410c-3d-in-vtkjs) | 3D, in VTK.js | P4.10b′ | 1,260 | 1,640 | G1, G1w, G2 (the lock) |
 | [P4.10d](#p410d-reports) | Reports | P4.10c | 1,400 | 1,820 | G1, G1w |
 | [P4.11a](#p411a-settings-the-system-the-display-and-the-instruments) | Settings: the system, the display and the instrument's | P4.10d | 1,300 | 1,690 | G1, G1w |
 | [P4.11b](#p411b-calibrations-wizard-the-simulator-and-extensions) | Calibration's wizard, the simulator, and extensions | P4.11a | 1,450 | 1,885 | G1, G1w |
@@ -2859,48 +2860,90 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 
 ---
 
-## P4.10b: Recognition's results
+## P4.10b: Outlines over the frame
 
 | | |
 |---|---|
-| Changes | `web/`: `features/results/`, `features/viewer/` |
+| Changes | `web/`: `features/results/`, `features/viewer/`, `app/ViewerRoute.vue` |
 | Depends on | P4.10a″ |
 | ADRs | — |
 | Gates | G1, G1w |
-| First estimate | code 450 (outlines in the view 200; the table and its links 150; densities and the summary 100) · tests 450 (units 300; specs 150) · examples 0 · docs-as-code 0 · glue 0 = **900** (1,170 at ×1.3) |
+| First estimate | At its split, 2026-12-13: code 450 (the outlines' model 130: an annotations artifact read, each outline's box, those in the view, the one under a point, the densities; drawn on a canvas over the picture 170: culled, labelled once large enough, the chosen one, drawn again once a frame as the view moves; the viewer 80: a frame's annotations artifacts offered over it as its pictures are, the chosen ones given to the slot `over`, and a click that isn't a drag told as a frame's point; the densities shown 30; the route's wiring 20; strings 20) · tests 520 (units 360; the units' outlines 20; specs 110; pictures 30) · examples 0 · docs-as-code 0 · glue 0 = **970** (1,260 at ×1.3). The whole, with P4.10b′, was 1,750, 2,270 at ×1.3 |
 
-**Goal.** Object recognition's results (P3.08) seen over their frame, and found from their table.
+**Goal.** Object recognition's outlines (P3.08) seen over their frame, quickly, and counted per mm².
 
 **Scope.**
 
-- **Outlines,** the `annotations` artifact's polygons, drawn over the frame:
-  - only those in the view, so thousands stay quick;
-  - each with its label.
-- **The label images,** labels and cells, as layers with their opacity (P4.08b″).
-- **The table,** the nuclei's:
+- **Outlines:** a frame's annotations artifacts, other than the shapes drawn on it (P4.10a″), offered over it as its pictures are, and drawn over the picture when chosen:
+  - only those in the view, on a canvas, so thousands stay quick;
+  - each with its label once it is large enough to read;
+  - one chosen by a click on it, and shown as chosen.
+- **The label images,** labels and cells, are layers with their opacity already (P4.08b″).
+- **Densities:** the outlines' count, and per mm², in the view and in the whole frame.
+
+**Ideas from OScope.** Its W7.6: outlines drawn only in the view, and the count per mm².
+
+**Out of scope.** The table, a row and its cell, and the summary (P4.10b′). Editing outlines; stain channels and scores, which no node makes yet.
+
+**Try it.** `cargo xtask app` with the Python nuclei extension (`TETERA_PYTHON=1`): run `nuclei.find` on a capture; its outlines over the frame, and their density as the view moves.
+
+**Done when.**
+
+- The outlines drawn, across the frame, are those made.
+- Panning over thousands of outlines keeps the view at the camera's rate.
+- axe passes with the outlines shown, in both themes.
+
+**Tests.**
+
+- **Units:** the culling; the outline under a point; the density.
+- **Specs against a server,** on the fixture extension's artifacts: the outlines drawn, across the frame, against those made; the densities.
+- **Broken on purpose:** the culling's box off by a field: the unit test of what is drawn fails.
+
+**Open questions.** None.
+
+---
+
+## P4.10b′: Recognition's table, and its summary
+
+| | |
+|---|---|
+| Changes | `web/`: `features/results/`, `features/viewer/`, `app/ViewerRoute.vue` |
+| Depends on | P4.10b |
+| ADRs | — |
+| Gates | G1, G1w |
+| First estimate | At its split, 2026-12-13: code 330 (the table found and read 100: the run's table and report that go with outlines, by maker, key and frame, and its CSV read with its columns' types and units; the table 150: sorted by any column, a row centring the viewer on its outline and choosing it, the chosen row shown and scrolled to; the summary as text 30; the viewer 30: centring on a frame's point, and the table under the picture beside the measurements', one shown at a time; strings 20) · tests 450 (units 300; specs 120; pictures 30) · examples 0 · docs-as-code 0 · glue 0 = **780** (1,010 at ×1.3) |
+
+**Goal.** Object recognition's table found from its outlines, and its outlines from the table.
+
+**Scope.**
+
+- **The table** of the run that made the outlines, the nuclei's:
+  - read with its columns' units;
   - sorted by any column;
-  - a row centres the viewer on its cell;
-  - a cell clicked selects its row.
-- **Densities:** the count per mm² in the view and in the whole frame.
-- **The summary,** the result's report artifact, shown as text until P4.10d renders it.
+  - a row centres the viewer on its outline, and chooses it;
+  - an outline clicked chooses its row.
 
-**Ideas from OScope.** Its W7.6: outlines drawn only in the view, a row that jumps to its cell, and the count per mm².
+  A row is its outline's by the outline's label and the table's first column, as `nuclei.find` makes them.
+- **The summary,** the run's report, shown as text until P4.10d renders it.
+- **Under the picture,** beside the measurements' table: one shown at a time.
 
-**Out of scope.** Editing outlines; stain channels and scores, which no node makes yet.
+**Ideas from OScope.** Its W7.6: a row that jumps to its cell.
 
-**Try it.** `cargo xtask app` with the Python nuclei extension (`TETERA_PYTHON=1`): run `nuclei.find` on a capture; its outlines over the frame; a row, and the view goes to its cell.
+**Out of scope.** Editing outlines; stain channels and scores, which no node makes yet; the report rendered (P4.10d).
+
+**Try it.** `cargo xtask app` with the Python nuclei extension (`TETERA_PYTHON=1`): run `nuclei.find` on a capture; a row, and the view goes to its cell; a cell, and its row is chosen.
 
 **Done when.**
 
 - The outlines drawn equal the table's rows, across the frame.
 - A row and its cell find each other both ways.
-- Panning over thousands of outlines keeps the view at the camera's rate.
+- axe passes on the table, in both themes.
 
 **Tests.**
 
-- **Units:** the culling; a row and its cell; the density.
-- **Specs against a server,** on the fixture extension's artifacts: the outlines' count against the table's rows.
-- **Broken on purpose:** the culling's box off by a field: the unit test of what is drawn fails.
+- **Units:** a row and its outline, both ways; the sorting; the CSV read.
+- **Specs against a server,** on the fixture extension's artifacts: a row centres the view on its outline; an outline clicked chooses its row; the rows against the outlines.
+- **Broken on purpose:** a row matched to the next outline: the spec's centred outline isn't the row's.
 
 **Open questions.** None.
 
@@ -2911,7 +2954,7 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 | | |
 |---|---|
 | Changes | `tetera-api` (`volume.rs`, bricks served at once); `web/`: `features/volume/`; `package.json` (VTK.js) |
-| Depends on | P4.10b |
+| Depends on | P4.10b′ |
 | ADRs | 0042, amended: 3D |
 | Gates | G1, G1w, G2 (the lock) |
 | First estimate | code 700 (the server's part 50; volumes, the cache and the slices 400; surfaces 250) · tests 550 (units 350; specs 200) · examples 0 · docs-as-code 0 · glue 10 = **1,260** (1,640 at ×1.3) |
