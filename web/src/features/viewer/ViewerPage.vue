@@ -161,7 +161,9 @@ const title = computed(() => {
   if (frame.value !== undefined) {
     return t('viewer.frame', { n: frame.value + 1, of: frames.value })
   }
-  return artifact.value?.info.name ?? ''
+  if (artifact.value === undefined) return ''
+  const { name, frame: of } = artifact.value.info
+  return of === null || of === undefined ? name : t('viewer.ofFrame', { name, n: of + 1 })
 })
 const facts = computed(() => {
   const one = record.value.value

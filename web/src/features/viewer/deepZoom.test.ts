@@ -327,7 +327,7 @@ describe('deep zoom', () => {
   })
 
   it('lets go the frames read ahead when another is asked for', async () => {
-    const { zoom, held, added, full, signalOf } = wrapped()
+    const { zoom, held, added, full, signalOf, paths } = wrapped()
     held.add(tileOf(1, 8))
     zoom.show(layer(0), [], [picture(1), picture(2)])
     await flushPromises()
@@ -336,6 +336,18 @@ describe('deep zoom', () => {
     zoom.show(layer(3), [], [])
     await flushPromises()
     expect(signalOf(tileOf(1, 8)).aborted).toBe(true)
+    // And reads no more of them.
+    expect(paths()).not.toContain(tileOf(2, 8))
+  })
+
+  it('reads the rest ahead when one can’t be had', async () => {
+    const { zoom, refusing, added, full, paths } = wrapped({ refused: [2] })
+    refusing.add(tileOf(1, 8))
+    zoom.show(layer(0), [], [picture(1), picture(2), picture(3)])
+    await flushPromises()
+    added(0)
+    await full(0)
+    expect(paths().slice(-3)).toEqual([tileOf(1, 8), tileOf(2, 8), tileOf(3, 8)])
   })
 
   it('asks for the same picture once', async () => {

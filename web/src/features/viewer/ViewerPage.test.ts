@@ -67,6 +67,7 @@ const strings = () =>
           noFrame: 'The dataset has no frame {n}.',
           noPicture: 'The dataset has no such picture.',
           frame: 'Frame {n} of {of}',
+          ofFrame: '{name}, of frame {n}',
           frames: 'Frame',
           before: 'Before',
           after: 'After',
@@ -158,6 +159,8 @@ describe('the viewer', () => {
       opacity: 1,
     })
     expect(zoom().props('layers')).toEqual([])
+    // Nothing lies over it: no section for what would.
+    expect(shown.find('.layers').exists()).toBe(false)
     expect(zoom().props('next')).toEqual([picture(1)])
     expect(zoom().props('label')).toBe('Frame 1 of 3, in deep zoom')
     expect(alerts()).toEqual([])
@@ -412,7 +415,7 @@ describe('what lies over a frame', () => {
 
   it('shows labels by themselves, at their artifact’s id, with their own pixel', async () => {
     const { shown, zoom } = await viewer('id-mask', results())
-    expect(shown.get('h2').text()).toBe('mask')
+    expect(shown.get('h2').text()).toBe('mask, of frame 2')
     expect(zoom().props('base')).toMatchObject({ picture: { labels: 'id-mask' } })
     expect(zoom().props('next')).toEqual([])
     expect(shown.find('input[type="range"]').exists()).toBe(false)
@@ -424,6 +427,8 @@ describe('what lies over a frame', () => {
 
   it('shows a pyramid by itself as a picture', async () => {
     const { shown, zoom } = await viewer('id-overview', results())
+    // Of no one frame: its name alone.
+    expect(shown.get('h2').text()).toBe('overview')
     expect(zoom().props('base')).toMatchObject({ picture: 'id-overview' })
     zoom().vm.$emit('cursor', { x: 10, y: 20 })
     await flushPromises()

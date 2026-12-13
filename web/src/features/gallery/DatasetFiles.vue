@@ -40,6 +40,9 @@ const named = (path: string) => path.slice(path.lastIndexOf('/') + 1)
     <ul>
       <li v-for="{ info, downloads } in artifacts" :key="info.id" :data-artifact="info.id">
         <strong>{{ info.name }}</strong>
+        <span v-if="info.frame !== null && info.frame !== undefined" class="about">{{
+          t('dataset.ofFrame', { n: info.frame + 1 })
+        }}</span>
         <span class="about">{{
           t('dataset.made', {
             kind: t(`dataset.artifactKinds.${info.kind}`),

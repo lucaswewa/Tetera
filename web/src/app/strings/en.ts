@@ -464,6 +464,7 @@ export default {
   dataset: {
     view: 'View',
     viewIt: 'View it',
+    ofFrame: 'of frame {n}',
     kind: 'Made by',
     madeAt: 'Made at',
     frames: 'Frames',
@@ -660,6 +661,7 @@ export default {
     noFrame: 'The dataset has no frame {n}.',
     noPicture: 'The dataset has no such picture.',
     frame: 'Frame {n} of {of}',
+    ofFrame: '{name}, of frame {n}',
     frames: 'Frame',
     before: 'Before',
     after: 'After',

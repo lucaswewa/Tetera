@@ -245,8 +245,12 @@ export function openDeepZoom(element: HTMLElement, api: Api, told: Told, still: 
         ahead = stop
         const level = first.item!.source.minLevel
         void (async () => {
-          for (const one of next) await tile(api, one, level, [0, 0], undefined, stop)
-        })().catch(() => undefined)
+          for (const one of next) {
+            // One that can't be had leaves the other to be read.
+            await tile(api, one, level, [0, 0], undefined, stop).catch(() => undefined)
+            if (stop.signal.aborted) return
+          }
+        })()
       })
     },
     /** Nearer by `by`, or farther for less than 1, about the middle. */
