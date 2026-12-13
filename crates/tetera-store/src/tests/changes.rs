@@ -248,7 +248,8 @@ fn a_renaming_that_cant_be_done_leaves_all_as_it_was() {
 
 #[test]
 fn a_renaming_cut_short_by_a_crash_is_finished_or_forgotten_as_the_store_opens() {
-    for moved in [true, false] {
+    // Its folder moved; not yet; and not yet, with a folder of the new name made by someone since.
+    for (moved, theirs) in [(true, false), (false, false), (false, true)] {
         let scratch = Scratch::new();
         let (store, project) = store(&scratch);
         let id = source(&store);
@@ -266,6 +267,9 @@ fn a_renaming_cut_short_by_a_crash_is_finished_or_forgotten_as_the_store_opens()
         let projects = scratch.0.join(PROJECTS);
         if moved {
             std::fs::rename(projects.join("p"), projects.join("q")).unwrap();
+        }
+        if theirs {
+            std::fs::create_dir(projects.join("q")).unwrap();
         }
         let name = if moved { "q" } else { "p" };
         for _ in 0..2 {

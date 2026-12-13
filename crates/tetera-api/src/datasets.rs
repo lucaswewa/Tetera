@@ -363,6 +363,14 @@ fn exported(
 }
 
 #[cfg(test)]
+impl DatasetsThing {
+    /// Whether it follows the store's changes.
+    pub(crate) fn following(&self) -> bool {
+        self.forwarder.running()
+    }
+}
+
+#[cfg(test)]
 mod changes;
 #[cfg(test)]
 mod tests;

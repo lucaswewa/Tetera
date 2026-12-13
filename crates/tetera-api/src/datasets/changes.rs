@@ -2,10 +2,13 @@
 //! the page; a dataset and a project renamed, a project only while no job runs; and a project
 //! deleted.
 
+use super::DatasetsThing;
 use super::tests::{bench, rgb};
 use crate::tests::{Scratch, ended, invoke};
 use serde_json::{Value, json};
+use std::sync::Arc;
 use std::time::Duration;
+use teta_wot::prelude::ThingRef;
 use teta_wot::testing::TestClient;
 use tetera_jobs::JobKind;
 
@@ -56,6 +59,15 @@ async fn each_change_is_an_event_whoever_made_it() {
         .await
         .unwrap();
     assert_eq!(next().await, p("deleted", json!(id)));
+    // It follows the store until the server stops.
+    let thing = client
+        .runtime()
+        .thing_ref::<DatasetsThing>("datasets")
+        .expect("the datasets Thing");
+    let thing = Arc::clone(ThingRef::thing(&thing));
+    assert!(thing.following());
+    client.stop().await;
+    assert!(!thing.following());
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -40,7 +40,7 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P4.07b″ | Halt ends the job | Done | [P4.07b″](P4.07b3-halt-ends-the-job.md) |
 | P4.07c | A form from a schema | Done | [P4.07c](P4.07c-a-form-from-a-schema.md) |
 | P4.07c′ | The extensions' workflows and panels | Done | [P4.07c′](P4.07c2-the-extensions-workflows.md) |
-| P4.08a | The datasets, kept current | Not started | |
+| P4.08a | The datasets, kept current | In review | [P4.08a](P4.08a-the-datasets-kept-current.md) |
 | P4.08a′ | Projects and their datasets | Not started | |
 | P4.08a″ | A dataset's details | Not started | |
 | P4.08b | The viewer | Not started | |
