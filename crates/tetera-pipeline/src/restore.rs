@@ -3,7 +3,7 @@
 
 use crate::node::{Descriptor, Node, parameters};
 use crate::port::{PortSpec, PortType, SampleType, Value};
-use crate::stock::{ANY16, given, invalid, local, mosaic, node, raw, step};
+use crate::stock::{ANY16, given, invalid_at, local, mosaic, node, raw, step};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::sync::Arc;
@@ -149,10 +149,13 @@ fn richardson_lucy() -> Arc<dyn Node> {
     Arc::new(crate::stock::Stock::new(d, |params| {
         let p: DeconvolveParameters = parameters(params)?;
         if !(1..=1_000).contains(&p.iterations) {
-            return Err(invalid(format!(
-                "Richardson–Lucy runs 1 to 1,000 iterations, not {}",
-                p.iterations
-            )));
+            return Err(invalid_at(
+                "/iterations",
+                format!(
+                    "Richardson–Lucy runs 1 to 1,000 iterations, not {}",
+                    p.iterations
+                ),
+            ));
         }
         let optics = Optics {
             na: p.na,
@@ -163,10 +166,13 @@ fn richardson_lucy() -> Arc<dyn Node> {
         let psf = Psf::widefield_2d(&optics)?;
         let settings = RichardsonLucy::new(p.iterations).with_total_variation(p.total_variation);
         if !(settings.total_variation.is_finite() && settings.total_variation >= 0.0) {
-            return Err(invalid(format!(
-                "total variation's weight is 0 or more, not {}",
-                p.total_variation
-            )));
+            return Err(invalid_at(
+                "/total_variation",
+                format!(
+                    "total variation's weight is 0 or more, not {}",
+                    p.total_variation
+                ),
+            ));
         }
         step(move |ctx, inputs| {
             let (w, h, values): (u32, u32, Vec<f32>) = match inputs[0] {

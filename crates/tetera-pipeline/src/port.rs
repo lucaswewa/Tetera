@@ -152,7 +152,7 @@ impl fmt::Display for PortType {
 }
 
 /// A port of a node: its name, its type, and what it is for.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PortSpec {
     /// Its name, unique among the node's inputs, or among its outputs.
     pub name: Cow<'static, str>,

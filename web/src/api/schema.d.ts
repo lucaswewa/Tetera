@@ -3710,10 +3710,11 @@ export interface paths {
         get: operations["list_invocations_pipeline_check_get"];
         put?: never;
         /**
-         * `recipe`'s problems, each where it is and what is wrong: none for a recipe that runs.
-         * @description ## `recipe`'s problems, each where it is and what is wrong: none for a recipe that runs.
+         * `recipe`'s problems, all at once, each where it is, in words and by structure, and what
+         * @description ## `recipe`'s problems, all at once, each where it is, in words and by structure, and what
          *
-         *     `recipe`'s problems, each where it is and what is wrong: none for a recipe that runs.
+         *     `recipe`'s problems, all at once, each where it is, in words and by structure, and what
+         *     is wrong: none for a recipe that runs.
          *
          *     ## Important note
          *
@@ -8859,7 +8860,103 @@ export interface components {
             /** @description Whether the fitted objective's current set has it. */
             done: boolean;
         }[];
-        pipeline_catalogue_value: unknown;
+        pipeline_catalogue_value: {
+            /** @description Its stable id, such as `tetera.crop`. */
+            id: string;
+            /** @description Its version: a recipe may ask for one. */
+            version: number;
+            /** @description What it does, in a sentence. */
+            summary: string;
+            /** @description Its inputs, in the order its step takes them. */
+            inputs: {
+                /** @description Its name, unique among the node's inputs, or among its outputs. */
+                name: string;
+                /** @description Its type. */
+                type: {
+                    /** @constant */
+                    kind: "raw";
+                } | {
+                    /** @constant */
+                    kind: "image";
+                    /** @description Its channels a pixel: 1 or 3. */
+                    channels?: number | null;
+                    /** @description Its samples' type. */
+                    sample?: ("u8" | "u16" | "f32") | null;
+                } | {
+                    /** @constant */
+                    kind: "encoded";
+                    /** @description The format. */
+                    format: "jpeg";
+                } | {
+                    /** @constant */
+                    kind: "scalar";
+                } | {
+                    /** @constant */
+                    kind: "table";
+                };
+                /** @description On an output, the input whose type fills in what its own leaves open. */
+                follows?: string | null;
+                /** @description What it is for, in a sentence. */
+                summary: string;
+            }[];
+            /** @description Its outputs, in the order its step gives them. */
+            outputs: {
+                /** @description Its name, unique among the node's inputs, or among its outputs. */
+                name: string;
+                /** @description Its type. */
+                type: {
+                    /** @constant */
+                    kind: "raw";
+                } | {
+                    /** @constant */
+                    kind: "image";
+                    /** @description Its channels a pixel: 1 or 3. */
+                    channels?: number | null;
+                    /** @description Its samples' type. */
+                    sample?: ("u8" | "u16" | "f32") | null;
+                } | {
+                    /** @constant */
+                    kind: "encoded";
+                    /** @description The format. */
+                    format: "jpeg";
+                } | {
+                    /** @constant */
+                    kind: "scalar";
+                } | {
+                    /** @constant */
+                    kind: "table";
+                };
+                /** @description On an output, the input whose type fills in what its own leaves open. */
+                follows?: string | null;
+                /** @description What it is for, in a sentence. */
+                summary: string;
+            }[];
+            /** @description Its parameters' JSON Schema. */
+            parameters: unknown;
+            /** @description The backends it runs on. */
+            backends: {
+                /** @description The CPU. */
+                cpu: boolean;
+                /** @description CUDA. */
+                cuda: boolean;
+            };
+            /** @description Whether the fusion pass may fold it into a fused kernel. */
+            fusable: boolean;
+            /**
+             * @description Whether its step keeps state from one run to the next, so it runs every time even on
+             *     held inputs.
+             */
+            stateful: boolean;
+            /** @description The extension that gives it, and its version; none for a stock node (P2.03a). */
+            extension?: {
+                /** @description The extension's id. */
+                id: string;
+                /** @description Its version. */
+                version: string;
+            } | null;
+            /** @description Why a recipe can't use it here, such as a node on the GPU alone without one. */
+            unavailable?: string | null;
+        }[];
         pipeline_check_input: {
             /** @description A recipe, as its JSON reads. */
             recipe: {
@@ -8927,6 +9024,43 @@ export interface components {
             at: string;
             /** @description What is wrong there. */
             message: string;
+            /** @description Where it is, by structure, for a page to show it there. */
+            place: {
+                /** @constant */
+                kind: "recipe";
+            } | {
+                /** @constant */
+                kind: "input";
+                /** @description Its name. */
+                name: string;
+            } | {
+                /** @constant */
+                kind: "output";
+                /** @description Its name. */
+                name: string;
+            } | {
+                /** @constant */
+                kind: "node";
+                /** @description Its id in the recipe. */
+                node: string;
+            } | {
+                /** @constant */
+                kind: "port";
+                /** @description The node's id in the recipe. */
+                node: string;
+                /** @description The input's name. */
+                port: string;
+            } | {
+                /** @constant */
+                kind: "parameters";
+                /** @description The node's id in the recipe. */
+                node: string;
+                /**
+                 * @description Where in them, a JSON Pointer (RFC 6901), the empty one for the whole; none when the
+                 *     node doesn't say, as an extension's may not.
+                 */
+                pointer?: string | null;
+            };
         }[];
         pipeline_check_invocation: {
             status: components["schemas"]["InvocationStatus"];

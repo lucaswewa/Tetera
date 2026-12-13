@@ -539,7 +539,7 @@ mod tests {
         assert!(names(&log).is_empty(), "the step never ran");
         // Without a GPU: the catalogue says why it is unavailable, and a plan is refused.
         registry.without_gpu("asked for the CPU");
-        let catalogue = registry.catalogue();
+        let catalogue = serde_json::to_value(registry.catalogue()).unwrap();
         let entry = |id: &str| {
             let all = catalogue.as_array().unwrap();
             all.iter().find(|e| e["id"] == id).unwrap().clone()

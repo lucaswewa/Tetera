@@ -789,3 +789,16 @@ The owner runs this. The agent ran it once at P4.08c′, from a script driving C
 - [ ] **In both themes:** the Gallery, a dataset's page and the viewer — expect each legible, the cards' thumbnails and the viewer's frame the same in each.
 - [ ] Ctrl-C in the terminal — expect the server stopped, and 8310 free.
 - **Result:** see [P4.08c′'s notes](notes/P4.08c2-import-and-export-on-the-page.md#checkpoint-f).
+
+## P4.09a: Recipes, edited as a list: the server's part and the editor's model
+
+- **Prerequisites:** the server built, `cargo build -p tetera-server`.
+- [ ] A server on 8313 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, its process's id kept.
+- [ ] `GET /pipeline/catalogue` — expect 15 entries, each with its id, version, summary, inputs, outputs, parameters, backends, `fusable` and `stateful`, and none `unavailable`.
+- [ ] `POST /pipeline/check` with `crates/tetera-pipeline/recipes/crop-and-measure.json` as its `recipe`, the crop's width 0, and follow the invocation to its end — expect one problem, *node `crop`, parameters at `/width`*, *a crop is at least 1 × 1, not 0 × 256*, its place `{"kind": "parameters", "node": "crop", "pointer": "/width"}`.
+- [ ] Check `denoise.json` with its display's first white level -1, a statistics step `measure` fed by `nowhere.image`, and an output `table` from `gone.table` — expect three problems at once, placed at `{"kind": "parameters", "node": "show", "pointer": "/levels/0/white"}`, `{"kind": "port", "node": "measure", "port": "image"}` and `{"kind": "output", "name": "table"}`.
+- [ ] Check crop-and-measure with its measure's node `tetera.measure`, and a crop's field `depth` — expect `{"kind": "node", "node": "measure"}`, *no node `tetera.measure` is registered*, and *node `crop`, parameters at `/depth`*, *unknown field `depth`…*.
+- [ ] Check crop-and-measure as it is — expect no problems.
+- [ ] Stop the server by its id — expect 8313 free, and no warnings in its log.
+- [ ] In `web/`, `npm test` — expect 1,010 passed.
+- [ ] **Broken on purpose:** in `web/src/features/recipes/ports.ts`, take out the types' filter, `.filter(({ type }) => accepts(wanted, type))` in `sourcesFor` — expect `npx vitest run src/features/recipes` to fail at *filter what a step’s input is offered*. Put it back.

@@ -2445,6 +2445,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "serde_path_to_error",
  "tetera-compute",
  "tetera-core",
  "tetera-imaging",

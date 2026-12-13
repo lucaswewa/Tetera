@@ -51,9 +51,9 @@ mod tile;
 
 pub use live::{Live, LiveStats};
 pub use node::{Backends, Context, Descriptor, Node, Step};
-pub use plan::{Plan, Problem};
+pub use plan::{Place, Plan, Problem};
 pub use port::{Encoding, PortSpec, PortType, SampleType, Table, Value};
 pub use provenance::Provenance;
 pub use recipe::{NodeUse, Recipe};
-pub use registry::Registry;
+pub use registry::{Entry, Registry};
 pub use run::Copies;

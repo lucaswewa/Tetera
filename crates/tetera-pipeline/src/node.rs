@@ -11,7 +11,7 @@ use tetera_core::{Error, Result};
 use tetera_store::MadeArtifact;
 
 /// The backends a node can run on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Backends {
     /// The CPU.
     pub cpu: bool,
@@ -22,7 +22,7 @@ pub struct Backends {
 /// What a node declares: its id and version, its ports, its parameters' JSON Schema, its
 /// backends, and whether the fusion pass may fold it into a fused kernel. Its names are owned
 /// or static: an extension's node is described at run time (P2.03a), a stock node in code.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Descriptor {
     /// Its stable id, such as `tetera.crop`.
     pub id: Cow<'static, str>,
@@ -49,7 +49,7 @@ pub struct Descriptor {
 }
 
 /// The extension that gives a node, and its version.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Origin {
     /// The extension's id.
     pub id: String,
@@ -238,9 +238,56 @@ pub trait Step: Send {
     }
 }
 
-/// `parameters` read as `P`, or serde's words for why not, such as ``missing field `width` ``.
+/// `parameters` read as `P`, or serde's words for why not, such as ``missing field `width` ``,
+/// with where in them serde was, as an [`At`]: ``/levels/0/black``; a field they don't take at
+/// its own name, ``/depth``; and the root, the empty pointer, for what is missing from them.
 pub fn parameters<P: DeserializeOwned>(parameters: &serde_json::Value) -> Result<P> {
-    serde_json::from_value(parameters.clone()).map_err(|e| Error::invalid_argument(e.to_string()))
+    serde_path_to_error::deserialize(parameters.clone()).map_err(|e| {
+        let pointer = pointer(e.path());
+        Error::invalid_argument(e.into_inner().to_string()).with_source(At(pointer))
+    })
+}
+
+/// Where in a node's parameters something is wrong: a JSON Pointer (RFC 6901), carried as an
+/// error's source so that the check places it by structure, not from its words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct At(pub String);
+
+impl std::fmt::Display for At {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0.as_str() {
+            "" => f.write_str("at the whole"),
+            pointer => write!(f, "at `{pointer}`"),
+        }
+    }
+}
+
+impl std::error::Error for At {}
+
+/// An error in a node's parameters at `pointer`, a JSON Pointer such as `/width`.
+pub fn wrong_at(pointer: impl Into<String>, message: impl Into<String>) -> Error {
+    Error::invalid_argument(message).with_source(At(pointer.into()))
+}
+
+/// Where in its node's parameters `error` is, if it says.
+pub fn pointer_of(error: &Error) -> Option<&str> {
+    std::error::Error::source(error)?
+        .downcast_ref::<At>()
+        .map(|at| at.0.as_str())
+}
+
+/// serde's path as a JSON Pointer: each key or index after a `/`, `~` as `~0` and `/` as `~1`.
+fn pointer(path: &serde_path_to_error::Path) -> String {
+    use serde_path_to_error::Segment;
+    path.iter()
+        .filter_map(|segment| match segment {
+            Segment::Seq { index } => Some(index.to_string()),
+            Segment::Map { key } => Some(key.clone()),
+            Segment::Enum { variant } => Some(variant.clone()),
+            Segment::Unknown => None,
+        })
+        .map(|part| format!("/{}", part.replace('~', "~0").replace('/', "~1")))
+        .collect()
 }
 
 #[cfg(test)]
@@ -329,6 +376,19 @@ mod tests {
         assert_eq!(gain.gain, 2.5);
         let err = |v| parameters::<Gain>(&v).unwrap_err().to_string();
         assert_eq!(err(serde_json::json!({})), "missing field `gain`");
+        // Where, as the error's source says it to a reader of its chain.
+        let source = |v| {
+            let e = parameters::<Gain>(&v).unwrap_err();
+            std::error::Error::source(&e).map(ToString::to_string)
+        };
+        assert_eq!(
+            source(serde_json::json!({})).as_deref(),
+            Some("at the whole")
+        );
+        assert_eq!(
+            source(serde_json::json!({"gain": "high"})).as_deref(),
+            Some("at `/gain`")
+        );
         assert_eq!(
             err(serde_json::json!({"gain": 1.0, "offset": 2})),
             "unknown field `offset`, expected `gain`"

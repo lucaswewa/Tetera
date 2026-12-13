@@ -12,7 +12,7 @@ use std::fmt;
 use tetera_core::{Error, Result};
 use tetera_store::MadeArtifact;
 
-/// One thing wrong with a recipe: where, and what.
+/// One thing wrong with a recipe: where, in words and by structure, and what.
 #[derive(
     Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
@@ -21,6 +21,67 @@ pub struct Problem {
     pub at: String,
     /// What is wrong there.
     pub message: String,
+    /// Where it is, by structure, for a page to show it there.
+    pub place: Place,
+}
+
+/// Where in a recipe a problem is.
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Place {
+    /// The recipe as a whole: a cycle, or no outputs.
+    Recipe,
+    /// One of its inputs.
+    Input {
+        /// Its name.
+        name: String,
+    },
+    /// One of its outputs.
+    Output {
+        /// Its name.
+        name: String,
+    },
+    /// One of its nodes: its id, or the node it names.
+    Node {
+        /// Its id in the recipe.
+        node: String,
+    },
+    /// One of a node's inputs: what feeds it, or nothing.
+    Port {
+        /// The node's id in the recipe.
+        node: String,
+        /// The input's name.
+        port: String,
+    },
+    /// A node's parameters.
+    Parameters {
+        /// The node's id in the recipe.
+        node: String,
+        /// Where in them, a JSON Pointer (RFC 6901), the empty one for the whole; none when the
+        /// node doesn't say, as an extension's may not.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pointer: Option<String>,
+    },
+}
+
+impl Place {
+    /// Where it is, in words.
+    fn words(&self) -> String {
+        match self {
+            Self::Recipe => "the recipe".into(),
+            Self::Input { name } => format!("input `{name}`"),
+            Self::Output { name } => format!("output `{name}`"),
+            Self::Node { node } => format!("node `{node}`"),
+            Self::Port { node, port } => format!("node `{node}`, input `{port}`"),
+            Self::Parameters {
+                node,
+                pointer: Some(pointer),
+            } if !pointer.is_empty() => format!("node `{node}`, parameters at `{pointer}`"),
+            Self::Parameters { node, .. } => format!("node `{node}`, parameters"),
+        }
+    }
 }
 
 impl fmt::Display for Problem {
@@ -125,43 +186,52 @@ impl Plan {
     /// `recipe` checked against `registry`, or each thing wrong with it.
     pub fn check(recipe: &Recipe, registry: &Registry) -> std::result::Result<Self, Vec<Problem>> {
         let mut problems = Vec::new();
-        let mut problem = |at: String, message: String| problems.push(Problem { at, message });
+        let mut problem = |place: Place, message: String| {
+            problems.push(Problem {
+                at: place.words(),
+                message,
+                place,
+            });
+        };
+        let node_at = |id: &str| Place::Node { node: id.into() };
+        let port_at = |id: &str, port: &str| Place::Port {
+            node: id.into(),
+            port: port.into(),
+        };
 
         // The recipe's inputs: plain names, of types with nothing left open.
         let inputs: Vec<(String, PortType)> =
             recipe.inputs.iter().map(|(n, t)| (n.clone(), *t)).collect();
         for (name, ty) in &inputs {
+            let at = || Place::Input { name: name.clone() };
             if name.contains('.') || name.is_empty() {
-                problem(
-                    format!("input `{name}`"),
-                    "a name can't be empty or hold a `.`".into(),
-                );
+                problem(at(), "a name can't be empty or hold a `.`".into());
             } else if !ty.is_concrete() {
                 problem(
-                    format!("input `{name}`"),
+                    at(),
                     format!("{ty} leaves its channels or sample type open"),
                 );
             }
         }
         if recipe.outputs.is_empty() {
-            problem("the recipe".into(), "it gives no outputs".into());
+            problem(Place::Recipe, "it gives no outputs".into());
         }
 
         // Each node: its id, the node it names, and its parameters.
         let mut checked: Vec<Option<Checked>> = Vec::with_capacity(recipe.nodes.len());
         for (i, use_) in recipe.nodes.iter().enumerate() {
-            let at = format!("node `{}`", use_.id);
-            if use_.id.contains('.') || use_.id.is_empty() {
-                problem(at.clone(), "an id can't be empty or hold a `.`".into());
-            } else if recipe.nodes[..i].iter().any(|u| u.id == use_.id) {
-                problem(at.clone(), "another node has this id".into());
-            } else if recipe.inputs.contains_key(&use_.id) {
-                problem(at.clone(), "the recipe has an input of this name".into());
+            let id = use_.id.as_str();
+            if id.contains('.') || id.is_empty() {
+                problem(node_at(id), "an id can't be empty or hold a `.`".into());
+            } else if recipe.nodes[..i].iter().any(|u| u.id == id) {
+                problem(node_at(id), "another node has this id".into());
+            } else if recipe.inputs.contains_key(id) {
+                problem(node_at(id), "the recipe has an input of this name".into());
             }
             let node = match registry.find(&use_.node, use_.version) {
                 Ok(node) => node,
                 Err(why) => {
-                    problem(at, why);
+                    problem(node_at(id), why);
                     checked.push(None);
                     continue;
                 }
@@ -169,14 +239,14 @@ impl Plan {
             let descriptor = node.descriptor().clone();
             if let Some(why) = registry.unavailable(&descriptor) {
                 problem(
-                    at.clone(),
+                    node_at(id),
                     format!("`{}` is unavailable: {why}", descriptor.id),
                 );
             }
             for name in use_.inputs.keys() {
                 if !descriptor.inputs.iter().any(|p| p.name == name.as_str()) {
                     problem(
-                        format!("{at}, input `{name}`"),
+                        port_at(id, name),
                         format!(
                             "`{}` has no such input; its inputs are {}",
                             descriptor.id,
@@ -188,7 +258,11 @@ impl Plan {
             match node.prepare(&use_.params) {
                 Ok(step) => checked.push(Some(Checked { descriptor, step })),
                 Err(e) => {
-                    problem(format!("{at}, parameters"), e.message().to_string());
+                    let place = Place::Parameters {
+                        node: id.into(),
+                        pointer: crate::node::pointer_of(&e).map(str::to_string),
+                    };
+                    problem(place, e.message().to_string());
                     checked.push(None);
                 }
             }
@@ -230,7 +304,7 @@ impl Plan {
             };
             let mut sources = Vec::with_capacity(c.descriptor.inputs.len());
             for port in &c.descriptor.inputs {
-                let at = format!("node `{}`, input `{}`", use_.id, port.name);
+                let at = port_at(&use_.id, &port.name);
                 sources.push(match use_.inputs.get(port.name.as_ref()) {
                     None => {
                         problem(at, "nothing feeds it".into());
@@ -295,7 +369,7 @@ impl Plan {
             let flow: Vec<&str> = flow.iter().map(|&i| recipe.nodes[i].id.as_str()).collect();
             let arrows: Vec<String> = flow.iter().map(|id| format!("`{id}`")).collect();
             problem(
-                "the recipe".into(),
+                Place::Recipe,
                 format!("its nodes {} form a cycle", arrows.join(" → ")),
             );
             // Its nodes are set aside, so what they feed is still ordered, and left unchecked.
@@ -320,7 +394,7 @@ impl Plan {
                     && !port.ty.accepts(&ty)
                 {
                     problem(
-                        format!("node `{}`, input `{}`", recipe.nodes[i].id, port.name),
+                        port_at(&recipe.nodes[i].id, &port.name),
                         format!(
                             "it takes {}, but `{}` gives {ty}",
                             port.ty,
@@ -339,18 +413,18 @@ impl Plan {
         // The recipe's outputs.
         let mut outputs = Vec::with_capacity(recipe.outputs.len());
         for (name, reference) in &recipe.outputs {
-            let at = format!("output `{name}`");
+            let at = || Place::Output { name: name.clone() };
             match resolve(reference) {
                 Ok(Resolved::Output(from, o)) => outputs.push((name.clone(), (from, o))),
                 Ok(Resolved::Input(_)) => {
                     problem(
-                        at,
+                        at(),
                         format!(
                             "`{reference}` is an input; an output comes from a node, `node.port`"
                         ),
                     );
                 }
-                Err(why) if !why.is_empty() => problem(at, why),
+                Err(why) if !why.is_empty() => problem(at(), why),
                 Err(_) => {}
             }
         }
@@ -705,7 +779,7 @@ mod tests {
                 r#"{"name": "r", "inputs": {"x": {"kind": "scalar"}},
                     "nodes": [{"id": "a", "node": "test.add", "params": {"offset": "big"}, "inputs": {"a": "x", "b": "x"}}],
                     "outputs": {"o": "a.sum"}}"#,
-                &["node `a`, parameters: invalid type: string \"big\", expected f64"],
+                &["node `a`, parameters at `/offset`: invalid type: string \"big\", expected f64"],
             ),
             (
                 r#"{"name": "r", "inputs": {"f": {"kind": "image", "channels": 1, "sample": "u8"}},
@@ -798,9 +872,129 @@ mod tests {
             problems(text),
             [
                 "node `a`: no node `test.nothing` is registered",
-                "node `e`, parameters: invalid type: sequence, expected f64",
+                "node `e`, parameters at `/offset`: invalid type: sequence, expected f64",
                 "node `c`, input `a`: it takes a scalar, but `f` gives an image of 1 channel of u8",
             ]
+        );
+    }
+
+    /// Every problem `text` has, by where it is.
+    fn places(text: &str) -> Vec<serde_json::Value> {
+        let (registry, _) = registry();
+        Plan::check(&recipe(text), &registry)
+            .unwrap_err()
+            .iter()
+            .map(|p| serde_json::to_value(&p.place).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn each_problem_is_placed_by_structure_all_at_once() {
+        use serde_json::json;
+        // One of each place, in the one recipe, every one of them told.
+        let text = r#"{"name": "r",
+            "inputs": {"x": {"kind": "scalar"}, "f": {"kind": "image", "sample": "u8"}},
+            "nodes": [{"id": "a", "node": "test.ad"},
+                      {"id": "b", "node": "test.add", "inputs": {"a": "x", "c": "x"}},
+                      {"id": "c", "node": "test.add", "params": {"offset": "big"}, "inputs": {"a": "x", "b": "x"}},
+                      {"id": "d", "node": "tetera.crop", "params": {"x": 0, "y": 0, "width": 1}, "inputs": {"image": "f"}},
+                      {"id": "e", "node": "tetera.crop", "params": {"x": 0, "y": 0, "width": 0, "height": 4}, "inputs": {"image": "f"}},
+                      {"id": "g", "node": "test.add", "inputs": {"a": "g.sum", "b": "x"}}],
+            "outputs": {"o": "x"}}"#;
+        assert_eq!(
+            places(text),
+            [
+                json!({"kind": "input", "name": "f"}),
+                json!({"kind": "node", "node": "a"}),
+                json!({"kind": "port", "node": "b", "port": "c"}),
+                json!({"kind": "parameters", "node": "c", "pointer": "/offset"}),
+                json!({"kind": "parameters", "node": "d", "pointer": ""}),
+                json!({"kind": "parameters", "node": "e", "pointer": "/width"}),
+                json!({"kind": "port", "node": "b", "port": "b"}),
+                json!({"kind": "recipe"}),
+                json!({"kind": "output", "name": "o"}),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_parameter_is_pointed_at_however_deep_and_its_words_kept() {
+        let at = |node: &str, params: serde_json::Value| {
+            let (registry, _) = registry();
+            let found = registry.find(node, None).unwrap();
+            let err = found.prepare(&params).err().expect("refused");
+            (
+                crate::node::pointer_of(&err).map(str::to_string),
+                err.message().to_string(),
+            )
+        };
+        // serde's path, into a list and an object in it; a key holding `/` and `~` escaped.
+        let display = serde_json::json!({ "levels": [{ "black": 0, "white": 9 }, { "black": "x", "white": 1 }], "curve": "srgb" });
+        assert_eq!(
+            at("tetera.display", display),
+            (
+                Some("/levels/1/black".into()),
+                "invalid type: string \"x\", expected u16".into()
+            )
+        );
+        let pointer = super::super::node::parameters::<std::collections::BTreeMap<String, u8>>(
+            &serde_json::json!({ "a/b~c": "no" }),
+        )
+        .unwrap_err();
+        assert_eq!(crate::node::pointer_of(&pointer), Some("/a~1b~0c"));
+        // A field they don't take, at its name; one missing, the whole.
+        let crop = |params| at("tetera.crop", params).0;
+        assert_eq!(
+            crop(serde_json::json!({"x": 0, "y": 0, "width": 1, "height": 1, "depth": 3})),
+            Some("/depth".into())
+        );
+        assert_eq!(
+            crop(serde_json::json!({"x": 0, "y": 0, "width": 1})),
+            Some("".into())
+        );
+        // What a node's own check names, after serde has read them.
+        for (node, params, pointer) in [
+            (
+                "tetera.crop",
+                serde_json::json!({"x": 0, "y": 0, "width": 3, "height": 0}),
+                "/height",
+            ),
+            (
+                "tetera.bin",
+                serde_json::json!({"factor": 5, "mode": "sum"}),
+                "/factor",
+            ),
+            (
+                "tetera.resize",
+                serde_json::json!({"width": 0, "height": 2}),
+                "/width",
+            ),
+            (
+                "tetera.resize",
+                serde_json::json!({"width": 2, "height": 0}),
+                "/height",
+            ),
+            (
+                "tetera.richardson_lucy",
+                serde_json::json!({"iterations": 0, "na": 0.5, "wavelength_um": 0.55, "pixel_um": 0.1}),
+                "/iterations",
+            ),
+            (
+                "tetera.richardson_lucy",
+                serde_json::json!({"iterations": 5, "na": 0.5, "wavelength_um": 0.55, "pixel_um": 0.1, "total_variation": -1.0}),
+                "/total_variation",
+            ),
+        ] {
+            assert_eq!(
+                at(node, params.clone()).0.as_deref(),
+                Some(pointer),
+                "{node} {params}"
+            );
+        }
+        // An error that says no place has none.
+        assert_eq!(
+            crate::node::pointer_of(&Error::invalid_argument("no")),
+            None
         );
     }
 

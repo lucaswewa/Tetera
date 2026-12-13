@@ -108,7 +108,7 @@ fn an_extensions_nodes_register_beside_the_stock_nodes_and_say_whose_they_are() 
             version: "0.1.0".into()
         })
     );
-    let catalogue = registry.catalogue();
+    let catalogue = serde_json::to_value(registry.catalogue()).unwrap();
     let entries = catalogue.as_array().unwrap();
     let invert = entries
         .iter()
@@ -389,7 +389,7 @@ fn a_node_on_the_gpu_runs_there_with_the_permission_and_on_the_cpu_without_it() 
     assert!(backends("alone.allowed").cuda && !backends("alone.allowed").cpu);
     // Without a GPU, the node on the GPU alone is unavailable, its extension named.
     registry.without_gpu("asked for the CPU");
-    let catalogue = registry.catalogue();
+    let catalogue = serde_json::to_value(registry.catalogue()).unwrap();
     let entry = catalogue
         .as_array()
         .unwrap()
