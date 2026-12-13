@@ -33,6 +33,9 @@ export interface Told {
   shown: (size: Size | undefined) => void
   /** A picture couldn't be had, and why. */
   failed: (why: string) => void
+  /** The picture was clicked, not dragged, at this pixel of it, drawn `scale` CSS pixels to one
+   * (P4.10b). */
+  picked: (at: { x: number; y: number }, scale: number) => void
 }
 
 /** A layer as it is had: its tiles' requests end with `stop`. */
@@ -123,9 +126,19 @@ export function openDeepZoom(element: HTMLElement, api: Api, told: Told, still: 
       const { sketchContext } = viewer.drawer as unknown as { sketchContext?: Context | null }
       if (sketchContext) sketchContext.imageSmoothingEnabled = smooth
     }
-    told.view({ x, y, scale })
+    seen = { x, y, scale }
+    told.view(seen)
   }
+  let seen: View | undefined
   viewer.addHandler('update-viewport', tell)
+  // A press let go where it was pressed, not a drag: `quick`, by the library's own measure. Its
+  // place is the viewer's, as the view's is.
+  viewer.addHandler('canvas-click', (event) => {
+    const { quick, position } = event as unknown as { quick: boolean; position: View }
+    if (!quick || seen === undefined) return
+    const { x, y, scale } = seen
+    told.picked({ x: (position.x - x) / scale, y: (position.y - y) / scale }, scale)
+  })
 
   /** Has `picture` on its way, unseen. */
   function lay({ picture, opacity }: Layer): Sheet {

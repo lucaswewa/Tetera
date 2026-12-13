@@ -56,8 +56,9 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P4.09b′ | A result's tables, and two compared | Done | [P4.09b′](P4.09b2-a-results-tables-and-two-compared.md) |
 | P4.10a | Annotations and measurements: the server's part, and the shapes' model | Done | [P4.10a](P4.10a-annotations-and-measurements.md) |
 | P4.10a′ | Drawing on the viewer | Done | [P4.10a′](P4.10a2-drawing-on-the-viewer.md) |
-| P4.10a″ | Kept, and the measurements' table | In review | [P4.10a″](P4.10a3-kept-and-the-measurements-table.md) |
-| P4.10b | Recognition's results | Not started | |
+| P4.10a″ | Kept, and the measurements' table | Done | [P4.10a″](P4.10a3-kept-and-the-measurements-table.md) |
+| P4.10b | Outlines over the frame | In review | [P4.10b](P4.10b-outlines-over-the-frame.md) |
+| P4.10b′ | Recognition's table, and its summary | Not started | |
 | P4.10c | 3D, in VTK.js | Not started | |
 | P4.10d | Reports | Not started | |
 | P4.11a | Settings: the system, the display and the instrument's | Not started | |

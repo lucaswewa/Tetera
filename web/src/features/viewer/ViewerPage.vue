@@ -6,8 +6,10 @@
 // frames either side read ahead. The cursor says where it is in µm, and a scale bar how far that
 // is, once a pixel's size is known. A frame may have more over it, and more in the pane, as the
 // page that holds this one gives: its slots `over` and `tools`, with the picture's keys (P4.10a′);
-// and more under it, `below`, with the tables made of it (P4.10a″).
-import { computed, reactive, ref, useTemplateRef } from 'vue'
+// and more under it, `below`, with the tables made of it (P4.10a″). The outlines found in a frame
+// are offered over it as its pictures are, and those chosen go to that page to draw, with where
+// the picture is clicked (P4.10b).
+import { computed, reactive, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { act } from '../../api/actions'
@@ -23,12 +25,25 @@ import ScaleBar from '../../ui/ScaleBar.vue'
 import Slider from '../../ui/Slider.vue'
 import type { Layer, View } from './deepZoom'
 import DeepZoom from './DeepZoom.vue'
-import { isPicture, over, pictureOf, pixelOf, tablesOf, type Result } from './layers'
+import {
+  isPicture,
+  over,
+  pictureOf,
+  pixelOf,
+  tablesOf,
+  type Outlined,
+  type Pictured,
+  type Result,
+} from './layers'
 
 const props = defineProps<{ dataset: string; what: string }>()
 const emit = defineEmits<{
   /** A key on the picture, before it acts on it: taken by preventing its default. */
   key: [event: KeyboardEvent]
+  /** The outlines chosen to lie over the frame, as they change. */
+  outlines: [chosen: Outlined[]]
+  /** The picture was clicked, not dragged, at this pixel of it, drawn `scale` CSS pixels to one. */
+  picked: [at: { x: number; y: number }, scale: number]
 }>()
 const { t } = useI18n()
 const api = useApi()
@@ -119,12 +134,23 @@ const base = computed((): Layer | undefined => {
 })
 const layers = computed(() =>
   offered.value
-    .filter(({ id }) => chosen[id])
+    .filter((one): one is Pictured => one.kind !== 'outlines' && chosen[one.id] === true)
     .map(({ id, picture }) => ({
       key: JSON.stringify(picture),
       picture,
       opacity: strength[id] ?? STRENGTH,
     })),
+)
+/** The outlines chosen: told as they change, the same ones not told again. */
+const outlines = computed(() =>
+  offered.value.filter(
+    (one): one is Outlined => one.kind === 'outlines' && chosen[one.id] === true,
+  ),
+)
+watch(
+  () => outlines.value.map(({ artifact }) => artifact).join(' '),
+  () => emit('outlines', outlines.value),
+  { immediate: true },
 )
 const next = computed((): Picture[] => {
   const n = frame.value
@@ -232,7 +258,7 @@ const facts = computed(() => {
                 <span class="about">{{ t(`viewer.kinds.${one.kind}`) }}</span>
               </label>
               <Slider
-                v-if="chosen[one.id]"
+                v-if="chosen[one.id] && one.kind !== 'outlines'"
                 :model-value="strength[one.id] ?? STRENGTH"
                 :min="0"
                 :max="1"
@@ -271,18 +297,21 @@ const facts = computed(() => {
         @cursor="cursor = $event"
         @failed="failed = $event"
         @key="emit('key', $event)"
+        @picked="(at, scale) => emit('picked', at, scale)"
         @keydown.page-up.prevent="step(-1)"
         @keydown.page-down.prevent="step(1)"
       >
         <template #default="{ view, size, zoomAt }">
-          <ScaleBar v-if="bar(view)" v-bind="bar(view)!" />
           <slot
             v-if="frame !== undefined"
             name="over"
             :view="view"
             :size="size"
             :zoom-at="zoomAt"
+            :pixel="pixel"
           />
+          <!-- Over what lies over the picture, so as to be read; it takes no pointer. -->
+          <ScaleBar v-if="bar(view)" v-bind="bar(view)!" />
         </template>
       </DeepZoom>
       <slot v-if="frame !== undefined" name="below" :pixel="pixel" :tables="tables" />

@@ -1,5 +1,6 @@
 // What the viewer can show of a dataset (P4.08b″): one of its frames, with what came of that frame
-// to lie over it; or an artifact that is a picture, by itself. No Vue in it.
+// to lie over it, pictures and outlines (P4.10b); or an artifact that is a picture, by itself. No
+// Vue in it.
 import type { Picture } from '../../api/media'
 import type { components } from '../../api/schema'
 
@@ -16,13 +17,34 @@ interface About {
 }
 
 /** A picture to lie over a frame. */
-export interface Offered {
+export interface Pictured {
   /** What it is of every frame, so that it stays chosen from one frame to the next. */
   readonly id: string
   readonly name: string
   readonly kind: 'result' | 'labels' | 'image'
   readonly picture: Picture
 }
+
+/** Shapes a node found in a frame, to lie over it as outlines (P4.10b): an annotations artifact,
+ * read from its file. */
+export interface Outlined {
+  /** What it is of every frame, as a picture's. */
+  readonly id: string
+  readonly name: string
+  readonly kind: 'outlines'
+  /** The artifact's own id. */
+  readonly artifact: string
+  /** The dataset it is kept with, and its file's path there. */
+  readonly dataset: string
+  readonly path: string
+}
+
+/** What can lie over a frame. */
+export type Offered = Pictured | Outlined
+
+/** What made the shapes drawn on a frame by hand, which the workspace keeps (P4.10a″): they are
+ * drawn by the shapes' own tools, so not offered. */
+const USER = 'user'
 
 /** Whether `artifact` can be looked at: an image or a pyramid. */
 export const isPicture = ({ info }: Artifact) => info.kind === 'image' || info.kind === 'pyramid'
@@ -49,7 +71,7 @@ export function tablesOf(frame: number, own: readonly Artifact[], results: reado
 }
 
 /** What lies over frame `frame`, from 0: the same frame of each of its results, then each picture
- * made of it, by the dataset's own recipe or by a result's. */
+ * made of it, by the dataset's own recipe or by a result's, then the outlines found in it. */
 export function over(frame: number, own: readonly Artifact[], results: readonly Result[]) {
   const frames = results
     .filter(({ dataset }) => frame < dataset.frames)
@@ -57,16 +79,26 @@ export function over(frame: number, own: readonly Artifact[], results: readonly 
       const { id, name } = dataset
       return { id, name, kind: 'result', picture: { dataset: id, frame } }
     })
-  const made = [...own, ...results.flatMap(({ artifacts }) => artifacts)]
-    .filter((one) => one.info.frame === frame && isPicture(one))
-    .map((one): Offered => {
-      const { dataset, maker, name } = one.info
-      return {
-        id: `${dataset}/${maker.id}/${name}`,
-        name,
-        kind: isLabels(one) ? 'labels' : 'image',
-        picture: pictureOf(one),
-      }
+  const of = [...own, ...results.flatMap(({ artifacts }) => artifacts)].filter(
+    ({ info }) => info.frame === frame,
+  )
+  const made = of.filter(isPicture).map((one): Offered => {
+    const { dataset, maker, name } = one.info
+    return {
+      id: `${dataset}/${maker.id}/${name}`,
+      name,
+      kind: isLabels(one) ? 'labels' : 'image',
+      picture: pictureOf(one),
+    }
+  })
+  const outlined = of
+    .filter(({ info }) => info.kind === 'annotations' && info.maker.id !== USER)
+    .flatMap(({ info }): Offered[] => {
+      const file = info.files.find(({ kind }) => kind === 'annotations')
+      if (file === undefined) return []
+      const { id, dataset, maker, name } = info
+      const key = `${dataset}/${maker.id}/${name}`
+      return [{ id: key, name, kind: 'outlines', artifact: id, dataset, path: file.path }]
     })
-  return [...frames, ...made]
+  return [...frames, ...made, ...outlined]
 }

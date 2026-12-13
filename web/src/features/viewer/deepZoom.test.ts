@@ -151,7 +151,12 @@ function wrapped({ still = false, refused = [] as number[] } = {}) {
     if (refusing.has(path)) return media.pastEdge
     return Promise.resolve(response({ status: 200, type: 'image/jpeg', body: 'jpeg' }))
   })
-  const told = { views: [] as View[], shown: [] as (Size | undefined)[], failed: [] as string[] }
+  const told = {
+    views: [] as View[],
+    shown: [] as (Size | undefined)[],
+    failed: [] as string[],
+    picked: [] as unknown[][],
+  }
   const zoom = openDeepZoom(
     document.createElement('div'),
     api,
@@ -159,6 +164,7 @@ function wrapped({ still = false, refused = [] as number[] } = {}) {
       view: (view) => told.views.push(view),
       shown: (size) => told.shown.push(size),
       failed: (why) => told.failed.push(why),
+      picked: (at, scale) => told.picked.push([at, scale]),
     },
     still,
   )
@@ -243,6 +249,21 @@ describe('deep zoom', () => {
     // As the view moves, it is told.
     viewer.raise('update-viewport')
     expect(told.views).toHaveLength(2)
+  })
+
+  it('tells of a click that isn’t a drag, at the picture’s pixel', async () => {
+    const { zoom, viewer, told, added, full } = wrapped()
+    // Before the picture is placed: nothing to say.
+    viewer.raise('canvas-click', { quick: true, position: { x: 42, y: 49 } })
+    zoom.show(layer(0), [], [])
+    await flushPromises()
+    added(0)
+    await full(0)
+    viewer.raise('canvas-click', { quick: false, position: { x: 42, y: 49 } })
+    expect(told.picked).toEqual([])
+    // The picture's corner at (12, 34), 1.5 CSS pixels to its pixel.
+    viewer.raise('canvas-click', { quick: true, position: { x: 42, y: 49 } })
+    expect(told.picked).toEqual([[{ x: 20, y: 10 }, 1.5]])
   })
 
   it('gives a small picture all its levels', async () => {

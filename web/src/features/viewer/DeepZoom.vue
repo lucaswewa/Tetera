@@ -22,6 +22,8 @@ const emit = defineEmits<{
   failed: [why: string | undefined]
   /** A key, before the picture acts on it. */
   key: [event: KeyboardEvent]
+  /** The picture was clicked, not dragged, at this pixel of it, drawn `scale` CSS pixels to one. */
+  picked: [at: { x: number; y: number }, scale: number]
 }>()
 
 const api = useApi()
@@ -43,6 +45,7 @@ onMounted(() => {
       busy.value = false
     },
     failed: (why: string) => emit('failed', why),
+    picked: (at: { x: number; y: number }, scale: number) => emit('picked', at, scale),
   }
   zoom = openDeepZoom(element.value!, api, told, still)
   show()
@@ -132,5 +135,10 @@ defineExpose({
 .pictures {
   position: absolute;
   inset: 0;
+}
+
+/* The navigator over what lies over the picture: outlines and shapes are drawn under it. */
+.pictures :deep(.navigator) {
+  z-index: 1;
 }
 </style>

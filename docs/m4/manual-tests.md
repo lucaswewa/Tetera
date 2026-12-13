@@ -960,3 +960,22 @@ The owner runs this. The agent ran it once at P4.08c′, from a script driving C
 - [ ] Stop the server by its id — expect 8313 free, and in its log no warnings and no errors.
 - [ ] In `web/`, `npx vitest run src/features/annotations src/features/viewer` — expect 205 passed; `npx playwright test e2e/drawing.spec.ts` — expect 6 passed.
 - [ ] **Broken on purpose:** in `web/src/features/annotations/ShapesLayer.vue`, take out `resting = setTimeout(rested, REST)`, so that nudges' change never ends — expect the spec *a shape nudged by the keys is kept once they rest* to fail, the server's box where it was, and two of the layer's units to fail. Put it back.
+
+## P4.10b: Outlines over the frame
+
+- **Prerequisites:** the server and the fixture extensions built, `cargo build -p tetera-server -p ext-fixture-artifacts -p ext-fixture-workflow`, and the app, `npm run build` in `web/`.
+- [ ] A server on 8314 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, serving `web/dist`, its process's id kept.
+- [ ] Install the artifacts' fixture extension (`POST /extensions/packages`, packed as `web/e2e/extension.ts` packs it), then stop the server by its id and start it again on the same data root.
+- [ ] Make a project *Kidney*, and capture a frame into it as *cortex* (`capture.capture`, single). Save a recipe that develops the frame and has `fixture.makes` make a table *nuclei*, annotations *outlines* of 2,000 circles of 20 points in a grid across the frame, labelled from 1, and a report *summary* that shows both. Run it on *cortex* (`pipeline.run`), and wait for its result.
+- [ ] Open `http://127.0.0.1:8314/#/gallery`, then *cortex*, then *View* — expect under *Over it* *outlines*, *Outlines*, unchosen, after the result.
+- [ ] Choose *outlines* — expect no slider for it; the circles drawn across the whole frame, a light line on a dark halo, under the navigator and the scale bar; and over the picture's top left *outlines: 2,000 in view, … per mm²; 2,000 in the frame, … per mm²*, the densities the count over the frame's area at its pixel's size.
+- [ ] Focus the frame and press + six times — expect fewer in view, the count in the frame the same, and each circle labelled with its number above it once it is wide enough to read.
+- [ ] Click inside a circle — expect it drawn again, thicker, in the accent colour. Click between circles — expect none chosen. Drag the picture — expect it to move and the choice to stay.
+- [ ] Draw a box with the shapes' tools — expect *Over it* not to offer the shapes drawn by hand.
+- [ ] Press 0, and pan the picture across the frame with the arrows and by dragging — expect it to follow at once, the circles moving with it.
+- [ ] Unchoose *outlines* — expect the circles and the counts gone.
+- [ ] Switch the theme to dark, and choose *outlines* again — expect the circles and the counts as clear.
+- [ ] With 10,000 circles in place of 2,000, pan and zoom — expect panning at 60 frames a second, and no frame of a zoom much over 70 ms.
+- [ ] Stop the server by its id — expect 8314 free, and in its log no warnings and no errors.
+- [ ] In `web/`, `npx vitest run src/features/results src/features/viewer` — expect all passed; `npx playwright test e2e/outlines.spec.ts` — expect 4 passed.
+- [ ] **Broken on purpose:** in `web/src/features/results/outlines.ts`, shift `seen`'s box by a field of view: `left: (width - x) / scale` and `right: (2 * width - x) / scale` — expect the culling's, the drawing's, the layer's and the counts' units to fail, and the spec *are all drawn across the frame* to find 0 drawn of 240. Put it back.
