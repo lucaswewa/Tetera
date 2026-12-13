@@ -1,0 +1,310 @@
+// The viewer's page (P4.08b′) over a server by hand, its picture stubbed: the frame asked for and
+// the frames either side of it to read ahead; gone through by the slider, the buttons and Page Up
+// and Page Down; a frame that isn't, or a dataset that can't be read, said; the cursor in µm, or in
+// pixels when a pixel's size isn't known; the scale bar as the picture is brought nearer; and kept
+// current as the dataset changes.
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h, type PropType } from 'vue'
+import { createI18n } from 'vue-i18n'
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
+import { datasetOf, detailsOf, frameOf, galleryWorld } from '../../../test/gallery'
+import type { Picture } from '../../api/media'
+import Button from '../../ui/Button.vue'
+import type { Layer, View } from './deepZoom'
+import ViewerPage from './ViewerPage.vue'
+
+/** What the picture's stub was last given, and what its slot is drawn with. */
+const stub = vi.hoisted(() => ({
+  view: undefined as View | undefined,
+  nearer: (() => undefined) as () => void,
+  farther: (() => undefined) as () => void,
+  whole: (() => undefined) as () => void,
+}))
+vi.mock('./DeepZoom.vue', () => ({
+  default: defineComponent({
+    name: 'DeepZoom',
+    props: {
+      label: { type: String, required: true },
+      base: { type: Object as PropType<Layer>, required: true },
+      layers: { type: Array as PropType<readonly Layer[]>, required: true },
+      next: { type: Array as PropType<readonly Picture[]>, required: true },
+    },
+    emits: ['cursor', 'failed'],
+    setup(props, { slots, expose }) {
+      expose({
+        nearer: () => stub.nearer(),
+        farther: () => stub.farther(),
+        whole: () => stub.whole(),
+      })
+      return () =>
+        h('div', { class: 'deep', tabindex: 0 }, [
+          stub.view === undefined ? null : slots.default?.({ view: stub.view }),
+        ])
+    },
+  }),
+}))
+
+const strings = () =>
+  createI18n({
+    legacy: false,
+    locale: 'en',
+    messages: {
+      en: {
+        viewer: {
+          opening: 'Opening the dataset',
+          back: 'Back to {name}',
+          backToIt: 'Back to the dataset',
+          unread: "The dataset couldn't be read: {why}",
+          noFrame: 'The dataset has no frame {n}.',
+          frame: 'Frame {n} of {of}',
+          frames: 'Frame',
+          before: 'Before',
+          after: 'After',
+          facts: { name: 'Name', z: 'z' },
+          nearer: 'Nearer',
+          farther: 'Farther',
+          whole: 'The whole',
+          keys: 'The wheel, or plus and minus, zoom; dragging or the arrows move; 0 shows the whole; Page Up and Page Down go to the frame before and after.',
+          label: '{what}, in deep zoom',
+          failed: "It couldn't be shown: {why}",
+          pixels: 'Pixel {x}, {y}',
+          um: '{x} µm, {y} µm',
+          length: '{length} µm',
+          mm: '{length} mm',
+          scale: 'Scale bar, {length}',
+        },
+      },
+    },
+  })
+
+const burst = datasetOf('liver', 'burst', { frames: 3 })
+
+function world(spec: Parameters<typeof detailsOf>[1] = {}) {
+  const made = galleryWorld('liver')
+  made.world.datasets = [burst, datasetOf('liver', 'other')]
+  made.world.details[burst.id] = detailsOf(burst, spec)
+  made.world.frames = [0, 1, 2].map((i) => frameOf(i, { name: i === 1 ? 'the middle' : null }))
+  return made
+}
+
+/** The viewer at `what` of the burst, over `made`, its socket open. */
+async function viewer(what: string, made = world()) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      {
+        path: '/gallery/:dataset/view/:what',
+        name: 'viewer',
+        component: ViewerPage,
+        props: true,
+      },
+    ],
+  })
+  await router.push(`/gallery/${burst.id}/view/${what}`)
+  const shown = mount(RouterView, {
+    global: { plugins: [strings(), createPinia(), router], provide: made.provide },
+    attachTo: document.body,
+  })
+  await flushPromises()
+  made.fake.last('datasets').open()
+  await flushPromises()
+  const zoom = () => shown.findComponent({ name: 'DeepZoom' })
+  const at = () => router.currentRoute.value.params.what
+  const press = async (label: string) => {
+    await shown
+      .findAllComponents(Button)
+      .find((b) => b.props('label') === label)!
+      .trigger('click')
+    await flushPromises()
+  }
+  const alerts = () => shown.findAll('[role="alert"]').map((one) => one.text())
+  const tell = async (...told: Parameters<typeof made.tell>) => {
+    made.tell(...told)
+    await flushPromises()
+  }
+  return { ...made, shown, router, zoom, at, press, alerts, tell }
+}
+
+const picture = (frame: number): Picture => ({ dataset: burst.id, frame })
+
+beforeEach(() => {
+  stub.view = undefined
+})
+
+describe('the viewer', () => {
+  it('shows the frame asked for, and reads ahead the frame after it', async () => {
+    const { shown, zoom, alerts } = await viewer('1')
+    expect(shown.get('h1').text()).toBe('burst')
+    expect(shown.get('h2').text()).toBe('Frame 1 of 3')
+    expect(shown.get('a').text()).toBe('Back to burst')
+    expect(shown.get('a').attributes('href')).toBe(`#/gallery/${burst.id}`)
+    expect(zoom().props('base')).toEqual({
+      key: JSON.stringify(picture(0)),
+      picture: picture(0),
+      opacity: 1,
+    })
+    expect(zoom().props('layers')).toEqual([])
+    expect(zoom().props('next')).toEqual([picture(1)])
+    expect(zoom().props('label')).toBe('Frame 1 of 3, in deep zoom')
+    expect(alerts()).toEqual([])
+    // Where the frame was taken; it has no name.
+    expect(shown.findAll('[data-fact]').map((f) => [f.attributes('data-fact'), f.text()])).toEqual([
+      ['z', '1001.87 µm'],
+    ])
+  })
+
+  it('reads ahead the frames either side of one in the middle, and says its name', async () => {
+    const { shown, zoom } = await viewer('2')
+    expect(zoom().props('next')).toEqual([picture(2), picture(0)])
+    expect(shown.get('[data-fact="name"]').text()).toBe('the middle')
+    const { zoom: last } = await viewer('3')
+    expect(last().props('next')).toEqual([picture(1)])
+  })
+
+  it('waits for the dataset before it asks for a picture', async () => {
+    const made = world()
+    let go!: () => void
+    made.world.slow[burst.id] = new Promise((resolve) => (go = resolve))
+    const { shown, zoom } = await viewer('1', made)
+    expect(shown.get('h1').text()).toBe('Opening the dataset')
+    expect(shown.get('a').text()).toBe('Back to the dataset')
+    expect(zoom().exists()).toBe(false)
+    go()
+    await flushPromises()
+    expect(zoom().props('next')).toEqual([picture(1)])
+  })
+
+  it('goes through the frames by the buttons, the slider, and Page Up and Page Down', async () => {
+    const { shown, at, press, router } = await viewer('1')
+    const button = (label: string) =>
+      shown.findAllComponents(Button).find((b) => b.props('label') === label)!
+    expect(button('Before').props('disabled')).toBe(true)
+    await press('After')
+    expect(at()).toBe('2')
+    expect(shown.get('h2').text()).toBe('Frame 2 of 3')
+    await press('Before')
+    expect(at()).toBe('1')
+    const slider = shown.get('input[type="range"]')
+    expect(slider.attributes('aria-valuetext')).toBe('Frame 1 of 3')
+    await slider.setValue(3)
+    await flushPromises()
+    expect(at()).toBe('3')
+    expect(button('After').props('disabled')).toBe(true)
+    // Past the last, nowhere; the history isn't added to.
+    const before = router.options.history.state.position
+    await shown.get('.deep').trigger('keydown', { key: 'PageDown' })
+    await flushPromises()
+    expect(at()).toBe('3')
+    await shown.get('.deep').trigger('keydown', { key: 'PageUp' })
+    await flushPromises()
+    expect(at()).toBe('2')
+    await shown.get('.deep').trigger('keydown', { key: 'PageDown' })
+    await flushPromises()
+    expect(at()).toBe('3')
+    expect(router.options.history.state.position).toBe(before)
+  })
+
+  it('has no slider for a dataset of one frame', async () => {
+    const made = world()
+    made.world.datasets = [{ ...burst, frames: 1 }]
+    const { shown, zoom } = await viewer('1', made)
+    expect(shown.get('h2').text()).toBe('Frame 1 of 1')
+    expect(shown.find('input[type="range"]').exists()).toBe(false)
+    expect(zoom().props('next')).toEqual([])
+  })
+
+  it('says a frame isn’t there, and asks for no picture', async () => {
+    for (const what of ['4', '0', 'abc', '1.5']) {
+      const { zoom, alerts } = await viewer(what)
+      expect(alerts()).toEqual([`The dataset has no frame ${what}.`])
+      expect(zoom().exists()).toBe(false)
+    }
+  })
+
+  it('says why a dataset couldn’t be read', async () => {
+    const made = world()
+    made.world.refuses['/datasets/get'] = 'not_found: no dataset id-burst'
+    const { zoom, alerts } = await viewer('1', made)
+    expect(alerts()).toEqual([expect.stringMatching(/^The dataset couldn't be read: /)])
+    expect(zoom().exists()).toBe(false)
+  })
+
+  it('says where the cursor is in µm, to the step of a pixel', async () => {
+    const { shown, zoom } = await viewer('1')
+    const where = () => shown.get('[data-cursor]').text()
+    expect(where()).toBe('')
+    zoom().vm.$emit('cursor', { x: 10.4, y: 20.9 })
+    await flushPromises()
+    // 0.12 µm a pixel: tenths of a µm.
+    expect(where()).toBe('1.2 µm, 2.5 µm')
+    zoom().vm.$emit('cursor', undefined)
+    await flushPromises()
+    expect(where()).toBe('')
+  })
+
+  it('says where the cursor is in pixels, when a pixel’s size isn’t known', async () => {
+    for (const size of [0, null]) {
+      const { shown, zoom } = await viewer('1', world({ pixel_size_um: size as number }))
+      zoom().vm.$emit('cursor', { x: 10.9, y: 20.2 })
+      await flushPromises()
+      expect(shown.get('[data-cursor]').text()).toBe('Pixel 10, 20')
+    }
+  })
+
+  it('draws a scale bar of 1, 2 or 5 × 10ⁿ µm, as near as the picture is brought', async () => {
+    stub.view = { x: 0, y: 0, scale: 2 }
+    const { shown } = await viewer('1')
+    // 0.12 µm a pixel at 2 CSS pixels each: 60 CSS pixels are 3.6 µm, so 5 µm, 83⅓ long.
+    const bar = shown.get('[role="img"]')
+    expect(bar.attributes('aria-label')).toBe('Scale bar, 5 µm')
+    expect(bar.attributes('data-length')).toBe('5')
+    expect(bar.get('.bar').attributes('style')).toContain('inline-size: 83.333')
+    // Far off, in mm.
+    stub.view = { x: 0, y: 0, scale: 0.0001 }
+    const { shown: far } = await viewer('1')
+    expect(far.get('[role="img"]').attributes('aria-label')).toBe('Scale bar, 100 mm')
+  })
+
+  it('draws no scale bar when a pixel’s size isn’t known', async () => {
+    stub.view = { x: 0, y: 0, scale: 2 }
+    const { shown } = await viewer('1', world({ pixel_size_um: 0 }))
+    expect(shown.find('[role="img"]').exists()).toBe(false)
+  })
+
+  it('says why a picture couldn’t be shown, until the next one is', async () => {
+    const { zoom, alerts } = await viewer('1')
+    zoom().vm.$emit('failed', 'not_found: no frame 0')
+    await flushPromises()
+    expect(alerts()).toEqual(["It couldn't be shown: not_found: no frame 0"])
+    zoom().vm.$emit('failed', undefined)
+    await flushPromises()
+    expect(alerts()).toEqual([])
+  })
+
+  it('brings the picture nearer, farther and whole by its buttons', async () => {
+    const asked: string[] = []
+    stub.nearer = () => asked.push('nearer')
+    stub.farther = () => asked.push('farther')
+    stub.whole = () => asked.push('whole')
+    const { press } = await viewer('1')
+    await press('Nearer')
+    await press('Farther')
+    await press('The whole')
+    expect(asked).toEqual(['nearer', 'farther', 'whole'])
+  })
+
+  it('is kept current as its dataset changes, not as another does', async () => {
+    const { shown, zoom, tell, world: w, asked } = await viewer('3')
+    const gets = () => asked.filter((one) => one.startsWith('POST /datasets/get ')).length
+    const had = gets()
+    await tell('renamed', w.datasets[1]!)
+    expect(gets()).toBe(had)
+    w.datasets = [{ ...burst, frames: 4 }, w.datasets[1]!]
+    await tell('files', burst)
+    expect(gets()).toBe(had + 1)
+    expect(shown.get('h2').text()).toBe('Frame 3 of 4')
+    expect(zoom().props('next')).toEqual([picture(3), picture(1)])
+  })
+})

@@ -65,6 +65,13 @@ export const TABS: readonly Tab[] = [
   },
 ]
 
+declare module 'vue-router' {
+  interface RouteMeta {
+    /** The tab a page that isn't one's own is in. */
+    tab?: TabName
+  }
+}
+
 /** The tab named `name`, if there is one. */
 export function tabNamed(name: unknown): Tab | undefined {
   return TABS.find((tab) => tab.name === name)

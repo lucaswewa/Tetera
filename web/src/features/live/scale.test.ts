@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { CAPABILITIES } from '../../../test/camera'
-import { barLength, centring, fromMiddle, framePixel, places, type Optics } from './scale'
+import { barLength, places } from '../../ui/scale'
+import { centring, fromMiddle, framePixel, type Optics } from './scale'
 
 /** The virtual camera's modes: the whole sensor, 912 × 608 at 2.4 µm, and binned 2 × 2 and 3 × 3. */
 const MODES = CAPABILITIES.modes

@@ -27,6 +27,14 @@ export const ONLY_IN = {
 }
 
 /**
+ * Packages only one file may import, by package: the file, from `src/`, that wraps it.
+ * @type {Record<string, string>}
+ */
+export const ONLY_FILE = {
+  openseadragon: 'features/viewer/deepZoom.ts',
+}
+
+/**
  * The layer a file of `src/` is in, and for a feature its name; undefined outside `src/`.
  * @param {string} file an absolute path
  * @param {string} src the absolute path of `src/`
@@ -58,8 +66,10 @@ export function refusal(from, spec, src) {
   else {
     const name = spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0]
     const only = name === undefined ? undefined : ONLY_IN[name]
-    return only !== undefined && only !== here.layer
-      ? `only \`${only}/\` may import \`${name}\``
+    if (only !== undefined && only !== here.layer) return `only \`${only}/\` may import \`${name}\``
+    const file = name === undefined ? undefined : ONLY_FILE[name]
+    return file !== undefined && path.relative(src, from).split(path.sep).join('/') !== file
+      ? `only \`${file}\` may import \`${name}\``
       : undefined
   }
   const there = layerOf(target, src)

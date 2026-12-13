@@ -1,0 +1,236 @@
+// Deep zoom's pictures on the page (P4.08b′, ADR-0042): OpenSeadragon, wrapped. No other file
+// imports it (`eslint/layers.js`). A scene is a picture and what lies over it. Another scene is
+// loaded behind the one shown, which stays until the tiles for the same view have come; and one
+// passed before that is let go, its requests with it, so the server needn't develop it.
+import OpenSeadragon from 'openseadragon'
+import type { Api } from '../../api/client'
+import { dzi, tile, tilePath, type Picture } from '../../api/media'
+
+/** A picture and how strongly it is shown, by a name of its own. */
+export interface Layer {
+  readonly key: string
+  readonly picture: Picture
+  readonly opacity: number
+}
+
+/** Where the picture is: its top left corner, CSS pixels from the viewer's, and how many of them
+ * one of its own pixels spans. */
+export interface View {
+  readonly x: number
+  readonly y: number
+  readonly scale: number
+}
+
+export interface Size {
+  readonly width: number
+  readonly height: number
+}
+
+/** What the viewer tells. */
+export interface Told {
+  view: (view: View) => void
+  /** The scene asked for is shown: its picture's size; or it can't be, and nothing is. */
+  shown: (size: Size | undefined) => void
+  /** A picture couldn't be had, and why. */
+  failed: (why: string) => void
+}
+
+/** A layer as it is had: its tiles' requests end with `stop`. */
+interface Sheet {
+  opacity: number
+  readonly stop: AbortController
+  item?: OpenSeadragon.TiledImage
+  size?: Size
+  /** Once the tiles for the view have come. */
+  here: Promise<void>
+  /** Whether they have. */
+  full: boolean
+}
+
+/** A picture, by its layer's key, with what lies over it. */
+interface Scene {
+  readonly base: string
+  readonly sheets: Map<string, Sheet>
+}
+
+/** Deep Zoom's level at which any picture fits a tile: those under it are the same, smaller. */
+const COARSEST = 8
+
+/** How many tiles are asked for at once: fewer than the six calls a browser makes of a server, so
+ * that a Halt never waits behind them. */
+const AT_ONCE = 4
+
+const why = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+/** A viewer in `element`, without its library's buttons and keys, its way of moving about `still`
+ * for one who wants less motion. */
+export function openDeepZoom(element: HTMLElement, api: Api, told: Told, still: boolean) {
+  const viewer = OpenSeadragon({
+    element,
+    drawer: 'canvas',
+    tabIndex: -1,
+    keyboardNavEnabled: false,
+    showNavigationControl: false,
+    showNavigator: true,
+    navigatorPosition: 'TOP_RIGHT',
+    navigatorAutoFade: false,
+    animationTime: still ? 0 : 0.4,
+    imageLoaderLimit: AT_ONCE,
+    maxZoomPixelRatio: 16,
+    minZoomImageRatio: 0.5,
+    visibilityRatio: 0.5,
+    gestureSettingsMouse: { clickToZoom: false, dblClickToZoom: true, flickEnabled: false },
+  })
+  let shown: Scene | undefined
+  let coming: Scene | undefined
+  let ahead: AbortController | undefined
+
+  const tell = () => {
+    const item = shown?.sheets.get(shown.base)?.item
+    if (item === undefined) return
+    const { x, y } = viewer.viewport.pixelFromPoint(new OpenSeadragon.Point(0, 0), true)
+    told.view({ x, y, scale: item.viewportToImageZoom(viewer.viewport.getZoom(true)) })
+  }
+  viewer.addHandler('update-viewport', tell)
+
+  /** Has `picture` on its way, unseen. */
+  function lay({ picture, opacity }: Layer): Sheet {
+    const stop = new AbortController()
+    const { signal } = stop
+    const load = async () => {
+      const { width, height, tileSize, overlap } = await dzi(api, picture, undefined, { signal })
+      sheet.size = { width, height }
+      await new Promise<void>((resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason as Error), { once: true })
+        const source = new OpenSeadragon.TileSource({
+          width,
+          height,
+          tileSize,
+          tileOverlap: overlap,
+          minLevel: Math.min(COARSEST, Math.ceil(Math.log2(Math.max(width, height)))),
+        })
+        source.getTileUrl = (level, x, y) => tilePath(picture, level, [x, y])
+        // Through the app's own client: a refusal is in the server's words, and one let go ends.
+        source.downloadTileStart = (job) => {
+          const had = api.get(job.src, (response) => response.blob(), { signal })
+          had.then(
+            (blob) => job.finish(blob, null, 'rasterBlob'),
+            (e: unknown) => {
+              job.fail(why(e), null)
+              reject(e as Error)
+              if (!signal.aborted) told.failed(why(e))
+            },
+          )
+        }
+        source.downloadTileAbort = () => undefined
+        viewer.addTiledImage({
+          tileSource: source,
+          width: 1,
+          opacity: 0,
+          preload: true,
+          success: (event) => {
+            const { item } = event as unknown as { item: OpenSeadragon.TiledImage }
+            if (signal.aborted) return viewer.world.removeItem(item)
+            sheet.item = item
+            item.addHandler('fully-loaded-change', ({ fullyLoaded }) => {
+              if (!fullyLoaded) return
+              sheet.full = true
+              resolve()
+            })
+          },
+        })
+      })
+    }
+    const sheet: Sheet = { opacity, stop, here: Promise.resolve(), full: false }
+    sheet.here = load()
+    sheet.here.catch((e: unknown) => {
+      if (!signal.aborted) told.failed(why(e))
+    })
+    return sheet
+  }
+
+  function drop(sheet: Sheet | undefined): void {
+    sheet?.stop.abort()
+    if (sheet?.item !== undefined) viewer.world.removeItem(sheet.item)
+  }
+
+  /** Adds to `scene` those of `layers` it hasn't, takes away those it has no more, and gives each
+   * its strength, seen if the scene is. */
+  function settle(scene: Scene, layers: readonly Layer[]): void {
+    const wanted = new Set([scene.base, ...layers.map(({ key }) => key)])
+    for (const [key, sheet] of scene.sheets) {
+      if (wanted.has(key)) continue
+      drop(sheet)
+      scene.sheets.delete(key)
+    }
+    for (const layer of layers) {
+      const held = scene.sheets.get(layer.key)
+      if (held !== undefined) {
+        held.opacity = layer.opacity
+        if (scene === shown) held.item?.setOpacity(layer.opacity)
+        continue
+      }
+      const sheet = lay(layer)
+      scene.sheets.set(layer.key, sheet)
+      sheet.here.then(
+        () => scene === shown && sheet.item?.setOpacity(sheet.opacity),
+        () => undefined,
+      )
+    }
+  }
+
+  return {
+    /** Shows `base` with `layers` over it, then has the coarsest tile of each of `next`, so that
+     * the server has them ready. */
+    show(base: Layer, layers: readonly Layer[], next: readonly Picture[]): void {
+      const now = coming ?? shown
+      if (now?.base === base.key) return settle(now, layers)
+      ahead?.abort()
+      for (const sheet of coming?.sheets.values() ?? []) drop(sheet)
+      const scene: Scene = { base: base.key, sheets: new Map([[base.key, lay(base)]]) }
+      coming = scene
+      settle(scene, layers)
+      const first = scene.sheets.get(base.key)!
+      void Promise.allSettled([...scene.sheets.values()].map(({ here }) => here)).then(() => {
+        if (coming !== scene) return
+        coming = undefined
+        const before = shown
+        // One that can't be had isn't left looking like the one before it.
+        const had = first.full && first.item !== undefined
+        shown = had ? scene : undefined
+        for (const { item, opacity } of scene.sheets.values()) item?.setOpacity(opacity)
+        for (const sheet of before?.sheets.values() ?? []) drop(sheet)
+        told.shown(had ? first.size : undefined)
+        if (!had) {
+          for (const sheet of scene.sheets.values()) drop(sheet)
+          return
+        }
+        tell()
+        const stop = new AbortController()
+        ahead = stop
+        const level = first.item!.source.minLevel
+        void (async () => {
+          for (const one of next) await tile(api, one, level, [0, 0], undefined, stop)
+        })().catch(() => undefined)
+      })
+    },
+    /** Nearer by `by`, or farther for less than 1, about the middle. */
+    zoomBy(by: number): void {
+      viewer.viewport.zoomBy(by).applyConstraints()
+    },
+    /** Moved by `x` and `y` CSS pixels over the picture. */
+    panBy(x: number, y: number): void {
+      const by = new OpenSeadragon.Point(x, y)
+      viewer.viewport.panBy(viewer.viewport.deltaPointsFromPixels(by)).applyConstraints()
+    },
+    /** The whole picture. */
+    home(): void {
+      viewer.viewport.goHome()
+    },
+    close(): void {
+      ahead?.abort()
+      for (const scene of [shown, coming]) scene?.sheets.forEach(({ stop }) => stop.abort())
+      viewer.destroy()
+    },
+  }
+}

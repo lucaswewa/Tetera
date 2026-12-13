@@ -57,6 +57,14 @@ describe('the layers, as ESLint sees them', () => {
       'tetera/layers: Layers (ADR-0035): only `ui/` may import `reka-ui`.',
     ])
   })
+
+  it('refuses OpenSeadragon outside the file that wraps it', async () => {
+    const code = "import OpenSeadragon from 'openseadragon'\nexport const o = OpenSeadragon\n"
+    expect(await lint('features/viewer/Other.vue.ts', code)).toEqual([
+      'tetera/layers: Layers (ADR-0035): only `features/viewer/deepZoom.ts` may import `openseadragon`.',
+    ])
+    expect(await lint('features/viewer/deepZoom.ts', code)).toEqual([])
+  })
 })
 
 describe('which layer may import which', () => {

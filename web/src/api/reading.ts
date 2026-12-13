@@ -3,10 +3,10 @@
 // read of a thing at a time, and one more after it if told meanwhile; a thing left stops its read,
 // and an answer that comes late all the same is let go. A read that fails keeps what was read.
 import { computed, onScopeDispose, shallowRef, watch, type WatchSource } from 'vue'
-import { ApiError } from '../../api/errors'
-import { useConnection } from '../../api/connection'
-import { useThings } from '../../api/live'
-import type { components } from '../../api/schema'
+import { ApiError } from './errors'
+import { useConnection } from './connection'
+import { useThings } from './live'
+import type { components } from './schema'
 
 export type Change = components['schemas']['datasets_changed_data']
 
