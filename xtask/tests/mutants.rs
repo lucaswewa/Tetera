@@ -83,19 +83,28 @@ impl Scratch {
         cmd
     }
 
-    /// Runs `program`. A wrapper just copied can't be run while a child that another test forked
-    /// still holds the copy open for writing, until that child's exec closes it: Linux says
-    /// "Text file busy" (ETXTBSY). It is tried again until it runs, for 10 s at most.
+    /// Runs `program`, which may have just been written: see [`unbusy`].
     fn run(&self, program: &Path, args: &[&str]) -> Output {
-        let until = Instant::now() + Duration::from_secs(10);
-        loop {
-            match self.command(program).args(args).output() {
-                Err(e) if e.kind() == ErrorKind::ExecutableFileBusy && Instant::now() < until => {
-                    std::thread::sleep(Duration::from_millis(1));
-                }
-                out => return out.unwrap(),
-            }
+        unbusy(self.command(program).args(args))
+    }
+}
+
+/// Runs `cmd`, whose program, or one that it runs, was just written. Such a one can't be run
+/// while a child that another test forked still holds it open for writing, until that child's
+/// exec closes it: Linux says "Text file busy" (ETXTBSY). It is tried again until it runs, for
+/// 10 s at most.
+fn unbusy(cmd: &mut Command) -> Output {
+    let until = Instant::now() + Duration::from_secs(10);
+    loop {
+        let out = cmd.output();
+        let busy = match &out {
+            Err(e) => e.kind() == ErrorKind::ExecutableFileBusy,
+            Ok(out) => !out.status.success() && text(out).contains("Text file busy"),
+        };
+        if !busy || Instant::now() > until {
+            return out.unwrap();
         }
+        std::thread::sleep(Duration::from_millis(1));
     }
 }
 
@@ -295,13 +304,12 @@ fn the_wrapper_is_made_from_xtask_running_after_a_build_replaced_its_binary() {
     )
     .unwrap();
     let fd = std::os::fd::AsRawFd::as_raw_fd(&binary);
-    let result = ws
-        .command(Path::new(&format!("/proc/self/fd/{fd}")))
-        .arg("mutants")
-        .env("PATH", path)
-        .env("GIVEN", ws.0.join("given"))
-        .output()
-        .unwrap();
+    let result = unbusy(
+        ws.command(Path::new(&format!("/proc/self/fd/{fd}")))
+            .arg("mutants")
+            .env("PATH", path)
+            .env("GIVEN", ws.0.join("given")),
+    );
     drop(binary);
     assert!(result.status.success(), "{}", text(&result));
     let wrapper = ws
