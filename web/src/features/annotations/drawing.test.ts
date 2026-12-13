@@ -4,11 +4,11 @@
 // and each frame's shapes kept apart while the page is open.
 import { describe, expect, it } from 'vitest'
 import { effectScope, nextTick, ref } from 'vue'
-import { useDrawing } from './drawing'
+import { useDrawing, type Frame } from './drawing'
 import type { Place } from './shapes'
 
 /** A drawing of the frame `of` names, its scope stopped at the test's end. */
-function drawing(of = ref<string | undefined>('liver/1')) {
+function drawing(of = ref<Frame | undefined>({ dataset: 'liver', frame: 0 })) {
   const scope = effectScope()
   const made = scope.run(() =>
     useDrawing({ of: () => of.value, name: (kind, n) => `${kind} ${n}` }),
@@ -275,12 +275,18 @@ describe('the shapes', () => {
   it('are each frame’s, kept while the page is open', async () => {
     const d = drawing()
     d.add(box)
-    d.of.value = 'liver/2'
+    d.of.value = { dataset: 'kidney', frame: 0 }
+    await nextTick()
+    expect(d.shapes.value).toEqual([])
+    d.of.value = { dataset: 'liver', frame: 0 }
+    await nextTick()
+    expect(d.shapes.value).toEqual([{ at: box, label: 'box 1' }])
+    d.of.value = { dataset: 'liver', frame: 1 }
     await nextTick()
     expect(d.shapes.value).toEqual([])
     expect(d.chosen.value).toBeUndefined()
     d.add({ ...box, x: 5 })
-    d.of.value = 'liver/1'
+    d.of.value = { dataset: 'liver', frame: 0 }
     await nextTick()
     expect(d.shapes.value).toEqual([{ at: box, label: 'box 1' }])
     expect(d.chosen.value).toBeUndefined()
@@ -299,11 +305,92 @@ describe('the shapes', () => {
     expect(d.shapes.value).toEqual([])
   })
 
+  it('keep a frame’s shapes, copied, as each change ends, with its count of changes', () => {
+    const d = drawing()
+    const where = { dataset: 'liver', frame: 0 }
+    expect(d.shown.value).toEqual({
+      where,
+      kept: { shapes: [], edits: 0, copy: expect.any(Number) },
+    })
+    d.add(box)
+    const first = d.shown.value!.kept
+    expect(first).toMatchObject({ shapes: [{ at: box, label: 'box 1' }], edits: 1 })
+    d.put(0, { ...box, x: 1 })
+    d.relabel(0, 'a nucleus')
+    expect(d.editsOf(where)).toBe(3)
+    // A change still going on isn't kept, and what was kept isn't changed by it.
+    expect(d.shown.value!.kept).toBe(first)
+    expect(first.shapes).toEqual([{ at: box, label: 'box 1' }])
+    d.settle()
+    const second = d.shown.value!.kept
+    expect(second).toMatchObject({
+      shapes: [{ at: { ...box, x: 1 }, label: 'a nucleus' }],
+      edits: 3,
+    })
+    expect(second.copy).toBeGreaterThan(first.copy)
+    d.settle()
+    expect(d.shown.value!.kept).toBe(second)
+    d.remove(0)
+    expect(d.shown.value!.kept).toMatchObject({ shapes: [], edits: 4 })
+    expect(d.kept.value).toEqual([{ where, kept: d.shown.value!.kept }])
+  })
+
+  it('count no change to a shape that isn’t there', () => {
+    const d = drawing()
+    d.put(0, box)
+    d.relabel(0, 'x')
+    d.remove(0)
+    expect(d.editsOf({ dataset: 'liver', frame: 0 })).toBe(0)
+    expect(d.editsOf({ dataset: 'liver', frame: 9 })).toBe(0)
+  })
+
+  it('load the server’s shapes as kept, not as a change, numbering after them', () => {
+    const d = drawing()
+    const where = { dataset: 'liver', frame: 0 }
+    const served = [
+      { at: box, label: 'a' },
+      { at: { ...box, x: 2 }, label: 'b' },
+    ]
+    d.choose(undefined)
+    d.load(where, served)
+    expect(d.shapes.value).toEqual(served)
+    expect(d.shown.value!.kept).toMatchObject({ shapes: served, edits: 0 })
+    expect(d.editsOf(where)).toBe(0)
+    // Copied: a change to the page's doesn't reach what was given.
+    d.put(0, { ...box, x: 9 })
+    expect(served[0]!.at).toBe(box)
+    d.add(box)
+    expect(d.shapes.value[2]!.label).toBe('box 3')
+    d.choose(2)
+    d.load(where, served)
+    expect(d.chosen.value).toBeUndefined()
+    // Numbered after the most drawn, more than were loaded.
+    d.add(box)
+    expect(d.shapes.value[2]!.label).toBe('box 4')
+    d.load(where, served)
+    // Kept as loaded: an end with no change since keeps no other copy.
+    const loaded = d.shown.value!.kept
+    d.settle()
+    expect(d.shown.value!.kept).toBe(loaded)
+    d.choose(1)
+    d.load(where, served)
+    expect(d.chosen.value).toBe(1)
+  })
+
+  it('load another frame’s shapes without showing them', () => {
+    const d = drawing()
+    d.add(box)
+    d.load({ dataset: 'liver', frame: 4 }, [])
+    expect(d.shapes.value).toEqual([{ at: box, label: 'box 1' }])
+    expect(d.chosen.value).toBe(0)
+    expect(d.kept.value.map(({ where }) => where.frame)).toEqual([0, 4])
+  })
+
   it('let go of the shape begun as the frame changes', async () => {
     const d = drawing()
     d.use('polygon')
     d.press([0, 0], NEAR)
-    d.of.value = 'liver/2'
+    d.of.value = { dataset: 'liver', frame: 1 }
     await nextTick()
     expect(d.draft.value).toEqual([])
     d.stop()

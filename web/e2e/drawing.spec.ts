@@ -1,8 +1,11 @@
-// Covers: src/features/annotations/, src/app/ViewerRoute.vue
+// Covers: src/features/annotations/, src/app/ViewerRoute.vue, src/features/viewer/layers.ts
 // Drawing on the viewer in Chromium (P4.10a′), against a real server: a box dragged on a captured
 // frame and measured in µm, the same at another zoom; a polygon by the keys at the crosshair; a
-// shape chosen, nudged a frame's pixel, and removed; and the tools passing axe in both themes.
+// shape chosen, nudged a frame's pixel, and removed; and the tools passing axe in both themes. The
+// shapes kept by the server, back after a reload, a nudge once the keys rest; and the
+// measurements' table, its intensities the server's, exported as CSV (P4.10a″).
 
+import { readFile } from 'node:fs/promises'
 import type { Page } from '@playwright/test'
 import { act } from '../src/api/actions.ts'
 import { Api } from '../src/api/client.ts'
@@ -11,7 +14,7 @@ import { expect, test } from './fixtures.ts'
 import { captured } from './gallery.ts'
 
 const deep = (page: Page) => page.locator('.deep')
-const panel = (page: Page) => page.getByRole('region', { name: 'Shapes' })
+const panel = (page: Page) => page.getByRole('region', { name: 'Shapes', exact: true })
 const tool = (page: Page, name: string) =>
   panel(page).getByRole('group', { name: 'Tool' }).getByRole('button', { name, exact: true })
 const row = (page: Page, k: number) => panel(page).locator(`li[data-shape="${k}"]`)
@@ -40,7 +43,8 @@ const measured = async (page: Page, k: number) =>
 /** The decimals an area is shown with, a pixel `pixel` µm across. */
 const places = (pixel: number) => Math.max(0, Math.ceil(-Math.log10(pixel * pixel)))
 
-/** A frame captured on `server`, opened in the viewer; its pixel's size, µm. */
+/** A frame captured on `server`, opened in the viewer: its pixel's size, µm, its dataset, and the
+ * server's API. */
 async function opened(page: Page, url: string) {
   const api = new Api(url)
   await act(api, '/datasets/create_project', { name: 'Liver' })
@@ -48,7 +52,16 @@ async function opened(page: Page, url: string) {
   const { metadata } = await act(api, '/datasets/get', { id })
   await page.goto(`/#/gallery/${id}/view/1`)
   await expect(deep(page)).toHaveAttribute('aria-busy', 'false')
-  return metadata.spec.pixel_size_um!
+  return { pixel: metadata.spec.pixel_size_um!, id, api }
+}
+/** The measurements' table's rows. */
+const rows = (page: Page) =>
+  page.getByRole('region', { name: 'The shapes’ measurements' }).locator('tbody tr')
+/** The box the server keeps on frame 0 of `id`, if one. */
+async function keptBox(api: Api, id: string) {
+  const frames = await act(api, '/workspace/annotations', { dataset: id })
+  const at = frames.find(({ frame }) => frame === 0)?.shapes[0]?.at
+  return at?.shape === 'box' ? at : undefined
 }
 
 /** A box dragged from `x`, `y` CSS pixels into the picture, `width` × `height` of them. */
@@ -69,7 +82,7 @@ test('a box dragged and a polygon by the keys, measured in µm at any zoom', asy
   server,
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  const pixel = await opened(page, server.url)
+  const { pixel } = await opened(page, server.url)
   const far = await scale(page)
 
   await dragBox(page, 200, 150, 100, 60)
@@ -161,12 +174,87 @@ test('a shape dragged by the pointer, and a vertex by its handle', async ({ page
   expect(stretched.height - moved.height).toBeCloseTo(10, 0)
 })
 
+test('a box drawn and labelled is kept, back after a reload, measured, and exported', async ({
+  page,
+  server,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const { pixel, id, api } = await opened(page, server.url)
+  const far = await scale(page)
+  await dragBox(page, 200, 150, 100, 60)
+  const label = panel(page).getByRole('textbox', { name: 'Label' })
+  await label.fill('a nucleus')
+  // The label's change ends as it is left.
+  await label.press('Tab')
+  await expect(panel(page).locator('[data-kept]')).toHaveText('Saved.')
+  await expect
+    .poll(
+      async () => (await act(api, '/workspace/annotations', { dataset: id }))[0]?.shapes[0]?.label,
+    )
+    .toBe('a nucleus')
+
+  // Measured by the server: its area as the panel's, its pixels, each channel's intensity.
+  await expect(rows(page)).toHaveCount(1)
+  await expect(rows(page).first().locator('th')).toHaveText('a nucleus')
+  const cells = rows(page).first().locator('td')
+  await expect(cells.nth(0)).toHaveText('Box')
+  const area = (100 / far) * (60 / far) * pixel ** 2
+  expect(Math.abs(Number(await cells.nth(2).textContent()) - area)).toBeLessThanOrEqual(
+    0.5 * 10 ** -places(pixel),
+  )
+  // The pixels within it: about its area, whole pixels at its edges.
+  const within = (100 / far) * (60 / far)
+  expect(Math.abs(Number(await cells.nth(3).textContent()) - within) / within).toBeLessThan(0.05)
+  expect(Number(await cells.nth(4).textContent())).toBeGreaterThan(0)
+
+  // Back after a reload, where it was.
+  await page.reload()
+  await expect(deep(page)).toHaveAttribute('aria-busy', 'false')
+  await expect(row(page, 0).getByRole('button')).toHaveText('a nucleus')
+  const back = await placed(page, 0)
+  expect(back.x).toBeCloseTo(200, 0)
+  expect(back.width).toBeCloseTo(100, 0)
+  await expect(rows(page)).toHaveCount(1)
+
+  // The table as CSV, from its own rows.
+  const downloading = page.waitForEvent('download')
+  await page.locator('[data-csv]').click()
+  const download = await downloading
+  expect(download.suggestedFilename()).toBe('measurements-frame-1.csv')
+  const [head, line, end] = (await readFile((await download.path())!, 'utf8')).split('\r\n')
+  expect(head).toMatch(/^label,kind,length_um,area_um2,pixels,mean(_1)?,std(_1)?/)
+  const values = line!.split(',')
+  expect(values.slice(0, 2)).toEqual(['a nucleus', 'box'])
+  expect(Math.abs(Number(values[3]) - area)).toBeLessThanOrEqual(0.5 * 10 ** -places(pixel))
+  expect(end).toBe('')
+})
+
+test('a shape nudged by the keys is kept once they rest', async ({ page, server }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const { id, api } = await opened(page, server.url)
+  await dragBox(page, 200, 150, 100, 60)
+  await expect.poll(() => keptBox(api, id)).toBeDefined()
+  const was = (await keptBox(api, id))!
+  const at = await placed(page, 0)
+  await tool(page, 'Choose').click()
+  await deep(page).focus()
+  for (let n = 0; n < 3; n += 1) await page.keyboard.press('ArrowRight')
+  await expect.poll(async () => (await keptBox(api, id))?.x).toBeCloseTo(was.x + 3, 6)
+  await page.reload()
+  await expect(deep(page)).toHaveAttribute('aria-busy', 'false')
+  await expect
+    .poll(async () => (await placed(page, 0)).x)
+    .toBeCloseTo(at.x + 3 * (await scale(page)), 1)
+})
+
 for (const scheme of ['light', 'dark'] as const) {
   test(`the tools pass axe in ${scheme}`, async ({ page, server }) => {
     await page.emulateMedia({ colorScheme: scheme })
     await opened(page, server.url)
     await dragBox(page, 200, 150, 100, 60)
     await expect(row(page, 0).getByRole('button')).toHaveAttribute('aria-pressed', 'true')
+    // The measurements' table among them.
+    await expect(rows(page)).toHaveCount(1)
     expect(await axeFaults(page)).toEqual([])
     await tool(page, 'Choose').click()
     await expect(page.locator('.shapes .handle')).toHaveCount(4)

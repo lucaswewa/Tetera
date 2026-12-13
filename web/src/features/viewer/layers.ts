@@ -41,6 +41,13 @@ export const pictureOf = (artifact: Artifact): Picture =>
 /** A pixel's side in `artifact`, µm, if it is known. */
 export const pixelOf = ({ info }: Artifact) => (info.about as About).pixel_size_um ?? undefined
 
+/** The tables made of frame `frame`, from 0, by the dataset's own recipe or by a result's (P4.10a″). */
+export function tablesOf(frame: number, own: readonly Artifact[], results: readonly Result[]) {
+  return [...own, ...results.flatMap(({ artifacts }) => artifacts)]
+    .filter(({ info }) => info.frame === frame && info.kind === 'table')
+    .map(({ info }) => ({ id: info.id, name: info.name }))
+}
+
 /** What lies over frame `frame`, from 0: the same frame of each of its results, then each picture
  * made of it, by the dataset's own recipe or by a result's. */
 export function over(frame: number, own: readonly Artifact[], results: readonly Result[]) {

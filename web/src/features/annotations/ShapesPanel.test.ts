@@ -1,6 +1,7 @@
 // The tools' panel (P4.10a′): the tool chosen and its keys; the frame's shapes listed with their
 // measures, in µm at several pixels' sizes, or in pixels while it isn't known; the shape being
-// drawn measured as the cursor moves; one chosen from the list, labelled and removed.
+// drawn measured as the cursor moves; one chosen from the list, labelled and removed. Whether the
+// shapes are saved, or why not; a label's change ending as it is left (P4.10a″).
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import { effectScope, nextTick } from 'vue'
@@ -31,6 +32,10 @@ const strings = () =>
           px2: '{value} px²',
           at: 'at {x}, {y}',
           closed: '{area}, perimeter {perimeter}',
+          saving: 'Saving…',
+          saved: 'Saved.',
+          refused: 'Not saved: {why}',
+          unread: "Can't read: {why}",
         },
       },
     },
@@ -49,7 +54,7 @@ const LINE: Place = {
 /** The panel, a pixel `pixel` µm across, with `shapes` drawn. */
 function panel(pixel: number | undefined, shapes: Place[] = []) {
   const drawing = effectScope().run(() =>
-    useDrawing({ of: () => 'liver/1', name: (kind, n) => `${kind} ${n}` }),
+    useDrawing({ of: () => ({ dataset: 'liver', frame: 0 }), name: (kind, n) => `${kind} ${n}` }),
   )!
   shapes.forEach((place) => drawing.add(place))
   drawing.choose(undefined)
@@ -156,9 +161,16 @@ describe('the shape chosen', () => {
     await nextTick()
     const field = wrapper.get<HTMLInputElement>('.chosen-one input')
     expect(field.element.value).toBe('point 2')
-    await field.setValue('a nucleus')
+    expect(field.attributes('maxlength')).toBe('64')
+    // Typed: test-utils' `setValue` would leave it too.
+    field.element.value = 'a nucleus'
+    await field.trigger('input')
     expect(drawing.shapes.value[1]!.label).toBe('a nucleus')
     expect(wrapper.findAll('li .pick')[1]!.text()).toBe('a nucleus')
+    // The label's change ends as it is left.
+    expect(drawing.shown.value!.kept.shapes[1]!.label).toBe('point 2')
+    await field.trigger('change')
+    expect(drawing.shown.value!.kept.shapes[1]!.label).toBe('a nucleus')
   })
 
   it('is removed', async () => {
@@ -170,5 +182,30 @@ describe('the shape chosen', () => {
     await remove.trigger('click')
     expect(drawing.shapes.value.map(({ label }) => label)).toEqual(['point 2'])
     expect(wrapper.find('.chosen-one').exists()).toBe(false)
+  })
+})
+
+describe('how the shapes stand with the server', () => {
+  it('is said once one is saved or refused, and why it is refused', async () => {
+    const { wrapper } = panel(1, [BOX])
+    expect(wrapper.find('[data-kept]').exists()).toBe(false)
+    await wrapper.setProps({ standing: { state: 'saving' } })
+    expect(wrapper.get('[data-kept]').text()).toBe('Saving…')
+    expect(wrapper.get('[data-kept]').attributes()).toMatchObject({
+      role: 'status',
+      'data-kept': 'saving',
+    })
+    await wrapper.setProps({ standing: { state: 'saved' } })
+    expect(wrapper.get('[data-kept]').text()).toBe('Saved.')
+    await wrapper.setProps({ standing: { state: 'refused', why: 'too long' } })
+    expect(wrapper.get('[data-kept]').text()).toBe('Not saved: too long')
+    expect(wrapper.get('[data-kept]').attributes('role')).toBe('alert')
+  })
+
+  it('says why the shapes kept can’t be read', async () => {
+    const { wrapper } = panel(1)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    await wrapper.setProps({ unread: 'the store is gone' })
+    expect(wrapper.get('[role="alert"]').text()).toBe("Can't read: the store is gone")
   })
 })

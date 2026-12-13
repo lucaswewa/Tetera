@@ -12,7 +12,9 @@
 //   the crosshair, the picture's middle, which the arrows move over the picture; Enter ends a
 //   polygon; Escape lets go of the shape begun. Choosing, the arrows nudge the shape chosen a
 //   frame's pixel, ten with Shift; Delete removes it; Escape chooses none.
-import { computed, ref, useTemplateRef, watch } from 'vue'
+// - **A change ends,** for the server to keep it (P4.10a″), as a drag is let go, and nudges once
+//   the keys rest half a second.
+import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import type { Drawing } from './drawing'
 import { outline, type Place, type Point } from './shapes'
 import {
@@ -42,6 +44,8 @@ const WHEEL = 1.2
 /** Frame pixels an arrow nudges by, and with Shift. */
 const NUDGE = 1
 const SHIFTED = 10
+/** How long the keys rest before nudges end, ms. */
+const REST = 500
 const ARROWS: Record<string, Point> = {
   ArrowLeft: [-1, 0],
   ArrowRight: [1, 0],
@@ -109,6 +113,7 @@ function move(event: PointerEvent): void {
   props.drawing.aim(inFrame(at))
 }
 function up(event: PointerEvent): void {
+  if (dragging !== undefined) props.drawing.settle()
   dragging = undefined
   if (pressed === undefined) return
   pressed = undefined
@@ -122,6 +127,14 @@ function wheel(event: WheelEvent): void {
 }
 
 /** Takes `event` if it is the layer's, before the picture acts on it. */
+/** The nudges' end, once the keys rest. */
+let resting: ReturnType<typeof setTimeout> | undefined
+function rested(): void {
+  clearTimeout(resting)
+  resting = undefined
+  props.drawing.settle()
+}
+onBeforeUnmount(() => resting !== undefined && rested())
 function key(event: KeyboardEvent): void {
   const { tool, chosen, shapes } = props.drawing
   const take = (act: () => void) => {
@@ -137,9 +150,11 @@ function key(event: KeyboardEvent): void {
     const shape = k === undefined ? undefined : shapes.value[k]
     if (way !== undefined && shape !== undefined) {
       const by = event.shiftKey ? SHIFTED : NUDGE
-      return take(() =>
-        props.drawing.put(k!, moved(shape.at, [way[0] * by, way[1] * by], props.size)),
-      )
+      return take(() => {
+        props.drawing.put(k!, moved(shape.at, [way[0] * by, way[1] * by], props.size))
+        clearTimeout(resting)
+        resting = setTimeout(rested, REST)
+      })
     }
     if (event.key === 'Escape' && k !== undefined) take(() => props.drawing.choose(undefined))
     return

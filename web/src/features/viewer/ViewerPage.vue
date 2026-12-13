@@ -5,7 +5,8 @@
 // stack's or a series' frames are gone through by the slider and by Page Up and Page Down, the
 // frames either side read ahead. The cursor says where it is in µm, and a scale bar how far that
 // is, once a pixel's size is known. A frame may have more over it, and more in the pane, as the
-// page that holds this one gives: its slots `over` and `tools`, with the picture's keys (P4.10a′).
+// page that holds this one gives: its slots `over` and `tools`, with the picture's keys (P4.10a′);
+// and more under it, `below`, with the tables made of it (P4.10a″).
 import { computed, reactive, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
@@ -22,7 +23,7 @@ import ScaleBar from '../../ui/ScaleBar.vue'
 import Slider from '../../ui/Slider.vue'
 import type { Layer, View } from './deepZoom'
 import DeepZoom from './DeepZoom.vue'
-import { isPicture, over, pictureOf, pixelOf, type Result } from './layers'
+import { isPicture, over, pictureOf, pixelOf, tablesOf, type Result } from './layers'
 
 const props = defineProps<{ dataset: string; what: string }>()
 const emit = defineEmits<{
@@ -97,6 +98,12 @@ const offered = computed(() =>
   all.value === undefined || frame.value === undefined
     ? []
     : over(frame.value, all.value.artifacts, all.value.results),
+)
+/** The tables made of the frame. */
+const tables = computed(() =>
+  all.value === undefined || frame.value === undefined
+    ? []
+    : tablesOf(frame.value, all.value.artifacts, all.value.results),
 )
 const chosen = reactive<Record<string, boolean>>({})
 const strength = reactive<Record<string, number>>({})
@@ -278,6 +285,7 @@ const facts = computed(() => {
           />
         </template>
       </DeepZoom>
+      <slot v-if="frame !== undefined" name="below" :pixel="pixel" :tables="tables" />
       <p class="status">
         <span v-if="failed" class="unread" role="alert">{{
           t('viewer.failed', { why: failed })
@@ -291,7 +299,7 @@ const facts = computed(() => {
 <style scoped>
 .stage {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr) auto auto;
   gap: var(--space-3);
   block-size: 100%;
 }

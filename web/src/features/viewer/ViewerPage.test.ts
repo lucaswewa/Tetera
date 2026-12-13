@@ -479,6 +479,12 @@ describe('what lies over a frame', () => {
             }),
           tools: ({ pixel }: { pixel: number | undefined }) =>
             h('b', { class: 'tools' }, String(pixel)),
+          below: (given: { pixel: number | undefined; tables: unknown }) =>
+            h(
+              'u',
+              { class: 'below', 'data-tables': JSON.stringify(given.tables) },
+              String(given.pixel),
+            ),
         },
       )
     Holder.props = ['dataset', 'what']
@@ -514,6 +520,25 @@ describe('what lies over a frame', () => {
       expect(shown.find('.deep').exists()).toBe(true)
       expect(shown.find('.over').exists()).toBe(false)
       expect(shown.find('.tools').exists()).toBe(false)
+      expect(shown.find('.below').exists()).toBe(false)
+    })
+
+    it('adds under the picture, with the tables made of the frame', async () => {
+      const made = results()
+      made.world.artifacts[flat.dataset.id]!.push(
+        artifactOf(flat.dataset, 'spots', 'table', { frame: 0 }),
+        artifactOf(flat.dataset, 'later', 'table', { frame: 1 }),
+      )
+      const { shown } = await viewer('1', made, Holder)
+      const below = shown.get('.stage > .below')
+      expect(below.text()).toBe('0.12')
+      expect(JSON.parse(below.attributes('data-tables')!)).toEqual([
+        { id: 'id-counts', name: 'counts' },
+        { id: 'id-spots', name: 'spots' },
+      ])
+      // Between the picture and its status line.
+      const order = [...shown.element.querySelectorAll('.stage > *')].map((one) => one.className)
+      expect(order).toEqual(['deep picture', 'below', 'status'])
     })
   })
 })

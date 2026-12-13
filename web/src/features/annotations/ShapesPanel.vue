@@ -2,7 +2,8 @@
 // The tools' panel (P4.10a′): the tool; what its keys are; the shape being drawn, measured as it
 // is; and the frame's shapes, each with its label, kind and measures, pressed to choose it. The
 // one chosen is labelled and removed here. Measures are in µm from the frame's pixel, or in its
-// pixels while that isn't known.
+// pixels while that isn't known. Whether the shapes are saved, or why not (P4.10a″); a label is
+// as long as the server keeps, and its change ends as it is left.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Button from '../../ui/Button.vue'
@@ -11,6 +12,7 @@ import { places } from '../../ui/scale'
 import TextField from '../../ui/TextField.vue'
 import ToggleGroup from '../../ui/ToggleGroup.vue'
 import type { Drawing } from './drawing'
+import type { Standing } from './kept'
 import { measures, type Place } from './shapes'
 import { TOOLS, type Tool } from './tools'
 
@@ -18,7 +20,13 @@ const props = defineProps<{
   drawing: Drawing
   /** A pixel's side, µm, if it is known. */
   pixel: number | undefined
+  /** How the shapes stand with the server, once one has been saved or refused. */
+  standing?: Standing | undefined
+  /** Why the shapes kept can't be read, if they can't. */
+  unread?: string | undefined
 }>()
+/** The longest label the server keeps. */
+const LONGEST = 64
 const { t } = useI18n()
 
 const tools = computed(() =>
@@ -61,6 +69,13 @@ function measured(place: Place): string {
     <p class="keys">
       {{ t(tool === 'select' ? 'annotations.keys.select' : 'annotations.keys.draw') }}
     </p>
+    <p v-if="unread" class="refused" role="alert">{{ t('annotations.unread', { why: unread }) }}</p>
+    <p v-if="standing?.state === 'refused'" class="refused" role="alert" data-kept="refused">
+      {{ t('annotations.refused', { why: standing.why }) }}
+    </p>
+    <p v-else-if="standing" class="kept" role="status" :data-kept="standing.state">
+      {{ t(`annotations.${standing.state}`) }}
+    </p>
     <p v-if="drawing.preview.value" class="drawing" data-drawing>
       {{ t('annotations.drawing', { measures: measured(drawing.preview.value) }) }}
     </p>
@@ -87,7 +102,9 @@ function measured(place: Place): string {
       <Field :label="t('annotations.label')">
         <TextField
           :model-value="chosen.label ?? ''"
+          :maxlength="LONGEST"
           @update:model-value="drawing.relabel(drawing.chosen.value!, $event)"
+          @change="drawing.settle()"
         />
       </Field>
       <Button
@@ -153,7 +170,18 @@ li.chosen {
 }
 
 .keys,
-.none {
+.none,
+.kept,
+.refused {
   margin: 0;
+}
+
+.kept {
+  color: var(--text-muted);
+  font-size: var(--font-size-small);
+}
+
+.refused {
+  color: var(--danger);
 }
 </style>
