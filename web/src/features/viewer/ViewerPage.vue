@@ -239,7 +239,10 @@ const facts = computed(() => {
           <Button :label="t('viewer.farther')" @click="zoom?.farther()" />
           <Button :label="t('viewer.whole')" @click="zoom?.whole()" />
         </div>
-        <p class="keys">{{ t('viewer.keys') }}</p>
+        <p class="keys">
+          {{ t('viewer.keys') }}
+          <template v-if="frame !== undefined && frames > 1">{{ t('viewer.framesKeys') }}</template>
+        </p>
       </template>
     </template>
     <div v-if="base" class="stage">

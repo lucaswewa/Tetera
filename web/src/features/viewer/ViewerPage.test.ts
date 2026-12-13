@@ -79,7 +79,8 @@ const strings = () =>
           nearer: 'Nearer',
           farther: 'Farther',
           whole: 'The whole',
-          keys: 'The wheel, or plus and minus, zoom; dragging or the arrows move; 0 shows the whole; Page Up and Page Down go to the frame before and after.',
+          keys: 'The wheel, or plus and minus, zoom; dragging or the arrows move; 0 shows the whole.',
+          framesKeys: 'Page Up and Page Down go to the frame before and after.',
           label: '{what}, in deep zoom',
           failed: "It couldn't be shown: {why}",
           pixels: 'Pixel {x}, {y}',
@@ -163,6 +164,7 @@ describe('the viewer', () => {
     expect(shown.find('.layers').exists()).toBe(false)
     expect(zoom().props('next')).toEqual([picture(1)])
     expect(zoom().props('label')).toBe('Frame 1 of 3, in deep zoom')
+    expect(shown.get('.keys').text()).toContain('Page Up and Page Down go to the frame before')
     expect(alerts()).toEqual([])
     // Where the frame was taken; it has no name.
     expect(shown.findAll('[data-fact]').map((f) => [f.attributes('data-fact'), f.text()])).toEqual([
@@ -229,6 +231,8 @@ describe('the viewer', () => {
     expect(shown.get('h2').text()).toBe('Frame 1 of 1')
     expect(shown.find('input[type="range"]').exists()).toBe(false)
     expect(zoom().props('next')).toEqual([])
+    // No frames to go through by the keys.
+    expect(shown.get('.keys').text()).not.toContain('Page Up')
   })
 
   it('says a frame isn’t there, and asks for no picture', async () => {
@@ -416,6 +420,7 @@ describe('what lies over a frame', () => {
   it('shows labels by themselves, at their artifact’s id, with their own pixel', async () => {
     const { shown, zoom } = await viewer('id-mask', results())
     expect(shown.get('h2').text()).toBe('mask, of frame 2')
+    expect(shown.get('.keys').text()).not.toContain('Page Up')
     expect(zoom().props('base')).toMatchObject({ picture: { labels: 'id-mask' } })
     expect(zoom().props('next')).toEqual([])
     expect(shown.find('input[type="range"]').exists()).toBe(false)
