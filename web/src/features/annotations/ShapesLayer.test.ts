@@ -1,6 +1,7 @@
 // The shapes over the picture (P4.10a′): each drawn where it is at the picture's zoom; each tool
 // by the pointer and by the keys, in the frame's pixels at several zooms; the wheel zooming while
-// drawing; a shape chosen, dragged, reshaped by a handle, nudged a frame's pixel, and removed.
+// drawing; a shape chosen, dragged, reshaped by a handle, nudged a frame's pixel, and removed. A
+// drag's change ends as it is let go, and nudges' once the keys rest (P4.10a″).
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, nextTick } from 'vue'
@@ -31,7 +32,7 @@ function layer(view: View = { x: 0, y: 0, scale: 1 }, tool: Tool = 'select', sha
   })
   const scope = effectScope()
   const drawing = scope.run(() =>
-    useDrawing({ of: () => 'liver/1', name: (kind, n) => `${kind} ${n}` }),
+    useDrawing({ of: () => ({ dataset: 'liver', frame: 0 }), name: (kind, n) => `${kind} ${n}` }),
   )!
   shapes.forEach((place) => drawing.add(place))
   drawing.choose(undefined)
@@ -453,6 +454,58 @@ describe('choosing', () => {
     key('ArrowDown', { shiftKey: true })
     key('ArrowRight', { shiftKey: true })
     expect(drawing.shapes.value[0]!.at).toEqual({ ...BOX, x: 19, y: 21 })
+  })
+
+  it('ends a drag’s change as it is let go, a shape’s or a handle’s', async () => {
+    const view = { x: 0, y: 0, scale: 1 }
+    const { drawing, pointer, wrapper } = layer(view, 'select', [BOX])
+    const kept = () => drawing.shown.value!.kept
+    const before = kept()
+    const shape = wrapper.get('[data-shape="0"] polygon.line').element
+    pointer('pointerdown', [20, 30], shape)
+    pointer('pointermove', [25, 30], shape)
+    expect(kept()).toBe(before)
+    pointer('pointerup', [25, 30], shape)
+    expect(kept().shapes[0]!.at).toEqual({ ...BOX, x: 15 })
+    await nextTick()
+    const handle = wrapper.get('.handle[data-vertex="2"]').element
+    pointer('pointerdown', [45, 60], handle)
+    pointer('pointermove', [55, 60], handle)
+    expect(kept().shapes[0]!.at).toEqual({ ...BOX, x: 15 })
+    pointer('pointerup', [55, 60], handle)
+    expect(kept().shapes[0]!.at).toEqual({ ...BOX, x: 15, width: 40 })
+  })
+
+  it('ends nudges’ change once the keys rest half a second', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const { drawing, key } = layer({ x: 0, y: 0, scale: 1 }, 'select', [BOX])
+      const kept = () => drawing.shown.value!.kept.shapes[0]!.at
+      drawing.choose(0)
+      key('ArrowRight')
+      vi.advanceTimersByTime(499)
+      key('ArrowRight')
+      vi.advanceTimersByTime(499)
+      expect(kept()).toEqual(BOX)
+      vi.advanceTimersByTime(1)
+      expect(kept()).toEqual({ ...BOX, x: 12 })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('ends nudges’ change as it goes, before the keys rest', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const { drawing, key, wrapper } = layer({ x: 0, y: 0, scale: 1 }, 'select', [BOX])
+      drawing.choose(0)
+      key('ArrowDown')
+      wrapper.unmount()
+      expect(drawing.shown.value!.kept.shapes[0]!.at).toEqual({ ...BOX, y: 21 })
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('removes the shape chosen by Delete or Backspace, and chooses none by Escape', () => {

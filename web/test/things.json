@@ -1272,6 +1272,41 @@
       },
       "actions": {},
       "events": {}
+    },
+    "workspace": {
+      "id": "urn:uuid:9172d870-fec6-584d-a301-c5175b274b73",
+      "title": "WorkspaceThing",
+      "description": "The workspace.",
+      "forms": [
+        {
+          "href": "/workspace/actions",
+          "op": ["queryallactions"]
+        },
+        {
+          "href": "/workspace/events",
+          "op": ["subscribeallevents", "unsubscribeallevents"],
+          "subprotocol": "sse"
+        }
+      ],
+      "properties": {},
+      "actions": {},
+      "events": {
+        "changed": {
+          "description": "A frame's annotations saved or deleted.",
+          "title": "A frame's annotations saved or deleted.",
+          "forms": [
+            {
+              "href": "/workspace/changed",
+              "op": ["subscribeevent", "unsubscribeevent"],
+              "subprotocol": "sse"
+            },
+            {
+              "href": "ws://localhost:8311/workspace/ws",
+              "op": ["subscribeevent"]
+            }
+          ]
+        }
+      }
     }
   }
 }

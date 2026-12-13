@@ -456,6 +456,54 @@ async function shown(page: Page) {
 }
 
 const PAGES: Record<string, Record<string, Shot>> = {
+  'p4.10a3': {
+    // A frame's shapes kept and measured: a box labelled and a point, saved, and their table under
+    // the picture, each channel's mean and deviation.
+    table: {
+      route: '#/gallery',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await page.emulateMedia({ reducedMotion: 'reduce' })
+        await act(page, '/datasets/create_project', { name: 'Kidney' })
+        await act(page, '/camera/start_streaming', {})
+        await act(page, '/stage/move_to', { x: 2000, y: 2000, z: 1002 })
+        await act(page, '/capture/capture', {
+          project: 'Kidney',
+          name: 'cortex',
+          kind: { kind: 'single' },
+        })
+        await idle(page)
+        // Stopped, so that no notice of its dropped frames comes over the picture.
+        await act(page, '/camera/stop_streaming', {})
+        await viewing(page, 'cortex')
+        await closeNotices(page)
+        const deep = page.locator('.deep')
+        const box = (await deep.boundingBox())!
+        const at = (x: number, y: number) => [box.x + x, box.y + y] as const
+        const panel = page.getByRole('region', { name: 'Shapes', exact: true })
+        const tool = (name: string) => panel.getByRole('button', { name, exact: true })
+        await tool('Box').click()
+        await page.mouse.move(...at(330, 300))
+        await page.mouse.down()
+        await page.mouse.move(...at(420, 370), { steps: 4 })
+        await page.mouse.up()
+        const label = page.getByRole('textbox', { name: 'Label' })
+        await label.fill('a nucleus')
+        await label.press('Tab')
+        await tool('Point').click()
+        await page.mouse.click(...at(200, 200))
+        await tool('Choose').click()
+        await page
+          .getByRole('region', { name: 'The shapes’ measurements' })
+          .locator('tbody tr')
+          .nth(1)
+          .waitFor()
+        await panel.locator('[data-kept="saved"]').waitFor()
+        await page.mouse.move(...at(800, 600))
+        await closeNotices(page)
+      },
+    },
+  },
   'p4.10a2': {
     // A frame's shapes: a box chosen and labelled, its handles at its corners; a point, a line and
     // a polygon; each listed with its measures in µm.
@@ -481,7 +529,9 @@ const PAGES: Record<string, Record<string, Shot>> = {
         const box = (await deep.boundingBox())!
         const at = (x: number, y: number) => [box.x + x, box.y + y] as const
         const tool = (name: string) =>
-          page.getByRole('region', { name: 'Shapes' }).getByRole('button', { name, exact: true })
+          page
+            .getByRole('region', { name: 'Shapes', exact: true })
+            .getByRole('button', { name, exact: true })
         await tool('Box').click()
         await page.mouse.move(...at(330, 300))
         await page.mouse.down()
@@ -530,7 +580,7 @@ const PAGES: Record<string, Record<string, Shot>> = {
         await viewing(page, 'medulla')
         await closeNotices(page)
         await page
-          .getByRole('region', { name: 'Shapes' })
+          .getByRole('region', { name: 'Shapes', exact: true })
           .getByRole('button', { name: 'Polygon', exact: true })
           .click()
         const deep = page.locator('.deep')

@@ -939,3 +939,24 @@ The owner runs this. The agent ran it once at P4.08c′, from a script driving C
 - [ ] Stop the server by its id — expect 8313 free, and in its log no warnings and no errors.
 - [ ] In `web/`, `npx vitest run src/features/annotations src/features/viewer` — expect 157 passed; `npx playwright test e2e/drawing.spec.ts` — expect 4 passed.
 - [ ] **Broken on purpose:** in `web/src/features/annotations/ShapesLayer.vue`, nudge by a CSS pixel rather than a frame's, `(event.shiftKey ? SHIFTED : NUDGE) / props.view.scale` — expect the nudge's units at zooms 0.5 and 4 to fail, and at 1 to pass. Put it back.
+
+## P4.10a″: Kept, and the measurements' table
+
+- **Prerequisites:** the server built, `cargo build -p tetera-server`, and the app, `npm run build` in `web/`.
+- [ ] A server on 8313 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, serving `web/dist`, its process's id kept.
+- [ ] Make a project *Kidney*, and capture a burst of two frames into it as *cortex* (`capture.capture`).
+- [ ] Open `http://127.0.0.1:8313/#/gallery`, then *cortex*, then *View* — expect under the picture *Measurements* and *Draw a shape to measure it.*
+- [ ] Press *Box*, and drag across a nucleus — expect *Saved.* under the tools, and in *Measurements* a row: *Box 1*, *Box*, its length and area in µm as the list says, its pixels, and a mean and a deviation for each channel. The picture doesn't move as the row comes.
+- [ ] Type *a nucleus* in *Label*, and Tab away — expect *Saving…*, then *Saved.*, and the row's label *a nucleus*.
+- [ ] Reload the page — expect the box back where it was, labelled *a nucleus*, and its row.
+- [ ] Press *Choose*, focus the frame, and press the right arrow three times; wait a second, and reload — expect the box three pixels of the frame to the right of where it was.
+- [ ] Drag the box by its middle, and let go; draw a point beside it — expect two rows, the box's area the same and its intensity changed. Page Down to frame 2 — expect no rows, and *Draw a shape to measure it.*; Page Up — expect the two rows again.
+- [ ] Open the same frame in a second tab, remove the point there — expect the first tab to follow within a second: the point gone from the picture, the list and the table.
+- [ ] Press *Export as CSV* — expect `measurements-frame-1.csv`, its first line `label,kind,length_um,area_um2,pixels,` and the channels' means and deviations, and a line for each row, the numbers whole.
+- [ ] Install the artifacts' fixture extension (`POST /extensions/packages`, packed as `web/e2e/extension.ts` packs it), then stop the server by its id and start it again on the same data root. Save a recipe that develops the frame and has `fixture.makes` make a table *nuclei* with columns `x` and `y`: two points inside the box and one outside it. Run it on *cortex* (`pipeline.run`), and reload once its result is listed — expect *Count the points of* over the table; choose *nuclei* — expect a *Count* column, 2 for the box and none for the point, as only a polygon or a box holds points.
+- [ ] Type a label of 65 characters — expect only 64 taken.
+- [ ] Choose the box, focus the frame, press the right arrow, and at once stop the server by its id — expect *The server isn't answering* in place of the tab. Start it again on the same data root — expect the tab back as it was within ten seconds or so, *Saved.*, the table measured again, and after a reload the box a pixel of the frame further right.
+- [ ] Switch the theme to dark — expect the table as clear.
+- [ ] Stop the server by its id — expect 8313 free, and in its log no warnings and no errors.
+- [ ] In `web/`, `npx vitest run src/features/annotations src/features/viewer` — expect 205 passed; `npx playwright test e2e/drawing.spec.ts` — expect 6 passed.
+- [ ] **Broken on purpose:** in `web/src/features/annotations/ShapesLayer.vue`, take out `resting = setTimeout(rested, REST)`, so that nudges' change never ends — expect the spec *a shape nudged by the keys is kept once they rest* to fail, the server's box where it was, and two of the layer's units to fail. Put it back.
