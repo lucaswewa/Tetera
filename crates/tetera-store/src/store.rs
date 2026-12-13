@@ -246,6 +246,35 @@ impl Store {
         Ok(file)
     }
 
+    /// Imports the PNG, TIFF or JPEG at `file`, whose name was `original`, into project
+    /// `project` as a dataset named `name`, of kind `import` (P4.08c): the dataset, finished.
+    /// A TIFF's pages are its frames. `step(done, message)` is called before each frame: an
+    /// error from it, or a frame that can't be read, stops the import, which leaves nothing.
+    pub fn import(
+        &self,
+        project: &str,
+        file: &Path,
+        name: &str,
+        original: &str,
+        step: &mut dyn FnMut(f64, &str) -> Result<()>,
+    ) -> Result<DatasetInfo> {
+        let mut picture = crate::import::Picture::open(file)?;
+        let frames = picture.frames();
+        let mut writer = self.create_dataset(project, picture.spec(name, original))?;
+        for i in 0..frames {
+            step(
+                i as f64 / frames as f64,
+                &format!("frame {} of {frames}", i + 1),
+            )?;
+            let meta = tetera_core::frame::meta::FrameMeta {
+                seq: i,
+                ..Default::default()
+            };
+            writer.append_samples(picture.frame(i)?, meta)?;
+        }
+        writer.finish()
+    }
+
     /// Exports dataset `id`, or a result, as a file named `name` that `write` writes, into its
     /// folder's `exports/`, listed with its files (P3.03b): the file. `write` is given the path
     /// to write to, and says its bytes; the file is named once it is whole, and an error from

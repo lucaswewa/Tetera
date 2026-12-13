@@ -22,6 +22,7 @@
 //! - [`zoom`]: deep zoom: a pyramid's DZI file and its tiles (ADR-0032).
 //! - [`volume`]: a volume's slices and bricks, as VTK.js draws them (ADR-0033).
 //! - [`web`]: the built app, served at `/` (ADR-0036).
+//! - [`uploads`]: files uploaded, staged for an import (ADR-0043).
 //! - [`error`]: Tetera's errors as teta-wot's.
 //! - [`server`]: the Things served, and shut down gracefully.
 //!
@@ -54,6 +55,7 @@ pub mod simulation;
 pub mod stage;
 pub mod status;
 pub mod system;
+pub mod uploads;
 pub mod volume;
 pub mod web;
 pub mod workflows;

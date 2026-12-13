@@ -1,11 +1,13 @@
 //! The `datasets` Thing (P1.15d, ADR-0021): the projects, their datasets, a dataset's files
 //! and metadata, and delete; its artifacts (P2.07a); and exports, as compute jobs (P1.19c),
 //! a pyramid's as Deep Zoom's files among them (P3.03b); each change told as an event, projects
-//! and datasets renamed, projects deleted, and a dataset's frames by the page (P4.08a). A
-//! dataset's thumbnail and its files are media routes (`media`).
+//! and datasets renamed, projects deleted, and a dataset's frames by the page (P4.08a); and an
+//! upload imported, as a compute job (P4.08c). A dataset's thumbnail and its files are media
+//! routes (`media`).
 
 use crate::error;
 use crate::forward::Forwarder;
+use crate::uploads::Uploads;
 use crate::zoom::look::{Look, LookQuery};
 use anyhow::Context;
 use schemars::JsonSchema;
@@ -89,12 +91,19 @@ pub struct DatasetsThing {
     changed: Event<Change>,
     store: OnceLock<Arc<Store>>,
     jobs: OnceLock<Arc<JobService>>,
+    uploads: OnceLock<Arc<Uploads>>,
     forwarder: Forwarder,
 }
 
 impl DatasetsThing {
     fn jobs(&self) -> Result<&Arc<JobService>, ActionError> {
         self.jobs
+            .get()
+            .ok_or_else(|| ActionError::handled("the datasets haven't started"))
+    }
+
+    fn uploads(&self) -> Result<&Arc<Uploads>, ActionError> {
+        self.uploads
             .get()
             .ok_or_else(|| ActionError::handled("the datasets haven't started"))
     }
@@ -130,6 +139,11 @@ impl DatasetsThing {
             .service::<JobService>()
             .context("the server has no job service")?;
         let _ = self.jobs.set(jobs);
+        let uploads = ctx
+            .server()
+            .service::<Uploads>()
+            .context("the server has no uploads")?;
+        let _ = self.uploads.set(uploads);
         let me = ctx
             .server()
             .thing_ref::<DatasetsThing>(ctx.name())
@@ -339,11 +353,67 @@ impl DatasetsThing {
         .await
     }
 
+    /// Imports upload `upload`, a PNG, TIFF or JPEG staged through `POST /api/v1/uploads`, into
+    /// project `project` as a dataset of kind `import` (P4.08c), named `name`, or its file's
+    /// name without its extension: a compute job, whose result is the dataset's id. A TIFF's
+    /// pages are its frames. The upload is used up, its file removed when the job ends, however
+    /// it ends. Refused at once for a project that isn't there or an upload that isn't, and for
+    /// a file that is none of the three, which is removed.
+    #[action(global_lock = false)]
+    async fn import(
+        &self,
+        project: String,
+        upload: String,
+        #[param(default)] name: Option<String>,
+    ) -> Result<Job, ActionError> {
+        let (jobs, uploads) = (self.jobs()?.clone(), self.uploads()?.clone());
+        self.with(move |s| {
+            s.project(&project)?;
+            let file = uploads.take(&upload)?;
+            tetera_store::import::Format::of_file(file.path())?;
+            let name = name
+                .map(|n| n.trim().to_owned())
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| stem(file.name()).to_owned());
+            let store = s.clone();
+            let title = format!("import {}", file.name());
+            let job = jobs.submit(JobKind::Compute, &title, 0, move |ctx| {
+                let info = store.import(
+                    &project,
+                    file.path(),
+                    &name,
+                    file.name(),
+                    &mut |done, message| {
+                        ctx.progress(done, message);
+                        ctx.check()
+                    },
+                )?;
+                ctx.log(format!(
+                    "{} as dataset {}, {} frames",
+                    file.name(),
+                    info.id,
+                    info.frames
+                ));
+                Ok(serde_json::json!({ "dataset": info.id }))
+            })?;
+            jobs.get(&job)
+        })
+        .await
+    }
+
     /// Deletes dataset `id`: its folder, and its place in the index. One being written is
     /// busy.
     #[action(global_lock = false)]
     async fn delete(&self, id: String) -> Result<(), ActionError> {
         self.with(move |s| s.delete(&id)).await
+    }
+}
+
+/// A file's name without its extension, or all of it when that leaves nothing.
+fn stem(name: &str) -> &str {
+    match name.rsplit_once('.') {
+        Some((stem, _)) if !stem.trim().is_empty() => stem,
+        _ => name,
     }
 }
 

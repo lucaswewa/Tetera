@@ -1,11 +1,16 @@
-//! PNG (P1.19c), written and read without a dependency: grey, RGB, or RGB and how opaque each
-//! pixel is (P4.08b), 8 or 16 bits a sample, its image data zlib-wrapped deflate in stored
-//! blocks, uncompressed. From PNG's specification (ISO/IEC 15948:2004: the chunks, IHDR, filter
-//! type 0, the CRC), and zlib's and deflate's (RFC 1950, its header and Adler-32; RFC 1951
-//! §3.2.4, stored blocks). The reader reads what the writer writes: stored blocks, and rows
-//! unfiltered.
+//! PNG (P1.19c), written without a dependency: grey, RGB, or RGB and how opaque each pixel is
+//! (P4.08b), 8 or 16 bits a sample, its image data zlib-wrapped deflate in stored blocks,
+//! uncompressed. From PNG's specification (ISO/IEC 15948:2004: the chunks, IHDR, filter type 0,
+//! the CRC), and zlib's and deflate's (RFC 1950, its header and Adler-32; RFC 1951 §3.2.4,
+//! stored blocks).
+//!
+//! Read (P4.08c) as other programs write it too: its image data inflated through `flate2`,
+//! which checks Adler-32; each row's filter undone, None, Sub, Up, Average or Paeth (§9.2 to
+//! §9.4); grey, grey and alpha, RGB, or RGB and alpha, 8 or 16 bits; and the pixel's size from
+//! `pHYs` when it is in metres (§11.3.5.3). A palette, other depths and interlacing are refused.
 
 use crate::dataset::Samples;
+use std::io::Read;
 use tetera_core::{Error, Result};
 
 const SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
@@ -102,6 +107,10 @@ pub fn encode(width: u32, height: u32, channels: u8, samples: &Samples) -> Resul
     Ok(png)
 }
 
+/// The most bytes a picture read holds, unpacked: 1 GiB, ten times a full frame of the MIChrome
+/// 20 at 16 bits, so that a file can't ask for more memory than a frame's (P4.08c).
+pub const MOST_BYTES: usize = 1 << 30;
+
 /// A PNG read back: its size, its channels and its samples.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Decoded {
@@ -109,105 +118,85 @@ pub struct Decoded {
     pub width: u32,
     /// Its height.
     pub height: u32,
-    /// Its channels: 1 grey, 3 RGB, 4 RGB and how opaque.
+    /// Its channels: 1 grey, 2 grey and how opaque, 3 RGB, 4 RGB and how opaque.
     pub channels: u8,
     /// Its samples, row by row, interleaved.
     pub samples: Samples,
+    /// Its pixels a metre, from `pHYs` in metres, across; none when it says no unit, or has
+    /// none.
+    pub per_m: Option<f64>,
 }
 
-/// `png` read back, as [`encode`] writes it: each chunk's CRC checked, the image data's
-/// stored blocks and Adler-32 too.
+/// `png` read back: see [`read`].
 pub fn decode(png: &[u8]) -> Result<Decoded> {
+    read(png)
+}
+
+/// A PNG read from `r`, chunk by chunk: each chunk's CRC checked; IHDR first, and the image
+/// data no larger than its rows could compress to, so that it holds no more in memory than
+/// the picture and its data; the data inflated, its Adler-32 checked, and each row's filter
+/// undone.
+pub fn read(mut r: impl Read) -> Result<Decoded> {
     let bad = |what: &str| Error::invalid_argument(format!("a PNG: {what}"));
-    let rest = png
-        .strip_prefix(SIGNATURE)
-        .ok_or_else(|| bad("no signature"))?;
-    let mut at = 0;
-    let (mut header, mut z) = (None, Vec::new());
+    let mut signature = [0u8; 8];
+    r.read_exact(&mut signature)
+        .map_err(|_| bad("no signature"))?;
+    if &signature != SIGNATURE {
+        return Err(bad("no signature"));
+    }
+    let (mut header, mut z, mut per_m) = (None::<Header>, Vec::new(), None);
     loop {
-        let len = rest.get(at..at + 4).ok_or_else(|| bad("cut short"))?;
-        let len = u32::from_be_bytes(len.try_into().expect("4 bytes")) as usize;
-        let kind = rest.get(at + 4..at + 8).ok_or_else(|| bad("cut short"))?;
-        let data = rest
-            .get(at + 8..at + 8 + len)
-            .ok_or_else(|| bad("cut short"))?;
-        let crc = rest
-            .get(at + 8 + len..at + 12 + len)
-            .ok_or_else(|| bad("cut short"))?;
-        if crc32(&[kind, data]).to_be_bytes() != crc {
+        let mut head = [0u8; 8];
+        r.read_exact(&mut head).map_err(|_| bad("cut short"))?;
+        let len = u32::from_be_bytes(head[..4].try_into().expect("4 bytes")) as usize;
+        let kind: [u8; 4] = head[4..].try_into().expect("4 bytes");
+        // No chunk is longer than the image data may be, or a mebibyte, for a profile or text.
+        let most = header.as_ref().map_or(0, |h| h.most_z);
+        if len > most.saturating_sub(z.len()).max(1 << 20) {
             return Err(bad(&format!(
-                "chunk {} fails its CRC",
-                String::from_utf8_lossy(kind)
+                "chunk {} of {len} bytes, more than its picture takes",
+                String::from_utf8_lossy(&kind)
             )));
         }
-        match kind {
-            b"IHDR" => header = Some(data.to_vec()),
-            b"IDAT" => z.extend_from_slice(data),
-            b"IEND" => break,
+        let mut data = vec![0; len + 4];
+        r.read_exact(&mut data).map_err(|_| bad("cut short"))?;
+        let crc = data.split_off(len);
+        if crc32(&[&kind, &data]).to_be_bytes()[..] != crc[..] {
+            return Err(bad(&format!(
+                "chunk {} fails its CRC",
+                String::from_utf8_lossy(&kind)
+            )));
+        }
+        match (&kind, &header) {
+            (b"IHDR", None) => header = Some(Header::read(&data)?),
+            (_, None) => return Err(bad("no IHDR first")),
+            (b"IDAT", Some(_)) => z.extend_from_slice(&data),
+            (b"pHYs", Some(_)) if data.len() == 9 && data[8] == 1 => {
+                let x = u32::from_be_bytes(data[..4].try_into().expect("4 bytes"));
+                per_m = (x > 0).then_some(f64::from(x));
+            }
+            (b"IEND", Some(_)) => break,
             _ => {}
         }
-        at += 12 + len;
     }
-    let h = header.ok_or_else(|| bad("no IHDR"))?;
-    let width = u32::from_be_bytes(h[0..4].try_into().expect("4 bytes"));
-    let height = u32::from_be_bytes(h[4..8].try_into().expect("4 bytes"));
-    let (depth, colour) = (h[8], h[9]);
-    let channels = match colour {
-        0 => 1,
-        2 => 3,
-        6 => 4,
-        _ => return Err(bad("neither grey nor RGB")),
-    };
-    if !matches!(depth, 8 | 16) || h[10..13] != [0, 0, 0] {
-        return Err(bad("not 8 or 16 bits, or interlaced"));
+    let h = header.expect("read first");
+    // zlib's header: deflate, and its check (RFC 1950 §2.2).
+    match z.get(..2) {
+        Some(&[cmf, flg]) if cmf & 0x0F == 8 && u16::from_be_bytes([cmf, flg]) % 31 == 0 => {}
+        _ => return Err(bad("not zlib")),
     }
-    // zlib's header: deflate, and its check (RFC 1950 §2.2); then its stored blocks.
-    let Some(&[cmf, flg]) = z.get(..2) else {
-        return Err(bad("not zlib"));
-    };
-    if cmf & 0x0F != 8 || u16::from_be_bytes([cmf, flg]) % 31 != 0 {
-        return Err(bad("not zlib"));
-    }
-    let mut raw = Vec::new();
-    let mut p = 2;
-    loop {
-        let Some(&[head, l0, l1, n0, n1]) = z.get(p..p + 5) else {
-            return Err(bad("its data cut short"));
-        };
-        if head & 0b110 != 0 {
-            return Err(bad("compressed blocks, which this reader doesn't read"));
-        }
-        let len = u16::from_le_bytes([l0, l1]);
-        let nlen = u16::from_le_bytes([n0, n1]);
-        if len != !nlen {
-            return Err(bad("a stored block's length fails its check"));
-        }
-        let block = z
-            .get(p + 5..p + 5 + usize::from(len))
-            .ok_or_else(|| bad("its data cut short"))?;
-        raw.extend_from_slice(block);
-        p += 5 + usize::from(len);
-        if head & 1 == 1 {
-            break;
-        }
-    }
-    let adler = z.get(p..p + 4).ok_or_else(|| bad("no Adler-32"))?;
-    if adler32(&raw).to_be_bytes() != adler {
-        return Err(bad("its data fails Adler-32"));
-    }
-    let bytes = usize::from(depth / 8);
-    let row = width as usize * channels * bytes;
-    if raw.len() != (row + 1) * height as usize {
+    let row = h.row_bytes();
+    let wanted = (row + 1) * h.height as usize;
+    let mut raw = Vec::with_capacity(wanted);
+    flate2::read::ZlibDecoder::new(&z[..])
+        .take(wanted as u64 + 1)
+        .read_to_end(&mut raw)
+        .map_err(|e| bad(&format!("its data won't inflate: {e}")))?;
+    if raw.len() != wanted {
         return Err(bad("its rows' bytes don't make its size"));
     }
-    let mut out = Vec::with_capacity(row * height as usize);
-    for r in raw.chunks(row + 1) {
-        if r[0] != 0 {
-            return Err(bad("a filtered row, which this reader doesn't read"));
-        }
-        out.extend_from_slice(&r[1..]);
-    }
-    let samples = if bytes == 1 {
+    let out = unfilter(&raw, row, h.pixel_bytes()).map_err(|e| bad(&e))?;
+    let samples = if h.depth == 8 {
         Samples::U8(out)
     } else {
         Samples::U16(
@@ -219,9 +208,134 @@ pub fn decode(png: &[u8]) -> Result<Decoded> {
         )
     };
     Ok(Decoded {
-        width,
-        height,
-        channels: channels as u8,
+        width: h.width,
+        height: h.height,
+        channels: h.channels,
         samples,
+        per_m,
     })
+}
+
+/// What IHDR says, checked.
+struct Header {
+    width: u32,
+    height: u32,
+    depth: u8,
+    channels: u8,
+    /// The most image data its rows could compress to: deflate's stored blocks add 5 bytes a
+    /// 65,535, and zlib 6.
+    most_z: usize,
+}
+
+impl Header {
+    fn read(h: &[u8]) -> Result<Self> {
+        let bad = |what: String| Error::invalid_argument(format!("a PNG: {what}"));
+        if h.len() != 13 {
+            return Err(bad(format!("an IHDR of {} bytes", h.len())));
+        }
+        let width = u32::from_be_bytes(h[0..4].try_into().expect("4 bytes"));
+        let height = u32::from_be_bytes(h[4..8].try_into().expect("4 bytes"));
+        let (depth, colour) = (h[8], h[9]);
+        let channels = match colour {
+            0 => 1,
+            4 => 2,
+            2 => 3,
+            6 => 4,
+            3 => return Err(bad("a palette's, which isn't read".into())),
+            _ => return Err(bad(format!("colour type {colour}"))),
+        };
+        if !matches!(depth, 8 | 16) {
+            return Err(bad(format!(
+                "{depth} bits a sample, where 8 or 16 bits are read"
+            )));
+        }
+        if h[10] != 0 || h[11] != 0 {
+            return Err(bad("compression or filtering of another method".into()));
+        }
+        if h[12] != 0 {
+            return Err(bad("interlaced, which isn't read".into()));
+        }
+        let bytes = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|n| n.checked_mul(usize::from(channels) * usize::from(depth / 8)));
+        if width == 0 || height == 0 || bytes.is_none_or(|b| b > MOST_BYTES) {
+            return Err(bad(format!(
+                "{width} × {height} × {channels} samples of {depth} bits, beyond {MOST_BYTES} bytes"
+            )));
+        }
+        let raw = bytes.expect("checked") + height as usize;
+        Ok(Self {
+            width,
+            height,
+            depth,
+            channels,
+            most_z: raw + raw.div_ceil(65_535) * 5 + 6,
+        })
+    }
+
+    /// A pixel's bytes, at least one (§9.2's `bpp`).
+    fn pixel_bytes(&self) -> usize {
+        usize::from(self.channels) * usize::from(self.depth / 8)
+    }
+
+    /// A row's bytes, without its filter's.
+    fn row_bytes(&self) -> usize {
+        self.width as usize * self.pixel_bytes()
+    }
+}
+
+/// `raw`'s rows, each of `row` bytes after its filter's type, unfiltered (§9.2): each byte
+/// less its predictor from the pixel `bpp` bytes before, the row above, or both.
+fn unfilter(raw: &[u8], row: usize, bpp: usize) -> std::result::Result<Vec<u8>, String> {
+    let rows = raw.len() / (row + 1);
+    let mut out = vec![0u8; row * rows];
+    for (y, line) in raw.chunks(row + 1).enumerate() {
+        let (done, rest) = out.split_at_mut(y * row);
+        let prior: &[u8] = if y == 0 { &[] } else { &done[(y - 1) * row..] };
+        let cur = &mut rest[..row];
+        cur.copy_from_slice(&line[1..]);
+        let up = |x: usize| prior.get(x).copied().unwrap_or(0);
+        match line[0] {
+            0 => {}
+            1 => (bpp..row).for_each(|x| cur[x] = cur[x].wrapping_add(cur[x - bpp])),
+            2 => (0..row).for_each(|x| cur[x] = cur[x].wrapping_add(up(x))),
+            3 => {
+                for x in 0..row {
+                    let left = if x >= bpp { cur[x - bpp] } else { 0 };
+                    let mean = ((u16::from(left) + u16::from(up(x))) / 2) as u8;
+                    cur[x] = cur[x].wrapping_add(mean);
+                }
+            }
+            4 => {
+                for x in 0..row {
+                    let (a, c) = if x >= bpp {
+                        (cur[x - bpp], up(x - bpp))
+                    } else {
+                        (0, 0)
+                    };
+                    cur[x] = cur[x].wrapping_add(paeth(a, up(x), c));
+                }
+            }
+            other => return Err(format!("row {y}'s filter, type {other}")),
+        }
+    }
+    Ok(out)
+}
+
+/// Paeth's predictor (§9.4): of the pixel left, above, and above left, the one nearest to
+/// left plus above less above left, in that order when they tie.
+fn paeth(a: u8, b: u8, c: u8) -> u8 {
+    let p = i16::from(a) + i16::from(b) - i16::from(c);
+    let (pa, pb, pc) = (
+        (p - i16::from(a)).abs(),
+        (p - i16::from(b)).abs(),
+        (p - i16::from(c)).abs(),
+    );
+    if pa <= pb && pa <= pc {
+        a
+    } else if pb <= pc {
+        b
+    } else {
+        c
+    }
 }
