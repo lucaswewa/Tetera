@@ -9,7 +9,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, type PropType } from 'vue'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
-import { datasetOf, detailsOf, frameOf, galleryWorld } from '../../../test/gallery'
+import {
+  artifactOf,
+  datasetOf,
+  detailsOf,
+  frameOf,
+  galleryWorld,
+  resultOf,
+} from '../../../test/gallery'
 import type { Picture } from '../../api/media'
 import Button from '../../ui/Button.vue'
 import type { Layer, View } from './deepZoom'
@@ -58,11 +65,16 @@ const strings = () =>
           backToIt: 'Back to the dataset',
           unread: "The dataset couldn't be read: {why}",
           noFrame: 'The dataset has no frame {n}.',
+          noPicture: 'The dataset has no such picture.',
           frame: 'Frame {n} of {of}',
           frames: 'Frame',
           before: 'Before',
           after: 'After',
           facts: { name: 'Name', z: 'z' },
+          layers: 'Over it',
+          kinds: { result: 'A result', labels: 'Labels', image: 'An image' },
+          strength: 'How strongly {name} is shown',
+          percent: '{percent} %',
           nearer: 'Nearer',
           farther: 'Farther',
           whole: 'The whole',
@@ -217,10 +229,14 @@ describe('the viewer', () => {
   })
 
   it('says a frame isn’t there, and asks for no picture', async () => {
-    for (const what of ['4', '0', 'abc', '1.5']) {
-      const { zoom, alerts } = await viewer(what)
-      expect(alerts()).toEqual([`The dataset has no frame ${what}.`])
-      expect(zoom().exists()).toBe(false)
+    const { zoom, alerts } = await viewer('4')
+    expect(alerts()).toEqual(['The dataset has no frame 4.'])
+    expect(zoom().exists()).toBe(false)
+    // What isn't a frame's number is a picture's id, which it hasn't.
+    for (const what of ['0', 'abc', '1.5']) {
+      const { zoom: none, alerts: said } = await viewer(what)
+      expect(said()).toEqual(['The dataset has no such picture.'])
+      expect(none().exists()).toBe(false)
     }
   })
 
@@ -311,5 +327,114 @@ describe('the viewer', () => {
     expect(gets()).toBe(had + 1)
     expect(shown.get('h2').text()).toBe('Frame 3 of 4')
     expect(zoom().props('next')).toEqual([picture(3), picture(1)])
+  })
+})
+
+describe('what lies over a frame', () => {
+  const labels = { channels: 1, sample: 'u16', pixel_size_um: 0.25 }
+  const flat = resultOf(burst, 'flat')
+  /** The burst with a result of its 3 frames and labels made of its first, and labels, a pyramid
+   * and a table of its own. */
+  function results() {
+    const made = world()
+    made.world.datasets = [...made.world.datasets, { ...flat.dataset, frames: 3 }]
+    made.world.results[burst.id] = [{ ...flat, dataset: { ...flat.dataset, frames: 3 } }]
+    made.world.artifacts[flat.dataset.id] = [
+      artifactOf(flat.dataset, 'nuclei', 'image', { frame: 0, about: labels }),
+    ]
+    made.world.artifacts[burst.id] = [
+      artifactOf(burst, 'mask', 'image', { frame: 1, about: labels }),
+      artifactOf(burst, 'overview', 'pyramid', { about: { pixel_size_um: 2 } }),
+      artifactOf(burst, 'counts', 'table', { frame: 0 }),
+    ]
+    return made
+  }
+  const offered = (shown: Awaited<ReturnType<typeof viewer>>['shown']) =>
+    shown.findAll('[data-layer]').map((one) => one.text())
+  const choose = async (shown: Awaited<ReturnType<typeof viewer>>['shown'], n: number) => {
+    await shown.findAll('[data-layer] button[role="checkbox"]')[n]!.trigger('click')
+    await flushPromises()
+  }
+
+  it('offers the frame’s result, then what was made of the frame, none of it shown', async () => {
+    const { shown, zoom } = await viewer('1', results())
+    expect(offered(shown)).toEqual(['flat A result', 'nuclei Labels'])
+    expect(zoom().props('layers')).toEqual([])
+  })
+
+  it('lays what is chosen over the frame, as strongly as asked, and takes it away', async () => {
+    const { shown, zoom } = await viewer('1', results())
+    await choose(shown, 1)
+    const nuclei = { labels: 'id-nuclei' }
+    expect(zoom().props('layers')).toEqual([
+      { key: JSON.stringify(nuclei), picture: nuclei, opacity: 0.6 },
+    ])
+    const strength = shown.get('[data-layer] input[type="range"]')
+    expect(strength.attributes('aria-label')).toBe('How strongly nuclei is shown')
+    expect(strength.attributes('aria-valuetext')).toBe('60 %')
+    await strength.setValue(0.25)
+    await flushPromises()
+    expect(zoom().props('layers')).toMatchObject([{ opacity: 0.25 }])
+    expect(strength.attributes('aria-valuetext')).toBe('25 %')
+    await choose(shown, 0)
+    // In the order offered: the result first.
+    expect(zoom().props('layers')).toMatchObject([
+      { picture: { dataset: flat.dataset.id, frame: 0 }, opacity: 0.6 },
+      { picture: nuclei, opacity: 0.25 },
+    ])
+    await choose(shown, 1)
+    expect(zoom().props('layers')).toMatchObject([{ picture: { dataset: flat.dataset.id } }])
+  })
+
+  it('keeps what is chosen from one frame to the next, and offers each frame its own', async () => {
+    const { shown, zoom, press } = await viewer('1', results())
+    await choose(shown, 0)
+    await press('After')
+    expect(offered(shown)).toEqual(['flat A result', 'mask Labels'])
+    expect(zoom().props('layers')).toEqual([
+      {
+        key: JSON.stringify({ dataset: flat.dataset.id, frame: 1 }),
+        picture: { dataset: flat.dataset.id, frame: 1 },
+        opacity: 0.6,
+      },
+    ])
+  })
+
+  it('is kept current as a result of the dataset is made', async () => {
+    const made = world()
+    const { shown, tell, world: w } = await viewer('1', made)
+    expect(offered(shown)).toEqual([])
+    w.datasets = [...w.datasets, { ...flat.dataset, frames: 3 }]
+    w.results[burst.id] = [{ ...flat, dataset: { ...flat.dataset, frames: 3 } }]
+    await tell('made', flat.dataset, burst.id)
+    expect(offered(shown)).toEqual(['flat A result'])
+  })
+
+  it('shows labels by themselves, at their artifact’s id, with their own pixel', async () => {
+    const { shown, zoom } = await viewer('id-mask', results())
+    expect(shown.get('h2').text()).toBe('mask')
+    expect(zoom().props('base')).toMatchObject({ picture: { labels: 'id-mask' } })
+    expect(zoom().props('next')).toEqual([])
+    expect(shown.find('input[type="range"]').exists()).toBe(false)
+    expect(shown.find('[data-layer]').exists()).toBe(false)
+    zoom().vm.$emit('cursor', { x: 10, y: 20 })
+    await flushPromises()
+    expect(shown.get('[data-cursor]').text()).toBe('2.5 µm, 5.0 µm')
+  })
+
+  it('shows a pyramid by itself as a picture', async () => {
+    const { shown, zoom } = await viewer('id-overview', results())
+    expect(zoom().props('base')).toMatchObject({ picture: 'id-overview' })
+    zoom().vm.$emit('cursor', { x: 10, y: 20 })
+    await flushPromises()
+    expect(shown.get('[data-cursor]').text()).toBe('20 µm, 40 µm')
+  })
+
+  it('says the dataset has no such picture, for a table or what it hasn’t', async () => {
+    for (const what of ['id-counts', 'id-nothing']) {
+      const { zoom, alerts } = await viewer(what, results())
+      expect(alerts()).toEqual(['The dataset has no such picture.'])
+      expect(zoom().exists()).toBe(false)
+    }
   })
 })

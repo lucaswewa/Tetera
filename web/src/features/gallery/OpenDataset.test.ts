@@ -34,6 +34,7 @@ const strings = () =>
           frames: '{n} frames',
         },
         dataset: {
+          viewIt: 'view it',
           formats: { bayer16: 'raw {pattern} {significant_bits}', rgb8: 'colour' },
           before: 'before',
           after: 'after',
@@ -230,6 +231,7 @@ describe('a dataset’s details', () => {
     expect(shown.text()).toContain('image.ome.zarr a folder')
     expect(links('[data-artifacts]')).toEqual([
       ['my cells.csv', '/api/v1/datasets/id-b/files/artifacts/id-cells/my%20cells.csv'],
+      ['view it', '#/gallery/id-b/view/id-map'],
     ])
     expect(shown.get('[data-artifact="id-map"]').text()).toContain('image by cells.count 0.2.0')
     expect(shown.get('[data-artifact="id-cells"]').text()).toContain('the cells')

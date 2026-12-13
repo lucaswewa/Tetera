@@ -48,6 +48,11 @@ const named = (path: string) => path.slice(path.lastIndexOf('/') + 1)
             time: stamp(new Date(info.created)),
           })
         }}</span>
+        <a
+          v-if="info.kind === 'image' || info.kind === 'pyramid'"
+          :href="`#/gallery/${dataset}/view/${info.id}`"
+          >{{ t('dataset.viewIt') }}</a
+        >
         <p v-if="info.summary">{{ info.summary }}</p>
         <ul v-if="info.kind === 'table' || info.kind === 'annotations' || info.kind === 'report'">
           <li v-for="path in downloads" :key="path">

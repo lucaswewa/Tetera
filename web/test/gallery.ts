@@ -101,6 +101,30 @@ export const frameOf = (index: number, given: Partial<Frame> = {}): Frame => ({
   ...given,
 })
 
+/** An artifact of `dataset`'s named `name`, of frame `frame` if it is of one; an image's `about`
+ * as given. */
+export const artifactOf = (
+  dataset: Dataset,
+  name: string,
+  kind: Artifact['info']['kind'],
+  { frame = null, about = {} }: { frame?: number | null; about?: object } = {},
+): Artifact => ({
+  info: {
+    id: `id-${name}`,
+    dataset: dataset.id,
+    kind,
+    name,
+    summary: `the ${name}`,
+    frame,
+    created: dataset.created,
+    maker: { extension: 'org.example.cells', version: '0.2.0', id: 'cells.count' },
+    key: null,
+    about,
+    files: [],
+  },
+  downloads: [],
+})
+
 /** A recipe of two nodes as it ran, the second's version left to the server. */
 export const PROVENANCE: Provenance = {
   recipe: {

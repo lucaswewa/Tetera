@@ -53,6 +53,8 @@ interface Scene {
   readonly sheets: Map<string, Sheet>
 }
 
+type Context = CanvasRenderingContext2D
+
 /** Deep Zoom's level at which any picture fits a tile: those under it are the same, smaller. */
 const COARSEST = 8
 
@@ -103,11 +105,25 @@ export function openDeepZoom(element: HTMLElement, api: Api, told: Told, still: 
   let coming: Scene | undefined
   let ahead: AbortController | undefined
 
+  /** Whether the pictures are drawn smoothly: as the library starts. */
+  let smooth = true
   const tell = () => {
     const item = shown?.sheets.get(shown.base)?.item
     if (item === undefined) return
     const { x, y } = viewer.viewport.pixelFromPoint(new OpenSeadragon.Point(0, 0), true)
-    told.view({ x, y, scale: item.viewportToImageZoom(viewer.viewport.getZoom(true)) })
+    const scale = item.viewportToImageZoom(viewer.viewport.getZoom(true))
+    // Brought nearer than one to one, a pixel is drawn as the square it is: a frame's as it was
+    // measured, and a label's edge where it is (P4.08b″). Smaller, the tiles are drawn smoothly,
+    // as a picture made smaller should be.
+    if (scale < 1 !== smooth) {
+      smooth = scale < 1
+      viewer.drawer.setImageSmoothingEnabled(smooth)
+      // The canvas a layer less than wholly strong is drawn on first keeps what it had:
+      // OpenSeadragon 6.1.1 sets it only as it makes it or the viewer is resized.
+      const { sketchContext } = viewer.drawer as unknown as { sketchContext?: Context | null }
+      if (sketchContext) sketchContext.imageSmoothingEnabled = smooth
+    }
+    told.view({ x, y, scale })
   }
   viewer.addHandler('update-viewport', tell)
 

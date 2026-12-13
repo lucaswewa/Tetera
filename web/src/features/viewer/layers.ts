@@ -1,0 +1,65 @@
+// What the viewer can show of a dataset (P4.08b″): one of its frames, with what came of that frame
+// to lie over it; or an artifact that is a picture, by itself. No Vue in it.
+import type { Picture } from '../../api/media'
+import type { components } from '../../api/schema'
+
+type Schemas = components['schemas']
+export type Artifact = Schemas['datasets_artifacts_output'][number]
+/** A result of a dataset, with what was made in making it. */
+export type Result = Schemas['pipeline_results_output'][number] & { artifacts: Artifact[] }
+
+/** What of an image artifact the viewer needs: the server says all of it, typed as anything. */
+interface About {
+  channels?: number
+  sample?: string
+  pixel_size_um?: number | null
+}
+
+/** A picture to lie over a frame. */
+export interface Offered {
+  /** What it is of every frame, so that it stays chosen from one frame to the next. */
+  readonly id: string
+  readonly name: string
+  readonly kind: 'result' | 'labels' | 'image'
+  readonly picture: Picture
+}
+
+/** Whether `artifact` can be looked at: an image or a pyramid. */
+export const isPicture = ({ info }: Artifact) => info.kind === 'image' || info.kind === 'pyramid'
+
+/** Whether `artifact` is an image of one whole number a pixel, as labels and masks are, each of
+ * which is shown in a colour of its own: as a grey picture, nuclei 1 to 300 would be black. */
+export function isLabels({ info }: Artifact): boolean {
+  const { channels, sample } = info.about as About
+  return info.kind === 'image' && channels === 1 && sample !== 'f32'
+}
+
+/** How `artifact` is shown. */
+export const pictureOf = (artifact: Artifact): Picture =>
+  isLabels(artifact) ? { labels: artifact.info.id } : artifact.info.id
+
+/** A pixel's side in `artifact`, µm, if it is known. */
+export const pixelOf = ({ info }: Artifact) => (info.about as About).pixel_size_um ?? undefined
+
+/** What lies over frame `frame`, from 0: the same frame of each of its results, then each picture
+ * made of it, by the dataset's own recipe or by a result's. */
+export function over(frame: number, own: readonly Artifact[], results: readonly Result[]) {
+  const frames = results
+    .filter(({ dataset }) => frame < dataset.frames)
+    .map(({ dataset }): Offered => {
+      const { id, name } = dataset
+      return { id, name, kind: 'result', picture: { dataset: id, frame } }
+    })
+  const made = [...own, ...results.flatMap(({ artifacts }) => artifacts)]
+    .filter((one) => one.info.frame === frame && isPicture(one))
+    .map((one): Offered => {
+      const { dataset, maker, name } = one.info
+      return {
+        id: `${dataset}/${maker.id}/${name}`,
+        name,
+        kind: isLabels(one) ? 'labels' : 'image',
+        picture: pictureOf(one),
+      }
+    })
+  return [...frames, ...made]
+}

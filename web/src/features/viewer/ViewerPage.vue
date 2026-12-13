@@ -1,9 +1,11 @@
 <script setup lang="ts">
-// A dataset's frames in deep zoom (P4.08b′, ADR-0042), at `#/gallery/<dataset>/view/<what>`: the
-// frame numbered `what`, from 1. A stack's or a series' frames are gone through by the slider and
-// by Page Up and Page Down, the frames either side read ahead. The cursor says where it is in µm,
-// and a scale bar how far that is, once a pixel's size is known.
-import { computed, ref, useTemplateRef } from 'vue'
+// A dataset's frames in deep zoom (P4.08b′ and P4.08b″, ADR-0042), at
+// `#/gallery/<dataset>/view/<what>`: the frame numbered `what`, from 1, with what came of it chosen
+// to lie over it, each as strongly as asked; or the artifact whose id `what` is, by itself. A
+// stack's or a series' frames are gone through by the slider and by Page Up and Page Down, the
+// frames either side read ahead. The cursor says where it is in µm, and a scale bar how far that
+// is, once a pixel's size is known.
+import { computed, reactive, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { act } from '../../api/actions'
@@ -11,6 +13,7 @@ import { useApi } from '../../api/client'
 import type { Picture } from '../../api/media'
 import { useReading } from '../../api/reading'
 import Button from '../../ui/Button.vue'
+import Checkbox from '../../ui/Checkbox.vue'
 import Field from '../../ui/Field.vue'
 import PaneLayout from '../../ui/PaneLayout.vue'
 import { barLength, places } from '../../ui/scale'
@@ -18,6 +21,7 @@ import ScaleBar from '../../ui/ScaleBar.vue'
 import Slider from '../../ui/Slider.vue'
 import type { Layer, View } from './deepZoom'
 import DeepZoom from './DeepZoom.vue'
+import { isPicture, over, pictureOf, pixelOf, type Result } from './layers'
 
 const props = defineProps<{ dataset: string; what: string }>()
 const { t } = useI18n()
@@ -26,19 +30,38 @@ const router = useRouter()
 
 const { value: all, unread } = useReading(
   () => props.dataset,
-  (signal) => act(api, '/datasets/get', { id: props.dataset }, { signal }),
-  { bears: ({ dataset }) => dataset === props.dataset },
+  async (signal) => {
+    const id = props.dataset
+    const [got, artifacts, results] = await Promise.all([
+      act(api, '/datasets/get', { id }, { signal }),
+      act(api, '/datasets/artifacts', { id }, { signal }),
+      act(api, '/pipeline/results', { dataset: id }, { signal }),
+    ])
+    const made = await Promise.all(
+      results.map(({ dataset }) => act(api, '/datasets/artifacts', { id: dataset.id }, { signal })),
+    )
+    return {
+      ...got,
+      artifacts,
+      results: results.map((one, k): Result => ({ ...one, artifacts: made[k]! })),
+    }
+  },
+  { bears: ({ dataset, source }) => dataset === props.dataset || source === props.dataset },
 )
 
 /** The frame shown, from 0, if `what` is a frame's number. */
 const frame = computed(() => (/^[1-9]\d*$/.test(props.what) ? Number(props.what) - 1 : undefined))
+const artifact = computed(() => all.value?.artifacts.find(({ info }) => info.id === props.what))
 const frames = computed(() => all.value?.info.frames ?? 0)
 /** Why there is nothing to show, once the dataset is read. */
 const missing = computed(() => {
   if (all.value === undefined) return undefined
-  return frame.value !== undefined && frame.value < frames.value
+  if (frame.value !== undefined) {
+    return frame.value < frames.value ? undefined : t('viewer.noFrame', { n: props.what })
+  }
+  return artifact.value !== undefined && isPicture(artifact.value)
     ? undefined
-    : t('viewer.noFrame', { n: props.what })
+    : t('viewer.noPicture')
 })
 
 /** One frame's record, for its name and where it was taken. */
@@ -64,15 +87,33 @@ const step = (by: number) => {
   if (to !== frame.value) void go(to)
 }
 
+/** What can lie over the frame, and of each, whether it does and how strongly. */
+const offered = computed(() =>
+  all.value === undefined || frame.value === undefined
+    ? []
+    : over(frame.value, all.value.artifacts, all.value.results),
+)
+const chosen = reactive<Record<string, boolean>>({})
+const strength = reactive<Record<string, number>>({})
+const STRENGTH = 0.6
+
 const base = computed((): Layer | undefined => {
-  if (all.value === undefined || missing.value !== undefined || frame.value === undefined) {
-    return undefined
-  }
-  const picture: Picture = { dataset: props.dataset, frame: frame.value }
+  if (missing.value !== undefined || all.value === undefined) return undefined
+  const picture: Picture =
+    frame.value !== undefined
+      ? { dataset: props.dataset, frame: frame.value }
+      : pictureOf(artifact.value!)
   return { key: JSON.stringify(picture), picture, opacity: 1 }
 })
-/** Nothing lies over a frame yet (P4.08b″). */
-const layers: readonly Layer[] = []
+const layers = computed(() =>
+  offered.value
+    .filter(({ id }) => chosen[id])
+    .map(({ id, picture }) => ({
+      key: JSON.stringify(picture),
+      picture,
+      opacity: strength[id] ?? STRENGTH,
+    })),
+)
 const next = computed((): Picture[] => {
   const n = frame.value
   if (n === undefined) return []
@@ -83,7 +124,8 @@ const next = computed((): Picture[] => {
 
 /** A pixel's side, µm, if it is known. */
 const pixel = computed(() => {
-  const size = all.value?.metadata.spec.pixel_size_um
+  const size =
+    artifact.value !== undefined ? pixelOf(artifact.value) : all.value?.metadata.spec.pixel_size_um
   return size !== undefined && size !== null && size > 0 ? size : undefined
 })
 const cursor = ref<{ x: number; y: number }>()
@@ -115,9 +157,12 @@ const bar = (view: View) => {
 const failed = ref<string>()
 const zoom = useTemplateRef('zoom')
 
-const title = computed(() =>
-  frame.value === undefined ? '' : t('viewer.frame', { n: frame.value + 1, of: frames.value }),
-)
+const title = computed(() => {
+  if (frame.value !== undefined) {
+    return t('viewer.frame', { n: frame.value + 1, of: frames.value })
+  }
+  return artifact.value?.info.name ?? ''
+})
 const facts = computed(() => {
   const one = record.value.value
   if (one === undefined || frame.value === undefined) return []
@@ -163,6 +208,30 @@ const facts = computed(() => {
             <dd :data-fact="name">{{ value }}</dd>
           </template>
         </dl>
+        <section v-if="offered.length > 0" class="layers" :aria-label="t('viewer.layers')">
+          <h2>{{ t('viewer.layers') }}</h2>
+          <ul>
+            <li v-for="one in offered" :key="one.id" :data-layer="one.name">
+              <label class="layer">
+                <Checkbox v-model="chosen[one.id]" />
+                {{ one.name }}
+                <span class="about">{{ t(`viewer.kinds.${one.kind}`) }}</span>
+              </label>
+              <Slider
+                v-if="chosen[one.id]"
+                :model-value="strength[one.id] ?? STRENGTH"
+                :min="0"
+                :max="1"
+                :step="0.05"
+                :label="t('viewer.strength', { name: one.name })"
+                :text="
+                  t('viewer.percent', { percent: Math.round((strength[one.id] ?? STRENGTH) * 100) })
+                "
+                @update:model-value="strength[one.id] = $event"
+              />
+            </li>
+          </ul>
+        </section>
         <div class="zoom">
           <Button :label="t('viewer.nearer')" @click="zoom?.nearer()" />
           <Button :label="t('viewer.farther')" @click="zoom?.farther()" />
@@ -208,7 +277,8 @@ const facts = computed(() => {
   block-size: 100%;
 }
 
-.frames {
+.frames,
+.layers ul {
   display: grid;
   gap: var(--space-2);
 }
@@ -220,6 +290,24 @@ const facts = computed(() => {
   gap: var(--space-2);
 }
 
+.layers {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.layers ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.layer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.about,
 .keys {
   color: var(--text-muted);
   font-size: var(--font-size-small);
