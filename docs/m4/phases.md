@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approvals:** P4.01 to P4.05 of 2026-12-09, with the owner's answers on merging, specs and npm packages, and the agent's to Q74–Q81; P4.06 to P4.12 of 2026-12-11, with the owner's answers on specs, checkpoints and three libraries (OpenSeadragon, VTK.js and Playwright's Firefox), and the agent's to Q82–Q94 |
-| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and ten more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″, P4.07b′, P4.07c′, P4.08a′ and P4.08a″, and one added for what a manual run found, P4.07b″: thirty-two. Fifty-three in all |
+| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and eleven more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″, P4.07b′, P4.07c′, P4.08a′, P4.08a″ and P4.08b′, and one added for what a manual run found, P4.07b″: thirty-three. Fifty-four in all |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.13](../implementation-plan.md#613-the-frontend-m4) gives the design, its [§9](../implementation-plan.md#milestone-4-frontend) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | For P4.06 to P4.12: M4 as merged to P4.05b″ (`0e8dbaa`), the cancel race (`c55f83a`) and the scans on a debug server (`e501e45`), and surveys of the server for what the tabs need. For P4.01 to P4.05: M3 as merged (`5b45dc8`); [M3's retrospective](../m3/retrospective.md), how estimates went and what M4 inherits; [M1's](../m1/retrospective.md#what-later-milestones-inherit) and [M2's](../m2/retrospective.md) hand-offs to M4; OScope's documents on its app (its ADRs 0014, 0038–0049 and 0059, `look.md`, its M2 notes and retrospective), read for their ideas under ADR-0002 |
 
@@ -51,7 +51,7 @@ Surveys of the server found what a browser app lacks, on 2026-12-09 for P4.01 to
 | No µm without a calibration; the sensor's pitch isn't known | A scale bar from the first start | P4.06a and P4.06c′ |
 | A scan's progress is a sentence, `"tile i of n"` | The map filled tile by tile | P4.07a′ |
 | No change events on datasets; no renaming; no deleting a project; a dataset sent with every frame's metadata | The Gallery current, and quick on long scans | P4.08a |
-| Deep zoom only for pyramids that an extension's workflow makes | Any frame in the viewer | P4.08b |
+| Deep zoom only for pyramids that an extension's workflow makes | Any frame in the viewer | P4.08b, P4.08b′ |
 | No uploads, and nothing imports | Import | P4.08c |
 | The node catalogue untyped in the OpenAPI document; a check's problems are text | The recipe editor | P4.09a |
 | No annotations kept for the user, no measurements of saved data | Measurements | P4.10a |
@@ -159,8 +159,9 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.08a](#p408a-the-datasets-kept-current) | The datasets, kept current | P4.07c′ | 830 | 1,080 | G1, G1w |
 | [P4.08a′](#p408a-projects-and-their-datasets) | Projects and their datasets | P4.08a | 1,170 | 1,520 | G1, G1w |
 | [P4.08a″](#p408a-a-datasets-details) | A dataset's details | P4.08a′ | 1,250 | 1,625 | G1, G1w |
-| [P4.08b](#p408b-the-viewer) | The viewer | P4.08a″ | 1,360 | 1,770 | G1, G1w, G2 (the lock) |
-| [P4.08c](#p408c-import-export-and-checkpoint-f) | Import, export, and Checkpoint F | P4.08b | 1,305 | 1,695 | G1, G1w, G2 (the lock) |
+| [P4.08b](#p408b-frames-as-deep-zoom) | Frames as deep zoom | P4.08a″ | 1,710 | 2,220 | G1, G1w |
+| [P4.08b′](#p408b-the-viewer) | The viewer | P4.08b | 1,060 | 1,380 | G1, G1w, G2 (the lock) |
+| [P4.08c](#p408c-import-export-and-checkpoint-f) | Import, export, and Checkpoint F | P4.08b′ | 1,305 | 1,695 | G1, G1w, G2 (the lock) |
 | [P4.09a](#p409a-recipes-edited-as-a-list) | Recipes, edited as a list | P4.08c | 1,500 | 1,950 | G1, G1w |
 | [P4.09b](#p409b-runs-and-their-results) | Runs and their results | P4.09a | 1,150 | 1,495 | G1, G1w |
 | [P4.10a](#p410a-annotations-and-measurements) | Annotations and measurements | P4.09b | 1,400 | 1,820 | G1, G1w |
@@ -187,7 +188,7 @@ Built in P4.01a and P4.01b, from plan §8:
 | 0039 | The typed client and live properties | P4.03a, amended in P4.03a′, P4.03b and P4.03b′ |
 | 0040 | The preview client | P4.05a, amended in P4.05a′, P4.05b, P4.05b′ and P4.05b″ |
 | 0041 | Controlling the instrument from the app | P4.06a, amended in P4.06a′ |
-| 0042 | The viewers: deep zoom and 3D | P4.08b, amended in P4.10c |
+| 0042 | The viewers: deep zoom and 3D | P4.08b, amended in P4.08b′ and P4.10c |
 | 0043 | The workspace and reports | P4.10a, amended in P4.10d |
 
 The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by two: 0044 (devices in WSL2, P5.01), 0045 (the Tucsen driver, P5.03) and 0046 (packaging and release, P5.07).
@@ -2187,7 +2188,7 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
 
 **Ideas from OScope.** Its W6.2: a record's metadata and a result's provenance. Its W6.1: deletion that lists what would go.
 
-**Out of scope.** The viewer (P4.08b); import and export (P4.08c); a trash.
+**Out of scope.** The viewer (P4.08b′); import and export (P4.08c); a trash.
 
 **Try it.** `cargo xtask app`: open a card; rename it; delete it.
 
@@ -2207,26 +2208,65 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
 
 ---
 
-## P4.08b: The viewer
+## P4.08b: Frames as deep zoom
 
 | | |
 |---|---|
-| Changes | `tetera-api` (`zoom.rs`, a frame's deep zoom), `tetera-workflows`; `web/`: `features/viewer/`, `api/media.ts`; `package.json` (OpenSeadragon) |
+| Changes | `tetera-workflows` (`develop.rs`, a saved frame developed), `tetera-api` (`zoom/`: frames kept, labels coloured, their routes), `tetera-store` (an image artifact read by regions) |
 | Depends on | P4.08a″ |
 | ADRs | 0042, new: the viewers |
-| Gates | G1, G1w, G2 (the lock) |
-| First estimate | code 700 (the server's part 350: a frame developed and tiled on asking, kept under a budget, and an image artifact coloured; the viewer 350) · tests 650 (the server's 250; units 200; specs 200) · examples 0 · docs-as-code 0 · glue 10 = **1,360** (1,770 at ×1.3) |
+| Gates | G1, G1w |
+| First estimate | At its split from P4.08b: code 910 · tests 800 (with the mutants' 50) · examples 0 · docs-as-code 0 · glue 0 = **1,710**; the code and its units were drafted by then |
 
-**Goal.** Any dataset's frames viewed in deep zoom, a stack's planes one after another, and the results' images over them.
+**Goal.** What the viewer needs of the server: any frame of any dataset as deep zoom, and a label image as colours to lie over one.
 
 **Scope.**
 
 - **A frame as deep zoom (Q88).**
   - `/api/v1/datasets/{id}/frames/{n}/image.dzi` and its tiles.
-  - The frame is developed through `raw-to-colour` with its calibration, on first asking, and its pyramid is kept in scratch under a budget (2 GiB by default), the least used going first.
+  - A raw frame is developed through `raw-to-colour` with its own calibration, on first asking; what the calibration lacks is left out.
+  - It is kept with its levels in scratch under a budget (2 GiB by default), the least used going first.
   - The look (black, white, gamma) as the pyramids' route takes it.
-  - Today only a pyramid artifact can be viewed, and only the workflow `zoom.pyramid` makes one.
-- **An image artifact coloured:** a label image, such as the nuclei's labels and cells, with each label its own colour.
+- **One at a time,** and a request given up while it waits is never developed.
+- **An image artifact** by the pyramids' route, and **its labels coloured,** each label its own colour and nothing where there is none, in PNG.
+
+**Ideas from OScope.** Its ADR-0050: a tile with nothing in it is transparent.
+
+**Out of scope.** The viewer itself (P4.08b′); floats, which no dataset keeps.
+
+**Try it.** `cargo xtask app`, a capture, then `http://127.0.0.1:8310/api/v1/datasets/<id>/frames/0/image_files/0/0_0.jpg`, or the DZI file in any viewer that reads Deep Zoom.
+
+**Done when.**
+
+- Any frame of any dataset is served as deep zoom.
+- The frames kept stay within their budget.
+
+**Tests.**
+
+- A frame's description gives its size; a tile's pixels equal the frame developed, within JPEG's error.
+- Each part of the calibration there and not, against the arithmetic by hand.
+- The budget evicts the least used, and its file with it.
+- Labels: each its colour at every level, never a mean.
+- **Broken on purpose:** the budget's check taken out: the eviction test fails.
+
+**Open questions.** None.
+
+---
+
+## P4.08b′: The viewer
+
+| | |
+|---|---|
+| Changes | `web/`: `features/viewer/`, `features/gallery/`, `api/media.ts`; `package.json` (OpenSeadragon) |
+| Depends on | P4.08b |
+| ADRs | 0042 |
+| Gates | G1, G1w, G2 (the lock) |
+| First estimate | At its split from P4.08b: code 500 (the library wrapped 160; the readout and the scale bar 80; a stack's slider and its keys 90; the layers 120; strings and the page 50) · tests 550 (units 250; specs and pictures 250; the mutants' 50) · examples 0 · docs-as-code 0 · glue 10 = **1,060** (1,380 at ×1.3) |
+
+**Goal.** Any dataset's frames viewed in deep zoom, a stack's planes one after another, and the results' images over them.
+
+**Scope.**
+
 - **The viewer,** OpenSeadragon (approved by the owner, 2026-12-11), version at least two weeks old:
   - wrapped in one component, with an ESLint rule keeping its import there;
   - tile URLs from `api/media.ts`;
@@ -2238,14 +2278,13 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
   - a slider through its frames, with z in µm for a stack;
   - the previous and next frames by Page Up and Page Down;
   - the neighbours' descriptions read ahead.
-- **A result's images** over its frame, each with its opacity.
+- **A result's images** over its frame, each with its opacity; a label image in its labels' colours.
 - **A pyramid artifact,** such as a stitched mosaic, as today's route serves it.
 
 **Ideas from OScope.** Its ADR-0050:
 
 - one component wraps the library;
 - the caller gives the tiles;
-- a tile with nothing in it is transparent;
 - a changed image is loaded beside the old, which stays until the new one's tiles come.
 
 Its W6.4: a navigator, the µm readout, and a stack's slider.
@@ -2257,19 +2296,14 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 **Done when.**
 
 - Any frame of any dataset opens in the viewer.
-- The pyramids kept stay within their budget.
 - A stack's planes are reached by slider and keys.
 - axe passes on the viewer in both themes.
 
 **Tests.**
 
-- **The server's:**
-  - a frame's description gives its size;
-  - a tile's pixels equal the frame developed by the stock recipe, within JPEG's error;
-  - the budget evicts the least used.
-- **Units:** the tile source's addresses; the µm readout.
-- **Specs against a server:** a capture opened and zoomed, a tile loaded; a stack's slider.
-- **Broken on purpose:** the budget's check taken out: the eviction test fails.
+- **Units:** the tile source's addresses; the µm readout; a frame passed while it loads, let go.
+- **Specs against a server:** a capture opened and zoomed, a tile loaded; a stack's slider; a label image over its frame.
+- **Broken on purpose:** the old frame taken away before the new one's tiles come: the spec fails.
 
 **Open questions.** None.
 
@@ -2280,7 +2314,7 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 | | |
 |---|---|
 | Changes | `tetera-store` (TIFF and PNG read), `tetera-api` (uploads, `datasets.import`); `web/`: `features/gallery/`, `api/`; `docs/m4/manual-tests.md` |
-| Depends on | P4.08b |
+| Depends on | P4.08b′ |
 | ADRs | 0042 |
 | Gates | G1, G1w, G2 (the lock) |
 | First estimate | code 650 (uploads 150; TIFF, PNG and JPEG read 250; the import job 100; the page's part 150) · tests 650 (the server's 400; units 100; specs 150) · examples 0 · docs-as-code 0 · glue 5 = **1,305** (1,695 at ×1.3) |
@@ -2437,7 +2471,7 @@ Its lesson: the Workspace's lists missed a project made after the tab opened.
 - **The results,** for a dataset (`pipeline.results`):
   - each with its provenance: the recipe as it ran, each node's version, its inputs and their calibration, Tetera's version, the backend and the key;
   - marked *reused* when the same key had run before.
-- **A result opened:** its images in the viewer (P4.08b); its tables as tables, sorted by any column.
+- **A result opened:** its images in the viewer (P4.08b′); its tables as tables, sorted by any column.
 - **Run again,** the recipe as it ran.
 - **Two results compared:** the parameters that differ, and their outputs' scalars side by side.
 
@@ -2540,7 +2574,7 @@ Its lesson: the Workspace's lists missed a project made after the tab opened.
 - **Outlines,** the `annotations` artifact's polygons, drawn over the frame:
   - only those in the view, so thousands stay quick;
   - each with its label.
-- **The label images,** labels and cells, as layers with their opacity (P4.08b).
+- **The label images,** labels and cells, as layers with their opacity (P4.08b′).
 - **The table,** the nuclei's:
   - sorted by any column;
   - a row centres the viewer on its cell;

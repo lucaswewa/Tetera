@@ -17,6 +17,7 @@ pub mod autofocus;
 pub mod batch;
 pub mod calibrate;
 pub mod capture;
+pub mod develop;
 pub mod focus;
 mod geometry;
 pub mod instrument;

@@ -16,11 +16,12 @@
 
 use super::cache::Blocks;
 use super::look::Look;
+use super::source::Source;
 use std::sync::Arc;
 use tetera_core::{Error, Result};
 use tetera_imaging::Image;
 use tetera_store::artifact::kinds::{CHUNK, TILE};
-use tetera_store::{Pixels, PyramidReader, Region};
+use tetera_store::{Pixels, Region};
 
 /// Deep Zoom's levels of a pyramid, and those it has.
 #[derive(Debug, Clone, PartialEq)]
@@ -31,6 +32,17 @@ pub struct Levels {
     top: u32,
     /// For each of Deep Zoom's levels, from 0: the pyramid's level of its size, if it has one.
     kept: Vec<Option<usize>>,
+}
+
+/// Where a tile is: a block, and the tile's place and size in it.
+#[derive(Debug, Clone)]
+pub struct Cut {
+    /// The block.
+    pub block: Arc<Region>,
+    /// The tile's top left in it.
+    pub at: [u32; 2],
+    /// The tile's width and height.
+    pub size: [u32; 2],
 }
 
 impl Levels {
@@ -92,7 +104,7 @@ impl Levels {
     /// `pyramid` or made from the next larger level, and kept. Whether it was kept.
     pub fn block(
         &self,
-        pyramid: &PyramidReader,
+        pyramid: &dyn Source,
         level: u32,
         block: [u32; 2],
         blocks: &Blocks,
@@ -113,7 +125,7 @@ impl Levels {
                     let half = [2 * bx + dx, 2 * by + dy];
                     if half[0] * CHUNK < larger[0] && half[1] * CHUNK < larger[1] {
                         let (from, _) = self.block(pyramid, level + 1, half, blocks)?;
-                        paste(&mut made, &from.halved(), [dx * TILE, dy * TILE]);
+                        paste(&mut made, &pyramid.halved(&from), [dx * TILE, dy * TILE]);
                     }
                 }
                 made
@@ -146,23 +158,36 @@ impl Levels {
     /// there: refused unless it is one. Whether its block was kept.
     pub fn tile(
         &self,
-        pyramid: &PyramidReader,
+        pyramid: &dyn Source,
         level: u32,
         tile: [u32; 2],
         look: &Look,
         blocks: &Blocks,
     ) -> Result<(Image<u8>, bool)> {
+        let (Cut { block, at, size }, kept) = self.part(pyramid, level, tile, blocks)?;
+        Ok((cut(&block, at, size, look)?, kept))
+    }
+
+    /// Where tile `[col, row]` of level `level` is, its block from `blocks` if it is kept
+    /// there: refused unless it is one. Whether the block was kept.
+    pub fn part(
+        &self,
+        pyramid: &dyn Source,
+        level: u32,
+        tile: [u32; 2],
+        blocks: &Blocks,
+    ) -> Result<(Cut, bool)> {
         self.check(level, tile)?;
         let per = CHUNK / TILE;
         let (block, kept) = self.block(pyramid, level, tile.map(|t| t / per), blocks)?;
         let at = tile.map(|t| (t % per) * TILE);
         let size = [0, 1].map(|k| TILE.min(block.size[k] - at[k]));
-        Ok((cut(&block, at, size, look)?, kept))
+        Ok((Cut { block, at, size }, kept))
     }
 }
 
 /// A region of `size` of `pyramid`'s channels and samples, all 0.
-fn blank(size: [u32; 2], pyramid: &PyramidReader) -> Region {
+fn blank(size: [u32; 2], pyramid: &dyn Source) -> Region {
     let n = size[0] as usize * size[1] as usize * usize::from(pyramid.channels());
     let planes = match pyramid.sample() {
         tetera_store::artifact::kinds::SampleType::U8 => Pixels::U8(vec![0; n]),

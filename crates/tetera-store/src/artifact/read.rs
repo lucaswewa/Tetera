@@ -1,5 +1,6 @@
 //! A pyramid read back by regions (P3.03a), for deep zoom: any region of any level, a plane for
-//! each channel, and halved as the store halves a level.
+//! each channel, and halved as the store halves a level. An image is read so too, as a pyramid
+//! of one level (P4.08b); one of labels is halved by taking a pixel of each four.
 
 use super::kinds::{Contents, Pixels, SampleType};
 use super::regions::{Mean, halve_plane};
@@ -46,6 +47,29 @@ impl Region {
             planes,
         }
     }
+
+    /// It halved as a picture of labels is (P4.08b): each pixel the top left one of the two by
+    /// two that it halves, as the mean of two labels is another's.
+    pub fn thinned(&self) -> Self {
+        fn each<T: Copy>(samples: &[T], [w, h]: [usize; 2]) -> Vec<T> {
+            let rows = samples
+                .chunks_exact(w * h)
+                .flat_map(|p| p.chunks_exact(w).step_by(2));
+            rows.flat_map(|row| row.iter().step_by(2).copied())
+                .collect()
+        }
+        let size = self.size.map(|side| side as usize);
+        let planes = match &self.planes {
+            Pixels::U8(s) => Pixels::U8(each(s, size)),
+            Pixels::U16(s) => Pixels::U16(each(s, size)),
+            Pixels::F32(s) => Pixels::F32(each(s, size)),
+        };
+        Self {
+            size: self.size.map(|side| side.div_ceil(2)),
+            channels: self.channels,
+            planes,
+        }
+    }
 }
 
 /// A pyramid's levels, to read by regions.
@@ -59,32 +83,41 @@ pub struct PyramidReader {
 }
 
 impl PyramidReader {
-    /// Artifact `info`'s, kept in `dir`: refused for an artifact of another kind.
+    /// Artifact `info`'s, kept in `dir`, an image's a pyramid of one level: refused for an
+    /// artifact of another kind.
     pub(crate) fn open(info: &ArtifactInfo, dir: &Path) -> Result<Self> {
         let id = &info.id;
-        if info.kind != Kind::Pyramid {
-            let kind = json!(info.kind);
+        let kind = json!(info.kind);
+        if !matches!(info.kind, Kind::Pyramid | Kind::Image) {
             return Err(Error::invalid_argument(format!(
-                "artifact {id} is {} {}, not a pyramid",
-                if info.kind == Kind::Image { "an" } else { "a" },
+                "artifact {id} is a {}, not a pyramid or an image",
                 kind.as_str().unwrap_or_default()
             )));
         }
         // What it holds, as its `about` keeps it, without its kind.
         let mut about = info.about.clone();
-        about["kind"] = json!("pyramid");
+        about["kind"] = kind;
         let contents: Contents = serde_json::from_value(about)
             .map_err(|e| Error::internal(format!("pyramid {id}'s description: {e}")))?;
-        let Contents::Pyramid {
-            levels,
-            channels,
-            sample,
-            ..
-        } = contents
-        else {
-            return Err(Error::internal(format!(
-                "pyramid {id} isn't described as one"
-            )));
+        let (levels, channels, sample) = match contents {
+            Contents::Pyramid {
+                levels,
+                channels,
+                sample,
+                ..
+            } => (levels, channels, sample),
+            Contents::Image {
+                width,
+                height,
+                channels,
+                sample,
+                ..
+            } => (vec![[width, height]], channels, sample),
+            _ => {
+                return Err(Error::internal(format!(
+                    "pyramid {id} isn't described as one"
+                )));
+            }
         };
         let store = Arc::new(FilesystemStore::new(dir.join(IMAGE)).map_err(zarr)?);
         Ok(Self {

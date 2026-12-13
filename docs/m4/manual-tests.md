@@ -690,3 +690,17 @@ The owner runs this. The agent ran it once at P4.06c″, from a script driving C
 - [ ] In `web/`, `npm test` — expect 934 passed. `npx playwright test e2e/gallery-dataset.spec.ts` — expect 6 passed.
 - [ ] `npm run screenshots -- p4.08a3` — expect a burst and its result, the result, and a project about to be deleted, light and dark, in `docs/m4/notes/img/`.
 - [ ] **Broken on purpose:** in `web/src/features/gallery/DeleteDialog.vue`, have the dialog list nothing that goes with what is deleted — expect `npx playwright test e2e/gallery-dataset.spec.ts` to fail. Put it back.
+
+## P4.08b: Frames as deep zoom
+
+- **Prerequisites:** the server built for release, `cargo build --release -p tetera-server`, and the fixture extension, `cargo build -p ext-fixture-artifacts`.
+- [ ] A release server on 8313 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, its process's id kept. Install `ext-fixture-artifacts` (`POST /extensions/packages`, as `web/e2e/extension.ts` packs it), and start the server again on the same data.
+- [ ] Make *Zoom*, start the camera, and capture a burst of 5 into it. Ask for `/api/v1/datasets/<id>/frames/0/image.dzi` — expect *5472 × 3648*, tiles of 256, JPEG, and `Server-Timing: developed` in about half a second. Its tile `image_files/13/0_0.jpg` — expect it in a few ms, `read`.
+- [ ] Ask for a dozen of frame 1's tiles at once — expect them all within about half a second, one `developed`, the rest `read` or `chunk`, and one file more in the scratch root's `frames-developed`.
+- [ ] Ask for frame 5 of 5, a dataset that isn't, level 14, and tile 99_0 — expect a 404 for each, saying why. `?white=-1` — expect a 400.
+- [ ] Capture a burst of 30 and ask for each frame's tile `image_files/0/0_0.jpg` in turn — expect `frames-developed` to hold 26 files, under 2 GiB. Frame 29 again — expect `kept`; frame 0 again — expect `developed`.
+- [ ] Save a recipe that demosaics and displays a raw frame and makes labels with `fixture.makes`, an image of the frame's size, one channel of u16, and run it on the burst of 5. Ask for its first labels artifact's `/api/v1/zoom/<artifact>/labels.dzi` — expect `Format="png"`; a tile — expect a PNG of colour type 6, RGB and alpha. Its `image.dzi` — expect `Format="jpg"`.
+- [ ] Delete the burst of 30 — expect its frames refused, *no dataset …*.
+- [ ] Start the server again — expect `frames-developed` empty. Stop it by its id — expect 8313 free.
+- [ ] `cargo test -p tetera-api --lib zoom` and `cargo test -p tetera-workflows --lib develop` — expect 23 and 7 passed.
+- [ ] **Broken on purpose:** in `crates/tetera-api/src/zoom/frames.rs`, keep each frame as if it took no bytes — expect `the_frames_used_least_lately_go_first_and_their_files_once_they_are_let_go` to fail. Put it back.

@@ -26,7 +26,10 @@ async fn bench(scratch: &Scratch) -> (TestClient, Arc<Store>, String) {
 }
 
 /// The same, its deep zoom keeping what it does within `limits`.
-async fn bench_with(scratch: &Scratch, limits: ZoomLimits) -> (TestClient, Arc<Store>, String) {
+pub(super) async fn bench_with(
+    scratch: &Scratch,
+    limits: ZoomLimits,
+) -> (TestClient, Arc<Store>, String) {
     let roots = Roots::make(scratch.0.join("data"), scratch.0.join("scratch")).unwrap();
     let options = Options {
         zoom: limits,
@@ -56,7 +59,7 @@ async fn bench_with(scratch: &Scratch, limits: ZoomLimits) -> (TestClient, Arc<S
 }
 
 /// Keeps `contents` with `dataset`, given a part at a time: its id.
-fn keep(store: &Store, dataset: &str, contents: Value, parts: Vec<Pixels>) -> String {
+pub(super) fn keep(store: &Store, dataset: &str, contents: Value, parts: Vec<Pixels>) -> String {
     let new: NewArtifact =
         serde_json::from_value(json!({ "name": "a", "contents": contents })).unwrap();
     let maker = Maker {
@@ -263,9 +266,17 @@ fn a_path_is_read_to_its_end() {
         "image_files/+1/0_0.jpg",
         "image_files/ 1/0_0.jpg",
         "image_files/4294967296/0_0.jpg",
+        "labels.dzi/",
+        "labels_files/1/0_0.jpg",
+        "labels_files/01/0_0.png",
     ] {
         assert_eq!(wanted(path), None, "{path:?}");
     }
+    assert_eq!(wanted("labels.dzi"), Some(Wanted::LabelsDzi));
+    assert_eq!(
+        wanted("labels_files/3/10_2.png"),
+        Some(Wanted::LabelsTile(3, [10, 2]))
+    );
     assert_eq!(dzi_path("a"), "/api/v1/zoom/a/image.dzi");
     assert_eq!(
         tile_path("a", 3, [1, 2]),
@@ -632,7 +643,10 @@ async fn what_isnt_a_pyramids_tile_is_refused() {
     assert_eq!(status(tile_path(missing, 0, [0, 0])).await.0, 404);
     assert_eq!(
         status(dzi_path(&table)).await,
-        (404, format!("artifact {table} is a table, not a pyramid"))
+        (
+            404,
+            format!("artifact {table} is a table, not a pyramid or an image")
+        )
     );
 
     // Paths that aren't tiles, and tiles past the edge: 600 × 300 has levels up to 10, its
@@ -763,6 +777,7 @@ async fn what_is_kept_stays_within_its_limits_the_least_lately_used_dropped_firs
     let limits = ZoomLimits {
         memory: 2 * 512 * 512,
         disk: 2 * tile_bytes + tile_bytes / 2,
+        ..ZoomLimits::default()
     };
     let scratch = Scratch::new();
     let (client, store, dataset) = bench_with(&scratch, limits).await;
@@ -950,7 +965,7 @@ async fn a_dzi_export_of_what_isnt_the_datasets_pyramid_is_refused() {
         ),
         (
             json!({ "id": dataset, "format": "dzi", "artifact": table }),
-            format!("artifact {table} is a table, not a pyramid"),
+            format!("artifact {table} is a table, not a pyramid or an image"),
         ),
         (
             json!({ "id": dataset, "format": "dzi", "artifact": missing }),

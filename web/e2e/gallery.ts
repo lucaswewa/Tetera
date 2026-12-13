@@ -21,12 +21,21 @@ export async function once<T>(what: string, look: () => Promise<T | undefined>):
   throw new Error(`no ${what} in a minute`)
 }
 
-/** Captures `frames` frames into `project`, as `name`: the dataset, once it is listed. */
+/** Captures `frames` frames into `project`, as `name`: the dataset, once it is listed. The capture
+ * is waited for as long as it takes, within the test's own time: a burst of 60 takes 10 s alone,
+ * and more than a minute beside the whole suite. */
 export async function captured(api: Api, project: string, name: string, frames = 1) {
   await act(api, '/camera/start_streaming', {})
   const kind =
     frames === 1 ? { kind: 'single' as const } : { kind: 'burst' as const, count: frames }
-  await act(api, '/capture/capture', { project, name, kind })
+  const job = await act(api, '/capture/capture', { project, name, kind })
+  for (;;) {
+    const { state, error } = await act(api, '/jobs/get', { id: job.id })
+    if (state === 'succeeded') break
+    if (state === 'failed' || state === 'cancelled')
+      throw new Error(`the capture ${state}: ${error}`)
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
   const made = await once<Dataset>(name, async () =>
     (await act(api, '/datasets/list', { project })).find((one) => one.name === name),
   )

@@ -307,7 +307,14 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
         store.clone(),
         logs.clone(),
     );
-    let zoom = crate::zoom::routes(store.clone(), &roots.scratch, zoom)?;
+    // Frames to look at are developed on the CPU, so that none takes the GPU's memory from a
+    // scan or a batch (P4.08b).
+    let developer = crate::zoom::Developer {
+        calibration: calibration.clone(),
+        registry: registry.clone(),
+        compute: Arc::new(tetera_compute::Compute::cpu_only()?),
+    };
+    let zoom = crate::zoom::routes(store.clone(), developer, &roots.scratch, zoom)?;
     let volumes = crate::volume::routes(store.clone());
     let web = web.map_or_else(Router::new, crate::web::routes);
     let server = ThingServer::builder()

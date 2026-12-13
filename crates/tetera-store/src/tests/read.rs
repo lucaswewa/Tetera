@@ -4,6 +4,7 @@
 use super::Scratch;
 use super::artifacts::{maker, new, store};
 use super::regions::{cut, halved, planes, pyramid};
+use crate::artifact::kinds::SampleType;
 use crate::artifact::{Pixels, Region};
 use serde_json::{Value, json};
 use tetera_core::ErrorKind;
@@ -106,12 +107,12 @@ fn an_artifact_is_found_by_its_id_alone_once_it_is_finished() {
         ErrorKind::NotFound
     );
 
-    // Only a pyramid is read by regions.
+    // Only a pyramid or an image is read by regions.
     let why = store.pyramid(&id).unwrap_err();
     assert_eq!(why.kind(), ErrorKind::InvalidArgument);
     assert_eq!(
         why.message(),
-        format!("artifact {id} is a table, not a pyramid")
+        format!("artifact {id} is a table, not a pyramid or an image")
     );
     let image = json!({ "kind": "image", "width": 2, "height": 1, "channels": 1, "sample": "u8" });
     let mut writer = store
@@ -119,10 +120,30 @@ fn an_artifact_is_found_by_its_id_alone_once_it_is_finished() {
         .unwrap();
     writer.pixels(0, Pixels::U8(vec![1, 2])).unwrap();
     let image = writer.finish().unwrap();
-    assert_eq!(
-        store.pyramid(&image.id).unwrap_err().message(),
-        format!("artifact {} is an image, not a pyramid", image.id)
-    );
+    let reader = store.pyramid(&image.id).unwrap();
+    assert_eq!(reader.levels(), [[2, 1]]);
+    assert_eq!((reader.channels(), reader.sample()), (1, SampleType::U8));
+    let second = reader.read(0, [1, 0], [1, 1]).unwrap();
+    assert_eq!(second.planes, Pixels::U8(vec![2]));
+}
+
+#[test]
+fn labels_are_halved_to_one_of_each_four_and_never_to_another() {
+    let labels = Region {
+        size: [5, 3],
+        channels: 1,
+        planes: Pixels::U16(vec![1, 9, 2, 2, 3, 9, 9, 2, 2, 3, 4, 4, 0, 5, 6]),
+    };
+    let thinned = labels.thinned();
+    assert_eq!((thinned.size, thinned.channels), ([3, 2], 1));
+    assert_eq!(thinned.planes, Pixels::U16(vec![1, 2, 3, 4, 0, 6]));
+    // Plane by plane, of any samples.
+    let two = Region {
+        size: [2, 1],
+        channels: 2,
+        planes: Pixels::U8(vec![1, 2, 3, 4]),
+    };
+    assert_eq!(two.thinned().planes, Pixels::U8(vec![1, 3]));
 }
 
 #[test]

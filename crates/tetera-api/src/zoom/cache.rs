@@ -23,6 +23,9 @@ pub const MEMORY: u64 = 256 << 20;
 /// The scratch disk the tiles may take by default: 2 GiB.
 pub const DISK: u64 = 2 << 30;
 
+/// The scratch disk the frames developed may take by default: 2 GiB, some 25 of 20 megapixels.
+pub const FRAMES: u64 = 2 << 30;
+
 /// The tiles' folder in the scratch root.
 pub const FOLDER: &str = "zoom";
 
@@ -33,14 +36,17 @@ pub struct ZoomLimits {
     pub memory: u64,
     /// The tiles', on the scratch disk.
     pub disk: u64,
+    /// The frames' developed (P4.08b), on the scratch disk.
+    pub frames: u64,
 }
 
 impl Default for ZoomLimits {
-    /// [`MEMORY`] and [`DISK`].
+    /// [`MEMORY`], [`DISK`] and [`FRAMES`].
     fn default() -> Self {
         Self {
             memory: MEMORY,
             disk: DISK,
+            frames: FRAMES,
         }
     }
 }
@@ -142,8 +148,18 @@ impl<K: Hash + Eq + Clone, V: Clone> Lru<K, V> {
     }
 }
 
-fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(super) fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Makes `dir`, with nothing in it.
+pub(super) fn emptied(dir: &Path) -> Result<()> {
+    let failed = |e: std::io::Error| Error::internal(format!("{}: {e}", dir.display()));
+    match std::fs::remove_dir_all(dir) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(failed(e)),
+        _ => {}
+    }
+    std::fs::create_dir_all(dir).map_err(failed)
 }
 
 /// A block's key: its pyramid's ID, Deep Zoom's level, and its column and row of blocks.
@@ -193,12 +209,7 @@ pub struct Tiles {
 impl Tiles {
     /// Up to `limit` bytes of them in `dir`, emptied: what an earlier server kept isn't known.
     pub fn open(dir: &Path, limit: u64) -> Result<Self> {
-        let failed = |e: std::io::Error| Error::internal(format!("{}: {e}", dir.display()));
-        match std::fs::remove_dir_all(dir) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(failed(e)),
-            _ => {}
-        }
-        std::fs::create_dir_all(dir).map_err(failed)?;
+        emptied(dir)?;
         Ok(Self {
             dir: dir.to_path_buf(),
             next: AtomicU64::new(0),
