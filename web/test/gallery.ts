@@ -1,7 +1,8 @@
 // The `datasets` Thing by hand (P4.08a′): the projects and their datasets as a server keeps them,
 // which the test changes, each list and each dataset answered from them, held until released, or
 // refused in the server's words; and its event, told by the test or not. The descriptions are
-// those recorded.
+// those recorded. Its imports and exports (P4.08c′) are jobs it keeps, which the test moves along,
+// and the `jobs` Thing's `active` list it tells.
 import { shallowRef } from 'vue'
 import { API } from '../src/api/client'
 import { CONNECTION, type ConnectionState } from '../src/api/connection'
@@ -11,10 +12,12 @@ import type { Dataset, Project } from '../src/features/gallery/datasets'
 import type { Artifact, Details, Frame, Provenance, Result } from '../src/features/gallery/details'
 import answers from './answers.json'
 import { answering, response, type Recorded } from './fetch'
-import { eventOf, fakeSockets } from './sockets'
+import { job } from './jobs'
+import { eventOf, fakeSockets, valueOf } from './sockets'
 import things from './things.json'
 
 type Change = components['schemas']['datasets_changed_data']
+type Job = components['schemas']['jobs_active_value'][number]
 
 const json = (body: unknown, status = 200): Recorded => ({ status, type: 'application/json', body })
 
@@ -182,6 +185,15 @@ export function galleryWorld(...names: string[]) {
     frames: [] as Frame[],
     artifacts: {} as Record<string, Artifact[]>,
     results: {} as Record<string, Result[]>,
+    /** The jobs it has started, by their id; each import's and export's, as it was asked. */
+    jobs: {} as Record<string, Job>,
+    started: [] as { path: string; input: Record<string, unknown> }[],
+    /** What each job is made as besides, as it is started. */
+    born: {} as Partial<Job>,
+    /** Whether a job's answers wait, each, until let go: a job read as it is when answered. */
+    holdingJobs: false,
+    heldJobs: [] as (() => void)[],
+    cancelled: [] as string[],
   }
   const counted = (one: Project) => ({
     ...one,
@@ -228,6 +240,21 @@ export function galleryWorld(...names: string[]) {
       output = world.frames.slice(from, from + count)
     } else if (/^\/datasets\/(rename|delete)(_project)?$/.test(path)) {
       output = null
+    } else if (path === '/datasets/import' || path === '/datasets/export') {
+      world.started.push({ path, input })
+      if (detail === undefined) {
+        const what = path === '/datasets/import' ? `import ${input.upload}` : `export ${input.id}`
+        const made = job({ kind: 'compute', name: what, state: 'queued', ...world.born })
+        world.jobs[made.id] = made
+        output = made
+      }
+    } else if (path === '/jobs/get') {
+      if (world.holdingJobs) await new Promise<void>((go) => world.heldJobs.push(go))
+      output = world.jobs[input.id!]
+      if (output === undefined) detail ??= `not_found: no job ${input.id}`
+    } else if (path === '/jobs/cancel') {
+      world.cancelled.push(input.id!)
+      output = null
     } else {
       return response(answers.notFound as Recorded)
     }
@@ -248,6 +275,14 @@ export function galleryWorld(...names: string[]) {
     fake
       .last('datasets')
       .tell(eventOf('changed', { what, project, dataset: id || null, source } satisfies Change))
+  /** Job `id` moved along as `given`, and the active jobs told: those queued and running. */
+  const move = (id: string, given: Partial<Job>) => {
+    world.jobs[id] = { ...world.jobs[id]!, ...given }
+    const active = Object.values(world.jobs).filter(({ state }) =>
+      ['queued', 'running'].includes(state),
+    )
+    fake.last('jobs').tell(valueOf('active', active))
+  }
   /** Lets go the lists held of project `name`. */
   const release = (name: string) => {
     for (const { project, go } of world.held) if (project === name) go()
@@ -258,5 +293,5 @@ export function galleryWorld(...names: string[]) {
     asked
       .filter((one) => one.startsWith('POST /datasets/list '))
       .map((one) => (JSON.parse(one.slice(20)) as { project: string }).project)
-  return { world, asked, signals, api, state, fake, provide, tell, release, lists }
+  return { world, asked, signals, api, state, fake, provide, tell, move, release, lists }
 }

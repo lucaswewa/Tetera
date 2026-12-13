@@ -46,8 +46,8 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P4.08b | Frames as deep zoom | Done | [P4.08b](P4.08b-frames-as-deep-zoom.md) |
 | P4.08b′ | The viewer | Done | [P4.08b′](P4.08b2-the-viewer.md) |
 | P4.08b″ | Over a frame | Done | [P4.08b″](P4.08b3-over-a-frame.md) |
-| P4.08c | Uploads and import | In review | [P4.08c](P4.08c-uploads-and-import.md) |
-| P4.08c′ | Import and export on the page, and Checkpoint F | Not started | |
+| P4.08c | Uploads and import | Done | [P4.08c](P4.08c-uploads-and-import.md) |
+| P4.08c′ | Import and export on the page, and Checkpoint F | In review | [P4.08c′](P4.08c2-import-and-export-on-the-page.md) |
 | P4.09a | Recipes, edited as a list | Not started | |
 | P4.09b | Runs and their results | Not started | |
 | P4.10a | Annotations and measurements | Not started | |

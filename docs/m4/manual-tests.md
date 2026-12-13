@@ -753,3 +753,39 @@ The owner runs this. The agent ran it once at P4.06c″, from a script driving C
 - [ ] Start the server again on the same data — expect `uploads` empty. Stop it by its id — expect 8313 free.
 - [ ] `cargo test -p tetera-store --lib import::` and `cargo test -p tetera-api --lib uploads::` — expect 10 and 7 passed. `cargo run --release -p tetera-api --example import` — expect each format's pixels the same, exported again.
 - [ ] **Broken on purpose:** in `crates/tetera-api/src/uploads.rs`, keep a dropped upload's file (`Removed`'s `drop`) — expect `an_upload_cut_short_by_a_client_that_goes_leaves_nothing` to fail. Put it back.
+
+## P4.08c′: Import and export on the page
+
+- **Prerequisites:** the server built for release, `cargo build --release -p tetera-server`, and the app, `npm run build` in `web/`. Pictures written by another program: here P4.08c's, by Windows' own encoders, a 16-bit grey PNG, an RGB TIFF and a colour JPEG; a text; and a gibibyte of zeros named `big.png`.
+- [ ] A release server on 8313 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, serving `web/dist`, its process's id kept. Over HTTP: make *Liver*, start the camera, and capture a burst of 3 as *a burst*.
+- [ ] Open `http://127.0.0.1:8313/#/gallery` at 1440 × 900 and choose *Liver* — expect *Import pictures…* and, above the cards, *PNG, TIFF or JPEG pictures dropped here, or chosen, are imported into this project.*
+- [ ] Hold the three pictures over the datasets — expect a dashed outline and *Drop them to import them into this project.* Drop them — expect each *Uploading*, then *Importing*, then *Imported* with *Open it*, and three cards more, each *Import, one frame*.
+- [ ] *Import pictures…*, the text — expect *Couldn't be imported* and *not a PNG, a TIFF or a JPEG* at its file. *Put away* — expect it gone.
+- [ ] *Import pictures…*, `big.png`, and press *Cancel big.png* while its bytes go — expect *Cancelled*, and the scratch root's `uploads` empty.
+- [ ] Open *a burst*. *Export*, OME-TIFF — expect *Download image.ome.tif*, and `exports/image.ome.tif` among its files. *PNG, a frame*, frame 2 — expect *Download frame-00001.png*. Download it — expect the server's file, byte for byte.
+- [ ] Back in *Liver*, import the PNG and the OME-TIFF just downloaded — expect *Import, one frame* and *Import, 3 frames*, the burst's frames.
+- [ ] Nothing in the console throughout.
+- [ ] Stop the server by its id — expect 8313 free.
+- [ ] In `web/`, `npm test` — expect 994 passed. `npx playwright test e2e/import-export.spec.ts` — expect 4 passed.
+- [ ] `npm run screenshots -- p4.08c2` — expect a project's imports, files held over it, and a frame's export, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `web/src/api/uploads.ts`, never tell the bytes sent — expect `npx vitest run src/api/uploads.test.ts` to fail at *sends the file*. Put it back.
+
+## Checkpoint F: the Gallery, from capture to deletion
+
+The owner runs this. The agent ran it once at P4.08c′, from a script driving Chromium, under the owner's standing approval.
+
+- **Prerequisites:** `main` after P4.08c′; port 8310 free; a browser on Windows; a PNG, a TIFF or a JPEG on Windows, from any program; Fiji, or another program that reads OME-TIFF, to open what is exported (optional).
+- [ ] `cargo xtask app` — expect *tetera-server: listening on http://127.0.0.1:8310*. Open `http://localhost:8310/#/gallery` on Windows — expect *Projects*, and *New project…*.
+- [ ] **Projects:** *New project…*, *Liver* — expect it listed, with nothing in it yet. Make *Skin* too.
+- [ ] **Capture into it:** start the live view on `#/control`. On `#/dev/things/capture`, run `capture` with `{"project": "Liver", "name": "one frame", "kind": {"kind": "single"}}`, then with `{"project": "Liver", "name": "a burst", "kind": {"kind": "burst", "count": 5}}` — expect, back in the Gallery, two cards, each with its thumbnail, its kind and its frames, newest first.
+- [ ] **Scan into it:** keep the Gallery open in another tab. On the Scan tab, scan four tiles into *Liver* (the opposite corner at 3000, 2700), then a z range of five planes from 1000 µm by 2 — expect two cards more in the other tab, each as its scan ends.
+- [ ] **Find and sort:** type *burst* in the search — expect the burst alone; sort by name — expect the cards in order.
+- [ ] **A dataset's details:** open the burst — expect its picture, who made it and when, its frames, pixels, format, a pixel's size and size on disk; its files; its frames' table, each with its time and place; and *The instrument as it was*.
+- [ ] **The viewer:** press *View* — expect *Frame 1 of 5*, the frame in deep zoom, a navigator and a scale bar. Zoom with the wheel and the plus key until a pixel is several screen pixels — expect square pixels, and the pointer's place in µm. Page Down — expect *Frame 2 of 5*. Open the z range and *View* it — expect its z beside each plane.
+- [ ] **Export:** on the burst's page, *Export*, OME-TIFF — expect its percent, then *Download image.ome.tif*. Download it, and open it in Fiji — expect five frames of 5,472 × 3,648, with their pixel size. *PNG, a frame*, frame 2 — expect *Download frame-00001.png*; open it in Windows' Photos — expect the frame, its raw colours as measured.
+- [ ] **Import:** drag the picture from Windows' Explorer onto *Skin*'s datasets — expect a dashed outline as it is held, then its upload, then its import, then *Imported* and its card. Drop the PNG just exported too, and a text file — expect the PNG imported, and the text *Couldn't be imported*, saying why at its file.
+- [ ] **Rename:** rename the burst, and *Skin* — expect each new name at once, on its card and on its page.
+- [ ] **Delete:** delete the single frame — expect a dialog saying what goes with it; confirm — expect its card gone. Delete *Skin* — expect a dialog listing its datasets; confirm — expect it gone, with its datasets.
+- [ ] **In both themes:** the Gallery, a dataset's page and the viewer — expect each legible, the cards' thumbnails and the viewer's frame the same in each.
+- [ ] Ctrl-C in the terminal — expect the server stopped, and 8310 free.
+- **Result:** see [P4.08c′'s notes](notes/P4.08c2-import-and-export-on-the-page.md#checkpoint-f).

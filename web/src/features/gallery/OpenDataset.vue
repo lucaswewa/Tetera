@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // A dataset at its own address (P4.08a″): all the server knows of it, read again as it changes: what
 // it holds, the instrument as it was, its frames by the page, its files and artifacts, its results,
-// and for a result, where it came from. It is renamed and deleted here. Its project is chosen as it
-// opens, as the address doesn't name it.
+// and for a result, where it came from. It is renamed, exported (P4.08c′) and deleted here. Its
+// project is chosen as it opens, as the address doesn't name it.
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { act } from '../../api/actions'
@@ -11,6 +11,7 @@ import Button from '../../ui/Button.vue'
 import { bytes } from '../../ui/bytes'
 import NameDialog from '../../ui/NameDialog.vue'
 import { stamp } from '../../ui/time'
+import DatasetExport from './DatasetExport.vue'
 import DatasetFiles from './DatasetFiles.vue'
 import DatasetOrigin from './DatasetOrigin.vue'
 import DatasetThumbnail from './DatasetThumbnail.vue'
@@ -120,6 +121,7 @@ const deleting = useTemplateRef('deleting')
         </ul>
       </section>
       <DatasetFiles :dataset :files="all.files" :artifacts="all.artifacts" />
+      <DatasetExport :dataset :frames="all.info.frames" :artifacts="all.artifacts" />
       <FrameTable :key="dataset" :dataset :frames="all.info.frames" />
       <details class="part">
         <summary>{{ t('dataset.instrument') }}</summary>
