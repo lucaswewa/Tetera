@@ -4,22 +4,41 @@
 // `#/workspace`. The open recipe is kept as the tab is left: coming back to `#/workspace` comes
 // back to it. A feature's page for now; the Workspace's later parts are joined to it in `app/`.
 // Opening another recipe, or *New recipe*, while the open one has changes asks first (P4.09a‴);
-// one saved under another name goes to that name's address.
+// one saved under another name goes to that name's address. A saved recipe is run on datasets from
+// its row in the library or from the editor, and the runs made are followed in the pane (P4.09b).
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { onBeforeRouteUpdate, useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import AlertDialog from '../../ui/AlertDialog.vue'
+import { useProperty } from '../../api/live'
 import PaneLayout from '../../ui/PaneLayout.vue'
 import { useEditor } from './editor'
 import { useLibrary } from './library'
 import RecipeEditor from './RecipeEditor.vue'
 import RecipeLibrary from './RecipeLibrary.vue'
+import RecipeRuns from './RecipeRuns.vue'
+import RunDialog from './RunDialog.vue'
+import { useRuns, type Job } from './runs'
 
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const editor = useEditor()
 const recipes = useLibrary()
+const runs = useRuns()
+const active = useProperty('jobs', 'active')
+watch(
+  () => active.state.value?.value as Job[] | undefined,
+  (now) => now && runs.follow(now),
+  { immediate: true },
+)
+/** The recipe *Run on…* is for, and whether its dialog is open. */
+const running = ref<string>()
+const runOpen = ref(false)
+function run(recipe: string): void {
+  running.value = recipe
+  runOpen.value = true
+}
 
 /** The recipe whose address this is, if it is one's. */
 const asked = computed(() => String(route.params.recipe ?? '') || undefined)
@@ -97,9 +116,10 @@ function start(): void {
   <PaneLayout>
     <template #pane>
       <h1>{{ t('tabs.workspace.title') }}</h1>
-      <RecipeLibrary :recipes="recipes" @begin="begin" />
+      <RecipeLibrary :recipes="recipes" @begin="begin" @run="run" />
+      <RecipeRuns :runs="runs.all" />
     </template>
-    <RecipeEditor v-if="shown" :recipe="shown" :stock="stock" :library="recipes ?? []" />
+    <RecipeEditor v-if="shown" :recipe="shown" :stock="stock" :library="recipes ?? []" @run="run" />
     <p v-else-if="editor.reading" class="waiting" role="status">
       {{ t('recipes.opening', { name: editor.reading }) }}
     </p>
@@ -115,6 +135,7 @@ function start(): void {
       danger
       @confirm="drop"
     />
+    <RunDialog v-model:open="runOpen" :recipe="running" />
   </PaneLayout>
 </template>
 

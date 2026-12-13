@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approvals:** P4.01 to P4.05 of 2026-12-09, with the owner's answers on merging, specs and npm packages, and the agent's to Q74–Q81; P4.06 to P4.12 of 2026-12-11, with the owner's answers on specs, checkpoints and three libraries (OpenSeadragon, VTK.js and Playwright's Firefox), and the agent's to Q82–Q94 |
-| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and sixteen more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″, P4.07b′, P4.07c′, P4.08a′, P4.08a″, P4.08b′, P4.08b″, P4.08c′, P4.09a′, P4.09a″ and P4.09a‴, and one added for what a manual run found, P4.07b″: thirty-eight. Fifty-nine in all |
+| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and sixteen more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″, P4.07b′, P4.07c′, P4.08a′, P4.08a″, P4.08b′, P4.08b″, P4.08c′, P4.09a′, P4.09a″, P4.09a‴ and P4.09b′, and one added for what a manual run found, P4.07b″: thirty-nine. Sixty in all |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.13](../implementation-plan.md#613-the-frontend-m4) gives the design, its [§9](../implementation-plan.md#milestone-4-frontend) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | For P4.06 to P4.12: M4 as merged to P4.05b″ (`0e8dbaa`), the cancel race (`c55f83a`) and the scans on a debug server (`e501e45`), and surveys of the server for what the tabs need. For P4.01 to P4.05: M3 as merged (`5b45dc8`); [M3's retrospective](../m3/retrospective.md), how estimates went and what M4 inherits; [M1's](../m1/retrospective.md#what-later-milestones-inherit) and [M2's](../m2/retrospective.md) hand-offs to M4; OScope's documents on its app (its ADRs 0014, 0038–0049 and 0059, `look.md`, its M2 notes and retrospective), read for their ideas under ADR-0002 |
 
@@ -168,8 +168,9 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.09a′](#p409a-the-library-and-the-editors-list) | The library and the editor's list | P4.09a | 1,515 | 1,970 | G1, G1w |
 | [P4.09a″](#p409a-a-steps-inputs-and-parameters) | A step's inputs and parameters | P4.09a′ | 600 | 780 | G1, G1w |
 | [P4.09a‴](#p409a-the-check-placed-and-saving) | The check, placed, and saving | P4.09a″ | 495 | 645 | G1, G1w |
-| [P4.09b](#p409b-runs-and-their-results) | Runs and their results | P4.09a‴ | 1,150 | 1,495 | G1, G1w |
-| [P4.10a](#p410a-annotations-and-measurements) | Annotations and measurements | P4.09b | 1,400 | 1,820 | G1, G1w |
+| [P4.09b](#p409b-runs-and-their-results) | Runs and their results | P4.09a‴ | 1,370 | 1,780 | G1, G1w |
+| [P4.09b′](#p409b-a-results-tables-and-two-compared) | A result's tables, and two compared | P4.09b | 870 | 1,130 | G1, G1w |
+| [P4.10a](#p410a-annotations-and-measurements) | Annotations and measurements | P4.09b′ | 1,400 | 1,820 | G1, G1w |
 | [P4.10b](#p410b-recognitions-results) | Recognition's results | P4.10a | 900 | 1,170 | G1, G1w |
 | [P4.10c](#p410c-3d-in-vtkjs) | 3D, in VTK.js | P4.10b | 1,260 | 1,640 | G1, G1w, G2 (the lock) |
 | [P4.10d](#p410d-reports) | Reports | P4.10c | 1,400 | 1,820 | G1, G1w |
@@ -2645,43 +2646,81 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 
 | | |
 |---|---|
-| Changes | `web/`: `features/recipes/`, `features/results/`, `features/workspace/` |
+| Changes | `web/`: `features/recipes/`, `features/gallery/` (a link), `app/` (the route) |
 | Depends on | P4.09a‴ |
 | ADRs | — |
 | Gates | G1, G1w |
-| First estimate | code 550 (runs 150; results and provenance 250; tables and comparing 150) · tests 600 (units 300; specs 300) · examples 0 · docs-as-code 0 · glue 0 = **1,150** (1,495 at ×1.3) |
+| First estimate | code 550 (runs 150; results and provenance 250; tables and comparing 150) · tests 600 (units 300; specs 300) · examples 0 · docs-as-code 0 · glue 0 = **1,150** (1,495 at ×1.3); at its split, before its code: code 730 · tests 640 = **1,370** (1,780 at ×1.3) |
 
-**Goal.** A recipe run on datasets as jobs, and its results seen, opened, run again and compared, each with where it came from.
+**Goal.** A recipe run on datasets as jobs, and its results seen, each with where it came from, and run again.
 
 **Scope.**
 
-- **A run:** from the library or the editor, *Run on…*:
-  - one or more datasets, chosen from the Gallery's projects;
+- **A run:** from the library or the editor, *Run on…*, for a recipe as it is saved: the server runs a recipe by its name.
+  - one or more datasets, chosen from the Gallery's projects; a result is not one;
   - the run's options: whole frames or tiles, and colour;
-  - one job a dataset (`pipeline.run`), followed in the jobs panel.
-- **The results,** for a dataset (`pipeline.results`):
-  - each with its provenance: the recipe as it ran, each node's version, its inputs and their calibration, Tetera's version, the backend and the key;
-  - marked *reused* when the same key had run before.
-- **A result opened:** its images in the viewer (P4.08b″); its tables as tables, sorted by any column.
-- **Run again,** the recipe as it ran.
-- **Two results compared:** the parameters that differ, and their outputs' scalars side by side.
+  - one job a dataset (`pipeline.run`), followed in the jobs panel; a refusal said at its dataset.
+- **The runs made while the app is open,** in the Workspace's pane: each followed to its end, marked *reused* when the same key had run before, and linked to its results.
+- **The results,** for a dataset (`pipeline.results`), at `#/results/<dataset>`, the Workspace's:
+  - by run, the newest first, each with its outputs;
+  - each with its provenance: the recipe as it ran, each node's version, its inputs and their calibration, Tetera's version, the backend, the tiles and the key;
+  - a run of this session marked *reused* when it was;
+  - each output's images opened in the viewer (P4.08b′); a link from the Gallery's dataset to its results here.
+- **Run again,** the recipe by its name, on the same dataset, in the same tiles or whole frames.
 
-**Ideas from OScope.** Its W7.4: a result run again, and two results compared as a table that names the parameters that differ.
+**Ideas from OScope.** Its W7.4: a result run again.
 
-**Out of scope.** Running on part of a dataset's frames, or a region: the server runs every frame.
+**Out of scope.** Running on part of a dataset's frames, or a region: the server runs every frame. A result's tables, and two results compared (P4.09b′).
 
-**Try it.** `cargo xtask app`: run `denoise` on a capture; its result, with its provenance; run it again, *reused*; change a parameter, run, and compare the two.
+**Try it.** `cargo xtask app`: run `denoise` on two captures; each result, with its provenance; run one again, *reused*.
 
 **Done when.**
 
 - A run on several datasets makes a job each, and each result shows its provenance.
 - A run with the same key says *reused*.
+
+**Tests.**
+
+- **Units:** the datasets chosen and the options given, a job each, a refusal at its dataset; the runs followed to their end, reused or not; the results by run, with their provenance; run again.
+- **Specs against a server:** a run on two datasets from the dialog, each result's provenance; run again, *reused*; axe.
+- **Broken on purpose:** a run's end not read once its job leaves the active list: its unit test fails.
+
+**Open questions.** None.
+
+---
+
+## P4.09b′: A result's tables, and two compared
+
+| | |
+|---|---|
+| Changes | `web/`: `features/recipes/` |
+| Depends on | P4.09b |
+| ADRs | — |
+| Gates | G1, G1w |
+| First estimate | At its split from P4.09b: code 400 (a result's table, a row a frame and a column a scalar or a table's name, 110; sorting 40; the comparison over nested parameters, nodes, versions and inputs 80; the comparison's view 110; run again's note 30; strings 30) · tests 470 (units 280; specs 160; pictures 30) · examples 0 · docs-as-code 0 · glue 0 = **870** (1,130 at ×1.3) |
+
+**Goal.** A result's tables seen as tables, and two results compared.
+
+**Scope.**
+
+- **A result opened:** its scalars and tables (each frame's `values`, by `datasets.frames`) as a table, a row a frame, sorted by any column.
+- **Two results compared:** the parameters that differ, nested ones by their path, and the nodes, versions and inputs that do; their outputs' scalars side by side.
+- **Run again** says, before it is run, which parameters differ when the recipe has changed since it ran.
+
+**Ideas from OScope.** Its W7.4: two results compared as a table that names the parameters that differ.
+
+**Out of scope.** A chart of a table's columns.
+
+**Try it.** `cargo xtask app`: run `crop and measure` on a scan; its table, sorted by a channel's mean; change a parameter, save, run, and compare the two.
+
+**Done when.**
+
 - A comparison names exactly the parameters that differ.
 
 **Tests.**
 
 - **Units:** the comparison over nested parameters; a table's sorting.
-- **Specs against a server:** a run, its result and provenance; *reused*; a comparison.
+- **Specs against a server:** a result's table, sorted; a comparison.
 - **Broken on purpose:** the comparison blind to nested parameters: its unit test fails.
 
 **Open questions.** None.
@@ -2693,7 +2732,7 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 | | |
 |---|---|
 | Changes | `tetera-store`, `tetera-api` (a `workspace` Thing); `web/`: `features/annotations/`, `features/viewer/` |
-| Depends on | P4.09b |
+| Depends on | P4.09b′ |
 | ADRs | 0044, new: the workspace and reports |
 | Gates | G1, G1w |
 | First estimate | code 700 (the server's part 300: annotations kept, measurements on asking; the tools 250; the table and CSV 150) · tests 700 (the server's 300; units 250; specs 150) · examples 0 · docs-as-code 0 · glue 0 = **1,400** (1,820 at ×1.3) |

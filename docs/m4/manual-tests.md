@@ -862,3 +862,24 @@ The owner runs this. The agent ran it once at P4.08c′, from a script driving C
 - [ ] In `web/`, `npm test` — expect 1,038 passed. `npx playwright test e2e/recipes.spec.ts` — expect 7 passed.
 - [ ] `npm run screenshots -- p4.09a4` — expect a problem at its parameter, *Save as*'s dialog, and the question before changes are dropped, light and dark, in `docs/m4/notes/img/`.
 - [ ] **Broken on purpose:** in `web/src/features/recipes/check.ts`, ask the check at once, `void ask(now)`, not after `PAUSE` — expect `npx vitest run src/features/recipes` to fail at the check's test and *Save*'s reasons'. Put it back.
+
+## P4.09b: Runs and their results
+
+- **Prerequisites:** the server built, `cargo build -p tetera-server`, and the app, `npm run build` in `web/`.
+- [ ] A server on 8313 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, serving `web/dist`, its process's id kept.
+- [ ] Make a project *slides*, and capture one frame into it as *first*, then as *second* (`capture.capture`). Save the recipe `developed` of `web/e2e/runs.spec.ts` (`pipeline.save_recipe`): a raw frame demosaiced and shown.
+- [ ] Open `http://127.0.0.1:8313/#/workspace/denoise` at 1440 × 900. *Run on…* — expect it enabled, and a dialog offering *slides*' *second* and *first*, the newest first. Choose *first*, *Run on one* — expect, at *first*, *invalid_argument: recipe `denoise` takes an image of 3 channels of u16 …; the dataset's frames are a raw frame*, *One couldn't be run: it says why.*, and *first* still chosen. *Cancel*.
+- [ ] Open *developed*, and change what it does — expect *Run on…* disabled, with *Save it to run it: a run runs the recipe as saved.* *Undo* — expect it enabled.
+- [ ] *Run on…*: choose both, *Whole*, *Run on 2* — expect the dialog closed, and under *Runs*, *developed on first* and *developed on second*, each *Done in … s: one result*, with a link to its results.
+- [ ] The library's ▷ beside *developed* — expect *Run developed on…*, nothing chosen. Choose *first*, leave *In tiles*, *Run on one* — expect *Reused: the same recipe had run on the same inputs*: a run's tiles aren't in its key.
+- [ ] Open *developed*'s *show* parameters, give the first level's white 2047, change what it does, and *Save*. Run it on *first* from its ▷ — expect *Done in … s: one result*.
+- [ ] *Results of first* — expect `#/results/<first's id>`, *Results of first*, and two runs, the newest first, the older marked *Reused by a run just now*. Open each *Where it came from* — expect *Recipe* developed, *Frames* Whole, *Given* raw, the frames, *Calibration* None, Tetera's version, the backend, the key, and the steps `rgb` and `show` at version 1, the newest's white 2047, the older's 4095.
+- [ ] *View “image”* on the newest — expect the result's frame 1 in the viewer. Back.
+- [ ] Beside the newest's *Run again*, expect *developed as it is saved now, in the same tiles or whole frames.* *Run again* — expect it marked *Reused by a run just now*, and a fourth run under *Runs*, reused, none of them linked.
+- [ ] Open *second* in the Gallery, and *Its results in the Workspace* — expect *Results of second*, one run.
+- [ ] Open the results of one of *first*'s results — expect *It is a result: a recipe runs on its source, whose results these aren't.*, and a link to *first*'s.
+- [ ] Nothing in the console throughout.
+- [ ] Stop the server by its id — expect 8313 free, and in its log no warnings, and no errors but the refusal of `denoise`.
+- [ ] In `web/`, `npm test` — expect 1,055 passed. `npx playwright test e2e/runs.spec.ts` — expect 4 passed.
+- [ ] `npm run screenshots -- p4.09b` — expect *Run on…*'s dialog, the runs, and a dataset's results, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `web/src/features/recipes/runs.ts`, don't read a run's end once its job leaves the active jobs (`else void settle(run)` taken out of `follow`) — expect `npx vitest run src/features/recipes/runs.test.ts` to fail at the runs followed to their end. Put it back.

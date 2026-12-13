@@ -258,6 +258,59 @@ async function developed(page: Page): Promise<void> {
   await idle(page)
 }
 
+/** Liver's datasets, none until it is made. */
+const liver = async (page: Page) =>
+  ((await outputOf(page, '/datasets/list', { project: 'Liver' })) ?? []) as {
+    id: string
+    name: string
+  }[]
+
+/** Two captures in Liver, and a recipe of the user's for raw frames, `developed`, opened in the
+ * Workspace (P4.09b); made once, as a theme's pictures share a server. */
+async function runnable(page: Page): Promise<void> {
+  if ((await liver(page)).length === 0) await made(page)
+  await page.goto(new URL('#/workspace/developed', page.url()).href)
+  await page.locator('#recipe-heading').filter({ hasText: 'developed' }).waitFor()
+}
+
+async function made(page: Page): Promise<void> {
+  await act(page, '/datasets/create_project', { name: 'Liver' })
+  await act(page, '/camera/start_streaming', {})
+  for (const [i, name] of ['Slide 4', 'Slide 5'].entries()) {
+    await act(page, '/stage/move_to', { x: 1500 + 900 * i, y: 2000, z: 1002 })
+    await act(page, '/capture/capture', { project: 'Liver', name, kind: { kind: 'single' } })
+    await idle(page)
+  }
+  await act(page, '/pipeline/save_recipe', {
+    recipe: {
+      name: 'developed',
+      summary: 'A raw frame demosaiced, and shown in 8 bits.',
+      inputs: { raw: { kind: 'raw' } },
+      nodes: [
+        { id: 'rgb', node: 'tetera.demosaic', params: {}, inputs: { raw: 'raw' } },
+        {
+          id: 'show',
+          node: 'tetera.display',
+          params: { levels: [{ black: 0, white: 4095 }], curve: 'srgb' },
+          inputs: { image: 'rgb.image' },
+        },
+      ],
+      outputs: { image: 'show.image' },
+    },
+  })
+}
+
+/** `developed` run on both captures from the editor, both runs done. */
+async function ranOnBoth(page: Page): Promise<void> {
+  await runnable(page)
+  await page.getByRole('button', { name: 'Run on…', exact: true }).click()
+  for (const name of ['Slide 4', 'Slide 5'])
+    await page.locator(`[data-dataset="${name}"] [role="checkbox"]`).click()
+  await page.getByRole('button', { name: 'Run on 2' }).click()
+  await page.locator('[data-run][data-state="succeeded"]').nth(1).waitFor()
+  await closeNotices(page)
+}
+
 /** The dataset's thumbnail had, and drawn. */
 async function pictured(page: Page): Promise<void> {
   await page.waitForFunction(
@@ -365,6 +418,32 @@ async function shown(page: Page) {
 }
 
 const PAGES: Record<string, Record<string, Shot>> = {
+  'p4.09b': {
+    // Run on…: two captures chosen.
+    dialog: {
+      route: '#/workspace',
+      then: async (page) => {
+        await runnable(page)
+        await page.getByRole('button', { name: 'Run on…', exact: true }).click()
+        for (const name of ['Slide 4', 'Slide 5'])
+          await page.locator(`[data-dataset="${name}"] [role="checkbox"]`).click()
+      },
+    },
+    // The runs, each done, under the library.
+    runs: { route: '#/workspace', then: ranOnBoth },
+    // Slide 4's results, after the runs: where its run came from, and run again, reused.
+    results: {
+      route: '#/workspace',
+      then: async (page) => {
+        const slide = (await liver(page)).find(({ name }) => name === 'Slide 4')!
+        await page.goto(new URL(`#/results/${slide.id}`, page.url()).href)
+        await page.locator('[data-key] summary').click()
+        await page.getByRole('button', { name: 'Run again' }).click()
+        await page.locator('[data-reused]').waitFor()
+        await closeNotices(page)
+      },
+    },
+  },
   'p4.09a4': {
     // Crop and measure with a zero width: the server's problem at its field, and why it can't be
     // saved.

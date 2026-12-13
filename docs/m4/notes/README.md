@@ -51,8 +51,9 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P4.09a | Recipes, edited as a list: the server's part and the editor's model | Done | [P4.09a](P4.09a-recipes-edited-as-a-list.md) |
 | P4.09a′ | The library and the editor's list | Done | [P4.09a′](P4.09a2-the-library-and-the-editors-list.md) |
 | P4.09a″ | A step's inputs and parameters | Done | [P4.09a″](P4.09a3-a-steps-inputs-and-parameters.md) |
-| P4.09a‴ | The check, placed, and saving | In review | [P4.09a‴](P4.09a4-the-check-placed-and-saving.md) |
-| P4.09b | Runs and their results | Not started | |
+| P4.09a‴ | The check, placed, and saving | Done | [P4.09a‴](P4.09a4-the-check-placed-and-saving.md) |
+| P4.09b | Runs and their results | In review | [P4.09b](P4.09b-runs-and-their-results.md) |
+| P4.09b′ | A result's tables, and two compared | Not started | |
 | P4.10a | Annotations and measurements | Not started | |
 | P4.10b | Recognition's results | Not started | |
 | P4.10c | 3D, in VTK.js | Not started | |

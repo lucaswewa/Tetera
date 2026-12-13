@@ -6,6 +6,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Button from '../../ui/Button.vue'
+import IconButton from '../../ui/IconButton.vue'
 import { stamp } from '../../ui/time'
 import type { Listed } from './library'
 
@@ -13,7 +14,7 @@ const props = defineProps<{
   /** None until they are read. */
   recipes: readonly Listed[] | undefined
 }>()
-const emit = defineEmits<{ begin: [] }>()
+const emit = defineEmits<{ begin: []; run: [recipe: string] }>()
 const { t } = useI18n()
 
 const stock = computed(() => props.recipes?.filter((one) => one.stock) ?? [])
@@ -35,6 +36,11 @@ const yours = computed(() => props.recipes?.filter((one) => !one.stock) ?? [])
             <span class="name">{{ one.name }}</span>
             <span class="about">{{ t('recipes.readOnly') }}</span>
           </RouterLink>
+          <IconButton
+            icon="start"
+            :label="t('runs.runNamed', { recipe: one.name })"
+            @click="emit('run', one.name)"
+          />
         </li>
       </ul>
       <h3>{{ t('recipes.yours') }}</h3>
@@ -50,6 +56,11 @@ const yours = computed(() => props.recipes?.filter((one) => !one.stock) ?? [])
               {{ t('recipes.changed', { time: stamp(new Date(one.changed)) }) }}
             </span>
           </RouterLink>
+          <IconButton
+            icon="start"
+            :label="t('runs.runNamed', { recipe: one.name })"
+            @click="emit('run', one.name)"
+          />
         </li>
       </ul>
     </template>
@@ -82,7 +93,15 @@ ul {
   list-style: none;
 }
 
+li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
 a {
+  flex: 1;
+  min-width: 0;
   display: grid;
   gap: 2px;
   padding: var(--space-1) var(--space-2);

@@ -119,6 +119,7 @@ const deleting = useTemplateRef('deleting')
             }}</span>
           </li>
         </ul>
+        <a :href="`#/results/${dataset}`">{{ t('dataset.inWorkspace') }}</a>
       </section>
       <DatasetFiles :dataset :files="all.files" :artifacts="all.artifacts" />
       <DatasetExport :dataset :frames="all.info.frames" :artifacts="all.artifacts" />
