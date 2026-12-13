@@ -156,7 +156,7 @@ fn a_page_that_doesnt_fit_and_a_tiff_this_reader_doesnt_read_are_refused() {
 }
 
 #[test]
-fn png_reads_back_grey_and_rgb_at_8_and_16_bits() {
+fn png_reads_back_grey_rgb_and_how_opaque_at_8_and_16_bits() {
     // Known answers: every PNG's IEND CRC, and Wikipedia's Adler-32 of its name.
     assert_eq!(crc32(&[b"IEND"]), 0xAE42_6082);
     assert_eq!(adler32(b"Wikipedia"), 0x11E6_0398);
@@ -166,6 +166,8 @@ fn png_reads_back_grey_and_rgb_at_8_and_16_bits() {
         (64, 48, 3, 2),
         (30_000, 2, 3, 1),
         (5, 3, 1, 2),
+        (7, 5, 4, 1),
+        (3, 2, 4, 2),
     ] {
         let samples = pattern((width * height * channels) as usize, bytes, 4);
         let png = encode(width, height, channels as u8, &samples).unwrap();

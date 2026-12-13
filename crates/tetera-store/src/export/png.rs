@@ -1,5 +1,5 @@
-//! PNG (P1.19c), written and read without a dependency: grey or RGB, 8 or 16 bits a sample,
-//! its image data zlib-wrapped deflate in stored blocks, uncompressed. From PNG's
+//! PNG (P1.19c), written and read without a dependency: grey, RGB, or RGB and how opaque each
+//! pixel is (P4.08b), 8 or 16 bits a sample, its image data zlib-wrapped deflate in stored blocks, uncompressed. From PNG's
 //! specification (ISO/IEC 15948:2004: the chunks, IHDR, filter type 0, the CRC), and zlib's
 //! and deflate's (RFC 1950, its header and Adler-32; RFC 1951 §3.2.4, stored blocks). The
 //! reader reads what the writer writes: stored blocks, and rows unfiltered.
@@ -43,11 +43,11 @@ pub(crate) fn adler32(data: &[u8]) -> u32 {
     (b << 16) | a
 }
 
-/// A PNG of `samples`, `width` × `height` pixels of `channels`, 1 grey or 3 RGB, row by row,
-/// interleaved: 8 bits a sample, or 16, big-endian as PNG has them.
+/// A PNG of `samples`, `width` × `height` pixels of `channels`, 1 grey, 3 RGB or 4 RGB and how
+/// opaque, row by row, interleaved: 8 bits a sample, or 16, big-endian as PNG has them.
 pub fn encode(width: u32, height: u32, channels: u8, samples: &Samples) -> Result<Vec<u8>> {
     let pixels = width as usize * height as usize * usize::from(channels);
-    if !matches!(channels, 1 | 3) || samples.len() != pixels || width == 0 || height == 0 {
+    if !matches!(channels, 1 | 3 | 4) || samples.len() != pixels || width == 0 || height == 0 {
         return Err(Error::invalid_argument(format!(
             "a PNG of {width} × {height} × {channels} from {} samples",
             samples.len()
@@ -81,7 +81,11 @@ pub fn encode(width: u32, height: u32, channels: u8, samples: &Samples) -> Resul
     z.extend_from_slice(&adler32(&raw).to_be_bytes());
     let mut header = width.to_be_bytes().to_vec();
     header.extend_from_slice(&height.to_be_bytes());
-    let colour = if channels == 3 { 2 } else { 0 };
+    let colour = match channels {
+        3 => 2,
+        4 => 6,
+        _ => 0,
+    };
     header.extend_from_slice(&[(bytes * 8) as u8, colour, 0, 0, 0]);
     let mut png = SIGNATURE.to_vec();
     for (kind, data) in [
@@ -104,7 +108,7 @@ pub struct Decoded {
     pub width: u32,
     /// Its height.
     pub height: u32,
-    /// Its channels: 1 grey, 3 RGB.
+    /// Its channels: 1 grey, 3 RGB, 4 RGB and how opaque.
     pub channels: u8,
     /// Its samples, row by row, interleaved.
     pub samples: Samples,
@@ -150,6 +154,7 @@ pub fn decode(png: &[u8]) -> Result<Decoded> {
     let channels = match colour {
         0 => 1,
         2 => 3,
+        6 => 4,
         _ => return Err(bad("neither grey nor RGB")),
     };
     if !matches!(depth, 8 | 16) || h[10..13] != [0, 0, 0] {

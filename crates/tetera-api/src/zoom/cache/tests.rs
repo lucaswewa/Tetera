@@ -121,10 +121,11 @@ fn tiles_are_files_written_whole_and_removed_when_dropped_and_emptied_at_the_sta
 }
 
 #[test]
-fn the_limits_are_256_mib_of_memory_and_2_gib_of_disk_by_default() {
+fn the_limits_are_256_mib_of_memory_and_2_gib_of_disk_for_each_by_default() {
     let limits = ZoomLimits {
         memory: 268_435_456,
         disk: 2_147_483_648,
+        frames: 2_147_483_648,
     };
     assert_eq!(ZoomLimits::default(), limits);
 }

@@ -188,11 +188,12 @@ async fn a_capture_cancelled_through_the_jobs_thing_leaves_no_dataset_in_the_ind
             .unwrap()
             .count();
         assert_eq!(folders, 0, "{kind}");
-        // Deep zoom's tiles have a folder of their own there.
+        // Deep zoom's tiles and frames have folders of their own there.
+        let own = [crate::zoom::cache::FOLDER, crate::zoom::frames::FOLDER];
         let logs = std::fs::read_dir(scratch.0.join("scratch"))
             .unwrap()
             .flatten()
-            .filter(|e| e.file_name() != crate::zoom::cache::FOLDER)
+            .filter(|e| !own.iter().any(|&own| e.file_name() == own))
             .count();
         assert_eq!(logs, 0, "no frame log left: {kind}");
         assert_eq!(client.get("/camera/mode").await.json(), json!(1));

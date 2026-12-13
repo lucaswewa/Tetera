@@ -367,8 +367,8 @@ impl Store {
         Ok(self.shared.index().artifact(id)?.0)
     }
 
-    /// Pyramid `id`'s levels, to read by regions (P3.03a): refused for an artifact of another
-    /// kind, and for one not finished.
+    /// Pyramid `id`'s levels, to read by regions (P3.03a), or image `id`'s one (P4.08b): refused
+    /// for an artifact of another kind, and for one not finished.
     pub fn pyramid(&self, id: &str) -> Result<PyramidReader> {
         let (info, dataset) = self.shared.index().artifact(id)?;
         let dir = self.shared.root.join(dataset).join(ARTIFACTS).join(id);
