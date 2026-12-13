@@ -296,6 +296,50 @@ async function filled(page: Page) {
   }
 }
 
+/** Dataset `id` exported by the page's server as `format`, of frame `frame`: its bytes. */
+async function exportedBytes(page: Page, id: string, format: string, frame?: number) {
+  const job = (await outputOf(page, '/datasets/export', { id, format, frame })) as { id: string }
+  for (;;) {
+    const now = (await outputOf(page, '/jobs/get', { id: job.id })) as {
+      state: string
+      result: { download: string } | null
+    }
+    if (now.state === 'succeeded' && now.result)
+      return (await page.request.get(new URL(now.result.download, page.url()).href)).body()
+    if (now.state === 'failed' || now.state === 'cancelled') throw new Error(`export ${now.state}`)
+    await new Promise((done) => setTimeout(done, 100))
+  }
+}
+
+/** Liver's burst of three, and what was brought into Liver from it: its second frame as PNG, all
+ * three as OME-TIFF, and a text, which isn't a picture; each to its end, unless Liver has them. */
+async function brought(page: Page) {
+  // The shots of one theme share a server: once is enough.
+  const listed = (await outputOf(page, '/datasets/list', { project: 'Liver' })) as unknown[] | null
+  if ((listed?.length ?? 0) > 0) return
+  await act(page, '/datasets/create_project', { name: 'Liver' })
+  await act(page, '/camera/start_streaming', {})
+  await act(page, '/stage/move_to', { x: 2000, y: 2000, z: 1002 })
+  await act(page, '/capture/capture', {
+    project: 'Liver',
+    name: 'A burst over the vessel',
+    kind: { kind: 'burst', count: 3 },
+  })
+  await idle(page)
+  const [burst] = (await outputOf(page, '/datasets/list', { project: 'Liver' })) as { id: string }[]
+  const png = await exportedBytes(page, burst!.id, 'png', 1)
+  const tiff = await exportedBytes(page, burst!.id, 'ome_tiff')
+  await page.locator('[data-choose]').setInputFiles([
+    { name: 'the second frame.png', mimeType: 'image/png', buffer: png },
+    { name: 'all three.ome.tif', mimeType: 'image/tiff', buffer: tiff },
+    { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('not a picture') },
+  ])
+  await page.locator('[data-import="imported"]').nth(1).waitFor()
+  await page.locator('[data-import="failed"]').waitFor()
+  await page.locator('a[data-dataset] img').nth(2).waitFor()
+  await idle(page)
+}
+
 /** A dataset's card opened, then its first frame in the viewer, shown. */
 async function viewing(page: Page, name: string) {
   await page.locator('a[data-dataset]', { hasText: name }).click()
@@ -321,6 +365,48 @@ async function shown(page: Page) {
 }
 
 const PAGES: Record<string, Record<string, Shot>> = {
+  'p4.08c2': {
+    // A project's imports, ended: two pictures imported, and a text that isn't one.
+    imports: {
+      route: '#/gallery',
+      then: async (page) => {
+        await brought(page)
+        await closeNotices(page)
+      },
+    },
+    // Files held over a project's datasets, about to be dropped.
+    dropping: {
+      route: '#/gallery',
+      then: async (page) => {
+        await act(page, '/datasets/create_project', { name: 'Liver' })
+        await page.getByRole('heading', { name: 'Liver' }).waitFor()
+        const held = await page.evaluateHandle(() => {
+          const transfer = new DataTransfer()
+          transfer.items.add(new File([new Uint8Array(8)], 'cells.png', { type: 'image/png' }))
+          return transfer
+        })
+        await page.dispatchEvent('.datasets', 'dragenter', { dataTransfer: held })
+        await page.locator('.datasets[data-over]').waitFor()
+      },
+    },
+    // A dataset's second frame exported as PNG, to download, and listed among its files.
+    export: {
+      route: '#/gallery',
+      then: async (page) => {
+        await brought(page)
+        await page.locator('a[data-dataset]', { hasText: 'A burst over the vessel' }).click()
+        const part = page.locator('[data-export]')
+        await part.locator('[data-field="format"] button').click()
+        await page.getByRole('option', { name: 'PNG, a frame' }).click()
+        const frame = part.locator('[data-field="frame"] input')
+        await frame.fill('2')
+        await frame.press('Enter')
+        await part.locator('[data-download]').waitFor()
+        await pictured(page)
+        await closeNotices(page)
+      },
+    },
+  },
   'p4.08b3': {
     // A frame with its result and its labels over it, the labels at a third, brought near enough
     // to see each label's pixel.

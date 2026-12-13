@@ -79,6 +79,11 @@ export class Api {
   readonly #base: string
   readonly #fetch: (request: Request) => Promise<Response>
 
+  /** Where its calls are made: the server's origin. */
+  get base(): string {
+    return this.#base
+  }
+
   constructor(base: string, fetch?: (request: Request) => Promise<Response>) {
     this.#base = base
     // Called as a function, not a method: the page's own fetch refuses any other `this`.

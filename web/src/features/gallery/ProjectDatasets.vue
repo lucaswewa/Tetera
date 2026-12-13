@@ -1,10 +1,12 @@
 <script setup lang="ts">
 // A project's datasets in the Gallery (P4.08a′): searched by name and kind, sorted, and shown as
-// cards, their places held while they are read; and what to do when there are none.
-import { computed, ref, toRef, useTemplateRef } from 'vue'
+// cards, their places held while they are read; and what to do when there are none. Pictures
+// dropped on it, or chosen, are imported into it (P4.08c′), each listed until put away.
+import { computed, ref, toRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { act } from '../../api/actions'
 import { useApi } from '../../api/client'
+import { useProperty } from '../../api/live'
 import Button from '../../ui/Button.vue'
 import Field from '../../ui/Field.vue'
 import NameDialog from '../../ui/NameDialog.vue'
@@ -13,6 +15,8 @@ import TextField from '../../ui/TextField.vue'
 import DatasetCards from './DatasetCards.vue'
 import DeleteDialog from './DeleteDialog.vue'
 import { found, SORTS, type Dataset, type Project, type Sort } from './datasets'
+import ImportList from './ImportList.vue'
+import { useImports, type Job } from './imports'
 import { useGallery } from './store'
 import { useDatasets } from './useDatasets'
 
@@ -41,6 +45,45 @@ const rename = async (name: string) => {
 }
 const deleting = useTemplateRef('deleting')
 
+/** The pictures the server imports, by their files' names: chosen, the others are greyed. */
+const PICTURES = '.png,.tif,.tiff,.jpg,.jpeg,image/png,image/tiff,image/jpeg'
+const imports = useImports()
+const mine = computed(() => imports.of(props.project.name))
+const active = useProperty('jobs', 'active')
+watch(
+  () => active.state.value?.value as Job[] | undefined,
+  (now) => now && imports.follow(now),
+  { immediate: true },
+)
+const choosing = useTemplateRef('choosing')
+const bring = (files: FileList | null | undefined) => {
+  if (files) imports.bring(props.project.name, [...files])
+}
+const chosen = (event: Event) => {
+  const input = event.target as HTMLInputElement
+  bring(input.files)
+  input.value = ''
+}
+/** Whether files are held over the datasets, about to be dropped. */
+const over = ref(false)
+const holdsFiles = (event: DragEvent) => event.dataTransfer?.types.includes('Files') === true
+const dragged = (event: DragEvent) => {
+  if (!holdsFiles(event)) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+  over.value = true
+}
+const left = (event: DragEvent) => {
+  const into = event.relatedTarget as Node | null
+  if (!(event.currentTarget as Element).contains(into)) over.value = false
+}
+const dropped = (event: DragEvent) => {
+  over.value = false
+  if (!holdsFiles(event)) return
+  event.preventDefault()
+  bring(event.dataTransfer?.files)
+}
+
 /** What is here, in words: how many, or why none. */
 const said = computed(() => {
   const all = datasets.value
@@ -54,9 +97,28 @@ const said = computed(() => {
 </script>
 
 <template>
-  <section class="datasets">
+  <section
+    class="datasets"
+    :data-over="over || undefined"
+    @dragenter="dragged"
+    @dragover="dragged"
+    @dragleave="left"
+    @drop="dropped"
+  >
     <header>
       <h2>{{ project.name }}</h2>
+      <Button kind="primary" :label="t('imports.choose')" @click="choosing?.click()" />
+      <input
+        ref="choosing"
+        class="chooser"
+        type="file"
+        multiple
+        :accept="PICTURES"
+        tabindex="-1"
+        aria-hidden="true"
+        data-choose
+        @change="chosen"
+      />
       <Button :label="t('dataset.rename')" @click="renaming = true" />
       <Button
         kind="danger"
@@ -76,6 +138,8 @@ const said = computed(() => {
       {{ t('datasets.unread', { why: unread }) }}
       <Button :label="t('datasets.again')" @click="read" />
     </p>
+    <p class="hint">{{ over ? t('imports.drop') : t('imports.hint') }}</p>
+    <ImportList :imports="mine" />
     <p class="said" role="status">{{ said }}</p>
     <ul v-if="datasets === undefined && !unread" class="cards" aria-hidden="true" data-places>
       <li v-for="place in Math.min(project.datasets, PLACES)" :key="place" class="card">
@@ -128,8 +192,24 @@ h2 {
   gap: var(--space-4);
 }
 
-.said {
+.said,
+.hint {
   color: var(--text-muted);
+}
+
+.hint {
+  font-size: var(--font-size-small);
+}
+
+.chooser {
+  display: none;
+}
+
+/* Files held over the datasets: the whole section is where they go. */
+.datasets[data-over] {
+  outline: var(--hairline) dashed var(--accent-fill);
+  outline-offset: var(--space-2);
+  border-radius: var(--radius-control);
 }
 
 .unread {

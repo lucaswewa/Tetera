@@ -7,7 +7,8 @@
  *   the server's checks and from a device that refuses a value;
  * - problem details, `{"type", "title", "status", "detail", "instance"}`, from a property's
  *   fault and an action's failure;
- * - plain text, from the routes beside the Things'.
+ * - plain text, from the routes beside the Things';
+ * - `{"kind": "…", "error": "…"}`, from an upload's refusal (P4.08c).
  *
  * An action that ends in `error`, or is cancelled by someone else, is one too.
  */
@@ -104,7 +105,7 @@ function said(body: unknown, fields: RefusedField[]): string {
       .join('; ')
   }
   if (!isRecord(body)) return ''
-  for (const key of ['detail', 'title']) {
+  for (const key of ['detail', 'title', 'error']) {
     const text = body[key]
     if (typeof text === 'string' && text !== '') return text
   }

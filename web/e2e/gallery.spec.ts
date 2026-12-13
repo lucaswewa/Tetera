@@ -80,9 +80,9 @@ test('a project is made, chosen and searched, and a card opened and left, by key
   await expect(page.getByRole('button', { name: 'Liver' })).toBeFocused()
   await keyboard.press('Enter')
   await expect(cards(page)).toHaveCount(2)
-  // On to the search, over the two projects' and the project's own buttons, and past the sort to the
-  // one that matches.
-  for (let i = 0; i < 5; i++) await keyboard.press('Tab')
+  // On to the search, over the two projects' and the project's own three buttons, Import, Rename
+  // and Delete; and past the sort to the one that matches.
+  for (let i = 0; i < 6; i++) await keyboard.press('Tab')
   await expect(search(page)).toBeFocused()
   await keyboard.type('burst')
   await expect(said(page)).toHaveText('1 of 2 datasets')
