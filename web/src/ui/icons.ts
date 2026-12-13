@@ -1,6 +1,7 @@
 // The icons the app uses (ADR-0037): Material Symbols, outlined, at weight 300, each imported
 // from its package as its file's text, under the app's own name for it. Nothing is fetched at
 // run time; a name not here fails the type check where `Icon` is given it.
+import add from '@material-symbols/svg-300/outlined/add.svg?raw'
 import analytics from '@material-symbols/svg-300/outlined/analytics.svg?raw'
 import arrowBack from '@material-symbols/svg-300/outlined/arrow_back.svg?raw'
 import arrowDownward from '@material-symbols/svg-300/outlined/arrow_downward.svg?raw'
@@ -18,6 +19,7 @@ import contrast from '@material-symbols/svg-300/outlined/contrast.svg?raw'
 import crop from '@material-symbols/svg-300/outlined/crop.svg?raw'
 import cropFree from '@material-symbols/svg-300/outlined/crop_free.svg?raw'
 import darkMode from '@material-symbols/svg-300/outlined/dark_mode.svg?raw'
+import deleteIcon from '@material-symbols/svg-300/outlined/delete.svg?raw'
 import error from '@material-symbols/svg-300/outlined/error.svg?raw'
 import frontHand from '@material-symbols/svg-300/outlined/front_hand.svg?raw'
 import fullscreen from '@material-symbols/svg-300/outlined/fullscreen.svg?raw'
@@ -36,10 +38,12 @@ import photoLibrary from '@material-symbols/svg-300/outlined/photo_library.svg?r
 import playArrow from '@material-symbols/svg-300/outlined/play_arrow.svg?raw'
 import power from '@material-symbols/svg-300/outlined/power_settings_new.svg?raw'
 import receiptLong from '@material-symbols/svg-300/outlined/receipt_long.svg?raw'
+import redo from '@material-symbols/svg-300/outlined/redo.svg?raw'
 import restart from '@material-symbols/svg-300/outlined/restart_alt.svg?raw'
 import settings from '@material-symbols/svg-300/outlined/settings.svg?raw'
 import showChart from '@material-symbols/svg-300/outlined/show_chart.svg?raw'
 import stop from '@material-symbols/svg-300/outlined/stop.svg?raw'
+import undo from '@material-symbols/svg-300/outlined/undo.svg?raw'
 import warning from '@material-symbols/svg-300/outlined/warning.svg?raw'
 
 /** An icon as drawn: its view box and its paths. */
@@ -118,6 +122,11 @@ const FILES = {
   down: arrowDownward,
   'z-up': doubleUp,
   'z-down': doubleDown,
+  // A recipe's parts added and removed, and its edits undone and redone (P4.09a′).
+  add,
+  remove: deleteIcon,
+  undo,
+  redo,
 } as const
 
 /** The app's names for its icons. */

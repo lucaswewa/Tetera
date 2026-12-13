@@ -128,6 +128,7 @@ describe('the page of Things', () => {
       ['autofocus', '/dev/things/autofocus'],
       ['workflows', '/dev/things/workflows'],
       ['extensions', '/dev/things/extensions'],
+      ['pipeline', '/dev/things/pipeline'],
     ])
     expect(links[0]?.attributes('aria-current')).toBe('page')
     expect(page.get('h2').text()).toBe('camera')

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approvals:** P4.01 to P4.05 of 2026-12-09, with the owner's answers on merging, specs and npm packages, and the agent's to Q74–Q81; P4.06 to P4.12 of 2026-12-11, with the owner's answers on specs, checkpoints and three libraries (OpenSeadragon, VTK.js and Playwright's Firefox), and the agent's to Q82–Q94 |
-| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and fifteen more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″, P4.07b′, P4.07c′, P4.08a′, P4.08a″, P4.08b′, P4.08b″, P4.08c′, P4.09a′ and P4.09a″, and one added for what a manual run found, P4.07b″: thirty-seven. Fifty-eight in all |
+| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and sixteen more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″, P4.07b′, P4.07c′, P4.08a′, P4.08a″, P4.08b′, P4.08b″, P4.08c′, P4.09a′, P4.09a″ and P4.09a‴, and one added for what a manual run found, P4.07b″: thirty-eight. Fifty-nine in all |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.13](../implementation-plan.md#613-the-frontend-m4) gives the design, its [§9](../implementation-plan.md#milestone-4-frontend) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | For P4.06 to P4.12: M4 as merged to P4.05b″ (`0e8dbaa`), the cancel race (`c55f83a`) and the scans on a debug server (`e501e45`), and surveys of the server for what the tabs need. For P4.01 to P4.05: M3 as merged (`5b45dc8`); [M3's retrospective](../m3/retrospective.md), how estimates went and what M4 inherits; [M1's](../m1/retrospective.md#what-later-milestones-inherit) and [M2's](../m2/retrospective.md) hand-offs to M4; OScope's documents on its app (its ADRs 0014, 0038–0049 and 0059, `look.md`, its M2 notes and retrospective), read for their ideas under ADR-0002 |
 
@@ -53,7 +53,7 @@ Surveys of the server found what a browser app lacks, on 2026-12-09 for P4.01 to
 | No change events on datasets; no renaming; no deleting a project; a dataset sent with every frame's metadata | The Gallery current, and quick on long scans | P4.08a |
 | Deep zoom only for pyramids that an extension's workflow makes | Any frame in the viewer | P4.08b, P4.08b′, P4.08b″ |
 | No uploads, and nothing imports | Import | P4.08c, P4.08c′ |
-| The node catalogue untyped in the OpenAPI document; a check's problems are text | The recipe editor | P4.09a, P4.09a′, P4.09a″ |
+| The node catalogue untyped in the OpenAPI document; a check's problems are text | The recipe editor | P4.09a, P4.09a′, P4.09a″, P4.09a‴ |
 | No annotations kept for the user, no measurements of saved data | Measurements | P4.10a |
 | No reports beyond an extension's Markdown | Reports | P4.10d |
 | A restart needed is said in two places; the log filter can't go back to the configuration's; changing one root clears the other; the instrument's state is lost at a restart | Settings | P4.11a |
@@ -165,9 +165,10 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.08c](#p408c-uploads-and-import) | Uploads and import | P4.08b″ | 1,420 | 1,850 | G1, G2 (the lock) |
 | [P4.08c′](#p408c-import-and-export-on-the-page-and-checkpoint-f) | Import and export on the page, and Checkpoint F | P4.08c | 905 | 1,180 | G1, G1w |
 | [P4.09a](#p409a-recipes-edited-as-a-list-the-servers-part-and-the-editors-model) | Recipes, edited as a list: the server's part and the editor's model | P4.08c′ | 1,005 | 1,310 | G1, G1w, G2 (the lock) |
-| [P4.09a′](#p409a-the-library-and-the-editor) | The library and the editor | P4.09a | 1,275 | 1,660 | G1, G1w |
-| [P4.09a″](#p409a-the-check-placed-and-saving) | The check, placed, and saving | P4.09a′ | 495 | 645 | G1, G1w |
-| [P4.09b](#p409b-runs-and-their-results) | Runs and their results | P4.09a″ | 1,150 | 1,495 | G1, G1w |
+| [P4.09a′](#p409a-the-library-and-the-editors-list) | The library and the editor's list | P4.09a | 1,515 | 1,970 | G1, G1w |
+| [P4.09a″](#p409a-a-steps-inputs-and-parameters) | A step's inputs and parameters | P4.09a′ | 600 | 780 | G1, G1w |
+| [P4.09a‴](#p409a-the-check-placed-and-saving) | The check, placed, and saving | P4.09a″ | 495 | 645 | G1, G1w |
+| [P4.09b](#p409b-runs-and-their-results) | Runs and their results | P4.09a‴ | 1,150 | 1,495 | G1, G1w |
 | [P4.10a](#p410a-annotations-and-measurements) | Annotations and measurements | P4.09b | 1,400 | 1,820 | G1, G1w |
 | [P4.10b](#p410b-recognitions-results) | Recognition's results | P4.10a | 900 | 1,170 | G1, G1w |
 | [P4.10c](#p410c-3d-in-vtkjs) | 3D, in VTK.js | P4.10b | 1,260 | 1,640 | G1, G1w, G2 (the lock) |
@@ -2488,7 +2489,7 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 
 **Ideas from OScope.** Its ADR-0052 and ADR-0053: the recipe as the only state; pure edits and a hundred undos; problems placed by structure, not parsed from text.
 
-**Out of scope.** The library and the editor's page (P4.09a′); the check after a pause, and saving (P4.09a″); a pointer from an extension's node, which says its problem in words.
+**Out of scope.** The library and the editor's page (P4.09a′ and P4.09a″); the check after a pause, and saving (P4.09a‴); a pointer from an extension's node, which says its problem in words.
 
 **Try it.** Ask `/pipeline/check` for a recipe with a crop of width 0: its problem is placed at node `crop`, pointer `/width`.
 
@@ -2508,7 +2509,7 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 
 ---
 
-## P4.09a′: The library and the editor
+## P4.09a′: The library and the editor's list
 
 | | |
 |---|---|
@@ -2516,38 +2517,79 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 | Depends on | P4.09a |
 | ADRs | — |
 | Gates | G1, G1w |
-| First estimate | At its split from the whole: code 685 (the library 110; the editor 490; strings 60; the Workspace's route 25) · tests 590 (the library's units 80; the editor's 250; the server by hand 80; specs 140; pictures 40) · examples 0 · docs-as-code 0 · glue 0 = **1,275** (1,660 at ×1.3) |
+| First estimate | At its split from P4.09a′: code 935 (the library 160; the editor's store 100; the editor 150; its inputs, with a type's chooser, 160; a step 130; the palette 90; the outputs 50; the Workspace's route 35; strings 60) · tests 580 (the library's units 90; the store's 90; the editor's 220; specs 100; pictures 40; the server by hand 40) · examples 0 · docs-as-code 0 · glue 0 = **1,515** (1,970 at ×1.3) |
 
 **Goal.** Recipes opened from a library in the Workspace, and edited as a list of steps.
 
 **Scope.**
 
-- **The library:** the stock recipes, read-only and marked; the user's own, each with when it changed; each opened in the editor.
+- **The library:** the stock recipes, read-only and marked; the user's own, each with when it changed; each opened in the editor; a new one begun from nothing. It follows the server's list as it changes.
 - **The editor,** over P4.09a's model:
-  - **the inputs,** each with its name and type;
-  - **the steps in order,** each one:
-    - a node from a palette searched by name;
-    - its inputs, chosen from the recipe's inputs and earlier steps' outputs, only those of a matching type offered;
-    - its parameters, a form from its schema (P4.07c);
-  - **the outputs,** chosen the same way;
-  - steps moved up and down, by keyboard too, and removed, with what used them marked;
+  - the recipe's name and summary;
+  - **the inputs,** each with its name and type: added, renamed, retyped and removed;
+  - **the steps in order,** each with its id and node:
+    - added from a palette of the catalogue's nodes, searched by name;
+    - renamed, moved up and down, by keyboard too, and removed;
+    - its inputs and what feeds them, as they are, with what is left unfed marked;
+  - **the outputs,** each with what feeds it: renamed and removed;
   - undo and redo, by button and by key.
 
 **Ideas from OScope.** Its ADR-0052: read-only stock recipes beside the user's. Its lesson: the Workspace's lists missed a project made after the tab opened, so the library follows the server's list as it changes.
 
-**Out of scope.** The check and saving (P4.09a″); the graph editor (Q39, later); a recipe's live preview beside the editor: the live view's recipes are the preview's (M2).
+**Out of scope.** Choosing what feeds a step's input or an output, and a step's parameters and version (P4.09a″); the check and saving (P4.09a‴); the graph editor (Q39, later); a recipe's live preview beside the editor: the live view's recipes are the preview's (M2).
+
+**Try it.** `cargo xtask app`, the Workspace: open `crop-and-measure`, add a `bilateral` step, move it above the crop, and see the crop's input marked as it is left; undo.
+
+**Done when.**
+
+- Every stock recipe opens in the editor, its steps in running order.
+- A step removed or moved leaves what used it marked.
+- axe passes on the library and the editor in both themes, and the editor's every action is reached by keyboard.
+
+**Tests.**
+
+- **Units:** the library, stock and the user's, kept current; the editor's inputs, steps, palette, moves by key and removal marked; undo and redo, by button and by key.
+- **Specs against a server:** every stock recipe opened; a step added from the palette, moved and removed; axe in both themes.
+- **Broken on purpose:** a step's inputs never marked unfed: its unit fails.
+
+**Open questions.** None.
+
+---
+
+## P4.09a″: A step's inputs and parameters
+
+| | |
+|---|---|
+| Changes | `web/`: `features/recipes/` |
+| Depends on | P4.09a′ |
+| ADRs | — |
+| Gates | G1, G1w |
+| First estimate | At its split from P4.09a′: code 240 (a step's inputs chosen 60; the outputs chosen and added 50; its parameters' form 70; its version 20; the recipe as JSON 20; strings 20) · tests 360 (units 180; specs 120; pictures 30; the server by hand 30) · examples 0 · docs-as-code 0 · glue 0 = **600** (780 at ×1.3) |
+
+**Goal.** A step fed and set: what feeds each of its inputs chosen by type, and its parameters by a form.
+
+**Scope.**
+
+- **A step's inputs,** each chosen from the recipe's inputs and earlier steps' outputs, only those of a type it takes offered (P4.09a's filter);
+- **its parameters,** a form from its node's schema (P4.07c), an edit once the form lacks nothing;
+- **its version:** the latest, or one the catalogue has;
+- **the outputs,** each chosen from the steps' outputs, and added;
+- **the recipe as JSON,** shown read-only beside the list.
+
+**Ideas from OScope.** Its ADR-0053: choices filtered by type, so a step can't be fed what it can't take.
+
+**Out of scope.** The check and saving (P4.09a‴).
 
 **Try it.** `cargo xtask app`, the Workspace: open `crop-and-measure`, add a `bilateral` step before its crop, and feed the crop from it.
 
 **Done when.**
 
-- Every stock recipe opens in the editor.
 - A step's input offers only outputs of its type.
-- axe passes on the library and the editor in both themes, and the editor's every action is reached by keyboard.
+- `crop-and-measure` built from nothing in the editor is the stock one.
 
 **Tests.**
 
-- **Units:** the library, stock and the user's, kept current; the editor's steps, palette, choices of a type, moves by key and removal marked; undo and redo.
+- **Units:** choices of a type; an output chosen and added; parameters given once the form lacks nothing, and reset by undo; a version chosen.
 - **Specs against a server:** `crop-and-measure` built from nothing in the editor equals the stock one; axe in both themes.
 - **Broken on purpose:** the editor offers every output to every input: its unit fails.
 
@@ -2555,12 +2597,12 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 
 ---
 
-## P4.09a″: The check, placed, and saving
+## P4.09a‴: The check, placed, and saving
 
 | | |
 |---|---|
 | Changes | `web/`: `features/recipes/`, `ui/schema/` (a problem at a pointer) |
-| Depends on | P4.09a′ |
+| Depends on | P4.09a″ |
 | ADRs | — |
 | Gates | G1, G1w |
 | First estimate | At its split from the whole: code 200 (the check 70; a form's problem at a pointer 15; *Save*, *Save as* and delete 65; leaving 30; strings 20) · tests 295 (units 175; specs 100; pictures 20) · examples 0 · docs-as-code 0 · glue 0 = **495** (645 at ×1.3) |
@@ -2604,7 +2646,7 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 | | |
 |---|---|
 | Changes | `web/`: `features/recipes/`, `features/results/`, `features/workspace/` |
-| Depends on | P4.09a″ |
+| Depends on | P4.09a‴ |
 | ADRs | — |
 | Gates | G1, G1w |
 | First estimate | code 550 (runs 150; results and provenance 250; tables and comparing 150) · tests 600 (units 300; specs 300) · examples 0 · docs-as-code 0 · glue 0 = **1,150** (1,495 at ×1.3) |

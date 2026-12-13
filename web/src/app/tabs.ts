@@ -37,7 +37,7 @@ export const TABS: readonly Tab[] = [
     name: 'workspace',
     icon: 'workspace',
     place: 'top',
-    page: () => import('../features/workspace/WorkspaceTab.vue'),
+    page: () => import('../features/recipes/RecipesTab.vue'),
   },
   {
     name: 'settings',

@@ -175,7 +175,10 @@ describe('a recipe in the model', () => {
     expect(withoutOutput(two, 'total').outputs).toEqual({ half: 'b.sum' })
     // Its name and summary.
     expect(named(r, 'sums').name).toBe('sums')
+    expect(named(r, r.name)).toBe(r)
     expect(summarised(r, 'Adds.').summary).toBe('Adds.')
+    expect(summarised(r, r.summary ?? '')).toBe(r)
+    expect(summarised({ ...r, summary: undefined }, '').summary).toBeUndefined()
     // And through it all, the recipe given is the one it was.
     expect(r).toEqual(sums())
   })

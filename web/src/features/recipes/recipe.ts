@@ -77,11 +77,13 @@ const renamedKey = <T>(object: Record<string, T>, from: string, to: string): Rec
 const without = <T>(object: Record<string, T>, name: string): Record<string, T> =>
   Object.fromEntries(Object.entries(object).filter(([key]) => key !== name))
 
-/** The recipe named `name`. */
-export const named = (recipe: Recipe, name: string): Recipe => ({ ...recipe, name })
+/** The recipe named `name`: the same recipe if it is already. */
+export const named = (recipe: Recipe, name: string): Recipe =>
+  recipe.name === name ? recipe : { ...recipe, name }
 
-/** The recipe saying what it does, `summary`. */
-export const summarised = (recipe: Recipe, summary: string): Recipe => ({ ...recipe, summary })
+/** The recipe saying what it does, `summary`: the same recipe if it says it already. */
+export const summarised = (recipe: Recipe, summary: string): Recipe =>
+  (recipe.summary ?? '') === summary ? recipe : { ...recipe, summary }
 
 /** The recipe with an input `name` of type `type`: added, or retyped. */
 export const withInput = (recipe: Recipe, name: string, type: PortType): Recipe => ({
