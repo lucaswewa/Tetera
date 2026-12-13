@@ -54,7 +54,8 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P4.09a‴ | The check, placed, and saving | Done | [P4.09a‴](P4.09a4-the-check-placed-and-saving.md) |
 | P4.09b | Runs and their results | Done | [P4.09b](P4.09b-runs-and-their-results.md) |
 | P4.09b′ | A result's tables, and two compared | In review | [P4.09b′](P4.09b2-a-results-tables-and-two-compared.md) |
-| P4.10a | Annotations and measurements | Not started | |
+| P4.10a | Annotations and measurements: the server's part, and the shapes' model | Not started | |
+| P4.10a′ | The tools, and the measurements' table | Not started | |
 | P4.10b | Recognition's results | Not started | |
 | P4.10c | 3D, in VTK.js | Not started | |
 | P4.10d | Reports | Not started | |
