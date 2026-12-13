@@ -365,6 +365,47 @@ async function shown(page: Page) {
 }
 
 const PAGES: Record<string, Record<string, Shot>> = {
+  'p4.09a3': {
+    // Crop and measure, a second crop added whose rectangle is half given, what it lacks said.
+    parameters: {
+      route: '#/workspace/crop and measure',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 1400 })
+        await page.getByRole('button', { name: 'Add a step' }).click()
+        await page.getByLabel('Search the nodes').fill('crop')
+        await page.locator('[data-node="tetera.crop"]').click()
+        const added = page.locator('[data-parameters="crop_2"]')
+        await added.locator('summary').click()
+        for (const [field, value] of [
+          ['x', '16'],
+          ['y', '16'],
+        ] as const) {
+          await added.locator(`[data-field="${field}"] input`).fill(value)
+          await added.locator(`[data-field="${field}"] input`).press('Enter')
+        }
+        await added.locator('.lacking').waitFor()
+      },
+    },
+    // Raw to colour, what may feed the demosaicking listed: the raw frames above it.
+    choice: {
+      route: '#/workspace/raw-to-colour',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 1000 })
+        await page.getByRole('combobox', { name: 'raw of rgb' }).click()
+        await page.getByRole('option').first().waitFor()
+      },
+    },
+    // Crop and measure with an output added, and the recipe as JSON open.
+    json: {
+      route: '#/workspace/crop and measure',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 1700 })
+        await page.getByRole('button', { name: 'Add an output' }).click()
+        await page.locator('.recipe-json summary').click()
+        await page.locator('.recipe-json pre').waitFor()
+      },
+    },
+  },
   'p4.09a2': {
     // The recipes' library, one of the user's among Tetera's own.
     library: {

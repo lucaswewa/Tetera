@@ -130,9 +130,20 @@ function changedStep(recipe: Recipe, id: string, change: (one: Step) => Step): R
   return { ...recipe, nodes: recipe.nodes.map((one) => (one.id === id ? change(one) : one)) }
 }
 
-/** Step `id`'s parameters, `params`. */
+/** Step `id`'s parameters, `params`: the same recipe if they are what it has. */
 export const withParams = (recipe: Recipe, id: string, params: unknown): Recipe =>
-  changedStep(recipe, id, (one) => ({ ...one, params }))
+  JSON.stringify(step(recipe, id)?.params) === JSON.stringify(params)
+    ? recipe
+    : changedStep(recipe, id, (one) => ({ ...one, params }))
+
+/** Step `id` at its node's `version`, or at the latest the catalogue has. */
+export const withVersion = (recipe: Recipe, id: string, version: number | undefined) =>
+  changedStep(recipe, id, (one) => {
+    if (version !== undefined) return { ...one, version }
+    const latest = { ...one }
+    delete latest.version
+    return latest
+  })
 
 /** Step `id`'s input `port` fed by `reference`, or by nothing. */
 export const fed = (recipe: Recipe, id: string, port: string, reference: string | undefined) =>

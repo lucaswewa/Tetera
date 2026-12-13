@@ -1,14 +1,19 @@
 <script setup lang="ts">
 // A step of the open recipe (P4.09a′): its place, its id, renamed, and its node; each of its node's
-// inputs with what feeds it, or why nothing can, marked; its parameters as they are. Moved up and
-// down by its buttons, or by Alt and an arrow anywhere in it, and removed.
+// inputs with what feeds it, or why nothing can, marked, chosen from what may (P4.09a″); its
+// version; and its parameters, by a form. Moved up and down by its buttons, or by Alt and an arrow
+// anywhere in it, and removed.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import Field from '../../ui/Field.vue'
 import Icon from '../../ui/Icon.vue'
 import IconButton from '../../ui/IconButton.vue'
+import Select, { type Option } from '../../ui/Select.vue'
 import PartName from './PartName.vue'
-import type { Entry } from './ports'
+import type { Entry, Source } from './ports'
 import type { Step, Unfed } from './recipe'
+import SourceChooser from './SourceChooser.vue'
+import StepParameters from './StepParameters.vue'
 
 const props = defineProps<{
   step: Step
@@ -19,11 +24,45 @@ const props = defineProps<{
   entry: Entry | undefined
   /** Why each of its inputs is unfed, by its name, if it is. */
   unfed: ReadonlyMap<string, Unfed>
+  /** What may feed each of its inputs, by its name. */
+  sources: ReadonlyMap<string, readonly Source[]>
+  /** The versions of its node the catalogue has. */
+  versions: readonly number[]
   /** Whether another step, or an input, has `id`. */
   taken: (id: string) => boolean
 }>()
-const emit = defineEmits<{ rename: [id: string]; move: [by: -1 | 1]; remove: [] }>()
+const emit = defineEmits<{
+  rename: [id: string]
+  move: [by: -1 | 1]
+  remove: []
+  feed: [port: string, reference: string | undefined]
+  version: [version: number | undefined]
+  params: [params: unknown]
+}>()
 const { t } = useI18n()
+
+/** The latest, as a choice: no version is a word. */
+const LATEST = 'latest'
+const versionOptions = computed<Option[]>(() => {
+  const all = [...props.versions].sort((a, b) => a - b)
+  const now = props.step.version
+  const missing =
+    now !== undefined && now !== null && !all.includes(now)
+      ? [{ value: String(now), label: t('recipes.versionMissing', { version: now }) }]
+      : []
+  return [
+    { value: LATEST, label: t('recipes.latest', { version: all.at(-1) ?? '' }) },
+    ...missing,
+    ...all.map((one) => ({ value: String(one), label: String(one) })),
+  ]
+})
+const version = computed({
+  get: () =>
+    props.step.version === undefined || props.step.version === null
+      ? LATEST
+      : String(props.step.version),
+  set: (now: string) => emit('version', now === LATEST ? undefined : Number(now)),
+})
 
 /** Its node's inputs, or those the recipe feeds for a node the catalogue hasn't. */
 const ports = computed(() =>
@@ -33,7 +72,6 @@ const ports = computed(() =>
     why: props.unfed.get(name),
   })),
 )
-const params = computed(() => JSON.stringify(props.step.params))
 </script>
 
 <template>
@@ -57,6 +95,9 @@ const params = computed(() => JSON.stringify(props.step.params))
         <span v-if="entry" class="summary">{{ entry.summary }}</span>
         <span v-else class="wrong"><Icon name="warning" /> {{ t('recipes.notANode') }}</span>
       </p>
+      <Field v-if="versions.length > 0" class="version" :label="t('recipes.version')">
+        <Select v-model="version" :options="versionOptions" />
+      </Field>
       <div class="moves">
         <IconButton
           icon="up"
@@ -82,18 +123,24 @@ const params = computed(() => JSON.stringify(props.step.params))
         <dt>
           <code>{{ port.name }}</code>
         </dt>
-        <dd :data-port="port.name" :data-unfed="port.why">
-          <template v-if="port.why">
-            <Icon name="warning" />
-            {{ t(`recipes.unfed.${port.why}`, { source: port.source }) }}
-          </template>
-          <template v-else>{{ t('recipes.from', { source: port.source }) }}</template>
+        <dd :data-port="port.name">
+          <SourceChooser
+            :label="t('recipes.feedOf', { port: port.name, id: step.id })"
+            :reference="port.source"
+            :sources="sources.get(port.name) ?? []"
+            :why="port.why"
+            optional
+            @feed="emit('feed', port.name, $event)"
+          />
         </dd>
       </template>
     </dl>
-    <p v-if="params !== '{}'" class="params">
-      <span>{{ t('recipes.parameters') }}</span> <code>{{ params }}</code>
-    </p>
+    <StepParameters
+      :id="step.id"
+      :params="step.params"
+      :entry="entry"
+      @set="emit('params', $event)"
+    />
   </li>
 </template>
 
@@ -149,20 +196,21 @@ const params = computed(() => JSON.stringify(props.step.params))
   margin: 0;
 }
 
-dd {
-  margin: 0;
-  overflow-wrap: anywhere;
+dt {
+  align-self: center;
 }
 
-[data-unfed],
+dd {
+  min-inline-size: 0;
+  max-inline-size: 24rem;
+  margin: 0;
+}
+
 .wrong {
   color: var(--warning);
 }
 
-.params {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: var(--font-size-small);
-  overflow-wrap: anywhere;
+.version {
+  inline-size: 9rem;
 }
 </style>

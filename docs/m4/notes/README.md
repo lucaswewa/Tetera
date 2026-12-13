@@ -49,8 +49,8 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P4.08c | Uploads and import | Done | [P4.08c](P4.08c-uploads-and-import.md) |
 | P4.08c′ | Import and export on the page, and Checkpoint F | Done | [P4.08c′](P4.08c2-import-and-export-on-the-page.md) |
 | P4.09a | Recipes, edited as a list: the server's part and the editor's model | Done | [P4.09a](P4.09a-recipes-edited-as-a-list.md) |
-| P4.09a′ | The library and the editor's list | In review | [P4.09a′](P4.09a2-the-library-and-the-editors-list.md) |
-| P4.09a″ | A step's inputs and parameters | Not started | |
+| P4.09a′ | The library and the editor's list | Done | [P4.09a′](P4.09a2-the-library-and-the-editors-list.md) |
+| P4.09a″ | A step's inputs and parameters | In review | [P4.09a″](P4.09a3-a-steps-inputs-and-parameters.md) |
 | P4.09a‴ | The check, placed, and saving | Not started | |
 | P4.09b | Runs and their results | Not started | |
 | P4.10a | Annotations and measurements | Not started | |
