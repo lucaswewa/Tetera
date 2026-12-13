@@ -6,6 +6,12 @@ import { createRouter, createWebHashHistory, type Router, type RouterHistory } f
 import AppShell from './AppShell.vue'
 import { TABS } from './tabs'
 
+/** The tabs whose address may name what is open in them. */
+const ADDRESSES: Partial<Record<string, string>> = {
+  gallery: 'gallery/:dataset?',
+  workspace: 'workspace/:recipe?',
+}
+
 /** The app's router, on the page's hash unless `history` is given. */
 export function createAppRouter(history: RouterHistory = createWebHashHistory()): Router {
   return createRouter({
@@ -16,9 +22,10 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
         component: AppShell,
         children: [
           { path: '', redirect: { name: 'control' } },
-          // The Gallery's, at a dataset's own address (P4.07b's link; P4.08a opens it).
+          // The Gallery's, at a dataset's own address (P4.07b's link; P4.08a opens it); the
+          // Workspace's, at a recipe's (P4.09a′).
           ...TABS.map((tab) => ({
-            path: tab.name === 'gallery' ? 'gallery/:dataset?' : tab.name,
+            path: ADDRESSES[tab.name] ?? tab.name,
             name: tab.name,
             component: tab.page,
           })),

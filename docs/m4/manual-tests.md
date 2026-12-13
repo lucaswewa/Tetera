@@ -802,3 +802,25 @@ The owner runs this. The agent ran it once at P4.08c′, from a script driving C
 - [ ] Stop the server by its id — expect 8313 free, and no warnings in its log.
 - [ ] In `web/`, `npm test` — expect 1,010 passed.
 - [ ] **Broken on purpose:** in `web/src/features/recipes/ports.ts`, take out the types' filter, `.filter(({ type }) => accepts(wanted, type))` in `sourcesFor` — expect `npx vitest run src/features/recipes` to fail at *filter what a step’s input is offered*. Put it back.
+
+## P4.09a′: The library and the editor's list
+
+- **Prerequisites:** the server built, `cargo build -p tetera-server`, and the app, `npm run build` in `web/`.
+- [ ] A server on 8313 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, serving `web/dist`, its process's id kept.
+- [ ] Open `http://127.0.0.1:8313/#/workspace` at 1440 × 900 — expect *Recipes*: under *Tetera's own*, *live chain*, *crop and measure*, *denoise*, *denoise and colour* and *raw-to-colour*, each *Read only*; under *Yours*, *None saved yet.*; *New recipe*; and beside them *Open a recipe from the library, or begin a new one.*
+- [ ] Over HTTP, save a copy of `denoise` as *mine* — expect *mine* under *Yours*, *Changed* and the time, at the library's next read, within six seconds, without a reload.
+- [ ] Open *crop and measure* — expect `#/workspace/crop%20and%20measure`, its link marked, *Tetera's own, read only: what you change here is a copy.*, the input *frame*, the steps *crop* then *measure*, each input *from* what feeds it, and nothing marked.
+- [ ] By keyboard alone: Tab to *Add a step*, Enter, type `bilat`, Down, Enter — expect *bilateral* added last, the focus in its id, its *image* marked *Nothing feeds it*.
+- [ ] Alt+Up twice — expect *bilateral* first, the focus still in it, and nothing else marked.
+- [ ] *Remove crop* — expect *measure*'s *image* marked *crop.image isn't there*, and so the output *cropped*; the focus in *measure*'s id.
+- [ ] Click the heading and press Ctrl+Z — expect *crop* back and its marks gone. Ctrl+Shift+Z — removed again. *Undo* until it is disabled — expect the recipe as it was opened, and the focus on the heading.
+- [ ] Rename the input *frame* to `a.b` — expect *A name can't be empty or hold a dot*. Escape — expect *frame* again. Rename it *crop* — expect *Another has this name*. Rename it *picture* — expect *crop*'s *image* from *picture*.
+- [ ] Retype *picture* as *Raw frame* — expect its channels and samples gone; as *Image* — expect *Three, colour* and *16-bit*.
+- [ ] Open the Gallery, then the Workspace — expect `#/workspace/crop%20and%20measure`, as it was left.
+- [ ] *New recipe* — expect `#/workspace`, *A new recipe*, *No inputs yet.*, *No steps yet: add one from the nodes.* and *No outputs yet.*, and no link marked.
+- [ ] Open `#/workspace/nothing` — expect *nothing couldn't be opened:* and the server's words.
+- [ ] Nothing in the console throughout.
+- [ ] Stop the server by its id — expect 8313 free, and no warnings in its log.
+- [ ] In `web/`, `npm test` — expect 1,024 passed. `npx playwright test e2e/recipes.spec.ts` — expect 4 passed.
+- [ ] `npm run screenshots -- p4.09a2` — expect the library, a recipe open with a step marked, and the palette, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `web/src/features/recipes/RecipeEditor.vue`, give every step `:unfed="NONE"` — expect `npx vitest run src/features/recipes` to fail at the inputs', the palette's, the moves' and the removal's tests. Put it back.

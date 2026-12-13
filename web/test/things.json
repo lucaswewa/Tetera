@@ -1227,6 +1227,51 @@
       },
       "actions": {},
       "events": {}
+    },
+    "pipeline": {
+      "id": "urn:uuid:be6a7301-1478-5d31-91b8-ad7666a0b5a9",
+      "title": "PipelineThing",
+      "description": "The pipeline.",
+      "forms": [
+        {
+          "href": "/pipeline/properties",
+          "op": ["readallproperties"]
+        },
+        {
+          "href": "/pipeline/actions",
+          "op": ["queryallactions"]
+        }
+      ],
+      "properties": {
+        "catalogue": {
+          "description": "The nodes: each one's id, version, summary, ports, parameters' schema, backends, how\nfar it reaches, and whether it keeps state.",
+          "title": "The nodes: each one's id, version, summary, ports, parameters' schema, backends, how",
+          "writeOnly": false,
+          "readOnly": true,
+          "type": "array",
+          "forms": [
+            {
+              "href": "/pipeline/catalogue",
+              "op": ["readproperty"]
+            }
+          ]
+        },
+        "recipes": {
+          "description": "The recipes: Tetera's own, read only, then those saved, each by name.",
+          "title": "The recipes: Tetera's own, read only, then those saved, each by name.",
+          "writeOnly": false,
+          "readOnly": true,
+          "type": "array",
+          "forms": [
+            {
+              "href": "/pipeline/recipes",
+              "op": ["readproperty"]
+            }
+          ]
+        }
+      },
+      "actions": {},
+      "events": {}
     }
   }
 }

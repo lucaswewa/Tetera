@@ -365,6 +365,46 @@ async function shown(page: Page) {
 }
 
 const PAGES: Record<string, Record<string, Shot>> = {
+  'p4.09a2': {
+    // The recipes' library, one of the user's among Tetera's own.
+    library: {
+      route: '#/workspace',
+      then: async (page) => {
+        const denoise = await outputOf(page, '/pipeline/get_recipe', { name: 'denoise' })
+        await act(page, '/pipeline/save_recipe', {
+          recipe: { ...(denoise as object), name: 'denoise, gently' },
+        })
+        await page.locator('a[data-recipe="denoise, gently"]').waitFor()
+      },
+    },
+    // Crop and measure open, a bilateral step moved above the crop, unfed and marked.
+    editor: {
+      route: '#/workspace/crop and measure',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 1100 })
+        await page.getByRole('button', { name: 'Add a step' }).click()
+        await page.getByLabel('Search the nodes').fill('bilateral')
+        await page.locator('[data-node="tetera.bilateral"]').click()
+        await page.keyboard.press('Alt+ArrowUp')
+        await page.keyboard.press('Alt+ArrowUp')
+        await page
+          .locator('[data-step]')
+          .first()
+          .and(page.locator('[data-step="bilateral"]'))
+          .waitFor()
+      },
+    },
+    // The palette of nodes, searched.
+    palette: {
+      route: '#/workspace/denoise',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 1500 })
+        await page.getByRole('button', { name: 'Add a step' }).click()
+        await page.getByLabel('Search the nodes').fill('colour')
+        await page.locator('[data-node]').first().waitFor()
+      },
+    },
+  },
   'p4.08c2': {
     // A project's imports, ended: two pictures imported, and a text that isn't one.
     imports: {
