@@ -234,12 +234,11 @@ pub fn placed(
     dataset: &str,
     stitched: &Value,
 ) -> Fallible<Placed> {
-    let got = invoke(addr, "/datasets/get", json!({ "id": dataset }))?;
-    let frames = got["metadata"]["frames"]
-        .as_array()
-        .ok_or("the dataset's frames")?;
+    let of = json!({ "id": dataset, "count": 1000 });
+    let got = invoke(addr, "/datasets/frames", of)?;
+    let frames = got.as_array().ok_or("the dataset's frames")?;
     let at = |frame: &Value, what: &str| -> Fallible<[f64; 2]> {
-        let p = &frame[what];
+        let p = &frame["meta"][what];
         match (p["x"].as_f64(), p["y"].as_f64()) {
             (Some(x), Some(y)) => Ok([x, y]),
             _ => Err(format!("a frame without its {what}: {frame}").into()),

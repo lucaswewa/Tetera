@@ -98,7 +98,9 @@ async fn a_capture_over_http_makes_a_dataset_read_back_and_deleted_while_the_liv
         "{spec}"
     );
     assert_eq!(spec["instrument"]["camera"]["mode"], 0);
-    assert_eq!(got["metadata"]["frames"].as_array().map(Vec::len), Some(5));
+    assert_eq!(got["metadata"].get("frames"), None, "{got}");
+    let frames = invoke(&client, "/datasets/frames", json!({ "id": id })).await;
+    assert_eq!(frames["output"].as_array().map(Vec::len), Some(5));
     let path = got["thumbnail"].as_str().unwrap();
     assert_eq!(path, format!("/api/v1/datasets/{id}/thumbnail.jpg"));
     let thumbnail = client.get(path).await;

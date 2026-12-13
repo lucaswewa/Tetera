@@ -640,3 +640,18 @@ The owner runs this. The agent ran it once at P4.06c″, from a script driving C
 - [ ] In `web/`, `npm test` — expect 883 passed. After `cargo build -p tetera-server -p ext-fixture-artifacts -p ext-fixture-workflow`, `npx playwright test e2e/workflows.spec.ts` — expect 5 passed.
 - [ ] `npm run screenshots -- p4.07c2` — expect a workflow done and a panel refused, light and dark, in `docs/m4/notes/img/`.
 - [ ] **Broken on purpose:** in `web/src/features/workflows/store.ts`, have `start` send `given(initial(offer.form))` in place of `given(mine.value)` — expect, after `npm run build`, all 5 of `npx playwright test e2e/workflows.spec.ts` to fail. Put it back.
+
+## P4.08a: The datasets, kept current
+
+- **Prerequisites:** the server built for release, `cargo build --release -p tetera-server`, and the app, `npm run build` in `web/`.
+- [ ] A release server on 8312 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, serving `web/dist`, its process's id kept. In a terminal, `curl -N -H 'Accept: text/event-stream' http://127.0.0.1:8312/datasets/changed`.
+- [ ] On `#/dev/things/datasets`, run `create_project` with `Tonsil 3` — expect its event, *made*. Start the live view, and capture a burst of 5 into it — expect one event more, as it ends, with the dataset's id.
+- [ ] Capture a burst of 20, and run `rename_project` while it goes on — expect it refused, the job named.
+- [ ] Once it has ended, `rename_project` to `Liver` — expect an event, the folder `projects/Liver` with both datasets in it and no `projects/Tonsil 3`, and each thumbnail at the same address.
+- [ ] `rename` a dataset — expect its new name in `metadata.json`, and in `image.ome.zarr/zarr.json`'s `multiscales`. `export` it as PNG — expect an event, *files*.
+- [ ] `get` it — expect no `frames` in its `metadata`; `frames` with `from` 3 and `count` 10 — expect two frames; with `count` 1001 — expect it refused.
+- [ ] Put a file of your own in `projects/Liver`, and run `delete_project` — expect an event for each dataset and one for the project, and the folder left with your file alone.
+- [ ] With `sensor = "tiny"` and a fresh data root, capture a burst of 1,000 — expect `get` to answer in well under a second, in a few kilobytes, as for a burst of 5.
+- [ ] Stop the server by its id — expect 8312 free.
+- [ ] `cargo test -p tetera-store --lib changes` and `cargo test -p tetera-api --lib datasets` — expect 9 passed in each.
+- [ ] **Broken on purpose:** in `crates/tetera-store/src/store.rs`, take `shared.finish_renaming()?` out of `open` — expect `a_renaming_cut_short_by_a_crash_is_finished_or_forgotten_as_the_store_opens` to fail. Put it back.

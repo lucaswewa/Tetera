@@ -286,12 +286,8 @@ struct Taken {
 
 /// Dataset `id`'s frames, as its metadata records them.
 fn frames(addr: std::net::SocketAddr, id: &str) -> Fallible<Vec<Taken>> {
-    let got = invoke(addr, "/datasets/get", json!({ "id": id }))?;
-    let metadata = &got["metadata"];
-    let each = metadata["frames"]
-        .as_array()
-        .ok_or("the dataset's frames")?;
-    let names = metadata["names"].as_array();
+    let got = invoke(addr, "/datasets/frames", json!({ "id": id, "count": 1000 }))?;
+    let each = got.as_array().ok_or("the dataset's frames")?;
     let xyz = |frame: &Value, what: &str| -> Fallible<[f64; 3]> {
         let p = &frame[what];
         match (p["x"].as_f64(), p["y"].as_f64(), p["z"].as_f64()) {
@@ -300,13 +296,10 @@ fn frames(addr: std::net::SocketAddr, id: &str) -> Fallible<Vec<Taken>> {
         }
     };
     each.iter()
-        .enumerate()
-        .map(|(i, frame)| {
+        .map(|one| {
+            let frame = &one["meta"];
             Ok(Taken {
-                name: names
-                    .and_then(|n| n[i].as_str())
-                    .unwrap_or_default()
-                    .to_owned(),
+                name: one["name"].as_str().unwrap_or_default().to_owned(),
                 start_ns: frame["exposure_start"]
                     .as_u64()
                     .ok_or("no exposure's start")?,

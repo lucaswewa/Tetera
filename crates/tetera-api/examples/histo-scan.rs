@@ -315,14 +315,13 @@ fn run_long(addr: SocketAddr, id: &str, parameters: Value) -> Fallible<Value> {
 
 /// Where the stage was for each of dataset `dataset`'s frames, µm.
 fn positions(addr: SocketAddr, dataset: &str) -> Fallible<Vec<[f64; 3]>> {
-    let got = invoke(addr, "/datasets/get", json!({ "id": dataset }))?;
-    let frames = got["metadata"]["frames"]
-        .as_array()
-        .ok_or("the dataset's frames")?;
+    let of = json!({ "id": dataset, "count": 1000 });
+    let got = invoke(addr, "/datasets/frames", of)?;
+    let frames = got.as_array().ok_or("the dataset's frames")?;
     frames
         .iter()
         .map(|f| {
-            let p = &f["position"];
+            let p = &f["meta"]["position"];
             match (p["x"].as_f64(), p["y"].as_f64(), p["z"].as_f64()) {
                 (Some(x), Some(y), Some(z)) => Ok([x, y, z]),
                 _ => Err(format!("a frame without its position: {f}").into()),

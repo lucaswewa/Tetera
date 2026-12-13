@@ -5,6 +5,8 @@
 //! - [`store`]: the store: projects, and datasets written through a [`DatasetWriter`], listed
 //!   once finished; one abandoned leaves nothing behind. Results (P1.19a), derived from a
 //!   dataset, beside it.
+//! - [`change`]: each change to what the store holds, told; and renaming, and a project deleted
+//!   (P4.08a).
 //! - [`dataset`]: a dataset's folder: its OME-Zarr image, metadata and thumbnail, read back;
 //!   raw, grey or colour frames.
 //! - [`index`]: the index of projects, datasets and their files.
@@ -18,6 +20,7 @@
 
 pub mod artifact;
 pub mod calibration;
+pub mod change;
 pub mod dataset;
 pub mod export;
 pub mod framelog;
@@ -30,7 +33,10 @@ pub use artifact::{
     ArtifactInfo, ArtifactWriter, Brick, Contents, Kind, MadeArtifact, Maker, NewArtifact, Pixels,
     PyramidReader, Region, VolumeReader,
 };
-pub use dataset::{DatasetReader, DatasetSpec, Derivation, Metadata, Samples, Stack};
+pub use change::{Change, What};
+pub use dataset::{
+    About, DatasetReader, DatasetSpec, Derivation, FrameInfo, Metadata, Samples, Stack,
+};
 pub use export::ExportFormat;
 pub use framelog::{FrameLog, FrameLogWriter, LogEntry, LogHeader};
 pub use index::{DatasetInfo, FileInfo, Index, Project};

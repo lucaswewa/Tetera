@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-28
-- Phase: P1.15b
+- Phase: P1.15b; amended in P4.08a (2026-12-12): what the store has changed, and each change told, decisions 7 to 9
 
 ## Context
 
@@ -26,6 +26,12 @@
    - a writer dropped before it finishes removes its folder and its row;
    - a dataset still marked when the store opens, left by a crash, is removed then.
 6. **A dataset's size is known when it ends:** a writer plans a number of frames, and an array holding fewer is cut to them when it finishes.
+7. **Each change is told** (P4.08a): the store tells whoever subscribes of a project or a dataset made, renamed or deleted, and of a dataset's files added to, whoever made the change. It is told once the change is whole: a dataset when it is listed, not when its writer begins. It names what changed, not the new lists, which are read again.
+8. **Names change, ids and addresses don't** (P4.08a):
+   - a dataset's name is in the index, its `metadata.json` and its image's OME-NGFF metadata, and all three change. Only the name's own characters are replaced in the files: read as JSON and written again, their numbers could change in the last digit;
+   - a project's folder moves with its name. The renaming is written down in the index before the folder moves, and struck out in the transaction that gives the index the new paths. The store finishes one cut short as it opens, if the folder had moved, and forgets it if not;
+   - a project isn't renamed while a dataset in it is being written, nor, by the `datasets` Thing, while any job runs or waits, as a job may hold a path in the folder.
+9. **A project is deleted with its datasets** (P4.08a), not while one is being written. Files in its folder that aren't the store's stay there, and the folder with them.
 
 ## Consequences
 

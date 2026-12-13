@@ -35,6 +35,7 @@ pub mod capture;
 pub mod datasets;
 pub mod error;
 pub mod extensions;
+mod forward;
 pub mod ground_truth;
 pub mod host;
 pub mod illumination;

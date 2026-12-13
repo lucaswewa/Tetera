@@ -151,7 +151,9 @@ curl -N http://127.0.0.1:8310/jobs/changed -H 'Accept: text/event-stream'   # th
 curl http://127.0.0.1:8310/capture/last                         # the dataset, and the switches' times
 ```
 
-`{"kind": "single"}` takes one frame, and `{"kind": "series", "count": 10, "interval_ms": 1000}` ten, a second apart. `jobs/cancel` with the job's `id` stops a capture and leaves nothing behind. `datasets/list` with `{"project": "Tonsil 3"}` lists the datasets, `datasets/get` with a dataset's `id` reads one back, and its thumbnail is at `/api/v1/datasets/{id}/thumbnail.jpg`.
+`{"kind": "single"}` takes one frame, and `{"kind": "series", "count": 10, "interval_ms": 1000}` ten, a second apart. `jobs/cancel` with the job's `id` stops a capture and leaves nothing behind. `datasets/list` with `{"project": "Tonsil 3"}` lists the datasets, `datasets/get` with a dataset's `id` says what one holds, `datasets/frames` gives what is recorded of each of its frames, a page at a time, and its thumbnail is at `/api/v1/datasets/{id}/thumbnail.jpg`.
+
+`datasets/changed` is an event for each project or dataset made, renamed or deleted, and for each file added to a dataset. `datasets/rename` gives a dataset a name, and `datasets/rename_project` a project, its folder with it: that one is busy while a job runs or waits. `datasets/delete_project` deletes a project with everything in it.
 
 ```bash
 cargo run --release -p tetera-api --features cuda --example capture
@@ -343,7 +345,7 @@ An extension's workflow, run over HTTP (P2.06a″):
 1. `ext-spiral-scan` is installed, and loads at the next start. Its workflow is in the catalogue.
 2. A run of 0 frames is refused.
 3. A spiral of 25 frames is run as a job. Its progress is followed, and its dataset is made.
-   - **Its frames are named,** `point 1` and on, and the dataset keeps the spiral as its plan (P3.04a). Both are read back from `datasets/get`.
+   - **Its frames are named,** `point 1` and on, and the dataset keeps the spiral as its plan (P3.04a). They are read back from `datasets/frames` and `datasets/get`.
    - **Its frames were written behind the run** (P3.04a). The example times the store's write of such a frame, and checks that an `add` took less than half of it. On the GPU, at full size, an `add` took 14 ms, against 228 ms for a write.
 4. The same is cancelled half-way. The frames taken so far are kept, once those still queued are written.
 

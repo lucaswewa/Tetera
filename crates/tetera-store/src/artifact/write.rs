@@ -306,6 +306,7 @@ impl ArtifactWriter {
         files.push(file(DESCRIPTION, "artifact", json.len() as u64));
         self.info.files = files;
         self.shared.index().complete_artifact(&self.info)?;
+        self.shared.tell_files(&self.info.dataset);
         self.done = true;
         Ok(self.info.clone())
     }

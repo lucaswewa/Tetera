@@ -1010,8 +1010,8 @@
       ],
       "properties": {
         "projects": {
-          "description": "Every project, by name.",
-          "title": "Every project, by name.",
+          "description": "Every project, by name, with how many datasets it has.",
+          "title": "Every project, by name, with how many datasets it has.",
           "writeOnly": false,
           "readOnly": true,
           "forms": [

@@ -2,21 +2,15 @@
 //! event for every change; and the job service's options, the server's `[jobs]`.
 
 use crate::error;
+use crate::forward::Forwarder;
 use anyhow::Context;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::RecvTimeoutError;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
-use std::thread::JoinHandle;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use teta_wot::prelude::*;
 use tetera_core::Error;
 use tetera_jobs::{Job, JobKind, JobService, JobState, JobsConfig};
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(PoisonError::into_inner)
-}
 
 /// Why the `device` can't be used now: the hardware job running, if one is, named, and what to
 /// do once it has ended, `then` (ADR-0041). The camera's writes and the stage's moves share it;
@@ -76,7 +70,7 @@ pub struct JobsThing {
     #[event]
     changed: Event<Job>,
     service: OnceLock<Arc<JobService>>,
-    forwarder: Mutex<Option<(Arc<AtomicBool>, JoinHandle<()>)>>,
+    forwarder: Forwarder,
 }
 
 impl JobsThing {
@@ -102,26 +96,13 @@ impl JobsThing {
         let me = Arc::downgrade(ThingRef::thing(&me));
         let changes = service.subscribe();
         let _ = self.active.set(service.active());
-        let stop = Arc::new(AtomicBool::new(false));
-        let stopping = stop.clone();
         let jobs = service.clone();
-        let forwarder = std::thread::Builder::new()
-            .name("jobs Thing".into())
-            .spawn(move || {
-                while !stopping.load(Ordering::Acquire) {
-                    match changes.recv_timeout(Duration::from_millis(100)) {
-                        Ok(job) => {
-                            let Some(me) = me.upgrade() else { break };
-                            me.changed.emit(job);
-                            let _ = me.active.set(jobs.active());
-                        }
-                        Err(RecvTimeoutError::Timeout) => {}
-                        Err(RecvTimeoutError::Disconnected) => break,
-                    }
-                }
-            })
-            .context("the jobs Thing's thread won't start")?;
-        *lock(&self.forwarder) = Some((stop, forwarder));
+        self.forwarder.start("jobs Thing", changes, move |job| {
+            let Some(me) = me.upgrade() else { return false };
+            me.changed.emit(job);
+            let _ = me.active.set(jobs.active());
+            true
+        })?;
         let _ = self.service.set(service);
         Ok(())
     }
@@ -129,11 +110,7 @@ impl JobsThing {
     /// Stops following the jobs.
     #[on_stop]
     async fn stop_following(&self) {
-        let forwarder = lock(&self.forwarder).take();
-        if let Some((stop, thread)) = forwarder {
-            stop.store(true, Ordering::Release);
-            let _ = tokio::task::spawn_blocking(move || thread.join()).await;
-        }
+        self.forwarder.stop().await;
     }
 
     /// Job `id`, as it stands, or as it ended.
@@ -163,7 +140,7 @@ impl JobsThing {
 impl JobsThing {
     /// Whether it follows the jobs.
     pub(crate) fn following(&self) -> bool {
-        lock(&self.forwarder).is_some()
+        self.forwarder.running()
     }
 }
 

@@ -372,7 +372,9 @@ impl Truth {
         sensor: [u32; 2],
         angle_deg: f64,
     ) -> Fallible<Self> {
-        let truly = &got["metadata"]["frames"][0]["truth"];
+        let of = json!({ "id": got["info"]["id"], "count": 1 });
+        let frames = invoke(addr, "/datasets/frames", of)?;
+        let truly = &frames[0]["meta"]["truth"];
         let (Some(cx), Some(cy), Some(cz)) = (
             truly["x"].as_f64(),
             truly["y"].as_f64(),
