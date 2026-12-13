@@ -42,6 +42,14 @@ const fake = vi.hoisted(() => {
     readonly added: Added[] = []
     readonly calls: unknown[][] = []
     destroyed = false
+    /** How near the view is, as the library says it; and each time the drawing's smoothing was
+     * turned on or off. */
+    zoom = 3
+    readonly smoothing: boolean[] = []
+    readonly drawer = {
+      setImageSmoothingEnabled: (smooth: boolean) => this.smoothing.push(smooth),
+      sketchContext: null as { imageSmoothingEnabled: boolean } | null,
+    }
     readonly world = { removeItem: (item: Item) => (item.removed = true) }
     readonly viewport = {
       zoomBy: (by: number) => {
@@ -54,7 +62,7 @@ const fake = vi.hoisted(() => {
       },
       deltaPointsFromPixels: ({ x, y }: { x: number; y: number }) => ({ x: x / 100, y: y / 100 }),
       goHome: () => this.calls.push(['home']),
-      getZoom: () => 3,
+      getZoom: () => this.zoom,
       pixelFromPoint: () => ({ x: 12, y: 34 }),
     }
     constructor(readonly options: Record<string, unknown>) {
@@ -319,7 +327,7 @@ describe('deep zoom', () => {
   })
 
   it('lets go the frames read ahead when another is asked for', async () => {
-    const { zoom, held, added, full, signalOf } = wrapped()
+    const { zoom, held, added, full, signalOf, paths } = wrapped()
     held.add(tileOf(1, 8))
     zoom.show(layer(0), [], [picture(1), picture(2)])
     await flushPromises()
@@ -328,6 +336,18 @@ describe('deep zoom', () => {
     zoom.show(layer(3), [], [])
     await flushPromises()
     expect(signalOf(tileOf(1, 8)).aborted).toBe(true)
+    // And reads no more of them.
+    expect(paths()).not.toContain(tileOf(2, 8))
+  })
+
+  it('reads the rest ahead when one can’t be had', async () => {
+    const { zoom, refusing, added, full, paths } = wrapped({ refused: [2] })
+    refusing.add(tileOf(1, 8))
+    zoom.show(layer(0), [], [picture(1), picture(2), picture(3)])
+    await flushPromises()
+    added(0)
+    await full(0)
+    expect(paths().slice(-3)).toEqual([tileOf(1, 8), tileOf(2, 8), tileOf(3, 8)])
   })
 
   it('asks for the same picture once', async () => {
@@ -397,6 +417,29 @@ describe('deep zoom', () => {
     expect(fake.errors).toEqual([
       ['Tile %s failed to load: %s - error: %s', 'tile', '/b.jpg', 'refused'],
     ])
+  })
+
+  it('draws a pixel as a square once nearer than one to one, and smoothly when smaller', async () => {
+    const { zoom, viewer, told, added, full } = wrapped()
+    zoom.show(layer(0), [], [])
+    await flushPromises()
+    added(0)
+    // Three times the whole is 1.5 screen pixels a pixel here.
+    await full(0)
+    expect(viewer.smoothing).toEqual([false])
+    viewer.raise('update-viewport')
+    expect(viewer.smoothing).toEqual([false])
+    // The canvas a layer less than wholly strong is drawn on is told too, once the library has
+    // made it.
+    viewer.drawer.sketchContext = { imageSmoothingEnabled: false }
+    viewer.zoom = 1
+    viewer.raise('update-viewport')
+    expect(told.views.at(-1)!.scale).toBe(0.5)
+    expect(viewer.smoothing).toEqual([false, true])
+    expect(viewer.drawer.sketchContext.imageSmoothingEnabled).toBe(true)
+    viewer.zoom = 2
+    viewer.raise('update-viewport')
+    expect(viewer.smoothing).toEqual([false, true, false])
   })
 
   it('moves by the app’s keys, and lets everything go as it closes', async () => {

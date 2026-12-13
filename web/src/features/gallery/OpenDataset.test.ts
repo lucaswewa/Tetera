@@ -34,6 +34,8 @@ const strings = () =>
           frames: '{n} frames',
         },
         dataset: {
+          viewIt: 'view it',
+          ofFrame: 'of frame {n}',
           formats: { bayer16: 'raw {pattern} {significant_bits}', rgb8: 'colour' },
           before: 'before',
           after: 'after',
@@ -194,14 +196,19 @@ describe('a dataset’s details', () => {
 
   it('list its files and artifacts, each to download but a folder', async () => {
     const world = scans()
-    const artifact = (name: string, kind: Artifact['info']['kind'], file: string): Artifact => ({
+    const artifact = (
+      name: string,
+      kind: Artifact['info']['kind'],
+      file: string,
+      frame: number | null = null,
+    ): Artifact => ({
       info: {
         id: `id-${name}`,
         dataset: one.id,
         kind,
         name,
         summary: `the ${name}`,
-        frame: null,
+        frame,
         created: one.created,
         maker: { extension: 'org.example.cells', version: '0.2.0', id: 'cells.count' },
         key: null,
@@ -212,7 +219,8 @@ describe('a dataset’s details', () => {
     })
     world.world.artifacts[one.id] = [
       artifact('cells', 'table', 'my%20cells.csv'),
-      artifact('map', 'image', 'image.ome.zarr'),
+      artifact('map', 'image', 'image.ome.zarr', 2),
+      artifact('mosaic', 'pyramid', 'mosaic.ome.zarr'),
     ]
     world.world.details[one.id] = {
       ...detailsOf(one),
@@ -230,8 +238,13 @@ describe('a dataset’s details', () => {
     expect(shown.text()).toContain('image.ome.zarr a folder')
     expect(links('[data-artifacts]')).toEqual([
       ['my cells.csv', '/api/v1/datasets/id-b/files/artifacts/id-cells/my%20cells.csv'],
+      ['view it', '#/gallery/id-b/view/id-map'],
+      ['view it', '#/gallery/id-b/view/id-mosaic'],
     ])
     expect(shown.get('[data-artifact="id-map"]').text()).toContain('image by cells.count 0.2.0')
+    // Which frame it is of, if it is of one.
+    expect(shown.get('[data-artifact="id-map"]').text()).toContain('of frame 3')
+    expect(shown.get('[data-artifact="id-mosaic"]').text()).not.toContain('of frame')
     expect(shown.get('[data-artifact="id-cells"]').text()).toContain('the cells')
   })
 

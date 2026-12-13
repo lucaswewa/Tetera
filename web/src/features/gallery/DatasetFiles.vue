@@ -40,6 +40,9 @@ const named = (path: string) => path.slice(path.lastIndexOf('/') + 1)
     <ul>
       <li v-for="{ info, downloads } in artifacts" :key="info.id" :data-artifact="info.id">
         <strong>{{ info.name }}</strong>
+        <span v-if="info.frame !== null && info.frame !== undefined" class="about">{{
+          t('dataset.ofFrame', { n: info.frame + 1 })
+        }}</span>
         <span class="about">{{
           t('dataset.made', {
             kind: t(`dataset.artifactKinds.${info.kind}`),
@@ -48,6 +51,11 @@ const named = (path: string) => path.slice(path.lastIndexOf('/') + 1)
             time: stamp(new Date(info.created)),
           })
         }}</span>
+        <a
+          v-if="info.kind === 'image' || info.kind === 'pyramid'"
+          :href="`#/gallery/${dataset}/view/${info.id}`"
+          >{{ t('dataset.viewIt') }}</a
+        >
         <p v-if="info.summary">{{ info.summary }}</p>
         <ul v-if="info.kind === 'table' || info.kind === 'annotations' || info.kind === 'report'">
           <li v-for="path in downloads" :key="path">

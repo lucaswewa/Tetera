@@ -106,6 +106,72 @@ async function act(page: Page, path: string, input: unknown) {
   }
 }
 
+/** Action `path`'s output, with `input`, on the page's server. */
+async function outputOf(page: Page, path: string, input: unknown): Promise<unknown> {
+  const posted = await page.request.post(new URL(path, page.url()).href, {
+    headers: { 'content-type': 'application/json' },
+    data: JSON.stringify(input),
+  })
+  const { href } = (await posted.json()) as { href: string }
+  for (;;) {
+    const ran = (await (await page.request.get(href)).json()) as { status: string; output: unknown }
+    if (ran.status !== 'running' && ran.status !== 'pending') return ran.output
+    await new Promise((done) => setTimeout(done, 100))
+  }
+}
+
+/** A capture in Liver, and its result by a recipe that makes labels of its frame with the fixture
+ * extension: its sample `i` is `7 i`, so each pixel is a label of its own. */
+async function labelled(page: Page) {
+  await act(page, '/datasets/create_project', { name: 'Liver' })
+  await act(page, '/camera/start_streaming', {})
+  await act(page, '/stage/move_to', { x: 2000, y: 2000, z: 1002 })
+  await act(page, '/capture/capture', {
+    project: 'Liver',
+    name: 'Nuclei',
+    kind: { kind: 'single' },
+  })
+  await idle(page)
+  const [one] = (await outputOf(page, '/datasets/list', { project: 'Liver' })) as { id: string }[]
+  const got = (await outputOf(page, '/datasets/get', { id: one!.id })) as {
+    metadata: { spec: { width: number; height: number } }
+  }
+  const { width, height } = got.metadata.spec
+  const recipe = {
+    name: 'labelled',
+    inputs: { raw: { kind: 'raw' } },
+    nodes: [
+      { id: 'rgb', node: 'tetera.demosaic', params: {}, inputs: { raw: 'raw' } },
+      {
+        id: 'show',
+        node: 'tetera.display',
+        params: { levels: [{ black: 0, white: 4095 }], curve: 'srgb' },
+        inputs: { image: 'rgb.image' },
+      },
+      {
+        id: 'labels',
+        node: 'fixture.makes',
+        params: {
+          make: [
+            {
+              artifact: {
+                name: 'labels',
+                contents: { kind: 'image', width, height, channels: 1, sample: 'u16' },
+              },
+              parts: [[0, 'u16', width * height]],
+            },
+          ],
+        },
+        inputs: { image: 'show.image' },
+      },
+    ],
+    outputs: { image: 'labels.image' },
+  }
+  await act(page, '/pipeline/save_recipe', { recipe })
+  await act(page, '/pipeline/run', { dataset: one!.id, recipe: 'labelled' })
+  await idle(page)
+}
+
 /** The shell opened on Control, 900 px tall, with the stage homed; then the stage in alarm, as
  * one that hit a limit is: the Status Indicator at Fault, and its notice raised. Its first page
  * is away from the shell, so the level before the alarm is the first it knows, whatever the
@@ -255,6 +321,48 @@ async function shown(page: Page) {
 }
 
 const PAGES: Record<string, Record<string, Shot>> = {
+  'p4.08b3': {
+    // A frame with its result and its labels over it, the labels at a third, brought near enough
+    // to see each label's pixel.
+    layers: {
+      route: '#/gallery',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await labelled(page)
+        await viewing(page, 'Nuclei')
+        const layers = page.locator('[data-layer]')
+        await layers.nth(1).waitFor()
+        for (const n of [0, 1]) await layers.nth(n).getByRole('checkbox').click()
+        const strength = layers.nth(1).locator('input[type="range"]')
+        await strength.fill('0.35')
+        await page.emulateMedia({ reducedMotion: 'reduce' })
+        await page.locator('.deep').focus()
+        for (let i = 0; i < 9; i++) await page.keyboard.press('+')
+        await shown(page)
+        await closeNotices(page)
+        const box = (await page.locator('.deep').boundingBox())!
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 3)
+      },
+    },
+    // The labels by themselves, from their result's page, brought near.
+    labels: {
+      route: '#/gallery',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await page.locator('a[data-dataset]', { hasText: 'Nuclei' }).click()
+        await page.locator('[data-results] a').click()
+        await page.getByRole('link', { name: 'View it' }).click()
+        await shown(page)
+        await page.emulateMedia({ reducedMotion: 'reduce' })
+        await page.locator('.deep').focus()
+        for (let i = 0; i < 9; i++) await page.keyboard.press('+')
+        await shown(page)
+        await closeNotices(page)
+        const box = (await page.locator('.deep').boundingBox())!
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 3)
+      },
+    },
+  },
   'p4.08b2': {
     // A burst's fifth frame, nearer, the cursor in µm and the scale bar.
     burst: {
@@ -1271,7 +1379,7 @@ const PAGES: Record<string, Record<string, Shot>> = {
 }
 
 /** The phases whose pictures run the fixture extension's workflow. */
-const FIXTURE: ReadonlySet<string> = new Set(['p4.04b2', 'p4.07c2'])
+const FIXTURE: ReadonlySet<string> = new Set(['p4.04b2', 'p4.07c2', 'p4.08b3'])
 
 const THEMES = ['light', 'dark'] as const
 

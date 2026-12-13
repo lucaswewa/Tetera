@@ -34,6 +34,11 @@
 10. **A frame asked for is loaded behind the one shown,** unseen, and shown once the tiles for the view have come; the one before is then let go. One passed before that is let go at once, with its requests. One that can't be had shows nothing, never the one before it, and says why.
 11. **The frames either side are read ahead,** once the frame is shown: the coarsest tile of each, so that the server has them developed. Asking for another frame gives that up.
 
+From P4.08b″:
+
+12. **What lies over a frame is what came of that frame:** the same frame of each of its results, then each image or pyramid made of it, by the dataset's own recipe or a result's. Each is chosen by a checkbox and shown as strongly as its slider says; a choice holds from one frame to the next. An image of one channel of whole numbers is shown as labels (decision 7), whoever made it: a mask or a label image, never grey. An image or a pyramid not of one frame, a stitched mosaic, is opened by itself, from its *View it*.
+13. **Nearer than one to one, a pixel is drawn as the square it is,** not smoothed: a frame's as it was measured, and a label's edge where it falls. Farther, the tiles are drawn smoothly, as a picture made smaller should be. OpenSeadragon 6.1.1 sets the smoothing of the canvas it blends a layer less than wholly strong on only when it makes it, so the wrapper sets that canvas's too.
+
 ## Consequences
 
 - Any frame of any dataset is looked at, at any zoom, without a job, a result or a file beside the dataset.
@@ -42,6 +47,7 @@
 - The image artifacts may be exported as Deep Zoom's files too, as pyramids are.
 - Going through a stack a frame at a time, the next is mostly developed before it is asked for; sliding past many, only the one stopped at is.
 - The wrapper's tests stand in for OpenSeadragon, and only the specs see what it draws.
+- Each layer is laid across the frame's width, so a result binned or made smaller lines up with its frame; one cropped, or of another shape, doesn't, and the viewer doesn't say so.
 
 ## Alternatives considered
 

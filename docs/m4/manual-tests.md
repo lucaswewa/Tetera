@@ -720,3 +720,21 @@ The owner runs this. The agent ran it once at P4.06c″, from a script driving C
 - [ ] In `web/`, `npm test` — expect 966 passed. `npx playwright test e2e/viewer.spec.ts` — expect 4 passed.
 - [ ] `npm run screenshots -- p4.08b2` — expect a burst's frame and a stack's plane, light and dark, in `docs/m4/notes/img/`.
 - [ ] **Broken on purpose:** in `web/src/features/viewer/deepZoom.ts`, let the frame shown go as soon as another is asked for — expect `npx playwright test e2e/viewer.spec.ts` to fail at *the frame shown stays until the next one's tiles have come*. Put it back.
+
+## P4.08b″: Over a frame
+
+- **Prerequisites:** the server built for release, `cargo build --release -p tetera-server`; the fixture extension, `cargo build -p ext-fixture-artifacts`; and the app, `npm run build` in `web/`.
+- [ ] A release server on 8313 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, serving `web/dist`, its process's id kept. Install the fixture extension (`POST /extensions/packages`, as `web/e2e/extension.ts` packs it), and start the server again on the same data.
+- [ ] Over HTTP: make *Liver*, start the camera, capture a burst of 3 as *a burst*. Save a recipe *labelled* that demosaics, displays, and keeps the fixture's labels (`fixture.makes`, an image of the frame's size, one channel, `u16`), and run it on the burst. Keep a pyramid of 3,000 × 2,000 with the burst by the workflow `fixture.keeps` (`regions`).
+- [ ] Open `http://127.0.0.1:8313/#/gallery/<the burst's id>/view/1` at 1440 × 900 — expect *Over it* with *labelled: image, A result* and *labels, Labels*, neither chosen, and no sliders.
+- [ ] Choose *labels* — expect a colour a pixel over the frame within a second, and a slider at 60 %. Press its left arrow four times — expect 40 %, and the labels fainter. Choose the result — expect it laid over the frame.
+- [ ] Wait a moment, focus the picture and press Page Down — expect *Frame 2 of 3*, both still chosen and the labels at 40 %, within a second.
+- [ ] Press plus until a pixel is several screen pixels across — expect each pixel a square, with sharp edges. Press 0 — expect the whole frame, smooth.
+- [ ] Open the result's page — expect three *View it*, each of a frame. Press the first — expect *labels, of frame 1*, the labels by themselves, and nothing over them.
+- [ ] Open the burst's page and press the pyramid's *View it* — expect *mosaic*, in deep zoom, with the cursor's place.
+- [ ] Go to `#/gallery/<the burst's id>/view/00000000-0000-7000-8000-000000000000` — expect *The dataset has no such picture.*
+- [ ] Nothing in the console throughout.
+- [ ] Stop the server by its id — expect 8313 free.
+- [ ] In `web/`, `npm test` — expect 977 passed. `npx playwright test e2e/over-a-frame.spec.ts` — expect 5 passed.
+- [ ] `npm run screenshots -- p4.08b3` — expect a frame with its layers and labels by themselves, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `web/src/features/viewer/layers.ts`, leave the results' frames out of what lies over a frame, and `npm run build` — expect `npx playwright test e2e/over-a-frame.spec.ts` to fail at *a result and its labels over a frame*. Put it back, and build again.
