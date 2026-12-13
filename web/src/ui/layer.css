@@ -68,6 +68,14 @@
   background: var(--scrim);
 }
 
+/* What a deletion takes, each named (P4.08a″): scrolled by itself when there is much. */
+.ui-going {
+  max-block-size: 40vh;
+  margin: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
 /* A dialog: raised in the middle of the window, its buttons at its foot on the right. */
 .ui-dialog {
   position: fixed;

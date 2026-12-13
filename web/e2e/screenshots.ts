@@ -168,7 +168,45 @@ async function choosing(page: Page, name: string, option: string): Promise<void>
   await page.getByRole('option', { name: option, exact: true }).click()
 }
 
-/** The pictures each phase names: each one's name, and its route. */
+/** The burst developed by a recipe that needs no calibration: its result. */
+async function developed(page: Page): Promise<void> {
+  const levels = [{ black: 0, white: 4095 }]
+  const recipe = {
+    name: 'developed',
+    inputs: { raw: { kind: 'raw' } },
+    nodes: [
+      { id: 'colour', node: 'tetera.demosaic', params: {}, inputs: { raw: 'raw' } },
+      {
+        id: 'shown',
+        node: 'tetera.display',
+        params: { levels, curve: 'srgb' },
+        inputs: { image: 'colour.image' },
+      },
+    ],
+    outputs: { image: 'shown.image' },
+  }
+  await act(page, '/pipeline/save_recipe', { recipe })
+  const burst = page.locator('a[data-dataset]', { hasText: 'A burst' })
+  const dataset = await burst.getAttribute('data-dataset')
+  await act(page, '/pipeline/run', { dataset, recipe: 'developed' })
+  await idle(page)
+}
+
+/** The dataset's thumbnail had, and drawn. */
+async function pictured(page: Page): Promise<void> {
+  await page.waitForFunction(
+    () => (document.querySelector<HTMLImageElement>('[data-open] img')?.naturalWidth ?? 0) > 0,
+  )
+}
+
+/** Waits for the jobs to end. */
+async function idle(page: Page): Promise<void> {
+  const active = new URL('/jobs/active', page.url()).href
+  while (((await (await page.request.get(active)).json()) as unknown[]).length > 0) {
+    await new Promise((done) => setTimeout(done, 100))
+  }
+}
+
 /** Projects of datasets, captured where the stage is sent, and a short scan. */
 async function filled(page: Page) {
   for (const name of ['Liver', 'Skin', 'Tonsil 3']) {
@@ -188,14 +226,52 @@ async function filled(page: Page) {
     const kind = frames === 1 ? { kind: 'single' } : { kind: 'burst', count: frames }
     await act(page, '/capture/capture', { project, name, kind })
     // A capture is a job: the next waits for it to end.
-    const active = new URL('/jobs/active', page.url()).href
-    while (((await (await page.request.get(active)).json()) as unknown[]).length > 0) {
-      await new Promise((done) => setTimeout(done, 100))
-    }
+    await idle(page)
   }
 }
 
 const PAGES: Record<string, Record<string, Shot>> = {
+  'p4.08a3': {
+    // A burst of twenty: what it holds, its result, its files and its frames.
+    dataset: {
+      route: '#/gallery',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 1100 })
+        await filled(page)
+        await developed(page)
+        await page.locator('a[data-dataset]', { hasText: 'A burst' }).click()
+        await page.locator('[data-results] a').waitFor()
+        await page.locator('.frames tbody tr').last().waitFor()
+        await pictured(page)
+        await closeNotices(page)
+        await page.locator('h1').focus()
+      },
+    },
+    // Its result: the recipe as it ran, and the way to its source.
+    result: {
+      route: '#/gallery',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 1100 })
+        await page.locator('a[data-dataset]', { hasText: 'A burst' }).click()
+        await page.locator('[data-results] a').click()
+        await page.locator('[data-origin]').waitFor()
+        await page.locator('.frames tbody tr').last().waitFor()
+        await pictured(page)
+        await online(page)
+      },
+    },
+    // A project about to be deleted, what goes with it named.
+    deleting: {
+      route: '#/gallery',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await page.locator('a[data-dataset] img').first().waitFor()
+        await page.getByRole('button', { name: 'Delete…' }).click()
+        await page.getByRole('alertdialog').waitFor()
+        await online(page)
+      },
+    },
+  },
   'p4.08a2': {
     // No project yet.
     empty: {

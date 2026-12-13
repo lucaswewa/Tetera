@@ -8,6 +8,7 @@ import { CONNECTION, type ConnectionState } from '../src/api/connection'
 import { SOCKETS } from '../src/api/sockets'
 import type { components } from '../src/api/schema'
 import type { Dataset, Project } from '../src/features/gallery/datasets'
+import type { Artifact, Details, Frame, Provenance, Result } from '../src/features/gallery/details'
 import answers from './answers.json'
 import { answering, response, type Recorded } from './fetch'
 import { eventOf, fakeSockets } from './sockets'
@@ -44,6 +45,96 @@ export const datasetOf = (
   ...given,
 })
 
+/** What `one` holds, as `datasets.get` gives it: raw frames of 96 × 72. */
+export const detailsOf = (
+  one: Dataset,
+  spec: Partial<Details['metadata']['spec']> = {},
+): Details => ({
+  info: one,
+  files: [
+    { path: 'image.ome.zarr', kind: 'ome-zarr', bytes: 2_048 },
+    { path: 'metadata.json', kind: 'metadata', bytes: 1_024 },
+  ],
+  metadata: {
+    id: one.id,
+    created: one.created,
+    spec: {
+      name: one.name,
+      kind: one.kind,
+      format: { kind: 'bayer16', pattern: 'RGGB', significant_bits: 12 },
+      width: 96,
+      height: 72,
+      frames: one.frames,
+      pixel_size_um: 0.12,
+      interval_s: 0,
+      z_step_um: null,
+      instrument: { camera: { exposure: 10, roi: null }, instrument: { simulated: true } },
+      ...spec,
+    },
+    derived: null,
+  },
+  thumbnail: `/api/v1/datasets/${one.id}/thumbnail.jpg`,
+})
+
+/** The `index`th frame, taken 250 ms after the one before it. */
+export const frameOf = (index: number, given: Partial<Frame> = {}): Frame => ({
+  index,
+  name: null,
+  meta: {
+    seq: index,
+    exposure_start: 4_000_000_000 + 250_000_000 * index,
+    exposure_end: 4_010_000_000 + 250_000_000 * index,
+    line_time: null,
+    exposure: 10,
+    gain: 1,
+    mode: 0,
+    binning: { x: 1, y: 1 },
+    roi: { x: 0, y: 0, width: 96, height: 72 },
+    black_level: 100,
+    objective: '20x',
+    light: null,
+    position: { x: 2_000 + index, y: 2_000, z: 1_001.8737223578239 },
+    truth: null,
+    dropped_before: 0,
+  },
+  values: null,
+  ...given,
+})
+
+/** A recipe of two nodes as it ran, the second's version left to the server. */
+export const PROVENANCE: Provenance = {
+  recipe: {
+    name: 'flat and stretched',
+    inputs: { image: { kind: 'raw' } },
+    nodes: [
+      { id: 'demosaic', node: 'demosaic', version: 2, params: {}, inputs: { image: 'image' } },
+      {
+        id: 'look',
+        node: 'stretch',
+        params: { low: 0.01, high: 0.99 },
+        inputs: { image: 'demosaic' },
+      },
+    ],
+    outputs: { image: 'look' },
+  },
+  nodes: [
+    { id: 'demosaic', node: 'demosaic', version: 2 },
+    { id: 'look', node: 'stretch', version: 3 },
+  ],
+  inputs: { calibration: { version: 4 } },
+  tetera: '0.1.0',
+  backend: 'cuda',
+  tiles: null,
+  key: 'a1b2c3',
+}
+
+/** `one` as a result of `source`, its output `image`. */
+export const resultOf = (source: Dataset, name: string): Result => ({
+  output: 'image',
+  dataset: datasetOf(source.project, name, { kind: 'result', source: source.id }),
+  provenance: PROVENANCE,
+})
+
 /** A server with the projects named, their datasets in `world.datasets`, the newest first. */
 export function galleryWorld(...names: string[]) {
   const asked: string[] = []
@@ -61,6 +152,12 @@ export function galleryWorld(...names: string[]) {
     held: [] as { project: string; go: () => void }[],
     /** Whether a call given up fails at once, as the browser's does, or is answered late. */
     heeds: false,
+    /** What each dataset holds, by its id, if it isn't the usual; its frames, artifacts and
+     * results, of none unless given. */
+    details: {} as Record<string, Details>,
+    frames: [] as Frame[],
+    artifacts: {} as Record<string, Artifact[]>,
+    results: {} as Record<string, Result[]>,
   }
   const counted = (one: Project) => ({
     ...one,
@@ -96,8 +193,17 @@ export function galleryWorld(...names: string[]) {
     } else if (path === '/datasets/get') {
       const info = world.datasets.find(({ id }) => id === input.id)
       if (info === undefined) detail ??= `not_found: no dataset ${input.id}`
-      output = { info }
+      else output = { ...(world.details[info.id] ?? detailsOf(info)), info }
       await waits(request, world.slow[input.id!])
+    } else if (path === '/datasets/artifacts') {
+      output = world.artifacts[input.id!] ?? []
+    } else if (path === '/pipeline/results') {
+      output = world.results[input.dataset!] ?? []
+    } else if (path === '/datasets/frames') {
+      const [from, count] = [Number(input.from), Number(input.count)]
+      output = world.frames.slice(from, from + count)
+    } else if (/^\/datasets\/(rename|delete)(_project)?$/.test(path)) {
+      output = null
     } else {
       return response(answers.notFound as Recorded)
     }
@@ -113,11 +219,11 @@ export function galleryWorld(...names: string[]) {
     [API as symbol]: api,
     [SOCKETS as symbol]: fake.sockets,
   }
-  /** The server tells that `dataset` changed. */
-  const tell = (what: Change['what'], { project, id }: Dataset) =>
+  /** The server tells that `dataset` changed, or with no ID its project; a result of `source`'s. */
+  const tell = (what: Change['what'], { project, id }: Dataset, source: string | null = null) =>
     fake
       .last('datasets')
-      .tell(eventOf('changed', { what, project, dataset: id, source: null } satisfies Change))
+      .tell(eventOf('changed', { what, project, dataset: id || null, source } satisfies Change))
   /** Lets go the lists held of project `name`. */
   const release = (name: string) => {
     for (const { project, go } of world.held) if (project === name) go()

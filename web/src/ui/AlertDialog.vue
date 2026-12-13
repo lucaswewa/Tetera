@@ -1,9 +1,9 @@
 <script setup lang="ts">
 // An alert dialog (ADR-0038): a question to answer before going on, on reka-ui's, open as
-// `v-model:open`. It opens on the answer that changes nothing, *Cancel*; Escape is *Cancel* too,
-// and a press beside it does nothing. Its confirming button is last, primary or, for what deletes
-// or shuts down, dangerous; it tells `confirm`. The focus goes back to what had it, as a
-// dialog's does.
+// `v-model:open`, what it is about listed in its slot, if there is more to say. It opens on the
+// answer that changes nothing, *Cancel*; Escape is *Cancel* too, and a press beside it does
+// nothing. Its confirming button is last, primary or, for what deletes or shuts down, dangerous;
+// it tells `confirm`. The focus goes back to what had it, as a dialog's does.
 import {
   AlertDialogAction,
   AlertDialogCancel,
@@ -41,6 +41,7 @@ const { t } = useI18n()
       <AlertDialogContent class="ui-dialog" @close-auto-focus="opener.giveBack">
         <AlertDialogTitle class="ui-dialog-title">{{ title }}</AlertDialogTitle>
         <AlertDialogDescription class="ui-dialog-about">{{ description }}</AlertDialogDescription>
+        <slot />
         <div class="ui-dialog-buttons">
           <AlertDialogCancel as-child>
             <Button :label="cancel ?? t('overlays.cancel')" />

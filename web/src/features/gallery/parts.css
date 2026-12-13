@@ -1,0 +1,29 @@
+/* The parts of a dataset's details (P4.08a″): each its heading, then a list of lines. */
+.part {
+  display: grid;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+ul {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+a {
+  color: var(--accent-text);
+}
+
+.about {
+  margin-inline-start: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--font-size-small);
+}
+
+.unread {
+  color: var(--danger);
+}

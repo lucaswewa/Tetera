@@ -97,6 +97,17 @@ describe('where a scan goes', () => {
     expect(select().props()).toMatchObject({ disabled: false, placeholder: 'choose' })
   })
 
+  it('is chosen no more once it is renamed or deleted elsewhere', async () => {
+    const { scan, select, world } = await fields('liver', 'skin')
+    scan.form.project = 'liver'
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(scan.form.project).toBe('liver')
+    world.projects = [project('kidney'), project('skin')]
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(scan.form.project).toBe('')
+    expect(select().props('modelValue')).toBe('')
+  })
+
   it('is one made in the dialog, by its button or Enter, and then chosen', async () => {
     const { press, dialog, typed, answered, scan, select } = await fields('liver')
     await press('New')

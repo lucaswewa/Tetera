@@ -17,6 +17,9 @@ const props = defineProps<{
   kind: (dataset: Dataset) => string
 }>()
 
+/** A card's dataset, to be deleted: its Delete key pressed. */
+const emit = defineEmits<{ remove: [dataset: Dataset] }>()
+
 const { t } = useI18n()
 const gallery = useGallery()
 const list = useTemplateRef('list')
@@ -32,6 +35,11 @@ function move(event: KeyboardEvent): void {
   const all = cards()
   const at = focused()
   if (at < 0) return
+  if (event.key === 'Delete') {
+    event.preventDefault()
+    emit('remove', props.datasets[at]!)
+    return
+  }
   // The first that isn't in the first one's row begins the next.
   const wrapped = all.findIndex((card) => card.offsetTop !== all[0]!.offsetTop)
   const to = moved(event.key, at, all.length, wrapped < 0 ? all.length : wrapped)

@@ -3,7 +3,8 @@
  * at its address until it ends: first after 50 ms, each wait half as long again, to the
  * millisecond, up to 1 s.
  * Its output is then the action's answer; an end in `error`, or a cancel by someone else, is
- * an `ApiError`. A caller that gives up cancels the invocation on the server too.
+ * an `ApiError`. A caller that gives up cancels the invocation on the server too, if it hasn't
+ * ended meanwhile.
  */
 import type { Answer, Api, Limits } from './client'
 import { ApiError, ended, unanswered } from './errors'
@@ -92,7 +93,8 @@ export async function cancel(api: Api, id: string, limits?: Limits): Promise<voi
 
 /**
  * Follows `started` until it ends: its output, or an `ApiError`. When `limits`' signal aborts
- * first, the invocation is cancelled on the server, and the error is `aborted`.
+ * first, the invocation is cancelled on the server, unless a last look finds it has ended, and
+ * the error is `aborted`.
  */
 export async function follow(api: Api, started: Invocation, limits: Limits = {}): Promise<unknown> {
   let now = started
@@ -105,7 +107,12 @@ export async function follow(api: Api, started: Invocation, limits: Limits = {})
     }
   } catch (e) {
     if (limits.signal?.aborted !== true) throw e
-    await cancel(api, started.id).catch(() => undefined)
+    // A quick action has ended in the time of a wait: asked to cancel it, the server would refuse,
+    // and the browser show the refusal in its console (P4.08a″).
+    const last = await invocation(api, started.id).catch(() => undefined)
+    if (last === undefined || !ENDS.includes(last.status)) {
+      await cancel(api, started.id).catch(() => undefined)
+    }
     throw unanswered('aborted', e)
   }
   if (now.status === 'completed') return now.output
