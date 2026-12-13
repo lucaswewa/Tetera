@@ -230,7 +230,83 @@ async function filled(page: Page) {
   }
 }
 
+/** A dataset's card opened, then its first frame in the viewer, shown. */
+async function viewing(page: Page, name: string) {
+  await page.locator('a[data-dataset]', { hasText: name }).click()
+  await page.getByRole('link', { name: 'View', exact: true }).click()
+  await shown(page)
+}
+
+/** The viewer's frame shown, and no more tiles come over ten frames drawn. */
+async function shown(page: Page) {
+  await page.locator('.deep[aria-busy="false"]').waitFor({ timeout: 30_000 })
+  await page.waitForFunction(
+    () =>
+      new Promise<boolean>((done) => {
+        const tiles = () =>
+          performance.getEntriesByType('resource').filter((one) => one.name.includes('_files/'))
+            .length
+        const before = tiles()
+        let n = 0
+        const next = () => (++n === 10 ? done(tiles() === before) : requestAnimationFrame(next))
+        requestAnimationFrame(next)
+      }),
+  )
+}
+
 const PAGES: Record<string, Record<string, Shot>> = {
+  'p4.08b2': {
+    // A burst's fifth frame, nearer, the cursor in µm and the scale bar.
+    burst: {
+      route: '#/gallery',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await page.emulateMedia({ reducedMotion: 'reduce' })
+        await act(page, '/datasets/create_project', { name: 'Liver' })
+        await act(page, '/camera/start_streaming', {})
+        await act(page, '/stage/move_to', { x: 2000, y: 2000, z: 1002 })
+        const kind = { kind: 'burst', count: 6 }
+        await act(page, '/capture/capture', { project: 'Liver', name: 'A burst', kind })
+        await idle(page)
+        await viewing(page, 'A burst')
+        const deep = page.locator('.deep')
+        await deep.focus()
+        for (let i = 0; i < 4; i++) {
+          await page.keyboard.press('PageDown')
+          await shown(page)
+        }
+        for (let i = 0; i < 2; i++) await page.keyboard.press('+')
+        await shown(page)
+        // The notices closed first: their buttons are pressed by the pointer.
+        await closeNotices(page)
+        const box = (await deep.boundingBox())!
+        await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2 + 20)
+      },
+    },
+    // A stack's plane nearest the focus, and its z.
+    stack: {
+      route: '#/gallery',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await act(page, '/datasets/create_project', { name: 'Tonsil 3' })
+        await act(page, '/camera/start_streaming', {})
+        await act(page, '/stage/move_to', { x: 2000, y: 2000, z: 1002 })
+        const pattern = { kind: 'z_range', from: 990, to: 1010, step: 5 }
+        await act(page, '/scan/scan', { project: 'Tonsil 3', name: 'A stack', pattern })
+        await idle(page)
+        await page.locator('[data-project]', { hasText: 'Tonsil 3' }).click()
+        await viewing(page, 'A stack')
+        await page.getByRole('slider', { name: 'Frame' }).focus()
+        await page.keyboard.press('ArrowRight')
+        await page.keyboard.press('ArrowRight')
+        await page.locator('[data-fact="z"]', { hasText: '1000.00' }).waitFor()
+        await shown(page)
+        await closeNotices(page)
+        const box = (await page.locator('.deep').boundingBox())!
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+      },
+    },
+  },
   'p4.08a3': {
     // A burst of twenty: what it holds, its result, its files and its frames.
     dataset: {

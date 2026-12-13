@@ -47,4 +47,4 @@ The [plan's §10](../implementation-plan.md#10-planned-adrs) lists the ADRs stil
 | [0039](0039-the-typed-client-and-live-properties.md) | The typed client and live properties | Accepted | P4.03a, amended in P4.03a′, P4.03b and P4.03b′ |
 | [0040](0040-the-preview-client.md) | The preview client | Accepted | P4.05a; amended in P4.05a′, P4.05b, P4.05b′ and P4.05b″ |
 | [0041](0041-controlling-the-instrument-from-the-app.md) | Controlling the instrument from the app | Accepted | P4.06a, amended in P4.06a′, P4.06b, P4.06b′, P4.06c, P4.06c′, P4.06c″ and P4.07b″ |
-| [0042](0042-the-viewers.md) | The viewers | Accepted | P4.08b |
+| [0042](0042-the-viewers.md) | The viewers | Accepted | P4.08b, amended in P4.08b′ |

@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { answering, response, silent, type Recorded } from '../../../test/fetch'
 import media from '../../../test/media.json'
 import type { Picture } from '../../api/media'
-import { openDeepZoom, type Layer, type Size, type View } from './deepZoom'
+import { LET_GO, openDeepZoom, type Layer, type Size, type View } from './deepZoom'
 
 /** OpenSeadragon by hand: its viewers, each the pictures added to it, as the wrapper sees them. */
 const fake = vi.hoisted(() => {
@@ -67,7 +67,11 @@ const fake = vi.hoisted(() => {
       this.destroyed = true
     }
   }
-  return { Item, Viewer, viewers: [] as Viewer[] }
+  return {
+    ...{ Item, Viewer, viewers: [] as Viewer[] },
+    /** What was said in the library's console, and the library, as the wrapper has left it. */
+    ...{ errors: [] as unknown[][], library: undefined as unknown as { console: Console } },
+  }
 })
 vi.mock('openseadragon', () => {
   const OpenSeadragon = Object.assign(
@@ -82,6 +86,7 @@ vi.mock('openseadragon', () => {
           Object.assign(this, options)
         }
       },
+      console: { error: (...args: unknown[]) => fake.errors.push(args) },
       Point: class {
         constructor(
           readonly x: number,
@@ -90,6 +95,7 @@ vi.mock('openseadragon', () => {
       },
     },
   )
+  fake.library = OpenSeadragon as unknown as typeof fake.library
   return { default: OpenSeadragon }
 })
 
@@ -189,6 +195,7 @@ describe('deep zoom', () => {
       showNavigationControl: false,
       animationTime: 0.4,
       imageLoaderLimit: 4,
+      maxTilesPerFrame: 4,
     })
     expect(wrapped({ still: true }).viewer.options.animationTime).toBe(0)
   })
@@ -208,9 +215,13 @@ describe('deep zoom', () => {
       minLevel: 8,
     })
     expect(source(0).getTileUrl(9, 2, 1)).toBe(tileOf(0, 9, '2_1'))
+    // Told of the view before anything is shown: nothing to say.
+    viewer.raise('update-viewport')
     const item = added(0)
+    item.raise('fully-loaded-change', { fullyLoaded: false })
     await flushPromises()
     expect(told.shown).toEqual([])
+    expect(told.views).toEqual([])
     expect(item.opacity).toBe(-1)
     await full(0)
     expect(item.opacity).toBe(1)
@@ -273,8 +284,11 @@ describe('deep zoom', () => {
     expect(passed.removed).toBe(true)
     expect(signalOf(tileOf(0, 8)).aborted).toBe(true)
     // Let go, not refused: the tile isn't said to have failed.
-    expect(ended).toEqual([['failed', expect.any(String)]])
+    expect(ended).toEqual([['failed', LET_GO]])
     expect(told.failed).toEqual([])
+    // Nor is one OpenSeadragon starts from its queue after.
+    expect(download(0, 8, [1, 0])).toEqual([])
+    await flushPromises()
     added(1)
     await full(1)
     expect(told.shown).toEqual([{ width: 600, height: 400 }])
@@ -375,6 +389,16 @@ describe('deep zoom', () => {
     expect([told.shown.length, item.removed]).toEqual([1, false])
   })
 
+  it('leaves out of OpenSeadragon’s console the tiles of a picture let go, and only those', () => {
+    fake.errors.length = 0
+    const said = fake.library.console
+    said.error('Tile %s failed to load: %s - error: %s', 'tile', '/a.jpg', LET_GO)
+    said.error('Tile %s failed to load: %s - error: %s', 'tile', '/b.jpg', 'refused')
+    expect(fake.errors).toEqual([
+      ['Tile %s failed to load: %s - error: %s', 'tile', '/b.jpg', 'refused'],
+    ])
+  })
+
   it('moves by the app’s keys, and lets everything go as it closes', async () => {
     const { zoom, viewer, held, added, download, signalOf } = wrapped()
     zoom.zoomBy(1.5)
@@ -396,5 +420,16 @@ describe('deep zoom', () => {
     zoom.close()
     expect(signalOf(tileOf(0, 9)).aborted).toBe(true)
     expect(viewer.destroyed).toBe(true)
+  })
+
+  it('lets go the frames read ahead as it closes', async () => {
+    const { zoom, held, added, full, signalOf } = wrapped()
+    held.add(tileOf(1, 8))
+    zoom.show(layer(0), [], [picture(1)])
+    await flushPromises()
+    added(0)
+    await full(0)
+    zoom.close()
+    expect(signalOf(tileOf(1, 8)).aborted).toBe(true)
   })
 })

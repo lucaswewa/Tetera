@@ -178,6 +178,8 @@ describe('the viewer', () => {
 
   it('goes through the frames by the buttons, the slider, and Page Up and Page Down', async () => {
     const { shown, at, press, router } = await viewer('1')
+    // None of it adds to the history.
+    const pushed = vi.spyOn(router, 'push')
     const button = (label: string) =>
       shown.findAllComponents(Button).find((b) => b.props('label') === label)!
     expect(button('Before').props('disabled')).toBe(true)
@@ -192,8 +194,7 @@ describe('the viewer', () => {
     await flushPromises()
     expect(at()).toBe('3')
     expect(button('After').props('disabled')).toBe(true)
-    // Past the last, nowhere; the history isn't added to.
-    const before = router.options.history.state.position
+    // Past the last, nowhere.
     await shown.get('.deep').trigger('keydown', { key: 'PageDown' })
     await flushPromises()
     expect(at()).toBe('3')
@@ -203,7 +204,7 @@ describe('the viewer', () => {
     await shown.get('.deep').trigger('keydown', { key: 'PageDown' })
     await flushPromises()
     expect(at()).toBe('3')
-    expect(router.options.history.state.position).toBe(before)
+    expect(pushed).not.toHaveBeenCalled()
   })
 
   it('has no slider for a dataset of one frame', async () => {
@@ -261,6 +262,10 @@ describe('the viewer', () => {
     expect(bar.attributes('aria-label')).toBe('Scale bar, 5 µm')
     expect(bar.attributes('data-length')).toBe('5')
     expect(bar.get('.bar').attributes('style')).toContain('inline-size: 83.333')
+    // 60 CSS pixels of 800 µm: 1,000 µm, which is 1 mm.
+    stub.view = { x: 0, y: 0, scale: 0.009 }
+    const { shown: mm } = await viewer('1')
+    expect(mm.get('[role="img"]').attributes('aria-label')).toBe('Scale bar, 1 mm')
     // Far off, in mm.
     stub.view = { x: 0, y: 0, scale: 0.0001 }
     const { shown: far } = await viewer('1')

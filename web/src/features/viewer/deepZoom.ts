@@ -62,6 +62,21 @@ const AT_ONCE = 4
 
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
+/** What a tile's job is failed with when its picture has been let go: not a failure. */
+export const LET_GO = 'let go'
+
+// OpenSeadragon says in its console, which is the browser's, that each tile it didn't get failed.
+// One whose picture was let go didn't; and as it starts the jobs left in its queue, they end at
+// once. Its console is given one of its own that leaves those out.
+const library = OpenSeadragon as unknown as { console: Console }
+const said = library.console
+library.console = {
+  ...said,
+  error: (...args: unknown[]) => {
+    if (!args.includes(LET_GO)) said.error(...args)
+  },
+}
+
 /** A viewer in `element`, without its library's buttons and keys, its way of moving about `still`
  * for one who wants less motion. */
 export function openDeepZoom(element: HTMLElement, api: Api, told: Told, still: boolean) {
@@ -76,6 +91,9 @@ export function openDeepZoom(element: HTMLElement, api: Api, told: Told, still: 
     navigatorAutoFade: false,
     animationTime: still ? 0 : 0.4,
     imageLoaderLimit: AT_ONCE,
+    // Its default, one tile asked for a frame drawn, takes 0.8 s over the 37 tiles of a view
+    // whose frame is developed already; four take 0.2 to 0.3 s (P4.08b′'s notes).
+    maxTilesPerFrame: AT_ONCE,
     maxZoomPixelRatio: 16,
     minZoomImageRatio: 0.5,
     visibilityRatio: 0.5,
@@ -116,9 +134,10 @@ export function openDeepZoom(element: HTMLElement, api: Api, told: Told, still: 
           had.then(
             (blob) => job.finish(blob, null, 'rasterBlob'),
             (e: unknown) => {
+              if (signal.aborted) return job.fail(LET_GO, null)
               job.fail(why(e), null)
               reject(e as Error)
-              if (!signal.aborted) told.failed(why(e))
+              told.failed(why(e))
             },
           )
         }

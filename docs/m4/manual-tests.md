@@ -704,3 +704,19 @@ The owner runs this. The agent ran it once at P4.06c″, from a script driving C
 - [ ] Start the server again — expect `frames-developed` empty. Stop it by its id — expect 8313 free.
 - [ ] `cargo test -p tetera-api --lib zoom` and `cargo test -p tetera-workflows --lib develop` — expect 23 and 7 passed.
 - [ ] **Broken on purpose:** in `crates/tetera-api/src/zoom/frames.rs`, keep each frame as if it took no bytes — expect `the_frames_used_least_lately_go_first_and_their_files_once_they_are_let_go` to fail. Put it back.
+
+## P4.08b′: The viewer
+
+- **Prerequisites:** the server built for release, `cargo build --release -p tetera-server`, and the app, `npm run build` in `web/`.
+- [ ] A release server on 8313 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, serving `web/dist`, its process's id kept. Over HTTP: make *Liver*, start the camera, capture one frame and a burst of 6, and scan a z range from 990 to 1010 µm by 5 (`scan/scan`).
+- [ ] Open `http://127.0.0.1:8313/#/gallery` at 1440 × 900. Open the single frame's card and press *View* — expect `/view/1`, *Frame 1 of 1*, the frame within a second, a navigator, and a scale bar.
+- [ ] Focus the picture and press plus until it is near — expect the scale bar shorter, to 0.5 µm. Move the pointer over it — expect where it is in µm, to a tenth. Press 0 — expect the whole frame again. Drag it, and use the wheel — expect it to move and zoom.
+- [ ] Open the burst's card and press its third frame's number — expect `/view/3`, *Frame 3 of 6*. Wait a moment, and press Page Down — expect frame 4 within a third of a second, as it was read ahead. Press Page Up — expect frame 3.
+- [ ] Focus the slider, press Home, then focus the picture and press Page Down five times at once — expect frame 6, with *After* disabled. In the network panel, expect the frames passed given up.
+- [ ] Open the z range's card and press *View* — expect *Frame 1 of 5*, z *990.00 µm*. The slider's right arrow — expect z *995.00 µm*; End — expect *1010.00 µm*.
+- [ ] Go to `#/gallery/<the z range's id>/view/99` — expect *The dataset has no frame 99.* Press *Back to …* — expect the dataset's page.
+- [ ] Nothing in the console throughout.
+- [ ] Stop the server by its id — expect 8313 free.
+- [ ] In `web/`, `npm test` — expect 966 passed. `npx playwright test e2e/viewer.spec.ts` — expect 4 passed.
+- [ ] `npm run screenshots -- p4.08b2` — expect a burst's frame and a stack's plane, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `web/src/features/viewer/deepZoom.ts`, let the frame shown go as soon as another is asked for — expect `npx playwright test e2e/viewer.spec.ts` to fail at *the frame shown stays until the next one's tiles have come*. Put it back.
