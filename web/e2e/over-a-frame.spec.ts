@@ -152,7 +152,9 @@ labelledTest.describe('what lies over a frame', () => {
     await page.goto(`${server.url}/#/gallery/${result!.dataset.id}`)
     await page.locator('[data-artifacts]').getByRole('link', { name: 'View it' }).click()
     await expect(page).toHaveURL(/\/view\/[0-9a-f-]{36}$/)
-    await expect(page.getByRole('heading', { name: 'labels', exact: true })).toBeVisible()
+    await expect(
+      page.getByRole('heading', { name: 'labels, of frame 1', exact: true }),
+    ).toBeVisible()
     await expect(deep(page)).toHaveAttribute('aria-busy', 'false')
     await expect(deep(page)).toHaveAttribute('data-shown', /"labels"/)
   })
