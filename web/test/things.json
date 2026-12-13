@@ -1022,7 +1022,24 @@
           ]
         }
       },
-      "actions": {}
+      "actions": {},
+      "events": {
+        "changed": {
+          "description": "Every change to what the store has: a project or a dataset made, renamed or deleted, or a\ndataset's files added to. It says what to read again.",
+          "title": "Every change to what the store has: a project or a dataset made, renamed or deleted, or a",
+          "forms": [
+            {
+              "href": "/datasets/changed",
+              "op": ["subscribeevent", "unsubscribeevent"],
+              "subprotocol": "sse"
+            },
+            {
+              "href": "ws://localhost:8311/datasets/ws",
+              "op": ["subscribeevent"]
+            }
+          ]
+        }
+      }
     },
     "system": {
       "id": "urn:uuid:092f4ec6-afd3-5062-b2a6-fbb9c6742e73",
