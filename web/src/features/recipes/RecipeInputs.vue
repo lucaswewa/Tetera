@@ -9,9 +9,14 @@ import { useEditor } from './editor'
 import { stableKeys } from './keys'
 import PartName from './PartName.vue'
 import PortTypeChooser from './PortTypeChooser.vue'
+import ProblemList from './ProblemList.vue'
 import { freeId, renamedInput, withInput, withoutInput, type PortType, type Recipe } from './recipe'
 
-const props = defineProps<{ recipe: Recipe }>()
+const props = defineProps<{
+  recipe: Recipe
+  /** The check's problems, by input. */
+  problems: ReadonlyMap<string, readonly string[]>
+}>()
 const { t } = useI18n()
 const editor = useEditor()
 const list = useTemplateRef('list')
@@ -59,6 +64,7 @@ function rename(from: string, to: string): void {
           :label="t('recipes.removeInput', { name })"
           @click="editor.edit((r) => withoutInput(r, name))"
         />
+        <ProblemList class="full" :problems="problems.get(name) ?? []" />
       </li>
     </ul>
     <Button class="add" icon="add" :label="t('recipes.addInput')" @click="add" />
@@ -83,6 +89,10 @@ li {
   flex-wrap: wrap;
   align-items: end;
   gap: var(--space-2);
+}
+
+.full {
+  flex-basis: 100%;
 }
 
 h3 {

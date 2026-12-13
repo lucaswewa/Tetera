@@ -2,17 +2,25 @@
 // user's with when each changed, kept current; a recipe opened at its address, in running order, and
 // one begun from nothing; its inputs added, renamed and retyped; steps added from the palette,
 // renamed, moved by button and by key, and removed, what is left unfed marked; outputs renamed and
-// removed; and undo and redo, by button and by key, the focus kept on what is edited.
+// removed; and undo and redo, by button and by key, the focus kept on what is edited. A step fed
+// and set (P4.09a″). The recipe checked once the edits pause, each problem where it is; saved, as
+// another, and deleted; and changes not dropped without asking (P4.09a‴).
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { createPinia } from 'pinia'
+import { createPinia, disposePinia, type Pinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { pipelineWorld, savedOf } from '../../../test/pipeline'
 import { STOCK_RECIPES } from '../../../test/recipes'
+import Button from '../../ui/Button.vue'
+import NameDialog from '../../ui/NameDialog.vue'
 import Select from '../../ui/Select.vue'
+import TextField from '../../ui/TextField.vue'
+import { PAUSE } from './check'
 import { EVERY } from './library'
+import type { Problem, Recipe } from './recipe'
+import RecipeEditor from './RecipeEditor.vue'
 import RecipesTab from './RecipesTab.vue'
 
 const strings = () =>
@@ -55,7 +63,30 @@ const strings = () =>
           undo: 'undo',
           redo: 'redo',
           palette: { none: 'no match', unavailable: 'unavailable: {why}' },
+          save: 'save',
+          saveAs: 'save as',
+          delete: 'delete',
+          name: 'name',
+          summary: 'summary',
+          why: {
+            saving: 'saving',
+            checking: 'checking',
+            unchecked: 'unchecked: {why}',
+            problems: 'a problem | {n} problems',
+            unnamed: 'unnamed',
+            malformed: 'malformed',
+            stock: 'stock name',
+            taken: 'name taken',
+            saved: 'as saved',
+          },
+          unsaved: 'unsaved: {why}',
+          undeleted: 'undeleted: {why}',
+          saveAsDialog: { title: 'save as?', description: 'a copy' },
+          deleteDialog: { title: 'delete {name}?', description: 'gone for good' },
+          leave: { title: 'drop {name}?', description: 'unsaved', confirm: 'drop' },
+          problemsIn: 'a problem | {n} problems',
         },
+        overlays: { cancel: 'cancel' },
       },
     },
     missingWarn: false,
@@ -70,6 +101,9 @@ beforeEach(
     }),
 )
 afterEach(() => void vi.useRealTimers())
+// Each test's stores gone with it, and the listeners they put on the window.
+const pinias: Pinia[] = []
+afterEach(() => pinias.splice(0).forEach(disposePinia))
 
 /** The tab at `path` over a server by hand. */
 async function tab(world = pipelineWorld(), path = '/workspace') {
@@ -78,12 +112,14 @@ async function tab(world = pipelineWorld(), path = '/workspace') {
     routes: [{ path: '/workspace/:recipe?', name: 'workspace', component: RecipesTab }],
   })
   await router.push(path)
+  const pinia = createPinia()
+  pinias.push(pinia)
   const shown = mount(defineComponent({ render: () => h(RouterView) }), {
-    global: { plugins: [strings(), createPinia(), router], provide: world.provide },
+    global: { plugins: [strings(), pinia, router], provide: world.provide },
     attachTo: document.body,
   })
   await flushPromises()
-  return { world, router, shown, ...parts(shown) }
+  return { world, router, shown, asked: world.asked, checked: world.checked, ...parts(shown) }
 }
 
 function parts(shown: VueWrapper) {
@@ -632,5 +668,346 @@ describe('a step fed and set', () => {
     const latest = await tab(unsaid, '/workspace/crop and measure')
     expect(latest.shown.get(version).getComponent(Select).props('modelValue')).toBe('latest')
     expect(latest.shown.find('[data-step="measure"] .version').exists()).toBe(false)
+  })
+})
+
+describe('checked and saved', () => {
+  /** What the save bar says, and whether each of its buttons can be pressed. */
+  const bar = (shown: VueWrapper) => ({
+    why: shown.get('#recipe-unsavable').text(),
+    save: shown.get('.saving').findAll('button')[0]!.attributes('disabled') === undefined,
+    saveAs: shown.get('.saving').findAll('button')[1]!.attributes('disabled') === undefined,
+  })
+  /** The edits paused for long enough to be checked, and the check answered. */
+  const paused = async () => {
+    await vi.advanceTimersByTimeAsync(PAUSE)
+    await flushPromises()
+  }
+  /** A button of the page's or of its dialogs', which are drawn outside it, pressed: the last of
+   * that label, a dialog's before the page's. */
+  const pressed = async (shown: VueWrapper, label: string) => {
+    await shown
+      .findAllComponents(Button)
+      .filter((one) => one.props('label') === label)
+      .at(-1)!
+      .trigger('click')
+    await flushPromises()
+  }
+  const dialog = () => document.querySelector('[role="alertdialog"], [role="dialog"]')
+  const problem = (place: Problem['place'], message: string): Problem => ({
+    at: '',
+    message,
+    place,
+  })
+  const summary = async (shown: VueWrapper, text: string) => {
+    const field = shown.findAll('.about input')[1]!
+    await field.setValue(text)
+    await field.trigger('change')
+    await flushPromises()
+  }
+
+  it('is checked once the edits pause, and only the latest answer is kept', async () => {
+    const { world, checked, shown } = await tab(pipelineWorld(), '/workspace/denoise')
+    expect(checked()).toHaveLength(0)
+    expect(bar(shown).why).toBe('checking')
+    await vi.advanceTimersByTimeAsync(PAUSE - 1)
+    expect(checked()).toHaveLength(0)
+    await paused()
+    expect(checked().map(({ name }) => name)).toEqual(['denoise'])
+    expect(shown.find('.counted').exists()).toBe(false)
+    // Three edits, each before the pause is over: one check, of the last.
+    for (const text of ['a', 'ab', 'abc']) {
+      await summary(shown, text)
+      await vi.advanceTimersByTimeAsync(PAUSE - 100)
+    }
+    expect(checked()).toHaveLength(1)
+    await paused()
+    expect(checked().map(({ summary }) => summary)).toEqual([STOCK_RECIPES.denoise!.summary, 'abc'])
+    // Answers that come after a later one is asked, problems or a refusal: dropped.
+    world.world.problems = (recipe) => {
+      if (recipe.summary === 'refused') throw new Error('unavailable: busy')
+      return recipe.summary === 'slow' ? [problem({ kind: 'recipe' }, 'slow one')] : []
+    }
+    for (const slow of ['slow', 'refused']) {
+      let late = () => undefined as void
+      world.world.checksAfter = [new Promise<void>((done) => (late = done))]
+      await summary(shown, slow)
+      await paused()
+      expect(bar(shown).why).toBe('checking')
+      await summary(shown, 'quick')
+      await paused()
+      late()
+      await flushPromises()
+      expect(shown.find('.recipe-problems').exists()).toBe(false)
+      expect(bar(shown).why).toBe('stock name')
+    }
+    // A check refused: said, and nothing saved; and gone at the next check.
+    await summary(shown, 'refused')
+    await paused()
+    expect(bar(shown)).toMatchObject({
+      why: 'unchecked: unavailable: busy',
+      save: false,
+      saveAs: false,
+    })
+    await summary(shown, 'fine')
+    await paused()
+    expect(bar(shown).why).toBe('stock name')
+    // The editor gone before the edits pause: nothing asked.
+    await summary(shown, 'gone')
+    shown.unmount()
+    await paused()
+    expect(checked().at(-1)!.summary).toBe('fine')
+  })
+
+  it('shows each problem where it is, a port or an output the editor marks left to its mark', async () => {
+    const world = pipelineWorld()
+    world.world.problems = () => [
+      problem({ kind: 'recipe' }, 'whole'),
+      problem({ kind: 'input', name: 'frame' }, 'frame wrong'),
+      problem({ kind: 'input', name: 'frame' }, 'and again'),
+      problem({ kind: 'node', node: 'crop' }, 'crop wrong'),
+      problem({ kind: 'port', node: 'measure', port: 'image' }, 'measure fed wrong'),
+      problem({ kind: 'parameters', node: 'crop', pointer: '/width' }, 'too narrow'),
+      problem({ kind: 'parameters', node: 'crop', pointer: '' }, 'all wrong'),
+      problem({ kind: 'parameters', node: 'crop', pointer: null }, 'somewhere'),
+      problem({ kind: 'parameters', node: 'measure', pointer: null }, 'says not where'),
+      problem({ kind: 'output', name: 'statistics' }, 'statistics wrong'),
+      problem({ kind: 'output', name: 'cropped' }, 'cropped wrong'),
+    ]
+    const { shown, press } = await tab(world, '/workspace/crop and measure')
+    await paused()
+    const at = (selector: string) =>
+      shown.findAll(`${selector} .problems li`).map((li) => li.text())
+    expect(at('.recipe-editor > ')).toEqual(['whole'])
+    expect(at('[data-input="frame"]')).toEqual(['frame wrong', 'and again'])
+    expect(at('[data-step="crop"] >')).toEqual(['crop wrong'])
+    expect(at('[data-step="measure"] [data-port="image"]')).toEqual(['measure fed wrong'])
+    expect(at('[data-output="statistics"]')).toEqual(['statistics wrong'])
+    expect(at('[data-output="cropped"]')).toEqual(['cropped wrong'])
+    // A parameter's at its field, the whole's above the form, both counted where it is shut.
+    const crop = shown.get('[data-parameters="crop"]')
+    expect(crop.get('summary').text()).toContain('3 problems')
+    expect(crop.get('[data-field="width"]').text()).toContain('too narrow')
+    expect(crop.get('[data-field="x"]').find('.error').exists()).toBe(false)
+    expect(crop.findAll('.problem').map((one) => one.text())).toEqual(['all wrong', 'somewhere'])
+    // A node without a form: its problems under its parameters.
+    expect(at('[data-step="measure"]').at(-1)).toBe('says not where')
+    expect(bar(shown).why).toBe('11 problems')
+    // The crop removed: what fed measure is marked, and the check's words there aren't shown.
+    await press('remove crop')
+    await paused()
+    expect(shown.findAll('[data-step="measure"] [data-port="image"] .problems')).toHaveLength(0)
+    expect(shown.find('[data-step="measure"] [data-port="image"] .why').exists()).toBe(true)
+    expect(shown.find('[data-output="cropped"] .problems').exists()).toBe(false)
+    expect(shown.find('[data-output="cropped"] .why').exists()).toBe(true)
+  })
+
+  it('says why it can’t be saved under its name, while it can’t', async () => {
+    const world = pipelineWorld()
+    world.world.recipes.push(savedOf({ ...STOCK_RECIPES.denoise!, name: 'mine' }))
+    const { shown, name } = await tab(world, '/workspace/denoise')
+    await paused()
+    expect(bar(shown)).toEqual({ why: 'stock name', save: false, saveAs: true })
+    const rename = async (text: string) => {
+      await name('.about', text)
+      await paused()
+      return bar(shown)
+    }
+    expect((await rename('')).why).toBe('unnamed')
+    expect((await rename(' padded')).why).toBe('malformed')
+    expect((await rename('padded ')).why).toBe('malformed')
+    expect((await rename('x'.repeat(65))).why).toBe('malformed')
+    expect((await rename('tab\there')).why).toBe('malformed')
+    expect((await rename('raw-to-colour')).why).toBe('stock name')
+    expect((await rename('mine')).why).toBe('name taken')
+    expect(await rename('x'.repeat(64))).toEqual({ why: '', save: true, saveAs: true })
+    expect(await rename('😀'.repeat(64))).toEqual({ why: '', save: true, saveAs: true })
+    expect(await rename('ours')).toEqual({ why: '', save: true, saveAs: true })
+    // A problem: neither can save.
+    world.world.problems = () => [problem({ kind: 'recipe' }, 'whole')]
+    expect(await rename('ours, again')).toEqual({ why: 'a problem', save: false, saveAs: false })
+    // One of the user's, as it was saved: nothing to save.
+    const mine = await tab(world, '/workspace/mine')
+    world.world.problems = () => []
+    await paused()
+    expect(bar(mine.shown)).toEqual({ why: 'as saved', save: false, saveAs: true })
+  })
+
+  it('is saved under its name, or as another, which its address then is', async () => {
+    const world = pipelineWorld()
+    world.world.recipes.push(savedOf({ ...STOCK_RECIPES.denoise!, name: 'mine' }))
+    const { shown, router, asked, press } = await tab(world, '/workspace/mine')
+    await summary(shown, 'Mine now.')
+    await paused()
+    await pressed(shown, 'save')
+    const saves = () =>
+      asked
+        .filter((one) => one.startsWith('POST /pipeline/save_recipe '))
+        .map((one) => (JSON.parse(one.slice(27)) as { recipe: Recipe }).recipe)
+    expect(saves().map(({ name, summary }) => [name, summary])).toEqual([['mine', 'Mine now.']])
+    await paused()
+    expect(bar(shown).why).toBe('as saved')
+    // Refused by the server: said.
+    world.world.refusesSaving = 'unavailable: disk full'
+    await summary(shown, 'Mine, again.')
+    await paused()
+    await pressed(shown, 'save')
+    expect(shown.get('.recipe-editor > .refused').text()).toBe('unsaved: unavailable: disk full')
+    world.world.refusesSaving = undefined
+    // Saved, held: said, and pressed again, saved once.
+    let saved = () => undefined as void
+    world.world.saveAfter = new Promise<void>((done) => (saved = done))
+    await pressed(shown, 'save')
+    expect(shown.find('.recipe-editor > .refused').exists()).toBe(false)
+    expect(bar(shown)).toMatchObject({ why: 'saving', save: false, saveAs: false })
+    document.querySelector<HTMLButtonElement>('.saving button')!.removeAttribute('disabled')
+    await pressed(shown, 'save')
+    saved()
+    world.world.saveAfter = undefined
+    await flushPromises()
+    expect(saves().map(({ summary }) => summary)).toEqual([
+      'Mine now.',
+      'Mine, again.',
+      'Mine, again.',
+    ])
+    await summary(shown, 'Mine, again and again.')
+    await paused()
+    // As another: a name taken refused at the dialog's field, then a free one.
+    await pressed(shown, 'save as')
+    const field = () => shown.getComponent(NameDialog).getComponent(TextField)
+    expect(field().props('modelValue')).toBe('mine')
+    for (const [name, why] of [
+      ['denoise', 'name taken'],
+      ['', 'unnamed'],
+      [' x', 'malformed'],
+    ]) {
+      await field().setValue(name)
+      await pressed(shown, 'save')
+      expect(dialog()!.textContent).toContain(why)
+    }
+    const editing = shown.findComponent(RecipeEditor).vm.$.uid
+    await field().setValue('copy')
+    await pressed(shown, 'save')
+    await flushPromises()
+    expect(dialog()).toBeNull()
+    expect(saves().at(-1)).toMatchObject({ name: 'copy', summary: 'Mine, again and again.' })
+    expect(router.currentRoute.value.params.recipe).toBe('copy')
+    expect(shown.get('#recipe-heading').text()).toBe('copy')
+    // The same editor all along: nothing remade as the address followed.
+    expect(shown.findComponent(RecipeEditor).vm.$.uid).toBe(editing)
+    await paused()
+    expect(bar(shown).why).toBe('as saved')
+    // Undone, the name is the old one again, and there are changes.
+    await press('undo')
+    await paused()
+    expect(shown.get('#recipe-heading').text()).toBe('mine')
+    expect(bar(shown).why).toBe('name taken')
+    // The old name opened again, slowly: the copy isn't shown at its address meanwhile.
+    let read = () => undefined as void
+    world.world.slow.mine = new Promise<void>((done) => (read = done))
+    await press('redo')
+    await pressed(shown, 'save')
+    await router.push('/workspace/mine')
+    await flushPromises()
+    expect(shown.find('.recipe-editor').exists()).toBe(false)
+    read()
+    await flushPromises()
+    expect(shown.get('#recipe-heading').text()).toBe('mine')
+  })
+
+  it('saves one begun from nothing, which its address then is', async () => {
+    const { shown, router, press, name } = await tab()
+    await press('new')
+    await name('.about', 'fresh')
+    await paused()
+    const editing = shown.findComponent(RecipeEditor).vm.$.uid
+    await pressed(shown, 'save')
+    await flushPromises()
+    expect(shown.findComponent(RecipeEditor).vm.$.uid).toBe(editing)
+    expect(router.currentRoute.value.params.recipe).toBe('fresh')
+    expect(shown.get('#recipe-heading').text()).toBe('fresh')
+  })
+
+  it('deletes one of the user’s, asking first; Tetera’s own can’t be', async () => {
+    const world = pipelineWorld()
+    world.world.recipes.push(savedOf({ ...STOCK_RECIPES.denoise!, name: 'mine' }))
+    const { shown, router, asked } = await tab(world, '/workspace/mine')
+    await pressed(shown, 'delete')
+    expect(dialog()!.textContent).toContain('delete mine?')
+    await pressed(shown, 'cancel')
+    expect(dialog()).toBeNull()
+    expect(asked.some((one) => one.startsWith('POST /pipeline/delete_recipe'))).toBe(false)
+    // Refused: said, and still open.
+    world.world.refusesSaving = 'unavailable: locked'
+    await pressed(shown, 'delete')
+    await pressed(shown, 'delete')
+    expect(shown.get('.recipe-editor > .refused').text()).toBe('undeleted: unavailable: locked')
+    world.world.refusesSaving = undefined
+    await pressed(shown, 'delete')
+    await pressed(shown, 'delete')
+    expect(asked.filter((one) => one.startsWith('POST /pipeline/delete_recipe'))).toEqual([
+      'POST /pipeline/delete_recipe {"name":"mine"}',
+      'POST /pipeline/delete_recipe {"name":"mine"}',
+    ])
+    expect(world.world.recipes.some(({ listed }) => listed.name === 'mine')).toBe(false)
+    expect(router.currentRoute.value.params.recipe ?? '').toBe('')
+    expect(shown.find('.recipe-editor').exists()).toBe(false)
+    // Tetera's own: no delete.
+    await router.push('/workspace/denoise')
+    await flushPromises()
+    expect(shown.findAllComponents(Button).some((one) => one.props('label') === 'delete')).toBe(
+      false,
+    )
+  })
+
+  it('asks before changes are dropped: by another recipe, by a new one, and by the page', async () => {
+    const world = pipelineWorld()
+    world.world.recipes.push(savedOf({ ...STOCK_RECIPES.denoise!, name: 'mine' }))
+    const { shown, router, press } = await tab(world, '/workspace/mine')
+    const unloading = () => {
+      const event = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    expect(unloading()).toBe(false)
+    // Another recipe, with nothing changed: no question.
+    await router.push('/workspace/denoise')
+    await flushPromises()
+    expect(dialog()).toBeNull()
+    await router.push('/workspace/mine')
+    await flushPromises()
+    await summary(shown, 'changed')
+    expect(unloading()).toBe(true)
+    await router.push('/workspace/denoise')
+    await flushPromises()
+    expect(dialog()!.textContent).toContain('drop mine?')
+    expect(router.currentRoute.value.params.recipe).toBe('mine')
+    await pressed(shown, 'cancel')
+    expect(shown.findAll('.about input')[1]!.element).toHaveProperty('value', 'changed')
+    // The Workspace's own address: back to the recipe, changes and all, without a question.
+    await router.push('/workspace')
+    await flushPromises()
+    expect(dialog()).toBeNull()
+    expect(router.currentRoute.value.params.recipe).toBe('mine')
+    expect(shown.findAll('.about input')[1]!.element).toHaveProperty('value', 'changed')
+    await router.push('/workspace/denoise')
+    await flushPromises()
+    await pressed(shown, 'drop')
+    await flushPromises()
+    expect(router.currentRoute.value.params.recipe).toBe('denoise')
+    expect(shown.get('#recipe-heading').text()).toBe('denoise')
+    expect(unloading()).toBe(false)
+    // A new one, over changes: asked, and begun once they are dropped.
+    await summary(shown, 'changed too')
+    await press('new')
+    expect(dialog()!.textContent).toContain('drop denoise?')
+    await pressed(shown, 'drop')
+    await flushPromises()
+    expect(router.currentRoute.value.params.recipe ?? '').toBe('')
+    expect(shown.get('#recipe-heading').text()).toBe('untitled')
+    // Undone back to how it was saved: nothing to drop.
+    await summary(shown, 'x')
+    await press('undo')
+    expect(unloading()).toBe(false)
   })
 })

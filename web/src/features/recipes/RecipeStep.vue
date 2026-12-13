@@ -10,8 +10,10 @@ import Icon from '../../ui/Icon.vue'
 import IconButton from '../../ui/IconButton.vue'
 import Select, { type Option } from '../../ui/Select.vue'
 import PartName from './PartName.vue'
+import type { StepProblems } from './check'
 import type { Entry, Source } from './ports'
 import type { Step, Unfed } from './recipe'
+import ProblemList from './ProblemList.vue'
 import SourceChooser from './SourceChooser.vue'
 import StepParameters from './StepParameters.vue'
 
@@ -30,6 +32,8 @@ const props = defineProps<{
   versions: readonly number[]
   /** Whether another step, or an input, has `id`. */
   taken: (id: string) => boolean
+  /** The check's problems with it. */
+  problems: StepProblems
 }>()
 const emit = defineEmits<{
   rename: [id: string]
@@ -132,13 +136,16 @@ const ports = computed(() =>
             optional
             @feed="emit('feed', port.name, $event)"
           />
+          <ProblemList :problems="problems.ports.get(port.name) ?? []" />
         </dd>
       </template>
     </dl>
+    <ProblemList :problems="problems.own" />
     <StepParameters
       :id="step.id"
       :params="step.params"
       :entry="entry"
+      :problems="problems.parameters"
       @set="emit('params', $event)"
     />
   </li>

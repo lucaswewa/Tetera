@@ -9,6 +9,7 @@ import IconButton from '../../ui/IconButton.vue'
 import { useEditor } from './editor'
 import { stableKeys } from './keys'
 import PartName from './PartName.vue'
+import ProblemList from './ProblemList.vue'
 import type { Source } from './ports'
 import { renamedOutput, withOutput, withoutOutput, type Recipe, type Unfed } from './recipe'
 import SourceChooser from './SourceChooser.vue'
@@ -19,6 +20,8 @@ const props = defineProps<{
   unfed: ReadonlyMap<string, Unfed>
   /** What may feed an output: the steps' outputs whose types are known. */
   sources: readonly Source[]
+  /** The check's problems, by output. */
+  problems: ReadonlyMap<string, readonly string[]>
 }>()
 const { t } = useI18n()
 const editor = useEditor()
@@ -78,6 +81,7 @@ async function add(): Promise<void> {
           :label="t('recipes.removeOutput', { name: output.name })"
           @click="editor.edit((r) => withoutOutput(r, output.name))"
         />
+        <ProblemList class="full" :problems="problems.get(output.name) ?? []" />
       </li>
     </ul>
     <Button
@@ -108,6 +112,10 @@ li {
   flex-wrap: wrap;
   align-items: end;
   gap: var(--space-2) var(--space-3);
+}
+
+.full {
+  flex-basis: 100%;
 }
 
 h3 {

@@ -130,6 +130,15 @@ function changedStep(recipe: Recipe, id: string, change: (one: Step) => Step): R
   return { ...recipe, nodes: recipe.nodes.map((one) => (one.id === id ? change(one) : one)) }
 }
 
+/** What is wrong with `name` as a recipe's, as the server has it: none, `unnamed`, or `malformed`,
+ * past 64 characters, beginning or ending with a space, or holding a control character. */
+export function nameFault(name: string): 'unnamed' | 'malformed' | undefined {
+  if (name === '') return 'unnamed'
+  const fine =
+    [...name].length <= 64 && !name.startsWith(' ') && !name.endsWith(' ') && !/\p{Cc}/u.test(name)
+  return fine ? undefined : 'malformed'
+}
+
 /** Step `id`'s parameters, `params`: the same recipe if they are what it has. */
 export const withParams = (recipe: Recipe, id: string, params: unknown): Recipe =>
   JSON.stringify(step(recipe, id)?.params) === JSON.stringify(params)

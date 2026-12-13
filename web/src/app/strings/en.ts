@@ -827,6 +827,38 @@ export default {
     outputFrom: 'What feeds {name}',
     addOutput: 'Add an output',
     json: 'The recipe as JSON',
+    save: 'Save',
+    saveAs: 'Save as…',
+    delete: 'Delete',
+    why: {
+      saving: 'Saving…',
+      checking: 'Being checked…',
+      unchecked: "It couldn't be checked: {why}",
+      problems:
+        'It has a problem, shown where it is. | It has {n} problems, each shown where it is.',
+      unnamed: 'Give it a name first.',
+      malformed:
+        "A recipe's name is 1 to 64 characters, without control characters, and doesn't begin or end with a space.",
+      stock: "One of Tetera's own has this name: save it as another.",
+      taken: 'Another recipe has this name.',
+      saved: 'Nothing to save: it is as it was saved.',
+    },
+    unsaved: "It couldn't be saved: {why}",
+    undeleted: "It couldn't be deleted: {why}",
+    saveAsDialog: {
+      title: 'Save as',
+      description: 'A copy of it under another name, which then opens.',
+    },
+    deleteDialog: {
+      title: 'Delete {name}?',
+      description: "It is deleted from the library, and can't be brought back.",
+    },
+    leave: {
+      title: 'Drop the changes to {name}?',
+      description: "They haven't been saved, and opening another recipe drops them.",
+      confirm: 'Drop them',
+    },
+    problemsIn: 'a problem | {n} problems',
     palette: {
       title: 'Add a step',
       about: 'Choose the node the step runs. It is added at the end.',

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // A step's parameters (P4.09a″), by a form from its node's schema (P4.07c), in a disclosure that
 // shows them as they are. What is typed is the form's own until it lacks nothing; then it is an
-// edit. The form follows the step's parameters as an undo changes them.
+// edit. The form follows the step's parameters as an undo changes them. The check's problems with
+// them (P4.09a‴) are at the fields they name, and counted in the summary, so they are seen shut.
 import { computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -14,8 +15,10 @@ import {
   type Schema,
   type Value,
 } from '../../ui/schema/schema'
+import Icon from '../../ui/Icon.vue'
 import SchemaForm from '../../ui/schema/SchemaForm.vue'
 import type { Entry } from './ports'
+import ProblemList from './ProblemList.vue'
 
 const props = defineProps<{
   /** Its step's id. */
@@ -23,6 +26,8 @@ const props = defineProps<{
   params: unknown
   /** Its node's entry, if the catalogue has it: without one, the parameters are only shown. */
   entry: Entry | undefined
+  /** The check's problems with them, each at a JSON Pointer. */
+  problems: readonly { pointer: string; message: string }[]
 }>()
 const emit = defineEmits<{ set: [params: unknown] }>()
 const { t } = useI18n()
@@ -59,12 +64,18 @@ function typed(now: Value): void {
     <summary>
       <span>{{ t('recipes.parameters') }}</span>
       <code>{{ shown }}</code>
+      <span v-if="problems.length > 0" class="counted">
+        <Icon name="warning" />{{
+          t('recipes.problemsIn', { n: problems.length }, problems.length)
+        }}
+      </span>
     </summary>
     <SchemaForm
       class="form"
       :model-value="draft"
       :field="field"
       :label="t('recipes.parametersOf', { id })"
+      :problems="problems"
       @update:model-value="typed"
     />
     <p v-if="lacking.length > 0" class="lacking" role="status">
@@ -76,6 +87,7 @@ function typed(now: Value): void {
     <span v-if="none">{{ t('recipes.noParameters') }}</span>
     <code v-else>{{ shown }}</code>
   </p>
+  <ProblemList v-if="!(field && !none)" :problems="problems.map(({ message }) => message)" />
 </template>
 
 <style scoped>
@@ -114,6 +126,13 @@ summary code,
 
 .form {
   max-inline-size: 32rem;
+}
+
+.counted {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  color: var(--warning);
 }
 
 .lacking {

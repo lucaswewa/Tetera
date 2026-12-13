@@ -6,22 +6,29 @@
 // is. Undo and Redo by their buttons, or Ctrl+Z, and
 // Ctrl+Shift+Z or Ctrl+Y, anywhere in it but a text field, which keeps its own. The focus follows
 // what is edited: a step moved, the step after one removed, a step added; and the heading once
-// what had it is gone.
-import { computed, nextTick, ref, useTemplateRef } from 'vue'
+// what had it is gone. Checked by the server once the edits pause, each problem shown at its place
+// (P4.09a‴); saved under its name, or as another, and deleted, asking first. *Save* is disabled,
+// with the reason, while the server would refuse it.
+import { computed, nextTick, ref, toRef, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
+import AlertDialog from '../../ui/AlertDialog.vue'
 import Button from '../../ui/Button.vue'
 import Field from '../../ui/Field.vue'
 import IconButton from '../../ui/IconButton.vue'
+import NameDialog from '../../ui/NameDialog.vue'
 import TextField from '../../ui/TextField.vue'
+import { placed, useCheck, type StepProblems } from './check'
 import { useEditor } from './editor'
 import { stableKeys } from './keys'
-import { useCatalogue } from './library'
+import { useCatalogue, type Listed } from './library'
 import NodePalette from './NodePalette.vue'
 import { entryOf, outputSources, sourcesFor, type Source } from './ports'
 import {
   fed,
   freeId,
   movedStep,
+  nameFault,
   named,
   renamedStep,
   summarised,
@@ -33,6 +40,7 @@ import {
   type Recipe,
   type Unfed,
 } from './recipe'
+import ProblemList from './ProblemList.vue'
 import RecipeInputs from './RecipeInputs.vue'
 import RecipeJson from './RecipeJson.vue'
 import RecipeOutputs from './RecipeOutputs.vue'
@@ -42,8 +50,11 @@ const props = defineProps<{
   recipe: Recipe
   /** Whether it is one of Tetera's own. */
   stock: boolean
+  /** The library's recipes, as last read. */
+  library: readonly Listed[]
 }>()
 const { t } = useI18n()
+const router = useRouter()
 const editor = useEditor()
 const catalogue = useCatalogue()
 const heading = useTemplateRef('heading')
@@ -65,6 +76,72 @@ const marks = computed(() => {
   return { ports, outputs }
 })
 const NONE: ReadonlyMap<string, Unfed> = new Map()
+
+const check = useCheck(toRef(props, 'recipe'))
+/** The check's problems, each where it is shown. */
+const where = computed(() => placed(check.problems.value, marks.value))
+const NO_PROBLEMS: StepProblems = { own: [], ports: new Map(), parameters: [] }
+
+/** Why it can't be saved under its name, if it can't: what the server would refuse first, and what
+ * would keep *Save as* from saving too. */
+const unsavable = computed(() => {
+  const { name } = props.recipe
+  const others = props.library.filter((one) => one.name === name)
+  if (editor.saving) return t('recipes.why.saving')
+  if (check.failed.value !== undefined)
+    return t('recipes.why.unchecked', { why: check.failed.value })
+  if (!check.checked.value) return t('recipes.why.checking')
+  const n = check.problems.value.length
+  if (n > 0) return t('recipes.why.problems', { n }, n)
+  const fault = nameFault(name)
+  if (fault !== undefined) return t(`recipes.why.${fault}`)
+  if (others.some(({ stock }) => stock)) return t('recipes.why.stock')
+  if (name !== editor.name && others.length > 0) return t('recipes.why.taken')
+  if (!editor.unsaved) return t('recipes.why.saved')
+  return undefined
+})
+/** Whether *Save as* waits: for the check, or for what is being saved. */
+const waits = computed(
+  () =>
+    editor.saving ||
+    check.failed.value !== undefined ||
+    !check.checked.value ||
+    check.problems.value.length > 0,
+)
+/** Whether it is one of the user's, saved: one that can be deleted. */
+const deletable = computed(() => editor.name !== undefined && !props.stock)
+/** Why the last save or deletion was refused, if it was. */
+const refused = ref<string>()
+const naming = ref(false)
+const deleting = ref(false)
+
+async function save(): Promise<void> {
+  refused.value = undefined
+  try {
+    await editor.save()
+  } catch (e) {
+    refused.value = t('recipes.unsaved', { why: e instanceof Error ? e.message : String(e) })
+  }
+}
+
+/** Saved as `name`, which is refused at the dialog's field if it is wrong, or taken. */
+async function saveAs(name: string): Promise<void> {
+  const fault = nameFault(name)
+  if (fault !== undefined) throw new Error(t(`recipes.why.${fault}`))
+  if (props.library.some((one) => one.name === name)) throw new Error(t('recipes.why.taken'))
+  refused.value = undefined
+  await editor.save(name)
+}
+
+async function erase(): Promise<void> {
+  refused.value = undefined
+  try {
+    await editor.remove()
+    await router.push({ name: 'workspace' })
+  } catch (e) {
+    refused.value = t('recipes.undeleted', { why: e instanceof Error ? e.message : String(e) })
+  }
+}
 
 /** What may feed each step's inputs, by step and port: P4.09a's filter. */
 const sources = computed(() => {
@@ -186,6 +263,25 @@ function shortcut(event: KeyboardEvent): void {
         />
       </div>
     </header>
+    <div class="saving">
+      <Button
+        :label="t('recipes.save')"
+        kind="primary"
+        :disabled="unsavable !== undefined"
+        aria-describedby="recipe-unsavable"
+        @click="save"
+      />
+      <Button :label="t('recipes.saveAs')" :disabled="waits" @click="naming = true" />
+      <Button
+        v-if="deletable"
+        :label="t('recipes.delete')"
+        kind="danger"
+        :disabled="editor.saving"
+        @click="deleting = true"
+      />
+      <p id="recipe-unsavable" class="why" role="status">{{ unsavable }}</p>
+    </div>
+    <p v-if="refused" class="refused" role="alert">{{ refused }}</p>
     <p v-if="stock" class="note">{{ t('recipes.stockNote') }}</p>
     <p class="keys">{{ t('recipes.keys') }}</p>
     <div class="about">
@@ -202,7 +298,8 @@ function shortcut(event: KeyboardEvent): void {
         />
       </Field>
     </div>
-    <RecipeInputs :recipe="recipe" />
+    <ProblemList class="recipe-problems" :problems="where.recipe" />
+    <RecipeInputs :recipe="recipe" :problems="where.inputs" />
     <section class="steps" :aria-label="t('recipes.steps')">
       <h3>{{ t('recipes.steps') }}</h3>
       <p v-if="recipe.nodes.length === 0" class="none">{{ t('recipes.noSteps') }}</p>
@@ -218,6 +315,7 @@ function shortcut(event: KeyboardEvent): void {
           :sources="sources.get(step.id) ?? NO_SOURCES"
           :versions="versionsOf(step.node)"
           :taken="taken(step.id)"
+          :problems="where.steps.get(step.id) ?? NO_PROBLEMS"
           @rename="rename(step.id, $event)"
           @move="move(step.id, $event)"
           @remove="remove(at)"
@@ -242,8 +340,31 @@ function shortcut(event: KeyboardEvent): void {
         @click="openPalette"
       />
     </section>
-    <RecipeOutputs :recipe="recipe" :unfed="marks.outputs" :sources="outputs" />
+    <RecipeOutputs
+      :recipe="recipe"
+      :unfed="marks.outputs"
+      :sources="outputs"
+      :problems="where.outputs"
+    />
     <RecipeJson :recipe="recipe" />
+    <NameDialog
+      v-model:open="naming"
+      data-field="save-as"
+      :title="t('recipes.saveAsDialog.title')"
+      :description="t('recipes.saveAsDialog.description')"
+      :label="t('recipes.name')"
+      :action="t('recipes.save')"
+      :from="recipe.name"
+      :give="saveAs"
+    />
+    <AlertDialog
+      v-model:open="deleting"
+      :title="t('recipes.deleteDialog.title', { name: editor.name })"
+      :description="t('recipes.deleteDialog.description')"
+      :confirm="t('recipes.delete')"
+      danger
+      @confirm="erase"
+    />
   </section>
 </template>
 
@@ -281,6 +402,24 @@ h3 {
 .history {
   display: flex;
   gap: var(--space-1);
+}
+
+.saving {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.why {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-small);
+}
+
+.refused {
+  margin: 0;
+  color: var(--danger);
 }
 
 .note,
