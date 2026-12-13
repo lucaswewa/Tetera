@@ -47,6 +47,8 @@ export const datasetOf = (
 /** A server with the projects named, their datasets in `world.datasets`, the newest first. */
 export function galleryWorld(...names: string[]) {
   const asked: string[] = []
+  /** Each list's call's signal, aborted once the app has given it up. */
+  const signals: AbortSignal[] = []
   const world = {
     projects: names.map((name) => projectOf(name)),
     datasets: [] as Dataset[],
@@ -54,12 +56,23 @@ export function galleryWorld(...names: string[]) {
     refuses: {} as Record<string, string>,
     /** Whether the lists' answers, made as they are asked for, wait for `release`. */
     holding: false,
+    /** What each dataset's answer waits for, by its id, if for anything. */
+    slow: {} as Record<string, Promise<void>>,
     held: [] as { project: string; go: () => void }[],
+    /** Whether a call given up fails at once, as the browser's does, or is answered late. */
+    heeds: false,
   }
   const counted = (one: Project) => ({
     ...one,
     datasets: world.datasets.filter(({ project }) => project === one.name).length,
   })
+  /** Waits for `going`, or fails as `request` is given up, if such calls are heeded. */
+  const waits = (request: Request, going: Promise<void> | undefined) =>
+    new Promise<void>((go, stop) => {
+      void Promise.resolve(going).then(go)
+      if (!world.heeds) return
+      request.signal.addEventListener('abort', () => stop(request.signal.reason as Error))
+    })
   const { api } = answering(async (request) => {
     const path = new URL(request.url).pathname
     const body = request.method === 'POST' ? await request.text() : ''
@@ -75,12 +88,16 @@ export function galleryWorld(...names: string[]) {
       output = made
     } else if (path === '/datasets/list') {
       const { project = '' } = input
+      signals.push(request.signal)
       output = world.datasets.filter((one) => one.project === project)
-      if (world.holding) await new Promise<void>((go) => world.held.push({ project, go }))
+      if (world.holding) {
+        await waits(request, new Promise((go) => world.held.push({ project, go })))
+      }
     } else if (path === '/datasets/get') {
       const info = world.datasets.find(({ id }) => id === input.id)
       if (info === undefined) detail ??= `not_found: no dataset ${input.id}`
       output = { info }
+      await waits(request, world.slow[input.id!])
     } else {
       return response(answers.notFound as Recorded)
     }
@@ -111,5 +128,5 @@ export function galleryWorld(...names: string[]) {
     asked
       .filter((one) => one.startsWith('POST /datasets/list '))
       .map((one) => (JSON.parse(one.slice(20)) as { project: string }).project)
-  return { world, asked, api, state, fake, provide, tell, release, lists }
+  return { world, asked, signals, api, state, fake, provide, tell, release, lists }
 }

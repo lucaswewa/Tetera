@@ -8,6 +8,7 @@ import { defineComponent, h } from 'vue'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { datasetOf, galleryWorld, projectOf } from '../../../test/gallery'
+import { eventOf } from '../../../test/sockets'
 import Button from '../../ui/Button.vue'
 import Dialog from '../../ui/Dialog.vue'
 import Select from '../../ui/Select.vue'
@@ -174,6 +175,19 @@ describe('the Gallery', () => {
     expect(shown.find('[data-places]').exists()).toBe(false)
     expect(names()).toHaveLength(3)
   })
+
+  it('holds no more places than a window shows, and says a kind it doesn’t know as it is', async () => {
+    const world = galleryWorld('liver')
+    world.world.holding = true
+    world.world.datasets = Array.from({ length: 30 }, (_, i) =>
+      datasetOf('liver', `n${i}`, { kind: 'org.example.spiral' }),
+    )
+    const { shown, release, cards } = await tab(world)
+    expect(shown.findAll('[data-places] li')).toHaveLength(24)
+    release('liver')
+    await flushPromises()
+    expect(cards()[0]!.get('strong + span').text()).toMatch(/^org\.example\.spiral, 1 frames/)
+  })
 })
 
 describe('the Gallery kept current', () => {
@@ -219,17 +233,48 @@ describe('the Gallery kept current', () => {
     expect(lists().length - before).toBe(2)
   })
 
-  it('lets go an answer about a project left meanwhile', async () => {
+  it('stops reading a project left meanwhile, and lets go its answer', async () => {
     const world = three()
     world.world.holding = true
-    const { choose, names, release } = await tab(world)
+    const { choose, names, release, signals } = await tab(world)
     await choose('skin')
+    expect(signals.map(({ aborted }) => aborted)).toEqual([true, false])
     release('skin')
     await flushPromises()
     expect(names()).toEqual(['d'])
     release('liver')
     await flushPromises()
     expect(names()).toEqual(['d'])
+  })
+
+  it('shows nothing of the project left, nor says that its read was stopped', async () => {
+    const { world, choose, names, shown, release } = await tab(three())
+    Object.assign(world, { holding: true, heeds: true })
+    await choose('skin')
+    expect(names()).toEqual([])
+    expect(shown.findAll('[data-places] li')).toHaveLength(1)
+    await choose('liver')
+    expect(names()).toEqual(['b', 'c', 'a'])
+    await choose('skin')
+    expect(shown.find('.datasets [role="alert"]').exists()).toBe(false)
+    await choose('liver')
+    release('liver')
+    await flushPromises()
+    expect(names()).toEqual(['b', 'c', 'a'])
+  })
+
+  it('reads nothing once the tab is left', async () => {
+    const { world, shown, lists, signals, fake } = await tab(three())
+    world.holding = true
+    world.datasets = world.datasets.slice(1)
+    fake.last('datasets').tell(eventOf('changed', {}))
+    await flushPromises()
+    const before = lists().length
+    shown.unmount()
+    expect(signals.at(-1)!.aborted).toBe(true)
+    expect(fake.last('datasets').closedBy).toBeDefined()
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(lists()).toHaveLength(before)
   })
 
   it('follows its project as it is renamed, and goes to the first as it is deleted', async () => {
@@ -261,13 +306,22 @@ describe('the Gallery kept current', () => {
     await flushPromises()
     expect(unread().exists()).toBe(false)
     // The server lost and back.
-    world.datasets = world.datasets.slice(1)
+    world.datasets = [datasetOf('liver', 'e'), ...world.datasets.slice(1)]
     state.value = 'lost'
     await flushPromises()
     expect(names()).toHaveLength(3)
     state.value = 'online'
     await flushPromises()
-    expect(names()).toEqual(['c', 'a'])
+    expect(names()).toEqual(['e', 'c', 'a'])
+  })
+
+  it('says why a first list can’t be read, and neither that it is read nor its places', async () => {
+    const world = three()
+    world.world.refuses['/datasets/list'] = 'internal: no disk'
+    const { shown, said } = await tab(world)
+    expect(shown.get('.datasets [role="alert"]').text()).toContain('internal: no disk')
+    expect(said()).toBe('')
+    expect(shown.find('[data-places]').exists()).toBe(false)
   })
 })
 
@@ -327,6 +381,10 @@ describe('the cards by keyboard', () => {
     const focused = () => document.activeElement?.getAttribute('data-dataset')
     cards()[2]!.element.focus()
     const [b, c, a, d] = world.datasets
+    // One made before it: the focus stays on its card.
+    world.datasets = [datasetOf('liver', 'e'), b!, c!, a!, d!]
+    await tell('made', a!)
+    expect(focused()).toBe('id-a')
     world.datasets = [b!, c!, d!]
     await tell('deleted', a!)
     expect(focused()).toBe('id-c')
@@ -393,6 +451,39 @@ describe('a dataset at its address', () => {
     world.world.projects = projects
     await vi.advanceTimersByTimeAsync(10_000)
     expect(chosen()).toEqual(['skin1 in all'])
+  })
+
+  it('left for another before it is read, is let go', async () => {
+    const { world, go, shown } = await tab(three())
+    const open = () => shown.get('[data-open]')
+    let late!: () => void
+    world.slow['id-b'] = new Promise((done) => (late = done))
+    await go('/gallery/id-c')
+    expect(open().get('h2').text()).toBe('c')
+    await go('/gallery/id-b')
+    expect(open().find('h2').exists()).toBe(false)
+    expect(open().attributes('aria-label')).toBe('opening')
+    await go('/gallery/id-x')
+    expect(open().get('[role="alert"]').text()).toContain('no dataset id-x')
+    await go('/gallery/id-b')
+    expect(open().find('[role="alert"]').exists()).toBe(false)
+    world.heeds = true
+    await go('/gallery/id-c')
+    await go('/gallery/id-b')
+    await go('/gallery/id-d')
+    expect(open().find('[role="alert"]').exists()).toBe(false)
+    late()
+    await flushPromises()
+    expect(open().get('h2').text()).toBe('d')
+    expect(open().find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('leaves the project chosen after it as it is, though the projects are read again', async () => {
+    const { choose, chosen } = await tab(three(), '/gallery/id-d')
+    expect(chosen()).toEqual(['skin1 in all'])
+    await choose('liver')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(chosen()).toEqual(['liver3 in all'])
   })
 
   it('that isn’t there says so, and another chosen project leaves it', async () => {

@@ -655,3 +655,19 @@ The owner runs this. The agent ran it once at P4.06c″, from a script driving C
 - [ ] Stop the server by its id — expect 8312 free.
 - [ ] `cargo test -p tetera-store --lib changes` and `cargo test -p tetera-api --lib datasets` — expect 9 passed in each.
 - [ ] **Broken on purpose:** in `crates/tetera-store/src/store.rs`, take `shared.finish_renaming()?` out of `open` — expect `a_renaming_cut_short_by_a_crash_is_finished_or_forgotten_as_the_store_opens` to fail. Put it back.
+
+## P4.08a′: Projects and their datasets
+
+- **Prerequisites:** the server built for release, `cargo build --release -p tetera-server`, and the app, `npm run build` in `web/`.
+- [ ] A release server on 8312 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, serving `web/dist`, its process's id kept. Open `http://127.0.0.1:8312/#/gallery` in two windows of 1440 × 900 — expect *None yet.* in the pane of both.
+- [ ] *New project…*, `a/b` and Enter — expect it refused at the field, in the server's words. `Tonsil 3` and Enter — expect it chosen in both windows, with *Nothing here yet*.
+- [ ] On `#/dev/things`, start the camera, and run `capture.capture` with `{"project": "Tonsil 3", "name": "a burst", "kind": {"kind": "burst", "count": 5}}` — expect its card in both windows as its job ends, with its thumbnail, *Capture, 5 frames*, its size and its date, and *One dataset* in the pane.
+- [ ] On the Scan tab, scan into *Tonsil 3* — expect a second card, first. *Open in the Gallery* — expect the scan's name and thumbnail, and *Tonsil 3* chosen. *Back to Tonsil 3* — expect the focus on its card.
+- [ ] Search `BURST cap` — expect *1 of 2 datasets*. Empty it; sort by *Size* — expect the larger first, and the same after a visit to the Control tab.
+- [ ] By keyboard alone: Tab to the cards, the arrows, Home and End along them, Enter — expect the dataset opened, and the focus in it.
+- [ ] On `#/dev/things/datasets`, run `rename` with the burst's id — expect its card's new name at once in both windows. Focus the scan's card, and run `delete` with its id in the other window — expect it gone, and the focus on the one that took its place.
+- [ ] Windows of 1024 × 700 and 1920 × 1080 — expect the cards laid out again, and nothing to scroll sideways.
+- [ ] Stop the server by its id — expect 8312 free.
+- [ ] In `web/`, `npm test` — expect 913 passed. `npx playwright test e2e/gallery.spec.ts` — expect 6 passed.
+- [ ] `npm run screenshots -- p4.08a2` — expect no project, a project's cards, and them searched, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `web/src/features/gallery/useDatasets.ts`, have the `changed` event take the dataset out of the list when it says `deleted`, in place of reading it again — expect `npm test -- src/features/gallery` to fail. Put it back.

@@ -25,8 +25,10 @@ watch(
     info.value = undefined
     unread.value = undefined
     try {
-      info.value = (await act(api, '/datasets/get', { id }, { signal: stop.signal })).info
-      emit('in', info.value.project)
+      const got = await act(api, '/datasets/get', { id }, { signal: stop.signal })
+      if (stop.signal.aborted) return
+      info.value = got.info
+      emit('in', got.info.project)
     } catch (e) {
       if (!stop.signal.aborted) unread.value = e instanceof Error ? e.message : String(e)
     }
