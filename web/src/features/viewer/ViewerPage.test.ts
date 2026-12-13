@@ -2,11 +2,13 @@
 // the frames either side of it to read ahead; gone through by the slider, the buttons and Page Up
 // and Page Down; a frame that isn't, or a dataset that can't be read, said; the cursor in µm, or in
 // pixels when a pixel's size isn't known; the scale bar as the picture is brought nearer; and kept
-// current as the dataset changes.
+// current as the dataset changes. And what the page that holds it gives (P4.10a′): what lies over a
+// frame, given the picture's place, its size and a way to zoom; what more is in the pane, given a
+// pixel's size; and the picture's keys, before it acts on them.
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h, type PropType } from 'vue'
+import { defineComponent, h, type Component, type FunctionalComponent, type PropType } from 'vue'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import {
@@ -25,6 +27,7 @@ import ViewerPage from './ViewerPage.vue'
 /** What the picture's stub was last given, and what its slot is drawn with. */
 const stub = vi.hoisted(() => ({
   view: undefined as View | undefined,
+  zoomAt: (() => undefined) as (by: number, x: number, y: number) => void,
   nearer: (() => undefined) as () => void,
   farther: (() => undefined) as () => void,
   whole: (() => undefined) as () => void,
@@ -38,7 +41,7 @@ vi.mock('./DeepZoom.vue', () => ({
       layers: { type: Array as PropType<readonly Layer[]>, required: true },
       next: { type: Array as PropType<readonly Picture[]>, required: true },
     },
-    emits: ['cursor', 'failed'],
+    emits: ['cursor', 'failed', 'key'],
     setup(props, { slots, expose }) {
       expose({
         nearer: () => stub.nearer(),
@@ -47,7 +50,13 @@ vi.mock('./DeepZoom.vue', () => ({
       })
       return () =>
         h('div', { class: 'deep', tabindex: 0 }, [
-          stub.view === undefined ? null : slots.default?.({ view: stub.view }),
+          stub.view === undefined
+            ? null
+            : slots.default?.({
+                view: stub.view,
+                size: { width: 912, height: 608 },
+                zoomAt: stub.zoomAt,
+              }),
         ])
     },
   }),
@@ -104,14 +113,14 @@ function world(spec: Parameters<typeof detailsOf>[1] = {}) {
 }
 
 /** The viewer at `what` of the burst, over `made`, its socket open. */
-async function viewer(what: string, made = world()) {
+async function viewer(what: string, made = world(), page: Component = ViewerPage) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
       {
         path: '/gallery/:dataset/view/:what',
         name: 'viewer',
-        component: ViewerPage,
+        component: page,
         props: true,
       },
     ],
@@ -446,5 +455,65 @@ describe('what lies over a frame', () => {
       expect(alerts()).toEqual(['The dataset has no such picture.'])
       expect(zoom().exists()).toBe(false)
     }
+  })
+
+  describe('as the page that holds it gives', () => {
+    const heard: KeyboardEvent[] = []
+    /** The viewer, what lies over a frame and what more is in the pane saying what they are given;
+     * its keys heard, and `Delete` taken. A functional component, as the stub is the file's one. */
+    const key = (event: KeyboardEvent) => {
+      heard.push(event)
+      if (event.key === 'Delete') event.preventDefault()
+    }
+    const Holder: FunctionalComponent<{ dataset: string; what: string }> = (props) =>
+      h(
+        ViewerPage,
+        { ...props, onKey: key },
+        {
+          over: (given: { view: View; size: unknown; zoomAt: unknown }) =>
+            h('i', {
+              class: 'over',
+              'data-view': JSON.stringify(given.view),
+              'data-size': JSON.stringify(given.size),
+              'data-zooms': String(given.zoomAt === stub.zoomAt),
+            }),
+          tools: ({ pixel }: { pixel: number | undefined }) =>
+            h('b', { class: 'tools' }, String(pixel)),
+        },
+      )
+    Holder.props = ['dataset', 'what']
+
+    beforeEach(() => {
+      heard.length = 0
+    })
+
+    it('lays what it gives over a frame, and adds to the pane', async () => {
+      stub.view = { x: 1, y: 2, scale: 0.5 }
+      const { shown } = await viewer('2', world(), Holder)
+      const over = shown.get('.deep .over')
+      expect(JSON.parse(over.attributes('data-view')!)).toEqual(stub.view)
+      expect(JSON.parse(over.attributes('data-size')!)).toEqual({ width: 912, height: 608 })
+      expect(over.attributes('data-zooms')).toBe('true')
+      expect(shown.get('.tools').text()).toBe('0.12')
+      // In the pane, after what lies over the frame and before the zoom's buttons.
+      const order = [...shown.element.querySelectorAll('.tools, .zoom')].map((one) => one.className)
+      expect(order).toEqual(['tools', 'zoom'])
+    })
+
+    it('gives it the picture’s keys before the picture acts on them', async () => {
+      const { zoom } = await viewer('1', world(), Holder)
+      const pressed = new KeyboardEvent('keydown', { key: 'Delete', cancelable: true })
+      zoom().vm.$emit('key', pressed)
+      expect(heard).toEqual([pressed])
+      expect(pressed.defaultPrevented).toBe(true)
+    })
+
+    it('gives it nothing for a picture that isn’t a frame', async () => {
+      stub.view = { x: 1, y: 2, scale: 0.5 }
+      const { shown } = await viewer('id-mask', results(), Holder)
+      expect(shown.find('.deep').exists()).toBe(true)
+      expect(shown.find('.over').exists()).toBe(false)
+      expect(shown.find('.tools').exists()).toBe(false)
+    })
   })
 })

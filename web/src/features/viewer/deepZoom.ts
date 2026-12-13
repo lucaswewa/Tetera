@@ -257,6 +257,12 @@ export function openDeepZoom(element: HTMLElement, api: Api, told: Told, still: 
     zoomBy(by: number): void {
       viewer.viewport.zoomBy(by).applyConstraints()
     },
+    /** Nearer by `by`, or farther for less than 1, about the point `x` and `y` CSS pixels from
+     * the viewer's corner. */
+    zoomAt(by: number, x: number, y: number): void {
+      const about = viewer.viewport.pointFromPixel(new OpenSeadragon.Point(x, y), true)
+      viewer.viewport.zoomBy(by, about).applyConstraints()
+    },
     /** Moved by `x` and `y` CSS pixels over the picture. */
     panBy(x: number, y: number): void {
       const by = new OpenSeadragon.Point(x, y)

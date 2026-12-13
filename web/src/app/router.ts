@@ -29,12 +29,12 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
             name: tab.name,
             component: tab.page,
           })),
-          // A dataset's frame in deep zoom (P4.08b′): the Gallery's.
+          // A dataset's frame in deep zoom (P4.08b′), with shapes drawn on it (P4.10a′): the Gallery's.
           {
             path: 'gallery/:dataset/view/:what',
             name: 'viewer',
             meta: { tab: 'gallery' },
-            component: () => import('../features/viewer/ViewerPage.vue'),
+            component: () => import('./ViewerRoute.vue'),
             props: true,
           },
           // A dataset's results (P4.09b): the Workspace's.

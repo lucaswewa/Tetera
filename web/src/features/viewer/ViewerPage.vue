@@ -4,7 +4,8 @@
 // to lie over it, each as strongly as asked; or the artifact whose id `what` is, by itself. A
 // stack's or a series' frames are gone through by the slider and by Page Up and Page Down, the
 // frames either side read ahead. The cursor says where it is in µm, and a scale bar how far that
-// is, once a pixel's size is known.
+// is, once a pixel's size is known. A frame may have more over it, and more in the pane, as the
+// page that holds this one gives: its slots `over` and `tools`, with the picture's keys (P4.10a′).
 import { computed, reactive, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
@@ -24,6 +25,10 @@ import DeepZoom from './DeepZoom.vue'
 import { isPicture, over, pictureOf, pixelOf, type Result } from './layers'
 
 const props = defineProps<{ dataset: string; what: string }>()
+const emit = defineEmits<{
+  /** A key on the picture, before it acts on it: taken by preventing its default. */
+  key: [event: KeyboardEvent]
+}>()
 const { t } = useI18n()
 const api = useApi()
 const router = useRouter()
@@ -234,6 +239,7 @@ const facts = computed(() => {
             </li>
           </ul>
         </section>
+        <slot v-if="frame !== undefined" name="tools" :pixel="pixel" />
         <div class="zoom">
           <Button :label="t('viewer.nearer')" @click="zoom?.nearer()" />
           <Button :label="t('viewer.farther')" @click="zoom?.farther()" />
@@ -257,11 +263,19 @@ const facts = computed(() => {
         :data-shown="base.key"
         @cursor="cursor = $event"
         @failed="failed = $event"
+        @key="emit('key', $event)"
         @keydown.page-up.prevent="step(-1)"
         @keydown.page-down.prevent="step(1)"
       >
-        <template #default="{ view }">
+        <template #default="{ view, size, zoomAt }">
           <ScaleBar v-if="bar(view)" v-bind="bar(view)!" />
+          <slot
+            v-if="frame !== undefined"
+            name="over"
+            :view="view"
+            :size="size"
+            :zoom-at="zoomAt"
+          />
         </template>
       </DeepZoom>
       <p class="status">

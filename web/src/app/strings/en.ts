@@ -738,6 +738,28 @@ export default {
     mm: '{length} mm',
     scale: 'Scale bar, {length}',
   },
+  annotations: {
+    title: 'Shapes',
+    tool: 'Tool',
+    tools: { select: 'Choose', point: 'Point', line: 'Line', polygon: 'Polygon', box: 'Box' },
+    kinds: { point: 'Point', line: 'Line', polygon: 'Polygon', box: 'Box' },
+    named: '{kind} {n}',
+    keys: {
+      select:
+        'Press a shape to choose it; drag it, or a handle to move its vertex. The arrows nudge the shape chosen a pixel, ten with Shift; Delete removes it; Escape chooses none.',
+      draw: 'Press for each point; drag a line or a box. Space adds a point at the crosshair, which the arrows move; Enter ends a polygon, as a double click does; Escape lets go of the shape begun.',
+    },
+    none: 'No shapes drawn on this frame.',
+    drawing: 'Drawing: {measures}',
+    label: 'Label',
+    remove: 'Remove {label}',
+    um: '{value} µm',
+    um2: '{value} µm²',
+    px: '{value} px',
+    px2: '{value} px²',
+    at: 'at {x}, {y}',
+    closed: '{area}, perimeter {perimeter}',
+  },
   gallery: {
     title: 'Gallery',
     controls: 'The controls',

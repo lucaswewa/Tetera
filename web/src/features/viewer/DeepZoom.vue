@@ -1,7 +1,9 @@
 <script setup lang="ts">
 // A picture in deep zoom, with what lies over it (P4.08b′, ADR-0042). The wheel and the drag are
 // OpenSeadragon's; the keys are the app's: plus and minus zoom, the arrows move, 0 shows the whole.
-// What its place is on the page goes to the slot, for what is drawn over it.
+// What its place is on the page goes to the slot, for what is drawn over it, with a way to zoom
+// about a point; and each key goes to `key` first, which takes it by preventing its default
+// (P4.10a′).
 import { onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useApi } from '../../api/client'
 import type { Picture } from '../../api/media'
@@ -18,6 +20,8 @@ const emit = defineEmits<{
   /** The picture's pixel under the pointer, or none. */
   cursor: [at: { x: number; y: number } | undefined]
   failed: [why: string | undefined]
+  /** A key, before the picture acts on it. */
+  key: [event: KeyboardEvent]
 }>()
 
 const api = useApi()
@@ -68,6 +72,8 @@ const KEYS: Record<string, () => void> = {
 }
 function key(event: KeyboardEvent) {
   if (event.ctrlKey || event.altKey || event.metaKey) return
+  emit('key', event)
+  if (event.defaultPrevented) return
   const act = KEYS[event.key]
   if (act === undefined) return
   event.preventDefault()
@@ -82,6 +88,8 @@ function point(event: PointerEvent) {
   const on = x >= 0 && y >= 0 && x < size.value.width && y < size.value.height
   emit('cursor', on ? { x, y } : undefined)
 }
+
+const zoomAt = (by: number, x: number, y: number) => zoom?.zoomAt(by, x, y)
 
 defineExpose({
   nearer: () => zoom?.zoomBy(NEARER),
@@ -103,7 +111,7 @@ defineExpose({
     @pointerleave="emit('cursor', undefined)"
   >
     <div ref="element" class="pictures" />
-    <slot v-if="view && size" :view="view" :size="size" />
+    <slot v-if="view && size" :view="view" :size="size" :zoom-at="zoomAt" />
   </div>
 </template>
 

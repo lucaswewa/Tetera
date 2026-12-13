@@ -456,6 +456,103 @@ async function shown(page: Page) {
 }
 
 const PAGES: Record<string, Record<string, Shot>> = {
+  'p4.10a2': {
+    // A frame's shapes: a box chosen and labelled, its handles at its corners; a point, a line and
+    // a polygon; each listed with its measures in µm.
+    shapes: {
+      route: '#/gallery',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await page.emulateMedia({ reducedMotion: 'reduce' })
+        await act(page, '/datasets/create_project', { name: 'Kidney' })
+        await act(page, '/camera/start_streaming', {})
+        await act(page, '/stage/move_to', { x: 2000, y: 2000, z: 1002 })
+        await act(page, '/capture/capture', {
+          project: 'Kidney',
+          name: 'cortex',
+          kind: { kind: 'single' },
+        })
+        await idle(page)
+        // Stopped, so that no notice of its dropped frames comes over the picture.
+        await act(page, '/camera/stop_streaming', {})
+        await viewing(page, 'cortex')
+        await closeNotices(page)
+        const deep = page.locator('.deep')
+        const box = (await deep.boundingBox())!
+        const at = (x: number, y: number) => [box.x + x, box.y + y] as const
+        const tool = (name: string) =>
+          page.getByRole('region', { name: 'Shapes' }).getByRole('button', { name, exact: true })
+        await tool('Box').click()
+        await page.mouse.move(...at(330, 300))
+        await page.mouse.down()
+        await page.mouse.move(...at(420, 370), { steps: 4 })
+        await page.mouse.up()
+        await page.getByRole('textbox', { name: 'Label' }).fill('a nucleus')
+        await tool('Point').click()
+        await page.mouse.click(...at(200, 200))
+        await tool('Line').click()
+        await page.mouse.click(...at(150, 500))
+        await page.mouse.click(...at(450, 540))
+        await tool('Polygon').click()
+        for (const [x, y] of [
+          [560, 250],
+          [700, 230],
+          [740, 360],
+          [600, 400],
+        ] as const)
+          await page.mouse.click(...at(x, y))
+        await page.mouse.click(...at(560, 250))
+        await tool('Choose').click()
+        await page.locator('li[data-shape="0"] button').click()
+        await page.mouse.move(...at(800, 600))
+        await closeNotices(page)
+      },
+    },
+    // A polygon begun by the keys: the crosshair at the middle, the points so far dashed to it.
+    keys: {
+      route: '#/gallery',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await page.emulateMedia({ reducedMotion: 'reduce' })
+        // A project of its own: the theme's server has the shapes' already.
+        await act(page, '/datasets/create_project', { name: 'Medulla' })
+        await act(page, '/camera/start_streaming', {})
+        await act(page, '/stage/move_to', { x: 2000, y: 2000, z: 1002 })
+        await act(page, '/capture/capture', {
+          project: 'Medulla',
+          name: 'medulla',
+          kind: { kind: 'single' },
+        })
+        await idle(page)
+        // Stopped, so that no notice of its dropped frames comes over the picture.
+        await act(page, '/camera/stop_streaming', {})
+        await page.locator('[data-project]', { hasText: 'Medulla' }).click()
+        await viewing(page, 'medulla')
+        await closeNotices(page)
+        await page
+          .getByRole('region', { name: 'Shapes' })
+          .getByRole('button', { name: 'Polygon', exact: true })
+          .click()
+        const deep = page.locator('.deep')
+        await deep.focus()
+        await page.keyboard.press('+')
+        await shown(page)
+        const drawn = () =>
+          page.evaluate(
+            () => new Promise((go) => requestAnimationFrame(() => requestAnimationFrame(go))),
+          )
+        for (const key of ['ArrowRight', 'ArrowDown']) {
+          await page.keyboard.press('Space')
+          await page.keyboard.press(key)
+          await drawn()
+        }
+        await closeNotices(page)
+        await deep.focus()
+        await page.keyboard.press('ArrowLeft')
+        await drawn()
+      },
+    },
+  },
   'p4.09b2': {
     // The newer run's values, sorted by red's mean, highest first.
     values: {
