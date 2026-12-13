@@ -80,7 +80,7 @@ test('a result says where it came from, and the way goes there and back', async 
 }) => {
   const { source, result } = await resulted(new Api(server.url))
   await page.goto(`/#/gallery/${source.id}`)
-  await page.locator('[data-results]').getByRole('link').click()
+  await page.locator('[data-results] li').getByRole('link').click()
   const origin = page.locator('[data-origin]')
   await expect(page.getByRole('heading', { name: result.name })).toBeVisible()
   await expect(origin).toContainText(RECIPE)

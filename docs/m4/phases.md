@@ -2646,7 +2646,7 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 
 | | |
 |---|---|
-| Changes | `web/`: `features/recipes/`, `features/gallery/` (a link), `ui/` (a dataset's facts as a list, from the Gallery), `app/` (the route) |
+| Changes | `web/`: `features/recipes/`, `features/gallery/` (a link), `app/` (the route) |
 | Depends on | P4.09a‴ |
 | ADRs | — |
 | Gates | G1, G1w |

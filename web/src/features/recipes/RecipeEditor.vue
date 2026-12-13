@@ -53,6 +53,7 @@ const props = defineProps<{
   /** The library's recipes, as last read. */
   library: readonly Listed[]
 }>()
+const emit = defineEmits<{ run: [recipe: string] }>()
 const { t } = useI18n()
 const router = useRouter()
 const editor = useEditor()
@@ -110,6 +111,12 @@ const waits = computed(
 )
 /** Whether it is one of the user's, saved: one that can be deleted. */
 const deletable = computed(() => editor.name !== undefined && !props.stock)
+/** Why *Run on…* can't, if it can't: a run runs the recipe as saved (P4.09b). */
+const unrunnable = computed(() => {
+  if (editor.name === undefined) return t('runs.why.unsaved')
+  if (editor.unsaved) return t('runs.why.changed')
+  return undefined
+})
 /** Why the last save or deletion was refused, if it was. */
 const refused = ref<string>()
 const naming = ref(false)
@@ -279,7 +286,15 @@ function shortcut(event: KeyboardEvent): void {
         :disabled="editor.saving"
         @click="deleting = true"
       />
+      <Button
+        icon="start"
+        :label="t('runs.runOn')"
+        :disabled="unrunnable !== undefined"
+        aria-describedby="recipe-unrunnable"
+        @click="editor.name !== undefined && emit('run', editor.name)"
+      />
       <p id="recipe-unsavable" class="why" role="status">{{ unsavable }}</p>
+      <p id="recipe-unrunnable" class="why">{{ unrunnable }}</p>
     </div>
     <p v-if="refused" class="refused" role="alert">{{ refused }}</p>
     <p v-if="stock" class="note">{{ t('recipes.stockNote') }}</p>

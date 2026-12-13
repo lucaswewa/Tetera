@@ -37,6 +37,14 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
             component: () => import('../features/viewer/ViewerPage.vue'),
             props: true,
           },
+          // A dataset's results (P4.09b): the Workspace's.
+          {
+            path: 'results/:dataset',
+            name: 'results',
+            meta: { tab: 'workspace' },
+            component: () => import('../features/recipes/ResultsPage.vue'),
+            props: true,
+          },
         ],
       },
       // The developer's gallery, not in the rail (ADR-0037).
