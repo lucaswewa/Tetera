@@ -2,7 +2,7 @@
 // own and its results'; labels told from pictures by their samples.
 import { describe, expect, it } from 'vitest'
 import { artifactOf, datasetOf, resultOf } from '../../../test/gallery'
-import { isLabels, isPicture, over, pictureOf, pixelOf, type Result } from './layers'
+import { isLabels, isPicture, over, pictureOf, pixelOf, type Artifact, type Result } from './layers'
 
 const source = datasetOf('liver', 'b', { frames: 3 })
 const labels = { channels: 1, sample: 'u16', pixel_size_um: 0.25 }
@@ -37,6 +37,48 @@ describe('what lies over a frame', () => {
     // The same of every frame, so that one chosen stays chosen.
     expect(over(0, own, [flat]).map(({ id }) => id)).toEqual(['id-flat', 'id-b/cells.count/mask'])
     expect(over(2, own, [short])).toEqual([])
+  })
+
+  it('is, last, the outlines found in it, its own and its results’, but not the shapes drawn', () => {
+    const found = (
+      name: string,
+      frame: number,
+      maker = 'nuclei.find',
+      file = 'annotations',
+    ): Artifact => {
+      const one = artifactOf(source, name, 'annotations', { frame })
+      const path = `artifacts/id-${name}/${file}.json`
+      const files = [{ path: 'artifacts/x/artifact.json', kind: 'artifact', bytes: 9 }]
+      files.push({ path, kind: file, bytes: 99 })
+      return { ...one, info: { ...one.info, maker: { ...one.info.maker, id: maker }, files } }
+    }
+    const flat = result('flat', 1, found('cells', 0))
+    const own = [
+      found('nuclei', 0),
+      found('later', 1),
+      found('shapes', 0, 'user'),
+      found('odd', 0, 'nuclei.find', 'table'),
+      { ...found('tabled', 0), info: { ...found('tabled', 0).info, kind: 'table' as const } },
+    ]
+    expect(over(0, own, [flat])).toEqual([
+      { id: 'id-flat', name: 'flat', kind: 'result', picture: { dataset: 'id-flat', frame: 0 } },
+      {
+        id: 'id-b/nuclei.find/nuclei',
+        name: 'nuclei',
+        kind: 'outlines',
+        artifact: 'id-nuclei',
+        dataset: 'id-b',
+        path: 'artifacts/id-nuclei/annotations.json',
+      },
+      {
+        id: 'id-b/nuclei.find/cells',
+        name: 'cells',
+        kind: 'outlines',
+        artifact: 'id-cells',
+        dataset: 'id-b',
+        path: 'artifacts/id-cells/annotations.json',
+      },
+    ])
   })
 
   it('tells labels, a whole number a pixel, from a picture, and a picture from the rest', () => {

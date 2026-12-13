@@ -41,7 +41,7 @@ vi.mock('./DeepZoom.vue', () => ({
       layers: { type: Array as PropType<readonly Layer[]>, required: true },
       next: { type: Array as PropType<readonly Picture[]>, required: true },
     },
-    emits: ['cursor', 'failed', 'key'],
+    emits: ['cursor', 'failed', 'key', 'picked'],
     setup(props, { slots, expose }) {
       expose({
         nearer: () => stub.nearer(),
@@ -82,7 +82,7 @@ const strings = () =>
           after: 'After',
           facts: { name: 'Name', z: 'z' },
           layers: 'Over it',
-          kinds: { result: 'A result', labels: 'Labels', image: 'An image' },
+          kinds: { result: 'A result', labels: 'Labels', image: 'An image', outlines: 'Outlines' },
           strength: 'How strongly {name} is shown',
           percent: '{percent} %',
           nearer: 'Nearer',
@@ -459,6 +459,8 @@ describe('what lies over a frame', () => {
 
   describe('as the page that holds it gives', () => {
     const heard: KeyboardEvent[] = []
+    const outlines: unknown[] = []
+    const picked: unknown[][] = []
     /** The viewer, what lies over a frame and what more is in the pane saying what they are given;
      * its keys heard, and `Delete` taken. A functional component, as the stub is the file's one. */
     const key = (event: KeyboardEvent) => {
@@ -468,14 +470,20 @@ describe('what lies over a frame', () => {
     const Holder: FunctionalComponent<{ dataset: string; what: string }> = (props) =>
       h(
         ViewerPage,
-        { ...props, onKey: key },
         {
-          over: (given: { view: View; size: unknown; zoomAt: unknown }) =>
+          ...props,
+          onKey: key,
+          onOutlines: (chosen: unknown) => outlines.push(chosen),
+          onPicked: (at: unknown, scale: unknown) => picked.push([at, scale]),
+        },
+        {
+          over: (given: { view: View; size: unknown; zoomAt: unknown; pixel: unknown }) =>
             h('i', {
               class: 'over',
               'data-view': JSON.stringify(given.view),
               'data-size': JSON.stringify(given.size),
               'data-zooms': String(given.zoomAt === stub.zoomAt),
+              'data-pixel': String(given.pixel),
             }),
           tools: ({ pixel }: { pixel: number | undefined }) =>
             h('b', { class: 'tools' }, String(pixel)),
@@ -491,6 +499,8 @@ describe('what lies over a frame', () => {
 
     beforeEach(() => {
       heard.length = 0
+      outlines.length = 0
+      picked.length = 0
     })
 
     it('lays what it gives over a frame, and adds to the pane', async () => {
@@ -500,6 +510,10 @@ describe('what lies over a frame', () => {
       expect(JSON.parse(over.attributes('data-view')!)).toEqual(stub.view)
       expect(JSON.parse(over.attributes('data-size')!)).toEqual({ width: 912, height: 608 })
       expect(over.attributes('data-zooms')).toBe('true')
+      expect(over.attributes('data-pixel')).toBe('0.12')
+      // The scale bar over it.
+      const drawn = [...shown.element.querySelectorAll('.deep > *')].map((one) => one.className)
+      expect(drawn).toEqual(['over', 'scale'])
       expect(shown.get('.tools').text()).toBe('0.12')
       // In the pane, after what lies over the frame and before the zoom's buttons.
       const order = [...shown.element.querySelectorAll('.tools, .zoom')].map((one) => one.className)
@@ -521,6 +535,42 @@ describe('what lies over a frame', () => {
       expect(shown.find('.over').exists()).toBe(false)
       expect(shown.find('.tools').exists()).toBe(false)
       expect(shown.find('.below').exists()).toBe(false)
+    })
+
+    it('offers it the outlines found in the frame, and tells it of those chosen', async () => {
+      const made = results()
+      const found = artifactOf(flat.dataset, 'found', 'annotations', { frame: 0 })
+      const path = 'artifacts/id-found/annotations.json'
+      found.info.files = [{ path, kind: 'annotations', bytes: 99 }]
+      made.world.artifacts[flat.dataset.id]!.push(found)
+      const { shown, zoom } = await viewer('1', made, Holder)
+      expect(offered(shown)).toEqual(['flat A result', 'nuclei Labels', 'found Outlines'])
+      // Told as it opens: none.
+      expect(outlines).toEqual([[]])
+      await choose(shown, 2)
+      const chosen = {
+        id: `${flat.dataset.id}/cells.count/found`,
+        name: 'found',
+        kind: 'outlines',
+        artifact: 'id-found',
+        dataset: flat.dataset.id,
+        path,
+      }
+      expect(outlines).toEqual([[], [chosen]])
+      // Drawn by the page that holds it: not a picture, nor as strongly as asked.
+      expect(zoom().props('layers')).toEqual([])
+      expect(shown.find('[data-layer="found"] input[type="range"]').exists()).toBe(false)
+      // Not told again for a picture chosen.
+      await choose(shown, 1)
+      expect(outlines).toHaveLength(2)
+      await choose(shown, 2)
+      expect(outlines).toEqual([[], [chosen], []])
+    })
+
+    it('tells it where the picture was clicked, and at what scale', async () => {
+      const { zoom } = await viewer('1', world(), Holder)
+      zoom().vm.$emit('picked', { x: 5, y: 6 }, 0.25)
+      expect(picked).toEqual([[{ x: 5, y: 6 }, 0.25]])
     })
 
     it('adds under the picture, with the tables made of the frame', async () => {

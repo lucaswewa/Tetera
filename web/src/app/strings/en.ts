@@ -708,6 +708,14 @@ export default {
     close: 'Close',
     value: 'Value: {value}',
   },
+  outlines: {
+    density: '{name}: {view}; {frame}',
+    view: '{count} in view',
+    viewMm2: '{count} in view, {density} per mm²',
+    frame: '{count} in the frame',
+    frameMm2: '{count} in the frame, {density} per mm²',
+    unread: "The outlines can't be read: {why}",
+  },
   viewer: {
     opening: 'Opening the dataset',
     back: 'Back to {name}',
@@ -722,7 +730,7 @@ export default {
     after: 'After',
     facts: { name: 'Name', z: 'z' },
     layers: 'Over it',
-    kinds: { result: 'A result', labels: 'Labels', image: 'An image' },
+    kinds: { result: 'A result', labels: 'Labels', image: 'An image', outlines: 'Outlines' },
     strength: 'How strongly {name} is shown',
     percent: '{percent} %',
     nearer: 'Nearer',

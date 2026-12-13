@@ -172,6 +172,63 @@ async function labelled(page: Page) {
   await idle(page)
 }
 
+/** A capture in Kidney, and its result by a recipe whose fixture finds in it `n` outlines, circles
+ * of 20 points in a grid across the frame, numbered from 1. */
+async function found(page: Page, n: number) {
+  await act(page, '/datasets/create_project', { name: 'Kidney' })
+  await act(page, '/camera/start_streaming', {})
+  await act(page, '/stage/move_to', { x: 2000, y: 2000, z: 1002 })
+  await act(page, '/capture/capture', {
+    project: 'Kidney',
+    name: 'cortex',
+    kind: { kind: 'single' },
+  })
+  await idle(page)
+  await act(page, '/camera/stop_streaming', {})
+  const [one] = (await outputOf(page, '/datasets/list', { project: 'Kidney' })) as { id: string }[]
+  const got = (await outputOf(page, '/datasets/get', { id: one!.id })) as {
+    metadata: { spec: { width: number; height: number } }
+  }
+  const { width, height } = got.metadata.spec
+  const across = Math.ceil(Math.sqrt((n * width) / height))
+  const [dx, dy] = [width / across, height / Math.ceil(n / across)]
+  const shapes = Array.from({ length: n }, (_, k) => {
+    const [cx, cy] = [dx * ((k % across) + 0.5), dy * (Math.floor(k / across) + 0.5)]
+    const r = Math.min(dx, dy) * 0.3
+    const points = Array.from({ length: 20 }, (_, j) => [
+      cx + r * Math.cos((Math.PI * j) / 10),
+      cy + r * Math.sin((Math.PI * j) / 10),
+    ])
+    return { at: { shape: 'polygon', points }, label: String(k + 1) }
+  })
+  const recipe = {
+    name: 'found',
+    inputs: { raw: { kind: 'raw' } },
+    nodes: [
+      { id: 'rgb', node: 'tetera.demosaic', params: {}, inputs: { raw: 'raw' } },
+      {
+        id: 'found',
+        node: 'fixture.makes',
+        params: {
+          make: [
+            {
+              artifact: {
+                name: 'outlines',
+                contents: { kind: 'annotations', width, height, shapes },
+              },
+            },
+          ],
+        },
+        inputs: { image: 'rgb.image' },
+      },
+    ],
+    outputs: { image: 'found.image' },
+  }
+  await act(page, '/pipeline/save_recipe', { recipe })
+  await act(page, '/pipeline/run', { dataset: one!.id, recipe: 'found' })
+  await idle(page)
+}
+
 /** The shell opened on Control, 900 px tall, with the stage homed; then the stage in alarm, as
  * one that hit a limit is: the Status Indicator at Fault, and its notice raised. Its first page
  * is away from the shell, so the level before the alarm is the first it knows, whatever the
@@ -456,6 +513,44 @@ async function shown(page: Page) {
 }
 
 const PAGES: Record<string, Record<string, Shot>> = {
+  'p4.10b': {
+    // A frame's 2,000 outlines found, drawn across it, and their counts in the view and the frame.
+    whole: {
+      route: '#/gallery',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await page.emulateMedia({ reducedMotion: 'reduce' })
+        await found(page, 2_000)
+        await viewing(page, 'cortex')
+        await page.locator('[data-layer="outlines"]').getByRole('checkbox').click()
+        await page.locator('canvas.outlines[data-drawn="2000"]').waitFor()
+        await page.locator('.status-indicator[data-level="ok"]').waitFor({ timeout: 60_000 })
+        await closeNotices(page)
+        await page.mouse.move(0, 0)
+      },
+    },
+    // Nearer, the outlines labelled, and one chosen by a click.
+    chosen: {
+      route: '#/gallery',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await page.emulateMedia({ reducedMotion: 'reduce' })
+        await viewing(page, 'cortex')
+        await page.locator('[data-layer="outlines"]').getByRole('checkbox').click()
+        const deep = page.locator('.deep')
+        await deep.focus()
+        for (let i = 0; i < 6; i++) await page.keyboard.press('+')
+        await shown(page)
+        const box = (await deep.boundingBox())!
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+        await page.locator('canvas.outlines[data-chosen]').waitFor()
+        // The capture's dropped frames, on a busy machine, past: they aren't this picture's.
+        await page.locator('.status-indicator[data-level="ok"]').waitFor({ timeout: 60_000 })
+        await closeNotices(page)
+        await page.mouse.move(0, 0)
+      },
+    },
+  },
   'p4.10a3': {
     // A frame's shapes kept and measured: a box labelled and a point, saved, and their table under
     // the picture, each channel's mean and deviation.
@@ -1879,7 +1974,7 @@ const PAGES: Record<string, Record<string, Shot>> = {
 }
 
 /** The phases whose pictures run the fixture extension's workflow. */
-const FIXTURE: ReadonlySet<string> = new Set(['p4.04b2', 'p4.07c2', 'p4.08b3'])
+const FIXTURE: ReadonlySet<string> = new Set(['p4.04b2', 'p4.07c2', 'p4.08b3', 'p4.10b'])
 
 const THEMES = ['light', 'dark'] as const
 

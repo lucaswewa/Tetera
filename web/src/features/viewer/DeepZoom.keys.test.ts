@@ -7,13 +7,21 @@ import { h, nextTick } from 'vue'
 import { API, type Api } from '../../api/client'
 import DeepZoom from './DeepZoom.vue'
 
-const wrapper = vi.hoisted(() => ({ calls: [] as unknown[][] }))
+const wrapper = vi.hoisted(() => ({
+  calls: [] as unknown[][],
+  picked: (() => undefined) as (at: { x: number; y: number }, scale: number) => void,
+}))
 vi.mock('./deepZoom', () => ({
   openDeepZoom: (
     _element: HTMLElement,
     _api: unknown,
-    told: { view: (view: unknown) => void; shown: (size: unknown) => void },
+    told: {
+      view: (view: unknown) => void
+      shown: (size: unknown) => void
+      picked: (at: { x: number; y: number }, scale: number) => void
+    },
   ) => {
+    wrapper.picked = told.picked
     told.view({ x: 1, y: 2, scale: 0.5 })
     told.shown({ width: 912, height: 608 })
     const call =
@@ -111,5 +119,11 @@ describe('the picture', () => {
     expect(shown.find('.over').exists()).toBe(true)
     given().zoomAt(1.2, 30, 40)
     expect(wrapper.calls).toEqual([['zoomAt', 1.2, 30, 40]])
+  })
+
+  it('tells where it was clicked, and at what scale', () => {
+    const { shown } = zoomed()
+    wrapper.picked({ x: 3, y: 4 }, 0.5)
+    expect(shown.emitted('picked')).toEqual([[{ x: 3, y: 4 }, 0.5]])
   })
 })
