@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approvals:** P4.01 to P4.05 of 2026-12-09, with the owner's answers on merging, specs and npm packages, and the agent's to Q74–Q81; P4.06 to P4.12 of 2026-12-11, with the owner's answers on specs, checkpoints and three libraries (OpenSeadragon, VTK.js and Playwright's Firefox), and the agent's to Q82–Q94 |
-| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and eight more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″, P4.07b′ and P4.07c′, and one added for what a manual run found, P4.07b″: thirty. Fifty-one in all |
+| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and ten more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″, P4.07b′, P4.07c′, P4.08a′ and P4.08a″, and one added for what a manual run found, P4.07b″: thirty-two. Fifty-three in all |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.13](../implementation-plan.md#613-the-frontend-m4) gives the design, its [§9](../implementation-plan.md#milestone-4-frontend) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | For P4.06 to P4.12: M4 as merged to P4.05b″ (`0e8dbaa`), the cancel race (`c55f83a`) and the scans on a debug server (`e501e45`), and surveys of the server for what the tabs need. For P4.01 to P4.05: M3 as merged (`5b45dc8`); [M3's retrospective](../m3/retrospective.md), how estimates went and what M4 inherits; [M1's](../m1/retrospective.md#what-later-milestones-inherit) and [M2's](../m2/retrospective.md) hand-offs to M4; OScope's documents on its app (its ADRs 0014, 0038–0049 and 0059, `look.md`, its M2 notes and retrospective), read for their ideas under ADR-0002 |
 
@@ -156,8 +156,10 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.07b″](#p407b-halt-ends-the-job) | Halt ends the job | P4.07b′ | 360 | 470 | G1, G1w |
 | [P4.07c](#p407c-a-form-from-a-schema) | A form from a schema | P4.07b″ | 1,190 | 1,550 | G1, G1w |
 | [P4.07c′](#p407c-the-extensions-workflows-and-panels) | The extensions' workflows and panels | P4.07c | 1,120 | 1,460 | G1, G1w, G2 |
-| [P4.08a](#p408a-projects-and-their-datasets) | Projects and their datasets | P4.07c′ | 1,400 | 1,820 | G1, G1w |
-| [P4.08b](#p408b-the-viewer) | The viewer | P4.08a | 1,360 | 1,770 | G1, G1w, G2 (the lock) |
+| [P4.08a](#p408a-the-datasets-kept-current) | The datasets, kept current | P4.07c′ | 830 | 1,080 | G1, G1w |
+| [P4.08a′](#p408a-projects-and-their-datasets) | Projects and their datasets | P4.08a | 1,170 | 1,520 | G1, G1w |
+| [P4.08a″](#p408a-a-datasets-details) | A dataset's details | P4.08a′ | 1,250 | 1,625 | G1, G1w |
+| [P4.08b](#p408b-the-viewer) | The viewer | P4.08a″ | 1,360 | 1,770 | G1, G1w, G2 (the lock) |
 | [P4.08c](#p408c-import-export-and-checkpoint-f) | Import, export, and Checkpoint F | P4.08b | 1,305 | 1,695 | G1, G1w, G2 (the lock) |
 | [P4.09a](#p409a-recipes-edited-as-a-list) | Recipes, edited as a list | P4.08c | 1,500 | 1,950 | G1, G1w |
 | [P4.09b](#p409b-runs-and-their-results) | Runs and their results | P4.09a | 1,150 | 1,495 | G1, G1w |
@@ -1881,7 +1883,7 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
   - the next one marked;
   - a fault shown at its tile, with the job's error.
 - **Pause and Resume** (`scan.pause`, `scan.resume`), and **Cancel** (`jobs.cancel`), which keeps the tiles taken.
-- **At the end:** the tiles, the time and the dataset, with *Open in the Gallery* (`#/gallery/…`, P4.08a).
+- **At the end:** the tiles, the time and the dataset, with *Open in the Gallery* (`#/gallery/…`, P4.08a″).
 - **The form waits while a scan runs,** and no plan is asked for, as the stage moves from tile to tile.
 
 **Ideas from OScope.** Its W5.2: tiles turned as they are taken and the next marked; pause holding the stage; cancel keeping what was taken; a fault at its tile; at the end, the dataset.
@@ -2073,61 +2075,133 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
 
 ---
 
-## P4.08a: Projects and their datasets
+## P4.08a: The datasets, kept current
 
 | | |
 |---|---|
-| Changes | `tetera-store`, `tetera-api` (`datasets.rs`); `web/`: `features/gallery/` |
+| Changes | `tetera-store`, `tetera-api` (`datasets.rs`, and the examples that read a dataset's frames) |
 | Depends on | P4.07c′ |
-| ADRs | — |
+| ADRs | 0021, amended: datasets and projects changed, and told |
 | Gates | G1, G1w |
-| First estimate | code 700 (the server's part 200: an event for each change, renaming, a project's deletion, a dataset read without its frames, the frames a page at a time; the projects and cards 300; the details 200) · tests 700 (the server's 200; units 250; specs 250) · examples 0 · docs-as-code 0 · glue 0 = **1,400** (1,820 at ×1.3) |
+| First estimate | With P4.08a′ and P4.08a″: code 700, tests 700 = 1,400 (1,820 at ×1.3). At its split before its code: code 360 (each change told 45; a dataset renamed 40, a project 70, and deleted 40; the counts 10; frames by the page 25; the Thing's event and actions 130) · tests 440 (the store's 230; the Thing's 170; the mutants' 40) · examples 30 · docs-as-code 0 · glue 0 = **830** (1,080 at ×1.3) |
 
-**Goal.** The Gallery's projects and datasets, kept current, each dataset's details and metadata, and deleting them.
+**Goal.** What the Gallery needs of the server: each change told, projects and datasets renamed, projects deleted, and a long scan's details sent without its thousands of frames.
 
 **Scope.**
 
-- **The server:**
-  - `datasets` gains a `changed` event: a project made, renamed or deleted; a dataset added, completed, renamed or deleted.
-  - `rename(id, name)` and `rename_project(id, name)`.
-  - `delete_project(id)`, with its datasets, refused while one of them is being written.
-  - `get(id)` without each frame's metadata, and `frames(id, from, count)` for them a page at a time: a long scan's thousands of frames are no longer sent whole.
-- **The Gallery tab:**
-  - the projects in the pane, each with its count, and *New project*;
-  - the chosen project's datasets as cards: the thumbnail, the name, the kind, the frames, the size and the date, a result marked with its recipe;
-  - search by name and kind, and sort by newest, name or size;
-  - the grid by keyboard: the arrows, Enter to open, Delete to delete;
-  - an empty state, and the cards' places held while they load.
+- **`datasets` gains a `changed` event,** for each change to what the store has, whoever made it: a project made, renamed or deleted; a dataset made (it is told of once it is complete, as only then is it listed), renamed or deleted; and its files, as an export or an artifact is added. It says what changed, not the new lists: a page reads those again.
+- **`rename(id, name)`,** a dataset or a result: in the index, its `metadata.json`, and its image's OME-NGFF metadata, which other tools show.
+- **`rename_project(id, name)`:** its folder too, as ADR-0021 names folders for people. Refused while a job runs or waits, as it may hold a path in the folder, or the project's name. Cut short by a crash, it is finished as the store next opens.
+- **`delete_project(id)`,** with its datasets: refused while one of them is being written. A file in its folder that isn't Tetera's is left, with the folder.
+- **`get(id)` without each frame's metadata,** names and values, and **`frames(id, from, count)`** for them, a page at a time.
+- **Each project's count of datasets,** with the project.
 
-  The lists are read again after each `changed`, never patched (as the jobs are, P4.04b′).
-- **A dataset's details,** at `#/gallery/<project>/<dataset>`:
+**Ideas from OScope.** Its W6.1: cards kept current by an event.
+
+**Out of scope.** The Gallery (P4.08a′, P4.08a″). A trash (Q90). Moving a dataset to another project.
+
+**Try it.** `cargo xtask app`, `#/dev/things/datasets`: make a project, capture into it, rename it, page through its frames, and delete it, with `changed` followed.
+
+**Done when.**
+
+- Each change is told, once, by whichever page or job it was made.
+- A scan of a thousand frames is got in well under a second, and its answer doesn't grow with its frames.
+- A project renamed has its folder renamed, and every dataset of its opens as before, through a crash in the middle too.
+
+**Tests.**
+
+- **The store's:** an event for each change; a dataset's new name in all three places; a project renamed, refused, and finished after a crash at each step; a project deleted with its datasets and their results, refused while one is written, and a stranger's file left.
+- **The Thing's:** the event over HTTP; `get` without frames, and the pages of `frames`, first, last and past the end; a project's renaming refused while a job runs.
+- **Broken on purpose:** the finishing of a renaming cut short taken out: its test fails.
+
+**Open questions.** None.
+
+---
+
+## P4.08a′: Projects and their datasets
+
+| | |
+|---|---|
+| Changes | `web/`: `features/gallery/`, `app/` |
+| Depends on | P4.08a |
+| ADRs | — |
+| Gates | G1, G1w |
+| First estimate | At its split from P4.08a: code 520 (the route and what is read 90; the projects' pane 120; the cards, their grid, search and sort 220; dates and sizes 50; strings 40) · tests 650 (units 380; specs and pictures 220; the mutants' 50) · examples 0 · docs-as-code 0 · glue 0 = **1,170** (1,520 at ×1.3) |
+
+**Goal.** The Gallery's projects, and the chosen one's datasets as cards, kept current.
+
+**Scope.**
+
+- **The projects in the pane,** each with its count, and *New project*.
+- **The chosen project's datasets as cards:** the thumbnail, the name, the kind, the frames, the size and the date. A result isn't among them: it is with the dataset it came from (P4.08a″).
+- **Search** by name and kind, and **sort** by newest, name or size.
+- **The grid by keyboard:** one Tab stop, moved along by the arrows, Home and End; Enter to open.
+- **An empty state,** and the cards' places held while they load.
+- **The lists are read again after each `changed`,** never patched (as the jobs are, P4.04b′).
+
+**Ideas from OScope.** Its W6.1: cards kept current by an event, search and sort, the grid by keyboard, and an empty state. Its lesson: a project list answered out of order, found only by reading the trace.
+
+**Out of scope.** A dataset's details, renaming and deleting (P4.08a″). Tags.
+
+**Try it.** `cargo xtask app`: capture from `#/dev/things`; its card appears in the Gallery without a reload.
+
+**Done when.**
+
+- A dataset made anywhere appears on every page's Gallery.
+- axe passes on the cards, in both themes.
+
+**Tests.**
+
+- **Units:** the grid by keyboard; search and sort; answers out of order.
+- **Specs against a server:** a capture made by another page appears; a project made, chosen, and searched by keyboard alone.
+- **Broken on purpose:** the cards patched from the event instead of read again, with an event dropped by a fake: the unit test fails.
+
+**Open questions.** None.
+
+---
+
+## P4.08a″: A dataset's details
+
+| | |
+|---|---|
+| Changes | `web/`: `features/gallery/` |
+| Depends on | P4.08a′ |
+| ADRs | — |
+| Gates | G1, G1w |
+| First estimate | At its split from P4.08a: code 600 (the spec and the instrument 130; the frames by the page 110; the files and the artifacts 90; the results and their provenance 110; renaming 60; deleting 100) · tests 650 (units 360; specs and pictures 240; the mutants' 50) · examples 0 · docs-as-code 0 · glue 0 = **1,250** (1,625 at ×1.3) |
+
+**Goal.** Everything the server knows of a dataset, on one page, and the dataset and its project renamed and deleted.
+
+**Scope.**
+
+- **A dataset's details,** at `#/gallery/<dataset>`:
   - the spec: size, format, pixel size, frames, z step and interval;
   - the instrument as it was: the camera, the objective, the light, and the scan's request;
   - each frame's metadata, a page at a time;
   - the files, each to download;
   - the artifacts, each with its kind and maker;
+  - its results, each marked with its recipe and the output it holds;
   - for a result, its provenance: the recipe as it ran, each node's version, its inputs and its key, with a link to its source.
-- **Rename,** in place. **Delete (Q90),** after a dialog that lists what goes: the dataset, and each of its results.
+- **Rename,** in place: a dataset, and a project.
+- **Delete (Q90),** after a dialog that lists what goes: the dataset, and each of its results; or a project, and each of its datasets. By the Delete key on a card too.
 
-**Ideas from OScope.** Its W6.1: cards kept current by an event, search and sort, the grid by keyboard, an empty state, and deletion that lists what would go. Its W6.2: a record's metadata and a result's provenance. Its lesson: a project list answered out of order, found only by reading the trace.
+**Ideas from OScope.** Its W6.2: a record's metadata and a result's provenance. Its W6.1: deletion that lists what would go.
 
-**Out of scope.** The viewer (P4.08b); import and export (P4.08c); tags; a trash.
+**Out of scope.** The viewer (P4.08b); import and export (P4.08c); a trash.
 
-**Try it.** `cargo xtask app`: capture from `#/dev/things`; its card appears in the Gallery without a reload; open it; rename it; delete it.
+**Try it.** `cargo xtask app`: open a card; rename it; delete it.
 
 **Done when.**
 
-- A dataset made anywhere appears on every page's Gallery.
 - A scan of a thousand frames opens its details in under a second.
 - Delete lists what goes, and takes it.
-- axe passes on the cards and the details, in both themes.
+- axe passes on the details and the dialogs, in both themes.
 
 **Tests.**
 
-- **The server's:** an event for each change; renaming; a project deleted with its datasets, and refused while one is written; frames by the page.
-- **Units:** the grid by keyboard; search and sort.
-- **Specs against a server:** a capture made by another page appears; rename; delete with its results.
-- **Broken on purpose:** the cards patched from the event instead of read again, with an event dropped by a fake: the unit test fails.
+- **Units:** each part of the details, for a capture, a scan, a stack and a result; renaming refused; what a deletion lists.
+- **Specs against a server:** rename; delete with its results; a scan's frames by the page.
+- **Broken on purpose:** the dialog without the results: the spec fails.
 
 **Open questions.** None.
 
@@ -2138,7 +2212,7 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
 | | |
 |---|---|
 | Changes | `tetera-api` (`zoom.rs`, a frame's deep zoom), `tetera-workflows`; `web/`: `features/viewer/`, `api/media.ts`; `package.json` (OpenSeadragon) |
-| Depends on | P4.08a |
+| Depends on | P4.08a″ |
 | ADRs | 0042, new: the viewers |
 | Gates | G1, G1w, G2 (the lock) |
 | First estimate | code 700 (the server's part 350: a frame developed and tiled on asking, kept under a budget, and an image artifact coloured; the viewer 350) · tests 650 (the server's 250; units 200; specs 200) · examples 0 · docs-as-code 0 · glue 10 = **1,360** (1,770 at ×1.3) |
