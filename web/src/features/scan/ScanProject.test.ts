@@ -20,7 +20,8 @@ const strings = () =>
     locale: 'en',
     messages: {
       en: {
-        scan: { noProjects: 'none', chooseProject: 'choose', newProject: 'New', make: 'Make' },
+        scan: { noProjects: 'none', chooseProject: 'choose' },
+        newProject: { open: 'New', make: 'Make' },
         overlays: { cancel: 'Cancel' },
       },
     },

@@ -2126,7 +2126,7 @@ The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by t
 | Depends on | P4.08a |
 | ADRs | — |
 | Gates | G1, G1w |
-| First estimate | At its split from P4.08a: code 520 (the route and what is read 90; the projects' pane 120; the cards, their grid, search and sort 220; dates and sizes 50; strings 40) · tests 650 (units 380; specs and pictures 220; the mutants' 50) · examples 0 · docs-as-code 0 · glue 0 = **1,170** (1,520 at ×1.3) |
+| First estimate | At its split from P4.08a: code 520 (the route and what is read 90; the projects' pane 120; the cards, their grid, search and sort 220; dates and sizes 50; strings 40) · tests 650 (units 380; specs and pictures 220; the mutants' 50) · examples 0 · docs-as-code 0 · glue 0 = **1,170** (1,520 at ×1.3). Second: code 660 · tests 770 = **1,430** (1,860 at ×1.3) |
 
 **Goal.** The Gallery's projects, and the chosen one's datasets as cards, kept current.
 

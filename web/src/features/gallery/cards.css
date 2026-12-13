@@ -1,0 +1,20 @@
+/* The cards' grid, and a card's box (P4.08a′): the cards', and the places held for them. */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+  block-size: 100%;
+  padding: var(--space-2);
+  border: var(--hairline) solid var(--line-hairline);
+  border-radius: var(--radius-raised);
+  background: var(--surface-raised);
+}

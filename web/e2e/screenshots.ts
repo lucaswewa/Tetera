@@ -169,7 +169,69 @@ async function choosing(page: Page, name: string, option: string): Promise<void>
 }
 
 /** The pictures each phase names: each one's name, and its route. */
+/** Projects of datasets, captured where the stage is sent, and a short scan. */
+async function filled(page: Page) {
+  for (const name of ['Liver', 'Skin', 'Tonsil 3']) {
+    await act(page, '/datasets/create_project', { name })
+  }
+  await act(page, '/camera/start_streaming', {})
+  const taken = [
+    ['Skin', 'a mole', 1],
+    ['Liver', 'Slide 4, the left edge', 1],
+    ['Liver', 'Slide 4, the middle', 3],
+    ['Liver', 'A burst over the vessel', 20],
+    ['Liver', 'Slide 5', 1],
+    ['Liver', 'Slide 5, refocused', 1],
+  ] as const
+  for (const [i, [project, name, frames]] of taken.entries()) {
+    await act(page, '/stage/move_to', { x: 1500 + 700 * i, y: 2000 + 400 * i, z: 1002 })
+    const kind = frames === 1 ? { kind: 'single' } : { kind: 'burst', count: frames }
+    await act(page, '/capture/capture', { project, name, kind })
+    // A capture is a job: the next waits for it to end.
+    const active = new URL('/jobs/active', page.url()).href
+    while (((await (await page.request.get(active)).json()) as unknown[]).length > 0) {
+      await new Promise((done) => setTimeout(done, 100))
+    }
+  }
+}
+
 const PAGES: Record<string, Record<string, Shot>> = {
+  'p4.08a2': {
+    // No project yet.
+    empty: {
+      route: '#/gallery',
+      then: async (page) => {
+        await page.locator('.projects .none').waitFor()
+        await online(page)
+      },
+    },
+    // A project's cards, the keyboard on one.
+    cards: {
+      route: '#/gallery',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await filled(page)
+        await page.waitForFunction(() => {
+          const all = [...document.querySelectorAll<HTMLImageElement>('a[data-dataset] img')]
+          return all.length === 5 && all.every((image) => image.naturalWidth > 0)
+        })
+        await closeNotices(page)
+        await tabTo(page, '[data-field="sort"] [role="combobox"]')
+        await page.keyboard.press('ArrowRight')
+      },
+    },
+    // Searched, by a dataset's kind and its name.
+    searched: {
+      route: '#/gallery',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await page.locator('a[data-dataset] img').first().waitFor()
+        await page.locator('[data-field="search"] input').fill('capture slide')
+        await page.getByText('4 of 5 datasets').waitFor()
+        await online(page)
+      },
+    },
+  },
   'p4.01b': { welcome: '#/' },
   'p4.02a': { welcome: '#/' },
   'p4.02a2': { gallery: '#/dev/gallery' },
