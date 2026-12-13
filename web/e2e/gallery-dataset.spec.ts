@@ -47,6 +47,8 @@ test('a burst’s details: what it holds, its frames by the page, and a file had
   page,
   server,
 }) => {
+  // More than a page of frames: its capture takes more than a minute beside the whole suite.
+  test.setTimeout(180_000)
   const api = new Api(server.url)
   await act(api, '/datasets/create_project', { name: 'Liver' })
   const { id } = await captured(api, 'Liver', 'a burst', 60)
