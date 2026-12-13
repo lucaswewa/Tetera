@@ -53,10 +53,10 @@ impl Node for Crop {
     fn prepare(&self, params: &serde_json::Value) -> Result<Box<dyn Step>> {
         let p: CropParameters = parameters(params)?;
         if p.width == 0 || p.height == 0 {
-            return Err(Error::invalid_argument(format!(
-                "a crop is at least 1 × 1, not {} × {}",
-                p.width, p.height
-            )));
+            return Err(crate::node::wrong_at(
+                if p.width == 0 { "/width" } else { "/height" },
+                format!("a crop is at least 1 × 1, not {} × {}", p.width, p.height),
+            ));
         }
         Ok(Box::new(p))
     }

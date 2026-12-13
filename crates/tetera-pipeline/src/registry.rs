@@ -107,20 +107,27 @@ impl Registry {
             .map(|n| n.descriptor())
     }
 
-    /// The catalogue: every descriptor, as JSON, and why a node is `unavailable`, if it is.
-    pub fn catalogue(&self) -> serde_json::Value {
-        serde_json::Value::Array(
-            self.descriptors()
-                .map(|d| {
-                    let mut json = serde_json::to_value(d).expect("a descriptor is JSON");
-                    if let Some(why) = self.unavailable(d) {
-                        json["unavailable"] = why.into();
-                    }
-                    json
-                })
-                .collect(),
-        )
+    /// The catalogue: every descriptor, by id, then version, and why a node is `unavailable`,
+    /// if it is.
+    pub fn catalogue(&self) -> Vec<Entry> {
+        self.descriptors()
+            .map(|d| Entry {
+                unavailable: self.unavailable(d),
+                descriptor: d.clone(),
+            })
+            .collect()
     }
+}
+
+/// A node in the catalogue: its descriptor, and why it can't run here, if it can't.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+pub struct Entry {
+    /// What it declares.
+    #[serde(flatten)]
+    pub descriptor: Descriptor,
+    /// Why a recipe can't use it here, such as a node on the GPU alone without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unavailable: Option<String>,
 }
 
 #[cfg(test)]
@@ -177,7 +184,7 @@ mod tests {
             "tetera.temporal_mean",
         ];
         assert_eq!(ids, expected.map(|id| (id, 1)));
-        let catalogue = registry.catalogue();
+        let catalogue = serde_json::to_value(registry.catalogue()).unwrap();
         let entry = |id: &str| {
             catalogue
                 .as_array()

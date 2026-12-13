@@ -159,6 +159,11 @@ pub(crate) fn invalid(message: String) -> Error {
     Error::invalid_argument(message)
 }
 
+/// A parameter's error, at `pointer` in them.
+pub(crate) fn invalid_at(pointer: &str, message: String) -> Error {
+    crate::node::wrong_at(pointer, message)
+}
+
 /// What validation promised an input would be, or a bug's error.
 pub(crate) fn given(expected: &str, value: &Value) -> Error {
     Error::internal(format!(
@@ -222,7 +227,10 @@ fn bin() -> Arc<dyn Node> {
     node(d, |params| {
         let p: BinParameters = parameters(params)?;
         if !(1..=4).contains(&p.factor) {
-            return Err(invalid(format!("binning is by 1 to 4, not {}", p.factor)));
+            return Err(invalid_at(
+                "/factor",
+                format!("binning is by 1 to 4, not {}", p.factor),
+            ));
         }
         let mode = match p.mode {
             BinModeParameter::Sum => BinMode::Sum,
@@ -440,10 +448,13 @@ fn resize() -> Arc<dyn Node> {
     node(d, |params| {
         let p: ResizeParameters = parameters(params)?;
         if p.width == 0 || p.height == 0 {
-            return Err(invalid(format!(
-                "an image resizes to at least 1 × 1, not {} × {}",
-                p.width, p.height
-            )));
+            return Err(invalid_at(
+                if p.width == 0 { "/width" } else { "/height" },
+                format!(
+                    "an image resizes to at least 1 × 1, not {} × {}",
+                    p.width, p.height
+                ),
+            ));
         }
         // On the GPU, the tables for one size in, kept while that size comes.
         #[cfg(feature = "cuda")]

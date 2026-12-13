@@ -16,7 +16,7 @@ use teta_wot::prelude::*;
 use tetera_core::{Error, UtcTime};
 use tetera_jobs::{Job, JobKind, JobService};
 use tetera_pipeline::provenance::Provenance;
-use tetera_pipeline::{Plan, Problem, Recipe, Registry};
+use tetera_pipeline::{Entry, Plan, Problem, Recipe, Registry};
 use tetera_store::recipes::Recipes;
 use tetera_store::{DatasetInfo, Store};
 use tetera_workflows::batch::{BatchRequest, BatchRig, ColourFrom};
@@ -208,7 +208,7 @@ impl PipelineThing {
     /// The nodes: each one's id, version, summary, ports, parameters' schema, backends, how
     /// far it reaches, and whether it keeps state.
     #[property]
-    async fn catalogue(&self) -> Result<serde_json::Value, PropertyError> {
+    async fn catalogue(&self) -> Result<Vec<Entry>, PropertyError> {
         let parts = self
             .parts
             .get()
@@ -236,7 +236,8 @@ impl PipelineThing {
         self.with(move |p| p.recipe(&name)).await
     }
 
-    /// `recipe`'s problems, each where it is and what is wrong: none for a recipe that runs.
+    /// `recipe`'s problems, all at once, each where it is, in words and by structure, and what
+    /// is wrong: none for a recipe that runs.
     #[action(global_lock = false)]
     async fn check(&self, recipe: Recipe) -> Result<Vec<Problem>, ActionError> {
         self.with(move |p| Ok(Plan::check(&recipe, &p.registry).err().unwrap_or_default()))

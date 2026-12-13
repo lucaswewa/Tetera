@@ -130,6 +130,25 @@ async fn the_catalogue_and_tetera_s_own_recipes() {
     ] {
         assert!(ids.contains(&node), "{node}: {ids:?}");
     }
+    // Typed in the OpenAPI document: each entry's descriptor, and why it is unavailable.
+    let doc = client.get("/openapi.json").await.json();
+    let schemas = &doc["components"]["schemas"];
+    let value = &schemas["pipeline_catalogue_value"];
+    assert_eq!(value["type"], "array", "{value}");
+    let entry = match value["items"]["$ref"].as_str() {
+        Some(r) => &schemas[r.trim_start_matches("#/components/schemas/")],
+        None => &value["items"],
+    };
+    for field in [
+        "id",
+        "version",
+        "inputs",
+        "outputs",
+        "parameters",
+        "unavailable",
+    ] {
+        assert!(entry["properties"].get(field).is_some(), "{field}: {entry}");
+    }
     let recipes = client.get("/pipeline/recipes").await.json();
     assert_eq!(names(&recipes), stock());
     assert!(
@@ -170,6 +189,24 @@ async fn a_recipe_is_checked_saved_changed_and_deleted_and_kept_across_a_restart
             problems
                 .iter()
                 .all(|p| p["at"].is_string() && p["message"].is_string())
+        );
+        // Each placed by structure: the node it names, and the input nothing real feeds.
+        let places: Vec<&Value> = problems.iter().map(|p| &p["place"]).collect();
+        assert_eq!(
+            places,
+            [
+                &json!({ "kind": "node", "node": "show" }),
+                &json!({ "kind": "port", "node": "smooth", "port": "image" }),
+            ]
+        );
+        // A parameter, pointed at.
+        let mut wrong = smoothed(150.0);
+        wrong["nodes"][2]["params"]["levels"][0]["white"] = json!(-1);
+        let problems = invoke(&client, "/pipeline/check", json!({ "recipe": wrong })).await;
+        assert_eq!(
+            problems["output"][0]["place"],
+            json!({ "kind": "parameters", "node": "show", "pointer": "/levels/0/white" }),
+            "{problems}"
         );
         // Saved: a recipe with a problem refused, saying each (broken on purpose: a save that
         // didn't check took it).
