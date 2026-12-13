@@ -1,13 +1,17 @@
 <script setup lang="ts">
 // A project's datasets in the Gallery (P4.08a′): searched by name and kind, sorted, and shown as
 // cards, their places held while they are read; and what to do when there are none.
-import { computed, toRef } from 'vue'
+import { computed, ref, toRef, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { act } from '../../api/actions'
+import { useApi } from '../../api/client'
 import Button from '../../ui/Button.vue'
 import Field from '../../ui/Field.vue'
+import NameDialog from '../../ui/NameDialog.vue'
 import Select from '../../ui/Select.vue'
 import TextField from '../../ui/TextField.vue'
 import DatasetCards from './DatasetCards.vue'
+import DeleteDialog from './DeleteDialog.vue'
 import { found, SORTS, type Dataset, type Project, type Sort } from './datasets'
 import { useGallery } from './store'
 import { useDatasets } from './useDatasets'
@@ -30,6 +34,13 @@ const sort = computed({
   set: (value) => (gallery.sort = value as Sort),
 })
 
+const api = useApi()
+const renaming = ref(false)
+const rename = async (name: string) => {
+  await act(api, '/datasets/rename_project', { id: props.project.id, name })
+}
+const deleting = useTemplateRef('deleting')
+
 /** What is here, in words: how many, or why none. */
 const said = computed(() => {
   const all = datasets.value
@@ -44,7 +55,15 @@ const said = computed(() => {
 
 <template>
   <section class="datasets">
-    <h2>{{ project.name }}</h2>
+    <header>
+      <h2>{{ project.name }}</h2>
+      <Button :label="t('dataset.rename')" @click="renaming = true" />
+      <Button
+        kind="danger"
+        :label="t('dataset.delete.open')"
+        @click="deleting?.ask('project', project)"
+      />
+    </header>
     <div v-if="datasets === undefined || datasets.length > 0" class="find">
       <Field data-field="search" :label="t('datasets.search')">
         <TextField v-model="gallery.search" />
@@ -63,7 +82,23 @@ const said = computed(() => {
         <span class="place" />
       </li>
     </ul>
-    <DatasetCards v-else :datasets="shown" :kind="kind" />
+    <DatasetCards
+      v-else
+      :datasets="shown"
+      :kind="kind"
+      @remove="(one) => deleting?.ask('dataset', one)"
+    />
+    <NameDialog
+      v-model:open="renaming"
+      data-field="renameProject"
+      :title="t('dataset.renameProjectTitle')"
+      :description="t('dataset.renameProjectAbout')"
+      :label="t('newProject.name')"
+      :action="t('dataset.renameDo')"
+      :from="project.name"
+      :give="rename"
+    />
+    <DeleteDialog ref="deleting" />
   </section>
 </template>
 
@@ -73,6 +108,18 @@ const said = computed(() => {
   display: grid;
   align-content: start;
   gap: var(--space-4);
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+h2 {
+  flex: 1;
+  overflow-wrap: anywhere;
 }
 
 .find {

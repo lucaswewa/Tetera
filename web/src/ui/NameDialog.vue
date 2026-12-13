@@ -17,6 +17,8 @@ const props = defineProps<{
   label: string
   /** What the button does. */
   action: string
+  /** The name it has now, if it has one, to change. */
+  from?: string | undefined
   give: (name: string) => Promise<void>
 }>()
 const open = defineModel<boolean>('open', { required: true })
@@ -28,7 +30,7 @@ const refused = ref<string>()
 
 watch(open, (now) => {
   if (!now) return
-  name.value = ''
+  name.value = props.from ?? ''
   refused.value = undefined
 })
 

@@ -59,7 +59,12 @@ watch(dataset, async (now, before) => {
       <ProjectList :projects="projects" :chosen="chosen?.id" @choose="choose" />
     </template>
     <div ref="view">
-      <OpenDataset v-if="dataset" :dataset="dataset" @in="opened = $event" />
+      <OpenDataset
+        v-if="dataset"
+        :dataset="dataset"
+        @in="opened = $event"
+        @deleted="router.push({ name: 'gallery' })"
+      />
       <ProjectDatasets v-if="chosen" v-show="!dataset" :project="chosen" />
     </div>
   </PaneLayout>

@@ -7,14 +7,10 @@
 import type { Page } from '@playwright/test'
 import { act } from '../src/api/actions.ts'
 import { Api } from '../src/api/client.ts'
-import type { components } from '../src/api/schema.d.ts'
 import { axeFaults } from './axe.ts'
 import { expect, test } from './fixtures.ts'
+import { captured, card, cards } from './gallery.ts'
 
-type Dataset = components['schemas']['datasets_list_output'][number]
-
-const cards = (page: Page) => page.locator('a[data-dataset]')
-const card = (page: Page, name: string) => cards(page).filter({ hasText: name })
 const said = (page: Page) => page.locator('.datasets [role="status"]')
 const search = (page: Page) => page.getByLabel('Search by name or kind')
 
@@ -23,25 +19,6 @@ const drawn = (page: Page) =>
   page
     .locator('a[data-dataset] img')
     .evaluateAll((all) => (all as HTMLImageElement[]).filter((i) => i.naturalWidth > 0).length)
-
-/** Captures `frames` frames into `project`, as `name`: the dataset, once it is listed. */
-async function captured(api: Api, project: string, name: string, frames = 1) {
-  await act(api, '/camera/start_streaming', {})
-  const kind =
-    frames === 1 ? { kind: 'single' as const } : { kind: 'burst' as const, count: frames }
-  await act(api, '/capture/capture', { project, name, kind })
-  const until = Date.now() + 60_000
-  while (Date.now() < until) {
-    const listed = (await act(api, '/datasets/list', { project })) as Dataset[]
-    const made = listed.find((one) => one.name === name)
-    if (made !== undefined) {
-      await act(api, '/camera/stop_streaming', {})
-      return made
-    }
-    await new Promise((resolve) => setTimeout(resolve, 100))
-  }
-  throw new Error(`${name} wasn't captured in a minute`)
-}
 
 test('what another page makes, renames and deletes is on every page’s Gallery', async ({
   page,
@@ -103,8 +80,9 @@ test('a project is made, chosen and searched, and a card opened and left, by key
   await expect(page.getByRole('button', { name: 'Liver' })).toBeFocused()
   await keyboard.press('Enter')
   await expect(cards(page)).toHaveCount(2)
-  // On to the search, and past the sort to the one that matches.
-  for (let i = 0; i < 3; i++) await keyboard.press('Tab')
+  // On to the search, over the two projects' and the project's own buttons, and past the sort to the
+  // one that matches.
+  for (let i = 0; i < 5; i++) await keyboard.press('Tab')
   await expect(search(page)).toBeFocused()
   await keyboard.type('burst')
   await expect(said(page)).toHaveText('1 of 2 datasets')

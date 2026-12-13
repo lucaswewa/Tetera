@@ -28,11 +28,18 @@ const scan = useScan()
 const { form } = scan
 const projects = useProperty('datasets', 'projects', EVERY)
 
-const options = computed(() =>
-  ((projects.state.value?.value as Project[] | undefined) ?? []).map(({ name }) => ({
-    value: name,
-    label: name,
-  })),
+/** The server's, by name; undefined until read. */
+const there = computed(() =>
+  (projects.state.value?.value as Project[] | undefined)?.map(({ name }) => name),
+)
+const options = computed(() => (there.value ?? []).map((name) => ({ value: name, label: name })))
+// One renamed or deleted since it was chosen is no longer chosen (P4.08a″): a scan can't go there.
+watch(
+  there,
+  (now) => {
+    if (now !== undefined && !now.includes(form.project)) form.project = ''
+  },
+  { immediate: true },
 )
 
 /** The choice and the button. A scan to be started with no project chosen says so here, and takes
