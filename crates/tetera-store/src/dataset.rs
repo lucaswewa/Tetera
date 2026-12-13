@@ -134,6 +134,55 @@ impl Metadata {
     pub fn name(&self, i: usize) -> Option<&str> {
         self.names.get(i).and_then(Option::as_deref)
     }
+
+    /// The frames from `from`, at most `count` of them (P4.08a).
+    pub(crate) fn page(&self, from: u64, count: usize) -> Vec<FrameInfo> {
+        let each = self.frames.iter().enumerate();
+        each.skip(usize::try_from(from).unwrap_or(usize::MAX))
+            .take(count)
+            .map(|(i, meta)| FrameInfo {
+                index: i as u64,
+                name: self.name(i).map(str::to_string),
+                meta: meta.clone(),
+                values: self.values.get(i).cloned(),
+            })
+            .collect()
+    }
+}
+
+/// What a dataset holds and came from: its `metadata.json` but for its frames' (P4.08a).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct About {
+    /// Its id.
+    pub id: String,
+    /// When it was made.
+    pub created: UtcTime,
+    /// What it holds.
+    pub spec: DatasetSpec,
+    /// What it was derived from, for a result.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub derived: Option<Derivation>,
+}
+
+/// One of a dataset's frames, as its metadata records it (P4.08a).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct FrameInfo {
+    /// Its place in the dataset, from 0.
+    pub index: u64,
+    /// Its name, if the workflow that added it gave one.
+    pub name: Option<String>,
+    /// Its number, times, settings and where the stage was.
+    pub meta: FrameMeta,
+    /// Its scalars and tables, by the recipe's output, for a result whose recipe gives some.
+    pub values: Option<serde_json::Value>,
+}
+
+/// The `metadata.json` of the dataset in `dir`, whole or in part.
+pub(crate) fn read_json<T: serde::de::DeserializeOwned>(dir: &Path) -> Result<T> {
+    let path = dir.join(METADATA);
+    let json = std::fs::read_to_string(&path)
+        .map_err(|e| Error::not_found(format!("{}: {e}", path.display())))?;
+    serde_json::from_str(&json).map_err(|e| Error::internal(format!("{}: {e}", path.display())))
 }
 
 /// What a result was derived from (P1.19a): kept in its metadata, and in the index.
@@ -398,10 +447,7 @@ impl std::fmt::Debug for DatasetReader {
 impl DatasetReader {
     /// The dataset in `dir`.
     pub fn open(dir: &Path) -> Result<Self> {
-        let json = std::fs::read_to_string(dir.join(METADATA))
-            .map_err(|e| Error::not_found(format!("{}: {e}", dir.join(METADATA).display())))?;
-        let metadata: Metadata = serde_json::from_str(&json)
-            .map_err(|e| Error::internal(format!("{}: {e}", dir.join(METADATA).display())))?;
+        let metadata: Metadata = read_json(dir)?;
         let store = Arc::new(FilesystemStore::new(dir.join(IMAGE)).map_err(zarr)?);
         let array = Array::open(store, "/0").map_err(zarr)?;
         Ok(Self { array, metadata })

@@ -48,6 +48,9 @@ pub struct Project {
     pub name: String,
     /// When it was made.
     pub created: UtcTime,
+    /// How many datasets it has, those complete, their results aside (P4.08a).
+    #[serde(default)]
+    pub datasets: u64,
 }
 
 /// A dataset, as the index has it.
@@ -172,7 +175,11 @@ impl Index {
                  state TEXT NOT NULL,
                  info TEXT NOT NULL
              );
-             CREATE INDEX IF NOT EXISTS artifacts_of ON artifacts (dataset);",
+             CREATE INDEX IF NOT EXISTS artifacts_of ON artifacts (dataset);
+             CREATE TABLE IF NOT EXISTS renamings (
+                 project TEXT PRIMARY KEY REFERENCES projects (id) ON DELETE CASCADE,
+                 name TEXT NOT NULL
+             );",
         )
         .map_err(sql)?;
         Ok(Self { db })
@@ -198,7 +205,12 @@ impl Index {
     pub fn projects(&self) -> Result<Vec<Project>> {
         let mut q = self
             .db
-            .prepare("SELECT id, name, created FROM projects ORDER BY name")
+            .prepare(
+                "SELECT p.id, p.name, p.created,
+                     (SELECT COUNT(*) FROM datasets d LEFT JOIN results r ON r.dataset = d.id
+                      WHERE d.project = p.id AND d.state = 'complete' AND r.source IS NULL)
+                 FROM projects p ORDER BY p.name",
+            )
             .map_err(sql)?;
         let rows = q
             .query_map([], |r| {
@@ -206,10 +218,124 @@ impl Index {
                     id: r.get(0)?,
                     name: r.get(1)?,
                     created: UtcTime::from_unix_nanos(r.get(2)?),
+                    datasets: r.get::<_, i64>(3)? as u64,
                 })
             })
             .map_err(sql)?;
         rows.map(|r| r.map_err(sql)).collect()
+    }
+
+    /// Project `id` (P4.08a).
+    pub fn project_of(&self, id: &str) -> Result<Project> {
+        self.projects()?
+            .into_iter()
+            .find(|p| p.id == id)
+            .ok_or_else(|| Error::not_found(format!("no project {id}")))
+    }
+
+    /// Refuses, as busy, while a dataset or an artifact in `project` is being written (P4.08a).
+    pub fn settled(&self, project: &Project) -> Result<()> {
+        let writing: i64 = self
+            .db
+            .query_row(
+                "SELECT (SELECT COUNT(*) FROM datasets WHERE project = ?1 AND state = 'writing')
+                      + (SELECT COUNT(*) FROM artifacts a JOIN datasets d ON d.id = a.dataset
+                         WHERE d.project = ?1 AND a.state = 'writing')",
+                [&project.id],
+                |r| r.get(0),
+            )
+            .map_err(sql)?;
+        if writing > 0 {
+            return Err(Error::busy(format!(
+                "project {:?} is being written to",
+                project.name
+            )));
+        }
+        Ok(())
+    }
+
+    /// Notes that project `id` is about to be renamed `name` (P4.08a), until
+    /// [`rename_project`](Self::rename_project) or [`forget`](Self::forget).
+    pub fn intend(&self, id: &str, name: &str) -> Result<()> {
+        self.db
+            .execute(
+                "INSERT OR REPLACE INTO renamings (project, name) VALUES (?1, ?2)",
+                [id, name],
+            )
+            .map_err(sql)?;
+        Ok(())
+    }
+
+    /// Forgets that project `id` was about to be renamed.
+    pub fn forget(&self, id: &str) -> Result<()> {
+        self.db
+            .execute("DELETE FROM renamings WHERE project = ?1", [id])
+            .map_err(sql)?;
+        Ok(())
+    }
+
+    /// The projects about to be renamed: left so by a crash. Each with its new name.
+    pub fn intended(&self) -> Result<Vec<(Project, String)>> {
+        let mut q = self
+            .db
+            .prepare("SELECT project, name FROM renamings")
+            .map_err(sql)?;
+        let rows = q
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get(1)?)))
+            .map_err(sql)?;
+        rows.map(|r| {
+            let (id, name) = r.map_err(sql)?;
+            Ok((self.project_of(&id)?, name))
+        })
+        .collect()
+    }
+
+    /// Gives `project` the name `name`, and its datasets' paths in the folder `from` the folder
+    /// `to` for it, both in the data root; and forgets that it was about to be (P4.08a).
+    pub fn rename_project(
+        &mut self,
+        project: &Project,
+        name: &str,
+        [from, to]: [&str; 2],
+    ) -> Result<()> {
+        let t = self.db.transaction().map_err(sql)?;
+        t.execute(
+            "UPDATE projects SET name = ?2 WHERE id = ?1",
+            [&project.id, name],
+        )
+        .map_err(sql)?;
+        t.execute(
+            "UPDATE datasets SET path = ?3 || substr(path, length(?2) + 1)
+             WHERE project = ?1 AND substr(path, 1, length(?2) + 1) = ?2 || '/'",
+            [&project.id, from, to],
+        )
+        .map_err(sql)?;
+        t.execute("DELETE FROM renamings WHERE project = ?1", [&project.id])
+            .map_err(sql)?;
+        t.commit().map_err(sql)
+    }
+
+    /// Removes `project`, which is empty (P4.08a): busy if a dataset was made in it meanwhile.
+    pub fn remove_project(&self, project: &Project) -> Result<()> {
+        self.db
+            .execute("DELETE FROM projects WHERE id = ?1", [&project.id])
+            .map_err(|e| match e.sqlite_error_code() {
+                Some(rusqlite::ErrorCode::ConstraintViolation) => Error::busy(format!(
+                    "a dataset was made in project {:?} meanwhile",
+                    project.name
+                )),
+                _ => sql(e),
+            })?;
+        Ok(())
+    }
+
+    /// Gives dataset `id` the name `name`, its `files` being those changed for it (P4.08a).
+    pub fn rename_dataset(&mut self, id: &str, name: &str, files: &[FileInfo]) -> Result<()> {
+        let t = self.db.transaction().map_err(sql)?;
+        t.execute("UPDATE datasets SET name = ?2 WHERE id = ?1", [id, name])
+            .map_err(sql)?;
+        put_files(&t, id, files)?;
+        t.commit().map_err(sql)
     }
 
     /// The project named `name`.

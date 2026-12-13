@@ -140,7 +140,7 @@ export function scanWorld() {
     if (path === '/datasets/create_project' && request.method === 'POST') {
       const { name } = (await request.json()) as { name: string }
       if (world.unmade !== undefined) return refused(path, world.unmade)
-      const made = { id: name, name, created: '2026-12-12T18:00:00Z' }
+      const made = { id: name, name, created: '2026-12-12T18:00:00Z', datasets: 0 }
       world.projects = [...world.projects, made]
       return response(json({ ...answers.completed.body, action: path, output: made }, 201))
     }

@@ -31,7 +31,8 @@ const strings = () =>
 beforeEach(() => void vi.useFakeTimers())
 afterEach(() => void vi.useRealTimers())
 
-const project = (name: string) => ({ id: name, name, created: '2026-12-12T18:00:00Z' })
+const created = '2026-12-12T18:00:00Z'
+const project = (name: string) => ({ id: name, name, created, datasets: 0 })
 
 async function fields(...names: string[]) {
   const world = scanWorld()

@@ -2506,6 +2506,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/datasets/changed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every change to what the store has: a project or a dataset made, renamed or deleted, or a
+         * @description ## Every change to what the store has: a project or a dataset made, renamed or deleted, or a
+         *
+         *     Every change to what the store has: a project or a dataset made, renamed or deleted, or a
+         *     dataset's files added to. It says what to read again.
+         *
+         *     Server-sent events: each event's data, as JSON in a `data:` line, following this schema:
+         *
+         *     ```json
+         *     {
+         *       "$ref": "#/components/schemas/datasets_changed_data"
+         *     }
+         *     ```
+         */
+        get: operations["subscribe_event_datasets_changed_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/datasets/create_project": {
         parameters: {
             query?: never;
@@ -2568,6 +2599,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/datasets/delete_project": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * All invocations of delete_project.
+         * @description List all the invocations of delete_project that the server is keeping, with their times and links.
+         */
+        get: operations["list_invocations_datasets_delete_project_get"];
+        put?: never;
+        /**
+         * Deletes project `id`, and every dataset in it, with their results. Busy while one of them
+         * @description ## Deletes project `id`, and every dataset in it, with their results. Busy while one of them
+         *
+         *     Deletes project `id`, and every dataset in it, with their results. Busy while one of them
+         *     is being written.
+         *
+         *     ## Important note
+         *
+         *     This `POST` request starts an action: the server may carry on after answering. The answer is always a 201 with the invocation, whose `href` can be polled to follow it, and whose `output` link gives the result when it has completed.
+         */
+        post: operations["start_action_datasets_delete_project_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/datasets/export": {
         parameters: {
             query?: never;
@@ -2606,6 +2668,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/datasets/frames": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * All invocations of frames.
+         * @description List all the invocations of frames that the server is keeping, with their times and links.
+         */
+        get: operations["list_invocations_datasets_frames_get"];
+        put?: never;
+        /**
+         * Dataset `id`'s frames, `count` of them from `from`, the first 100 when not given, at most
+         * @description ## Dataset `id`'s frames, `count` of them from `from`, the first 100 when not given, at most
+         *
+         *     Dataset `id`'s frames, `count` of them from `from`, the first 100 when not given, at most
+         *     1,000: each one's place, name, metadata and values. None past the last.
+         *
+         *     ## Important note
+         *
+         *     This `POST` request starts an action: the server may carry on after answering. The answer is always a 201 with the invocation, whose `href` can be polled to follow it, and whose `output` link gives the result when it has completed.
+         */
+        post: operations["start_action_datasets_frames_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/datasets/get": {
         parameters: {
             query?: never;
@@ -2620,11 +2713,11 @@ export interface paths {
         get: operations["list_invocations_datasets_get_get"];
         put?: never;
         /**
-         * Dataset `id`: it, its files, its metadata, and its thumbnail's path. One being
-         * @description ## Dataset `id`: it, its files, its metadata, and its thumbnail's path. One being
+         * Dataset `id`: it, its files, what it holds and came from, and its thumbnail's path. What
+         * @description ## Dataset `id`: it, its files, what it holds and came from, and its thumbnail's path. What
          *
-         *     Dataset `id`: it, its files, its metadata, and its thumbnail's path. One being
-         *     written is busy.
+         *     Dataset `id`: it, its files, what it holds and came from, and its thumbnail's path. What
+         *     is recorded of each frame is `frames`'s. One being written is busy.
          *
          *     ## Important note
          *
@@ -2675,14 +2768,76 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Every project, by name.
-         * @description ## Every project, by name.
+         * Every project, by name, with how many datasets it has.
+         * @description ## Every project, by name, with how many datasets it has.
          *
-         *     Every project, by name.
+         *     Every project, by name, with how many datasets it has.
          */
         get: operations["get_property_datasets_projects_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/datasets/rename": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * All invocations of rename.
+         * @description List all the invocations of rename that the server is keeping, with their times and links.
+         */
+        get: operations["list_invocations_datasets_rename_get"];
+        put?: never;
+        /**
+         * Gives dataset `id`, or a result, the name `name`.
+         * @description ## Gives dataset `id`, or a result, the name `name`.
+         *
+         *     Gives dataset `id`, or a result, the name `name`.
+         *
+         *     ## Important note
+         *
+         *     This `POST` request starts an action: the server may carry on after answering. The answer is always a 201 with the invocation, whose `href` can be polled to follow it, and whose `output` link gives the result when it has completed.
+         */
+        post: operations["start_action_datasets_rename_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/datasets/rename_project": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * All invocations of rename_project.
+         * @description List all the invocations of rename_project that the server is keeping, with their times and links.
+         */
+        get: operations["list_invocations_datasets_rename_project_get"];
+        put?: never;
+        /**
+         * Gives project `id` the name `name`, as `create_project` takes it, and its folder with it.
+         * @description ## Gives project `id` the name `name`, as `create_project` takes it, and its folder with it.
+         *
+         *     Gives project `id` the name `name`, as `create_project` takes it, and its folder with it.
+         *     Busy while a job runs or waits, as it may be reading a file there, or be to write in the
+         *     project, by its name.
+         *
+         *     ## Important note
+         *
+         *     This `POST` request starts an action: the server may carry on after answering. The answer is always a 201 with the invocation, whose `href` can be polled to follow it, and whose `output` link gives the result when it has completed.
+         */
+        post: operations["start_action_datasets_rename_project_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2721,6 +2876,26 @@ export interface paths {
          * @description The invocations of each action of `datasets`, newest first (`queryallactions`).
          */
         get: operations["query_all_actions_datasets_actions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/datasets/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Subscribe All Events
+         * @description Server-sent events: every event of `datasets`, named after it (`subscribeallevents`).
+         */
+        get: operations["subscribe_all_events_datasets_events_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6723,6 +6898,17 @@ export interface components {
             log: components["schemas"]["LogRecordModel"][];
             error?: components["schemas"]["ProblemDetails"] | null;
         };
+        /** @description A change to what the store holds. It says what to read again, not what that now is. */
+        datasets_changed_data: {
+            /** @description What happened. */
+            what: "made" | "renamed" | "deleted" | "files";
+            /** @description The project's name, a renamed one's new. */
+            project: string;
+            /** @description The dataset it happened to, or none if it happened to the project. */
+            dataset?: string | null;
+            /** @description For a result, the dataset it came from. */
+            source?: string | null;
+        };
         datasets_create_project_input: {
             name: string;
         };
@@ -6737,6 +6923,11 @@ export interface components {
              * @description When it was made.
              */
             created: string;
+            /**
+             * @description How many datasets it has, those complete, their results aside (P4.08a).
+             * @default 0
+             */
+            datasets: number;
         };
         datasets_create_project_invocation: {
             status: components["schemas"]["InvocationStatus"];
@@ -6771,6 +6962,26 @@ export interface components {
             links?: components["schemas"]["LinkElement"][];
             input: components["schemas"]["datasets_delete_input"];
             output?: components["schemas"]["datasets_delete_output"] | null;
+            log: components["schemas"]["LogRecordModel"][];
+            error?: components["schemas"]["ProblemDetails"] | null;
+        };
+        datasets_delete_project_input: {
+            id: string;
+        };
+        datasets_delete_project_output: null;
+        datasets_delete_project_invocation: {
+            status: components["schemas"]["InvocationStatus"];
+            /** Format: uuid */
+            id: string;
+            action: string;
+            /** Format: uri */
+            href: string;
+            timeStarted: string | null;
+            timeRequested: string | null;
+            timeCompleted: string | null;
+            links?: components["schemas"]["LinkElement"][];
+            input: components["schemas"]["datasets_delete_project_input"];
+            output?: components["schemas"]["datasets_delete_project_output"] | null;
             log: components["schemas"]["LogRecordModel"][];
             error?: components["schemas"]["ProblemDetails"] | null;
         };
@@ -6847,10 +7058,113 @@ export interface components {
             log: components["schemas"]["LogRecordModel"][];
             error?: components["schemas"]["ProblemDetails"] | null;
         };
+        datasets_frames_input: {
+            id: string;
+            from?: number | null;
+            count?: number | null;
+        };
+        datasets_frames_output: {
+            /** @description Its place in the dataset, from 0. */
+            index: number;
+            /** @description Its name, if the workflow that added it gave one. */
+            name?: string | null;
+            /** @description Its number, times, settings and where the stage was. */
+            meta: {
+                /** @description The frame's place in the camera's stream, from 0. */
+                seq: number;
+                /** @description When the first row's exposure started. */
+                exposure_start: number;
+                /** @description When the first row's exposure ended. */
+                exposure_end: number;
+                /**
+                 * @description With a rolling shutter, the time from one row's start to the next's, in ms;
+                 *     `null` for a global shutter.
+                 */
+                line_time?: number | null;
+                /** @description The exposure the camera was set to, in ms. */
+                exposure: number;
+                /** @description The camera's gain. */
+                gain: number;
+                /** @description The camera's mode, as its driver numbers them. */
+                mode: number;
+                /** @description The binning. */
+                binning: {
+                    /** @description Across. */
+                    x: number;
+                    /** @description Down. */
+                    y: number;
+                };
+                /** @description The region of the sensor read out. */
+                roi: {
+                    /** @description Its first column. */
+                    x: number;
+                    /** @description Its first row. */
+                    y: number;
+                    /** @description Its width in pixels. */
+                    width: number;
+                    /** @description Its height in pixels. */
+                    height: number;
+                };
+                /** @description The black level, in the frame's sample units. */
+                black_level: number;
+                /** @description The objective fitted, by name. */
+                objective?: string | null;
+                /** @description The light's state. */
+                light?: {
+                    /** @description Whether it was on. */
+                    on: boolean;
+                    /** @description Its intensity, from 0 to 1. */
+                    intensity: number;
+                    /** @description Its colour temperature in kelvin, where the light reports one. */
+                    colour_temperature_k?: number | null;
+                } | null;
+                /** @description The stage's position at the exposure's midpoint, where it is known. */
+                position?: {
+                    /** @description Along x. */
+                    x: number;
+                    /** @description Along y. */
+                    y: number;
+                    /** @description Along z, the focus axis. */
+                    z: number;
+                } | null;
+                /**
+                 * @description Where the stage truly was at the exposure's midpoint: the simulator's truth (P3.02e),
+                 *     which no real camera knows. Its stage reports where it was sent.
+                 */
+                truth?: {
+                    /** @description Along x. */
+                    x: number;
+                    /** @description Along y. */
+                    y: number;
+                    /** @description Along z, the focus axis. */
+                    z: number;
+                } | null;
+                /** @description Frames the camera dropped just before this one. */
+                dropped_before: number;
+            };
+            /** @description Its scalars and tables, by the recipe's output, for a result whose recipe gives some. */
+            values?: unknown;
+        }[];
+        datasets_frames_invocation: {
+            status: components["schemas"]["InvocationStatus"];
+            /** Format: uuid */
+            id: string;
+            action: string;
+            /** Format: uri */
+            href: string;
+            timeStarted: string | null;
+            timeRequested: string | null;
+            timeCompleted: string | null;
+            links?: components["schemas"]["LinkElement"][];
+            input: components["schemas"]["datasets_frames_input"];
+            output?: components["schemas"]["datasets_frames_output"] | null;
+            log: components["schemas"]["LogRecordModel"][];
+            error?: components["schemas"]["ProblemDetails"] | null;
+        };
         datasets_get_input: {
             id: string;
         };
-        /** @description A dataset, all of it but its frames. */
+        /** @description A dataset, all of it but its frames, and what is recorded of each. */
         datasets_get_output: {
             /** @description It, as the index has it. */
             info: {
@@ -6890,7 +7204,10 @@ export interface components {
                 /** @description The bytes it takes, a folder's files in all. */
                 bytes: number;
             }[];
-            /** @description Its `metadata.json`: what it holds, and each frame's metadata. */
+            /**
+             * @description What it holds, and what it came from: its `metadata.json`, without its frames' part,
+             *     which `frames` gives.
+             */
             metadata: {
                 /** @description Its id. */
                 id: string;
@@ -6957,86 +7274,7 @@ export interface components {
                     /** @description The instrument as it was: camera settings, objective, calibration and the like. */
                     instrument: unknown;
                 };
-                /** @description Each frame's metadata: its number, times, settings and where the stage was. */
-                frames: {
-                    /** @description The frame's place in the camera's stream, from 0. */
-                    seq: number;
-                    /** @description When the first row's exposure started. */
-                    exposure_start: number;
-                    /** @description When the first row's exposure ended. */
-                    exposure_end: number;
-                    /**
-                     * @description With a rolling shutter, the time from one row's start to the next's, in ms;
-                     *     `null` for a global shutter.
-                     */
-                    line_time?: number | null;
-                    /** @description The exposure the camera was set to, in ms. */
-                    exposure: number;
-                    /** @description The camera's gain. */
-                    gain: number;
-                    /** @description The camera's mode, as its driver numbers them. */
-                    mode: number;
-                    /** @description The binning. */
-                    binning: {
-                        /** @description Across. */
-                        x: number;
-                        /** @description Down. */
-                        y: number;
-                    };
-                    /** @description The region of the sensor read out. */
-                    roi: {
-                        /** @description Its first column. */
-                        x: number;
-                        /** @description Its first row. */
-                        y: number;
-                        /** @description Its width in pixels. */
-                        width: number;
-                        /** @description Its height in pixels. */
-                        height: number;
-                    };
-                    /** @description The black level, in the frame's sample units. */
-                    black_level: number;
-                    /** @description The objective fitted, by name. */
-                    objective?: string | null;
-                    /** @description The light's state. */
-                    light?: {
-                        /** @description Whether it was on. */
-                        on: boolean;
-                        /** @description Its intensity, from 0 to 1. */
-                        intensity: number;
-                        /** @description Its colour temperature in kelvin, where the light reports one. */
-                        colour_temperature_k?: number | null;
-                    } | null;
-                    /** @description The stage's position at the exposure's midpoint, where it is known. */
-                    position?: {
-                        /** @description Along x. */
-                        x: number;
-                        /** @description Along y. */
-                        y: number;
-                        /** @description Along z, the focus axis. */
-                        z: number;
-                    } | null;
-                    /**
-                     * @description Where the stage truly was at the exposure's midpoint: the simulator's truth (P3.02e),
-                     *     which no real camera knows. Its stage reports where it was sent.
-                     */
-                    truth?: {
-                        /** @description Along x. */
-                        x: number;
-                        /** @description Along y. */
-                        y: number;
-                        /** @description Along z, the focus axis. */
-                        z: number;
-                    } | null;
-                    /** @description Frames the camera dropped just before this one. */
-                    dropped_before: number;
-                }[];
-                /**
-                 * @description Each frame's name, given by the workflow that added it (P3.04a): `null` for a frame
-                 *     without one, and none at all when no frame has one.
-                 */
-                names?: (string | null)[];
-                /** @description What it was derived from, for a result (P1.19a). */
+                /** @description What it was derived from, for a result. */
                 derived?: {
                     /** @description The dataset it came from. */
                     source: string;
@@ -7047,11 +7285,6 @@ export interface components {
                     /** @description Its provenance, whole: the recipe as it ran, its inputs, and where it ran. */
                     provenance: unknown;
                 } | null;
-                /**
-                 * @description Each frame's scalars and tables, by the recipe's output, for a result whose recipe
-                 *     gives some.
-                 */
-                values?: unknown[];
             };
             /** @description Its thumbnail's path on the server. */
             thumbnail: string;
@@ -7126,7 +7359,95 @@ export interface components {
              * @description When it was made.
              */
             created: string;
+            /**
+             * @description How many datasets it has, those complete, their results aside (P4.08a).
+             * @default 0
+             */
+            datasets: number;
         }[];
+        datasets_rename_input: {
+            id: string;
+            name: string;
+        };
+        /** @description A dataset, as the index has it. */
+        datasets_rename_output: {
+            /** @description Its id. */
+            id: string;
+            /** @description Its project's name. */
+            project: string;
+            /** @description Its name. */
+            name: string;
+            /** @description What made it. */
+            kind: string;
+            /**
+             * Format: date-time
+             * @description When it was made.
+             */
+            created: string;
+            /** @description Its frames. */
+            frames: number;
+            /** @description The bytes its files take. */
+            bytes: number;
+            /** @description Its folder, in the data root. */
+            path: string;
+            /** @description Whether it is complete: else it is being written. */
+            complete: boolean;
+            /** @description For a result, the dataset it was derived from. */
+            source?: string | null;
+        };
+        datasets_rename_invocation: {
+            status: components["schemas"]["InvocationStatus"];
+            /** Format: uuid */
+            id: string;
+            action: string;
+            /** Format: uri */
+            href: string;
+            timeStarted: string | null;
+            timeRequested: string | null;
+            timeCompleted: string | null;
+            links?: components["schemas"]["LinkElement"][];
+            input: components["schemas"]["datasets_rename_input"];
+            output?: components["schemas"]["datasets_rename_output"] | null;
+            log: components["schemas"]["LogRecordModel"][];
+            error?: components["schemas"]["ProblemDetails"] | null;
+        };
+        datasets_rename_project_input: {
+            id: string;
+            name: string;
+        };
+        /** @description A project: a named folder of datasets. */
+        datasets_rename_project_output: {
+            /** @description Its id. */
+            id: string;
+            /** @description Its name, which is also its folder's. */
+            name: string;
+            /**
+             * Format: date-time
+             * @description When it was made.
+             */
+            created: string;
+            /**
+             * @description How many datasets it has, those complete, their results aside (P4.08a).
+             * @default 0
+             */
+            datasets: number;
+        };
+        datasets_rename_project_invocation: {
+            status: components["schemas"]["InvocationStatus"];
+            /** Format: uuid */
+            id: string;
+            action: string;
+            /** Format: uri */
+            href: string;
+            timeStarted: string | null;
+            timeRequested: string | null;
+            timeCompleted: string | null;
+            links?: components["schemas"]["LinkElement"][];
+            input: components["schemas"]["datasets_rename_project_input"];
+            output?: components["schemas"]["datasets_rename_project_output"] | null;
+            log: components["schemas"]["LogRecordModel"][];
+            error?: components["schemas"]["ProblemDetails"] | null;
+        };
         autofocus_autofocus_input: {
             measure?: ("brenner" | "laplacian_variance" | "normalised_variance" | "tenengrad") | null;
             options?: {
@@ -13371,6 +13692,26 @@ export interface operations {
             };
         };
     };
+    subscribe_event_datasets_changed_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Server-sent events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+        };
+    };
     list_invocations_datasets_create_project_get: {
         parameters: {
             query?: never;
@@ -13495,6 +13836,68 @@ export interface operations {
             };
         };
     };
+    list_invocations_datasets_delete_project_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A list of every invocation of delete_project. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvocationSummary"][];
+                };
+            };
+        };
+    };
+    start_action_datasets_delete_project_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["datasets_delete_project_input"];
+            };
+        };
+        responses: {
+            /** @description Action completed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["datasets_delete_project_output"];
+                };
+            };
+            /** @description Action has been invoked (and may still be running). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["datasets_delete_project_invocation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_invocations_datasets_export_get: {
         parameters: {
             query?: never;
@@ -13544,6 +13947,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["datasets_export_invocation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_invocations_datasets_frames_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A list of every invocation of frames. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvocationSummary"][];
+                };
+            };
+        };
+    };
+    start_action_datasets_frames_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["datasets_frames_input"];
+            };
+        };
+        responses: {
+            /** @description Action completed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["datasets_frames_output"];
+                };
+            };
+            /** @description Action has been invoked (and may still be running). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["datasets_frames_invocation"];
                 };
             };
             /** @description Validation Error */
@@ -13701,6 +14166,130 @@ export interface operations {
             };
         };
     };
+    list_invocations_datasets_rename_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A list of every invocation of rename. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvocationSummary"][];
+                };
+            };
+        };
+    };
+    start_action_datasets_rename_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["datasets_rename_input"];
+            };
+        };
+        responses: {
+            /** @description Action completed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["datasets_rename_output"];
+                };
+            };
+            /** @description Action has been invoked (and may still be running). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["datasets_rename_invocation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_invocations_datasets_rename_project_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A list of every invocation of rename_project. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvocationSummary"][];
+                };
+            };
+        };
+    };
+    start_action_datasets_rename_project_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["datasets_rename_project_input"];
+            };
+        };
+        responses: {
+            /** @description Action completed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["datasets_rename_project_output"];
+                };
+            };
+            /** @description Action has been invoked (and may still be running). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["datasets_rename_project_invocation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     read_all_properties_datasets_properties_get: {
         parameters: {
             query?: never;
@@ -13740,6 +14329,26 @@ export interface operations {
                     "application/json": {
                         [key: string]: components["schemas"]["InvocationSummary"][];
                     };
+                };
+            };
+        };
+    };
+    subscribe_all_events_datasets_events_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Server-sent events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
                 };
             };
         };

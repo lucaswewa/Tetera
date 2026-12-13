@@ -563,6 +563,7 @@ fn the_newest_dataset_is_the_last_made_even_when_the_wall_clock_stepped_back() {
         id: uuid::Uuid::now_v7().to_string(),
         name: "a".into(),
         created: UtcTime::now(),
+        datasets: 0,
     };
     index.add_project(&project).unwrap();
     // Each made after the one before, and `back` ms before it on the wall clock.
@@ -1046,6 +1047,7 @@ fn ingest_writes_a_log_into_a_dataset_and_a_stopped_one_leaves_none() {
 }
 
 mod artifacts;
+mod changes;
 mod read;
 mod regions;
 mod results;

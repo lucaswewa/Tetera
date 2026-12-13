@@ -137,7 +137,10 @@ fn run(
     }
     let got = invoke(addr, "/datasets/get", json!({ "id": dataset["id"] }))?;
     let metadata = &got["metadata"];
-    let names = metadata["names"].as_array().ok_or("no names")?;
+    let each = json!({ "id": dataset["id"], "count": 1000 });
+    let each = invoke(addr, "/datasets/frames", each)?;
+    let each = each.as_array().ok_or("no frames")?;
+    let names: Vec<&Value> = each.iter().map(|f| &f["name"]).collect();
     let plan = &metadata["spec"]["instrument"]["plan"];
     println!(
         "  its frames named {}, {} … {}; its plan a {} {:.2} µm apart",

@@ -1,27 +1,36 @@
 //! The `datasets` Thing (P1.15d, ADR-0021): the projects, their datasets, a dataset's files
 //! and metadata, and delete; its artifacts (P2.07a); and exports, as compute jobs (P1.19c),
-//! a pyramid's as Deep Zoom's files among them (P3.03b). A dataset's thumbnail and its files
-//! are media routes (`media`).
+//! a pyramid's as Deep Zoom's files among them (P3.03b); each change told as an event, projects
+//! and datasets renamed, projects deleted, and a dataset's frames by the page (P4.08a). A
+//! dataset's thumbnail and its files are media routes (`media`).
 
 use crate::error;
+use crate::forward::Forwarder;
 use crate::zoom::look::{Look, LookQuery};
 use anyhow::Context;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, OnceLock};
 use teta_wot::prelude::*;
+use tetera_core::Error;
 use tetera_jobs::{Job, JobKind, JobService};
-use tetera_store::{ArtifactInfo, DatasetInfo, ExportFormat, FileInfo, Metadata, Project, Store};
+use tetera_store::{
+    About, ArtifactInfo, Change, DatasetInfo, ExportFormat, FileInfo, FrameInfo, Project, Store,
+};
 
-/// A dataset, all of it but its frames.
+/// The most frames a page has.
+const PAGE: usize = 1_000;
+
+/// A dataset, all of it but its frames, and what is recorded of each.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Dataset {
     /// It, as the index has it.
     pub info: DatasetInfo,
     /// Its files.
     pub files: Vec<FileInfo>,
-    /// Its `metadata.json`: what it holds, and each frame's metadata.
-    pub metadata: Metadata,
+    /// What it holds, and what it came from: its `metadata.json`, without its frames' part,
+    /// which `frames` gives.
+    pub metadata: About,
     /// Its thumbnail's path on the server.
     pub thumbnail: String,
 }
@@ -74,11 +83,22 @@ pub struct Exported {
 /// The datasets.
 #[derive(Thing)]
 pub struct DatasetsThing {
+    /// Every change to what the store has: a project or a dataset made, renamed or deleted, or a
+    /// dataset's files added to. It says what to read again.
+    #[event]
+    changed: Event<Change>,
     store: OnceLock<Arc<Store>>,
     jobs: OnceLock<Arc<JobService>>,
+    forwarder: Forwarder,
 }
 
 impl DatasetsThing {
+    fn jobs(&self) -> Result<&Arc<JobService>, ActionError> {
+        self.jobs
+            .get()
+            .ok_or_else(|| ActionError::handled("the datasets haven't started"))
+    }
+
     /// `work` with the store, off the async threads: SQLite and the disk block.
     async fn with<T: Send + 'static>(
         &self,
@@ -98,23 +118,40 @@ impl DatasetsThing {
 
 #[thing_impl]
 impl DatasetsThing {
-    /// Finds the store.
+    /// Finds the store, and follows its changes.
     #[on_start]
     async fn start(&self, ctx: ThingCtx) -> anyhow::Result<()> {
         let store = ctx
             .server()
             .service::<Store>()
             .context("the server has no store")?;
-        let _ = self.store.set(store);
         let jobs = ctx
             .server()
             .service::<JobService>()
             .context("the server has no job service")?;
         let _ = self.jobs.set(jobs);
+        let me = ctx
+            .server()
+            .thing_ref::<DatasetsThing>(ctx.name())
+            .context("the datasets Thing isn't on the server")?;
+        let me = Arc::downgrade(ThingRef::thing(&me));
+        self.forwarder
+            .start("datasets Thing", store.subscribe(), move |change| {
+                let Some(me) = me.upgrade() else { return false };
+                me.changed.emit(change);
+                true
+            })?;
+        let _ = self.store.set(store);
         Ok(())
     }
 
-    /// Every project, by name.
+    /// Stops following them.
+    #[on_stop]
+    async fn stop_following(&self) {
+        self.forwarder.stop().await;
+    }
+
+    /// Every project, by name, with how many datasets it has.
     #[property]
     async fn projects(&self) -> Result<Vec<Project>, PropertyError> {
         let store = self
@@ -135,25 +172,79 @@ impl DatasetsThing {
         self.with(move |s| s.create_project(&name)).await
     }
 
+    /// Gives project `id` the name `name`, as `create_project` takes it, and its folder with it.
+    /// Busy while a job runs or waits, as it may be reading a file there, or be to write in the
+    /// project, by its name.
+    #[action(global_lock = false)]
+    async fn rename_project(&self, id: String, name: String) -> Result<Project, ActionError> {
+        let jobs = self.jobs()?.clone();
+        self.with(move |s| {
+            if let Some(job) = jobs.active().first() {
+                return Err(Error::busy(format!(
+                    "a project's folder can't be moved while a job may use it: {} is {}, as job {}",
+                    job.name,
+                    job.state.name(),
+                    job.id
+                )));
+            }
+            s.rename_project(&id, &name)
+        })
+        .await
+    }
+
+    /// Deletes project `id`, and every dataset in it, with their results. Busy while one of them
+    /// is being written.
+    #[action(global_lock = false)]
+    async fn delete_project(&self, id: String) -> Result<(), ActionError> {
+        self.with(move |s| s.delete_project(&id)).await
+    }
+
     /// Project `project`'s complete datasets, the newest first.
     #[action(global_lock = false)]
     async fn list(&self, project: String) -> Result<Vec<DatasetInfo>, ActionError> {
         self.with(move |s| s.datasets(&project)).await
     }
 
-    /// Dataset `id`: it, its files, its metadata, and its thumbnail's path. One being
-    /// written is busy.
+    /// Dataset `id`: it, its files, what it holds and came from, and its thumbnail's path. What
+    /// is recorded of each frame is `frames`'s. One being written is busy.
     #[action(global_lock = false)]
     async fn get(&self, id: String) -> Result<Dataset, ActionError> {
         self.with(move |s| {
             Ok(Dataset {
                 info: s.dataset(&id)?,
                 files: s.files(&id)?,
-                metadata: s.read(&id)?.metadata().clone(),
+                metadata: s.about(&id)?,
                 thumbnail: crate::media::thumbnail_path(&id),
             })
         })
         .await
+    }
+
+    /// Dataset `id`'s frames, `count` of them from `from`, the first 100 when not given, at most
+    /// 1,000: each one's place, name, metadata and values. None past the last.
+    #[action(global_lock = false)]
+    async fn frames(
+        &self,
+        id: String,
+        #[param(default)] from: Option<u64>,
+        #[param(default)] count: Option<usize>,
+    ) -> Result<Vec<FrameInfo>, ActionError> {
+        self.with(move |s| {
+            let count = count.unwrap_or(100);
+            if !(1..=PAGE).contains(&count) {
+                return Err(Error::invalid_argument(format!(
+                    "its count is 1 to {PAGE} frames, not {count}"
+                )));
+            }
+            s.frames(&id, from.unwrap_or(0), count)
+        })
+        .await
+    }
+
+    /// Gives dataset `id`, or a result, the name `name`.
+    #[action(global_lock = false)]
+    async fn rename(&self, id: String, name: String) -> Result<DatasetInfo, ActionError> {
+        self.with(move |s| s.rename(&id, &name)).await
     }
 
     /// Dataset `id`'s artifacts, or a result's, the oldest first: each with what made it, what it
@@ -191,11 +282,7 @@ impl DatasetsThing {
         #[param(default)] artifact: Option<String>,
         #[param(default)] look: Option<LookQuery>,
     ) -> Result<Job, ActionError> {
-        let jobs = self
-            .jobs
-            .get()
-            .cloned()
-            .ok_or_else(|| ActionError::handled("the datasets haven't started"))?;
+        let jobs = self.jobs()?.clone();
         self.with(move |s| {
             let refused = |why: String| Err(tetera_core::Error::invalid_argument(why));
             let store = s.clone();
@@ -275,5 +362,7 @@ fn exported(
         .map_err(|e| tetera_core::Error::internal(format!("an export: {e}")))
 }
 
+#[cfg(test)]
+mod changes;
 #[cfg(test)]
 mod tests;

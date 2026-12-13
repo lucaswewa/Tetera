@@ -8,11 +8,14 @@ use crate::artifact::{
     ARTIFACTS, ArtifactInfo, ArtifactWriter, MadeArtifact, Maker, NewArtifact, PyramidReader,
     VolumeReader,
 };
+use crate::change::{Change, What};
 use crate::dataset::{
-    self, DatasetReader, DatasetSpec, Derivation, IMAGE, METADATA, Metadata, Samples, THUMBNAIL,
+    self, About, DatasetReader, DatasetSpec, Derivation, FrameInfo, IMAGE, METADATA, Metadata,
+    Samples, THUMBNAIL,
 };
 use crate::index::{DatasetInfo, FileInfo, Index, Project, ResultOf};
 use std::path::{Component, Path, PathBuf};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tetera_core::{Error, Frame, Result, UtcTime};
 use zarrs::array::Array;
@@ -26,8 +29,10 @@ pub const PROJECTS: &str = "projects";
 pub const RESULTS: &str = "results";
 
 pub(crate) struct Shared {
-    root: PathBuf,
+    pub(crate) root: PathBuf,
     index: Mutex<Index>,
+    /// Who is told of each change (P4.08a).
+    pub(crate) listeners: Mutex<Vec<Sender<Change>>>,
 }
 
 impl Shared {
@@ -67,7 +72,7 @@ impl Shared {
 
 /// The store.
 pub struct Store {
-    shared: Arc<Shared>,
+    pub(crate) shared: Arc<Shared>,
 }
 
 impl std::fmt::Debug for Store {
@@ -80,7 +85,7 @@ impl std::fmt::Debug for Store {
 
 /// Whether `name` makes a project's folder: 1 to 64 letters, digits, spaces, dots, dashes or
 /// underscores, not beginning with a dot or a space.
-fn check_name(name: &str) -> Result<()> {
+pub(crate) fn check_name(name: &str) -> Result<()> {
     let fine = (1..=64).contains(&name.chars().count())
         && name
             .chars()
@@ -98,14 +103,17 @@ fn check_name(name: &str) -> Result<()> {
 
 impl Store {
     /// The store under the data root `root`: the datasets abandoned while they were written,
-    /// by a crash, removed.
+    /// by a crash, removed, and a project's renaming cut short by one finished (P4.08a).
     pub fn open(root: &Path) -> Result<Self> {
         std::fs::create_dir_all(root.join(PROJECTS))
             .map_err(|e| Error::internal(format!("{}: {e}", root.display())))?;
         let shared = Arc::new(Shared {
             root: root.to_path_buf(),
             index: Mutex::new(Index::open(&root.join(DATABASE))?),
+            listeners: Mutex::default(),
         });
+        // First, as what is abandoned is found by its path.
+        shared.finish_renaming()?;
         let abandoned = shared.index().writing()?;
         for info in &abandoned {
             shared.remove(info)?;
@@ -134,11 +142,13 @@ impl Store {
             id: uuid::Uuid::now_v7().to_string(),
             name: name.to_string(),
             created: UtcTime::now(),
+            datasets: 0,
         };
         self.shared.index().add_project(&project)?;
         let dir = self.shared.root.join(PROJECTS).join(name);
         std::fs::create_dir_all(&dir)
             .map_err(|e| Error::internal(format!("{}: {e}", dir.display())))?;
+        self.shared.tell(&Change::of_project(What::Made, name));
         Ok(project)
     }
 
@@ -180,6 +190,21 @@ impl Store {
         DatasetReader::open(&self.shared.root.join(info.path))
     }
 
+    /// What dataset `id` holds and came from, without each frame's metadata, which may be of
+    /// thousands (P4.08a).
+    pub fn about(&self, id: &str) -> Result<About> {
+        let info = self.dataset(id)?;
+        dataset::read_json(&self.shared.root.join(info.path))
+    }
+
+    /// Dataset `id`'s frames from `from`, at most `count` of them, each with what is recorded of
+    /// it; none past the last (P4.08a).
+    pub fn frames(&self, id: &str, from: u64, count: usize) -> Result<Vec<FrameInfo>> {
+        let info = self.dataset(id)?;
+        let metadata: Metadata = dataset::read_json(&self.shared.root.join(info.path))?;
+        Ok(metadata.page(from, count))
+    }
+
     /// Dataset `id`'s JPEG thumbnail.
     pub fn thumbnail(&self, id: &str) -> Result<Vec<u8>> {
         let info = self.dataset(id)?;
@@ -190,7 +215,9 @@ impl Store {
     /// Deletes dataset `id`: its folder, and its place in the index; its results with it.
     pub fn delete(&self, id: &str) -> Result<()> {
         let info = self.dataset(id)?;
-        self.shared.remove(&info)
+        self.shared.remove(&info)?;
+        self.shared.tell(&Change::of(What::Deleted, &info));
+        Ok(())
     }
 
     /// Exports dataset `id`, or a result, as `format` into its folder's `exports/`, listed with
@@ -215,6 +242,7 @@ impl Store {
             step,
         )?;
         self.shared.index().add_file(id, &file)?;
+        self.shared.tell_files(id);
         Ok(file)
     }
 
@@ -232,6 +260,7 @@ impl Store {
         let dir = self.shared.root.join(&info.path);
         let file = crate::export::written(&dir.join(crate::export::EXPORTS), name, write)?;
         self.shared.index().add_file(id, &file)?;
+        self.shared.tell_files(id);
         Ok(file)
     }
 
@@ -634,7 +663,9 @@ impl DatasetWriter {
             .index()
             .complete(&self.info.id, written, &files)?;
         self.done = true;
-        self.shared.index().dataset(&self.info.id)
+        let info = self.shared.index().dataset(&self.info.id)?;
+        self.shared.tell(&Change::of(What::Made, &info));
+        Ok(info)
     }
 }
 

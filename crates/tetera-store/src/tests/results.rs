@@ -182,7 +182,7 @@ fn derivation(source: &str, key: &str, output: &str) -> Derivation {
 }
 
 /// A finished Bayer dataset of two frames in project `p`: its id.
-fn source(store: &Store) -> String {
+pub(super) fn source(store: &Store) -> String {
     let (_pool, frames) = frames(bayer16(), 2);
     let mut w = store.create_dataset("p", spec(bayer16(), 2)).unwrap();
     for f in &frames {
@@ -192,7 +192,7 @@ fn source(store: &Store) -> String {
 }
 
 /// A finished RGB result of `source`.
-fn result(store: &Store, source: &str, key: &str, output: &str) -> String {
+pub(super) fn result(store: &Store, source: &str, key: &str, output: &str) -> String {
     let mut w = store
         .create_result(
             source,

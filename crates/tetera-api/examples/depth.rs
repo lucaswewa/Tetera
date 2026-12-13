@@ -586,10 +586,11 @@ impl Truth {
     /// Over dataset `got`'s field, and a margin, on a grid of some 100 points along its longer
     /// side.
     fn new(bench: &Bench<'_>, got: &Value) -> Fallible<Self> {
-        let frames = got["metadata"]["frames"]
-            .as_array()
-            .ok_or("the dataset's frames")?;
-        let truly = &frames[frames.len() / 2]["truth"];
+        // The middle one of its frames.
+        let middle = got["info"]["frames"].as_u64().ok_or("no frames")? / 2;
+        let of = json!({ "id": got["info"]["id"], "from": middle, "count": 1 });
+        let frames = invoke(bench.addr, "/datasets/frames", of)?;
+        let truly = &frames[0]["meta"]["truth"];
         let centre = [
             truly["x"].as_f64().ok_or("no truth")?,
             truly["y"].as_f64().ok_or("no truth")?,
