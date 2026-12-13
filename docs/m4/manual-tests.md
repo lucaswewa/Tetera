@@ -738,3 +738,18 @@ The owner runs this. The agent ran it once at P4.06c″, from a script driving C
 - [ ] In `web/`, `npm test` — expect 977 passed. `npx playwright test e2e/over-a-frame.spec.ts` — expect 5 passed.
 - [ ] `npm run screenshots -- p4.08b3` — expect a frame with its layers and labels by themselves, light and dark, in `docs/m4/notes/img/`.
 - [ ] **Broken on purpose:** in `web/src/features/viewer/layers.ts`, leave the results' frames out of what lies over a frame, and `npm run build` — expect `npx playwright test e2e/over-a-frame.spec.ts` to fail at *a result and its labels over a frame*. Put it back, and build again.
+
+## P4.08c: Uploads and import
+
+- **Prerequisites:** the server built for release, `cargo build --release -p tetera-server`. Pictures written by another program, a known pattern in each: here Windows' own encoders (WIC, through PowerShell's `PresentationCore`), 512 × 384 at 50,800 dpi: a 16-bit grey PNG, an RGBA PNG, a 16-bit grey TIFF of three pages and an RGB TIFF, both Deflate's, a grey TIFF in LZW, and a grey and a colour JPEG.
+- [ ] A release server on 8313 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, its process's id kept. Make *Imports* (`datasets/create_project`).
+- [ ] Upload each picture (`POST /api/v1/uploads?name=<its name>`, the file as the body) and import it (`datasets/import`, the project and the upload's id) — expect 201 with its id, then a job that succeeds, and a dataset of kind *import* named by the file. The PNGs and TIFFs: their pixels the pattern, every one, exported again as PNG; the RGBA PNG as RGB; the TIFF's three pages three frames; 0.5 µm a pixel, known. The JPEGs: grey as one channel, colour as three, within JPEG's loss of the pattern; 1 µm, not known.
+- [ ] Import the LZW TIFF — expect its job failed, saying *compression 5*, and the scratch root's `uploads` empty.
+- [ ] Upload a text and import it — expect it refused at once, *not a PNG, a TIFF or a JPEG*, and `uploads` empty. Import a picture into *Nowhere* — expect it refused, *no project named*, and the upload still there.
+- [ ] Upload as `../x.png`, `CON.png`, `a:b.png` and `x.` — expect a 422 for each, saying why.
+- [ ] Ask to upload 4 GiB and a byte, said in its length, sending none — expect a 413 at once.
+- [ ] Send 8 MiB of an upload said to be 100 MiB, and go — expect its file in `uploads` while it comes, and gone once the client has gone.
+- [ ] Upload a gibibyte — expect a 201 within a few seconds; import it — expect it refused, and removed.
+- [ ] Start the server again on the same data — expect `uploads` empty. Stop it by its id — expect 8313 free.
+- [ ] `cargo test -p tetera-store --lib import::` and `cargo test -p tetera-api --lib uploads::` — expect 10 and 7 passed. `cargo run --release -p tetera-api --example import` — expect each format's pixels the same, exported again.
+- [ ] **Broken on purpose:** in `crates/tetera-api/src/uploads.rs`, keep a dropped upload's file (`Removed`'s `drop`) — expect `an_upload_cut_short_by_a_client_that_goes_leaves_nothing` to fail. Put it back.

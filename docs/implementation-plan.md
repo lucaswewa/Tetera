@@ -744,7 +744,7 @@ Each phase is tried in the app, against the virtual instrument. Its notes have s
 | P4.07 | The Scan workflow tab | XY snake, z-scan and autofocus; forms from schemas for extension workflows; progress | — |
 | P4.08 | The Gallery | Dataset cards; details and metadata; a viewer (deep zoom, stacks); import, export, delete. **Checkpoint F** | 0042 |
 | P4.09 | Workspace I: processing | Recipes on datasets, edited as a list or a graph (Q39); runs as jobs; results with provenance | — |
-| P4.10 | Workspace II: analysis and reports | Measurements and annotations; object-recognition results; 3D in VTK.js; reports, with their server part | 0042, 0043 |
+| P4.10 | Workspace II: analysis and reports | Measurements and annotations; object-recognition results; 3D in VTK.js; reports, with their server part | 0042, 0044 |
 | P4.11 | Settings, Logging, About, Power | Settings (system, display, camera, stage, calibration and its wizard, simulated sample settings and load/unload, extensions); Logging; About; Power. **Checkpoint G** | — |
 | P4.12 | Milestone 4 close | Workflow tests of each checkpoint; axe and keyboard paths; screenshot baselines; the app's budgets; the user's guide; G3; the retrospective | — |
 
@@ -822,10 +822,11 @@ Numbered across the project. Each is written in the phase named.
 | 0040 | The preview client | P4.05a |
 | 0041 | Controlling the instrument from the app | P4.06a |
 | 0042 | The viewers: deep zoom and 3D | P4.08b, P4.08b′, P4.08b″, P4.10c |
-| 0043 | The workspace and reports | P4.10a |
-| 0044 | Devices in WSL2 | P5.01 |
-| 0045 | The Tucsen driver | P5.03 |
-| 0046 | Packaging and release | P5.07 |
+| 0043 | Uploads and import | P4.08c |
+| 0044 | The workspace and reports | P4.10a |
+| 0045 | Devices in WSL2 | P5.01 |
+| 0046 | The Tucsen driver | P5.03 |
+| 0047 | Packaging and release | P5.07 |
 
 ## 11. Documentation layout
 
@@ -1529,3 +1530,4 @@ Asked with P4.06 to P4.12's specs on 2026-12-11, each explained in [`m4/phases.m
 | 2026-12-12 | **P4.08b′'s second estimate, and a split:** the whole came to 2,045, against 1,060 at its split from P4.08b: 1,442 drafted and measured, code 1,080, tests 349, glue 13, while P4.08a″'s and P4.08b's gates and mutants ran, and about 600 to write, the units of the page and the wrapper above all, which the draft hadn't. The survey found: OpenSeadragon aborts only the tiles it hasn't started, so the tiles are fetched through the app's client, which stops a frame's as it is left; a frame's next is loaded beside it at no opacity and shown once whole, as OScope's ADR-0050 has it; the live view's scale bar and its arithmetic are wanted here too, and move to `ui/`; and what lies over a frame, its results' frames and its pictures, labels among them, stands apart from the frame itself. Split under the standing approval: **P4.08b′** the viewer, 1,490 (1,940 at ×1.3): code 915, tests 560, glue 15; **P4.08b″** what lies over a frame, and a picture by itself, 555 (720 at ×1.3): code 170, tests 385. |
 | 2026-12-13 | **P4.08b″'s second estimate:** 645, against 555 at its split from P4.08b′: code 190 · tests 455 · examples 0 · docs-as-code 0 · glue 0. Its draft, brought from P4.08b′'s, is 413 measured: code 182, the page reading a frame's artifacts and results, the layers, their checkboxes and strengths, and a picture by itself 106, what can lie over a frame 65, *View it* and strings 11; tests 231, the specs with the fixture's labels 147, the layers' units 58, the artifacts by hand 24, and a way in 2. To write: the page's units for the layers and for a picture by itself 160, the pictures 40, the mutants' 24, and 8 of code. With ×1.3 on those 232, 715: under 2,000, so it isn't split. |
 | 2026-12-13 | **P4.08c's second estimate, and a split:** the whole came to 2,325 (3,020 at ×1.3), against 1,305 first. The survey found: export is the server's already, OME-TIFF, TIFF, PNG and DZI as a job since P1.19c and P3.03b, so only its place on the page is to write; but the store's TIFF and PNG readers read only what Tetera writes, uncompressed, little-endian and unfiltered, so a file from another program needs Deflate, PNG's filters, either byte order and TIFF's predictor; JPEG is read only as colour; the extensions' upload is the one to copy, though it leaves its file when a client goes; nothing checks scratch's free space before writing; and nothing on the page uploads. Split under the standing approval: **P4.08c** uploads and import, the server's part, 1,420 (1,850 at ×1.3): code 590, tests 720, examples 90, docs-as-code 10, glue 10; **P4.08c′** import and export on the page, and Checkpoint F, 905 (1,180 at ×1.3): code 355, tests 550. |
+| 2026-12-13 | **ADR numbers:** P4.08c's uploads and import take ADR-0043, where the plan had none for them; the workspace and reports move to 0044, and M5's three to 0045, 0046 and 0047. |

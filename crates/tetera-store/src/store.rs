@@ -250,6 +250,7 @@ impl Store {
     /// `project` as a dataset named `name`, of kind `import` (P4.08c): the dataset, finished.
     /// A TIFF's pages are its frames. `step(done, message)` is called before each frame: an
     /// error from it, or a frame that can't be read, stops the import, which leaves nothing.
+    /// Why the picture can't be read is said of `original`, never of `file`'s path.
     pub fn import(
         &self,
         project: &str,
@@ -258,7 +259,8 @@ impl Store {
         original: &str,
         step: &mut dyn FnMut(f64, &str) -> Result<()>,
     ) -> Result<DatasetInfo> {
-        let mut picture = crate::import::Picture::open(file)?;
+        let named = |e| crate::import::named(e, file, original);
+        let mut picture = crate::import::Picture::open(file).map_err(named)?;
         let frames = picture.frames();
         let mut writer = self.create_dataset(project, picture.spec(name, original))?;
         for i in 0..frames {
@@ -270,7 +272,7 @@ impl Store {
                 seq: i,
                 ..Default::default()
             };
-            writer.append_samples(picture.frame(i)?, meta)?;
+            writer.append_samples(picture.frame(i).map_err(named)?, meta)?;
         }
         writer.finish()
     }

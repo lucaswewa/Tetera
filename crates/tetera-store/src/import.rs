@@ -93,6 +93,11 @@ enum Source {
 impl Picture {
     /// The picture at `path`.
     pub(crate) fn open(path: &Path) -> Result<Self> {
+        Self::open_within(path, png::MOST_BYTES)
+    }
+
+    /// The picture at `path`, a JPEG's file and its pixels at most `most` bytes each.
+    fn open_within(path: &Path, most: usize) -> Result<Self> {
         let format = Format::of_file(path)?;
         let io = |e: std::io::Error| Error::internal(format!("{}: {e}", path.display()));
         match format {
@@ -163,16 +168,12 @@ impl Picture {
             }
             Format::Jpeg => {
                 let len = std::fs::metadata(path).map_err(io)?.len();
-                if len > png::MOST_BYTES as u64 {
+                if len > most as u64 {
                     return Err(Error::invalid_argument(format!(
-                        "a JPEG of {len} bytes, beyond {}",
-                        png::MOST_BYTES
+                        "a JPEG of {len} bytes, beyond {most}"
                     )));
                 }
-                let image = tetera_imaging::jpeg::decode(
-                    &std::fs::read(path).map_err(io)?,
-                    png::MOST_BYTES,
-                )?;
+                let image = tetera_imaging::jpeg::decode(&std::fs::read(path).map_err(io)?, most)?;
                 Ok(Self {
                     format,
                     pixels: pixels(image.channels() == 3, false),
@@ -234,6 +235,18 @@ impl Picture {
 fn significant(x: f64) -> f64 {
     let scale = 10f64.powi(8 - x.log10().floor() as i32);
     (x * scale).round() / scale
+}
+
+/// `e`, from reading the picture at `path`, said of `name`: the name its user knows it by,
+/// where the path is the server's own.
+pub(crate) fn named(e: Error, path: &Path, name: &str) -> Error {
+    let said = e.to_string().replace(&path.display().to_string(), name);
+    let said = if said.starts_with(name) {
+        said
+    } else {
+        format!("{name}: {said}")
+    };
+    Error::new(e.kind(), said)
 }
 
 /// Grey or RGB, 8 or 16 bits.

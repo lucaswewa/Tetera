@@ -402,8 +402,23 @@ fn a_png_of_a_palette_a_filter_unknown_too_much_data_or_ihdr_late_is_refused() {
         &chunked(&[ihdr(6, 4, 8, 0), flood, end]),
         "more than its picture takes",
     );
+    // Another chunk, a text, up to a mebibyte where the picture takes less.
+    let text = |n: usize| (*b"tEXt", vec![b'x'; n]);
+    assert!(png::decode(&png_of(6, 1, &samples, |_| 1, 6, &[text(1 << 20)])).is_ok());
+    refused(
+        &png_of(6, 1, &samples, |_| 1, 6, &[text((1 << 20) + 1)]),
+        "chunk tEXt of 1048577 bytes, more than its picture takes",
+    );
     // Cut short.
     refused(&good[..good.len() - 6], "cut short");
+}
+
+#[test]
+fn a_pixels_size_keeps_nine_significant_figures_however_large() {
+    assert_eq!(significant(0.120_000_000_048), 0.12);
+    assert_eq!(significant(123.456_789_012_3), 123.456_789);
+    assert_eq!(significant(0.000_123_456_789_012), 0.000_123_456_789);
+    assert_eq!(significant(6.5), 6.5);
 }
 
 #[test]
@@ -713,6 +728,32 @@ fn a_png_tiff_or_jpeg_imports_as_a_dataset_of_its_frames_without_how_opaque() {
 }
 
 #[test]
+fn a_jpeg_past_its_bound_is_refused_before_it_is_read() {
+    let scratch = Scratch::new();
+    let Samples::U8(pixels) = rough(64 * 48 * 3, false, 31) else {
+        unreachable!()
+    };
+    let image = tetera_imaging::Image::new(64, 48, 3, pixels).unwrap();
+    let jpeg = tetera_imaging::jpeg::encode(&image, 90).unwrap();
+    let path = scratch.0.join("bound.jpg");
+    std::fs::write(&path, &jpeg).unwrap();
+    let len = jpeg.len();
+    assert!(len < 64 * 48 * 3, "a JPEG is smaller than its pixels");
+    let refused = |most: usize| match Picture::open_within(&path, most) {
+        Ok(_) => String::new(),
+        Err(e) => e.to_string(),
+    };
+    // A byte under the file: refused by its length, unread.
+    let e = refused(len - 1);
+    assert!(e.contains(&format!("a JPEG of {len} bytes, beyond")), "{e}");
+    // The file's own length: read, and refused by its pixels.
+    let e = refused(len);
+    assert!(e.contains("a JPEG of 64 × 48 × 3, beyond"), "{e}");
+    // Its pixels' bytes: read whole.
+    assert_eq!(refused(64 * 48 * 3), "");
+}
+
+#[test]
 fn what_export_writes_import_reads_back_pixel_for_pixel() {
     let scratch = Scratch::new();
     let store = store(&scratch);
@@ -790,10 +831,14 @@ fn a_file_unread_pages_unlike_a_frame_that_breaks_or_a_stop_leaves_nothing() {
         let left = std::fs::read_dir(&folder).map_or(0, |d| d.count());
         assert_eq!(left, 0, "{what}: {folder:?}");
     };
+    // Each said of the file's own name, never of its path on the server.
+    let path = scratch.0.display().to_string();
     let refused = |bytes: &[u8], says: &str| {
         let e = import(&store, &scratch, bytes, "x").unwrap_err();
         assert_eq!(e.kind(), ErrorKind::InvalidArgument, "{e}");
         assert!(e.to_string().contains(says), "{e}\nnot: {says}");
+        assert!(e.to_string().starts_with("cells.file: "), "{e}");
+        assert!(!e.to_string().contains(&path), "{e}");
         nothing(says);
     };
     refused(b"a text, not a picture", "not a PNG, a TIFF or a JPEG");
@@ -813,6 +858,11 @@ fn a_file_unread_pages_unlike_a_frame_that_breaks_or_a_stop_leaves_nothing() {
         ..Sheet::grey(4, &a)
     };
     refused(&tiff_of(&[two], PLAIN), "2 samples a pixel");
+    let lzw = Way {
+        compression: 5,
+        ..PLAIN
+    };
+    refused(&tiff_of(&[Sheet::grey(8, &a)], lzw), "compression 5");
     refused(&[0xFF, 0xD8, 0xFF, 0xE0, 0, 0], "a JPEG");
     // A picture a pixel wide: a dataset's are 2 at least.
     let narrow = png_of(1, 1, &rough(4, false, 52), |_| 0, 6, &[]);
@@ -832,7 +882,8 @@ fn a_file_unread_pages_unlike_a_frame_that_breaks_or_a_stop_leaves_nothing() {
     broken[after + 4] ^= 0xFF;
     let e = import(&store, &scratch, &broken, "x").unwrap_err();
     assert!(
-        e.to_string().contains("page 1's strip won't inflate"),
+        e.to_string()
+            .starts_with("cells.file: page 1's strip won't inflate"),
         "{e}"
     );
     nothing("a frame that breaks");

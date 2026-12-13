@@ -191,9 +191,10 @@ Built in P4.01a and P4.01b, from plan §8:
 | 0040 | The preview client | P4.05a, amended in P4.05a′, P4.05b, P4.05b′ and P4.05b″ |
 | 0041 | Controlling the instrument from the app | P4.06a, amended in P4.06a′ |
 | 0042 | The viewers: deep zoom and 3D | P4.08b, amended in P4.08b′ and P4.10c |
-| 0043 | The workspace and reports | P4.10a, amended in P4.10d |
+| 0043 | Uploads and import | P4.08c |
+| 0044 | The workspace and reports | P4.10a, amended in P4.10d |
 
-The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by two: 0044 (devices in WSL2, P5.01), 0045 (the Tucsen driver, P5.03) and 0046 (packaging and release, P5.07).
+The plan's ADR for reports, 0041, becomes part of ADR-0044, the workspace's, and P4.08c adds one, uploads and import (2026-12-13), so M5's move up by three: 0045 (devices in WSL2, P5.01), 0046 (the Tucsen driver, P5.03) and 0047 (packaging and release, P5.07).
 
 ---
 
@@ -2356,7 +2357,7 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 |---|---|
 | Changes | `tetera-store` (TIFF, PNG and JPEG read), `tetera-imaging` (grey JPEG), `tetera-api` (uploads, `datasets.import`); an example |
 | Depends on | P4.08b″ |
-| ADRs | 0043: uploads and import |
+| ADRs | 0043, new: uploads and import |
 | Gates | G1, G2 (the lock: `flate2` a dependency of `tetera-store`'s own) |
 | First estimate | At its split from the whole: code 590 (uploads 170; TIFF, PNG and JPEG read 300; the import job 110; wiring 10) · tests 720 (uploads 250; the readers 330; the import 140) · examples 90 · docs-as-code 10 · glue 10 = **1,420** (1,850 at ×1.3) |
 
@@ -2580,7 +2581,7 @@ Its lesson: the Workspace's lists missed a project made after the tab opened.
 |---|---|
 | Changes | `tetera-store`, `tetera-api` (a `workspace` Thing); `web/`: `features/annotations/`, `features/viewer/` |
 | Depends on | P4.09b |
-| ADRs | 0043, new: the workspace and reports |
+| ADRs | 0044, new: the workspace and reports |
 | Gates | G1, G1w |
 | First estimate | code 700 (the server's part 300: annotations kept, measurements on asking; the tools 250; the table and CSV 150) · tests 700 (the server's 300; units 250; specs 150) · examples 0 · docs-as-code 0 · glue 0 = **1,400** (1,820 at ×1.3) |
 
@@ -2747,7 +2748,7 @@ Its W7.8: a brick cache under a memory budget.
 |---|---|
 | Changes | `tetera-store`, `tetera-api` (reports), `tetera-workflows`; `web/`: `features/reports/` |
 | Depends on | P4.10c |
-| ADRs | 0043, amended: reports |
+| ADRs | 0044, amended: reports |
 | Gates | G1, G1w |
 | First estimate | code 750 (the server's part 450: a report's blocks, made into HTML that holds everything, Markdown's subset, templates; the page's part 300) · tests 650 (the server's 400; units 100; specs 150) · examples 0 · docs-as-code 0 · glue 0 = **1,400** (1,820 at ×1.3) |
 
