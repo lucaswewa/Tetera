@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approvals:** P4.01 to P4.05 of 2026-12-09, with the owner's answers on merging, specs and npm packages, and the agent's to Q74–Q81; P4.06 to P4.12 of 2026-12-11, with the owner's answers on specs, checkpoints and three libraries (OpenSeadragon, VTK.js and Playwright's Firefox), and the agent's to Q82–Q94 |
-| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and twelve more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″, P4.07b′, P4.07c′, P4.08a′, P4.08a″, P4.08b′, P4.08b″ and P4.08c′, and one added for what a manual run found, P4.07b″: thirty-five. Fifty-six in all |
+| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and fifteen more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″, P4.07b′, P4.07c′, P4.08a′, P4.08a″, P4.08b′, P4.08b″, P4.08c′, P4.09a′ and P4.09a″, and one added for what a manual run found, P4.07b″: thirty-seven. Fifty-eight in all |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.13](../implementation-plan.md#613-the-frontend-m4) gives the design, its [§9](../implementation-plan.md#milestone-4-frontend) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | For P4.06 to P4.12: M4 as merged to P4.05b″ (`0e8dbaa`), the cancel race (`c55f83a`) and the scans on a debug server (`e501e45`), and surveys of the server for what the tabs need. For P4.01 to P4.05: M3 as merged (`5b45dc8`); [M3's retrospective](../m3/retrospective.md), how estimates went and what M4 inherits; [M1's](../m1/retrospective.md#what-later-milestones-inherit) and [M2's](../m2/retrospective.md) hand-offs to M4; OScope's documents on its app (its ADRs 0014, 0038–0049 and 0059, `look.md`, its M2 notes and retrospective), read for their ideas under ADR-0002 |
 
@@ -53,7 +53,7 @@ Surveys of the server found what a browser app lacks, on 2026-12-09 for P4.01 to
 | No change events on datasets; no renaming; no deleting a project; a dataset sent with every frame's metadata | The Gallery current, and quick on long scans | P4.08a |
 | Deep zoom only for pyramids that an extension's workflow makes | Any frame in the viewer | P4.08b, P4.08b′, P4.08b″ |
 | No uploads, and nothing imports | Import | P4.08c, P4.08c′ |
-| The node catalogue untyped in the OpenAPI document; a check's problems are text | The recipe editor | P4.09a |
+| The node catalogue untyped in the OpenAPI document; a check's problems are text | The recipe editor | P4.09a, P4.09a′, P4.09a″ |
 | No annotations kept for the user, no measurements of saved data | Measurements | P4.10a |
 | No reports beyond an extension's Markdown | Reports | P4.10d |
 | A restart needed is said in two places; the log filter can't go back to the configuration's; changing one root clears the other; the instrument's state is lost at a restart | Settings | P4.11a |
@@ -164,8 +164,10 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.08b″](#p408b-over-a-frame) | Over a frame | P4.08b′ | 555 | 720 | G1, G1w |
 | [P4.08c](#p408c-uploads-and-import) | Uploads and import | P4.08b″ | 1,420 | 1,850 | G1, G2 (the lock) |
 | [P4.08c′](#p408c-import-and-export-on-the-page-and-checkpoint-f) | Import and export on the page, and Checkpoint F | P4.08c | 905 | 1,180 | G1, G1w |
-| [P4.09a](#p409a-recipes-edited-as-a-list) | Recipes, edited as a list | P4.08c′ | 1,500 | 1,950 | G1, G1w |
-| [P4.09b](#p409b-runs-and-their-results) | Runs and their results | P4.09a | 1,150 | 1,495 | G1, G1w |
+| [P4.09a](#p409a-recipes-edited-as-a-list-the-servers-part-and-the-editors-model) | Recipes, edited as a list: the server's part and the editor's model | P4.08c′ | 1,005 | 1,310 | G1, G1w, G2 (the lock) |
+| [P4.09a′](#p409a-the-library-and-the-editor) | The library and the editor | P4.09a | 1,275 | 1,660 | G1, G1w |
+| [P4.09a″](#p409a-the-check-placed-and-saving) | The check, placed, and saving | P4.09a′ | 495 | 645 | G1, G1w |
+| [P4.09b](#p409b-runs-and-their-results) | Runs and their results | P4.09a″ | 1,150 | 1,495 | G1, G1w |
 | [P4.10a](#p410a-annotations-and-measurements) | Annotations and measurements | P4.09b | 1,400 | 1,820 | G1, G1w |
 | [P4.10b](#p410b-recognitions-results) | Recognition's results | P4.10a | 900 | 1,170 | G1, G1w |
 | [P4.10c](#p410c-3d-in-vtkjs) | 3D, in VTK.js | P4.10b | 1,260 | 1,640 | G1, G1w, G2 (the lock) |
@@ -2456,73 +2458,142 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 
 ---
 
-## P4.09a: Recipes, edited as a list
+## P4.09a: Recipes, edited as a list: the server's part and the editor's model
 
 | | |
 |---|---|
-| Changes | `tetera-pipeline`, `tetera-api` (`pipeline.rs`); `web/`: `features/recipes/`, `features/workspace/` |
+| Changes | `tetera-pipeline` (the catalogue typed, a problem's place, a parameter's pointer), `tetera-api` (`pipeline.rs`); `web/`: `features/recipes/` (the model) |
 | Depends on | P4.08c′ |
 | ADRs | — |
-| Gates | G1, G1w |
-| First estimate | code 750 (the server's part 100: the catalogue typed, a problem's place; the library 150; the editor 500) · tests 750 (the server's 100; units 450; specs 200) · examples 0 · docs-as-code 0 · glue 0 = **1,500** (1,950 at ×1.3) |
+| Gates | G1, G1w, G2 (the lock: `serde_path_to_error` a dependency of `tetera-pipeline`'s own) |
+| First estimate | At its split from the whole: code 500 (the catalogue typed 60; a problem's place 70; a parameter's pointer 40; the model's edits 230, its types 70, its history 30) · tests 500 (the server's 170; the model's units 330) · examples 0 · docs-as-code 5 · glue 0 = **1,005** (1,310 at ×1.3) |
 
-**Goal.** Recipes made and changed in the Workspace, as a list of steps, checked as they are edited.
+**Goal.** What the editor stands on: the server telling the nodes and where each problem is, and a recipe edited as a list by pure functions.
 
 **Scope.**
 
 - **The server:**
   - the catalogue typed in the OpenAPI document, its descriptors and ports, instead of raw JSON;
-  - `check` gives each problem's place beside its message: a node, a port and a JSON Pointer into its parameters, where it has them. Every problem comes at once.
-- **The library:** the stock recipes, read-only and marked; the user's own, each with when it changed; open, *Save as*, delete (asking first).
-- **The editor (Q39: a list first):**
+  - `check` gives each problem's place beside its message: a node, a port, and a JSON Pointer into its parameters where it has them. Every problem comes at once.
+  - A parameter's pointer is carried by the error as a typed source, not parsed from its text: serde's path where the JSON doesn't read as the node's parameters, and a stock node's own checks where they name one.
+- **The model, `features/recipes/` (Q39: a list first):**
+  - a recipe as the only state, its steps in running order: each after those that feed it, ties in the recipe's order;
+  - every edit a pure function from one recipe to the next:
+    - inputs added, renamed (what uses them following), retyped and removed;
+    - steps added from a node, given parameters, fed, moved up and down, and removed;
+    - outputs added, renamed, fed and removed;
+  - what a removed or moved step leaves unfed, marked;
+  - the types' filter: the sources a port may take, the recipe's inputs and earlier steps' outputs of a type it accepts, an output's type following its input as the server's does;
+  - undo and redo, a hundred recipes deep.
+
+**Ideas from OScope.** Its ADR-0052 and ADR-0053: the recipe as the only state; pure edits and a hundred undos; problems placed by structure, not parsed from text.
+
+**Out of scope.** The library and the editor's page (P4.09a′); the check after a pause, and saving (P4.09a″); a pointer from an extension's node, which says its problem in words.
+
+**Try it.** Ask `/pipeline/check` for a recipe with a crop of width 0: its problem is placed at node `crop`, pointer `/width`.
+
+**Done when.**
+
+- The catalogue is typed in the OpenAPI document, and the web's types are made from it.
+- Each problem the check finds is placed.
+- Every stock recipe goes into the model and comes back the same recipe.
+
+**Tests.**
+
+- **The server's:** problems placed, each kind; several at once; a parameter's pointer, nested too.
+- **Units:** every stock recipe to the model and back; pure edits, each leaving the recipe it was given unchanged; undo and redo; the types' filter.
+- **Broken on purpose:** the types' filter taken out: its unit test fails.
+
+**Open questions.** None.
+
+---
+
+## P4.09a′: The library and the editor
+
+| | |
+|---|---|
+| Changes | `web/`: `features/recipes/`, `features/workspace/` |
+| Depends on | P4.09a |
+| ADRs | — |
+| Gates | G1, G1w |
+| First estimate | At its split from the whole: code 685 (the library 110; the editor 490; strings 60; the Workspace's route 25) · tests 590 (the library's units 80; the editor's 250; the server by hand 80; specs 140; pictures 40) · examples 0 · docs-as-code 0 · glue 0 = **1,275** (1,660 at ×1.3) |
+
+**Goal.** Recipes opened from a library in the Workspace, and edited as a list of steps.
+
+**Scope.**
+
+- **The library:** the stock recipes, read-only and marked; the user's own, each with when it changed; each opened in the editor.
+- **The editor,** over P4.09a's model:
   - **the inputs,** each with its name and type;
   - **the steps in order,** each one:
     - a node from a palette searched by name;
     - its inputs, chosen from the recipe's inputs and earlier steps' outputs, only those of a matching type offered;
-    - its parameters, a form from its schema (P4.07c).
+    - its parameters, a form from its schema (P4.07c);
   - **the outputs,** chosen the same way;
   - steps moved up and down, by keyboard too, and removed, with what used them marked;
-  - undo and redo, a hundred recipes deep, every edit a pure function from one recipe to the next.
+  - undo and redo, by button and by key.
+
+**Ideas from OScope.** Its ADR-0052: read-only stock recipes beside the user's. Its lesson: the Workspace's lists missed a project made after the tab opened, so the library follows the server's list as it changes.
+
+**Out of scope.** The check and saving (P4.09a″); the graph editor (Q39, later); a recipe's live preview beside the editor: the live view's recipes are the preview's (M2).
+
+**Try it.** `cargo xtask app`, the Workspace: open `crop-and-measure`, add a `bilateral` step before its crop, and feed the crop from it.
+
+**Done when.**
+
+- Every stock recipe opens in the editor.
+- A step's input offers only outputs of its type.
+- axe passes on the library and the editor in both themes, and the editor's every action is reached by keyboard.
+
+**Tests.**
+
+- **Units:** the library, stock and the user's, kept current; the editor's steps, palette, choices of a type, moves by key and removal marked; undo and redo.
+- **Specs against a server:** `crop-and-measure` built from nothing in the editor equals the stock one; axe in both themes.
+- **Broken on purpose:** the editor offers every output to every input: its unit fails.
+
+**Open questions.** None.
+
+---
+
+## P4.09a″: The check, placed, and saving
+
+| | |
+|---|---|
+| Changes | `web/`: `features/recipes/`, `ui/schema/` (a problem at a pointer) |
+| Depends on | P4.09a′ |
+| ADRs | — |
+| Gates | G1, G1w |
+| First estimate | At its split from the whole: code 200 (the check 70; a form's problem at a pointer 15; *Save*, *Save as* and delete 65; leaving 30; strings 20) · tests 295 (units 175; specs 100; pictures 20) · examples 0 · docs-as-code 0 · glue 0 = **495** (645 at ×1.3) |
+
+**Goal.** A recipe checked as it is edited, each problem at its place, and saved.
+
+**Scope.**
+
 - **The check:**
   - `check` is asked 300 ms after the last edit;
-  - each problem is shown at its step, port or parameter, and those of no step above the list.
+  - each problem is shown at its step, port or parameter (P4.09a's place), and those of no step above the list.
 - **Saving:**
+  - *Save*, and *Save as* under a new name; a recipe of the user's deleted, asking first;
   - *Save* is disabled, with the reason, while the server would refuse it (a stock name, or a problem);
   - leaving with unsaved changes asks first.
 
-**Ideas from OScope.** Its ADR-0052 and ADR-0053:
+**Ideas from OScope.** Its ADR-0052 and ADR-0053: the check after a pause, all problems at once and placed by structure.
 
-- the recipe as the only state;
-- pure edits and a hundred undos;
-- the check after a pause, all problems at once and placed by structure, not parsed from text;
-- read-only stock recipes beside the user's.
-
-Its lesson: the Workspace's lists missed a project made after the tab opened.
-
-**Out of scope.**
-
-- The graph editor (Q39, later).
-- A recipe's live preview beside the editor: the live view's recipes are the preview's (M2).
+**Out of scope.** Saving a recipe that has problems, as a draft.
 
 **Try it.** `cargo xtask app`, the Workspace: copy `crop-and-measure`, add a `bilateral` step before its crop, watch the check, and save it under your name.
 
 **Done when.**
 
-- Every stock recipe opens in the editor and saves back unchanged.
-- A step's input offers only outputs of its type.
+- Every stock recipe saves back unchanged, under another name.
 - Each problem shows at its place.
-- axe passes on the editor in both themes, and its every action is reached by keyboard.
+- *Save* says why it can't, while it can't.
 
 **Tests.**
 
-- **The server's:** problems placed; several at once.
-- **Units:**
-  - every stock recipe to the editor and back;
-  - pure edits and undo;
-  - the types' filter;
-  - the check after the last edit only.
-- **Specs against a server:** `crop-and-measure` built from nothing equals the stock one; save, reload, the same recipe.
-- **Broken on purpose:** the types' filter taken out: its unit test fails.
+- **Units:** the check after the last edit only; problems placed, and those of no step above; *Save*'s reasons; *Save as* and delete, asking first; leaving with changes asks.
+- **Specs against a server:** save, reload, the same recipe; a problem shown at its parameter.
+- **Broken on purpose:** the check asked at every edit, not after the pause: its unit fails.
 
 **Open questions.** None.
 
@@ -2533,7 +2604,7 @@ Its lesson: the Workspace's lists missed a project made after the tab opened.
 | | |
 |---|---|
 | Changes | `web/`: `features/recipes/`, `features/results/`, `features/workspace/` |
-| Depends on | P4.09a |
+| Depends on | P4.09a″ |
 | ADRs | — |
 | Gates | G1, G1w |
 | First estimate | code 550 (runs 150; results and provenance 250; tables and comparing 150) · tests 600 (units 300; specs 300) · examples 0 · docs-as-code 0 · glue 0 = **1,150** (1,495 at ×1.3) |
