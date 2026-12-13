@@ -671,3 +671,22 @@ The owner runs this. The agent ran it once at P4.06c″, from a script driving C
 - [ ] In `web/`, `npm test` — expect 913 passed. `npx playwright test e2e/gallery.spec.ts` — expect 6 passed.
 - [ ] `npm run screenshots -- p4.08a2` — expect no project, a project's cards, and them searched, light and dark, in `docs/m4/notes/img/`.
 - [ ] **Broken on purpose:** in `web/src/features/gallery/useDatasets.ts`, have the `changed` event take the dataset out of the list when it says `deleted`, in place of reading it again — expect `npm test -- src/features/gallery` to fail. Put it back.
+
+## P4.08a″: A dataset's details
+
+- **Prerequisites:** the server built for release, `cargo build --release -p tetera-server`, and the app, `npm run build` in `web/`.
+- [ ] A release server on 8312 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, serving `web/dist`, its process's id kept. Over HTTP: make *Tonsil 3*, start the camera, capture a burst of 60 into it, save a recipe that demosaics and displays a raw frame, and run it on the burst.
+- [ ] On the Scan tab, scan into *Tonsil 3*. Open `http://127.0.0.1:8312/#/gallery` in two windows of 1440 × 900.
+- [ ] Open the burst's card — expect *Capture*, 60 frames, 5,472 × 3,648, *Raw colour, RGGB, 12 bits*, a pixel's size, its size and ID; 50 frames, *1 to 50 of 60*, the first taken at 0.000. *The 50 after* — expect *51 to 60 of 60*.
+- [ ] *The instrument as it was* — expect the objective, the stage, the light and the sample. Download `metadata.json` — expect the burst's ID in it.
+- [ ] Its result — expect the recipe as it ran, each node with its version and parameters, its inputs and its key. *its source* — expect the burst again.
+- [ ] The scan's card — expect *Scan*, one frame.
+- [ ] Open the burst in both windows. *Rename…* in one — expect the name it had, and the new one in both windows. On its project, *Rename…* to `a/b` — expect it refused in the dialog, in the server's words; to `Kidney` — expect it in both windows.
+- [ ] *Delete…* on the burst — expect its result named, and that it can't be undone. Escape — expect it kept, the focus on *Delete…*. Again, and *Delete* — expect it gone, and the other window to say there's no such dataset.
+- [ ] Focus the scan's card and press Delete — expect the same question of it. Escape. *Delete…* on the project — expect its dataset named; *Delete* — expect *None yet.*, and `datasets/projects` empty.
+- [ ] Nothing in either window's console, not even a 503.
+- [ ] With `sensor = "tiny"` and a fresh data root, capture a burst of 1,000 and open its card — expect its first 50 frames in well under a second, and each page after as quick.
+- [ ] Stop the server by its id — expect 8312 free.
+- [ ] In `web/`, `npm test` — expect 934 passed. `npx playwright test e2e/gallery-dataset.spec.ts` — expect 6 passed.
+- [ ] `npm run screenshots -- p4.08a3` — expect a burst and its result, the result, and a project about to be deleted, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `web/src/features/gallery/DeleteDialog.vue`, have the dialog list nothing that goes with what is deleted — expect `npx playwright test e2e/gallery-dataset.spec.ts` to fail. Put it back.

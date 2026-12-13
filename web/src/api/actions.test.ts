@@ -1,6 +1,6 @@
 // @vitest-environment node
 // Actions on a hand-turned clock (P4.03a): followed with growing waits, their output or their
-// failure, and the caller's abort cancelling the invocation on the server.
+// failure, and the caller's abort cancelling the invocation on the server, unless it has ended.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import answers from '../../test/answers.json'
 import { act, cancel, follow, start, type Invocation } from './actions'
@@ -112,7 +112,7 @@ describe('an action that ends other than completed', () => {
 })
 
 describe("the caller's abort", () => {
-  it('while waiting, cancels the invocation on the server, and is aborted', async () => {
+  it('while waiting, looks once more, cancels it on the server, and is aborted', async () => {
     const { api, asked } = answering((request) =>
       request.method === 'POST'
         ? answers.started
@@ -126,20 +126,43 @@ describe("the caller's abort", () => {
     caller.abort()
     const error = await ending
     expect(error.kind).toBe('aborted')
-    expect(asked.map((request) => request.method)).toEqual(['POST', 'GET', 'DELETE'])
-    expect(asked[2]?.url).toBe(`http://tetera.test${at}`)
+    expect(asked.map((request) => request.method)).toEqual(['POST', 'GET', 'GET', 'DELETE'])
+    expect(asked[3]?.url).toBe(`http://tetera.test${at}`)
     await vi.runAllTimersAsync()
-    expect(asked).toHaveLength(3)
+    expect(asked).toHaveLength(4)
+  })
+
+  it('while waiting, leaves one that has ended meanwhile as it is, and is aborted', async () => {
+    let looks = 0
+    const { api, asked } = answering((request) =>
+      request.method === 'GET' ? (++looks === 1 ? running : answers.completed) : answers.cancel,
+    )
+    const caller = new AbortController()
+    const ending = failure(follow(api, started, { signal: caller.signal }))
+    await vi.advanceTimersByTimeAsync(50 + 30)
+    caller.abort()
+    expect((await ending).kind).toBe('aborted')
+    expect(asked.map((request) => request.method)).toEqual(['GET', 'GET'])
   })
 
   it('while looking, cancels the invocation on the server too', async () => {
+    let looks = 0
     const { api, asked } = answering((request) =>
-      request.method === 'GET' ? silent(request) : answers.cancel,
+      request.method === 'GET' ? (++looks === 1 ? silent(request) : running) : answers.cancel,
     )
     const caller = new AbortController()
     const ending = failure(follow(api, started, { signal: caller.signal }))
     await vi.advanceTimersByTimeAsync(50)
     caller.abort()
+    expect((await ending).kind).toBe('aborted')
+    expect(asked.map((request) => request.method)).toEqual(['GET', 'GET', 'DELETE'])
+  })
+
+  it('cancels it when the last look finds no server', async () => {
+    const { api, asked } = answering((request) =>
+      request.method === 'GET' ? Promise.reject(new TypeError('fetch failed')) : answers.cancel,
+    )
+    const ending = failure(follow(api, started, { signal: AbortSignal.abort() }))
     expect((await ending).kind).toBe('aborted')
     expect(asked.map((request) => request.method)).toEqual(['GET', 'DELETE'])
   })
