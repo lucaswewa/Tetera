@@ -329,6 +329,10 @@ fn a_png_reads_back_through_each_filter_grey_to_rgb_and_how_opaque_at_8_and_16_b
             }
         }
     }
+    // Taller than its rows are wide.
+    let tall = rough(2 * 9, false, 4);
+    let p = png::decode(&png_of(2, 1, &tall, |y| (y % 5) as u8, 6, &[])).unwrap();
+    assert_eq!((p.width, p.height, p.samples), (2, 9, tall));
 }
 
 #[test]
@@ -399,9 +403,55 @@ fn a_png_of_a_palette_a_filter_unknown_too_much_data_or_ihdr_late_is_refused() {
     );
     let flood = (*b"IDAT", vec![0; 2 << 20]);
     refused(
-        &chunked(&[ihdr(6, 4, 8, 0), flood, end]),
+        &chunked(&[ihdr(6, 4, 8, 0), flood, end.clone()]),
         "more than its picture takes",
     );
+    // Its image data together: 4 rows of 7 bytes could compress to 28 + 4 + 5 + 6 bytes.
+    let data = |sizes: &[usize]| {
+        let mut chunks = vec![ihdr(6, 4, 8, 0)];
+        chunks.extend(sizes.iter().map(|&n| (*b"IDAT", vec![0; n])));
+        chunks.push(end.clone());
+        chunked(&chunks)
+    };
+    let past = |bytes: &[u8]| {
+        png::decode(bytes)
+            .unwrap_err()
+            .to_string()
+            .contains("more than its picture takes")
+    };
+    assert!(!past(&data(&[43])), "at the bound");
+    assert!(past(&data(&[44])), "past it");
+    assert!(!past(&data(&[20, 23])), "at the bound, in two");
+    assert!(past(&data(&[20, 24])), "past it, in two");
+    assert!(past(&data(&[40, 40, 40])), "chunks each under the bound");
+    // The header's bounds: a gibibyte of samples, and no side of nothing.
+    let beyond = |bytes: &[u8]| {
+        png::decode(bytes)
+            .unwrap_err()
+            .to_string()
+            .contains("beyond")
+    };
+    assert!(!beyond(&chunked(&[
+        ihdr(16_384, 32_768, 16, 0),
+        end.clone()
+    ])));
+    assert!(beyond(&chunked(&[
+        ihdr(16_384, 32_769, 16, 0),
+        end.clone()
+    ])));
+    refused(
+        &chunked(&[ihdr(0, 4, 8, 0), end.clone()]),
+        "0 × 4 × 1 samples",
+    );
+    refused(
+        &chunked(&[ihdr(6, 0, 8, 0), end.clone()]),
+        "6 × 0 × 1 samples",
+    );
+    for at in [10, 11] {
+        let (kind, mut d) = ihdr(6, 4, 8, 0);
+        d[at] = 1;
+        refused(&chunked(&[(kind, d), end.clone()]), "of another method");
+    }
     // Another chunk, a text, up to a mebibyte where the picture takes less.
     let text = |n: usize| (*b"tEXt", vec![b'x'; n]);
     assert!(png::decode(&png_of(6, 1, &samples, |_| 1, 6, &[text(1 << 20)])).is_ok());
@@ -495,6 +545,8 @@ fn a_tiffs_resolution_is_read_in_inches_or_centimetres_and_none_without_a_unit()
         None
     );
     assert_eq!(per_cm(&[(296, SHORT, &[3])]), None);
+    // A resolution that isn't a rational: not read.
+    assert_eq!(per_cm(&[(282, LONG, &[300]), (296, SHORT, &[2])]), None);
 }
 
 #[test]
@@ -553,6 +605,23 @@ fn a_tiffs_pages_of_reduced_resolution_are_left_out_and_tiles_planes_or_lzw_refu
     };
     refused(Sheet::grey(8, &a), floating, "predictor 3");
     refused(Sheet::grey(8, &a).with(256, LONG, &[0]), PLAIN, "0 × 4 × 1");
+    refused(Sheet::grey(8, &a).with(257, LONG, &[0]), PLAIN, "8 × 0 × 1");
+    refused(
+        Sheet::grey(8, &a).with(339, SHORT, &[2]),
+        PLAIN,
+        "sample format 2, 8 bits",
+    );
+    // Bits of another size alike, or of 8 among others.
+    refused(
+        Sheet::grey(8, &a).with(258, SHORT, &[12]),
+        PLAIN,
+        "sample format 1, 12 bits, 2 strips",
+    );
+    refused(
+        Sheet::rgb(8, &rgb).with(258, SHORT, &[8, 16, 8]),
+        PLAIN,
+        "8 bits and others",
+    );
     // A strip whose data won't inflate, and strips larger than their page could take.
     let deflate = Way {
         compression: 8,
@@ -564,6 +633,40 @@ fn a_tiffs_pages_of_reduced_resolution_are_left_out_and_tiles_planes_or_lzw_refu
     assert!(e.to_string().contains("won't inflate"), "{e}");
     let bloated = Sheet::grey(8, &a).with(279, LONG, &[16, 16_000]);
     refused(bloated, PLAIN, "more than it takes");
+    // Its strips together up to 32 bytes, an eighth more, and 64 a strip: 164.
+    let sized = |sizes: &[u64]| {
+        let sheet = Sheet::grey(8, &a).with(279, LONG, sizes);
+        let e = pages_of(&scratch, &tiff_of(&[sheet], PLAIN)).err().unwrap();
+        e.to_string().contains("more than it takes")
+    };
+    assert!(!sized(&[16, 148]), "at the bound");
+    assert!(sized(&[16, 149]), "past it");
+    // Its samples up to a gibibyte, a page of 16,384 × 32,768 at 16 bits.
+    let wide = rough(8 * 4, true, 12);
+    let big = |height: u64| {
+        let sheet = Sheet::grey(8, &wide)
+            .with(256, LONG, &[16_384])
+            .with(257, LONG, &[height]);
+        let e = pages_of(&scratch, &tiff_of(&[sheet], PLAIN)).err().unwrap();
+        e.to_string().contains("more than 1073741824 bytes")
+    };
+    assert!(!big(32_768), "at the bound");
+    assert!(big(32_769), "past it");
+    // Strips holding more than the page: three rows of eight, from four, inflated or not; and
+    // a strip besides those that make the page.
+    // Inflated, one byte past the page is enough to tell.
+    for (way, holds) in [(PLAIN, 32), (deflate, 25)] {
+        let sheet = Sheet::grey(8, &a).with(257, LONG, &[3]);
+        refused(
+            sheet,
+            way,
+            &format!("page 0's strips hold {holds} bytes, not 24"),
+        );
+    }
+    let besides = Sheet::grey(8, &a)
+        .with(273, LONG, &[8, 24, 8])
+        .with(279, LONG, &[16, 16, 1]);
+    refused(besides, PLAIN, "page 0's strips hold 33 bytes, not 32");
     // A strip past the file's end.
     let past = Sheet::grey(8, &a).with(273, LONG, &[8, 100_000]);
     refused(past, PLAIN, "cut short");

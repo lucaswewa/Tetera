@@ -150,9 +150,13 @@ pub fn read(mut r: impl Read) -> Result<Decoded> {
         r.read_exact(&mut head).map_err(|_| bad("cut short"))?;
         let len = u32::from_be_bytes(head[..4].try_into().expect("4 bytes")) as usize;
         let kind: [u8; 4] = head[4..].try_into().expect("4 bytes");
-        // No chunk is longer than the image data may be, or a mebibyte, for a profile or text.
-        let most = header.as_ref().map_or(0, |h| h.most_z);
-        if len > most.saturating_sub(z.len()).max(1 << 20) {
+        // The image data, all its chunks together, no more than its rows could compress to;
+        // another chunk, a profile or a text, a mebibyte, and not kept.
+        let most = match (&kind, &header) {
+            (b"IDAT", Some(h)) => h.most_z.saturating_sub(z.len()),
+            _ => 1 << 20,
+        };
+        if len > most {
             return Err(bad(&format!(
                 "chunk {} of {len} bytes, more than its picture takes",
                 String::from_utf8_lossy(&kind)
@@ -222,8 +226,9 @@ struct Header {
     height: u32,
     depth: u8,
     channels: u8,
-    /// The most image data its rows could compress to: deflate's stored blocks add 5 bytes a
-    /// 65,535, and zlib 6.
+    /// The most image data its rows could compress to: at worst 9 bits a byte, a fixed Huffman
+    /// code's longest literal (RFC 1951 §3.2.6), and 5 bytes a block of 65,535, a stored
+    /// block's header; and zlib's 6.
     most_z: usize,
 }
 
@@ -269,7 +274,7 @@ impl Header {
             height,
             depth,
             channels,
-            most_z: raw + raw.div_ceil(65_535) * 5 + 6,
+            most_z: raw + raw.div_ceil(8) + raw.div_ceil(65_535) * 5 + 6,
         })
     }
 

@@ -568,9 +568,10 @@ impl TiffReader {
             })?;
         let expected = page.bytes();
         let packed = page.sizes.iter().fold(0u64, |a, &s| a.saturating_add(s));
-        // Deflate's stored blocks, the most it can take, add 5 bytes a 65,535, and zlib 6.
-        if expected > MOST_BYTES
-            || packed > expected + expected / 1_000 + 64 * page.sizes.len() as u64
+        // Its strips no more than its samples could compress to: at worst 9 bits a byte, a
+        // fixed Huffman code's longest literal (RFC 1951 §3.2.6), and 64 bytes a strip for
+        // zlib's 6 and its blocks' headers.
+        if expected > MOST_BYTES || packed > expected + expected / 8 + 64 * page.sizes.len() as u64
         {
             return Err(Error::invalid_argument(format!(
                 "page {i} of {expected} bytes from {packed}: more than {MOST_BYTES} bytes, or its strips more than it takes"

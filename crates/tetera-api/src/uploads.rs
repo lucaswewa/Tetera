@@ -190,12 +190,11 @@ impl Uploads {
         }
         old.len()
     }
+}
 
-    /// The ids staged.
-    pub fn staged(&self) -> Vec<String> {
-        let staged = self.staged.lock().unwrap_or_else(PoisonError::into_inner);
-        staged.keys().cloned().collect()
-    }
+/// Whether a disk with `free` bytes has room for a file of `bytes` and its `reserve` besides.
+fn room(free: u64, reserve: u64, bytes: u64) -> bool {
+    free >= reserve.saturating_add(bytes)
 }
 
 /// The upload route, for `ThingServerBuilder::merge`.
@@ -302,9 +301,8 @@ async fn upload(
     .await
     .ok()
     .flatten();
-    let wanted = reserve.saturating_add(declared.unwrap_or(0));
     if let Some(free) = free
-        && free < wanted
+        && !room(free, reserve, declared.unwrap_or(0))
     {
         return refusal(
             StatusCode::INSUFFICIENT_STORAGE,

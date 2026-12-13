@@ -167,8 +167,10 @@ async fn an_upload_past_its_limit_or_its_reserve_is_refused_leaving_nothing() {
         assert!(refused["error"].as_str().unwrap().contains("1000 bytes"));
         assert!(staged(&scratch).is_empty(), "said {said}");
     }
-    let (status, _) = upload(&client, "exact.tif", vec![7; 1_000], false).await;
-    assert_eq!(status, 201);
+    for said in [true, false] {
+        let (status, _) = upload(&client, "exact.tif", vec![7; 1_000], said).await;
+        assert_eq!(status, 201, "said {said}");
+    }
     // A reserve no disk has.
     let other = Scratch::new();
     let reserved = UploadOptions {
@@ -180,6 +182,13 @@ async fn an_upload_past_its_limit_or_its_reserve_is_refused_leaving_nothing() {
     assert_eq!(status, 507, "{refused}");
     assert_eq!(refused["kind"], "no_room");
     assert!(staged(&other).is_empty());
+}
+
+#[test]
+fn a_disk_has_room_for_a_file_and_its_reserve_to_the_byte() {
+    assert!(room(110, 100, 10));
+    assert!(!room(109, 100, 10));
+    assert!(!room(u64::MAX - 1, u64::MAX, 1), "past u64's end");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -230,11 +239,17 @@ async fn a_staged_file_goes_a_day_after_it_came_and_a_restart_forgets_them() {
     let first = id(&upload(&client, "first.png", vec![1; 10], true).await.1);
     clock.advance(Duration::from_secs(23 * 60 * 60));
     let second = id(&upload(&client, "second.png", vec![2; 10], true).await.1);
-    assert_eq!(staged(&scratch).len(), 2, "a day not yet past");
+    // The first a day old to the nanosecond: kept, as a day isn't yet past.
+    clock.advance(Duration::from_secs(60 * 60));
+    let edge = id(&upload(&client, "edge.png", vec![4; 10], true).await.1);
+    assert_eq!(staged(&scratch).len(), 3, "a day not yet past");
     // The first a day and an hour old, the second two hours: the next upload sweeps the first.
-    clock.advance(Duration::from_secs(2 * 60 * 60));
+    clock.advance(Duration::from_secs(60 * 60));
     let third = id(&upload(&client, "third.png", vec![3; 10], true).await.1);
-    assert_eq!(staged(&scratch), [second.clone(), third.clone()]);
+    assert_eq!(
+        staged(&scratch),
+        [second.clone(), edge.clone(), third.clone()]
+    );
     let gone = invoke(
         &client,
         "/datasets/import",
@@ -248,7 +263,8 @@ async fn a_staged_file_goes_a_day_after_it_came_and_a_restart_forgets_them() {
             .contains("none is staged by that id"),
         "{gone}"
     );
-    // An import sweeps too: the second a day and an hour old, the third 23 hours.
+    // An import sweeps too: the second a day and an hour old, the edge's a day, the third 23
+    // hours.
     clock.advance(Duration::from_secs(23 * 60 * 60));
     let _ = invoke(
         &client,
@@ -256,7 +272,7 @@ async fn a_staged_file_goes_a_day_after_it_came_and_a_restart_forgets_them() {
         json!({ "project": "p", "upload": "nothing" }),
     )
     .await;
-    assert_eq!(staged(&scratch), [third]);
+    assert_eq!(staged(&scratch), [edge, third]);
     // A restart: none.
     drop(client);
     let (_client, _) = start(&scratch, options).await;
