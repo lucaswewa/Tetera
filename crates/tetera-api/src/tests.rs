@@ -747,16 +747,18 @@ async fn a_stage_alarm_is_a_hardware_error_and_homing_clears_it() {
         json!({"imperfection": "stage_alarm"}),
     )
     .await;
-    // The alarm, and why, as the stage said it.
+    // The alarm, and why, as the stage said it. Why comes on a thread of its own: an alarm the
+    // watcher sees first says the stage didn't say why, until its next look.
     let alarm = stepping(&instrument, async {
+        let mut alarm = Value::Null;
         for _ in 0..3_000 {
-            let alarm = client.get("/stage/alarm").await.json();
-            if alarm.is_string() {
-                return alarm;
+            alarm = client.get("/stage/alarm").await.json();
+            if alarm == "an alarm stopped the stage" {
+                break;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        Value::Null
+        alarm
     })
     .await;
     assert_eq!(alarm, "an alarm stopped the stage");
