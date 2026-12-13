@@ -843,3 +843,22 @@ The owner runs this. The agent ran it once at P4.08c′, from a script driving C
 - [ ] In `web/`, `npm test` — expect 1,028 passed. `npx playwright test e2e/recipes.spec.ts` — expect 5 passed.
 - [ ] `npm run screenshots -- p4.09a3` — expect a step's parameters half given, a choice's list, and the recipe as JSON, light and dark, in `docs/m4/notes/img/`.
 - [ ] **Broken on purpose:** in `web/src/features/recipes/RecipeEditor.vue`, offer every step's input `outputSources` as well as `sourcesFor`'s — expect `npx vitest run src/features/recipes` to fail at the choices' test. Put it back.
+
+## P4.09a‴: The check, placed, and saving
+
+- **Prerequisites:** the server built, `cargo build -p tetera-server`, and the app, `npm run build` in `web/`.
+- [ ] A server on 8313 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, serving `web/dist`, its process's id kept.
+- [ ] Open `http://127.0.0.1:8313/#/workspace/crop%20and%20measure` at 1440 × 900 — expect, once it is checked, *Save* disabled with *One of Tetera's own has this name: save it as another.*, *Save as…* enabled, and no *Delete*.
+- [ ] Open the crop's *Parameters* and give *Width* 0 — expect, within a second, *a crop is at least 1 × 1, not 0 × 256* under *Width*, *a problem* in the summary, *It has a problem, shown where it is.*, and both *Save* and *Save as…* disabled. *Undo* — expect the problem gone.
+- [ ] *Remove crop* — expect *measure*'s *image* and the output *cropped* marked *crop.image isn't there*, the check's own words not said again there, and *It has 2 problems, each shown where it is.* *Undo*.
+- [ ] Name the recipe `` (nothing) — expect *Give it a name first.*; ` x` — expect *A recipe's name is 1 to 64 characters…*; `denoise` — expect *One of Tetera's own has this name…*. Name it *crop and measure* again.
+- [ ] *Save as…* — expect a dialog, its name *crop and measure*. Give `denoise` — expect *Another recipe has this name.* at the field. Give `mine` — expect `#/workspace/mine`, the heading *mine*, *mine* under *Yours* within six seconds, *Nothing to save: it is as it was saved.*, and *Delete*.
+- [ ] Change what it does — expect *Save* enabled, with no reason. Open *denoise* from the library — expect *Drop the changes to mine?*. *Cancel* — expect *mine*, the change kept. *Save* — expect *Nothing to save*. Open *denoise* — expect no question.
+- [ ] Open *mine* — expect the saved change. Change it again, and press *New recipe* — expect *Drop the changes to mine?*. *Drop them* — expect `#/workspace` and *A new recipe*.
+- [ ] Open *mine*, change it, and reload the page — expect the browser's own question before it leaves. Stay.
+- [ ] *Delete* — expect *Delete mine?* and *It is deleted from the library, and can't be brought back.* *Delete* — expect `#/workspace`, *Open a recipe from the library, or begin a new one.*, and *mine* gone from *Yours* within six seconds.
+- [ ] Nothing in the console throughout.
+- [ ] Stop the server by its id — expect 8313 free, and no warnings in its log.
+- [ ] In `web/`, `npm test` — expect 1,038 passed. `npx playwright test e2e/recipes.spec.ts` — expect 7 passed.
+- [ ] `npm run screenshots -- p4.09a4` — expect a problem at its parameter, *Save as*'s dialog, and the question before changes are dropped, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `web/src/features/recipes/check.ts`, ask the check at once, `void ask(now)`, not after `PAUSE` — expect `npx vitest run src/features/recipes` to fail at the check's test and *Save*'s reasons'. Put it back.

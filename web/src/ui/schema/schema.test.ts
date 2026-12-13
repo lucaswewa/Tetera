@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { blank, chosen, given, initial, labelOf, lacks, namedBy, read, type Schema } from './schema'
+import {
+  blank,
+  chosen,
+  given,
+  initial,
+  labelOf,
+  lacks,
+  namedBy,
+  pathOf,
+  read,
+  shows,
+  type Schema,
+} from './schema'
 
 /** The one property `p` of an object, read: required, unless said otherwise. */
 function one(schema: Schema, more: Schema = {}) {
@@ -301,5 +313,38 @@ describe("a server's refusal", () => {
     expect(at('`frames` is between 1 and 10')).toBeUndefined()
     expect(at('`tiles` is 1 or more', { at: { at: 'never' } })).toBeUndefined()
     expect(at('`at_um` is three numbers', { crop: null })).toBeUndefined()
+  })
+})
+
+describe("a check's pointer", () => {
+  it('names a path, its tokens unescaped', () => {
+    expect(pathOf('')).toBe('')
+    expect(pathOf('/width')).toBe('width')
+    expect(pathOf('/levels/0/black')).toBe('levels.0.black')
+    expect(pathOf('/a~1b/~0c')).toBe('a/b.~c')
+    expect(pathOf('/~01')).toBe('~1')
+  })
+
+  it('names a field shown, or none: the whole, a field not there, an item past the end', () => {
+    const field = read({
+      type: 'object',
+      properties: {
+        n: { type: 'number' },
+        pair: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
+        list: { type: 'array', items: { type: 'object', properties: { x: { type: 'number' } } } },
+      },
+      required: ['n', 'pair', 'list'],
+    })
+    const value = { n: 1, pair: [1, 2], list: [{ x: 1 }] }
+    expect(shows(field, value, '')).toBe(false)
+    expect(shows(field, value, 'n')).toBe(true)
+    expect(shows(field, value, 'm')).toBe(false)
+    expect(shows(field, value, 'n.x')).toBe(false)
+    expect(shows(field, value, 'pair.1')).toBe(true)
+    expect(shows(field, value, 'pair.2')).toBe(false)
+    expect(shows(field, value, 'pair.one')).toBe(false)
+    expect(shows(field, value, 'list.0.x')).toBe(true)
+    expect(shows(field, value, 'list.0.y')).toBe(false)
+    expect(shows(field, { n: 1 }, 'list.0')).toBe(false)
   })
 })

@@ -365,6 +365,47 @@ async function shown(page: Page) {
 }
 
 const PAGES: Record<string, Record<string, Shot>> = {
+  'p4.09a4': {
+    // Crop and measure with a zero width: the server's problem at its field, and why it can't be
+    // saved.
+    problem: {
+      route: '#/workspace/crop and measure',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 1100 })
+        await page.locator('[data-parameters="crop"] summary').click()
+        const width = page.locator('[data-parameters="crop"] [data-field="width"] input')
+        await width.fill('0')
+        await width.press('Enter')
+        await page.locator('[data-parameters="crop"] [data-field="width"] .error').waitFor()
+        await width.blur()
+      },
+    },
+    // Denoise saved as another name.
+    saveAs: {
+      route: '#/workspace/denoise',
+      then: async (page) => {
+        await page.locator('#recipe-unsavable').filter({ hasText: "Tetera's own" }).waitFor()
+        await page.getByRole('button', { name: 'Save as…' }).click()
+        await page.getByRole('dialog').getByRole('textbox').fill('denoise, gently')
+      },
+    },
+    // A recipe of the user's changed, and another opened: asked first.
+    leave: {
+      route: '#/workspace',
+      then: async (page) => {
+        const denoise = await outputOf(page, '/pipeline/get_recipe', { name: 'denoise' })
+        await act(page, '/pipeline/save_recipe', {
+          recipe: { ...(denoise as object), name: 'denoise, gently' },
+        })
+        await page.locator('a[data-recipe="denoise, gently"]').click()
+        await page.locator('#recipe-heading').filter({ hasText: 'denoise, gently' }).waitFor()
+        await page.locator('.about input').nth(1).fill('Gentler than the stock one.')
+        await page.locator('.about input').nth(1).press('Tab')
+        await page.locator('a[data-recipe="raw-to-colour"]').click()
+        await page.getByRole('alertdialog').waitFor()
+      },
+    },
+  },
   'p4.09a3': {
     // Crop and measure, a second crop added whose rectangle is half given, what it lacks said.
     parameters: {

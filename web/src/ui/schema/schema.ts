@@ -295,6 +295,38 @@ export function lacks(field: Field, value: Value, path = ''): string[] {
   }
 }
 
+/** The path of the field a JSON Pointer (RFC 6901) names: its tokens, unescaped, joined by dots;
+ * the empty pointer, the whole, is the empty path. */
+export const pathOf = (pointer: string) =>
+  pointer
+    .split('/')
+    .slice(1)
+    .map((token) => token.replaceAll('~1', '/').replaceAll('~0', '~'))
+    .join('.')
+
+/** Whether a field at `path` is shown in `root`'s form, `value` its value: not the whole, nor a
+ * variant's field that isn't chosen, nor an item past a list's end. */
+export function shows(root: Field, value: Value, path: string): boolean {
+  let field = root
+  let now: Value | undefined = value
+  for (const part of path.split('.')) {
+    if (field.kind === 'object' || field.kind === 'variants') {
+      const fields =
+        field.kind === 'object' ? field.fields : (variantOf(field, now ?? null)?.fields ?? [])
+      const found = fields.find(({ name }) => name === part)
+      if (found === undefined) return false
+      field = found.field
+      now = isValues(now ?? null) ? (now as Values)[part] : undefined
+    } else if (field.kind === 'list' || field.kind === 'tuple') {
+      const items = Array.isArray(now) ? now : []
+      if (!/^\d+$/.test(part) || Number(part) >= items.length) return false
+      field = field.item
+      now = items[Number(part)]
+    } else return false
+  }
+  return true
+}
+
 /** `value`, which lacks nothing, as it is sent: what is left out gone. */
 export const given = (value: Value): Json => JSON.parse(JSON.stringify(value)) as Json
 

@@ -1,13 +1,15 @@
 // The `pipeline` Thing by hand (P4.09a′): its recipes, Tetera's own and those saved, which the test
 // changes; its catalogue; and each recipe answered as the server gives it, held until let go, or
-// refused in the server's words. The description is the one recorded.
+// refused in the server's words. The description is the one recorded. A recipe checked, its
+// problems the test's, each answer held until let go; saved, as the server refuses it, or kept;
+// and deleted (P4.09a‴).
 import { shallowRef } from 'vue'
 import { API } from '../src/api/client'
 import { CONNECTION, type ConnectionState } from '../src/api/connection'
 import { SOCKETS } from '../src/api/sockets'
 import type { Listed } from '../src/features/recipes/library'
 import type { Catalogue } from '../src/features/recipes/ports'
-import type { Recipe } from '../src/features/recipes/recipe'
+import type { Problem, Recipe } from '../src/features/recipes/recipe'
 import answers from './answers.json'
 import { answering, response, type Recorded } from './fetch'
 import { STOCK_CATALOGUE, STOCK_RECIPES } from './recipes'
@@ -53,7 +55,23 @@ export function pipelineWorld() {
     slow: {} as Record<string, Promise<void>>,
     /** What the catalogue's answer waits for, if anything. */
     catalogueAfter: undefined as Promise<void> | undefined,
+    /** A recipe's problems, as the check gives them; what it throws, the check's refusal. */
+    problems: (() => []) as (recipe: Recipe) => Problem[],
+    /** What each check's answer waits for, in turn, if anything. */
+    checksAfter: [] as Promise<void>[],
+    /** Why saving or deleting is refused, if it is. */
+    refusesSaving: undefined as string | undefined,
+    /** What a save's answer waits for, if anything. */
+    saveAfter: undefined as Promise<void> | undefined,
   }
+  /** An action's answer: its output, or its refusal in the server's words. */
+  const answer = (path: string, output: unknown, detail?: string) => {
+    if (detail === undefined)
+      return response(json({ ...answers.completed.body, action: path, output }, 201))
+    const error = { ...answers.failed.body.error, detail }
+    return response(json({ ...answers.failed.body, action: path, error }, 201))
+  }
+  const named = (name: string) => world.recipes.findIndex(({ listed }) => listed.name === name)
   const { api } = answering(async (request) => {
     const path = new URL(request.url).pathname
     const body = request.method === 'POST' ? await request.text() : ''
@@ -65,15 +83,43 @@ export function pipelineWorld() {
       await world.catalogueAfter
       return response(json(world.catalogue))
     }
+    if (path === '/pipeline/check') {
+      const { recipe } = JSON.parse(body) as { recipe: Recipe }
+      await world.checksAfter.shift()
+      try {
+        return answer(path, world.problems(recipe))
+      } catch (e) {
+        return answer(path, null, (e as Error).message)
+      }
+    }
+    if (path === '/pipeline/save_recipe') {
+      const { recipe } = JSON.parse(body) as { recipe: Recipe }
+      await world.saveAfter
+      const at = named(recipe.name)
+      const why =
+        world.refusesSaving ??
+        (world.recipes[at]?.listed.stock
+          ? `invalid_argument: recipe \`${recipe.name}\` is Tetera's own`
+          : undefined) ??
+        (world.problems(recipe).length > 0 ? 'invalid_argument: it has problems' : undefined)
+      if (why !== undefined) return answer(path, null, why)
+      const saved = savedOf(recipe)
+      if (at === -1) world.recipes.push(saved)
+      else world.recipes[at] = saved
+      return answer(path, saved.listed)
+    }
+    if (path === '/pipeline/delete_recipe') {
+      const { name } = JSON.parse(body) as { name: string }
+      if (world.refusesSaving !== undefined) return answer(path, null, world.refusesSaving)
+      world.recipes.splice(named(name), 1)
+      return answer(path, null)
+    }
     if (path !== '/pipeline/get_recipe') return response(answers.notFound as Recorded)
     const { name } = JSON.parse(body) as { name: string }
     await world.slow[name]
-    const found = world.recipes.find(({ listed }) => listed.name === name)
+    const found = world.recipes[named(name)]
     const detail = world.refuses[name] ?? (found ? undefined : `not_found: no recipe \`${name}\``)
-    if (detail === undefined)
-      return response(json({ ...answers.completed.body, action: path, output: found!.recipe }, 201))
-    const error = { ...answers.failed.body.error, detail }
-    return response(json({ ...answers.failed.body, action: path, error }, 201))
+    return answer(path, found?.recipe, detail)
   })
   const state = shallowRef<ConnectionState>('online')
   const fake = fakeSockets()
@@ -87,5 +133,10 @@ export function pipelineWorld() {
     asked
       .filter((one) => one.startsWith('POST /pipeline/get_recipe '))
       .map((one) => (JSON.parse(one.slice(26)) as { name: string }).name)
-  return { world, asked, api, state, fake, provide, opened }
+  /** The recipes checked, each as it was sent. */
+  const checked = () =>
+    asked
+      .filter((one) => one.startsWith('POST /pipeline/check '))
+      .map((one) => (JSON.parse(one.slice(21)) as { recipe: Recipe }).recipe)
+  return { world, asked, api, state, fake, provide, opened, checked }
 }

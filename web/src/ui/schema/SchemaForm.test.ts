@@ -330,6 +330,41 @@ describe('a form checked', () => {
     expect(above()).toBe('')
   })
 
+  it("shows a check's problems at the fields their pointers name, the rest above, and takes no focus", async () => {
+    const list = { type: 'array', items: { type: 'number' } }
+    const all = show(object({ n: { type: 'number' }, box: PLACE, at: AT, list }), {
+      n: 1,
+      box: { name: 'n', x: 1 },
+      at: { at: 'never' },
+      list: [1, 2],
+    })
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    await all.form.setProps({
+      problems: [
+        { pointer: '/box/x', message: 'x too far' },
+        { pointer: '/box/x', message: 'and too low' },
+        { pointer: '/list/1', message: 'second wrong' },
+        { pointer: '/list/2', message: 'past the end' },
+        { pointer: '/at/tiles', message: 'not chosen' },
+        { pointer: '/a~1b', message: 'no such field' },
+        { pointer: '', message: 'all wrong' },
+      ],
+    })
+    await flushPromises()
+    expect(all.at('box.x').get('.error').text()).toBe('x too far and too low')
+    expect(all.at('list.1').get('.error').text()).toBe('second wrong')
+    expect(all.form.findAll('.problem').map((p) => p.text())).toEqual([
+      'past the end',
+      'not chosen',
+      'no such field',
+      'all wrong',
+    ])
+    expect(all.focused()).toBeUndefined()
+    // The variant chosen whose field it names: there now.
+    await all.choose('at', 'every')
+    expect(all.at('at.tiles').get('.error').text()).toBe('not chosen')
+  })
+
   it('goes to the first control of an object that is refused whole', async () => {
     const all = show(object({ n: { type: 'number' }, box: PLACE }), {
       n: 1,
