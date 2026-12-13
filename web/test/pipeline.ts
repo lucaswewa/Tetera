@@ -3,13 +3,15 @@
 // refused in the server's words. The description is the one recorded. A recipe checked, its
 // problems the test's, each answer held until let go; saved, as the server refuses it, or kept;
 // and deleted (P4.09a‴). The projects and their datasets, a run of a recipe on one made a job, which
-// the test moves along, telling the active jobs, and a dataset's results (P4.09b).
+// the test moves along, telling the active jobs, and a dataset's results (P4.09b). A dataset's
+// frames, as many at a time as asked, or refused (P4.09b′).
 import { shallowRef } from 'vue'
 import { API } from '../src/api/client'
 import { CONNECTION, type ConnectionState } from '../src/api/connection'
 import { SOCKETS } from '../src/api/sockets'
 import type { components } from '../src/api/schema'
 import type { Dataset, Project } from '../src/features/gallery/datasets'
+import type { Frame } from '../src/features/recipes/table'
 import type { Listed } from '../src/features/recipes/library'
 import type { Catalogue } from '../src/features/recipes/ports'
 import type { Problem, Recipe } from '../src/features/recipes/recipe'
@@ -86,6 +88,9 @@ export function pipelineWorld() {
     jobs: {} as Record<string, Job>,
     /** How a run's job stands by the time it is first read, if it isn't as it was made. */
     ends: undefined as Partial<Job> | undefined,
+    /** Each dataset's frames, by its id; and why they can't be read, if they can't. */
+    frames: {} as Record<string, Frame[]>,
+    refusesFrames: undefined as string | undefined,
   }
   /** An action's answer: its output, or its refusal in the server's words. */
   const answer = (path: string, output: unknown, detail?: string) => {
@@ -115,6 +120,11 @@ export function pipelineWorld() {
       const { id } = JSON.parse(body) as { id: string }
       const info = world.datasets.find((one) => one.id === id)
       return answer(path, info && detailsOf(info), info ? undefined : `not_found: no dataset ${id}`)
+    }
+    if (path === '/datasets/frames') {
+      const { id, from, count } = JSON.parse(body) as { id: string; from: number; count: number }
+      const page = (world.frames[id] ?? []).slice(from, from + count)
+      return answer(path, page, world.refusesFrames)
     }
     if (path === '/pipeline/results') {
       const { dataset } = JSON.parse(body) as { dataset: string }
@@ -194,6 +204,11 @@ export function pipelineWorld() {
     asked
       .filter((one) => one.startsWith('POST /pipeline/check '))
       .map((one) => (JSON.parse(one.slice(21)) as { recipe: Recipe }).recipe)
+  /** The frames asked for, each as it was sent. */
+  const framesAsked = () =>
+    asked
+      .filter((one) => one.startsWith('POST /datasets/frames '))
+      .map((one) => JSON.parse(one.slice(22)) as { id: string; from: number; count: number })
   /** The runs asked for, each as it was sent. */
   const runs = () =>
     asked
@@ -212,5 +227,5 @@ export function pipelineWorld() {
     fake
       .last('datasets')
       .tell(eventOf('changed', { what, project, dataset: id, source } satisfies Change))
-  return { world, asked, api, state, fake, provide, opened, checked, runs, move, tell }
+  return { world, asked, api, state, fake, provide, opened, checked, runs, framesAsked, move, tell }
 }

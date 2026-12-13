@@ -311,6 +311,44 @@ async function ranOnBoth(page: Page): Promise<void> {
   await closeNotices(page)
 }
 
+/** A burst of four in Kidney, each frame developed and measured, at a white of 4095 and then 2047,
+ * as it is saved now; its results opened (P4.09b′). Made once, as a theme's pictures share a
+ * server. */
+async function measuredTwice(page: Page): Promise<void> {
+  const kidney = async () =>
+    ((await outputOf(page, '/datasets/list', { project: 'Kidney' })) ?? []) as { id: string }[]
+  if ((await kidney()).length === 0) {
+    await act(page, '/datasets/create_project', { name: 'Kidney' })
+    await act(page, '/camera/start_streaming', {})
+    await act(page, '/stage/move_to', { x: 1800, y: 2400, z: 1002 })
+    const kind = { kind: 'burst', count: 4 }
+    await act(page, '/capture/capture', { project: 'Kidney', name: 'Cortex', kind })
+    await idle(page)
+    const [cortex] = await kidney()
+    for (const white of [4095, 2047]) {
+      const show = { levels: [{ black: 0, white }], curve: 'srgb' }
+      await act(page, '/pipeline/save_recipe', {
+        recipe: {
+          name: 'measured',
+          summary: 'Each frame developed, and its statistics.',
+          inputs: { raw: { kind: 'raw' } },
+          nodes: [
+            { id: 'rgb', node: 'tetera.demosaic', params: {}, inputs: { raw: 'raw' } },
+            { id: 'show', node: 'tetera.display', params: show, inputs: { image: 'rgb.image' } },
+            { id: 'stats', node: 'tetera.statistics', params: {}, inputs: { image: 'show.image' } },
+          ],
+          outputs: { image: 'show.image', table: 'stats.table' },
+        },
+      })
+      await act(page, '/pipeline/run', { dataset: cortex!.id, recipe: 'measured', whole: true })
+      await idle(page)
+    }
+  }
+  const [cortex] = await kidney()
+  await page.goto(new URL(`#/results/${cortex!.id}`, page.url()).href)
+  await page.locator('[data-key]').nth(1).waitFor()
+}
+
 /** The dataset's thumbnail had, and drawn. */
 async function pictured(page: Page): Promise<void> {
   await page.waitForFunction(
@@ -418,6 +456,34 @@ async function shown(page: Page) {
 }
 
 const PAGES: Record<string, Record<string, Shot>> = {
+  'p4.09b2': {
+    // The newer run's values, sorted by red's mean, highest first.
+    values: {
+      route: '#/workspace',
+      then: async (page) => {
+        await measuredTwice(page)
+        const newer = page.locator('[data-key]').first()
+        await newer.locator('[data-values-of] summary').click()
+        const mean = newer.locator('[data-column="table.mean.0"] button')
+        await mean.click()
+        await mean.click()
+        await closeNotices(page)
+      },
+    },
+    // The two compared, at frame 2; and Run again's note of what has changed since the older ran.
+    compared: {
+      route: '#/workspace',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 1300 })
+        await measuredTwice(page)
+        const frame = page.locator('[data-compared]').getByRole('spinbutton')
+        await frame.fill('2')
+        await frame.press('Enter')
+        await page.locator('[data-compared]').scrollIntoViewIfNeeded()
+        await closeNotices(page)
+      },
+    },
+  },
   'p4.09b': {
     // Run on…: two captures chosen.
     dialog: {
@@ -437,7 +503,7 @@ const PAGES: Record<string, Record<string, Shot>> = {
       then: async (page) => {
         const slide = (await liver(page)).find(({ name }) => name === 'Slide 4')!
         await page.goto(new URL(`#/results/${slide.id}`, page.url()).href)
-        await page.locator('[data-key] summary').click()
+        await page.locator('[data-key] summary', { hasText: 'Where it came from' }).click()
         await page.getByRole('button', { name: 'Run again' }).click()
         await page.locator('[data-reused]').waitFor()
         await closeNotices(page)

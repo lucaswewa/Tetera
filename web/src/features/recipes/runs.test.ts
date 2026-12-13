@@ -8,9 +8,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
-import { datasetOf, projectOf } from '../../../test/gallery'
+import { datasetOf, frameOf, projectOf } from '../../../test/gallery'
 import { pipelineWorld, savedOf } from '../../../test/pipeline'
 import { valueOf } from '../../../test/sockets'
+import NumberField from '../../ui/NumberField.vue'
+import Select from '../../ui/Select.vue'
 import type { Recipe } from './recipe'
 import RecipesTab from './RecipesTab.vue'
 import ResultsPage from './ResultsPage.vue'
@@ -69,6 +71,33 @@ const strings = () =>
           provenance: 'provenance',
           again: 'again',
           againAbout: '{recipe} as saved',
+          changed: '{recipe} changed:',
+          change: '{was} to {now}',
+          gone: '{recipe} gone',
+          values: {
+            title: 'values',
+            reading: 'reading values',
+            unread: 'values unread: {why}',
+            none: 'no values',
+            frame: 'frame',
+            name: 'name',
+            shown: '{shown} of one | {shown} of {n}',
+            more: '{n} more',
+          },
+          compare: {
+            title: 'compared',
+            a: 'first',
+            b: 'second',
+            run: '{recipe} at {time}',
+            same: 'choose two',
+            alike: 'alike',
+            differ: 'one differs | {n} differ',
+            what: 'what',
+            values: 'their values',
+            frame: 'frame of {n}',
+            value: 'value',
+            differs: 'differs',
+          },
           steps: 'steps',
           node: '{node} v{version}',
           facts: {
@@ -602,5 +631,341 @@ describe('Run again', () => {
     delete made.world.refusesRun['id-first']
     await press('again', shown.get('[data-key="k1"]').element)
     expect(shown.find('[data-key="k1"] [role="alert"]').exists()).toBe(false)
+  })
+})
+
+/** Frames of `values` each. */
+const framesOf = (...values: unknown[]) =>
+  values.map((one, i) => frameOf(i, { values: one } as never))
+
+/** A run of `DEVELOPED` known by `key` on `first`, its white `white`, made at `created` after
+ * those before, and its result's frames `frames`. */
+function runOf(
+  made: ReturnType<typeof world>,
+  key: string,
+  white: number,
+  created: string,
+  frames: unknown[],
+) {
+  const provenance = provenanceOf(key, { tiles: null })
+  provenance.recipe.nodes[1]!.params = { levels: [{ black: 0, white }], curve: 'srgb' }
+  const result = resultOf('id-first', 'image', provenance, created)
+  result.dataset.frames = frames.length
+  made.world.frames[result.dataset.id] = framesOf(...frames)
+  // As the server gives them, the newest first.
+  ;(made.world.results['id-first'] ??= []).unshift(result)
+  return result
+}
+
+/** The table's rows as they read, a cell a string. */
+const rowsOf = (within: VueWrapper | ReturnType<VueWrapper['get']>) =>
+  within.findAll('tbody tr').map((tr) => tr.findAll('th, td').map((cell) => read(cell.text())))
+
+describe('a run’s values', () => {
+  it('are a table, a row a frame, read once opened, a thousand frames at a time', async () => {
+    const made = world()
+    const frames = Array.from({ length: 1_050 }, (_, i) => ({
+      count: (i * 7) % 11,
+      stats: { mean: i / 4, pixels: 10 },
+    }))
+    const result = runOf(made, 'k1', 4095, '2026-12-13T09:00:00Z', frames)
+    const { shown } = await app(made, '/results/id-first')
+    expect(made.framesAsked()).toEqual([])
+    const values = shown.get('[data-values-of]')
+    expect(values.get('summary').text()).toBe('values')
+    ;(values.element as HTMLDetailsElement).open = true
+    await values.trigger('toggle')
+    await flushPromises()
+    expect(made.framesAsked()).toEqual([
+      { id: result.dataset.id, from: 0, count: 1_000 },
+      { id: result.dataset.id, from: 1_000, count: 50 },
+    ])
+    expect(values.findAll('thead th').map((th) => th.text())).toEqual([
+      'frame',
+      'count',
+      'stats.mean',
+      'stats.pixels',
+    ])
+    // A hundred at a time, by their place.
+    expect(rowsOf(values)).toHaveLength(100)
+    expect(rowsOf(values).slice(0, 2)).toEqual([
+      ['1', '0', '0', '10'],
+      ['2', '7', '0.25', '10'],
+    ])
+    expect(read(values.get('.counted').text())).toBe('100 of 1050 100 more')
+    await press('100 more', values.element)
+    expect(rowsOf(values)).toHaveLength(200)
+    expect(rowsOf(values)[199]![0]).toBe('200')
+    for (let i = 0; i < 8; i++) await press('100 more', values.element)
+    expect(read(values.get('.counted').text())).toBe('1000 of 1050 50 more')
+    await press('50 more', values.element)
+    expect(read(values.get('.counted').text())).toBe('1050 of 1050')
+    // No name column when no frame has a name.
+    expect(values.text()).not.toContain('name')
+  })
+
+  it('are sorted by a column, ascending, then descending, and by their place again', async () => {
+    const made = world()
+    runOf(made, 'k1', 4095, '2026-12-13T09:00:00Z', [
+      { count: 3 },
+      { count: 1 },
+      {},
+      { count: 2 },
+      { count: 105 },
+    ])
+    made.world.frames['id-k1: image']![1]!.name = 'second'
+    const { shown } = await app(made, '/results/id-first')
+    const values = shown.get('[data-values-of]')
+    ;(values.element as HTMLDetailsElement).open = true
+    await values.trigger('toggle')
+    await flushPromises()
+    const order = () => rowsOf(values).map((row) => row[0])
+    const sort = (column: string) => values.get(`[data-column="${column}"]`)
+    expect(values.findAll('thead th').map((th) => th.text())).toEqual(['frame', 'name', 'count'])
+    expect(rowsOf(values).slice(1, 3)).toEqual([
+      ['2', 'second', '1'],
+      ['3', '', ''],
+    ])
+    expect(sort('count').attributes('aria-sort')).toBe('none')
+    expect(values.get('thead th').attributes('aria-sort')).toBe('ascending')
+    await sort('count').get('button').trigger('click')
+    expect(order()).toEqual(['2', '4', '1', '5', '3'])
+    expect(sort('count').attributes('aria-sort')).toBe('ascending')
+    expect(values.get('thead th').attributes('aria-sort')).toBe('none')
+    await sort('count').get('button').trigger('click')
+    expect(order()).toEqual(['5', '1', '4', '2', '3'])
+    expect(sort('count').attributes('aria-sort')).toBe('descending')
+    // Another column, ascending first, whichever way the last was.
+    await values.get('thead th button').trigger('click')
+    expect(order()).toEqual(['1', '2', '3', '4', '5'])
+    await values.get('thead th button').trigger('click')
+    expect(order()).toEqual(['5', '4', '3', '2', '1'])
+    expect(values.get('thead th').attributes('aria-sort')).toBe('descending')
+    // And each click on it after, the other way.
+    for (const way of ['ascending', 'descending', 'ascending']) {
+      await sort('count').get('button').trigger('click')
+      expect(sort('count').attributes('aria-sort')).toBe(way)
+    }
+    expect(read(values.get('.counted').text())).toBe('5 of 5')
+  })
+
+  it('say when the run gave none, or can’t be read; and a run without frames has none', async () => {
+    const made = world()
+    runOf(made, 'k1', 4095, '2026-12-13T09:00:00Z', [{}, { text: 'x' }])
+    runOf(made, 'k2', 2047, '2026-12-13T10:00:00Z', [{ n: 1 }])
+    made.world.results['id-first']!.push(
+      resultOf('id-first', 'image', provenanceOf('k3'), '2026-12-13T08:00:00Z'),
+    )
+    made.world.results['id-first']![2]!.dataset.frames = 0
+    made.world.refusesFrames = undefined
+    const { shown } = await app(made, '/results/id-first')
+    expect(shown.find('[data-key="k3"] [data-values-of]').exists()).toBe(false)
+    const open = async (key: string) => {
+      const values = shown.get(`[data-key="${key}"] [data-values-of]`)
+      ;(values.element as HTMLDetailsElement).open = true
+      await values.trigger('toggle')
+      await flushPromises()
+      return values
+    }
+    expect((await open('k1')).get('[data-values]').text()).toBe('no values')
+    made.world.refusesFrames = 'internal: the disk'
+    expect((await open('k2')).get('[role="alert"]').text()).toBe(
+      'values unread: internal: the disk',
+    )
+    // Closed, it is let go; opened again, read again.
+    const k2 = shown.get('[data-key="k2"] [data-values-of]')
+    ;(k2.element as HTMLDetailsElement).open = false
+    await k2.trigger('toggle')
+    expect(k2.find('[data-values]').exists()).toBe(false)
+    made.world.refusesFrames = undefined
+    expect(rowsOf(await open('k2'))).toEqual([['1', '1']])
+  })
+})
+
+describe('two runs compared', () => {
+  it('isn’t offered for one run', async () => {
+    const made = world()
+    runOf(made, 'k1', 4095, '2026-12-13T09:00:00Z', [{ n: 1 }])
+    const { shown } = await app(made, '/results/id-first')
+    expect(shown.find('[data-compared]').exists()).toBe(false)
+  })
+
+  it('names what differs between the one before and the newest, and their values', async () => {
+    const made = world()
+    runOf(made, 'k1', 4095, '2026-12-13T08:00:00Z', [{ n: 1, t: { a: 2 } }])
+    runOf(made, 'k2', 2047, '2026-12-13T09:00:00Z', [
+      { n: 1, t: { a: 3 } },
+      { n: 4, t: { a: 1 } },
+    ])
+    runOf(made, 'k3', 1023, '2026-12-13T10:00:00Z', [{ n: 9 }])
+    made.world.results['id-first']![0]!.provenance.tiles = [512, 512]
+    const { shown } = await app(made, '/results/id-first')
+    const compared = shown.get('[data-compared]')
+    expect(compared.get('h2').text()).toBe('compared')
+    const [a, b] = compared.findAllComponents(Select)
+    expect([a!.props('modelValue'), b!.props('modelValue')]).toEqual(['k2', 'k3'])
+    expect(a!.props('options')).toEqual([
+      { value: 'k3', label: expect.stringMatching(/^developed at 2026-12-13 /) as string },
+      { value: 'k2', label: expect.stringMatching(/^developed at /) as string },
+      { value: 'k1', label: expect.stringMatching(/^developed at /) as string },
+    ])
+    expect(compared.get('caption').text()).toBe('2 differ')
+    expect(rowsOf(compared.get('[data-differences]'))).toEqual([
+      ['show.parameters.levels.0.white', '2047', '1023'],
+      ['tiles', 'whole', '512 × 512'],
+    ])
+    // The older two: their values at frame 1, then 2.
+    a!.vm.$emit('update:modelValue', 'k1')
+    b!.vm.$emit('update:modelValue', 'k2')
+    await flushPromises()
+    expect(rowsOf(compared.get('[data-differences]'))).toEqual([
+      ['show.parameters.levels.0.white', '4095', '2047'],
+    ])
+    expect(compared.get('caption').text()).toBe('one differs')
+    expect(compared.get('.frame label').text()).toBe('frame of 2')
+    const side = () => rowsOf(compared.get('[data-side]'))
+    expect(side()).toEqual([
+      ['n', '1', '1'],
+      ['t.a differs', '2', '3'],
+    ])
+    compared.getComponent(NumberField).vm.$emit('update:modelValue', 2)
+    await flushPromises()
+    expect(side()).toEqual([
+      ['n differs', '—', '4'],
+      ['t.a differs', '—', '1'],
+    ])
+    expect(compared.get('[data-value="n"]').attributes('data-differs')).toBe('true')
+    // Two of a frame each: frame 1 again; the second's values too.
+    a!.vm.$emit('update:modelValue', 'k3')
+    b!.vm.$emit('update:modelValue', 'k1')
+    await flushPromises()
+    expect(compared.get('.frame label').text()).toBe('frame of 1')
+    expect(compared.getComponent(NumberField).props('modelValue')).toBe(1)
+    expect(side()).toEqual([
+      ['n differs', '9', '1'],
+      ['t.a differs', '—', '2'],
+    ])
+    b!.vm.$emit('update:modelValue', 'k3')
+    await flushPromises()
+    expect(compared.get('p.none').text()).toBe('choose two')
+  })
+
+  it('says when they ran alike, and when they gave no values', async () => {
+    const made = world()
+    runOf(made, 'k1', 4095, '2026-12-13T08:00:00Z', [{}])
+    runOf(made, 'k2', 4095, '2026-12-13T09:00:00Z', [{}])
+    const { shown } = await app(made, '/results/id-first')
+    const compared = shown.get('[data-compared]')
+    expect(compared.get('[data-differences="none"]').text()).toBe('alike')
+    expect(compared.find('[data-side]').exists()).toBe(false)
+    expect(compared.findAll('p.none').map((p) => p.text())).toEqual(['alike', 'no values'])
+  })
+
+  it('keeps a run chosen while it is there, and chooses again when it is gone', async () => {
+    const made = world()
+    runOf(made, 'k1', 4095, '2026-12-13T08:00:00Z', [{}])
+    runOf(made, 'k2', 2047, '2026-12-13T09:00:00Z', [{}])
+    runOf(made, 'k3', 1023, '2026-12-13T10:00:00Z', [{}])
+    runOf(made, 'k4', 511, '2026-12-13T11:00:00Z', [{}])
+    const { shown, tell } = await app(made, '/results/id-first')
+    const compared = () => shown.get('[data-compared]')
+    // The page's only choices are the comparison's.
+    const chosen = () =>
+      shown.findAllComponents(Select).map((one) => one.props('modelValue') as string)
+    const gone = (key: string) => {
+      const all = made.world.results['id-first']!
+      all.splice(
+        all.findIndex(({ provenance }) => provenance.key === key),
+        1,
+      )
+      tell('deleted', made.world.datasets[0]!, 'id-first')
+    }
+    expect(chosen()).toEqual(['k3', 'k4'])
+    const [a, b] = compared().findAllComponents(Select)
+    a!.vm.$emit('update:modelValue', 'k1')
+    b!.vm.$emit('update:modelValue', 'k2')
+    await flushPromises()
+    expect(chosen()).toEqual(['k1', 'k2'])
+    // The first gone: another than the second.
+    gone('k1')
+    await vi.waitFor(() => expect(chosen()).toEqual(['k4', 'k2']))
+    // The second gone: the newest, and the first then another.
+    gone('k2')
+    await vi.waitFor(() => expect(chosen()).toEqual(['k3', 'k4']))
+    gone('k3')
+    await vi.waitFor(() => expect(shown.find('[data-compared]').exists()).toBe(false))
+  })
+
+  it('says why their values can’t be read', async () => {
+    const made = world()
+    runOf(made, 'k1', 4095, '2026-12-13T08:00:00Z', [{ n: 1 }])
+    runOf(made, 'k2', 2047, '2026-12-13T09:00:00Z', [{ n: 2 }])
+    made.world.refusesFrames = 'internal: the disk'
+    const { shown } = await app(made, '/results/id-first')
+    expect(shown.get('[data-compared] [role="alert"]').text()).toBe(
+      'values unread: internal: the disk',
+    )
+  })
+})
+
+describe('Run again’s note', () => {
+  it('names what has changed in the recipe since it ran', async () => {
+    const made = world()
+    runOf(made, 'k1', 4095, '2026-12-13T08:00:00Z', [{}])
+    runOf(made, 'k2', 2047, '2026-12-13T09:00:00Z', [{}])
+    made.world.recipes[made.world.recipes.length - 1] = savedOf({
+      ...DEVELOPED,
+      nodes: [
+        DEVELOPED.nodes[0]!,
+        { ...DEVELOPED.nodes[1]!, params: { levels: [{ black: 0, white: 2047 }], curve: 'srgb' } },
+      ],
+    })
+    const { shown } = await app(made, '/results/id-first')
+    expect(read(shown.get('#again-k2').text())).toBe('developed as saved')
+    expect(shown.get('#again-k1 p').text()).toBe('developed changed:')
+    expect(read(shown.get('#again-k1 li').text())).toBe(
+      'show.parameters.levels.0.white 4095 to 2047',
+    )
+    expect(shown.get('[data-key="k1"] [data-change]').attributes('data-change')).toBe(
+      'show.parameters.levels.0.white',
+    )
+    expect(made.opened()).toEqual(['developed'])
+  })
+
+  it('says the recipe is gone, and can’t be run again; a recipe unread says nothing more', async () => {
+    const made = world()
+    runOf(made, 'k1', 4095, '2026-12-13T08:00:00Z', [{}])
+    made.world.recipes.pop()
+    const { shown, tell } = await app(made, '/results/id-first')
+    expect(shown.get('#again-k1').text()).toBe('developed gone')
+    expect(shown.get('[data-key="k1"] .again button').attributes('disabled')).toBeDefined()
+    // Read again with the results.
+    made.world.recipes.push(savedOf(DEVELOPED))
+    made.world.refuses.developed = 'internal: the disk'
+    tell('made', made.world.datasets[0]!, 'id-first')
+    await vi.waitFor(() => expect(made.opened()).toHaveLength(2))
+    await flushPromises()
+    expect(shown.get('#again-k1').text()).toBe('developed as saved')
+    expect(shown.get('[data-key="k1"] .again button').attributes('disabled')).toBeUndefined()
+  })
+
+  it('keeps the latest read of the recipes', async () => {
+    const made = world()
+    runOf(made, 'k1', 4095, '2026-12-13T08:00:00Z', [{}])
+    let go = () => undefined as void
+    made.world.slow.developed = new Promise<void>((resolve) => (go = resolve))
+    made.world.recipes.pop()
+    const { shown, tell } = await app(made, '/results/id-first')
+    made.world.slow = {}
+    made.world.recipes.push(savedOf(DEVELOPED))
+    tell('made', made.world.datasets[0]!, 'id-first')
+    await vi.waitFor(() => expect(made.opened()).toHaveLength(2))
+    await flushPromises()
+    expect(shown.get('#again-k1').text()).toBe('developed as saved')
+    // The first answered last, the recipe gone by then: let go.
+    made.world.recipes.pop()
+    go()
+    await flushPromises()
+    expect(shown.get('#again-k1').text()).toBe('developed as saved')
   })
 })
