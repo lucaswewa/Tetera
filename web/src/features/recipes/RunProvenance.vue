@@ -58,7 +58,7 @@ const facts = computed<[string, string][]>(() => {
         <code>{{ provenance.key }}</code>
       </dd>
     </dl>
-    <h4>{{ t('results.steps') }}</h4>
+    <h3>{{ t('results.steps') }}</h3>
     <ol>
       <li v-for="step in steps" :key="step.id" :data-step="step.id">
         <strong>{{ step.id }}</strong>
@@ -94,8 +94,9 @@ dd {
   overflow-wrap: anywhere;
 }
 
-h4 {
+h3 {
   margin: 0;
+  font-size: var(--font-size-body);
 }
 
 ol {

@@ -1,20 +1,26 @@
 <script setup lang="ts">
 // A dataset's results (P4.09b), at `#/results/<dataset>`, the Workspace's: by the run that made
 // them, the newest first, read again as they change. Each run with its outputs, each opened in the
-// viewer or in the Gallery, where it came from, and *Run again*: the recipe by its name, as it is
-// saved now, which it says, on the same dataset, in the same tiles or whole frames. A run of this session that found its results
-// there already says so.
-import { computed, reactive, watch } from 'vue'
+// viewer or in the Gallery, where it came from, its values as a table (P4.09b′), and *Run again*:
+// the recipe by its name, as it is saved now, on the same dataset, in the same tiles or whole
+// frames, which says what has changed in it since. A run of this session that found its results
+// there already says so. Two runs compared.
+import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { act } from '../../api/actions'
 import { useApi } from '../../api/client'
+import { ApiError } from '../../api/errors'
 import { useProperty } from '../../api/live'
 import { useReading } from '../../api/reading'
 import Button from '../../ui/Button.vue'
 import Icon from '../../ui/Icon.vue'
 import { stamp } from '../../ui/time'
+import { changes } from './compare'
+import type { Recipe } from './recipe'
 import RecipeRuns from './RecipeRuns.vue'
+import ResultTable from './ResultTable.vue'
 import RunProvenance from './RunProvenance.vue'
+import RunsCompared from './RunsCompared.vue'
 import { batchOf, byRun, optionsOf, useRuns, type Job, type Ran } from './runs'
 
 const props = defineProps<{ dataset: string }>()
@@ -51,6 +57,42 @@ const reused = (ran: Ran) =>
     const batch = batchOf(run.job)
     return batch?.reused === true && batch.provenance.key === ran.key
   })
+
+/** Each run's recipe as it is saved now, `null` when it isn't, read with the results. */
+const saved = ref(new Map<string, Recipe | null>())
+let asked = 0
+watch(
+  all,
+  async (now) => {
+    const mine = ++asked
+    const names = [...new Set(now?.runs.map((ran) => ran.provenance.recipe.name))]
+    const read = await Promise.all(
+      names.map((name) =>
+        act(api, '/pipeline/get_recipe', { name }).then(
+          (recipe): Recipe | null => recipe,
+          (error: unknown) => {
+            if (error instanceof ApiError && error.reason === 'not_found') return null
+            return undefined
+          },
+        ),
+      ),
+    )
+    if (mine !== asked) return
+    const kept = new Map<string, Recipe | null>()
+    names.forEach((name, i) => read[i] !== undefined && kept.set(name, read[i]!))
+    saved.value = kept
+  },
+  { immediate: true },
+)
+/** What has changed in `ran`'s recipe since it ran; `null` when it is no longer saved. */
+function since(ran: Ran) {
+  const now = saved.value.get(ran.provenance.recipe.name)
+  return now === null ? null : now === undefined ? [] : changes(ran.provenance, now)
+}
+/** The runs whose values are open. */
+const valuesOpen = reactive(new Set<string>())
+/** A run's values are in each of its results: its first with frames. */
+const valued = (ran: Ran) => ran.outputs.find(({ dataset }) => dataset.frames > 0)?.dataset
 
 /** Why *Run again* was refused, by the run's key. */
 const refused = reactive(new Map<string, string>())
@@ -93,7 +135,7 @@ async function again(ran: Ran): Promise<void> {
       <RecipeRuns v-if="here.length > 0" :runs="here" :linked="false" />
       <article v-for="ran in all.runs" :key="ran.key" class="ran" :data-key="ran.key">
         <header>
-          <h3>{{ ran.provenance.recipe.name }}</h3>
+          <h2>{{ ran.provenance.recipe.name }}</h2>
           <span class="about">{{ t('results.ran', { time: stamp(new Date(ran.created)) }) }}</span>
           <span v-if="reused(ran)" class="reused" data-reused>
             <Icon name="success" />{{ t('results.reused') }}
@@ -112,18 +154,54 @@ async function again(ran: Ran): Promise<void> {
           <summary>{{ t('results.provenance') }}</summary>
           <RunProvenance :provenance="ran.provenance" />
         </details>
+        <details
+          v-if="valued(ran)"
+          data-values-of
+          @toggle="
+            ($event.target as HTMLDetailsElement).open
+              ? valuesOpen.add(ran.key)
+              : valuesOpen.delete(ran.key)
+          "
+        >
+          <summary>{{ t('results.values.title') }}</summary>
+          <ResultTable
+            v-if="valuesOpen.has(ran.key)"
+            :dataset="valued(ran)!.id"
+            :frames="valued(ran)!.frames"
+          />
+        </details>
         <div class="again">
           <Button
             :label="t('results.again')"
             :aria-describedby="`again-${ran.key}`"
+            :disabled="since(ran) === null"
             @click="again(ran)"
           />
-          <p :id="`again-${ran.key}`" class="about">
-            {{ t('results.againAbout', { recipe: ran.provenance.recipe.name }) }}
-          </p>
+          <div :id="`again-${ran.key}`" class="about">
+            <p v-if="since(ran) === null">
+              {{ t('results.gone', { recipe: ran.provenance.recipe.name }) }}
+            </p>
+            <p v-else-if="since(ran)!.length === 0">
+              {{ t('results.againAbout', { recipe: ran.provenance.recipe.name }) }}
+            </p>
+            <template v-else>
+              <p>{{ t('results.changed', { recipe: ran.provenance.recipe.name }) }}</p>
+              <ul class="changes">
+                <li
+                  v-for="one in since(ran)!"
+                  :key="one.path.join('.')"
+                  :data-change="one.path.join('.')"
+                >
+                  <code>{{ one.path.join('.') }}</code>
+                  {{ t('results.change', { was: one.a ?? '—', now: one.b ?? '—' }) }}
+                </li>
+              </ul>
+            </template>
+          </div>
           <p v-if="refused.has(ran.key)" class="refused" role="alert">{{ refused.get(ran.key) }}</p>
         </div>
       </article>
+      <RunsCompared v-if="all.runs.length > 1" :runs="all.runs" />
     </template>
   </section>
 </template>
@@ -145,9 +223,14 @@ header {
 }
 
 h1,
-h3,
+h2,
 p {
   margin: 0;
+}
+
+/* A run's heading, the page's second level, sized as a title. */
+.ran h2 {
+  font-size: var(--font-size-title);
 }
 
 h1 {
@@ -207,6 +290,15 @@ details[open] summary {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+}
+
+.again .about p {
+  margin: 0;
+}
+
+.changes {
+  margin: var(--space-1) 0 0;
+  padding-inline-start: var(--space-4);
 }
 
 .refused {

@@ -883,3 +883,22 @@ The owner runs this. The agent ran it once at P4.08c′, from a script driving C
 - [ ] In `web/`, `npm test` — expect 1,055 passed. `npx playwright test e2e/runs.spec.ts` — expect 4 passed.
 - [ ] `npm run screenshots -- p4.09b` — expect *Run on…*'s dialog, the runs, and a dataset's results, light and dark, in `docs/m4/notes/img/`.
 - [ ] **Broken on purpose:** in `web/src/features/recipes/runs.ts`, don't read a run's end once its job leaves the active jobs (`else void settle(run)` taken out of `follow`) — expect `npx vitest run src/features/recipes/runs.test.ts` to fail at the runs followed to their end. Put it back.
+
+## P4.09b′: A result's tables, and two compared
+
+- **Prerequisites:** the server built, `cargo build -p tetera-server`, and the app, `npm run build` in `web/`.
+- [ ] A server on 8313 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, serving `web/dist`, its process's id kept.
+- [ ] Make a project *Kidney*, and capture a series of five frames into it as *cortex* (`capture.capture`, `series`, 50 ms apart). Save the recipe `measured` of `web/e2e/results.spec.ts` at a white of 4095 (`pipeline.save_recipe`): each frame developed, and its statistics.
+- [ ] Open `http://127.0.0.1:8313/#/workspace/measured` at 1440 × 900. *Run on…*, *cortex*, *Whole*, *Run on one* — expect *Done in … s: one result*.
+- [ ] Open *show*'s parameters, give the first level's white 2047, change what it does, and *Save*. The library's ▷ beside *measured*: *cortex*, *Whole*, *Run on one* — expect a second run, done.
+- [ ] *Results of cortex* from the newer run, and its *Its values* — expect five rows, *5 of 5 frames*, and thirteen columns: `table.max.0` … `table.std.2`, and `table.pixels`.
+- [ ] Sort by `table.mean.0` — expect it ascending, the frames in the order of their means as `datasets.frames` gives them. Again — expect it descending.
+- [ ] *Two runs compared* — expect the older first and the newer second, *One thing differs*, `show.parameters.levels.0.white` 4095 and 2047. *At frame, of 5*: 3 — expect `table.mean.0` marked *differs*, and `table.pixels` alike.
+- [ ] Give *show*'s white 1023 and *Save*. Back to *Results of cortex* — expect beside each *Run again*, *measured has changed since it ran, and runs as it is saved now:*, the newer's `show.parameters.levels.0.white` *2047 then, 1023 now*, the older's *4095 then, 1023 now*.
+- [ ] *Run again* on the older — expect a third run at the top, *measured as it is saved now, in the same tiles or whole frames.*, and the comparison still on the two it had.
+- [ ] Delete `measured` (`pipeline.delete_recipe`), and reload — expect *measured is no longer saved, so it can’t be run again.*, and *Run again* disabled.
+- [ ] Nothing in the console throughout.
+- [ ] Stop the server by its id — expect 8313 free, and in its log no warnings, and no errors but `measured` not found once it is deleted.
+- [ ] In `web/`, `npm test` — expect 1,088 passed. `npx playwright test e2e/results.spec.ts` — expect 4 passed.
+- [ ] `npm run screenshots -- p4.09b2` — expect a run's values sorted, and two runs compared, light and dark, in `docs/m4/notes/img/`.
+- [ ] **Broken on purpose:** in `web/src/features/recipes/compare.ts`, make `leaves` blind to nested parameters (`if (true) put(…)`) — expect `npx vitest run src/features/recipes/compare.test.ts` to fail at the nested parameter that differs. Put it back.
