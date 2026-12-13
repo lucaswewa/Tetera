@@ -223,7 +223,7 @@ const sockets = (value: unknown): unknown =>
 
 test("the Things' descriptions, as the page reads them", async () => {
   const read = await descriptions(api)
-  expect(Object.keys(read)).toHaveLength(20)
+  expect(Object.keys(read)).toHaveLength(21)
   // The recorded ones are still the server's, as far as they were kept.
   for (const [name, recorded] of Object.entries(things.descriptions)) {
     const now = read[name]
