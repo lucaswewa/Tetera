@@ -2492,6 +2492,7 @@ dependencies = [
 name = "tetera-store"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "rusqlite",
  "schemars",
  "serde",

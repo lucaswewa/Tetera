@@ -96,6 +96,33 @@ pub fn decode_rgb(jpeg: &[u8]) -> Result<Image<u8>> {
     Image::new(image.width as u32, image.height as u32, 3, image.pixels)
 }
 
+/// A JPEG file decoded as it was made (P4.08c): grey, one channel, when its colour space is
+/// grey, else RGB, three. A file that isn't a JPEG libjpeg-turbo reads, or one whose pixels
+/// would take more than `most` bytes, is the caller's error.
+pub fn decode(jpeg: &[u8], most: usize) -> Result<Image<u8>> {
+    let refused = |e: turbojpeg::Error| Error::invalid_argument(format!("a JPEG: {e}"));
+    let header = turbojpeg::read_header(jpeg).map_err(refused)?;
+    let (format, channels) = if header.colorspace == turbojpeg::Colorspace::Gray {
+        (PixelFormat::GRAY, 1)
+    } else {
+        (PixelFormat::RGB, 3)
+    };
+    let bytes = header.width.saturating_mul(header.height) * usize::from(channels);
+    if bytes > most {
+        return Err(Error::invalid_argument(format!(
+            "a JPEG of {} × {} × {channels}, beyond {most} bytes",
+            header.width, header.height
+        )));
+    }
+    let image = turbojpeg::decompress(jpeg, format).map_err(refused)?;
+    Image::new(
+        image.width as u32,
+        image.height as u32,
+        channels,
+        image.pixels,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -226,5 +253,30 @@ mod tests {
             err.to_string().starts_with("libjpeg-turbo couldn't decode"),
             "{err}"
         );
+    }
+
+    #[test]
+    fn a_jpeg_decodes_as_it_was_made_grey_or_colour_within_its_bytes() {
+        let grey = Image::new(16, 8, 1, (0..128).map(|v| v as u8 * 2).collect()).unwrap();
+        let back = decode(&encode(&grey, 95).unwrap(), 128).unwrap();
+        assert_eq!((back.width(), back.height(), back.channels()), (16, 8, 1));
+        assert!(
+            back.data()
+                .iter()
+                .zip(grey.data())
+                .all(|(a, b)| a.abs_diff(*b) <= 4)
+        );
+        let colour = rgb8(32, 16);
+        let jpeg = encode(&colour, 95).unwrap();
+        let back = decode(&jpeg, 32 * 16 * 3).unwrap();
+        assert_eq!(back.channels(), 3);
+        assert_eq!(back, decode_rgb(&jpeg).unwrap());
+        // A byte fewer than its pixels take, and not a JPEG: the caller's error.
+        let e = decode(&jpeg, 32 * 16 * 3 - 1).unwrap_err();
+        assert_eq!(e.kind(), tetera_core::ErrorKind::InvalidArgument);
+        assert!(e.to_string().contains("beyond 1535 bytes"), "{e}");
+        let e = decode(&[0xFF, 0xD8, 0, 1, 2], 1 << 20).unwrap_err();
+        assert_eq!(e.kind(), tetera_core::ErrorKind::InvalidArgument);
+        assert!(e.to_string().starts_with("a JPEG: "), "{e}");
     }
 }

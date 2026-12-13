@@ -174,6 +174,8 @@ pub struct Options {
     pub zoom: crate::zoom::cache::ZoomLimits,
     /// The built app, served at `/` (P4.01b); none, and `/` answers 404.
     pub web: Option<crate::web::WebRoot>,
+    /// What `POST /api/v1/uploads` takes, and how long it keeps it (P4.08c).
+    pub uploads: crate::uploads::UploadOptions,
 }
 
 /// The VRAM the extensions share by default, MiB (P2.03b): 1,024 since P3.06b, as a depth map
@@ -196,6 +198,7 @@ impl Default for Options {
             workflow_grace: tetera_ext::workflows::GRACE,
             zoom: crate::zoom::cache::ZoomLimits::default(),
             web: None,
+            uploads: crate::uploads::UploadOptions::default(),
         }
     }
 }
@@ -257,6 +260,7 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
         workflow_grace,
         zoom,
         web,
+        uploads,
     } = options;
     let jobs = &jobs;
     let budget = instrument.budgets.as_ref().and_then(|b| {
@@ -299,7 +303,10 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
     let registry = Arc::new(registry);
     instrument.attach_registry(registry.clone());
     let extensions = Arc::new(extensions);
-    let uploads = crate::extensions::routes(extensions.clone(), upload_limit);
+    let packages = crate::extensions::routes(extensions.clone(), upload_limit);
+    // Files staged for an import, in the scratch root (P4.08c).
+    let uploads = Arc::new(crate::uploads::Uploads::open(&roots.scratch, uploads)?);
+    let staging = crate::uploads::routes(uploads.clone());
     let preview = Arc::new(PreviewThing::default());
     let media = crate::media::routes(
         instrument.clone(),
@@ -330,6 +337,7 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
         .service(Arc::new(logs))
         .service(Arc::new(power))
         .service(extensions.clone())
+        .service(uploads)
         .service(registry)
         .thing(THINGS[0], System::default())
         .thing(THINGS[1], Simulation::default())
@@ -357,7 +365,8 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
         .merge(media)
         .merge(zoom)
         .merge(volumes)
-        .merge(uploads)
+        .merge(packages)
+        .merge(staging)
         .merge(web)
         .build()
         .map_err(|e| Error::internal(format!("the server won't build: {e}")))?;

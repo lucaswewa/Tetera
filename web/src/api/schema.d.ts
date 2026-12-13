@@ -2730,6 +2730,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/datasets/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * All invocations of import.
+         * @description List all the invocations of import that the server is keeping, with their times and links.
+         */
+        get: operations["list_invocations_datasets_import_get"];
+        put?: never;
+        /**
+         * Imports upload `upload`, a PNG, TIFF or JPEG staged through `POST /api/v1/uploads`, into
+         * @description ## Imports upload `upload`, a PNG, TIFF or JPEG staged through `POST /api/v1/uploads`, into
+         *
+         *     Imports upload `upload`, a PNG, TIFF or JPEG staged through `POST /api/v1/uploads`, into
+         *     project `project` as a dataset of kind `import` (P4.08c), named `name`, or its file's
+         *     name without its extension: a compute job, whose result is the dataset's id. A TIFF's
+         *     pages are its frames. The upload is used up, its file removed when the job ends, however
+         *     it ends. Refused at once for a project that isn't there or an upload that isn't, and for
+         *     a file that is none of the three, which is removed.
+         *
+         *     ## Important note
+         *
+         *     This `POST` request starts an action: the server may carry on after answering. The answer is always a 201 with the invocation, whose `href` can be polled to follow it, and whose `output` link gives the result when it has completed.
+         */
+        post: operations["start_action_datasets_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/datasets/list": {
         parameters: {
             query?: never;
@@ -7302,6 +7337,69 @@ export interface components {
             links?: components["schemas"]["LinkElement"][];
             input: components["schemas"]["datasets_get_input"];
             output?: components["schemas"]["datasets_get_output"] | null;
+            log: components["schemas"]["LogRecordModel"][];
+            error?: components["schemas"]["ProblemDetails"] | null;
+        };
+        datasets_import_input: {
+            project: string;
+            upload: string;
+            name?: string | null;
+        };
+        /** @description A job. */
+        datasets_import_output: {
+            /** @description Its id: a UUID v7, so ids sort by when their jobs were made. */
+            id: string;
+            /** @description Which runs it. */
+            kind: "hardware" | "compute";
+            /** @description What it does, such as `capture` or `autofocus`. */
+            name: string;
+            /** @description Where it stands. */
+            state: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+            /** @description How far it has got, 0 to 1. */
+            progress: number;
+            /** @description What it is doing, or did last. */
+            message: string;
+            /** @description Its log, the latest lines. */
+            log: {
+                /**
+                 * Format: date-time
+                 * @description When it was written.
+                 */
+                time: string;
+                /** @description What it says. */
+                text: string;
+            }[];
+            /** @description Its result, once it has succeeded. */
+            result?: unknown;
+            /** @description Why it failed. */
+            error?: string | null;
+            /** @description Whether it has been asked to stop. */
+            cancel_requested: boolean;
+            /** @description The VRAM it asked for, bytes: compute jobs only. */
+            vram: number;
+            /**
+             * Format: date-time
+             * @description When it was submitted.
+             */
+            created: string;
+            /** @description When it started. */
+            started?: string | null;
+            /** @description When it ended. */
+            finished?: string | null;
+        };
+        datasets_import_invocation: {
+            status: components["schemas"]["InvocationStatus"];
+            /** Format: uuid */
+            id: string;
+            action: string;
+            /** Format: uri */
+            href: string;
+            timeStarted: string | null;
+            timeRequested: string | null;
+            timeCompleted: string | null;
+            links?: components["schemas"]["LinkElement"][];
+            input: components["schemas"]["datasets_import_input"];
+            output?: components["schemas"]["datasets_import_output"] | null;
             log: components["schemas"]["LogRecordModel"][];
             error?: components["schemas"]["ProblemDetails"] | null;
         };
@@ -14071,6 +14169,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["datasets_get_invocation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_invocations_datasets_import_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A list of every invocation of import. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvocationSummary"][];
+                };
+            };
+        };
+    };
+    start_action_datasets_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["datasets_import_input"];
+            };
+        };
+        responses: {
+            /** @description Action completed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["datasets_import_output"];
+                };
+            };
+            /** @description Action has been invoked (and may still be running). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["datasets_import_invocation"];
                 };
             };
             /** @description Validation Error */

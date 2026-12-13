@@ -16,7 +16,9 @@
 //! - [`recipes`]: recipes saved by name, as JSON, in `tetera.db` (P1.19b).
 //! - [`artifact`]: artifacts, the outputs of known kinds kept with a dataset (P2.07a).
 //! - [`export`](mod@export): a dataset as an OME-TIFF, or a frame as a TIFF or PNG, in its
-//!   `exports/` (P1.19c); [`export::tiff`] and [`export::png`] read them back.
+//!   `exports/` (P1.19c); [`export::tiff`] and [`export::png`] read them back, and what other
+//!   programs write (P4.08c).
+//! - [`import`](mod@import): a PNG, TIFF or JPEG made a dataset (P4.08c).
 
 pub mod artifact;
 pub mod calibration;
@@ -24,6 +26,7 @@ pub mod change;
 pub mod dataset;
 pub mod export;
 pub mod framelog;
+pub mod import;
 pub mod index;
 pub mod ingest;
 pub mod recipes;

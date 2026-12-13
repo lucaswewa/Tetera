@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approvals:** P4.01 to P4.05 of 2026-12-09, with the owner's answers on merging, specs and npm packages, and the agent's to Q74–Q81; P4.06 to P4.12 of 2026-12-11, with the owner's answers on specs, checkpoints and three libraries (OpenSeadragon, VTK.js and Playwright's Firefox), and the agent's to Q82–Q94 |
-| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and twelve more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″, P4.07b′, P4.07c′, P4.08a′, P4.08a″, P4.08b′ and P4.08b″, and one added for what a manual run found, P4.07b″: thirty-four. Fifty-five in all |
+| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and twelve more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″, P4.07b′, P4.07c′, P4.08a′, P4.08a″, P4.08b′, P4.08b″ and P4.08c′, and one added for what a manual run found, P4.07b″: thirty-five. Fifty-six in all |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.13](../implementation-plan.md#613-the-frontend-m4) gives the design, its [§9](../implementation-plan.md#milestone-4-frontend) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | For P4.06 to P4.12: M4 as merged to P4.05b″ (`0e8dbaa`), the cancel race (`c55f83a`) and the scans on a debug server (`e501e45`), and surveys of the server for what the tabs need. For P4.01 to P4.05: M3 as merged (`5b45dc8`); [M3's retrospective](../m3/retrospective.md), how estimates went and what M4 inherits; [M1's](../m1/retrospective.md#what-later-milestones-inherit) and [M2's](../m2/retrospective.md) hand-offs to M4; OScope's documents on its app (its ADRs 0014, 0038–0049 and 0059, `look.md`, its M2 notes and retrospective), read for their ideas under ADR-0002 |
 
@@ -52,7 +52,7 @@ Surveys of the server found what a browser app lacks, on 2026-12-09 for P4.01 to
 | A scan's progress is a sentence, `"tile i of n"` | The map filled tile by tile | P4.07a′ |
 | No change events on datasets; no renaming; no deleting a project; a dataset sent with every frame's metadata | The Gallery current, and quick on long scans | P4.08a |
 | Deep zoom only for pyramids that an extension's workflow makes | Any frame in the viewer | P4.08b, P4.08b′, P4.08b″ |
-| No uploads, and nothing imports | Import | P4.08c |
+| No uploads, and nothing imports | Import | P4.08c, P4.08c′ |
 | The node catalogue untyped in the OpenAPI document; a check's problems are text | The recipe editor | P4.09a |
 | No annotations kept for the user, no measurements of saved data | Measurements | P4.10a |
 | No reports beyond an extension's Markdown | Reports | P4.10d |
@@ -162,8 +162,9 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.08b](#p408b-frames-as-deep-zoom) | Frames as deep zoom | P4.08a″ | 1,710 | 2,220 | G1, G1w |
 | [P4.08b′](#p408b-the-viewer) | The viewer | P4.08b | 1,490 | 1,940 | G1, G1w, G2 (the lock) |
 | [P4.08b″](#p408b-over-a-frame) | Over a frame | P4.08b′ | 555 | 720 | G1, G1w |
-| [P4.08c](#p408c-import-export-and-checkpoint-f) | Import, export, and Checkpoint F | P4.08b″ | 1,305 | 1,695 | G1, G1w, G2 (the lock) |
-| [P4.09a](#p409a-recipes-edited-as-a-list) | Recipes, edited as a list | P4.08c | 1,500 | 1,950 | G1, G1w |
+| [P4.08c](#p408c-uploads-and-import) | Uploads and import | P4.08b″ | 1,420 | 1,850 | G1, G2 (the lock) |
+| [P4.08c′](#p408c-import-and-export-on-the-page-and-checkpoint-f) | Import and export on the page, and Checkpoint F | P4.08c | 905 | 1,180 | G1, G1w |
+| [P4.09a](#p409a-recipes-edited-as-a-list) | Recipes, edited as a list | P4.08c′ | 1,500 | 1,950 | G1, G1w |
 | [P4.09b](#p409b-runs-and-their-results) | Runs and their results | P4.09a | 1,150 | 1,495 | G1, G1w |
 | [P4.10a](#p410a-annotations-and-measurements) | Annotations and measurements | P4.09b | 1,400 | 1,820 | G1, G1w |
 | [P4.10b](#p410b-recognitions-results) | Recognition's results | P4.10a | 900 | 1,170 | G1, G1w |
@@ -190,9 +191,10 @@ Built in P4.01a and P4.01b, from plan §8:
 | 0040 | The preview client | P4.05a, amended in P4.05a′, P4.05b, P4.05b′ and P4.05b″ |
 | 0041 | Controlling the instrument from the app | P4.06a, amended in P4.06a′ |
 | 0042 | The viewers: deep zoom and 3D | P4.08b, amended in P4.08b′ and P4.10c |
-| 0043 | The workspace and reports | P4.10a, amended in P4.10d |
+| 0043 | Uploads and import | P4.08c |
+| 0044 | The workspace and reports | P4.10a, amended in P4.10d |
 
-The plan's ADR for reports, 0041, becomes part of ADR-0043, so M5's move up by two: 0044 (devices in WSL2, P5.01), 0045 (the Tucsen driver, P5.03) and 0046 (packaging and release, P5.07).
+The plan's ADR for reports, 0041, becomes part of ADR-0044, the workspace's, and P4.08c adds one, uploads and import (2026-12-13), so M5's move up by three: 0045 (devices in WSL2, P5.01), 0046 (the Tucsen driver, P5.03) and 0047 (packaging and release, P5.07).
 
 ---
 
@@ -2349,41 +2351,34 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 
 ---
 
-## P4.08c: Import, export, and Checkpoint F
+## P4.08c: Uploads and import
 
 | | |
 |---|---|
-| Changes | `tetera-store` (TIFF and PNG read), `tetera-api` (uploads, `datasets.import`); `web/`: `features/gallery/`, `api/`; `docs/m4/manual-tests.md` |
+| Changes | `tetera-store` (TIFF, PNG and JPEG read), `tetera-imaging` (grey JPEG), `tetera-api` (uploads, `datasets.import`); an example |
 | Depends on | P4.08b″ |
-| ADRs | 0042 |
-| Gates | G1, G1w, G2 (the lock) |
-| First estimate | code 650 (uploads 150; TIFF, PNG and JPEG read 250; the import job 100; the page's part 150) · tests 650 (the server's 400; units 100; specs 150) · examples 0 · docs-as-code 0 · glue 5 = **1,305** (1,695 at ×1.3) |
+| ADRs | 0043, new: uploads and import |
+| Gates | G1, G2 (the lock: `flate2` a dependency of `tetera-store`'s own) |
+| First estimate | At its split from the whole: code 590 (uploads 170; TIFF, PNG and JPEG read 300; the import job 110; wiring 10) · tests 720 (uploads 250; the readers 330; the import 140) · examples 90 · docs-as-code 10 · glue 10 = **1,420** (1,850 at ×1.3) |
 
-**Goal.** Images brought into a project, datasets taken out in the formats others read, and the Gallery complete: Checkpoint F.
+**Goal.** Images brought into a project over HTTP, in the formats others write.
 
 **Scope.**
 
 - **Uploads (Q89):**
-  - `POST /api/v1/uploads`, the file as the body, so the page can follow its progress;
+  - `POST /api/v1/uploads?name=<file name>`, the file as the body, so that a page can follow its progress;
   - up to 4 GiB (413 beyond), and refused when it would leave less scratch than its reserve (507);
   - its name checked: no folders, and none of Windows' reserved names;
   - staged in scratch under an id the server gives;
   - an upload cut short leaves nothing;
   - a staged file is removed when used, or after a day.
 - **`datasets.import(project, upload, name?)`,** a compute job, into a dataset of kind `import`:
-  - **TIFF:** uncompressed or Deflate, 8 or 16 bits, grey or RGB, each page a frame, the pixel size from its resolution tags;
-  - **PNG:** 8 or 16 bits, grey or RGB;
-  - **JPEG,** through turbojpeg.
+  - **TIFF:** either byte order, uncompressed or Deflate, with or without the horizontal predictor; 8 or 16 bits, grey or RGB; each page a frame; the pixel size from its resolution tags;
+  - **PNG:** 8 or 16 bits, grey or RGB, any filter, not interlaced; an alpha channel left out;
+  - **JPEG,** grey or colour, through turbojpeg.
 
-  The readers are written for Tetera, as the export's writers were. PNG's and TIFF's Deflate is read through `flate2`, already in the lock through `zip`.
-- **Export,** from a dataset's details: OME-TIFF, TIFF, PNG, or DZI for a pyramid; a frame; the look. It runs as a job, with a download when done.
-- **The page:**
-  - files dropped on the Gallery, or chosen;
-  - each upload with its progress, then its import job;
-  - an error shown at its file.
-
-  The upload is a `XMLHttpRequest` in `api/`, for its progress.
-- **Checkpoint F,** the owner's: an entry in `docs/m4/manual-tests.md` covering the Gallery from capture to deletion.
+  The readers are written for Tetera, as the export's writers were, from the formats' specifications. PNG's and TIFF's Deflate is read through `flate2`, already in the lock through `zip`. A picture whose pixel size it doesn't say is given 1 µm, and the dataset says it isn't known.
+- **An example,** `import`, that uploads a file and imports it, with `--smoke`.
 
 **Ideas from OScope.** Its ADR-0051:
 
@@ -2393,15 +2388,14 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 - an upload cut short leaving nothing;
 - staged files by id, removed when used or after a day.
 
-**Out of scope.** Resumable uploads; OME-TIFF's own metadata read beyond its pixels; formats beyond these three.
+**Out of scope.** The page (P4.08c′); resumable uploads; OME-TIFF's own metadata read beyond its pixels; formats beyond these three; a palette, interlacing, or bits other than 8 and 16.
 
-**Try it.** `cargo xtask app`, the Gallery: drop a PNG, a 16-bit TIFF of three pages and a JPEG; three cards; export one as PNG and open it.
+**Try it.** `cargo run -p tetera-api --example import -- <a PNG, TIFF or JPEG>`.
 
 **Done when.**
 
 - What export writes, import reads back pixel for pixel.
 - An upload cut short leaves nothing in scratch.
-- Checkpoint F's entry is written, and run by the agent once.
 
 **Tests.**
 
@@ -2409,10 +2403,54 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
   - the upload's limits and names;
   - an upload cut short;
   - a staged file's expiry, on a manual clock;
-  - each format read back from export's writing;
+  - each format read back from export's writing, and from files written as other programs write them: compressed, filtered, big-endian, with a predictor;
   - a TIFF's pages as frames.
-- **Specs against a server:** a PNG dropped becomes a card; an exported file's bytes equal the server's.
 - **Broken on purpose:** the clean-up of an upload cut short taken out: its test fails.
+
+**Open questions.** None.
+
+---
+
+## P4.08c′: Import and export on the page, and Checkpoint F
+
+| | |
+|---|---|
+| Changes | `web/`: `features/gallery/`, `api/` (an upload with its progress); `docs/m4/manual-tests.md` |
+| Depends on | P4.08c |
+| ADRs | — |
+| Gates | G1, G1w |
+| First estimate | At its split from the whole: code 355 (an upload with its progress in `api/` 50; files dropped or chosen, their uploads and imports 170; export from a dataset's details 110; strings 25) · tests 550 (units 300; specs and pictures 200; the mutants' 50) · examples 0 · docs-as-code 0 · glue 0 = **905** (1,180 at ×1.3) |
+
+**Goal.** Images brought into a project from the Gallery, datasets taken out in the formats others read, and the Gallery complete: Checkpoint F.
+
+**Scope.**
+
+- **Export,** from a dataset's details: OME-TIFF, TIFF, PNG, or DZI for a pyramid; a frame; for DZI, the look. It runs as a job, the server's `datasets.export` (P1.19c, and DZI from P3.03b), with a download when done.
+- **The page:**
+  - files dropped on a project's datasets, or chosen;
+  - each upload with its progress, then its import job;
+  - an error shown at its file.
+
+  The upload is an `XMLHttpRequest` in `api/`, for its progress.
+- **Checkpoint F,** the owner's: an entry in `docs/m4/manual-tests.md` covering the Gallery from capture to deletion.
+
+**Ideas from OScope.** Its ADR-0051: an upload's progress, then its job's.
+
+**Out of scope.** Resumable uploads; a look for TIFF and PNG, which keep the samples as measured.
+
+**Try it.** `cargo xtask app`, the Gallery: drop a PNG, a 16-bit TIFF of three pages and a JPEG; three cards; export one as PNG and open it.
+
+**Done when.**
+
+- A file dropped becomes a card; one that can't be read says why, at its file.
+- What the page exports, it can import again.
+- Checkpoint F's entry is written, and run by the agent once.
+
+**Tests.**
+
+- **Units:** an upload's progress, its refusal and its cancelling; the files dropped and chosen; export's choices.
+- **Specs against a server:** a PNG dropped becomes a card; an exported file's bytes equal the server's.
+- **Broken on purpose:** an upload's progress never told: its unit fails.
 
 **Open questions.** None.
 
@@ -2423,7 +2461,7 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 | | |
 |---|---|
 | Changes | `tetera-pipeline`, `tetera-api` (`pipeline.rs`); `web/`: `features/recipes/`, `features/workspace/` |
-| Depends on | P4.08c |
+| Depends on | P4.08c′ |
 | ADRs | — |
 | Gates | G1, G1w |
 | First estimate | code 750 (the server's part 100: the catalogue typed, a problem's place; the library 150; the editor 500) · tests 750 (the server's 100; units 450; specs 200) · examples 0 · docs-as-code 0 · glue 0 = **1,500** (1,950 at ×1.3) |
@@ -2543,7 +2581,7 @@ Its lesson: the Workspace's lists missed a project made after the tab opened.
 |---|---|
 | Changes | `tetera-store`, `tetera-api` (a `workspace` Thing); `web/`: `features/annotations/`, `features/viewer/` |
 | Depends on | P4.09b |
-| ADRs | 0043, new: the workspace and reports |
+| ADRs | 0044, new: the workspace and reports |
 | Gates | G1, G1w |
 | First estimate | code 700 (the server's part 300: annotations kept, measurements on asking; the tools 250; the table and CSV 150) · tests 700 (the server's 300; units 250; specs 150) · examples 0 · docs-as-code 0 · glue 0 = **1,400** (1,820 at ×1.3) |
 
@@ -2710,7 +2748,7 @@ Its W7.8: a brick cache under a memory budget.
 |---|---|
 | Changes | `tetera-store`, `tetera-api` (reports), `tetera-workflows`; `web/`: `features/reports/` |
 | Depends on | P4.10c |
-| ADRs | 0043, amended: reports |
+| ADRs | 0044, amended: reports |
 | Gates | G1, G1w |
 | First estimate | code 750 (the server's part 450: a report's blocks, made into HTML that holds everything, Markdown's subset, templates; the page's part 300) · tests 650 (the server's 400; units 100; specs 150) · examples 0 · docs-as-code 0 · glue 0 = **1,400** (1,820 at ×1.3) |
 

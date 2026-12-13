@@ -193,21 +193,17 @@ fn a_damaged_png_is_refused() {
     let mut damaged = png.clone();
     damaged[idat + 20] ^= 0xFF;
     assert!(decode(&damaged).unwrap_err().to_string().contains("CRC"));
-    // A compressed block, its CRC made good: refused as such.
+    // A block of deflate's reserved type, 3, its CRC made good: refused as such.
     let mut compressed = png.clone();
-    compressed[idat + 6] = 0b011;
+    compressed[idat + 6] = 0b111;
     let len = u32::from_be_bytes(png[idat - 4..idat].try_into().unwrap()) as usize;
     let crc = crc32(&[
         &compressed[idat..idat + 4],
         &compressed[idat + 4..idat + 4 + len],
     ]);
     compressed[idat + 4 + len..idat + 8 + len].copy_from_slice(&crc.to_be_bytes());
-    assert!(
-        decode(&compressed)
-            .unwrap_err()
-            .to_string()
-            .contains("compressed")
-    );
+    let e = decode(&compressed).unwrap_err().to_string();
+    assert!(e.contains("won't inflate"), "{e}");
     assert!(decode(&png[..30]).is_err());
 }
 
@@ -739,7 +735,7 @@ fn a_png_of_no_pixels_interlaced_or_not_zlib_is_refused() {
     refused(with(b"IDAT", &|d| (d[0], d[1]) = (0x79, 0x18)), "not zlib");
     refused(with(b"IDAT", &|d| d[1] = 0x02), "not zlib");
     refused(with(b"IDAT", &|d| d.truncate(1)), "not zlib");
-    refused(with(b"IDAT", &|d| d.truncate(4)), "cut short");
+    refused(with(b"IDAT", &|d| d.truncate(4)), "incomplete");
 }
 
 #[test]

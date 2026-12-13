@@ -69,6 +69,9 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 uuid = { version = "1.29.2", features = ["v7", "serde"] }
 # `.tetx` packages, deflate only, in pure Rust (P2.01a, Q57).
 zip = { version = "9.6.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+# Deflate for the PNG and TIFF that import reads (P4.08c): already in the lock through `zip`, with
+# its back end.
+flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
 # Datasets in OME-Zarr v3, compressed with zstd (P1.15b).
 zarrs = { version = "0.23.14", default-features = false, features = ["filesystem", "zstd"] }
 # The preview stream's WebSocket client, in tests and examples, as axum's own (P1.14b).
