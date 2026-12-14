@@ -1,6 +1,6 @@
 // A dataset's details in plain values: figures, times and JSON as a reader takes them in.
 import { describe, expect, it } from 'vitest'
-import { figures, shown, since } from './details'
+import { figures, isMap, shown, since } from './details'
 
 describe('a number', () => {
   it('has seven figures at most, and no tail of a binary fraction', () => {
@@ -47,5 +47,16 @@ describe('a JSON value', () => {
     expect(shown([2154.5119999999997, 'a', null])).toEqual({ text: '2154.512, a, null' })
     expect(shown([[1, 2], { a: 1 }])).toEqual({ text: '[[1,2],{"a":1}]' })
     expect(shown([])).toEqual({ text: '' })
+  })
+})
+
+describe('a map', () => {
+  const info = (kind: string, about?: object) => ({ id: 'a', kind, name: 'a', about }) as never
+  it('is an image of one channel of 32-bit floats', () => {
+    expect(isMap(info('image', { channels: 1, sample: 'f32' }))).toBe(true)
+    expect(isMap(info('image', { channels: 3, sample: 'f32' }))).toBe(false)
+    expect(isMap(info('image', { channels: 1, sample: 'u8' }))).toBe(false)
+    expect(isMap(info('labels', { channels: 1, sample: 'f32' }))).toBe(false)
+    expect(isMap(info('image'))).toBe(false)
   })
 })

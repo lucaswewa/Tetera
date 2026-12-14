@@ -6,7 +6,7 @@
 import { chromium, type Page } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { installFixture, VIEW, volumePackage, workflowPackage } from './extension.ts'
+import { installFixture, ownPackage, VIEW, workflowPackage } from './extension.ts'
 import { removeServer, startServer, type Server } from './server.ts'
 
 /** A picture: its route, and what is done there first, as opening what floats. */
@@ -540,10 +540,12 @@ async function shown(page: Page) {
   )
 }
 
-/** A z-stack of 21 planes 2 µm apart in Tonsil 3, made into a volume by `volume.make`, its
- * voxels `values`; the stack's dataset opened, and the volume in 3D, turned a little. */
-async function inThreeD(page: Page, values: 'colour' | 'absorbance') {
-  if (values === 'colour') {
+/** A z-stack of 21 planes 2 µm apart in Tonsil 3, made the first time: its dataset's id. */
+async function zStack(page: Page): Promise<string> {
+  // None, and no output, before the project is made.
+  const made = (await outputOf(page, '/datasets/list', { project: 'Tonsil 3' })) as
+    { id: string }[] | null
+  if (made === null || made.length === 0) {
     await act(page, '/datasets/create_project', { name: 'Tonsil 3' })
     await act(page, '/camera/start_streaming', {})
     await act(page, '/stage/move_to', { x: 2000, y: 2000, z: 1002 })
@@ -557,34 +559,28 @@ async function inThreeD(page: Page, values: 'colour' | 'absorbance') {
   }[]
   // Developed without a dark frame or a flat, which a new server lacks: the stock recipe's last two
   // steps.
-  const recipe = {
-    name: 'colour',
-    inputs: { raw: { kind: 'raw' } },
-    nodes: [
-      { id: 'rgb', node: 'tetera.demosaic', inputs: { raw: 'raw' } },
-      {
-        id: 'colour',
-        node: 'tetera.colour',
-        params: { levels: [0, 1, 2].map(() => ({ black: 0, white: 4095 })), curve: 'srgb' },
-        inputs: { image: 'rgb.image' },
-      },
-    ],
-    outputs: { image: 'colour.image' },
-  }
-  await act(page, '/pipeline/save_recipe', { recipe })
-  await act(page, '/workflows/run', {
-    workflow: 'volume.make',
-    parameters: { dataset: stack!.id, values, recipe: 'colour' },
-  })
-  await idle(page)
+  await act(page, '/pipeline/save_recipe', { recipe: COLOUR })
+  return stack!.id
+}
+
+/** The stack's dataset opened, and its `n`-th artifact to see in 3D opened, and drawn. */
+async function openedInThreeD(page: Page, n: number) {
   await page.locator('[data-project]', { hasText: 'Tonsil 3' }).click()
   await page.locator('a[data-dataset]', { hasText: 'A stack' }).click()
-  await page
-    .locator('[data-artifacts]')
-    .getByRole('link', { name: 'In 3D' })
-    .nth(values === 'colour' ? 0 : 1)
-    .click()
+  await page.locator('[data-artifacts]').getByRole('link', { name: 'In 3D' }).nth(n).click()
   await page.locator('.stage[aria-busy="false"] canvas').waitFor({ timeout: 60_000 })
+}
+
+/** The z-stack made into a volume by `volume.make`, its voxels `values`; the stack's dataset
+ * opened, and the volume in 3D, turned a little. */
+async function inThreeD(page: Page, values: 'colour' | 'absorbance') {
+  const stack = await zStack(page)
+  await act(page, '/workflows/run', {
+    workflow: 'volume.make',
+    parameters: { dataset: stack, values, recipe: 'colour' },
+  })
+  await idle(page)
+  await openedInThreeD(page, values === 'colour' ? 0 : 1)
   await page.locator('.stage').focus()
   await page.keyboard.press('Shift+ArrowUp')
   await page.keyboard.press('ArrowLeft')
@@ -595,6 +591,22 @@ async function inThreeD(page: Page, values: 'colour' | 'absorbance') {
   await page.mouse.move(0, 0)
 }
 
+/** The recipe the stack's planes are developed through, to 8-bit colour. */
+const COLOUR = {
+  name: 'colour',
+  inputs: { raw: { kind: 'raw' } },
+  nodes: [
+    { id: 'rgb', node: 'tetera.demosaic', inputs: { raw: 'raw' } },
+    {
+      id: 'colour',
+      node: 'tetera.colour',
+      params: { levels: [0, 1, 2].map(() => ({ black: 0, white: 4095 })), curve: 'srgb' },
+      inputs: { image: 'rgb.image' },
+    },
+  ],
+  outputs: { image: 'colour.image' },
+}
+
 /** A volume's three slices, read once each where the point is now. */
 async function sliced(page: Page) {
   for (const axis of ['x', 'y', 'z']) {
@@ -603,6 +615,27 @@ async function sliced(page: Page) {
 }
 
 const PAGES: Record<string, Record<string, Shot>> = {
+  'p4.10c3': {
+    // The z-stack's depth map, made by `depth.map` on the CPU, as a surface, as it is first shown;
+    // its image beside it.
+    surface: {
+      route: '#/gallery',
+      then: async (page) => {
+        const stack = await zStack(page)
+        await act(page, '/workflows/run', {
+          workflow: 'depth.map',
+          parameters: { dataset: stack, recipe: 'colour' },
+        })
+        await idle(page)
+        await openedInThreeD(page, 0)
+        await page.locator('.map canvas[data-drawn]').waitFor()
+        await page.locator('.status-indicator').waitFor()
+        await closeNotices(page)
+        await page.locator('h1').focus()
+        await page.mouse.move(0, 0)
+      },
+    },
+  },
   'p4.10c2': {
     // A stack in colour, as its slices: crossing where a cell was clicked in the view from above,
     // the side views stretched to a quarter of its shorter side.
@@ -2177,21 +2210,26 @@ if (!pages) {
   process.exit(2)
 }
 
-/** The phases whose pictures need the volume extension. */
-const VOLUMES = new Set(['p4.10c', 'p4.10c2'])
+/** The phases whose pictures need one of the repository's own extensions, by its crate. */
+const OWN: Record<string, string> = {
+  'p4.10c': 'ext-volume',
+  'p4.10c2': 'ext-volume',
+  'p4.10c3': 'ext-depth',
+}
 const out = resolve(import.meta.dirname, '../../docs/m4/notes/img')
 await mkdir(out, { recursive: true })
 /** A server for one theme's pictures, so each starts the same: with the fixture extension
  * installed, and loaded at its next start, for a phase that needs it. */
 async function serve(): Promise<Server> {
   const first = await startServer()
-  if (!FIXTURE.has(phase) && !VOLUMES.has(phase)) return first
+  const own = OWN[phase]
+  if (!FIXTURE.has(phase) && own === undefined) return first
   try {
     const given =
       phase === 'p4.07c2'
         ? await workflowPackage()
-        : VOLUMES.has(phase)
-          ? await volumePackage()
+        : own !== undefined
+          ? await ownPackage(own)
           : undefined
     await installFixture(first.url, given)
   } finally {

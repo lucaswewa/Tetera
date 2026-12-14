@@ -9,6 +9,13 @@ export type Artifact = Schemas['datasets_artifacts_output'][number]
 export type Result = Schemas['pipeline_results_output'][number]
 export type Provenance = Result['provenance']
 
+/** Whether artifact `info` is a map of one number a pixel, as a depth map is (P4.10c″): an image of
+ * one channel of 32-bit floats, seen as a surface. */
+export function isMap(info: Artifact['info']): boolean {
+  const { channels, sample } = (info.about ?? {}) as { channels?: number; sample?: string }
+  return info.kind === 'image' && channels === 1 && sample === 'f32'
+}
+
 /** How many frames a page shows. */
 export const PAGE = 50
 

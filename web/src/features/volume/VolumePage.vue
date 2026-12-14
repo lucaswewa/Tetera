@@ -25,12 +25,13 @@ import { useApi } from '../../api/client'
 import { volumeMeta, type Triple } from '../../api/media'
 import { useReading } from '../../api/reading'
 import { bytes } from '../../ui/bytes'
-import Button from '../../ui/Button.vue'
 import Field from '../../ui/Field.vue'
 import PaneLayout from '../../ui/PaneLayout.vue'
 import Select from '../../ui/Select.vue'
 import Slider from '../../ui/Slider.vue'
 import ToggleGroup from '../../ui/ToggleGroup.vue'
+import CameraControls from './CameraControls.vue'
+import { steer } from './keys'
 import { levelFor } from './level'
 import { kept, readVolume, type Read } from './read'
 import { firstRamp, PRESETS, SEEN, type Seen } from './presets'
@@ -271,26 +272,6 @@ onBeforeUnmount(() => {
   observer?.disconnect()
   scene.value?.close()
 })
-
-/** The stage's keys: the arrows turn, Shift for more; plus and minus zoom; 0 shows it from in front. */
-function key(event: KeyboardEvent) {
-  const s = scene.value
-  if (s === undefined || event.ctrlKey || event.metaKey || event.altKey) return
-  const step = event.shiftKey ? 45 : 10
-  const turns: Record<string, [number, number]> = {
-    ArrowLeft: [-step, 0],
-    ArrowRight: [step, 0],
-    ArrowUp: [0, step],
-    ArrowDown: [0, -step],
-  }
-  const turn = turns[event.key]
-  if (turn !== undefined) s.turn(...turn)
-  else if (event.key === '+' || event.key === '=') s.zoom(1.25)
-  else if (event.key === '-') s.zoom(0.8)
-  else if (event.key === '0') s.reset()
-  else return
-  event.preventDefault()
-}
 </script>
 
 <template>
@@ -382,18 +363,7 @@ function key(event: KeyboardEvent) {
             />
           </Field>
         </section>
-        <div class="turns" role="group" :aria-label="t('volume.turn')">
-          <Button :label="t('volume.left')" @click="scene.turn(-10, 0)" />
-          <Button :label="t('volume.right')" @click="scene.turn(10, 0)" />
-          <Button :label="t('volume.up')" @click="scene.turn(0, 10)" />
-          <Button :label="t('volume.down')" @click="scene.turn(0, -10)" />
-        </div>
-        <div class="turns">
-          <Button :label="t('volume.nearer')" @click="scene.zoom(1.25)" />
-          <Button :label="t('volume.farther')" @click="scene.zoom(0.8)" />
-          <Button :label="t('volume.reset')" @click="scene.reset()" />
-        </div>
-        <p class="about">{{ t('volume.keys') }}</p>
+        <CameraControls :view="scene" :reset="t('volume.reset')" :keys="t('volume.keys')" />
       </template>
     </template>
     <div ref="views" class="views">
@@ -406,7 +376,7 @@ function key(event: KeyboardEvent) {
         role="img"
         :aria-label="t('volume.label', { name: about?.name ?? '' })"
         :aria-busy="read === undefined && !failed"
-        @keydown="key"
+        @keydown="steer(scene, $event)"
       >
         <p v-if="read === undefined && !failed && !unread" class="reading">
           {{ t('volume.reading') }}
@@ -467,12 +437,6 @@ dd {
 
 .seen {
   display: grid;
-  gap: var(--space-2);
-}
-
-.turns {
-  display: flex;
-  flex-wrap: wrap;
   gap: var(--space-2);
 }
 

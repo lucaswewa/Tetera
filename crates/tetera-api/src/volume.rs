@@ -15,6 +15,8 @@
 //!   samples, little-endian.
 //! - **An artifact is found by its ID alone.** A 404 for what isn't a finished volume; a 400
 //!   for a query that isn't one, or a slice or box that isn't in the volume.
+//! - **An image of one channel is a volume of one plane** (P4.10c″): a depth map's heights, as
+//!   they are with `raw=true`, its plane's depth not known. One in colour is a 404.
 //!
 //! The voxels are read a plane at a time, the planes in parallel, each into its place in the
 //! answer: a brick holds no more than its answer and a plane a thread. Each answer's

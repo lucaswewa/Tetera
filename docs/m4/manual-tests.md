@@ -1041,3 +1041,22 @@ The owner runs this. The agent ran it once at P4.08c′, from a script driving C
 - [ ] Stop the server by its id — expect 8315 free, and in its log no warnings and no errors.
 - [ ] In `web/`, `npx vitest run src/features/volume` — expect all passed; `npx playwright test e2e/volume.spec.ts` — expect 9 passed.
 - [ ] **Broken on purpose:** in `web/src/features/volume/SlicesView.vue`, read each slice at the next plane, `at: plane + 1` — expect the specs *shows its slices, each the route's…* and *shows its slices alone…* to fail, each slice not the route's. Put it back.
+
+## P4.10c″: A depth map as a surface
+
+- **Prerequisites:** the server, the artifacts' fixture and the depth extension built, `cargo build -p tetera-server -p ext-fixture-artifacts -p ext-depth`; and the app, `npm run build` in `web/`.
+- [ ] A server on 8315 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, serving `web/dist`, its process's id kept. Install the depth extension, its manifest and its library from the debug build, and the artifacts' fixture; then stop it by its id and start it again on the same data root — expect both extensions loaded in its log.
+- [ ] Make a project *Tonsil 5*, start streaming, move to (2000, 2000, 1002), and scan *A stack*, a z range from 982 to 1022 µm by 2. Save the recipe *colour* as P4.10c's entry does, and run `depth.map` on the stack with it — expect *depth*, *confidence* and *all in focus*.
+- [ ] Open *A stack* in the Gallery — expect *In 3D* beside *depth* and *confidence*, not beside *all in focus*, which is in colour; *View it* beside all three.
+- [ ] *In 3D* beside *depth* — expect the map read once, whole; the surface drawn tilted from above, x to the right and its first row at the back, filling most of the stage, its gaps left out where the tissue isn't; the facts: its size, a pixel's, its heights, its gaps, and *a point every 11 pixels*; *Heights exaggerated* so that the heights' middle 98 % are a quarter of its narrower side; below it, the map as an image in cool to warm, its gaps clear, the same shape as the surface.
+- [ ] Move *Heights exaggerated* to 100, then to 1 — expect the surface taller, then flatter, staying where it is in the stage, without being read again.
+- [ ] On the stage, the arrows, Shift with them, plus and minus, then 0 — expect it turned, turned further, zoomed, and shown from above again as at first; the pane's buttons the same.
+- [ ] Choose *Grey* — expect the surface and the image in grey, the lowest black and the highest white.
+- [ ] Switch the theme to dark — expect the stage's background to follow, the surface as it was.
+- [ ] Make the window 800 × 600 — expect the surface fitted to the smaller stage, and no brick read again. The window back to 1440 × 900.
+- [ ] Back to *A stack*, *In 3D* beside *confidence* — expect its values, from 0 to 1, drawn as heights in µm, as the notes say.
+- [ ] Open *depth* in a Chromium started with `--disable-webgl --disable-3d-apis` — expect the note that there is no WebGL2, no stage, and the map's image alone, filling the view.
+- [ ] Throughout, the page's console — expect no warnings and no errors.
+- [ ] Stop the server by its id — expect 8315 free, and in its log no warnings and no errors.
+- [ ] In `web/`, `npx vitest run src/features/volume` — expect all passed; `npx playwright test e2e/surface.spec.ts` — expect 7 passed.
+- [ ] **Broken on purpose:** in `web/src/features/volume/surface.ts`, keep a square unless all four of its corners are gaps, `&&` for `||` — expect the mesh's units *leaves out each square…*, *takes neither infinity…* and *takes every n-th pixel…*, and the page's *reads the map whole…* and *says its size…*, to fail. Put it back.

@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-12
-- Phase: P4.08b; amended in P4.08b′ (2026-12-12): the viewer in the browser, decisions 8 to 11; in P4.08b″ (2026-12-13): over a frame, 12 and 13; in P4.10c (2026-12-14): a volume in 3D, 14 to 19; in P4.10c′ (2026-12-14): its slices and its box, 20 to 24, and 18's camera put right
+- Phase: P4.08b; amended in P4.08b′ (2026-12-12): the viewer in the browser, decisions 8 to 11; in P4.08b″ (2026-12-13): over a frame, 12 and 13; in P4.10c (2026-12-14): a volume in 3D, 14 to 19; in P4.10c′ (2026-12-14): its slices and its box, 20 to 24, and 18's camera put right; in P4.10c″ (2026-12-14): a depth map as a surface, 25 to 29
 
 ## Context
 
@@ -12,6 +12,7 @@
 - **The nuclei's labels** are an image artifact of whole numbers, one for each nucleus or cell: as a picture, near black, and averaged into other labels' numbers as it is made smaller.
 - **The GPU's memory is shared out** (ADR-0020): the camera, the previews, and the jobs each under a budget.
 - **In the browser** (P4.08b′), a frame's tiles are fetched by whatever draws them. OpenSeadragon's own loader gives up only the tiles it hasn't yet asked for: one on its way when its frame is left is still waited for, and the server develops a frame nobody looks at. A browser makes six calls of a server at once.
+- **A z-stack makes a depth map** (`depth.map`, P3.06a): an image of one channel of 32-bit floats, each pixel's height in µm, not a number where it was unclear; with it, a confidence map, an image of one channel of floats from 0 to 1. An artifact doesn't say its values' unit.
 - **A z-stack makes a volume** (`volume.make`, P3.07b): its planes developed to 8 bits, in colour or as absorbance, with smaller levels each made from the one before (ADR-0033). The volume routes (P3.07a′) serve a brick of it at the finest level that holds a box in a number of voxels, 256³ by default. Two bricks of 512³ in colour hold 806 MB, and the server made as many at once as were asked for.
 
 ## Decision
@@ -71,6 +72,27 @@ From P4.10c′:
 23. **The box clips the volume in 3D.** Each of its six sides is moved on its own, from 0 to 100 % along its axis, by a slider. A side moved in is one of VTK.js's clipping planes, facing what it keeps; a side at its end is none. The box holds as the volume is read again at another level.
 24. **Without WebGL2,** the page says so, reads no brick, and shows the slices alone. A canvas is asked for WebGL2 once, as the page opens, and the context it gives is let go.
 
+From P4.10c″:
+
+25. **A depth map is a surface,** with a page of its own, `#/gallery/<dataset>/surface/<map>`:
+    - **An image of one channel is read through the volume routes as a volume of one plane.** Its array is its channels, its height and its width, as a volume of one channel's is its planes, its height and its width, so the store's volume reader opens it as it is. Its plane's depth isn't known. One in colour is a 404.
+    - ***In 3D* is offered for an image of one channel of 32-bit floats,** a map of one value a pixel. Its values are taken as µm, as a depth map's are.
+26. **It is read whole, at its one level, as its own samples,** and kept in the page as bricks are.
+27. **The page builds its mesh** (OScope's ADR-0054):
+    - two triangles a square of four pixels, its points where the pixels are, µm, and its heights the map's;
+    - **a square with a corner that isn't a number is left out,** and the surface has a gap there;
+    - **a large map's mesh takes every n-th pixel,** at most 512 squares a side, the last row and column always.
+28. **How it is seen:**
+    - **where its heights mostly lie,** from the hundredth of them to the ninety-ninth, taken from at most 65,536 of them evenly, sets the colours, the first exaggeration and the view: a depth map's few heights far out, at a gap's edge, would otherwise wash the rest out and make it small. The facts give all of them;
+    - **its heights are coloured through the volume's presets** over that spread, cool to warm at first;
+    - **they are exaggerated by the actor's scale, about the spread's middle,** from 1 to 100 times, so the mesh isn't built again and the surface stays in view; at first so that the spread is a quarter of the map's narrower side;
+    - **they are drawn towards the camera,** which looks along z as the volume's does, x to the right and y down, so the map isn't mirrored; tilted 35° to begin with, its lower edge nearer;
+    - **the view is fitted to the map's sides and the spread, as exaggerated,** and widened on a stage narrower than it is tall, as VTK.js fits to the view's height alone; its nearest and farthest take in the heights far out too;
+    - **it is lit 30 % all round,** the rest from the camera, so a face steep to it, as a gap's edge is, keeps its colour;
+    - **it is turned and zoomed as the volume is,** by the same keys and buttons; 0 or *From above* puts it back;
+    - **the map is drawn below it as an image,** a pixel a pixel, through the same colours, its gaps clear, in a strip of two fifths of the view.
+29. **Without WebGL2,** the page says so, and shows the image alone.
+
 ## Consequences
 
 - Any frame of any dataset is looked at, at any zoom, without a job, a result or a file beside the dataset.
@@ -88,6 +110,11 @@ From P4.10c′:
 - **Each move of the point reads slices:** a click reads two, and a slider's step one. A slice overtaken by a later one is given up, so sliding through a stack asks for many and draws the last.
 - **A thin stack's side views are drawn deeper than it is.** The facts give a voxel's size, and the slices' captions their planes.
 - **A slice's pixels are the route's,** byte for byte through grey, and the specs compare them so.
+- **A depth map is seen without a job or a file,** its gaps as gaps.
+- **A gap's edge can reach out of the view,** its heights past the spread drawn as they are: the facts say how far they go.
+- **Its confidence map is offered in 3D too,** its fractions read as µm, as nothing says otherwise.
+- **A large map's surface is coarser than its image:** every 11th pixel of a camera's 5,472. A gap between the pixels taken isn't seen in 3D; the image shows it.
+- **A map is read whole:** a camera's of 20 megapixels is 80 MB, a third of the page's 256 MiB.
 
 ## Alternatives considered
 
@@ -106,14 +133,22 @@ From P4.10c′:
 - **The volume and its slices in one view,** four panes: the volume would have a quarter of the stage.
 - **Each slice grey over its own range,** as OScope's are: a slice's colours would not be the volume's, and its pixels not the route's.
 - **VTK.js's widget to drag the box's faces in 3D** (`vtkImageCroppingWidget`): pointer only, and more of VTK.js in the chunk. Sliders are reached by the keys.
+- **A depth map's heights read as bricks, coarser from afar,** as OScope's ADR-0054 has it: an image has one level, so the server would make the others at each read, as deep zoom does an image's; and a profile (P4.10c‴) wants the map's own heights.
+- **The mesh made by VTK.js,** warping the image by its values: its gaps not left out, and nothing tested without a browser.
+- **The mesh built again as the exaggeration moves:** the actor's scale does it on the GPU.
+- **The surface seen from above along −z, its heights up:** x would run to the left, the map mirrored, as P4.10c's camera had it.
+- **The colours and the view over all the heights:** a simulated stack's depth map, most of it within a few µm of 1,002, reaches 990 and 1,012 at its gaps' edges; it was one grey, and small in its stage. Its heights clipped to the spread in the mesh would show a gap's edge as level, which it isn't.
+- **The image beside the surface:** the surface's stage was narrower than it is tall, and the surface small in it.
+- ***In 3D* for the maps `depth.map` makes alone:** the app would know an extension's names.
 
 ## References
 
 - ADR-0020, ADR-0032, ADR-0033, ADR-0035; plan §9; Q88.
 - OScope's ADR-0050 (`docs/adr/0050-the-tile-viewer.md`), read under ADR-0002: a tile with nothing in it is transparent; one component wraps the library, and the caller gives it its tiles; a changed picture is loaded beside the old one, which stays until the new one's tiles have come.
 - OScope's ADR-0054 (`docs/adr/0054-3d-in-the-app-on-vtk-js.md`) and its W7.8, read under ADR-0002: VTK.js in a chunk of its own, loaded when first needed, and imported in one folder only; bricks read by level; a cache of bricks under a budget, the least recently used going first.
+- OScope's ADR-0054 again, for surfaces: the page builds the mesh, two triangles a square, and leaves out a square whose height isn't a number; without WebGL2, the height map as an image.
 - OScope's W7.8 notes (`docs/milestone-2/notes/W7.8-volumes.md`), read under ADR-0002: slices from the slice route, not cut from the brick; a voxel a canvas pixel, the canvas stretched to its plane in µm; a spec reading each slice's pixels against the route's; without WebGL2, the slices alone; six clipping planes.
-- VTK.js 38.1.0, BSD-3-Clause: [kitware.github.io/vtk-js](https://kitware.github.io/vtk-js/), its `vtkVolumeMapper` (and its `addClippingPlane`), `vtkPlane`, `vtkVolumeProperty` and `vtkGenericRenderWindow`.
+- VTK.js 38.1.0, BSD-3-Clause: [kitware.github.io/vtk-js](https://kitware.github.io/vtk-js/), its `vtkVolumeMapper` (and its `addClippingPlane`), `vtkPlane`, `vtkVolumeProperty` and `vtkGenericRenderWindow`; for surfaces, its `vtkPolyData`, `vtkMapper` and `vtkActor`.
 - BT.709's luminance: ITU-R Recommendation BT.709-6, *Parameter values for the HDTV standards for production and international programme exchange*, 2015, its luminance signal's weights, 0.2126, 0.7152 and 0.0722.
 - OpenSeadragon 6.1.1, BSD-3-Clause: [openseadragon.github.io](https://openseadragon.github.io/), its `TileSource.downloadTileStart` and `downloadTileAbort`.
 - Golden-angle hues: the golden ratio's multiples modulo 1 are the sequence that keeps furthest from its earlier terms: V. Sós, *On the distribution mod 1 of the sequence nα*, 1958.

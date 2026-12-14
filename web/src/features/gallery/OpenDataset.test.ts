@@ -35,6 +35,7 @@ const strings = () =>
         },
         dataset: {
           viewIt: 'view it',
+          inThreeD: 'in 3D',
           ofFrame: 'of frame {n}',
           formats: { bayer16: 'raw {pattern} {significant_bits}', rgb8: 'colour' },
           before: 'before',
@@ -201,6 +202,7 @@ describe('a dataset’s details', () => {
       kind: Artifact['info']['kind'],
       file: string,
       frame: number | null = null,
+      about: object = {},
     ): Artifact => ({
       info: {
         id: `id-${name}`,
@@ -212,7 +214,7 @@ describe('a dataset’s details', () => {
         created: one.created,
         maker: { extension: 'org.example.cells', version: '0.2.0', id: 'cells.count' },
         key: null,
-        about: {},
+        about,
         files: [{ path: `artifacts/id-${name}/${file}`, kind, bytes: 10 }],
       },
       downloads: [`/api/v1/datasets/${one.id}/files/artifacts/id-${name}/${file}`],
@@ -221,6 +223,11 @@ describe('a dataset’s details', () => {
       artifact('cells', 'table', 'my%20cells.csv'),
       artifact('map', 'image', 'image.ome.zarr', 2),
       artifact('mosaic', 'pyramid', 'mosaic.ome.zarr'),
+      // A map of one float a pixel, as a depth map is, is seen as a surface too; a volume in 3D.
+      artifact('depth', 'image', 'image.ome.zarr', null, { channels: 1, sample: 'f32' }),
+      artifact('labels', 'image', 'image.ome.zarr', null, { channels: 1, sample: 'u16' }),
+      artifact('picture', 'image', 'image.ome.zarr', null, { channels: 3, sample: 'f32' }),
+      artifact('stack', 'volume', 'image.ome.zarr'),
     ]
     world.world.details[one.id] = {
       ...detailsOf(one),
@@ -240,6 +247,11 @@ describe('a dataset’s details', () => {
       ['my cells.csv', '/api/v1/datasets/id-b/files/artifacts/id-cells/my%20cells.csv'],
       ['view it', '#/gallery/id-b/view/id-map'],
       ['view it', '#/gallery/id-b/view/id-mosaic'],
+      ['view it', '#/gallery/id-b/view/id-depth'],
+      ['in 3D', '#/gallery/id-b/surface/id-depth'],
+      ['view it', '#/gallery/id-b/view/id-labels'],
+      ['view it', '#/gallery/id-b/view/id-picture'],
+      ['in 3D', '#/gallery/id-b/3d/id-stack'],
     ])
     expect(shown.get('[data-artifact="id-map"]').text()).toContain('image by cells.count 0.2.0')
     // Which frame it is of, if it is of one.

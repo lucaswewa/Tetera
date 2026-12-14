@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approvals:** P4.01 to P4.05 of 2026-12-09, with the owner's answers on merging, specs and npm packages, and the agent's to Q74–Q81; P4.06 to P4.12 of 2026-12-11, with the owner's answers on specs, checkpoints and three libraries (OpenSeadragon, VTK.js and Playwright's Firefox), and the agent's to Q82–Q94 |
-| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and twenty-two more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″, P4.07b′, P4.07c′, P4.08a′, P4.08a″, P4.08b′, P4.08b″, P4.08c′, P4.09a′, P4.09a″, P4.09a‴, P4.09b′, P4.10a′, P4.10a″, P4.10b′, P4.10c′ and P4.10c″, and one added for what a manual run found, P4.07b″: forty-four. Sixty-five in all |
+| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and twenty-three more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″, P4.07b′, P4.07c′, P4.08a′, P4.08a″, P4.08b′, P4.08b″, P4.08c′, P4.09a′, P4.09a″, P4.09a‴, P4.09b′, P4.10a′, P4.10a″, P4.10b′, P4.10c′, P4.10c″ and P4.10c‴, and one added for what a manual run found, P4.07b″: forty-five. Sixty-six in all |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.13](../implementation-plan.md#613-the-frontend-m4) gives the design, its [§9](../implementation-plan.md#milestone-4-frontend) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | For P4.06 to P4.12: M4 as merged to P4.05b″ (`0e8dbaa`), the cancel race (`c55f83a`) and the scans on a debug server (`e501e45`), and surveys of the server for what the tabs need. For P4.01 to P4.05: M3 as merged (`5b45dc8`); [M3's retrospective](../m3/retrospective.md), how estimates went and what M4 inherits; [M1's](../m1/retrospective.md#what-later-milestones-inherit) and [M2's](../m2/retrospective.md) hand-offs to M4; OScope's documents on its app (its ADRs 0014, 0038–0049 and 0059, `look.md`, its M2 notes and retrospective), read for their ideas under ADR-0002 |
 
@@ -177,15 +177,16 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.10b′](#p410b-recognitions-table-and-its-summary) | Recognition's table, and its summary | P4.10b | 780 | 1,010 | G1, G1w |
 | [P4.10c](#p410c-the-volume-in-3d) | The volume in 3D | P4.10b′ | 1,280 | 1,660 | G1, G1w, G2 (the lock) |
 | [P4.10c′](#p410c-slices-and-a-clipping-box) | Slices, and a clipping box | P4.10c | 740 | 960 | G1, G1w |
-| [P4.10c″](#p410c-a-depth-map-as-a-surface) | A depth map as a surface | P4.10c′ | 1,000 | 1,300 | G1, G1w |
-| [P4.10d](#p410d-reports) | Reports | P4.10c″ | 1,400 | 1,820 | G1, G1w |
+| [P4.10c″](#p410c-a-depth-map-as-a-surface) | A depth map as a surface | P4.10c′ | 1,230 | 1,600 | G1, G1w |
+| [P4.10c‴](#p410c-a-depth-maps-profile) | A depth map's profile | P4.10c″ | 720 | 940 | G1, G1w |
+| [P4.10d](#p410d-reports) | Reports | P4.10c‴ | 1,400 | 1,820 | G1, G1w |
 | [P4.11a](#p411a-settings-the-system-the-display-and-the-instruments) | Settings: the system, the display and the instrument's | P4.10d | 1,300 | 1,690 | G1, G1w |
 | [P4.11b](#p411b-calibrations-wizard-the-simulator-and-extensions) | Calibration's wizard, the simulator, and extensions | P4.11a | 1,450 | 1,885 | G1, G1w |
 | [P4.11c](#p411c-logging-and-about) | Logging, and About | P4.11b | 950 | 1,235 | G1, G1w |
 | [P4.11d](#p411d-power-and-checkpoint-g) | Power, and Checkpoint G | P4.11c | 650 | 845 | G1, G1w |
 | [P4.12a](#p412a-workflow-tests-keyboard-paths-and-firefox) | Workflow tests, keyboard paths and Firefox | P4.11d | 1,180 | 1,535 | G1, G1w, G2 (the gates' code) |
 | [P4.12b](#p412b-baselines-budgets-the-users-guide-and-the-close) | Baselines, budgets, the user's guide, and the close | P4.12a | 670 | 870 | G1, G1w, G2, **G3** |
-| | **P4.06 to P4.12** | | **31,655** | **41,160** | |
+| | **P4.06 to P4.12** | | **32,605** | **42,400** | |
 | | **In all** | | **47,125** | **61,290** | |
 
 **ADRs.** ADR-0034 went to M3's code that extensions share, so the plan's numbers for M4 and M5 move up by one, and P4.01b adds one:
@@ -3043,40 +3044,83 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 
 | | |
 |---|---|
-| Changes | `tetera-api` (`volume.rs`: an image as a volume of one plane); `web/`: `features/volume/`, `features/gallery/DatasetFiles.vue` |
+| Changes | `tetera-store` (`artifact/volume.rs`: an image of one channel as a volume of one plane); `tetera-api` (`volume.rs`); `web/`: `features/volume/`, `features/gallery/DatasetFiles.vue`, `app/` (the route) |
 | Depends on | P4.10c′ |
 | ADRs | 0042, amended: surfaces |
 | Gates | G1, G1w |
-| First estimate | At its split, 2026-12-14: code 450 (the server's part 70: an image artifact, a depth map, read as a volume of one plane; the mesh 70; the profile 50; the surface in VTK.js 80: its heights exaggerated, a colour map; the page 150: the depth map as an image, a line drawn on it, the profile's chart; *In 3D* for a depth map 10; strings 20) · tests 550 (the server's 90; units 330; specs 100; pictures 30) · examples 0 · docs-as-code 0 · glue 0 = **1,000** (1,300 at ×1.3) |
+| First estimate | At its split from P4.10c, 2026-12-14: code 450 (the server's part 70; the mesh 70; the profile 50; the surface in VTK.js 80; the page 150; *In 3D* for a depth map 10; strings 20) · tests 550 = **1,000** (1,300 at ×1.3). At its own split, 2026-12-14: code 560 (the server's part 50; the mesh 90; the surface in VTK.js 130; the page 220; the route and *In 3D* 20; the stage's keys shared 20; strings 30) · tests 670 (the server's 90; units 470; specs 90; pictures 20) · examples 0 · docs-as-code 0 · glue 0 = **1,230** (1,600 at ×1.3) |
 
-**Goal.** A depth map (P3.06a) seen as a surface, and measured along a line.
+**Goal.** A depth map (P3.06a) seen as a surface.
 
 **Scope.**
 
 - **The server:** an image artifact of one channel read through the volume routes as a volume of one plane, its own samples with `raw`: a depth map's heights in µm.
 - **A depth map as a surface:**
-  - its mesh built by the app, two triangles a square, with gaps, the heights that aren't numbers, left out;
+  - read whole, at its one level, as its own samples;
+  - its mesh built by the app, two triangles a square, with gaps, the heights that aren't numbers, left out; at most 512 by 512 squares, every n-th pixel's;
   - the heights exaggerated;
-  - a colour map;
-  - a profile along a line drawn on it, sampled by the app.
+  - a colour map, the volume's presets;
+  - the map beside it as an image, through the same colours, its gaps clear;
+  - turned and zoomed as the volume is, by the pointer and the keys;
+  - without WebGL2, the image alone, and why.
+- ***In 3D*** for an image of one channel of 32-bit floats.
 
-**Ideas from OScope.** Its ADR-0054: the mesh built by the app and the profile sampled by it, so both are tested without a browser; the heights read as bricks, coarser from afar; without WebGL2 the height map as an image, its profile still drawn.
+**Ideas from OScope.** Its ADR-0054: the mesh built by the app, so it is tested without a browser; without WebGL2 the height map as an image.
 
-**Out of scope.** The all-in-focus picture laid on the surface; a depth map of a whole tiled scan.
+**Out of scope.** The profile along a line (P4.10c‴). The all-in-focus picture laid on the surface; a depth map of a whole tiled scan; the heights read as bricks, coarser from afar.
 
-**Try it.** `cargo xtask app` with the depth extension: run `depth.map` on a z-stack; open its depth map in 3D; exaggerate it; draw a line, and read its profile.
+**Try it.** `cargo xtask app` with the depth extension: run `depth.map` on a z-stack; open its depth map in 3D; exaggerate it, and turn it.
 
 **Done when.**
 
 - A depth map opens as a surface, its gaps left out.
+- Its heights are the depth map's, exaggerated as the pane says.
+
+**Tests.**
+
+- **Units:** the mesh, its gaps and its stride; the surface against a stand-in for VTK.js; the page.
+- **The server's:** an image of one channel read as a volume of one plane, and its samples; one in colour refused.
+- **Specs against a server,** on the fixture extension's image: the surface opens and is drawn; without WebGL2, the image alone; axe in both themes.
+- **Broken on purpose:** a square with a gap kept in the mesh: its unit test fails.
+
+**Open questions.** None.
+
+---
+
+## P4.10c‴: A depth map's profile
+
+| | |
+|---|---|
+| Changes | `web/`: `features/volume/`, `features/focus/curve.ts` and `ui/` (the axes' round numbers) |
+| Depends on | P4.10c″ |
+| ADRs | 0042, amended: profiles |
+| Gates | G1, G1w |
+| First estimate | At its split from P4.10c″, 2026-12-14: code 330 (the profile 40: the map's pixels along a line, one a step along its longer side, each the nearest; the chart 150: distance along the line against height, its gaps unjoined, round numbers along its axes, the sample under the pointer or the arrows read out, and the samples in a table; the page 110: a line drawn on the map, across its middle to begin with, moved by the arrows; the axes' round numbers shared with the focus curve 10; strings 20) · tests 390 (units 280; specs 80; pictures 30) · examples 0 · docs-as-code 0 · glue 0 = **720** (940 at ×1.3) |
+
+**Goal.** A depth map measured along a line.
+
+**Scope.**
+
+- **A profile** along a line drawn on the depth map's image, sampled by the app: a pixel a step along the line's longer side, each the nearest, so its heights are the map's own; those that aren't numbers left as gaps.
+- **Its chart:** the distance along the line, µm where the pixel's size is known, against the height; its gaps unjoined; the sample under the pointer, or chosen by the arrows, read out; the samples in a table.
+- **The line** across the map's middle to begin with; drawn again by the pointer; moved by the arrows.
+- Without WebGL2, the profile still drawn.
+
+**Ideas from OScope.** Its ADR-0054: the profile sampled by the app, so it is tested without a browser; without WebGL2 its profile still drawn.
+
+**Out of scope.** A profile's line drawn on the surface in 3D; profiles kept with the dataset.
+
+**Try it.** `cargo xtask app` with the depth extension: open a depth map in 3D; draw a line across it, and read its profile.
+
+**Done when.**
+
 - A profile's heights equal the depth map's along its line.
 
 **Tests.**
 
-- **Units:** the mesh, its gaps; the profile; the surface against a stand-in for VTK.js.
-- **The server's:** an image read as a volume of one plane, and its samples.
-- **Specs against a server,** on the fixture extension's image: the surface opens; a profile against the route's values.
-- **Broken on purpose:** a square with a gap kept in the mesh: its unit test fails.
+- **Units:** the profile; the chart; the page's line.
+- **Specs against a server,** on the fixture extension's image: a profile against the route's values; axe in both themes.
+- **Broken on purpose:** a profile's sample a pixel off its line: its unit test and its spec fail.
 
 **Open questions.** None.
 
@@ -3087,7 +3131,7 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 | | |
 |---|---|
 | Changes | `tetera-store`, `tetera-api` (reports), `tetera-workflows`; `web/`: `features/reports/` |
-| Depends on | P4.10c″ |
+| Depends on | P4.10c‴ |
 | ADRs | 0044, amended: reports |
 | Gates | G1, G1w |
 | First estimate | code 750 (the server's part 450: a report's blocks, made into HTML that holds everything, Markdown's subset, templates; the page's part 300) · tests 650 (the server's 400; units 100; specs 150) · examples 0 · docs-as-code 0 · glue 0 = **1,400** (1,820 at ×1.3) |

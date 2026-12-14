@@ -6,7 +6,7 @@ import { useI18n } from 'vue-i18n'
 import { filePath } from '../../api/media'
 import { bytes } from '../../ui/bytes'
 import { stamp } from '../../ui/time'
-import type { Artifact, Details } from './details'
+import { isMap, type Artifact, type Details } from './details'
 
 defineProps<{
   dataset: string
@@ -57,6 +57,9 @@ const named = (path: string) => path.slice(path.lastIndexOf('/') + 1)
           >{{ t('dataset.viewIt') }}</a
         >
         <a v-if="info.kind === 'volume'" :href="`#/gallery/${dataset}/3d/${info.id}`">{{
+          t('dataset.inThreeD')
+        }}</a>
+        <a v-else-if="isMap(info)" :href="`#/gallery/${dataset}/surface/${info.id}`">{{
           t('dataset.inThreeD')
         }}</a>
         <p v-if="info.summary">{{ info.summary }}</p>
