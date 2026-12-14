@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-12
-- Phase: P4.08b; amended in P4.08b′ (2026-12-12): the viewer in the browser, decisions 8 to 11; in P4.08b″ (2026-12-13): over a frame, 12 and 13; in P4.10c (2026-12-14): a volume in 3D, 14 to 19
+- Phase: P4.08b; amended in P4.08b′ (2026-12-12): the viewer in the browser, decisions 8 to 11; in P4.08b″ (2026-12-13): over a frame, 12 and 13; in P4.10c (2026-12-14): a volume in 3D, 14 to 19; in P4.10c′ (2026-12-14): its slices and its box, 20 to 24, and 18's camera put right
 
 ## Context
 
@@ -54,8 +54,22 @@ From P4.10c:
     - **A colour volume** keeps its own colours. Its opacity is the voxel's darkness, 255 less its luminance as BT.709 weighs it, so the glass's white is clear and the stain is seen. The ramp acts on that darkness.
     - **The opacity's unit distance is a tenth of the volume's thinnest side,** and its samples are half its finest voxel apart, so a volume looks the same at any level.
     - **A ray takes as many samples as the volume's diagonal needs.** VTK.js takes that many whatever its maximum, and warns at each frame drawn when they are more. Its maximum is set to them, and never less than its own 1,000.
-18. **The camera** turns by a drag, the arrows (10°, or 45° with Shift) or buttons. It zooms by the wheel, + and −, or buttons. 0 or *From in front* puts it back: the volume seen from above, its first row at the top, as the viewer shows a frame.
+18. **The camera** turns by a drag, the arrows (10°, or 45° with Shift) or buttons. It zooms by the wheel, + and −, or buttons. 0 or *From in front* puts it back: the volume seen along z from its first plane's side, x to the right and its first row at the top, as the viewer shows a frame. P4.10c's camera looked from the other side, which, with the rows down, shows a frame mirrored; P4.10c′ put it right.
 19. **The server makes two bricks at once** (`BRICKS_AT_ONCE`). Another waits its turn; one given up while it waits is never made.
+
+From P4.10c′:
+
+20. **The stage shows the volume or its slices,** one at a time, as the pane's *Shown* says. The volume's scene is kept while its slices are shown, and fitted to its stage again as it comes back.
+21. **Three slices, linked through one point:**
+    - **They are laid out as a stack's views are:** the view from above top left, x across and y down; the view along x to its right, turned so that z runs across and its y lies along the first's; and the view along y below, z down.
+    - **Each is drawn a pixel a voxel,** stretched to its sides in µm. A thin stack's depth is drawn at least a quarter of its shorter side, so a section's few planes can be seen and clicked.
+    - **The point starts at the volume's middle.** A click on a slice moves it along the two axes that slice shows, and the other two are read there. The pane's sliders move it along each axis, by the keys too. A crosshair on each slice shows it.
+22. **The slices are the slice route's,** not cut from the brick:
+    - **They are read at the finest level whose sides fit the view from above** in device pixels, however many voxels it holds. A brick is coarser for a large stack.
+    - **Each comes through the route's look at its defaults:** 8 bits, a value for each of an 8-bit volume's own. One value a voxel is coloured by the preset chosen, over 0 to 255, so grey shows the route's own values. A colour volume's slices keep their own colours.
+    - **A slice asked for again before it came is given up,** and leaving gives up all three.
+23. **The box clips the volume in 3D.** Each of its six sides is moved on its own, from 0 to 100 % along its axis, by a slider. A side moved in is one of VTK.js's clipping planes, facing what it keeps; a side at its end is none. The box holds as the volume is read again at another level.
+24. **Without WebGL2,** the page says so, reads no brick, and shows the slices alone. A canvas is asked for WebGL2 once, as the page opens, and the context it gives is let go.
 
 ## Consequences
 
@@ -71,6 +85,9 @@ From P4.10c:
 - **A large stage reads a finer level,** up to 256³ voxels, 48 MiB in colour, and the cache holds five of those. A volume may be drawn coarser than its stage once its finest level is past 256³.
 - **The wrapper's tests stand in for VTK.js,** as the viewer's do for OpenSeadragon. Only the specs see what it draws, in Chromium's software WebGL2.
 - **A third brick asked for at once waits;** two of 512³ is the most the server holds at a time for volumes.
+- **Each move of the point reads slices:** a click reads two, and a slider's step one. A slice overtaken by a later one is given up, so sliding through a stack asks for many and draws the last.
+- **A thin stack's side views are drawn deeper than it is.** The facts give a voxel's size, and the slices' captions their planes.
+- **A slice's pixels are the route's,** byte for byte through grey, and the specs compare them so.
 
 ## Alternatives considered
 
@@ -84,13 +101,19 @@ From P4.10c:
 - **The peers installed, and `caniuse-lite`'s licence taken to the owner:** a licence for a package the app doesn't use. `--legacy-peer-deps` given to each `npm` command instead of a file would be forgotten once.
 - **A fixed level,** as OScope's surfaces have, with a few hundred thousand voxels: too coarse for a volume across a wide stage. The finest level would be up to 512³ voxels, 384 MiB in colour.
 - **The opacity from the values, for colour volumes too:** each component's own ramp makes the glass, the brightest of all, the densest.
+- **Slices cut from the brick in the page:** no call of the server for each move, but at the brick's level, coarser than the slices' for a large stack, and nothing to show without WebGL2 but the same coarse brick.
+- **Slices drawn by VTK.js** (`vtkImageSlice`): three more scenes, or viewports of one, and nothing without WebGL2.
+- **The volume and its slices in one view,** four panes: the volume would have a quarter of the stage.
+- **Each slice grey over its own range,** as OScope's are: a slice's colours would not be the volume's, and its pixels not the route's.
+- **VTK.js's widget to drag the box's faces in 3D** (`vtkImageCroppingWidget`): pointer only, and more of VTK.js in the chunk. Sliders are reached by the keys.
 
 ## References
 
 - ADR-0020, ADR-0032, ADR-0033, ADR-0035; plan §9; Q88.
 - OScope's ADR-0050 (`docs/adr/0050-the-tile-viewer.md`), read under ADR-0002: a tile with nothing in it is transparent; one component wraps the library, and the caller gives it its tiles; a changed picture is loaded beside the old one, which stays until the new one's tiles have come.
 - OScope's ADR-0054 (`docs/adr/0054-3d-in-the-app-on-vtk-js.md`) and its W7.8, read under ADR-0002: VTK.js in a chunk of its own, loaded when first needed, and imported in one folder only; bricks read by level; a cache of bricks under a budget, the least recently used going first.
-- VTK.js 38.1.0, BSD-3-Clause: [kitware.github.io/vtk-js](https://kitware.github.io/vtk-js/), its `vtkVolumeMapper`, `vtkVolumeProperty` and `vtkGenericRenderWindow`.
+- OScope's W7.8 notes (`docs/milestone-2/notes/W7.8-volumes.md`), read under ADR-0002: slices from the slice route, not cut from the brick; a voxel a canvas pixel, the canvas stretched to its plane in µm; a spec reading each slice's pixels against the route's; without WebGL2, the slices alone; six clipping planes.
+- VTK.js 38.1.0, BSD-3-Clause: [kitware.github.io/vtk-js](https://kitware.github.io/vtk-js/), its `vtkVolumeMapper` (and its `addClippingPlane`), `vtkPlane`, `vtkVolumeProperty` and `vtkGenericRenderWindow`.
 - BT.709's luminance: ITU-R Recommendation BT.709-6, *Parameter values for the HDTV standards for production and international programme exchange*, 2015, its luminance signal's weights, 0.2126, 0.7152 and 0.0722.
 - OpenSeadragon 6.1.1, BSD-3-Clause: [openseadragon.github.io](https://openseadragon.github.io/), its `TileSource.downloadTileStart` and `downloadTileAbort`.
 - Golden-angle hues: the golden ratio's multiples modulo 1 are the sequence that keeps furthest from its earlier terms: V. Sós, *On the distribution mod 1 of the sequence nα*, 1958.

@@ -1,7 +1,8 @@
 // VTK.js's wrapper (P4.10c) against a stand-in for VTK.js that records each call: a volume drawn
 // as an image of its voxels, spaced as they are, through the ramp and the colour map over its
 // range, the whole in view the first time only; a colour volume with its darkness as a fourth,
-// its colours its own; seen another way; turned, zoomed and reset; its background; and let go.
+// its colours its own; seen another way; turned, zoomed and reset; clipped to a box (P4.10c′);
+// its background; and let go.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { encoded, headerOf, META } from '../../../test/volume'
 import { readVoxels, type Voxels } from '../../api/media'
@@ -43,8 +44,9 @@ const vtk = vi.hoisted(() => {
 vi.mock('@kitware/vtk.js/Rendering/Profiles/Volume', () => ({}))
 vi.mock('@kitware/vtk.js/Common/Core/DataArray', () => vtk.factory('array'))
 vi.mock('@kitware/vtk.js/Common/DataModel/ImageData', () =>
-  vtk.factory('image', { getPointData: vtk.pointData }),
+  vtk.factory('image', { getPointData: vtk.pointData, getBounds: [0, 30, 0, 22, 0, 28] }),
 )
+vi.mock('@kitware/vtk.js/Common/DataModel/Plane', () => vtk.factory('plane'))
 vi.mock('@kitware/vtk.js/Common/DataModel/PiecewiseFunction', () => vtk.factory('opacity'))
 vi.mock('@kitware/vtk.js/Rendering/Core/ColorTransferFunction', () => vtk.factory('colours'))
 vi.mock('@kitware/vtk.js/Rendering/Core/Volume', () =>
@@ -122,6 +124,8 @@ describe('a scene', () => {
       ['image.setDimensions', 16, 12, 8],
       ['image.setSpacing', [2, 2, 4]],
       ['image.getPointData'],
+      // Across which the box's planes lie: the whole, so none.
+      ['image.getBounds'],
     ])
     expect(of(calls, 'pointData')).toEqual([['pointData.setScalars', expect.anything()]])
     expect(of(calls, 'property')).toEqual([
@@ -132,12 +136,14 @@ describe('a scene', () => {
       ['mapper.setSampleDistance', 1],
       ['mapper.setMaximumSamplesPerRay', 1000],
       ['mapper.setInputData', expect.anything()],
+      ['mapper.removeAllClippingPlanes'],
     ])
+    expect(of(calls, 'plane')).toEqual([])
     // Added, the camera before it and the whole in view, then drawn.
     expect(of(calls, 'renderer', 'camera').map(([name, ...args]) => [name, ...args])).toEqual([
       ['renderer.addVolume', expect.anything()],
       ['renderer.getActiveCamera'],
-      ['camera.setPosition', 0, 0, 1],
+      ['camera.setPosition', 0, 0, -1],
       ['camera.setFocalPoint', 0, 0, 0],
       ['camera.setViewUp', 0, -1, 0],
       ['renderer.resetCamera'],
@@ -255,12 +261,41 @@ describe('a scene', () => {
     scene.reset()
     expect(taken()).toEqual([
       ['renderer.getActiveCamera'],
-      ['camera.setPosition', 0, 0, 1],
+      ['camera.setPosition', 0, 0, -1],
       ['camera.setFocalPoint', 0, 0, 0],
       ['camera.setViewUp', 0, -1, 0],
       ['renderer.resetCamera'],
       ['window.render'],
     ])
+  })
+
+  it('is clipped to a box, a plane for each side moved in, and stays clipped as shown again', () => {
+    const scene = openScene(document.createElement('div'), [0, 0, 0])
+    taken()
+    // Clipped before there is a volume: nothing to cut yet.
+    scene.clip({ from: [0.5, 0, 0], to: [1, 1, 1] })
+    expect(of(taken(), 'mapper', 'plane')).toEqual([['mapper.removeAllClippingPlanes']])
+    scene.show(grey(), SEEN)
+    const shown = taken()
+    expect(of(shown, 'plane')).toEqual([['plane.new', { origin: [15, 0, 0], normal: [1, 0, 0] }]])
+    expect(of(shown, 'mapper').slice(-3)).toEqual([
+      ['mapper.setInputData', expect.anything()],
+      ['mapper.removeAllClippingPlanes'],
+      ['mapper.addClippingPlane', expect.anything()],
+    ])
+    // Moved again: the old planes go, the new ones come, and it is drawn.
+    scene.clip({ from: [0, 0.5, 0], to: [1, 1, 0.25] })
+    const clipped = taken()
+    expect(of(clipped, 'plane')).toEqual([
+      ['plane.new', { origin: [0, 11, 0], normal: [0, 1, 0] }],
+      ['plane.new', { origin: [0, 0, 7], normal: [0, 0, -1] }],
+    ])
+    expect(of(clipped, 'mapper').map(([name]) => name)).toEqual([
+      'mapper.removeAllClippingPlanes',
+      'mapper.addClippingPlane',
+      'mapper.addClippingPlane',
+    ])
+    expect(of(clipped, 'window')).toEqual([['window.render']])
   })
 
   it('changes its background, fits its container, and lets go of everything', () => {

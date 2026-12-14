@@ -595,7 +595,54 @@ async function inThreeD(page: Page, values: 'colour' | 'absorbance') {
   await page.mouse.move(0, 0)
 }
 
+/** A volume's three slices, read once each where the point is now. */
+async function sliced(page: Page) {
+  for (const axis of ['x', 'y', 'z']) {
+    await page.locator(`.slice[data-axis="${axis}"][data-plane]`).waitFor({ timeout: 60_000 })
+  }
+}
+
 const PAGES: Record<string, Record<string, Shot>> = {
+  'p4.10c2': {
+    // A stack in colour, as its slices: crossing where a cell was clicked in the view from above,
+    // the side views stretched to a quarter of its shorter side.
+    slices: {
+      route: '#/gallery',
+      then: async (page) => {
+        await inThreeD(page, 'colour')
+        await page.getByRole('button', { name: 'Slices' }).click()
+        await sliced(page)
+        const above = page.locator('.slice[data-axis="z"] canvas')
+        const { width, height } = (await above.boundingBox())!
+        const planes = await page.locator('.slice[data-axis="x"]').getAttribute('data-plane')
+        await above.click({ position: { x: 0.3 * width, y: 0.45 * height } })
+        await page.locator(`.slice[data-axis="x"]:not([data-plane="${planes}"])`).waitFor()
+        await sliced(page)
+        await closeNotices(page)
+        await page.locator('h1').focus()
+        await page.mouse.move(0, 0)
+      },
+    },
+    // The same stack as absorbance in Hot, clipped by its box: x to 60 % and z from 30 %.
+    box: {
+      route: '#/gallery',
+      then: async (page) => {
+        await inThreeD(page, 'absorbance')
+        await page.getByRole('combobox', { name: 'Colours' }).click()
+        await page.getByRole('option', { name: 'Hot' }).click()
+        for (const [name, key, times] of [
+          ['x to', 'ArrowLeft', 40],
+          ['z from', 'ArrowRight', 30],
+        ] as const) {
+          await page.getByRole('slider', { name }).focus()
+          for (let k = 0; k < times; k++) await page.keyboard.press(key)
+        }
+        // No focus left to ring, as the keys were used; and any notice come since, closed.
+        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+        await closeNotices(page)
+      },
+    },
+  },
   'p4.10c': {
     // A volume of a stack in colour, in 3D: its own colours, the ramp over each voxel's darkness.
     colour: { route: '#/gallery', then: (page) => inThreeD(page, 'colour') },
@@ -2130,18 +2177,20 @@ if (!pages) {
   process.exit(2)
 }
 
+/** The phases whose pictures need the volume extension. */
+const VOLUMES = new Set(['p4.10c', 'p4.10c2'])
 const out = resolve(import.meta.dirname, '../../docs/m4/notes/img')
 await mkdir(out, { recursive: true })
 /** A server for one theme's pictures, so each starts the same: with the fixture extension
  * installed, and loaded at its next start, for a phase that needs it. */
 async function serve(): Promise<Server> {
   const first = await startServer()
-  if (!FIXTURE.has(phase) && phase !== 'p4.10c') return first
+  if (!FIXTURE.has(phase) && !VOLUMES.has(phase)) return first
   try {
     const given =
       phase === 'p4.07c2'
         ? await workflowPackage()
-        : phase === 'p4.10c'
+        : VOLUMES.has(phase)
           ? await volumePackage()
           : undefined
     await installFixture(first.url, given)

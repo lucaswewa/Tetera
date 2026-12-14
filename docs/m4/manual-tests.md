@@ -1023,3 +1023,21 @@ The owner runs this. The agent ran it once at P4.08c′, from a script driving C
 - [ ] Stop the server by its id — expect 8315 free, and in its log no warnings and no errors.
 - [ ] In `web/`, `npx vitest run src/features/volume` — expect all passed; `npx playwright test e2e/volume.spec.ts` — expect 6 passed. `cargo test -p tetera-api volume` — expect all passed.
 - [ ] **Broken on purpose:** in `web/src/features/volume/cache.ts`, ignore the budget: `if (true) break` in `put`'s loop — expect the cache's units of eviction to fail. Put it back. In `crates/tetera-api/src/volume.rs`, make a brick without its turn — expect `bricks_past_the_limit_wait_their_turn` and `a_brick_given_up_while_it_waits_is_never_made` to fail. Put it back.
+
+## P4.10c′: Slices, and a clipping box
+
+- **Prerequisites:** as P4.10c's: the server, the fixture extensions and the volume extension built, and the app, `npm run build` in `web/`.
+- [ ] A server on 8315 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, serving `web/dist`, its process's id kept. Install the volume extension and the artifacts' fixture, then stop it by its id and start it again on the same data root — expect both extensions loaded in its log.
+- [ ] Make a project *Tonsil 4*, start streaming, move to (2000, 2000, 1002), and scan *A stack*, a z range from 982 to 1022 µm by 2. Save the recipe *colour* as P4.10c's entry does, and run `volume.make` on the stack with it, once in colour and once as absorbance — expect *volume* and *absorbance*.
+- [ ] Open *A stack* in the Gallery, *In 3D* beside *volume*, then *Slices* — expect the stage hidden; three slices, from above top left, along x to its right with z across, along y below; *Sliced at* the finest level whose sides fit the view from above; the side views stretched deeper than the stack's 42 µm; each slice crossed at the volume's middle, its caption and *Across x*, *y* and *z* saying where; each slice's pixels the slice route's at its plane and level.
+- [ ] Click a cell in the view from above — expect the other two slices read again through it, the crosshairs crossing there, the view from above's plane kept, and the sliders saying so; each slice still the route's.
+- [ ] Tab to *Across z*, press End, then Home — expect the view from above at the last plane, then the first, its caption saying which.
+- [ ] Choose *In 3D* — expect the volume as it was, fitted to its stage. Move *x to* to 50 % — expect half of it cut away; *z from* to 50 % — expect it cut again; both back — expect it whole, as it was.
+- [ ] Move *x to* to 50 % again and make the window 800 × 600 — expect a coarser level read, still cut; *x to* back to 100 % — expect it whole. The window back to 1440 × 900.
+- [ ] Back to *A stack*, *In 3D* beside *absorbance*, *Slices*, then *Hot* — expect the slices coloured as the volume is.
+- [ ] Switch the theme to dark — expect the slices' captions and crosshairs readable on them.
+- [ ] Open the same volume in a Chromium started with `--disable-webgl --disable-3d-apis` — expect the note that there is no WebGL2, no *Shown* to choose, no stage, the three slices, and no brick asked for.
+- [ ] Throughout, the page's console — expect no warnings and no errors.
+- [ ] Stop the server by its id — expect 8315 free, and in its log no warnings and no errors.
+- [ ] In `web/`, `npx vitest run src/features/volume` — expect all passed; `npx playwright test e2e/volume.spec.ts` — expect 9 passed.
+- [ ] **Broken on purpose:** in `web/src/features/volume/SlicesView.vue`, read each slice at the next plane, `at: plane + 1` — expect the specs *shows its slices, each the route's…* and *shows its slices alone…* to fail, each slice not the route's. Put it back.
