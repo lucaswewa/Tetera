@@ -53,6 +53,13 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
             component: () => import('./SurfaceRoute.vue'),
             props: true,
           },
+          // The reports' templates (P4.10d‴): the Workspace's, each at its own address.
+          {
+            path: 'reports/:template?',
+            name: 'reports',
+            meta: { tab: 'workspace' },
+            component: () => import('../features/reports/ReportsPage.vue'),
+          },
           // A dataset's results (P4.09b): the Workspace's.
           {
             path: 'results/:dataset',

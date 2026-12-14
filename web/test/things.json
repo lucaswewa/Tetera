@@ -1307,6 +1307,612 @@
           ]
         }
       }
+    },
+    "reports": {
+      "id": "urn:uuid:fbf949a2-d5f4-5f5a-8ba0-bc1336313445",
+      "title": "ReportsThing",
+      "description": "Reports.",
+      "forms": [
+        {
+          "href": "/reports/properties",
+          "op": ["readallproperties"]
+        },
+        {
+          "href": "/reports/actions",
+          "op": ["queryallactions"]
+        }
+      ],
+      "properties": {
+        "templates": {
+          "description": "The templates: Tetera's own, read only, then those saved, each by name.",
+          "title": "The templates: Tetera's own, read only, then those saved, each by name.",
+          "writeOnly": false,
+          "readOnly": true,
+          "type": "array",
+          "items": {
+            "description": "A template, as the Thing lists it.",
+            "type": "object",
+            "properties": {
+              "name": {
+                "description": "Its name.",
+                "type": "string"
+              },
+              "summary": {
+                "description": "What it makes.",
+                "type": "string"
+              },
+              "stock": {
+                "description": "Whether it is one of Tetera's own, read only.",
+                "type": "boolean"
+              },
+              "created": {
+                "description": "When it was first saved; none for a stock one.",
+                "oneOf": [
+                  {
+                    "description": "A moment in UTC, in RFC 3339",
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "changed": {
+                "description": "When it was last changed; none for a stock one.",
+                "oneOf": [
+                  {
+                    "description": "A moment in UTC, in RFC 3339",
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": ["name", "summary", "stock"]
+          },
+          "forms": [
+            {
+              "href": "/reports/templates",
+              "op": ["readproperty"]
+            }
+          ]
+        }
+      },
+      "actions": {
+        "save_template": {
+          "description": "Saves `template` under its name, or changes the saved one of that name, keeping when it\nwas first saved. Refused for a block that no dataset could show, text with a brace alone\nor a name it isn't filled with, a block that names no artifact, or the name of one of\nTetera's own.",
+          "title": "Saves `template` under its name, or changes the saved one of that name, keeping when it",
+          "forms": [
+            {
+              "href": "/reports/save_template",
+              "op": ["invokeaction"]
+            },
+            {
+              "href": "/action_invocations/{id}",
+              "op": ["queryaction", "cancelaction"]
+            }
+          ],
+          "uriVariables": {
+            "id": {
+              "title": "Invocation ID",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "input": {
+            "title": "save_template_input",
+            "type": "object",
+            "properties": {
+              "template": {
+                "description": "A report's template.",
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "description": "Its name.",
+                    "type": "string"
+                  },
+                  "summary": {
+                    "description": "What it makes, in a sentence.",
+                    "default": "",
+                    "type": "string"
+                  },
+                  "title": {
+                    "description": "The report's title, filled from the dataset.",
+                    "type": "string"
+                  },
+                  "blocks": {
+                    "description": "Its blocks, their artifacts by name.",
+                    "type": "array",
+                    "items": {
+                      "description": "A block of a report.",
+                      "oneOf": [
+                        {
+                          "description": "A heading under the report's title: of level 2, a section's, to 6.",
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "const": "heading",
+                              "type": "string"
+                            },
+                            "text": {
+                              "description": "Its text.",
+                              "type": "string"
+                            },
+                            "level": {
+                              "description": "Its level, from 2 to 6.",
+                              "default": 2,
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 255
+                            }
+                          },
+                          "required": ["kind", "text"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "description": "Text in Markdown's subset, its headings under the report's title.",
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "const": "text",
+                              "type": "string"
+                            },
+                            "markdown": {
+                              "description": "The text, in Markdown's subset.",
+                              "type": "string",
+                              "contentMediaType": "text/markdown"
+                            }
+                          },
+                          "required": ["kind", "markdown"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "description": "A table artifact of the dataset's, its first thousand rows at most.",
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "const": "table",
+                              "type": "string"
+                            },
+                            "artifact": {
+                              "description": "The artifact: its id in a report, its name in a template.",
+                              "type": "string"
+                            },
+                            "caption": {
+                              "description": "Its caption: the artifact's name if not given.",
+                              "oneOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": ["kind", "artifact"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "description": "A frame of the dataset, developed as the viewer shows it (P4.10d′): a region of it, if\ngiven, through a look.",
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "const": "frame",
+                              "type": "string"
+                            },
+                            "frame": {
+                              "description": "The frame, from 0.",
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "region": {
+                              "description": "The region of it shown: the whole frame if not given.",
+                              "oneOf": [
+                                {
+                                  "description": "A region of a frame, in its pixels.",
+                                  "type": "object",
+                                  "properties": {
+                                    "x": {
+                                      "description": "Its left side.",
+                                      "type": "integer",
+                                      "minimum": 0
+                                    },
+                                    "y": {
+                                      "description": "Its top.",
+                                      "type": "integer",
+                                      "minimum": 0
+                                    },
+                                    "width": {
+                                      "description": "Its width, 1 at least.",
+                                      "type": "integer",
+                                      "minimum": 0
+                                    },
+                                    "height": {
+                                      "description": "Its height, 1 at least.",
+                                      "type": "integer",
+                                      "minimum": 0
+                                    }
+                                  },
+                                  "required": ["x", "y", "width", "height"],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "look": {
+                              "description": "Its look: each left out as the viewer has it.",
+                              "default": {
+                                "black": null,
+                                "white": null,
+                                "gamma": null
+                              },
+                              "type": "object",
+                              "properties": {
+                                "black": {
+                                  "description": "The value shown as black.",
+                                  "oneOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "white": {
+                                  "description": "The value shown as white.",
+                                  "oneOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "gamma": {
+                                  "description": "The tone curve's γ, above 0: 1 is linear.",
+                                  "oneOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "additionalProperties": false
+                            },
+                            "caption": {
+                              "description": "Its caption: the frame, and its region, if not given.",
+                              "oneOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": ["kind", "frame"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "description": "An image or pyramid artifact of the dataset's, at its largest level that fits (P4.10d′).",
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "const": "image",
+                              "type": "string"
+                            },
+                            "artifact": {
+                              "description": "The artifact: its id in a report, its name in a template.",
+                              "type": "string"
+                            },
+                            "look": {
+                              "description": "Its look.",
+                              "default": {
+                                "black": null,
+                                "white": null,
+                                "gamma": null
+                              },
+                              "type": "object",
+                              "properties": {
+                                "black": {
+                                  "description": "The value shown as black.",
+                                  "oneOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "white": {
+                                  "description": "The value shown as white.",
+                                  "oneOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "gamma": {
+                                  "description": "The tone curve's γ, above 0: 1 is linear.",
+                                  "oneOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "additionalProperties": false
+                            },
+                            "caption": {
+                              "description": "Its caption: the artifact's name if not given.",
+                              "oneOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": ["kind", "artifact"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "description": "Annotations of the dataset's, drawn over the frame they are of (P4.10d′).",
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "const": "annotations",
+                              "type": "string"
+                            },
+                            "artifact": {
+                              "description": "The artifact: its id in a report, its name in a template.",
+                              "type": "string"
+                            },
+                            "look": {
+                              "description": "The frame's look.",
+                              "default": {
+                                "black": null,
+                                "white": null,
+                                "gamma": null
+                              },
+                              "type": "object",
+                              "properties": {
+                                "black": {
+                                  "description": "The value shown as black.",
+                                  "oneOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "white": {
+                                  "description": "The value shown as white.",
+                                  "oneOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "gamma": {
+                                  "description": "The tone curve's γ, above 0: 1 is linear.",
+                                  "oneOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "additionalProperties": false
+                            },
+                            "caption": {
+                              "description": "Its caption: the artifact's name and its frame if not given.",
+                              "oneOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": ["kind", "artifact"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "description": "The user's shapes on a frame of the dataset, measured as the workspace measures them, as\na table (P4.10d′).",
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "const": "measurements",
+                              "type": "string"
+                            },
+                            "frame": {
+                              "description": "The frame, from 0.",
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "caption": {
+                              "description": "Its caption: the frame's if not given.",
+                              "oneOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": ["kind", "frame"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "description": "A chart of a table artifact's column (P4.10d′).",
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "const": "chart",
+                              "type": "string"
+                            },
+                            "artifact": {
+                              "description": "The table: its id in a report, its name in a template.",
+                              "type": "string"
+                            },
+                            "column": {
+                              "description": "The column's name.",
+                              "type": "string"
+                            },
+                            "chart": {
+                              "description": "What it shows of it.",
+                              "oneOf": [
+                                {
+                                  "description": "How many of its values fall in each bin, from its least to its most.",
+                                  "const": "histogram",
+                                  "type": "string"
+                                },
+                                {
+                                  "description": "Its values in its rows' order.",
+                                  "const": "series",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "bins": {
+                              "description": "A histogram's bins, 1 to 100: by Sturges' rule if not given.",
+                              "oneOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "caption": {
+                              "description": "Its caption: the table's name and the column's if not given.",
+                              "oneOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": ["kind", "artifact", "column", "chart"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "description": "An extension's report of the dataset's, its Markdown, its headings under the report's\ntitle (P4.10d″).",
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "const": "report",
+                              "type": "string"
+                            },
+                            "artifact": {
+                              "description": "The artifact: its id in a report, its name in a template.",
+                              "type": "string"
+                            }
+                          },
+                          "required": ["kind", "artifact"],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
+                  }
+                },
+                "required": ["name", "title", "blocks"],
+                "additionalProperties": false
+              }
+            },
+            "required": ["template"],
+            "additionalProperties": false
+          },
+          "output": {
+            "description": "A template, as the Thing lists it.",
+            "title": "save_template_output",
+            "type": "object",
+            "properties": {
+              "name": {
+                "description": "Its name.",
+                "type": "string"
+              },
+              "summary": {
+                "description": "What it makes.",
+                "type": "string"
+              },
+              "stock": {
+                "description": "Whether it is one of Tetera's own, read only.",
+                "type": "boolean"
+              },
+              "created": {
+                "description": "When it was first saved; none for a stock one.",
+                "oneOf": [
+                  {
+                    "description": "A moment in UTC, in RFC 3339",
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "changed": {
+                "description": "When it was last changed; none for a stock one.",
+                "oneOf": [
+                  {
+                    "description": "A moment in UTC, in RFC 3339",
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": ["name", "summary", "stock"]
+          },
+          "synchronous": false
+        }
+      },
+      "events": {}
     }
   }
 }

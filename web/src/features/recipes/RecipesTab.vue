@@ -6,6 +6,7 @@
 // Opening another recipe, or *New recipe*, while the open one has changes asks first (P4.09a‴);
 // one saved under another name goes to that name's address. A saved recipe is run on datasets from
 // its row in the library or from the editor, and the runs made are followed in the pane (P4.09b).
+// The reports' templates are a link away (P4.10d‴).
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { onBeforeRouteUpdate, useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
@@ -118,6 +119,9 @@ function start(): void {
       <h1>{{ t('tabs.workspace.title') }}</h1>
       <RecipeLibrary :recipes="recipes" @begin="begin" @run="run" />
       <RecipeRuns :runs="runs.all" />
+      <p class="elsewhere">
+        <RouterLink :to="{ name: 'reports' }">{{ t('recipes.toReports') }}</RouterLink>
+      </p>
     </template>
     <RecipeEditor v-if="shown" :recipe="shown" :stock="stock" :library="recipes ?? []" @run="run" />
     <p v-else-if="editor.reading" class="waiting" role="status">
@@ -140,6 +144,10 @@ function start(): void {
 </template>
 
 <style scoped>
+.elsewhere {
+  margin: 0;
+}
+
 .waiting {
   color: var(--text-muted);
 }

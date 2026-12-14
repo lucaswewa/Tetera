@@ -58,12 +58,13 @@ pub enum Block {
     },
     /// Text in Markdown's subset, its headings under the report's title.
     Text {
-        /// The text.
+        /// The text, in Markdown's subset.
+        #[schemars(extend("contentMediaType" = "text/markdown"))]
         markdown: String,
     },
     /// A table artifact of the dataset's, its first thousand rows at most.
     Table {
-        /// The artifact's id.
+        /// The artifact: its id in a report, its name in a template.
         artifact: String,
         /// Its caption: the artifact's name if not given.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -86,7 +87,7 @@ pub enum Block {
     },
     /// An image or pyramid artifact of the dataset's, at its largest level that fits (P4.10d′).
     Image {
-        /// The artifact's id.
+        /// The artifact: its id in a report, its name in a template.
         artifact: String,
         /// Its look.
         #[serde(default)]
@@ -97,7 +98,7 @@ pub enum Block {
     },
     /// Annotations of the dataset's, drawn over the frame they are of (P4.10d′).
     Annotations {
-        /// The artifact's id.
+        /// The artifact: its id in a report, its name in a template.
         artifact: String,
         /// The frame's look.
         #[serde(default)]
@@ -117,7 +118,7 @@ pub enum Block {
     },
     /// A chart of a table artifact's column (P4.10d′).
     Chart {
-        /// The table's id.
+        /// The table: its id in a report, its name in a template.
         artifact: String,
         /// The column's name.
         column: String,
@@ -133,7 +134,7 @@ pub enum Block {
     /// An extension's report of the dataset's, its Markdown, its headings under the report's
     /// title (P4.10d″).
     Report {
-        /// The artifact's id.
+        /// The artifact: its id in a report, its name in a template.
         artifact: String,
     },
 }

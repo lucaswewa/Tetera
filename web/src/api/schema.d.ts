@@ -10974,12 +10974,12 @@ export interface components {
             } | {
                 /** @constant */
                 kind: "text";
-                /** @description The text. */
+                /** @description The text, in Markdown's subset. */
                 markdown: string;
             } | {
                 /** @constant */
                 kind: "table";
-                /** @description The artifact's id. */
+                /** @description The artifact: its id in a report, its name in a template. */
                 artifact: string;
                 /** @description Its caption: the artifact's name if not given. */
                 caption?: string | null;
@@ -11020,7 +11020,7 @@ export interface components {
             } | {
                 /** @constant */
                 kind: "image";
-                /** @description The artifact's id. */
+                /** @description The artifact: its id in a report, its name in a template. */
                 artifact: string;
                 /**
                  * @description Its look.
@@ -11043,7 +11043,7 @@ export interface components {
             } | {
                 /** @constant */
                 kind: "annotations";
-                /** @description The artifact's id. */
+                /** @description The artifact: its id in a report, its name in a template. */
                 artifact: string;
                 /**
                  * @description The frame's look.
@@ -11073,7 +11073,7 @@ export interface components {
             } | {
                 /** @constant */
                 kind: "chart";
-                /** @description The table's id. */
+                /** @description The table: its id in a report, its name in a template. */
                 artifact: string;
                 /** @description The column's name. */
                 column: string;
@@ -11086,7 +11086,7 @@ export interface components {
             } | {
                 /** @constant */
                 kind: "report";
-                /** @description The artifact's id. */
+                /** @description The artifact: its id in a report, its name in a template. */
                 artifact: string;
             })[];
         };
@@ -11194,12 +11194,12 @@ export interface components {
                 } | {
                     /** @constant */
                     kind: "text";
-                    /** @description The text. */
+                    /** @description The text, in Markdown's subset. */
                     markdown: string;
                 } | {
                     /** @constant */
                     kind: "table";
-                    /** @description The artifact's id. */
+                    /** @description The artifact: its id in a report, its name in a template. */
                     artifact: string;
                     /** @description Its caption: the artifact's name if not given. */
                     caption?: string | null;
@@ -11240,7 +11240,7 @@ export interface components {
                 } | {
                     /** @constant */
                     kind: "image";
-                    /** @description The artifact's id. */
+                    /** @description The artifact: its id in a report, its name in a template. */
                     artifact: string;
                     /**
                      * @description Its look.
@@ -11263,7 +11263,7 @@ export interface components {
                 } | {
                     /** @constant */
                     kind: "annotations";
-                    /** @description The artifact's id. */
+                    /** @description The artifact: its id in a report, its name in a template. */
                     artifact: string;
                     /**
                      * @description The frame's look.
@@ -11293,7 +11293,7 @@ export interface components {
                 } | {
                     /** @constant */
                     kind: "chart";
-                    /** @description The table's id. */
+                    /** @description The table: its id in a report, its name in a template. */
                     artifact: string;
                     /** @description The column's name. */
                     column: string;
@@ -11306,7 +11306,7 @@ export interface components {
                 } | {
                     /** @constant */
                     kind: "report";
-                    /** @description The artifact's id. */
+                    /** @description The artifact: its id in a report, its name in a template. */
                     artifact: string;
                 })[];
             };

@@ -1,5 +1,5 @@
-// The five props every control takes (ADR-0038), held for each control alike: the fields, the
-// two that toggle, the choosers, and the buttons, which take three.
+// The five props every control takes (ADR-0038), held for each control alike: the fields, lines of
+// text among them (P4.10d‴), the two that toggle, the choosers, and the buttons, which take three.
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
 import { nextTick, type Component } from 'vue'
@@ -10,6 +10,7 @@ import IconButton from './IconButton.vue'
 import NumberField from './NumberField.vue'
 import Select from './Select.vue'
 import Switch from './Switch.vue'
+import TextArea from './TextArea.vue'
 import TextField from './TextField.vue'
 import ToggleGroup from './ToggleGroup.vue'
 
@@ -26,6 +27,7 @@ const keys = () =>
 const CONTROLS: [string, Component, unknown, (input: HTMLInputElement) => Promise<void> | void][] =
   [
     ['TextField', TextField, 'a', () => undefined],
+    ['TextArea', TextArea, 'a', () => undefined],
     [
       'NumberField',
       NumberField,
@@ -39,7 +41,7 @@ const CONTROLS: [string, Component, unknown, (input: HTMLInputElement) => Promis
 describe.each(CONTROLS)('%s', (_, control, value, commit) => {
   const show = (props: Record<string, unknown>) =>
     mount(control, { props: { modelValue: value, ...props }, global: { plugins: [keys()] } }).get(
-      'input',
+      'input, textarea',
     )
 
   it('takes the five props', () => {
@@ -61,7 +63,7 @@ describe.each(CONTROLS)('%s', (_, control, value, commit) => {
 
   it('tells a new value as v-model', async () => {
     const mounted = mount(control, { props: { modelValue: value }, global: { plugins: [keys()] } })
-    const input = mounted.get('input')
+    const input = mounted.get<HTMLInputElement>('input, textarea')
     await input.setValue(typeof value === 'number' ? '2' : 'b')
     await commit(input.element)
     expect(mounted.emitted('update:modelValue')?.at(-1)).toEqual([

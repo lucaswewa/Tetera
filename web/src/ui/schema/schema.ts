@@ -28,7 +28,9 @@ export interface Named {
 }
 
 type Kind =
-  | { readonly kind: 'switch' | 'text' | 'json' }
+  | { readonly kind: 'switch' | 'json' }
+  /** Text: of several lines, for Markdown (P4.10d‴), or one. */
+  | { readonly kind: 'text'; readonly lines: boolean }
   | {
       readonly kind: 'number'
       readonly whole: boolean
@@ -60,6 +62,9 @@ const isSchema = (value: unknown): value is Schema =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 const schemas = (value: unknown): Schema[] => (Array.isArray(value) ? value.filter(isSchema) : [])
 const number = (value: unknown) => (typeof value === 'number' ? value : undefined)
+
+/** What a string of Markdown says it is (P4.10d‴): it is typed in lines. */
+const MARKDOWN = 'text/markdown'
 
 /** Units as a name ends in them. */
 const UNITS: Record<string, string> = { um: 'µm', um2: 'µm²', ms: 'ms', s: 's', px: 'px', deg: '°' }
@@ -152,7 +157,7 @@ export function read(root: Schema): Field {
       case 'boolean':
         return { kind: 'switch' }
       case 'string':
-        return { kind: 'text' }
+        return { kind: 'text', lines: schema.contentMediaType === MARKDOWN }
       case 'integer':
       case 'number': {
         const [min, max] = [number(schema.minimum), number(schema.maximum)]
@@ -178,12 +183,16 @@ export function read(root: Schema): Field {
   function fieldOf(given: Schema, name: string, within: readonly string[]): Field {
     let [schema, inside] = resolved(given, within)
     let unset: 'null' | undefined
-    const any = schemas(schema.anyOf)
-    const some = any.filter((one) => one.type !== 'null')
-    if (some.length === 1 && any.length === 2) {
-      // Null, or what the other is: what is said beside the two is said of it.
-      const beside = { ...schema, anyOf: undefined }
-      ;[schema, inside] = resolved({ ...some[0]!, ...beside }, inside)
+    // Null, or what the other is, as schemars says it, `anyOf`, or a Thing's description, `oneOf`
+    // (P4.10d‴): what is said beside the two is said of it.
+    const pair = (['anyOf', 'oneOf'] as const).find((key) => {
+      const all = schemas(schema[key])
+      return all.length === 2 && all.filter((one) => one.type === 'null').length === 1
+    })
+    if (pair !== undefined) {
+      const { [pair]: two, ...beside } = schema
+      const some = schemas(two).find((one) => one.type !== 'null')!
+      ;[schema, inside] = resolved({ ...some, ...beside }, inside)
       unset = 'null'
     } else if (Array.isArray(schema.type) && schema.type.includes('null')) {
       const types = schema.type.filter((type) => type !== 'null')

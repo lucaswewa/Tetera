@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-13
-- Phase: P4.10a; amended in P4.10d (2026-12-14): a report's page, decisions 8 to 12; in P4.10d′ (2026-12-14): its figures, 13 to 17; in P4.10d″ (2026-12-14): templates and the job, 18 to 22
+- Phase: P4.10a; amended in P4.10d (2026-12-14): a report's page, decisions 8 to 12; in P4.10d′ (2026-12-14): its figures, 13 to 17; in P4.10d″ (2026-12-14): templates and the job, 18 to 22; in P4.10d‴ (2026-12-14): templates edited, 23 to 27
 
 ## Context
 
@@ -74,6 +74,14 @@
 21. **The `reports` Thing** lists the templates, Tetera's first; reads, saves and deletes them, refusing Tetera's own names; and makes a report of a dataset from one, `make`, as a compute job that the `jobs` Thing follows and cancels. Its result is the report, a `report` artifact holding `report.html`, named by the template's title, its maker `reports.make` and the template's name.
 22. **A report is made a block at a time** and kept once it is whole: the job is told before each block and can be stopped there, and nothing is written until the last is made. A report cancelled, or one whose block fails, keeps nothing.
 
+### Templates edited (P4.10d‴)
+
+23. **The reports page is the Workspace's,** at `#/reports/<template>`, reached from its recipes, the rail marking the Workspace: a library of the templates, Tetera's own and then the user's, with when each changed, read every 5 s; and an editor of the one open. Tetera's own open as the user's do, to be saved as another; they can't be saved under their name, or deleted.
+24. **A block's form is drawn from the server's schema,** the `reports` Thing's `save_template` input, by the forms the recipes' parameters have (P4.07c): its fields, their hints and what may be left out. A limit is said in its field's hint and checked by the server when the template is saved, not put in the schema: teta-wot would refuse what breaks it before the Thing could say why. A text's Markdown is `contentMediaType: text/markdown`, which the form gives lines (`ui/TextArea`). An `Option` is `oneOf` it and null in a Thing's description, as `anyOf` is in a node's: both may be left unset.
+25. **A block is added of a kind, at the end, and moved by its buttons or by Alt and an arrow,** the focus going with it, on the same button while it can, else the block's first field; removed, the focus goes to the block that takes its place, or to *Add a block*. A kind's block begins with what it needs left empty, and the form says what it lacks; a block that lacks anything is not an edit.
+26. **Every change is one step to undo,** as the recipes' are (P4.09a), and one history serves both, moved to `ui/history.ts`. A line of text is one change as it is left, or as its block is moved or removed, not a change a letter; what is chosen, switched or committed is one at once. Ctrl+Z undoes, and Ctrl+Shift+Z or Ctrl+Y redo, except in a text field, whose own they are.
+27. **What isn't saved isn't lost without asking:** opening another template, beginning one, or leaving the page asks first, the browser asking too before a reload or a close. Saving says why it can't (a name that is empty, malformed, taken or Tetera's own, or nothing changed); what the server refuses is shown in its words.
+
 ## Consequences
 
 - **Gains:**
@@ -84,6 +92,7 @@
   - Nothing a report says can run, in its frame or out of it: its text is escaped as it is made, and its frame and its policy run nothing even if it weren't.
   - A report's figures are what the viewer and the workspace showed: the same development, looks and measures.
   - A template is made of any dataset, the blocks it can't show said, not refused.
+  - A block's form is the server's schema: a field the server adds, or a hint it changes, reaches the page with no change to it.
 - **Costs:**
   - A save writes a whole artifact, however small the change: the tools save when a shape is let go, not as it moves.
   - Two copies of the geometry, in Rust and TypeScript, held together by tests of the same shapes.
@@ -96,6 +105,8 @@
   - Labels are left out over more than 100 shapes, where they would hide the picture.
   - A template names its artifacts as an extension names them: an extension that names its table otherwise isn't shown by *Recognition's summary*.
   - A brace in a template's text is written twice.
+  - Two editors of the same shape, the recipes' and the templates': their stores are copies, but for what each saves.
+  - What a block lacks is said, but not refused by the form: a template is checked whole when it is saved. A limit, as a chart's bins, is refused then, not at its field.
 - **To watch:**
   - A frame's intensity in its developed units, not the camera's: the raw values aren't offered.
   - A table whose points aren't the frame's: a count is only as good as the table's frame.
@@ -103,6 +114,7 @@
   - A report's page near 64 MiB, its pictures in it: how a browser's frame and its print take one.
   - A series of a column whose rows aren't in an order that means anything draws a band, not a line: the chart shows what it is given.
   - A dataset's name with Markdown's marks in it, filled into a template's text, is read as Markdown.
+  - A template edited in two pages at once: the last save wins; the library shows when it changed.
 
 ## Alternatives considered
 
@@ -123,6 +135,11 @@
 - **A template language,** with conditions and loops (minijinja, as OScope's): a new dependency, and a template that is code; a list of blocks is what the reports page edits (P4.10d‴).
 - **A template refused for a dataset without its artifacts:** *Recognition's summary* couldn't be made of a capture, and the user would learn why only by its failing.
 - **A report written as it is made,** each block to the file: a cancel would have to remove what was written, and a reader could find it half made.
+- **Forms for each kind of block written by hand:** a second copy of what the server says of a block, its limits and hints, to keep in step with it.
+- **Limits in the schema** (`minimum`, `maximum`): the form would refuse them at the field, but teta-wot checks an action's input against its schema first, and a block, one of nine, breaking one is refused with a line for each kind, not the Thing's one sentence.
+- **A template edited as JSON:** what the recipes' page shows beside its editor, but not a way to make one.
+- **Blocks dragged to move them:** a pointer only; buttons and keys do it for everyone, as the recipes' steps are moved.
+- **A letter typed one step to undo:** undo would go back a letter at a time.
 
 ## References
 

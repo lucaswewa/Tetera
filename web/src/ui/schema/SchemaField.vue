@@ -8,6 +8,7 @@ import Field from '../Field.vue'
 import NumberField from '../NumberField.vue'
 import Select from '../Select.vue'
 import Switch from '../Switch.vue'
+import TextArea from '../TextArea.vue'
 import TextField from '../TextField.vue'
 import { FORM } from './context'
 import JsonText from './JsonText.vue'
@@ -124,6 +125,11 @@ const describedBy = computed(
       :placeholder="placeholder"
       @refused="form.unsettled.add(own)"
       @settled="form.unsettled.delete(own)"
+    />
+    <TextArea
+      v-else-if="field.kind === 'text' && field.lines"
+      v-model="text"
+      :placeholder="placeholder"
     />
     <TextField v-else-if="field.kind === 'text'" v-model="text" :placeholder="placeholder" />
     <JsonText

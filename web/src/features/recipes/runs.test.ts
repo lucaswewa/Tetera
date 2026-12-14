@@ -201,6 +201,7 @@ async function app(made = world(), path = '/workspace/developed') {
     routes: [
       { path: '/workspace/:recipe?', name: 'workspace', component: RecipesTab },
       { path: '/results/:dataset', name: 'results', component: ResultsPage, props: true },
+      { path: '/reports', name: 'reports', component: { render: () => null } },
     ],
   })
   await router.push(path)

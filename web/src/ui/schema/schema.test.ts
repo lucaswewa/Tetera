@@ -37,7 +37,10 @@ const AT: Schema = {
 describe('a schema read', () => {
   it('gives each type its kind', () => {
     expect(one({ type: 'boolean' }).kind).toBe('switch')
-    expect(one({ type: 'string' }).kind).toBe('text')
+    expect(one({ type: 'string' })).toMatchObject({ kind: 'text', lines: false })
+    const markdown = { type: 'string', contentMediaType: 'text/markdown' }
+    expect(one(markdown)).toMatchObject({ kind: 'text', lines: true })
+    expect(one({ ...markdown, contentMediaType: 'text/plain' })).toHaveProperty('lines', false)
     expect(one({ type: 'number' })).toMatchObject({ kind: 'number', whole: false })
     expect(one({ type: 'integer', minimum: 1, maximum: 9 })).toMatchObject({
       kind: 'number',
@@ -162,6 +165,17 @@ describe('a schema read', () => {
     expect(one({ type: ['string', 'null'] }, { required: [] })).toHaveProperty('unset', 'null')
     const three = { anyOf: [{ type: 'string' }, { type: 'number' }, { type: 'null' }] }
     expect(one(three).kind).toBe('json')
+  })
+
+  it('may be unset by a oneOf of it and null, as a Thing’s description says it', () => {
+    const bins = { type: 'integer', minimum: 1, maximum: 100 }
+    const said = { description: 'Its bins.', oneOf: [bins, { type: 'null' }] }
+    expect(one(said)).toMatchObject({ kind: 'number', whole: true, min: 1, max: 100 })
+    expect(one(said)).toMatchObject({ unset: 'null', hint: 'Its bins.' })
+    const either = { oneOf: [{ const: 'a' }, { oneOf: [{ const: 'b' }, { const: 'c' }] }] }
+    expect(one({ oneOf: [either, { type: 'null' }] })).toMatchObject({ kind: 'choice' })
+    expect(one({ oneOf: [{ type: 'null' }, { type: 'null' }] }).kind).toBe('json')
+    expect(one({ oneOf: [{ type: 'string' }, { type: 'number' }] })).not.toHaveProperty('unset')
   })
 
   it('has those required first, in the order they were declared, then the rest', () => {

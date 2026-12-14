@@ -1,13 +1,16 @@
-// A recipe's history (P4.09a): undone and redone, a new edit forgetting what was undone, an edit
-// that changes nothing not one, and a hundred recipes deep.
+// The history of what is edited as a whole (P4.09a, P4.10d‴): undone and redone, a new edit
+// forgetting what was undone, an edit that changes nothing not one, a hundred edits deep, and
+// whatever is kept in it, a value that is falsy too.
 import { describe, expect, it } from 'vitest'
-import { recipeOf } from '../../../test/recipes'
 import { begun, DEPTH, did, redone, undone } from './history'
-import { named } from './recipe'
 
-const start = recipeOf({ nodes: [], outputs: {} })
+interface Named {
+  readonly name: string
+}
+const start: Named = { name: 'r' }
+const named = (_: Named, name: string): Named => ({ name })
 
-describe('a recipe’s history', () => {
+describe('a history', () => {
   it('undoes and redoes, and a new edit forgets what was undone', () => {
     let h = begun(start)
     expect(undone(h)).toBe(h)
@@ -34,7 +37,7 @@ describe('a recipe’s history', () => {
     expect(did(h, (r) => r)).toBe(h)
   })
 
-  it('reaches a hundred recipes back, and no further', () => {
+  it('reaches a hundred edits back, and no further', () => {
     expect(DEPTH).toBe(100)
     let h = begun(start)
     for (let i = 1; i <= DEPTH + 5; i++) h = did(h, (r) => named(r, `${i}`))
@@ -45,5 +48,14 @@ describe('a recipe’s history', () => {
     for (let i = 0; i < DEPTH + 5; i++) h = redone(h)
     expect(h.now.name).toBe(`${DEPTH + 5}`)
     expect(h.past).toHaveLength(DEPTH)
+  })
+
+  it('undoes back to a value that is falsy, and redoes from it', () => {
+    let h = did(begun<number | undefined>(undefined), () => 0)
+    h = did(h, () => 1)
+    h = undone(undone(h))
+    expect([h.now, h.past, h.future]).toEqual([undefined, [], [0, 1]])
+    h = redone(h)
+    expect([h.now, h.past, h.future]).toEqual([0, [undefined], [1]])
   })
 })
