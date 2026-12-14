@@ -33,6 +33,12 @@ const fake = vi.hoisted(() => {
     viewportToImageZoom(zoom: number) {
       return zoom * 0.5
     }
+    imageToViewportZoom(zoom: number) {
+      return zoom * 2
+    }
+    imageToViewportCoordinates(x: number, y: number) {
+      return { x: x / 1_000, y: y / 1_000 }
+    }
   }
   interface Added {
     readonly options: { tileSource: Record<string, unknown>; [name: string]: unknown }
@@ -45,6 +51,8 @@ const fake = vi.hoisted(() => {
     /** How near the view is, as the library says it; and each time the drawing's smoothing was
      * turned on or off. */
     zoom = 3
+    /** The view's bounds, the whole picture's as `home` shows it unless changed. */
+    bounds = { x: 0, y: -0.1, width: 1, height: 0.8 }
     readonly smoothing: boolean[] = []
     readonly drawer = {
       setImageSmoothingEnabled: (smooth: boolean) => this.smoothing.push(smooth),
@@ -66,7 +74,12 @@ const fake = vi.hoisted(() => {
       },
       deltaPointsFromPixels: ({ x, y }: { x: number; y: number }) => ({ x: x / 100, y: y / 100 }),
       goHome: () => this.calls.push(['home']),
+      panTo: ({ x, y }: { x: number; y: number }) => this.calls.push(['panTo', x, y]),
+      zoomTo: (zoom: number) => this.calls.push(['zoomTo', zoom]),
+      applyConstraints: () => this.calls.push(['constrained']),
       getZoom: () => this.zoom,
+      getBounds: () => this.bounds,
+      getHomeBounds: () => ({ x: 0, y: -0.1, width: 1, height: 0.8 }),
       pixelFromPoint: () => ({ x: 12, y: 34 }),
     }
     constructor(readonly options: Record<string, unknown>) {
@@ -264,6 +277,58 @@ describe('deep zoom', () => {
     // The picture's corner at (12, 34), 1.5 CSS pixels to its pixel.
     viewer.raise('canvas-click', { quick: true, position: { x: 42, y: 49 } })
     expect(told.picked).toEqual([[{ x: 20, y: 10 }, 1.5]])
+  })
+
+  it('shows the whole picture whole again as its box changes size, but not a nearer view', () => {
+    const { viewer } = wrapped()
+    // Whole as the box changes: whole again once the library has resized the view.
+    viewer.raise('update-viewport')
+    viewer.raise('resize')
+    viewer.bounds = { x: 0.05, y: -0.05, width: 0.9, height: 0.7 }
+    viewer.calls.length = 0
+    viewer.raise('update-viewport')
+    expect(viewer.calls).toEqual([['home']])
+    // Once.
+    viewer.calls.length = 0
+    viewer.raise('update-viewport')
+    expect(viewer.calls).toEqual([])
+    // Nearer, or moved, as the box changes: as the library leaves it.
+    for (const bounds of [
+      { x: 0.2, y: 0.1, width: 0.5, height: 0.4 },
+      { x: 0.1, y: -0.1, width: 1, height: 0.8 },
+    ]) {
+      viewer.bounds = bounds
+      viewer.raise('update-viewport')
+      viewer.raise('resize')
+      viewer.raise('update-viewport')
+      expect(viewer.calls).toEqual([])
+    }
+  })
+
+  it('looks at a box of the picture, nearer if it is too small to see', async () => {
+    const { zoom, viewer, added, full } = wrapped()
+    const small = { left: 100, top: 200, right: 120, bottom: 232 }
+    // Before the picture is placed: nowhere to look.
+    zoom.look(small)
+    expect(viewer.calls).toEqual([])
+    zoom.show(layer(0), [], [])
+    await flushPromises()
+    added(0)
+    await full(0)
+    // 1.5 CSS pixels to the picture's: 32 of its pixels are 48, brought to 64.
+    zoom.look(small)
+    expect(viewer.calls).toEqual([
+      ['panTo', 0.11, 0.216],
+      ['zoomTo', (64 / 32) * 2],
+      ['constrained'],
+    ])
+    viewer.calls.length = 0
+    zoom.look({ left: 0, top: 0, right: 10, bottom: 43 })
+    expect(viewer.calls).toEqual([['panTo', 0.005, 0.0215], ['constrained']])
+    viewer.calls.length = 0
+    // A point, its side taken as a pixel.
+    zoom.look({ left: 5, top: 5, right: 5, bottom: 5 })
+    expect(viewer.calls).toEqual([['panTo', 0.005, 0.005], ['zoomTo', 128], ['constrained']])
   })
 
   it('gives a small picture all its levels', async () => {

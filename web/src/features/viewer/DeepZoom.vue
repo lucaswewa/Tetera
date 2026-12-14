@@ -7,7 +7,7 @@
 import { onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useApi } from '../../api/client'
 import type { Picture } from '../../api/media'
-import { openDeepZoom, type Layer, type Size, type View } from './deepZoom'
+import { openDeepZoom, type Box, type Layer, type Size, type View } from './deepZoom'
 
 const props = defineProps<{
   label: string
@@ -98,6 +98,8 @@ defineExpose({
   nearer: () => zoom?.zoomBy(NEARER),
   farther: () => zoom?.zoomBy(1 / NEARER),
   whole: () => zoom?.home(),
+  /** `box`, of the picture's pixels, in the middle of the view, near enough to see (P4.10b′). */
+  look: (box: Box) => zoom?.look(box),
 })
 </script>
 

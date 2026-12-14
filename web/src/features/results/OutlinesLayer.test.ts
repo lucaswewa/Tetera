@@ -311,6 +311,8 @@ describe('the outlines over a frame', () => {
     const after = page().calls.slice(page().calls.findLastIndex(([name]) => name === 'drawImage'))
     expect(after).toContainEqual(['moveTo', 100, 50])
     expect(after).toContainEqual(['strokeStyle', 'pink'])
+    // Over the whole, not in its place (P4.10b′'s manual run).
+    expect(after.map(([name]) => name)).not.toContain('clearRect')
     await wrapper.setProps({ chosen: { artifact: 'other', index: 1 } })
     await frame()
     const none = page().calls.slice(page().calls.findLastIndex(([name]) => name === 'drawImage'))

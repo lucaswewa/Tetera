@@ -31,6 +31,7 @@ const stub = vi.hoisted(() => ({
   nearer: (() => undefined) as () => void,
   farther: (() => undefined) as () => void,
   whole: (() => undefined) as () => void,
+  look: (() => undefined) as (box: object) => void,
 }))
 vi.mock('./DeepZoom.vue', () => ({
   default: defineComponent({
@@ -47,6 +48,7 @@ vi.mock('./DeepZoom.vue', () => ({
         nearer: () => stub.nearer(),
         farther: () => stub.farther(),
         whole: () => stub.whole(),
+        look: (box: object) => stub.look(box),
       })
       return () =>
         h('div', { class: 'deep', tabindex: 0 }, [
@@ -518,6 +520,15 @@ describe('what lies over a frame', () => {
       // In the pane, after what lies over the frame and before the zoom's buttons.
       const order = [...shown.element.querySelectorAll('.tools, .zoom')].map((one) => one.className)
       expect(order).toEqual(['tools', 'zoom'])
+    })
+
+    it('looks at a box of the frame as it asks', async () => {
+      const looked: object[] = []
+      stub.look = (box) => looked.push(box)
+      const { shown } = await viewer('1', world(), Holder)
+      const box = { left: 1, top: 2, right: 3, bottom: 4 }
+      ;(shown.findComponent(ViewerPage).vm as unknown as { look: (box: object) => void }).look(box)
+      expect(looked).toEqual([box])
     })
 
     it('gives it the picture’s keys before the picture acts on them', async () => {

@@ -186,7 +186,6 @@ export type Pen = Pick<
   | 'stroke'
   | 'strokeText'
   | 'fillText'
-  | 'clearRect'
   | 'lineWidth'
   | 'lineJoin'
   | 'strokeStyle'
@@ -216,10 +215,10 @@ export interface Drawn {
   readonly chosen?: number
 }
 
-/** Draws on `pen`, an element `width` by `height` CSS pixels, the outlines of `sets` that lie in
- * `view`: a light line on a dark halo, as the shapes drawn by hand are, those too small to see as
- * dots, and those large enough labelled; the one chosen of each set in the chosen colour. Gives
- * how many it drew. */
+/** Draws on `pen`, an element `width` by `height` CSS pixels, over what it holds, the outlines of
+ * `sets` that lie in `view`: a light line on a dark halo, as the shapes drawn by hand are, those
+ * too small to see as dots, and those large enough labelled; the one chosen of each set in the
+ * chosen colour. Gives how many it drew. */
 export function draw(
   pen: Pen,
   sets: readonly Drawn[],
@@ -227,7 +226,6 @@ export function draw(
   [width, height]: Point,
   ink: Ink,
 ): number {
-  pen.clearRect(0, 0, width, height)
   const box = seen(view, width, height)
   const { x, y, scale } = view
   const at = ([px, py]: Point) => [x + px * scale, y + py * scale] as const

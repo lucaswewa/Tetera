@@ -979,3 +979,26 @@ The owner runs this. The agent ran it once at P4.08c′, from a script driving C
 - [ ] Stop the server by its id — expect 8314 free, and in its log no warnings and no errors.
 - [ ] In `web/`, `npx vitest run src/features/results src/features/viewer` — expect all passed; `npx playwright test e2e/outlines.spec.ts` — expect 4 passed.
 - [ ] **Broken on purpose:** in `web/src/features/results/outlines.ts`, shift `seen`'s box by a field of view: `left: (width - x) / scale` and `right: (2 * width - x) / scale` — expect the culling's, the drawing's, the layer's and the counts' units to fail, and the spec *are all drawn across the frame* to find 0 drawn of 240. Put it back.
+
+## P4.10b′: Recognition's table, and its summary
+
+- **Prerequisites:** the server and the fixture extensions built, `cargo build -p tetera-server -p ext-fixture-artifacts -p ext-fixture-workflow`, and the app, `npm run build` in `web/`.
+- [ ] A server on 8315 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, serving `web/dist`, its process's id kept.
+- [ ] Install the artifacts' fixture extension (`POST /extensions/packages`, packed as `web/e2e/extension.ts` packs it), then stop the server by its id and start it again on the same data root.
+- [ ] Make a project *Kidney*, and capture a frame into it as *cortex* (`capture.capture`, single). Save a recipe that develops the frame and has `fixture.makes` make a table *nuclei* of columns *nucleus*, *x* and *y* in px and *area* in px², annotations *outlines* of 2,000 circles of 20 points and sizes that differ, in a grid across the frame, labelled from 1, the table's rows theirs, and a report *summary* that shows both. Run it on *cortex* (`pipeline.run`), and wait for its result.
+- [ ] Open `http://127.0.0.1:8315/#/gallery`, then *cortex*, then *View* — expect under the picture *Measurements* alone, no switch.
+- [ ] Choose *outlines* under *Over it* — expect under the picture a switch of *Measurements*, *nuclei* and *summary*, *Measurements* chosen, and the measurements' table as before.
+- [ ] Choose *nuclei* — expect a table headed *nucleus*, *x (px)*, *y (px)*, *area (px²)*; *Rows 1 to 100 of 2,000*; the rows from 1, each number a button; the numbers to four figures.
+- [ ] Press *The rows after* twice, then *The rows before* — expect rows 101 to 200.
+- [ ] Press *area (px²)* — expect the smallest first, its heading's arrow up; again — the largest first, the arrow down; *Rows 1 to 100 of 2,000* still.
+- [ ] Press the first row's number — expect the view centred on its circle, the circle some 64 CSS pixels across and drawn in the accent colour, and the row marked.
+- [ ] Zoom out (press 0), and click another circle — expect its row marked, on its page, scrolled to; *nuclei* chosen in the switch.
+- [ ] Zoom in until the circles are wider than 64 CSS pixels, then press another row's number — expect the view centred on its circle at the same scale.
+- [ ] Tab from the picture to the table — expect the switch, the headings, the scroll region and each row's number reached in order, each with a visible focus; Enter on a number shows its circle.
+- [ ] Choose *summary* — expect its Markdown as the text it is, its lines kept.
+- [ ] Choose *Measurements*, draw a box with the shapes' tools and save it — expect it measured in its table as before.
+- [ ] Unchoose *outlines* — expect the switch gone, and the measurements shown.
+- [ ] Switch the theme to dark, choose *outlines* and *nuclei*, and press a row's number — expect the table, its marked row and its focus as clear.
+- [ ] Stop the server by its id — expect 8315 free, and in its log no warnings and no errors.
+- [ ] In `web/`, `npx vitest run src/features/results src/features/viewer` — expect all passed; `npx playwright test e2e/outlines.spec.ts` — expect 9 passed.
+- [ ] **Broken on purpose:** in `web/src/features/results/useOutlines.ts`, match a row to the next outline: `all.findIndex((one) => one.label === label) + 1` — expect the units of choosing by a label to fail, and the spec *a row centres the view on its outline* to find the next outline chosen. Put it back.

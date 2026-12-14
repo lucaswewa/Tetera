@@ -173,8 +173,9 @@ async function labelled(page: Page) {
 }
 
 /** A capture in Kidney, and its result by a recipe whose fixture finds in it `n` outlines, circles
- * of 20 points in a grid across the frame, numbered from 1. */
-async function found(page: Page, n: number) {
+ * of 20 points in a grid across the frame, numbered from 1; `tabled`, of sizes that differ, with
+ * a table of them and a report that shows both. */
+async function found(page: Page, n: number, { tabled = false } = {}) {
   await act(page, '/datasets/create_project', { name: 'Kidney' })
   await act(page, '/camera/start_streaming', {})
   await act(page, '/stage/move_to', { x: 2000, y: 2000, z: 1002 })
@@ -194,13 +195,49 @@ async function found(page: Page, n: number) {
   const [dx, dy] = [width / across, height / Math.ceil(n / across)]
   const shapes = Array.from({ length: n }, (_, k) => {
     const [cx, cy] = [dx * ((k % across) + 0.5), dy * (Math.floor(k / across) + 0.5)]
-    const r = Math.min(dx, dy) * 0.3
+    const r = Math.min(dx, dy) * (tabled ? 0.2 + 0.015 * ((k * 7) % 10) : 0.3)
     const points = Array.from({ length: 20 }, (_, j) => [
       cx + r * Math.cos((Math.PI * j) / 10),
       cy + r * Math.sin((Math.PI * j) / 10),
     ])
-    return { at: { shape: 'polygon', points }, label: String(k + 1) }
+    return { at: { shape: 'polygon', points }, label: String(k + 1), cx, cy, r }
   })
+  const table = {
+    artifact: {
+      name: 'nuclei',
+      contents: {
+        kind: 'table',
+        columns: [
+          { name: 'nucleus', type: 'integer' },
+          { name: 'x', type: 'number', unit: 'px' },
+          { name: 'y', type: 'number', unit: 'px' },
+          { name: 'area', type: 'number', unit: 'px²' },
+        ],
+        rows: shapes.map(({ cx, cy, r }, k) => [k + 1, cx, cy, Math.PI * r * r]),
+      },
+    },
+  }
+  const report = {
+    artifact: {
+      name: 'summary',
+      contents: {
+        kind: 'report',
+        markdown: `# Nuclei in cortex\n\n${n.toLocaleString('en')} found, each outlined and measured.\n\nThe table gives each nucleus's middle and area, in pixels.\n`,
+        shows: ['#0', '#1'],
+      },
+    },
+  }
+  const outlines = {
+    artifact: {
+      name: 'outlines',
+      contents: {
+        kind: 'annotations',
+        width,
+        height,
+        shapes: shapes.map(({ at, label }) => ({ at, label })),
+      },
+    },
+  }
   const recipe = {
     name: 'found',
     inputs: { raw: { kind: 'raw' } },
@@ -209,16 +246,7 @@ async function found(page: Page, n: number) {
       {
         id: 'found',
         node: 'fixture.makes',
-        params: {
-          make: [
-            {
-              artifact: {
-                name: 'outlines',
-                contents: { kind: 'annotations', width, height, shapes },
-              },
-            },
-          ],
-        },
+        params: { make: tabled ? [table, outlines, report] : [outlines] },
         inputs: { image: 'rgb.image' },
       },
     ],
@@ -513,6 +541,52 @@ async function shown(page: Page) {
 }
 
 const PAGES: Record<string, Record<string, Shot>> = {
+  'p4.10b2': {
+    // The run's table under the picture, sorted by area, largest first; the first row of its
+    // second page, from the frame's middle, shown: the view centred on its outline, and near
+    // enough to see.
+    row: {
+      route: '#/gallery',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await page.emulateMedia({ reducedMotion: 'reduce' })
+        await found(page, 2_000, { tabled: true })
+        await viewing(page, 'cortex')
+        await page.locator('[data-layer="outlines"]').getByRole('checkbox').click()
+        const under = page.getByRole('group', { name: 'Under the picture' })
+        await under.getByRole('button', { name: 'nuclei' }).click()
+        const area = page.getByRole('button', { name: 'area (px²)' })
+        await area.click()
+        await area.click()
+        await page.locator('thead th[aria-sort="descending"]').waitFor()
+        await page.getByRole('button', { name: 'The rows after' }).click()
+        await page.locator('tbody tr[data-key="1008"]').waitFor()
+        await page.locator('tbody th button').first().click()
+        await page.locator('canvas.outlines[data-chosen]').waitFor()
+        await shown(page)
+        await page.locator('.status-indicator[data-level="ok"]').waitFor({ timeout: 60_000 })
+        await closeNotices(page)
+        await page.mouse.move(0, 0)
+      },
+    },
+    // The run's summary under the picture: its report, as the text it is until P4.10d.
+    summary: {
+      route: '#/gallery',
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await page.emulateMedia({ reducedMotion: 'reduce' })
+        await viewing(page, 'cortex')
+        await page.locator('[data-layer="outlines"]').getByRole('checkbox').click()
+        const under = page.getByRole('group', { name: 'Under the picture' })
+        await under.getByRole('button', { name: 'summary' }).click()
+        await page.locator('pre.scroll').waitFor()
+        await page.locator('canvas.outlines[data-drawn="2000"]').waitFor()
+        await page.locator('.status-indicator[data-level="ok"]').waitFor({ timeout: 60_000 })
+        await closeNotices(page)
+        await page.mouse.move(0, 0)
+      },
+    },
+  },
   'p4.10b': {
     // A frame's 2,000 outlines found, drawn across it, and their counts in the view and the frame.
     whole: {
@@ -1974,7 +2048,7 @@ const PAGES: Record<string, Record<string, Shot>> = {
 }
 
 /** The phases whose pictures run the fixture extension's workflow. */
-const FIXTURE: ReadonlySet<string> = new Set(['p4.04b2', 'p4.07c2', 'p4.08b3', 'p4.10b'])
+const FIXTURE: ReadonlySet<string> = new Set(['p4.04b2', 'p4.07c2', 'p4.08b3', 'p4.10b', 'p4.10b2'])
 
 const THEMES = ['light', 'dark'] as const
 

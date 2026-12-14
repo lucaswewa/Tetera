@@ -34,6 +34,7 @@ vi.mock('./deepZoom', () => ({
       zoomAt: call('zoomAt'),
       panBy: call('panBy'),
       home: call('home'),
+      look: call('look'),
       close: () => undefined,
     }
   },
@@ -119,6 +120,14 @@ describe('the picture', () => {
     expect(shown.find('.over').exists()).toBe(true)
     given().zoomAt(1.2, 30, 40)
     expect(wrapper.calls).toEqual([['zoomAt', 1.2, 30, 40]])
+  })
+
+  it('looks at a box of the picture, as the page that holds it asks', () => {
+    const { shown } = zoomed()
+    wrapper.calls.length = 0
+    const box = { left: 1, top: 2, right: 3, bottom: 4 }
+    ;(shown.vm as unknown as { look: (box: object) => void }).look(box)
+    expect(wrapper.calls).toEqual([['look', box]])
   })
 
   it('tells where it was clicked, and at what scale', () => {

@@ -26,6 +26,14 @@ export interface Size {
   readonly height: number
 }
 
+/** A box of the picture's pixels: its left, top, right and bottom. */
+export interface Box {
+  readonly left: number
+  readonly top: number
+  readonly right: number
+  readonly bottom: number
+}
+
 /** What the viewer tells. */
 export interface Told {
   view: (view: View) => void
@@ -64,6 +72,9 @@ const COARSEST = 8
 /** How many tiles are asked for at once: fewer than the six calls a browser makes of a server, so
  * that a Halt never waits behind them. */
 const AT_ONCE = 4
+
+/** The least side, CSS pixels, a box looked at is drawn at: one smaller is brought nearer. */
+export const SEEN = 64
 
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
@@ -110,7 +121,21 @@ export function openDeepZoom(element: HTMLElement, api: Api, told: Told, still: 
 
   /** Whether the pictures are drawn smoothly: as the library starts. */
   let smooth = true
+  /** Whether the view is the whole picture, as `home` shows it; and whether it was as the
+   * viewer's box last changed size. The library keeps a view's width as its box changes, so a
+   * whole picture in a box made shorter would lose its top and bottom: it is shown whole again
+   * (P4.10b′). */
+  let whole = false
+  let wasWhole = false
+  viewer.addHandler('resize', () => (wasWhole ||= whole))
   const tell = () => {
+    if (wasWhole) {
+      wasWhole = false
+      viewer.viewport.goHome(true)
+    }
+    const [now, home] = [viewer.viewport.getBounds(true), viewer.viewport.getHomeBounds()]
+    const near = (a: number, b: number) => Math.abs(a - b) <= 1e-6 * home.width
+    whole = (['x', 'y', 'width', 'height'] as const).every((at) => near(now[at], home[at]))
     const item = shown?.sheets.get(shown.base)?.item
     if (item === undefined) return
     const { x, y } = viewer.viewport.pixelFromPoint(new OpenSeadragon.Point(0, 0), true)
@@ -284,6 +309,17 @@ export function openDeepZoom(element: HTMLElement, api: Api, told: Told, still: 
     /** The whole picture. */
     home(): void {
       viewer.viewport.goHome()
+    },
+    /** `box`, of the picture's pixels, in the middle of the view; brought nearer first if it is
+     * drawn smaller than `SEEN` CSS pixels, to that (P4.10b′). */
+    look(box: Box): void {
+      const item = shown?.sheets.get(shown.base)?.item
+      if (item === undefined || seen === undefined) return
+      const { left, top, right, bottom } = box
+      viewer.viewport.panTo(item.imageToViewportCoordinates((left + right) / 2, (top + bottom) / 2))
+      const side = Math.max(right - left, bottom - top, 1)
+      if (side * seen.scale < SEEN) viewer.viewport.zoomTo(item.imageToViewportZoom(SEEN / side))
+      viewer.viewport.applyConstraints()
     },
     close(): void {
       ahead?.abort()

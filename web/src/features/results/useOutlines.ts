@@ -1,9 +1,10 @@
 // The outlines chosen to lie over a frame (P4.10b), read from their files, each once while it is
-// asked for; and the one chosen of them by a click on the picture.
+// asked for; and the one chosen of them by a click on the picture, or by its label, a row of its
+// run's table (P4.10b′).
 import { computed, onScopeDispose, ref, shallowReactive, watch } from 'vue'
 import type { Api } from '../../api/client'
 import { datasetFile } from '../../api/media'
-import { readOutlines, under, type Outlines, type Point } from './outlines'
+import { readOutlines, under, type Outline, type Outlines, type Point } from './outlines'
 
 /** An annotations artifact asked for: its id, its name, and its file. */
 export interface Asked {
@@ -92,12 +93,27 @@ export function useOutlines(api: Api, asked: () => readonly Asked[]) {
     chosen.value = undefined
   }
 
+  /** Chooses the outline of `artifact`'s labelled `label`, the first if several are, and gives
+   * it; or chooses none, if it has none, or isn't shown. */
+  function choose(artifact: string, label: string): Outline | undefined {
+    const all = had.get(artifact)?.outlines ?? []
+    const index = all.findIndex((one) => one.label === label)
+    chosen.value = index < 0 ? undefined : { artifact, index }
+    return all[index]
+  }
+
   /** The one chosen, if it is of those shown. */
   const choice = computed(() =>
     shown.value.some(({ artifact }) => artifact === chosen.value?.artifact)
       ? chosen.value
       : undefined,
   )
+  /** The one chosen's label. */
+  const label = computed(() => {
+    const now = choice.value
+    if (now === undefined) return undefined
+    return had.get(now.artifact)?.outlines[now.index]?.label
+  })
 
-  return { shown, unread, chosen: choice, pick }
+  return { shown, unread, chosen: choice, label, pick, choose }
 }

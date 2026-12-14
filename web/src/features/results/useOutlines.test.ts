@@ -173,12 +173,12 @@ describe('the outlines chosen', () => {
   it('say why when the server refuses one', async () => {
     const { found, asked } = outlines(() => ({
       status: 404,
-      type: 'application/problem+json',
-      body: { title: 'Not found', status: 404, detail: 'not_found: no such file' },
+      type: 'text/plain; charset=utf-8',
+      body: 'dataset kidney has no file "artifacts/x/gone"',
     }))
     asked.value = [A]
     await flushPromises()
-    expect(found.unread.value).toContain('no such file')
+    expect(found.unread.value).toContain('has no file "artifacts/x/gone"')
   })
 
   it('don’t say why one failed once it was let go', async () => {
@@ -203,6 +203,55 @@ describe('the outlines chosen', () => {
 })
 
 describe('the outline chosen', () => {
+  /** A file of boxes 10 pixels a side, labelled. */
+  const labelled = (...labels: string[]): Recorded => ({
+    status: 200,
+    type: 'application/json',
+    body: {
+      width: 100,
+      height: 80,
+      shapes: labels.map((label, k) => ({
+        at: { shape: 'box', x: 20 * k, y: 0, width: 10, height: 10 },
+        label,
+      })),
+    },
+  })
+
+  it('is the one of a set labelled as asked, the first of several, given back', async () => {
+    const { found, asked } = outlines(() => labelled('7', '12', '12'))
+    asked.value = [A]
+    await flushPromises()
+    const one = found.choose('a', '12')
+    expect(found.chosen.value).toEqual({ artifact: 'a', index: 1 })
+    expect(one?.box).toEqual({ left: 20, top: 0, right: 30, bottom: 10 })
+    expect(found.label.value).toBe('12')
+    found.pick({ x: 5, y: 5 }, 1)
+    expect(found.label.value).toBe('7')
+  })
+
+  it('is none for a label no outline has, or a set not shown', async () => {
+    const { found, asked } = outlines(() => labelled('7', '12'))
+    asked.value = [A]
+    await flushPromises()
+    found.choose('a', '7')
+    expect(found.choose('a', '8')).toBeUndefined()
+    expect(found.chosen.value).toBeUndefined()
+    expect(found.label.value).toBeUndefined()
+    found.choose('a', '7')
+    expect(found.choose('b', '7')).toBeUndefined()
+    expect(found.chosen.value).toBeUndefined()
+  })
+
+  it('has no label once its outlines aren’t shown', async () => {
+    const { found, asked } = outlines(() => labelled('7'))
+    asked.value = [A]
+    await flushPromises()
+    found.choose('a', '7')
+    asked.value = []
+    await flushPromises()
+    expect(found.label.value).toBeUndefined()
+  })
+
   it('is the one under a click, of the last set that has one there', async () => {
     const { found, asked } = outlines(byFile)
     asked.value = [A, B]

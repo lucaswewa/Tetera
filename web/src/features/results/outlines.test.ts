@@ -265,11 +265,11 @@ describe('the density', () => {
 describe('the drawing', () => {
   const view = { x: 0, y: 0, scale: 1 }
 
-  it('clears the canvas, and draws each outline in the view as a path of its own', () => {
-    const { pen, calls, named } = fakePen()
+  it('draws each outline in the view as a path of its own, over what is there', () => {
+    const { pen, named } = fakePen()
     const shown = draw(pen, [{ outlines: [square(10, 10), square(500, 10)] }], view, [100, 50], INK)
     expect(shown).toBe(1)
-    expect(calls[0]).toEqual(['clearRect', 0, 0, 100, 50])
+    expect(named('clearRect')).toEqual([])
     expect(named('beginPath')).toHaveLength(1)
     expect(named('moveTo')).toEqual([['moveTo', 10, 10]])
     expect(named('lineTo')).toEqual([

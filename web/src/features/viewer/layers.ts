@@ -37,6 +37,17 @@ export interface Outlined {
   /** The dataset it is kept with, and its file's path there. */
   readonly dataset: string
   readonly path: string
+  /** The table of the run that made it, and its report, if it made them (P4.10b′). */
+  readonly table?: Made & { readonly about: unknown }
+  readonly report?: Made
+}
+
+/** An artifact made with outlines: its id and name, and its file's path in the outlines'
+ * dataset. */
+export interface Made {
+  readonly artifact: string
+  readonly name: string
+  readonly path: string
 }
 
 /** What can lie over a frame. */
@@ -93,12 +104,51 @@ export function over(frame: number, own: readonly Artifact[], results: readonly 
   })
   const outlined = of
     .filter(({ info }) => info.kind === 'annotations' && info.maker.id !== USER)
-    .flatMap(({ info }): Offered[] => {
-      const file = info.files.find(({ kind }) => kind === 'annotations')
+    .flatMap((one): Offered[] => {
+      const file = fileOf(one, 'annotations')
       if (file === undefined) return []
-      const { id, dataset, maker, name } = info
+      const { id, dataset, maker, name } = one.info
       const key = `${dataset}/${maker.id}/${name}`
-      return [{ id: key, name, kind: 'outlines', artifact: id, dataset, path: file.path }]
+      const { table, report } = madeWith(one, of)
+      const found: Outlined = { id: key, name, kind: 'outlines', artifact: id, dataset, path: file }
+      return [{ ...found, ...(table && { table }), ...(report && { report }) }]
     })
   return [...frames, ...made, ...outlined]
+}
+
+/** `one`'s file of kind `kind`, its path. */
+const fileOf = (one: Artifact, kind: string) =>
+  one.info.files.find((file) => file.kind === kind)?.path
+
+/** What a report shows: its artifacts' ids. */
+const showsOf = (report: Artifact): unknown[] => {
+  const { shows } = (report.info.about ?? {}) as { shows?: unknown }
+  return Array.isArray(shows) ? shows : []
+}
+
+/** The table and the report made with `one`, outlines, of those made of its frame, `of`, in its
+ * dataset, whose files are read from it: the report that shows them, and the table it shows
+ * beside them; else those of the same run, made by the same node of the same recipe, by its key. */
+function madeWith(one: Artifact, of: readonly Artifact[]) {
+  const { dataset, key, maker } = one.info
+  const run = ({ info }: Artifact) =>
+    key !== null &&
+    key !== undefined &&
+    info.key === key &&
+    info.maker.id === maker.id &&
+    info.maker.extension === maker.extension
+  const reports = of.filter(({ info }) => info.kind === 'report' && info.dataset === dataset)
+  const report = reports.find((each) => showsOf(each).includes(one.info.id)) ?? reports.find(run)
+  const shown = report === undefined ? [] : showsOf(report)
+  const tables = of.filter(({ info }) => info.kind === 'table' && info.dataset === dataset)
+  const table = tables.find(({ info }) => shown.includes(info.id)) ?? tables.find(run)
+  const made = (it: Artifact | undefined, kind: string): Made | undefined => {
+    const path = it && fileOf(it, kind)
+    return path === undefined ? undefined : { artifact: it!.info.id, name: it!.info.name, path }
+  }
+  const tabled = made(table, 'table')
+  return {
+    table: tabled && { ...tabled, about: table!.info.about },
+    report: made(report, 'report'),
+  }
 }
