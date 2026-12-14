@@ -3240,7 +3240,7 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 | Depends on | P4.10d′ |
 | ADRs | 0044, amended |
 | Gates | G1, G1w |
-| Second estimate | code 410 (templates filled from a dataset 120; the two stock ones 60; the user's kept 50; the `reports` Thing 130; the job 50) · tests 560 · examples 0 · docs-as-code 0 · glue 0 = **970** (1,260 at ×1.3) |
+| Second estimate | code 550 (recipes' store shared with templates, each saved by name 60; templates filled from a dataset, their artifacts by name 120; a block checked alone, for a template saved 50; the two stock ones 40; a Markdown report as a block 20; a report made a block at a time, told and stopped between them 20; the `reports` Thing 170; the job, and the report kept 50; glue 20) · tests 620 (the store's 60; filling and checking 160; the stock ones on a capture and on a result 100; saved, refused and deleted 140; the job made, and cancelled 160) · examples 0 · docs-as-code 0 · glue 0 = **1,170** (1,520 at ×1.3) |
 
 **Goal.** Reports made from templates, as a job.
 
