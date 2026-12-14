@@ -183,7 +183,7 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.10d′](#p410d-pictures-and-charts-in-a-report) | Pictures and charts in a report | P4.10d | 1,250 | 1,625 | G1, G1w |
 | [P4.10d″](#p410d-templates-and-the-job) | Templates, and the job | P4.10d′ | 970 | 1,260 | G1, G1w |
 | [P4.10d‴](#p410d-templates-edited) | Templates edited | P4.10d″ | 1,500 | 1,950 | G1, G1w |
-| [P4.10d⁗](#p410d-reports-made-seen-and-printed) | Reports made, seen and printed | P4.10d‴ | 970 | 1,260 | G1, G1w |
+| [P4.10d⁗](#p410d-reports-made-seen-and-printed) | Reports made, seen and printed | P4.10d‴ | 1,380 | 1,795 | G1, G1w |
 | [P4.11a](#p411a-settings-the-system-the-display-and-the-instruments) | Settings: the system, the display and the instrument's | P4.10d⁗ | 1,300 | 1,690 | G1, G1w |
 | [P4.11b](#p411b-calibrations-wizard-the-simulator-and-extensions) | Calibration's wizard, the simulator, and extensions | P4.11a | 1,450 | 1,885 | G1, G1w |
 | [P4.11c](#p411c-logging-and-about) | Logging, and About | P4.11b | 950 | 1,235 | G1, G1w |
@@ -3325,7 +3325,7 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 | Depends on | P4.10d‴ |
 | ADRs | 0044, amended |
 | Gates | G1, G1w |
-| Second estimate | code 460 (*Make on…* 150; the reports made, followed 80; the report's page, its print and download 110; the pane's list of them 60; strings 40; glue 20) · tests 510 (units 220; specs 260, the PDF read 60 of them; pictures 30) · examples 0 · docs-as-code 0 · glue 0 = **970** (1,260 at ×1.3) |
+| Second estimate | code 560 (*Make on…*, a dataset chosen of the projects', results among them, 150; the reports made, started, followed and cancelled 90; the report's page at its own address, its name and files read, the frame, *Print* and the HTML 130; the pane's list of them 70; *Make on…* from the library's rows and the editor 40; strings 50; the route 30) · tests 820 (units 480: the store 120, the dialog 120, the page and the list 180, the units' server's `make` and jobs 60; specs 300: made, followed, cancelled, seen, printed and downloaded, axe, 180, a PDF's pictures read by page 80, the figures' breaks 40; pictures 40) · examples 0 · docs-as-code 0 · glue 0 = **1,380** (1,795 at ×1.3) |
 
 **Goal.** Reports made, seen and printed in the app.
 
