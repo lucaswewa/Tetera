@@ -70,6 +70,7 @@ async fn a_report_is_its_title_and_its_blocks_a_table_from_the_dataset() {
             { "kind": "table", "artifact": nuclei },
             { "kind": "table", "artifact": nuclei, "caption": "Again" },
         ])),
+        &mut |_, _| Ok(()),
     )
     .unwrap();
     assert!(
@@ -112,6 +113,7 @@ async fn what_a_report_cant_show_is_refused() {
             &dataset,
             "t",
             &super::tests::blocks(blocks),
+            &mut |_, _| Ok(()),
         )
         .unwrap_err()
         .to_string()
@@ -152,6 +154,7 @@ async fn a_reports_page_is_served_sandboxed_as_it_was_kept() {
         &dataset,
         "Kidney",
         &blocks(json!([{ "kind": "table", "artifact": nuclei }])),
+        &mut |_, _| Ok(()),
     )
     .unwrap();
     let page = json!({ "kind": "page", "html": made.html, "shows": made.shows });

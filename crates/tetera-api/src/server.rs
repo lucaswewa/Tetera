@@ -103,7 +103,7 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const CAMERA: &str = "camera";
 
 /// The names the Things are served under.
-pub const THINGS: [&str; 21] = [
+pub const THINGS: [&str; 22] = [
     "system",
     "simulation",
     CAMERA,
@@ -125,6 +125,7 @@ pub const THINGS: [&str; 21] = [
     "extensions",
     "workflows",
     "workspace",
+    "reports",
 ];
 
 /// The server for `instrument`, its settings under `roots`, its jobs as `JobsOptions`' defaults.
@@ -279,6 +280,7 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
     instrument.attach_calibration(calibration.clone());
     let recipes = Arc::new(tetera_store::Recipes::open(&roots.data.join(DATABASE))?);
     instrument.attach_recipes(recipes.clone());
+    let templates = Arc::new(tetera_store::Templates::open(&roots.data.join(DATABASE))?);
     let mut extensions = Extensions::open(&roots.data.join(tetera_ext::installed::FOLDER))?;
     extensions.set_python(python);
     // The GPU, for those with the `gpu` permission, under a budget of their own (P2.03b).
@@ -338,6 +340,7 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
         .service(store.clone())
         .service(calibration)
         .service(recipes)
+        .service(templates)
         .service(Arc::new(logs))
         .service(Arc::new(power))
         .service(extensions.clone())
@@ -368,6 +371,7 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
             crate::workflows::WorkflowsThing::new(workflow_grace),
         )
         .thing(THINGS[20], crate::workspace::WorkspaceThing::default())
+        .thing(THINGS[21], crate::reports::thing::ReportsThing::default())
         .merge(media)
         .merge(zoom)
         .merge(volumes)

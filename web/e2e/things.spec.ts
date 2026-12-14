@@ -39,7 +39,7 @@ for (const scheme of ['light', 'dark'] as const) {
   }) => {
     await page.emulateMedia({ colorScheme: scheme })
     await page.goto('/#/dev/things')
-    await expect(page.locator('nav a')).toHaveCount(21)
+    await expect(page.locator('nav a')).toHaveCount(22)
     expect(await axeFaults(page), 'the Things').toEqual([])
     await open(page, 'camera')
     await action(page, 'stop_streaming').getByRole('button', { name: 'Run' }).click()
@@ -101,7 +101,7 @@ test('a move is cancelled from the page, and the stage stops short', async ({ pa
 test("every Thing's properties are read, each a value", async ({ page }) => {
   await page.goto('/#/dev/things')
   const names = await page.locator('nav a').allInnerTexts()
-  expect(names).toHaveLength(21)
+  expect(names).toHaveLength(22)
   for (const name of names) {
     await page.locator('nav a', { hasText: new RegExp(`^${name}$`) }).click()
     await expect(page.locator('h2')).toHaveText(name)

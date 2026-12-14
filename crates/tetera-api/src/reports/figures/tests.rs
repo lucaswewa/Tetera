@@ -18,7 +18,7 @@ fn written(t: u8) -> Vec<u8> {
 }
 
 /// Keeps annotations `shapes` of frame `frame` of dataset `id`, an extension's.
-fn outlines(store: &Store, id: &str, frame: Option<u64>, shapes: Value) -> String {
+pub(crate) fn outlines(store: &Store, id: &str, frame: Option<u64>, shapes: Value) -> String {
     let mut new = json!({
         "name": "outlines",
         "summary": "Found.",
@@ -43,7 +43,7 @@ fn outlines(store: &Store, id: &str, frame: Option<u64>, shapes: Value) -> Strin
 }
 
 /// Each `<img …>`'s width and height, in order.
-fn sizes(html: &str) -> Vec<[u32; 2]> {
+pub(crate) fn sizes(html: &str) -> Vec<[u32; 2]> {
     html.match_indices("<img ")
         .map(|(at, _)| {
             let tag = &html[at..at + html[at..].find('>').unwrap()];
@@ -182,7 +182,7 @@ async fn a_report_of_every_figure_holds_its_pictures_and_shows_each_artifact_onc
             { "kind": "measurements", "frame": 0 },
             { "kind": "chart", "artifact": nuclei, "column": "area", "chart": "histogram" },
             { "kind": "chart", "artifact": nuclei, "column": "label", "chart": "series", "caption": "By row" },
-        ])),
+        ])), &mut |_, _| Ok(()),
     )
     .unwrap();
     let html = &made.html;
@@ -272,6 +272,7 @@ async fn an_image_is_shown_at_its_largest_level_that_fits() {
         &dataset,
         "t",
         &blocks(json!([{ "kind": "image", "artifact": wide }])),
+        &mut |_, _| Ok(()),
     )
     .unwrap();
     assert_eq!(sizes(&made.html), [[850, 1]]);
@@ -302,9 +303,15 @@ async fn what_a_figure_cant_show_is_refused() {
     let theirs = keep(&store, &other, "theirs", image, vec![Pixels::U8(vec![9])]).id;
     let loose = outlines(&store, &dataset, None, json!([]));
     let refused = |block: Value| {
-        render(lab.rig(&store), &dataset, "t", &blocks(json!([block])))
-            .unwrap_err()
-            .to_string()
+        render(
+            lab.rig(&store),
+            &dataset,
+            "t",
+            &blocks(json!([block])),
+            &mut |_, _| Ok(()),
+        )
+        .unwrap_err()
+        .to_string()
     };
     let region = |x: u32, y: u32, width: u32, height: u32| json!({ "kind": "frame", "frame": 0, "region": { "x": x, "y": y, "width": width, "height": height } });
     for (block, why) in [
@@ -313,8 +320,14 @@ async fn what_a_figure_cant_show_is_refused() {
             "at (60, 0), 5 × 1 pixels, isn't within its 64 × 48",
         ),
         (region(0, 47, 1, 2), "isn't within its 64 × 48"),
-        (region(0, 0, 0, 1), "0 × 1 pixels, isn't within"),
-        (region(0, 0, 1, 0), "1 × 0 pixels, isn't within"),
+        (
+            region(0, 0, 0, 1),
+            "a region of 0 × 1 pixels: 1 at least each way",
+        ),
+        (
+            region(0, 0, 1, 0),
+            "a region of 1 × 0 pixels: 1 at least each way",
+        ),
         (region(u32::MAX, 0, 2, 1), "isn't within"),
         (
             json!({ "kind": "frame", "frame": 3 }),
@@ -358,7 +371,8 @@ async fn what_a_figure_cant_show_is_refused() {
             lab.rig(&store),
             &dataset,
             "t",
-            &blocks(json!([{ "kind": "measurements", "frame": 7 }]))
+            &blocks(json!([{ "kind": "measurements", "frame": 7 }])),
+            &mut |_, _| Ok(())
         )
         .unwrap()
         .html
@@ -371,6 +385,7 @@ async fn what_a_figure_cant_show_is_refused() {
             &dataset,
             "t",
             &blocks(json!([region(x, y, width, height)])),
+            &mut |_, _| Ok(()),
         );
         assert_eq!(sizes(&made.unwrap().html), [[width, height]]);
     }
@@ -382,13 +397,27 @@ async fn what_a_figure_cant_show_is_refused() {
     });
     let plain = keep(&store, &dataset, "plain", plain, vec![]).id;
     let block = json!([{ "kind": "chart", "artifact": plain, "column": "n", "chart": "series" }]);
-    let made = render(lab.rig(&store), &dataset, "t", &blocks(block)).unwrap();
+    let made = render(
+        lab.rig(&store),
+        &dataset,
+        "t",
+        &blocks(block),
+        &mut |_, _| Ok(()),
+    )
+    .unwrap();
     assert!(made.html.contains(">n</text>"), "{}", made.html);
     // The bins at their bounds are taken.
     for bins in [1, 100] {
         let block = json!([{ "kind": "chart", "artifact": nuclei, "column": "area", "chart": "histogram", "bins": bins }]);
         assert!(
-            render(lab.rig(&store), &dataset, "t", &blocks(block)).is_ok(),
+            render(
+                lab.rig(&store),
+                &dataset,
+                "t",
+                &blocks(block),
+                &mut |_, _| Ok(())
+            )
+            .is_ok(),
             "{bins}"
         );
     }
@@ -471,7 +500,7 @@ fn a_real_datasets_report_of_every_figure() {
             { "kind": "heading", "text": "Measured" },
             { "kind": "measurements", "frame": 0 },
             { "kind": "table", "artifact": named("nuclei") },
-        ])),
+        ])), &mut |_, _| Ok(()),
     )
     .unwrap();
     let took = began.elapsed();

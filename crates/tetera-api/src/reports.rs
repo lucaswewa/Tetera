@@ -5,7 +5,10 @@
 //! - **A report is a list of [`Block`]s,** made into a page by [`render`] from the dataset's
 //!   artifacts: a heading, text in Markdown's subset ([`tetera_report::markdown`]), a table;
 //!   and its figures (P4.10d′), a frame, an image, annotations over their frame, the user's
-//!   shapes measured, and a chart of a table's column, every picture held in the page.
+//!   shapes measured, and a chart of a table's column, every picture held in the page; and an
+//!   extension's Markdown report (P4.10d″).
+//! - **Templates** ([`templates`], P4.10d″): blocks kept to be made of any dataset, filled from
+//!   it; and the `reports` Thing ([`thing`]), which keeps them and makes a report as a job.
 //! - **The route** serves a report artifact's page: its `report.html` as it was kept, or an
 //!   extension's `report.md` made into one. It is shown, not downloaded, and [`POLICY`] keeps it
 //!   from running scripts or fetching anything.
@@ -22,11 +25,14 @@ use teta_wot::http::axum::response::{IntoResponse, Response};
 use teta_wot::http::axum::routing::get;
 use tetera_core::{Error, ErrorKind, Result};
 use tetera_report::Page;
+use tetera_report::chart::MOST_BINS;
 use tetera_report::figure::Marked;
 use tetera_store::{ArtifactInfo, ReportText, Store};
 use tetera_workflows::develop::Darkroom;
 
 mod figures;
+pub mod templates;
+pub mod thing;
 
 /// A report artifact's page.
 pub const REPORT: &str = "/api/v1/reports/{id}";
@@ -124,10 +130,69 @@ pub enum Block {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         caption: Option<String>,
     },
+    /// An extension's report of the dataset's, its Markdown, its headings under the report's
+    /// title (P4.10d″).
+    Report {
+        /// The artifact's id.
+        artifact: String,
+    },
 }
 
 fn section() -> u8 {
     2
+}
+
+impl Block {
+    /// Its artifact, for a block of one: its id in a report, its name in a template.
+    pub(crate) fn artifact_mut(&mut self) -> Option<&mut String> {
+        match self {
+            Self::Table { artifact, .. }
+            | Self::Image { artifact, .. }
+            | Self::Annotations { artifact, .. }
+            | Self::Chart { artifact, .. }
+            | Self::Report { artifact } => Some(artifact),
+            Self::Heading { .. }
+            | Self::Text { .. }
+            | Self::Frame { .. }
+            | Self::Measurements { .. } => None,
+        }
+    }
+
+    /// Its text, which a template fills: a heading's, text's, or a caption given.
+    pub(crate) fn texts_mut(&mut self) -> Vec<&mut String> {
+        match self {
+            Self::Heading { text, .. } => vec![text],
+            Self::Text { markdown } => vec![markdown],
+            Self::Table { caption, .. }
+            | Self::Frame { caption, .. }
+            | Self::Image { caption, .. }
+            | Self::Annotations { caption, .. }
+            | Self::Measurements { caption, .. }
+            | Self::Chart { caption, .. } => caption.iter_mut().collect(),
+            Self::Report { .. } => Vec::new(),
+        }
+    }
+
+    /// Refused for what no dataset could show: a heading's level that isn't 2 to 6, a region
+    /// of no pixels, or a histogram's bins that aren't 1 to 100.
+    pub fn check(&self) -> Result<()> {
+        let refused = |why: String| Err(Error::invalid_argument(why));
+        match self {
+            Self::Heading { level, .. } if !(2..=6).contains(level) => refused(format!(
+                "a heading of level {level}: 2 to 6 under the report's title"
+            )),
+            Self::Frame {
+                region: Some(Rect { width, height, .. }),
+                ..
+            } if *width == 0 || *height == 0 => refused(format!(
+                "a region of {width} × {height} pixels: 1 at least each way"
+            )),
+            Self::Chart { bins: Some(n), .. } if !(1..=MOST_BINS as u32).contains(n) => {
+                refused(format!("a histogram of {n} bins: 1 to {MOST_BINS}"))
+            }
+            _ => Ok(()),
+        }
+    }
 }
 
 /// A region of a frame, in its pixels.
@@ -174,11 +239,18 @@ fn ours(info: &ArtifactInfo, dataset: &str) -> Result<()> {
     Ok(())
 }
 
-/// The report of dataset `dataset` titled `title`, of `blocks`, its frames developed by `rig`.
-/// Refused for a heading's level that isn't 2 to 6, an artifact that isn't of the dataset's or
-/// of the block's kind, a frame it hasn't, a region not within its frame, a column its table
-/// hasn't, or a histogram's bins not 1 to 100.
-pub fn render(rig: Darkroom<'_>, dataset: &str, title: &str, blocks: &[Block]) -> Result<Made> {
+/// The report of dataset `dataset` titled `title`, of `blocks`, its frames developed by `rig`,
+/// made a block at a time, each told to `told` before it is made, with how much is done: an
+/// error from it stops the report. Refused for a block that [`Block::check`] refuses, an
+/// artifact that isn't of the dataset's or of the block's kind, a frame it hasn't, a region
+/// not within its frame, or a column its table hasn't.
+pub fn render(
+    rig: Darkroom<'_>,
+    dataset: &str,
+    title: &str,
+    blocks: &[Block],
+    told: &mut dyn FnMut(f64, &str) -> Result<()>,
+) -> Result<Made> {
     let store = rig.store;
     let mut page = Page::new(title);
     page.heading(title, 1);
@@ -189,16 +261,14 @@ pub fn render(rig: Darkroom<'_>, dataset: &str, title: &str, blocks: &[Block]) -
         }
     };
     let mut frames = Developing::new(rig, dataset);
-    for block in blocks {
+    for (k, block) in blocks.iter().enumerate() {
+        told(
+            k as f64 / blocks.len() as f64,
+            &format!("block {} of {}", k + 1, blocks.len()),
+        )?;
+        block.check()?;
         match block {
-            Block::Heading { text, level } => {
-                if !(2..=6).contains(level) {
-                    return Err(Error::invalid_argument(format!(
-                        "a heading of level {level}: 2 to 6 under the report's title"
-                    )));
-                }
-                page.heading(text, *level);
-            }
+            Block::Heading { text, level } => page.heading(text, *level),
             Block::Text { markdown } => page.markdown(markdown, 1),
             Block::Table { artifact, caption } => {
                 let (info, table) = store.table_text(artifact)?;
@@ -277,8 +347,20 @@ pub fn render(rig: Darkroom<'_>, dataset: &str, title: &str, blocks: &[Block]) -
                 page.chart(caption, &svg);
                 show(artifact);
             }
+            Block::Report { artifact } => {
+                let (info, text) = store.report_text(artifact)?;
+                ours(&info, dataset)?;
+                let ReportText::Markdown(markdown) = text else {
+                    return Err(Error::invalid_argument(format!(
+                        "report {artifact} is a page of its own, not Markdown to be shown in another"
+                    )));
+                };
+                page.markdown(&markdown, 1);
+                show(artifact);
+            }
         }
     }
+    told(1.0, "made")?;
     Ok(Made {
         html: page.finish(),
         shows,
@@ -333,4 +415,4 @@ async fn report(State(store): State<Arc<Store>>, Path(id): Path<String>) -> Resp
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

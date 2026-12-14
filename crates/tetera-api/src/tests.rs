@@ -136,6 +136,15 @@ pub(crate) async fn invoke(client: &TestClient, path: &str, body: Value) -> Valu
     panic!("{path} never finished");
 }
 
+/// What `path` answers to `body`: its output, or why it was refused.
+pub(crate) async fn asked(client: &TestClient, path: &str, body: Value) -> Result<Value, String> {
+    let done = invoke(client, path, body).await;
+    match done["status"].as_str() {
+        Some("completed") => Ok(done["output"].clone()),
+        _ => Err(done["error"]["detail"].as_str().unwrap().to_string()),
+    }
+}
+
 #[tokio::test]
 async fn system_says_what_tetera_runs_on() {
     let scratch = Scratch::new();

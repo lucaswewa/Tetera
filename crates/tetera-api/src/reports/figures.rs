@@ -7,7 +7,7 @@ use crate::zoom::levels::cut;
 use crate::zoom::look::{Look, LookQuery};
 use tetera_core::{Error, Result};
 use tetera_imaging::Image;
-use tetera_report::chart::{MOST_BINS, histogram, series};
+use tetera_report::chart::{histogram, series};
 use tetera_report::figure::{MOST_SIDE, Mark, Marked, fitted};
 use tetera_store::annotations::measure::measure;
 use tetera_store::artifact::kinds::{Place, Shape};
@@ -89,8 +89,8 @@ pub(super) fn frame(
         let (jpeg, size) = jpeg(developed, [0, 0], developed.size, look)?;
         return Ok((jpeg, size, said));
     };
-    let within =
-        |at: u32, side: u32, of: u32| side > 0 && u64::from(at) + u64::from(side) <= u64::from(of);
+    // Of a pixel at least each way, as its block was checked.
+    let within = |at: u32, side: u32, of: u32| u64::from(at) + u64::from(side) <= u64::from(of);
     if !(within(x, w, width) && within(y, h, height)) {
         return Err(Error::invalid_argument(format!(
             "a region of frame {index} at ({x}, {y}), {w} × {h} pixels, isn't within its \
@@ -216,8 +216,7 @@ pub(super) fn measurements(frames: &mut Developing<'_>, index: u64) -> Result<Op
 }
 
 /// A chart of table `info`'s column `column`, its cells `table`'s: its values as numbers, a
-/// cell that isn't one a gap. Refused for a column it hasn't, or a histogram's bins not 1 to
-/// 100.
+/// cell that isn't one a gap. Refused for a column it hasn't.
 pub(super) fn chart(
     info: &ArtifactInfo,
     table: &TableText,
@@ -233,11 +232,6 @@ pub(super) fn chart(
             table.columns.join(", ")
         )));
     };
-    if let Some(n) = bins.filter(|n| !(1..=MOST_BINS as u32).contains(n)) {
-        return Err(Error::invalid_argument(format!(
-            "a histogram of {n} bins: 1 to {MOST_BINS}"
-        )));
-    }
     let values: Vec<Option<f64>> = table
         .rows
         .iter()
@@ -258,4 +252,4 @@ pub(super) fn chart(
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

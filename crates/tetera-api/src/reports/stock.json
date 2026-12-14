@@ -1,0 +1,24 @@
+[
+  {
+    "name": "A dataset's summary",
+    "summary": "A dataset: what it is, its first frame, and the shapes drawn on it, measured.",
+    "title": "{name}",
+    "blocks": [
+      { "kind": "text", "markdown": "Of project *{project}*, made on {date}. Frames: {frames}." },
+      { "kind": "frame", "frame": 0 },
+      { "kind": "measurements", "frame": 0 }
+    ]
+  },
+  {
+    "name": "Recognition's summary",
+    "summary": "What a recognition found in a frame: its summary, its outlines over the frame, their areas, and its table.",
+    "title": "What was found in {name}",
+    "blocks": [
+      { "kind": "text", "markdown": "Of project *{project}*, made on {date}." },
+      { "kind": "report", "artifact": "summary" },
+      { "kind": "annotations", "artifact": "outlines" },
+      { "kind": "chart", "artifact": "nuclei", "column": "area", "chart": "histogram" },
+      { "kind": "table", "artifact": "nuclei" }
+    ]
+  }
+]

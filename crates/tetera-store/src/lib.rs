@@ -13,7 +13,8 @@
 //! - [`framelog`]: the scratch frame log: raw frames appended to segment files as fast as the
 //!   camera makes them.
 //! - [`ingest`](mod@ingest): a frame log into a dataset, step by step, stopped when told.
-//! - [`recipes`]: recipes saved by name, as JSON, in `tetera.db` (P1.19b).
+//! - [`named`]: what the user saves by name, as JSON, in `tetera.db`: [`recipes`] (P1.19b),
+//!   and [`templates`], reports' (P4.10d″).
 //! - [`artifact`]: artifacts, the outputs of known kinds kept with a dataset (P2.07a).
 //! - [`export`](mod@export): a dataset as an OME-TIFF, or a frame as a TIFF or PNG, in its
 //!   `exports/` (P1.19c); [`export::tiff`] and [`export::png`] read them back, and what other
@@ -30,9 +31,11 @@ pub mod framelog;
 pub mod import;
 pub mod index;
 pub mod ingest;
+pub mod named;
 pub mod recipes;
 pub mod reports;
 pub mod store;
+pub mod templates;
 
 pub use annotations::Annotated;
 pub use artifact::{
@@ -47,9 +50,11 @@ pub use export::ExportFormat;
 pub use framelog::{FrameLog, FrameLogWriter, LogEntry, LogHeader};
 pub use index::{DatasetInfo, FileInfo, Index, Project};
 pub use ingest::{ingest, ingest_first};
-pub use recipes::{Recipes, SavedRecipe};
+pub use named::{Named, Saved};
+pub use recipes::Recipes;
 pub use reports::{ReportText, ShapesText, TableText};
 pub use store::{DatasetWriter, Store};
+pub use templates::Templates;
 
 #[cfg(test)]
 mod tests;
