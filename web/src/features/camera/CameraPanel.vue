@@ -211,7 +211,7 @@ const rangeText = (r: Range) => t('camera.range', { min: r.min, max: r.max })
           <NumberField
             :disabled="props.held"
             :model-value="shownGain(gainsShown[channel])"
-            :min="0"
+            :min="0.01"
             :step="0.01"
             @update:model-value="(v: number) => setBalance(channel, v)"
           />

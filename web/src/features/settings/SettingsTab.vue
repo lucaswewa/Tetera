@@ -1,14 +1,18 @@
 <script setup lang="ts">
-// The Settings tab (P4.11a): Tetera's settings that the server keeps, in sections listed beside
-// them, each at its own address, `#/settings/<section>`, the System's first. An instrument's tab,
-// it has no control pane. Above the section, while a change waits for the next start, the
-// restart it needs, with its reasons. The settings are read again after each change they tell
-// of, and every 5 s, for an extension's.
+// The Settings tab (P4.11a): Tetera's settings, in sections listed beside them, each at its own
+// address, `#/settings/<section>`, the System's first. An instrument's tab, it has no control
+// pane. Above the section, while a change waits for the next start, the restart it needs, with
+// its reasons. The settings are read again after each change they tell of, and every 5 s, for an
+// extension's. The Display section's chooser is the look's, which this feature can't import
+// (ADR-0035): the app gives it, in the slot `display` (P4.11a′); the camera's and the stage's
+// settings are their Things', kept by the server.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { useProperty } from '../../api/live'
+import CameraSection from './CameraSection.vue'
 import RestartBanner from './RestartBanner.vue'
+import StageSection from './StageSection.vue'
 import SystemSection from './SystemSection.vue'
 import { EVERY, SECTIONS, sectionOf, type SettingsView } from './settings'
 
@@ -36,15 +40,29 @@ const unread = computed(() => read.state.value?.unread)
           </li>
         </ul>
       </nav>
-      <p v-if="view === undefined && unread !== undefined" class="unread" role="alert">
-        {{ t('settings.unread', { why: unread }) }}
-      </p>
-      <p v-else-if="view === undefined" class="waiting" role="status">
-        {{ t('settings.reading') }}
-      </p>
-      <div v-else class="shown">
-        <RestartBanner :reasons="view.restart_needed" />
-        <SystemSection v-if="section === 'system'" :view="view" />
+      <div class="shown">
+        <RestartBanner v-if="view" :reasons="view.restart_needed" />
+        <template v-if="section === 'system'">
+          <p v-if="view === undefined && unread !== undefined" class="unread" role="alert">
+            {{ t('settings.unread', { why: unread }) }}
+          </p>
+          <p v-else-if="view === undefined" class="waiting" role="status">
+            {{ t('settings.reading') }}
+          </p>
+          <SystemSection v-else :view="view" />
+        </template>
+        <section
+          v-else-if="section === 'display'"
+          class="display"
+          aria-labelledby="settings-display"
+          data-section="display"
+        >
+          <h2 id="settings-display">{{ t('settings.section.display') }}</h2>
+          <p class="about">{{ t('settings.display.about') }}</p>
+          <slot name="display" />
+        </section>
+        <CameraSection v-else-if="section === 'camera'" />
+        <StageSection v-else />
       </div>
     </div>
   </section>
@@ -102,8 +120,19 @@ h1 {
   align-content: start;
 }
 
-.waiting {
+.waiting,
+.about {
+  margin: 0;
   color: var(--text-muted);
+}
+
+.display {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.display h2 {
+  font-size: var(--font-size-title);
 }
 
 .unread {

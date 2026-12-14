@@ -93,6 +93,24 @@ async function pointAt(page: Page, x: number, y: number) {
   await page.locator('.live[data-cursor]').waitFor()
 }
 
+/** Waits until field `field`'s input holds `value`. */
+async function holding(page: Page, field: string, value: string) {
+  await page.waitForFunction(
+    ([field, value]) =>
+      document.querySelector<HTMLInputElement>(`[data-field="${field}"] input`)?.value === value,
+    [field, value] as const,
+  )
+}
+
+/** Writes property `path` as `value`, as a page does. */
+async function put(page: Page, path: string, value: unknown) {
+  const written = await page.request.put(new URL(path, page.url()).href, {
+    headers: { 'content-type': 'application/json' },
+    data: JSON.stringify(value),
+  })
+  if (!written.ok()) throw new Error(`${path}: ${written.status()} ${await written.text()}`)
+}
+
 async function act(page: Page, path: string, input: unknown) {
   const posted = await page.request.post(new URL(path, page.url()).href, {
     headers: { 'content-type': 'application/json' },
@@ -638,6 +656,53 @@ async function sliced(page: Page) {
 }
 
 const PAGES: Record<string, Record<string, Shot>> = {
+  'p4.11a2': {
+    // The Display section: the harbor accent chosen, the theme the computer's, Reset offered.
+    display: {
+      route: '#/settings/display',
+      then: async (page) => {
+        await online(page)
+        await page.getByLabel('Accent').selectOption('harbor')
+        await page
+          .locator('[data-section="display"]')
+          .getByRole('button', { name: 'Reset' })
+          .focus()
+      },
+    },
+    // The Camera section: a balance of the reader's own, and the live view's defaults lowered,
+    // a quality out of range refused at its field.
+    camera: {
+      route: '#/settings/camera',
+      then: async (page) => {
+        await online(page)
+        await put(page, '/camera/white_balance', { red: 1.2, green: 1, blue: 1.9 })
+        await put(page, '/preview/defaults', {
+          width: 1920,
+          height: 1280,
+          roi: null,
+          quality: 70,
+          max_rate: 30,
+          white_balance: [1, 1, 1],
+        })
+        await holding(page, 'white_balance.blue', '1.9')
+        await holding(page, 'max_rate', '30')
+        const quality = page.locator('[data-field="quality"] input')
+        await quality.fill('120')
+        await quality.press('Enter')
+        await page.locator('[data-field="quality"] .refusal', { hasText: '100' }).waitFor()
+      },
+    },
+    // The Stage section: a speed of the reader's own.
+    stage: {
+      route: '#/settings/stage',
+      then: async (page) => {
+        await online(page)
+        await put(page, '/stage/speed', 12_000)
+        await holding(page, 'speed', '12000')
+        await page.locator('[data-section="stage"]').getByRole('button', { name: 'Reset' }).focus()
+      },
+    },
+  },
   'p4.11a': {
     // The System section: the data folder kept for the next start, the restart it needs said
     // with its reason; the log filter in force, the scratch folder the configuration's.

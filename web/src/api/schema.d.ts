@@ -658,6 +658,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/camera/balance_for_light": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * All invocations of balance_for_light.
+         * @description List all the invocations of balance_for_light that the server is keeping, with their times and links.
+         */
+        get: operations["list_invocations_camera_balance_for_light_get"];
+        put?: never;
+        /**
+         * Balances the white for the light's colour temperature as it is now, as the camera
+         * @description ## Balances the white for the light's colour temperature as it is now, as the camera
+         *
+         *     Balances the white for the light's colour temperature as it is now, as the camera
+         *     starts when no balance was saved, and saves it: the Settings tab's reset of the
+         *     balance (P4.11a′).
+         *
+         *     ## Important note
+         *
+         *     This `POST` request starts an action: the server may carry on after answering. The answer is always a 201 with the invocation, whose `href` can be polled to follow it, and whose `output` link gives the result when it has completed.
+         */
+        post: operations["start_action_camera_balance_for_light_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/camera/binning": {
         parameters: {
             query?: never;
@@ -1061,7 +1093,9 @@ export interface paths {
          * @description ## The white balance the preview applies: red's, green's and blue's gains. It starts
          *
          *     The white balance the preview applies: red's, green's and blue's gains. It starts
-         *     balanced for the virtual light's colour temperature.
+         *     balanced for the virtual light's colour temperature, unless one was saved;
+         *     `balance_for_light` balances it for the light again. Its reset is no balance, 1, 1, 1,
+         *     until the next start balances it.
          */
         get: operations["get_property_camera_white_balance_get"];
         /**
@@ -1069,7 +1103,9 @@ export interface paths {
          * @description ## The white balance the preview applies: red's, green's and blue's gains. It starts
          *
          *     The white balance the preview applies: red's, green's and blue's gains. It starts
-         *     balanced for the virtual light's colour temperature.
+         *     balanced for the virtual light's colour temperature, unless one was saved;
+         *     `balance_for_light` balances it for the light again. Its reset is no balance, 1, 1, 1,
+         *     until the next start balances it.
          */
         put: operations["set_property_camera_white_balance_put"];
         post?: never;
@@ -6065,6 +6101,40 @@ export interface components {
             log: components["schemas"]["LogRecordModel"][];
             error?: components["schemas"]["ProblemDetails"] | null;
         };
+        /**
+         * @description Represent the input of an action that never takes parameters.
+         *
+         *     This may be either an empty dictionary or ``None``.
+         */
+        camera_balance_for_light_input: Record<string, never> | null;
+        /**
+         * @description Red's, green's and blue's gains, as the preview balances a raw frame (P1.14a). Each is above
+         *     zero, as the preview takes them: a write of one that isn't is refused (P4.11a′).
+         */
+        camera_balance_for_light_output: {
+            /** @description Red's gain. */
+            red: number;
+            /** @description Green's gain. */
+            green: number;
+            /** @description Blue's gain. */
+            blue: number;
+        };
+        camera_balance_for_light_invocation: {
+            status: components["schemas"]["InvocationStatus"];
+            /** Format: uuid */
+            id: string;
+            action: string;
+            /** Format: uri */
+            href: string;
+            timeStarted: string | null;
+            timeRequested: string | null;
+            timeCompleted: string | null;
+            links?: components["schemas"]["LinkElement"][];
+            input: components["schemas"]["camera_balance_for_light_input"];
+            output?: components["schemas"]["camera_balance_for_light_output"] | null;
+            log: components["schemas"]["LogRecordModel"][];
+            error?: components["schemas"]["ProblemDetails"] | null;
+        };
         /** @description Binning: how many sensor pixels across and down make one, 1 to 4 each way. */
         camera_binning_value: {
             /** @description Across. */
@@ -6369,7 +6439,10 @@ export interface components {
             error?: components["schemas"]["ProblemDetails"] | null;
         };
         camera_streaming_value: boolean;
-        /** @description Red's, green's and blue's gains, as the preview balances a raw frame (P1.14a). */
+        /**
+         * @description Red's, green's and blue's gains, as the preview balances a raw frame (P1.14a). Each is above
+         *     zero, as the preview takes them: a write of one that isn't is refused (P4.11a′).
+         */
         camera_white_balance_value: {
             /** @description Red's gain. */
             red: number;
@@ -6734,7 +6807,11 @@ export interface components {
             /** @description Its colour temperature in kelvin, where the light reports one. */
             colour_temperature_k?: number | null;
         } | null;
-        /** @description What a preview session makes. */
+        /**
+         * @description What a preview session makes. Its schema holds the viewport, the quality and the rate to what
+         *     [`check`](Self::check) takes, so the preview's defaults refuse what a session can't make
+         *     (P4.11a′).
+         */
         preview_defaults_value: {
             /**
              * @description The viewport's width: the widest preview, pixels. The preview keeps the frame's shape
@@ -12459,6 +12536,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ThingDescription"];
+                };
+            };
+        };
+    };
+    list_invocations_camera_balance_for_light_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A list of every invocation of balance_for_light. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvocationSummary"][];
+                };
+            };
+        };
+    };
+    start_action_camera_balance_for_light_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["camera_balance_for_light_input"];
+            };
+        };
+        responses: {
+            /** @description Action completed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["camera_balance_for_light_output"];
+                };
+            };
+            /** @description Action has been invoked (and may still be running). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["camera_balance_for_light_invocation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

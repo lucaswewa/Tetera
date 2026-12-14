@@ -1,8 +1,12 @@
 <script setup lang="ts">
-// The theme and the accent, chosen. Plain lists for now: P4.02c's choosers replace them.
+// The theme and the accent, chosen, and both reset: the Settings tab's Display section, where the
+// app puts it (P4.11a′). Kept by the browser, as the look is (ADR-0037). Plain lists for now:
+// P4.02c's choosers replace them.
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import Button from '../../ui/Button.vue'
 import Icon from '../../ui/Icon.vue'
-import { ACCENTS, THEMES } from '../../ui/theme'
+import { ACCENTS, DEFAULT_LOOK, THEMES } from '../../ui/theme'
 import { useLook } from './look'
 
 const look = useLook()
@@ -12,6 +16,9 @@ function chooseTheme(event: Event): void {
   const theme = THEMES.find((name) => name === (event.target as HTMLSelectElement).value)
   if (theme !== undefined) look.choose({ theme })
 }
+
+/** Whether the look is the app's own, as before any was chosen. */
+const own = computed(() => look.theme === DEFAULT_LOOK.theme && look.accent === DEFAULT_LOOK.accent)
 
 function chooseAccent(event: Event): void {
   const accent = ACCENTS.find((name) => name === (event.target as HTMLSelectElement).value)
@@ -44,6 +51,12 @@ function chooseAccent(event: Event): void {
       </select>
     </label>
     <p class="in-use">{{ t('look.inUse', { scheme: t(`look.schemes.${look.scheme}`) }) }}</p>
+    <Button
+      :label="t('look.reset')"
+      icon="reset"
+      :disabled="own"
+      @click="look.choose(DEFAULT_LOOK)"
+    />
   </div>
 </template>
 

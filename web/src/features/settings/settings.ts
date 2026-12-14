@@ -11,9 +11,9 @@ export type RestartReason = SettingsView['restart_needed'][number]
 /** A root the settings keep. */
 export type Root = 'data' | 'scratch'
 
-/** The tab's sections, in its order: the System's now; the display's, the camera's and the
- * stage's next (P4.11a′); calibration's, the simulator's and the extensions' after (P4.11b). */
-export const SECTIONS = ['system'] as const
+/** The tab's sections, in its order: the System's (P4.11a); the display's, the camera's and the
+ * stage's (P4.11a′); calibration's, the simulator's and the extensions' next (P4.11b). */
+export const SECTIONS = ['system', 'display', 'camera', 'stage'] as const
 
 /** A section of the tab. */
 export type Section = (typeof SECTIONS)[number]
@@ -52,3 +52,49 @@ export const EVERY = 5_000
 
 /** What `error` says: a server's refusal in its words. */
 export const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
+/** A white balance's gains, as the camera keeps them. */
+export interface Balance {
+  readonly red: number
+  readonly green: number
+  readonly blue: number
+}
+
+/** The balance's channels, in their order. */
+export const CHANNELS = ['red', 'green', 'blue'] as const
+
+/** What a page's live view starts from, as the preview keeps it. */
+export type PreviewDefaults = components['schemas']['preview_defaults_value']
+
+/** The defaults' parts the Camera section sets: each page asks for its own size and region. */
+export type PreviewPart = 'quality' | 'max_rate'
+
+/** A range a field takes. */
+export interface Range {
+  readonly min: number
+  readonly max?: number
+}
+
+/** The least gain: the preview takes gains above zero. */
+export const GAINS: Range = { min: 0.01 }
+/** The JPEG's quality, as the preview takes it. */
+export const QUALITY: Range = { min: 1, max: 100 }
+/** The most frames a second: above zero for the preview; the camera's own rate caps it. */
+export const RATES: Range = { min: 1, max: 120 }
+/** The stage's speed, µm/s, as it takes it. */
+export const SPEEDS: Range = { min: 1, max: 100_000 }
+
+/** A gain as shown: to three places, as the server's balance has many more. */
+export const shownGain = (gain: number) => Math.round(gain * 1000) / 1000
+
+/** `balance` with `channel`'s gain made `value`. */
+export const withGain = (balance: Balance, channel: (typeof CHANNELS)[number], value: number) => ({
+  ...balance,
+  [channel]: value,
+})
+
+/** `defaults` with `part` made `value`, the rest as kept. */
+export const withPart = (defaults: PreviewDefaults, part: PreviewPart, value: number) => ({
+  ...defaults,
+  [part]: value,
+})

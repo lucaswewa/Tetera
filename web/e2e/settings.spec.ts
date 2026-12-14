@@ -1,8 +1,10 @@
-// Covers: src/features/settings/, src/api/power.ts, src/app/router.ts
+// Covers: src/features/settings/, src/features/theme/LookChooser.vue, src/api/power.ts, src/app/router.ts, src/app/SettingsRoute.vue, src/app/tabs.ts
 // The Settings tab in Chromium (P4.11a), against a real server: the log filter set, in force at
 // once, and reset to the configuration's; a scratch folder kept for the next start, the restart
 // it needs said with its reason and confirmed, a dry run, through Power's two steps, the server
-// still up; the folder reset, and nothing waits. And the tab passing axe in both themes, the
+// still up; the folder reset, and nothing waits. The camera's white balance and the live view's
+// defaults, and the stage's speed, each changed, kept over a reload, and reset, the balance for
+// the light as it is now (P4.11a′). And the tab passing axe in both themes, in each section, the
 // restart's dialog open.
 
 import type { Page } from '@playwright/test'
@@ -93,6 +95,93 @@ test('a folder kept for the next start asks for a restart, which is confirmed as
   await expect(scratch.getByRole('textbox')).toHaveValue('')
 })
 
+/** Number field `field` of the tab, by its section's `data-field`. */
+const number = (page: Page, field: string) =>
+  page.locator(`[data-field="${field}"]`).getByRole('spinbutton')
+
+/** Types `value` in number field `field` and commits it with Enter. */
+async function commit(page: Page, field: string, value: string) {
+  await number(page, field).fill(value)
+  await number(page, field).press('Enter')
+}
+
+interface Balance {
+  red: number
+  green: number
+  blue: number
+}
+
+const shown = (gain: number) => String(Math.round(gain * 1000) / 1000)
+
+test("the white balance and the live view's defaults are changed, kept, and reset", async ({
+  page,
+  server,
+}) => {
+  const api = new Api(server.url)
+  const started = (await api.read('/camera/white_balance')) as Balance
+  await page.goto('/#/settings/camera')
+  await expect(page.getByRole('heading', { level: 2, name: 'Camera' })).toBeVisible()
+  await expect(number(page, 'white_balance.blue')).toHaveValue(shown(started.blue))
+  await expect(number(page, 'quality')).toHaveValue('80')
+  await expect(number(page, 'max_rate')).toHaveValue('60')
+  await commit(page, 'white_balance.blue', '1.5')
+  await expect.poll(() => api.read('/camera/white_balance')).toEqual({ ...started, blue: 1.5 })
+  await commit(page, 'quality', '55')
+  await expect.poll(() => api.read('/preview/defaults')).toMatchObject({ quality: 55 })
+  await commit(page, 'max_rate', '24')
+  await expect
+    .poll(() => api.read('/preview/defaults'))
+    .toMatchObject({ quality: 55, max_rate: 24, width: 1920 })
+  // Out of range: said at the field, and not sent.
+  await commit(page, 'quality', '0')
+  await expect(page.locator('[data-field="quality"]')).toContainText('At least 1')
+  expect(await api.read('/preview/defaults')).toMatchObject({ quality: 55 })
+
+  // Kept by the server: the same after a reload.
+  await page.reload()
+  await expect(number(page, 'white_balance.blue')).toHaveValue('1.5')
+  await expect(number(page, 'quality')).toHaveValue('55')
+  await expect(number(page, 'max_rate')).toHaveValue('24')
+
+  // The balance reset for the light as it is now: a cooler light, a balance with less blue.
+  await api.write('/illumination/colour_temperature', 6_000)
+  const balance = page.locator('[data-group="balance"]')
+  await balance.getByRole('button', { name: 'Reset' }).click()
+  await expect
+    .poll(async () => ((await api.read('/camera/white_balance')) as Balance).blue)
+    .toBeLessThan(started.blue)
+  const cooler = (await api.read('/camera/white_balance')) as Balance
+  await expect(number(page, 'white_balance.blue')).toHaveValue(shown(cooler.blue))
+  await expect(number(page, 'quality')).toHaveValue('55')
+  // The defaults back to the server's own, the balance left.
+  await page.locator('[data-group="defaults"]').getByRole('button', { name: 'Reset' }).click()
+  await expect(number(page, 'quality')).toHaveValue('80')
+  await expect(number(page, 'max_rate')).toHaveValue('60')
+  expect(await api.read('/preview/defaults')).toMatchObject({ quality: 80, max_rate: 60 })
+  expect(await api.read('/camera/white_balance')).toEqual(cooler)
+  await expect(page.locator('[data-section="camera"] [role="alert"]')).toHaveCount(0)
+})
+
+test("the stage's speed is changed, kept, and reset to the server's own", async ({
+  page,
+  server,
+}) => {
+  const api = new Api(server.url)
+  await page.goto('/#/settings/stage')
+  await expect(page.getByRole('heading', { level: 2, name: 'Stage' })).toBeVisible()
+  await expect(number(page, 'speed')).toHaveValue('5000')
+  await commit(page, 'speed', '12000')
+  await expect.poll(() => api.read('/stage/speed')).toBe(12_000)
+  await page.reload()
+  await expect(number(page, 'speed')).toHaveValue('12000')
+  // Set elsewhere: shown here.
+  await api.write('/stage/speed', 8_000)
+  await expect(number(page, 'speed')).toHaveValue('8000')
+  await page.locator('[data-section="stage"]').getByRole('button', { name: 'Reset' }).click()
+  await expect(number(page, 'speed')).toHaveValue('5000')
+  expect(await api.read('/stage/speed')).toBe(5_000)
+})
+
 for (const scheme of ['light', 'dark'] as const) {
   test(`the Settings tab passes axe in ${scheme}, the restart's dialog open`, async ({
     page,
@@ -119,5 +208,24 @@ for (const scheme of ['light', 'dark'] as const) {
     expect(await api.read('/settings/settings')).toMatchObject({
       restart_needed: [{ what: 'data_root' }],
     })
+    // Each other section, the restart still above it, a refusal at a field.
+    for (const [section, field] of [
+      ['display', undefined],
+      ['camera', 'quality'],
+      ['stage', 'speed'],
+    ] as const) {
+      await page
+        .getByRole('navigation', { name: 'Sections' })
+        .getByRole('link')
+        .nth(['system', 'display', 'camera', 'stage'].indexOf(section))
+        .click()
+      await expect(page.locator(`[data-section="${section}"] h2`)).toBeVisible()
+      if (field !== undefined) {
+        await commit(page, field, '0')
+        await expect(page.locator(`[data-field="${field}"]`)).toContainText('At least 1')
+      }
+      await expect(page.locator('[data-panel="restart"]')).toBeVisible()
+      expect(await axeFaults(page), section).toEqual([])
+    }
   })
 }

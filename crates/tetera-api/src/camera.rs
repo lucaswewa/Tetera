@@ -30,15 +30,19 @@ use tetera_core::{Error, Frame, PixelFormat, Rect};
 use tetera_hal::camera::{Camera, CameraCapabilities, CameraConfig, CameraEvent, FrameSink};
 use tetera_jobs::JobService;
 
-/// Red's, green's and blue's gains, as the preview balances a raw frame (P1.14a).
+/// Red's, green's and blue's gains, as the preview balances a raw frame (P1.14a). Each is above
+/// zero, as the preview takes them: a write of one that isn't is refused (P4.11a′).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WhiteBalance {
     /// Red's gain.
+    #[schemars(extend("exclusiveMinimum" = 0))]
     pub red: f64,
     /// Green's gain.
+    #[schemars(extend("exclusiveMinimum" = 0))]
     pub green: f64,
     /// Blue's gain.
+    #[schemars(extend("exclusiveMinimum" = 0))]
     pub blue: f64,
 }
 
@@ -65,7 +69,9 @@ pub struct FrameCount {
 #[derive(Thing)]
 pub struct CameraThing {
     /// The white balance the preview applies: red's, green's and blue's gains. It starts
-    /// balanced for the virtual light's colour temperature.
+    /// balanced for the virtual light's colour temperature, unless one was saved;
+    /// `balance_for_light` balances it for the light again. Its reset is no balance, 1, 1, 1,
+    /// until the next start balances it.
     #[setting(default = WhiteBalance::default())]
     white_balance: Prop<WhiteBalance>,
     /// Whether the camera is streaming.
@@ -95,6 +101,8 @@ pub struct CameraThing {
     /// The configuration as a person last set it, through this Thing, kept for the next start
     /// (P4.11a): the live view's, not a scan's or a capture's.
     kept: OnceLock<Kept<CameraConfig>>,
+    /// The instrument, for the light's balance (P4.11a′).
+    instrument: OnceLock<Arc<Instrument>>,
 }
 
 impl CameraThing {
@@ -241,6 +249,7 @@ impl CameraThing {
             let [red, green, blue] = instrument.white_balance();
             let _ = self.white_balance.set(WhiteBalance { red, green, blue });
         }
+        let _ = self.instrument.set(instrument);
         let _ = self.me.set(Arc::downgrade(ThingRef::thing(&me)));
         Ok(())
     }
@@ -381,6 +390,21 @@ impl CameraThing {
         camera.start(sink).map_err(error::action)?;
         self.streaming.set(true)?;
         Ok(())
+    }
+
+    /// Balances the white for the light's colour temperature as it is now, as the camera
+    /// starts when no balance was saved, and saves it: the Settings tab's reset of the
+    /// balance (P4.11a′).
+    #[action(global_lock = false)]
+    async fn balance_for_light(&self) -> Result<WhiteBalance, ActionError> {
+        let instrument = self
+            .instrument
+            .get()
+            .ok_or_else(|| ActionError::handled("the camera hasn't started"))?;
+        let [red, green, blue] = instrument.white_balance();
+        let balance = WhiteBalance { red, green, blue };
+        self.white_balance.set(balance)?;
+        Ok(balance)
     }
 
     /// Stops the stream: no frame comes after it ends.

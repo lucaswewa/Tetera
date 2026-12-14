@@ -32,20 +32,26 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// What a preview session makes.
+/// What a preview session makes. Its schema holds the viewport, the quality and the rate to what
+/// [`check`](Self::check) takes, so the preview's defaults refuse what a session can't make
+/// (P4.11a′).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct PreviewParams {
     /// The viewport's width: the widest preview, pixels. The preview keeps the frame's shape
     /// within the viewport.
+    #[schemars(range(min = 16, max = 8_192))]
     pub width: u32,
     /// The viewport's height.
+    #[schemars(range(min = 16, max = 8_192))]
     pub height: u32,
     /// The region of the frame shown, in its pixels; the whole frame when `None`.
     pub roi: Option<Rect>,
     /// The JPEG's quality, 1 to 100.
+    #[schemars(range(min = 1, max = 100))]
     pub quality: u8,
     /// The most previews a second; the camera's own rate when it is slower.
+    #[schemars(extend("exclusiveMinimum" = 0))]
     pub max_rate: f64,
     /// Red's, green's and blue's gains.
     pub white_balance: [f64; 3],
