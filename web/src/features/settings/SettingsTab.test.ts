@@ -30,9 +30,14 @@ import { useNotices } from '../../ui/notices'
 import { EVERY } from './settings'
 import SettingsTab from './SettingsTab.vue'
 
-/** The tab as the app shows it, with a chooser of its own in the Display section's slot. */
+/** The tab as the app shows it, with a chooser of its own in the Display section's slot, and a
+ * wizard in the Calibration section's. */
 const WITH_CHOOSER = Object.assign(
-  () => h(SettingsTab, null, { display: () => h('p', { class: 'chooser' }, 'the chooser') }),
+  () =>
+    h(SettingsTab, null, {
+      display: () => h('p', { class: 'chooser' }, 'the chooser'),
+      calibration: () => h('p', { class: 'wizard' }, 'the wizard'),
+    }),
   { displayName: 'WithChooser' },
 )
 
@@ -45,8 +50,15 @@ const strings = () =>
         tabs: { settings: { title: 'Settings' } },
         settings: {
           sections: 'sections',
-          section: { system: 'System', display: 'Display', camera: 'Camera', stage: 'Stage' },
+          section: {
+            system: 'System',
+            display: 'Display',
+            camera: 'Camera',
+            stage: 'Stage',
+            calibration: 'Calibration',
+          },
           display: { about: 'display about' },
+          calibration: { about: 'calibration about' },
           camera: {
             about: 'camera about',
             reading: 'camera reading',
@@ -195,22 +207,30 @@ describe('the sections', () => {
   it('are listed, each at its address, the one shown current, the System first', async () => {
     const at = await tab()
     const links = at.shown.findAll('nav a')
-    expect(links.map((one) => one.text())).toEqual(['System', 'Display', 'Camera', 'Stage'])
+    expect(links.map((one) => one.text())).toEqual([
+      'System',
+      'Display',
+      'Camera',
+      'Stage',
+      'Calibration',
+    ])
     expect(links.map((one) => one.attributes('href'))).toEqual([
       '/settings/system',
       '/settings/display',
       '/settings/camera',
       '/settings/stage',
+      '/settings/calibration',
     ])
     expect(links.map((one) => one.attributes('aria-current'))).toEqual([
       'page',
       undefined,
       undefined,
       undefined,
+      undefined,
     ])
     expect(at.shown.find('[data-section="system"]').exists()).toBe(true)
     // Each at its address, alone, the current one marked.
-    for (const [index, section] of ['display', 'camera', 'stage'].entries()) {
+    for (const [index, section] of ['display', 'camera', 'stage', 'calibration'].entries()) {
       await at.router.push(`/settings/${section}`)
       await flushPromises()
       expect(
@@ -461,6 +481,22 @@ describe('the Display section', () => {
     expect(section.get('h2').text()).toBe('Display')
     expect(section.get('.about').text()).toBe('display about')
     expect(section.get('.chooser').text()).toBe('the chooser')
+    expect(section.find('.wizard').exists()).toBe(false)
+    expect(at.reasons()).toHaveLength(1)
+  })
+})
+
+describe('the Calibration section', () => {
+  it('holds the wizard the app gives it, under its heading, and the restart still above', async () => {
+    const at = await tab((world) => {
+      world.view.settings.data.root = '/big/data'
+    }, '/settings/calibration')
+    const section = at.shown.get('[data-section="calibration"]')
+    expect(section.get('h2').text()).toBe('Calibration')
+    expect(section.get('h2').attributes('id')).toBe(section.attributes('aria-labelledby'))
+    expect(section.get('.about').text()).toBe('calibration about')
+    expect(section.get('.wizard').text()).toBe('the wizard')
+    expect(section.find('.chooser').exists()).toBe(false)
     expect(at.reasons()).toHaveLength(1)
   })
 })

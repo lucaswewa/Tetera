@@ -124,6 +124,17 @@ async function act(page: Page, path: string, input: unknown) {
   }
 }
 
+/** Calibration's `part` run on the page's server, to its job's end. */
+async function calibrated(page: Page, part: string) {
+  const { id } = (await outputOf(page, `/calibration/${part}`, {})) as { id: string }
+  for (;;) {
+    const { state } = (await outputOf(page, '/jobs/get', { id })) as { state: string }
+    if (state === 'succeeded') return
+    if (state !== 'queued' && state !== 'running') throw new Error(`calibration ${part}: ${state}`)
+    await new Promise((done) => setTimeout(done, 200))
+  }
+}
+
 /** Action `path`'s output, with `input`, on the page's server. */
 async function outputOf(page: Page, path: string, input: unknown): Promise<unknown> {
   const posted = await page.request.post(new URL(path, page.url()).href, {
@@ -656,6 +667,36 @@ async function sliced(page: Page) {
 }
 
 const PAGES: Record<string, Record<string, Shot>> = {
+  'p4.11b': {
+    // Calibration's wizard: the dark and the pixel size done, the place the flat field, its words
+    // the app's, and Run; two versions, the newest in use.
+    steps: {
+      route: '#/settings/calibration',
+      then: async (page) => {
+        await online(page)
+        await calibrated(page, 'dark')
+        await calibrated(page, 'pixel_size')
+        await page.reload()
+        await online(page)
+        await page.locator('[data-step="pixel_size"] .state', { hasText: 'Done' }).waitFor()
+        await page.locator('[data-shown="flat"]').getByRole('button', { name: 'Run' }).focus()
+      },
+    },
+    // The pixel size chosen: what it found, and the versions, one to choose.
+    found: {
+      route: '#/settings/calibration',
+      then: async (page) => {
+        await online(page)
+        await calibrated(page, 'dark')
+        await calibrated(page, 'pixel_size')
+        await page.reload()
+        await online(page)
+        await page.locator('[data-step="pixel_size"] button').click()
+        await page.locator('[data-shown="pixel_size"] [data-found]').waitFor()
+        await page.locator('[data-versions] form').waitFor()
+      },
+    },
+  },
   'p4.11a2': {
     // The Display section: the harbor accent chosen, the theme the computer's, Reset offered.
     display: {

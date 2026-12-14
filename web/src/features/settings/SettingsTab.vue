@@ -3,9 +3,10 @@
 // address, `#/settings/<section>`, the System's first. An instrument's tab, it has no control
 // pane. Above the section, while a change waits for the next start, the restart it needs, with
 // its reasons. The settings are read again after each change they tell of, and every 5 s, for an
-// extension's. The Display section's chooser is the look's, which this feature can't import
-// (ADR-0035): the app gives it, in the slot `display` (P4.11a′); the camera's and the stage's
-// settings are their Things', kept by the server.
+// extension's. The Display section's chooser is the look's, and the Calibration section's wizard
+// calibration's, which this feature can't import (ADR-0035): the app gives each, in a slot by the
+// section's name (P4.11a′, P4.11b); the camera's and the stage's settings are their Things', kept
+// by the server.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
@@ -14,7 +15,7 @@ import CameraSection from './CameraSection.vue'
 import RestartBanner from './RestartBanner.vue'
 import StageSection from './StageSection.vue'
 import SystemSection from './SystemSection.vue'
-import { EVERY, SECTIONS, sectionOf, type SettingsView } from './settings'
+import { EVERY, SECTIONS, sectionOf, slotted, type SettingsView } from './settings'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -52,14 +53,15 @@ const unread = computed(() => read.state.value?.unread)
           <SystemSection v-else :view="view" />
         </template>
         <section
-          v-else-if="section === 'display'"
-          class="display"
-          aria-labelledby="settings-display"
-          data-section="display"
+          v-else-if="slotted(section)"
+          :key="section"
+          class="slotted"
+          :aria-labelledby="`settings-${section}`"
+          :data-section="section"
         >
-          <h2 id="settings-display">{{ t('settings.section.display') }}</h2>
-          <p class="about">{{ t('settings.display.about') }}</p>
-          <slot name="display" />
+          <h2 :id="`settings-${section}`">{{ t(`settings.section.${section}`) }}</h2>
+          <p class="about">{{ t(`settings.${section}.about`) }}</p>
+          <slot :name="section" />
         </section>
         <CameraSection v-else-if="section === 'camera'" />
         <StageSection v-else />
@@ -126,12 +128,12 @@ h1 {
   color: var(--text-muted);
 }
 
-.display {
+.slotted {
   display: grid;
   gap: var(--space-4);
 }
 
-.display h2 {
+.slotted h2 {
   font-size: var(--font-size-title);
 }
 
