@@ -1,7 +1,8 @@
 //! What a report reads back of a dataset's artifacts (P4.10d): a table's cells, as its file has
-//! them, and a report's own text: an extension's Markdown, or a page made whole.
+//! them, annotations' shapes (P4.10d′), and a report's own text: an extension's Markdown, or a
+//! page made whole.
 
-use crate::artifact::kinds::{Kind, parse_csv};
+use crate::artifact::kinds::{Kind, Shape, parse_csv};
 use crate::artifact::{ARTIFACTS, ArtifactInfo, MARKDOWN, PAGE};
 use crate::store::Store;
 use tetera_core::{Error, Result};
@@ -13,6 +14,17 @@ pub struct TableText {
     pub columns: Vec<String>,
     /// Its rows, a cell for each column, empty where there is no value.
     pub rows: Vec<Vec<String>>,
+}
+
+/// Annotations, as their file has them: the frame's size, and the shapes in its pixels.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+pub struct ShapesText {
+    /// The frame's width, pixels.
+    pub width: u32,
+    /// The frame's height, pixels.
+    pub height: u32,
+    /// The shapes.
+    pub shapes: Vec<Shape>,
 }
 
 /// A report's text.
@@ -66,6 +78,14 @@ impl Store {
         let columns = rows.next().unwrap_or_default();
         let rows = rows.collect();
         Ok((info, TableText { columns, rows }))
+    }
+
+    /// Annotations `id`, and their shapes. Refused for an artifact that isn't annotations.
+    pub fn annotations_text(&self, id: &str) -> Result<(ArtifactInfo, ShapesText)> {
+        let (info, text) = self.artifact_text(id, Kind::Annotations, "annotations.json")?;
+        let shapes = serde_json::from_str(&text)
+            .map_err(|e| Error::internal(format!("annotations {id}: {e}")))?;
+        Ok((info, shapes))
     }
 
     /// Report `id`, and its text, by the file it keeps. Refused for an artifact that isn't a

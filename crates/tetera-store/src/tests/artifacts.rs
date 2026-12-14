@@ -273,6 +273,13 @@ fn annotations_and_a_report_are_kept_as_they_are() {
     assert_eq!(text, ReportText::Markdown(markdown.into()));
     let why = store.report_text(&shown.id).unwrap_err().to_string();
     assert!(why.ends_with("is annotations, not a report"), "{why}");
+    // Annotations' shapes read back (P4.10d′), and what isn't annotations refused.
+    let (read, text) = store.annotations_text(&shown.id).unwrap();
+    assert_eq!(read.id, shown.id);
+    assert_eq!((text.width, text.height), (64, 48));
+    assert_eq!(serde_json::to_value(&text.shapes).unwrap(), shapes);
+    let why = store.annotations_text(&info.id).unwrap_err().to_string();
+    assert!(why.ends_with("is a report, not annotations"), "{why}");
 }
 
 #[test]

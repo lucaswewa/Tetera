@@ -6,10 +6,37 @@ use super::*;
 use crate::datasets::tests::{bench, keep, rgb};
 use crate::tests::Scratch;
 use serde_json::{Value, json};
+use tetera_compute::Compute;
+use tetera_pipeline::Registry;
 use tetera_report::page::outside;
 
+/// What a test's frames are developed with, as the server's are, without a calibration.
+pub(super) struct Lab {
+    registry: Registry,
+    compute: Compute,
+}
+
+impl Lab {
+    pub(super) fn new() -> Self {
+        Self {
+            registry: Registry::stock(),
+            compute: Compute::cpu_only().unwrap(),
+        }
+    }
+
+    /// A darkroom for `store`'s frames.
+    pub(super) fn rig<'a>(&'a self, store: &'a Store) -> Darkroom<'a> {
+        Darkroom {
+            store,
+            calibrations: None,
+            registry: &self.registry,
+            compute: &self.compute,
+        }
+    }
+}
+
 /// A table of three rows.
-fn table() -> Value {
+pub(super) fn table() -> Value {
     json!({
         "kind": "table",
         "columns": [
@@ -21,7 +48,7 @@ fn table() -> Value {
     })
 }
 
-fn blocks(blocks: Value) -> Vec<Block> {
+pub(super) fn blocks(blocks: Value) -> Vec<Block> {
     serde_json::from_value(blocks).unwrap()
 }
 
@@ -31,8 +58,9 @@ async fn a_report_is_its_title_and_its_blocks_a_table_from_the_dataset() {
     let (_client, store, _) = bench(&scratch).await;
     let dataset = rgb(&store);
     let nuclei = keep(&store, &dataset, "nuclei", table(), vec![]).id;
+    let lab = Lab::new();
     let made = render(
-        &store,
+        lab.rig(&store),
         &dataset,
         "Kidney & cortex",
         &blocks(json!([
@@ -77,10 +105,16 @@ async fn what_a_report_cant_show_is_refused() {
     let theirs = keep(&store, &other, "theirs", table(), vec![]).id;
     let text = json!({ "kind": "report", "markdown": "# Cells\n" });
     let words = keep(&store, &dataset, "words", text, vec![]).id;
+    let lab = Lab::new();
     let refused = |blocks: Value| {
-        render(&store, &dataset, "t", &super::tests::blocks(blocks))
-            .unwrap_err()
-            .to_string()
+        render(
+            lab.rig(&store),
+            &dataset,
+            "t",
+            &super::tests::blocks(blocks),
+        )
+        .unwrap_err()
+        .to_string()
     };
     for level in [0, 1, 7] {
         let why = refused(json!([{ "kind": "heading", "text": "h", "level": level }]));
@@ -112,8 +146,9 @@ async fn a_reports_page_is_served_sandboxed_as_it_was_kept() {
     let (client, store, _) = bench(&scratch).await;
     let dataset = rgb(&store);
     let nuclei = keep(&store, &dataset, "nuclei", table(), vec![]).id;
+    let lab = Lab::new();
     let made = render(
-        &store,
+        lab.rig(&store),
         &dataset,
         "Kidney",
         &blocks(json!([{ "kind": "table", "artifact": nuclei }])),

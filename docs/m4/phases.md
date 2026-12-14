@@ -3199,7 +3199,7 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 | Depends on | P4.10d |
 | ADRs | 0044, amended |
 | Gates | G1, G1w |
-| Second estimate | code 520 (the blocks 70; pictures: a frame developed, a region, a look, fitted, JPEG and base64, 190; shapes over their frame 60; the measurements' table 50; charts 150) · tests 730 · examples 0 · docs-as-code 0 · glue 0 = **1,250** (1,625 at ×1.3) |
+| Second estimate | code 645 (the blocks and their rendering 150; pictures: a frame developed, a region, a look, fitted, JPEG 145; base64 and a figure 55; shapes over their frame 55; the measurements' table 70; charts and their round numbers 170) · tests 710 (the crate's: base64, round numbers, charts, figures and shapes 320; the server's: every block, the pictures' sizes and looks, measurements 390) · examples 0 · docs-as-code 0 · glue 0 = **1,355** (1,760 at ×1.3) |
 
 **Goal.** A report's figures: a dataset's frames, its artifacts' pictures, shapes over them, measurements and charts, all within the page.
 

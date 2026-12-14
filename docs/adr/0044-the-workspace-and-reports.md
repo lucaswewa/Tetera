@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-13
-- Phase: P4.10a; amended in P4.10d (2026-12-14): a report's page, decisions 8 to 12
+- Phase: P4.10a; amended in P4.10d (2026-12-14): a report's page, decisions 8 to 12; in P4.10d′ (2026-12-14): its figures, 13 to 17
 
 ## Context
 
@@ -47,6 +47,25 @@
 11. **The route `/api/v1/reports/{id}`** serves a report artifact's page: its `report.html` as it was kept, or its `report.md` made into a page titled by the artifact's name. It is `text/html; charset=utf-8`, `nosniff`, shown and not downloaded, under `Content-Security-Policy: sandbox allow-same-origin allow-modals; default-src 'none'; img-src data:; style-src 'unsafe-inline'`: it runs no script, fetches nothing, and its pictures are its own. `allow-same-origin` and `allow-modals` are there for P4.10d‴'s page to print it; without scripts they give it nothing more. What isn't a report, or isn't there, is not found. Downloaded from the dataset's files, `report.html` is an attachment, as every file is.
 12. **The browser shows a report's page in a frame,** `<iframe sandbox="">`, titled by its name, never in the app's own document: recognition's summary is the first.
 
+### A report's figures (P4.10d′)
+
+13. **Its figures are blocks too,** each with its caption, given or made from what it shows:
+    - a frame of the dataset, developed as the viewer shows it (P4.08b's `develop`), a region of it if given, through a look whose black, white and γ default as deep zoom's do: 0 to the most of its samples' type, so a 12-bit frame kept in 16 bits is given its white, as in the viewer;
+    - an image or pyramid artifact, at its largest level within the page's 1,600 pixels, or its smallest;
+    - annotations, drawn over the frame they are of; annotations of no frame are refused;
+    - the user's shapes on a frame, measured by the workspace's own `measure` (decision 4) on the frame developed, as a table: each shape's label, kind, length and area in µm, its pixels and each channel's mean; a frame with none says so;
+    - a chart of a table artifact's column.
+
+    The frame last developed is kept while a report is made, as its picture, its shapes and its measurements each need it.
+14. **A picture is at most 1,600 pixels either way,** enough for a page printed at 300 dots an inch, 13.5 cm across: each pixel the mean of a square `k` pixels a side, `k` the least whole number that fits, and JPEG at deep zoom's quality, 85, held in the page as a `data:` address in base64 (RFC 4648), written here.
+15. **Shapes are SVG laid over their picture,** in their frame's pixels, its viewBox stretched with the picture, so a picture fitted needs nothing more of them. Their lines keep their width at any size; each is drawn over a dark halo, to be seen on any stain; labels are drawn for 100 shapes at most.
+16. **Charts are SVG, drawn by the server** (`tetera-report`'s `chart`): one measure on one axis, round numbers of 1, 2 or 5 of a power of ten along both, as the app's own charts have them; the column's unit from the table's columns:
+    - a histogram, its bins by Sturges' rule or given, 1 to 100, from the least value to the most, its counts in whole numbers;
+    - a series, the values in their rows' order, a line through each run, a dot for a value alone, a gap where a row has none.
+
+    Their colours are the page's, by class: one blue for marks, greys for axes and the grid.
+17. **What a figure can't show is refused,** and the report with it: a region not within its frame, a frame the dataset hasn't, an artifact not the dataset's or not of the block's kind, a column the table hasn't, bins outside 1 to 100.
+
 ## Consequences
 
 - **Gains:**
@@ -55,6 +74,7 @@
   - No new dependency.
   - A report is one file, to print, keep and send, and the same page wherever it is opened.
   - Nothing a report says can run, in its frame or out of it: its text is escaped as it is made, and its frame and its policy run nothing even if it weren't.
+  - A report's figures are what the viewer and the workspace showed: the same development, looks and measures.
 - **Costs:**
   - A save writes a whole artifact, however small the change: the tools save when a shape is let go, not as it moves.
   - Two copies of the geometry, in Rust and TypeScript, held together by tests of the same shapes.
@@ -63,11 +83,14 @@
   - A Markdown of Tetera's own, smaller than CommonMark: an extension's links, code and quotes are shown as their text.
   - A report's page is light in the app's dark theme too: it is paper.
   - Looking into a sandboxed frame, Playwright's own scripts are blocked, and the browser writes an error each time: the specs' fixture lets that line pass, for a report's page only.
+  - Pictures make a page large: a camera's frame twice, its 2,000 outlines over it and two charts came to 1.7 MB.
+  - Labels are left out over more than 100 shapes, where they would hide the picture.
 - **To watch:**
   - A frame's intensity in its developed units, not the camera's: the raw values aren't offered.
   - A table whose points aren't the frame's: a count is only as good as the table's frame.
   - Shapes saved by two pages at once: the last save wins, and the `changed` event tells the other.
   - A report's page near 64 MiB, its pictures in it: how a browser's frame and its print take one.
+  - A series of a column whose rows aren't in an order that means anything draws a band, not a line: the chart shows what it is given.
 
 ## Alternatives considered
 
@@ -81,6 +104,10 @@
 - **A PDF made by the server:** a PDF library or a headless browser on the server, for what a browser prints from HTML already.
 - **A report's page in the app's document** (`v-html`): one mistake in the escaping runs in the app's origin, with its API.
 - **`<iframe srcdoc>` with the page fetched by the app:** the app would read and hold the page, and the policy would be the app's, not the page's own.
+- **Pictures as PNG:** exact, but a camera's frame fitted is several times a JPEG's size, and the store's PNG is uncompressed.
+- **Pictures fitted by halving,** as a pyramid's levels are: a frame 4,000 wide would be shown at 1,000, not 1,334.
+- **Charts drawn in the browser by a library:** a report's page runs no script, and its print must look as it does on the screen.
+- **A labelled picture for each shape:** thousands of outlines would be thousands of figures.
 
 ## References
 
@@ -88,3 +115,6 @@
 - CommonMark 0.31.2, [spec.commonmark.org](https://spec.commonmark.org/0.31.2/): ATX headings, emphasis's flanking rules (of which the subset keeps `_`'s word edges), and ordered lists' start; GitHub Flavored Markdown's tables, [github.github.com/gfm](https://github.github.com/gfm/#tables-extension-), their delimiter row and alignment.
 - W3C, *Content Security Policy Level 3*, its `sandbox` and fetch directives; WHATWG HTML, the `iframe` element's `sandbox` attribute and its flags.
 - CSS Paged Media Module Level 3 (`@page`, `size`) and CSS Fragmentation Module Level 3 (`break-inside`, `break-after`).
+- S. Josefsson, *The Base16, Base32, and Base64 Data Encodings*, RFC 4648, 2006: its section 4, and its section 10's test vectors.
+- H. A. Sturges, *The choice of a class interval*, Journal of the American Statistical Association 21 (153), 65–66, 1926: ⌈log₂ n⌉ + 1 bins.
+- W3C, *Scalable Vector Graphics (SVG) 2*: `viewBox`, `preserveAspectRatio="none"`, and `vector-effect: non-scaling-stroke`.

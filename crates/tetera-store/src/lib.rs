@@ -48,7 +48,7 @@ pub use framelog::{FrameLog, FrameLogWriter, LogEntry, LogHeader};
 pub use index::{DatasetInfo, FileInfo, Index, Project};
 pub use ingest::{ingest, ingest_first};
 pub use recipes::{Recipes, SavedRecipe};
-pub use reports::{ReportText, TableText};
+pub use reports::{ReportText, ShapesText, TableText};
 pub use store::{DatasetWriter, Store};
 
 #[cfg(test)]
