@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approvals:** P4.01 to P4.05 of 2026-12-09, with the owner's answers on merging, specs and npm packages, and the agent's to Q74–Q81; P4.06 to P4.12 of 2026-12-11, with the owner's answers on specs, checkpoints and three libraries (OpenSeadragon, VTK.js and Playwright's Firefox), and the agent's to Q82–Q94 |
-| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and twenty-six more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″, P4.07b′, P4.07c′, P4.08a′, P4.08a″, P4.08b′, P4.08b″, P4.08c′, P4.09a′, P4.09a″, P4.09a‴, P4.09b′, P4.10a′, P4.10a″, P4.10b′, P4.10c′, P4.10c″, P4.10c‴, P4.10d′, P4.10d″ and P4.10d‴, and one added for what a manual run found, P4.07b″: forty-eight. Sixty-nine in all |
+| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and twenty-six more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″, P4.07b′, P4.07c′, P4.08a′, P4.08a″, P4.08b′, P4.08b″, P4.08c′, P4.09a′, P4.09a″, P4.09a‴, P4.09b′, P4.10a′, P4.10a″, P4.10b′, P4.10c′, P4.10c″, P4.10c‴, P4.10d′, P4.10d″, P4.10d‴ and P4.10d⁗, and one added for what a manual run found, P4.07b″: forty-nine. Seventy in all |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.13](../implementation-plan.md#613-the-frontend-m4) gives the design, its [§9](../implementation-plan.md#milestone-4-frontend) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | For P4.06 to P4.12: M4 as merged to P4.05b″ (`0e8dbaa`), the cancel race (`c55f83a`) and the scans on a debug server (`e501e45`), and surveys of the server for what the tabs need. For P4.01 to P4.05: M3 as merged (`5b45dc8`); [M3's retrospective](../m3/retrospective.md), how estimates went and what M4 inherits; [M1's](../m1/retrospective.md#what-later-milestones-inherit) and [M2's](../m2/retrospective.md) hand-offs to M4; OScope's documents on its app (its ADRs 0014, 0038–0049 and 0059, `look.md`, its M2 notes and retrospective), read for their ideas under ADR-0002 |
 
@@ -55,7 +55,7 @@ Surveys of the server found what a browser app lacks, on 2026-12-09 for P4.01 to
 | No uploads, and nothing imports | Import | P4.08c, P4.08c′ |
 | The node catalogue untyped in the OpenAPI document; a check's problems are text | The recipe editor | P4.09a, P4.09a′, P4.09a″, P4.09a‴ |
 | No annotations kept for the user, no measurements of saved data | Measurements | P4.10a |
-| No reports beyond an extension's Markdown | Reports | P4.10d to P4.10d‴ |
+| No reports beyond an extension's Markdown | Reports | P4.10d to P4.10d⁗ |
 | A restart needed is said in two places; the log filter can't go back to the configuration's; changing one root clears the other; the instrument's state is lost at a restart | Settings | P4.11a |
 | The log's tail can lose records; About has neither the build nor the licences | Logging, About | P4.11c |
 | Power isn't refused during a hardware job | Power | P4.11d |
@@ -182,8 +182,9 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.10d](#p410d-a-reports-page-and-markdown) | A report's page, and Markdown | P4.10c‴ | 1,185 | 1,540 | G1, G1w |
 | [P4.10d′](#p410d-pictures-and-charts-in-a-report) | Pictures and charts in a report | P4.10d | 1,250 | 1,625 | G1, G1w |
 | [P4.10d″](#p410d-templates-and-the-job) | Templates, and the job | P4.10d′ | 970 | 1,260 | G1, G1w |
-| [P4.10d‴](#p410d-the-reports-page) | The reports page | P4.10d″ | 1,450 | 1,885 | G1, G1w |
-| [P4.11a](#p411a-settings-the-system-the-display-and-the-instruments) | Settings: the system, the display and the instrument's | P4.10d‴ | 1,300 | 1,690 | G1, G1w |
+| [P4.10d‴](#p410d-templates-edited) | Templates edited | P4.10d″ | 1,500 | 1,950 | G1, G1w |
+| [P4.10d⁗](#p410d-reports-made-seen-and-printed) | Reports made, seen and printed | P4.10d‴ | 970 | 1,260 | G1, G1w |
+| [P4.11a](#p411a-settings-the-system-the-display-and-the-instruments) | Settings: the system, the display and the instrument's | P4.10d⁗ | 1,300 | 1,690 | G1, G1w |
 | [P4.11b](#p411b-calibrations-wizard-the-simulator-and-extensions) | Calibration's wizard, the simulator, and extensions | P4.11a | 1,450 | 1,885 | G1, G1w |
 | [P4.11c](#p411c-logging-and-about) | Logging, and About | P4.11b | 950 | 1,235 | G1, G1w |
 | [P4.11d](#p411d-power-and-checkpoint-g) | Power, and Checkpoint G | P4.11c | 650 | 845 | G1, G1w |
@@ -205,7 +206,7 @@ Built in P4.01a and P4.01b, from plan §8:
 | 0041 | Controlling the instrument from the app | P4.06a, amended in P4.06a′ |
 | 0042 | The viewers: deep zoom and 3D | P4.08b, amended in P4.08b′, P4.10c, P4.10c′ and P4.10c″ |
 | 0043 | Uploads and import | P4.08c |
-| 0044 | The workspace and reports | P4.10a, amended in P4.10d, P4.10d′, P4.10d″ and P4.10d‴ |
+| 0044 | The workspace and reports | P4.10a, amended in P4.10d, P4.10d′, P4.10d″, P4.10d‴ and P4.10d⁗ |
 
 The plan's ADR for reports, 0041, becomes part of ADR-0044, the workspace's, and P4.08c adds one, uploads and import (2026-12-13), so M5's move up by three: 0045 (devices in WSL2, P5.01), 0046 (the Tucsen driver, P5.03) and 0047 (packaging and release, P5.07).
 
@@ -3167,7 +3168,7 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 
 **Ideas from OScope.** Its ADR-0030: one HTML file that holds everything; served as `text/html` with `Content-Security-Policy: sandbox`.
 
-**Out of scope.** Pictures and charts (P4.10d′); templates and the job (P4.10d″); the page that makes reports (P4.10d‴). Markdown's links, images, code, quotes and nested lists.
+**Out of scope.** Pictures and charts (P4.10d′); templates and the job (P4.10d″); the page that edits templates (P4.10d‴) and makes reports (P4.10d⁗). Markdown's links, images, code, quotes and nested lists.
 
 **Try it.** `cargo xtask app` with the nuclei extension: run it, and open its summary in the viewer: rendered, its headings and paragraphs.
 
@@ -3275,24 +3276,63 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 
 ---
 
-## P4.10d‴: The reports page
+## P4.10d‴: Templates edited
 
 | | |
 |---|---|
-| Changes | `web/`: `features/reports/`, the list's undo moved to `ui/` |
+| Changes | `web/`: `features/reports/`, the list's undo moved to `ui/`; the route, and the Workspace's link to it |
 | Depends on | P4.10d″ |
 | ADRs | 0044, amended |
 | Gates | G1, G1w |
-| Second estimate | code 690 (the page 520; the blocks' edits 80; glue 30; strings 60) · tests 760 (units 520; specs 200; pictures 40) · examples 0 · docs-as-code 0 · glue 0 = **1,450** (1,885 at ×1.3) |
+| Second estimate | code 880 (the undo's history in `ui/` 40; a template's edits 80; the editor's store 110; the library 100; the page 130; the editor 220; a block 100; strings 70; glue 30) · tests 620 (units 440; specs 150; pictures 30) · examples 0 · docs-as-code 0 · glue 0 = **1,500** (1,950 at ×1.3) |
+
+**Goal.** A report's templates edited in the app, as recipes are.
+
+**Scope.**
+
+- **The page,** the Workspace's, at `#/reports/<template>`, reached from the Workspace's pane:
+  - the templates in its pane, Tetera's own, read only, then the user's, each with when it changed; a new one begun from nothing;
+  - the open template edited as a list, P4.09a's way: its name, what it makes, its title, and its blocks, added of each kind, moved, removed, and each set by a form from the server's schema of a block, as an extension's parameters are (P4.07c);
+  - the placeholders, `{name}`, `{project}`, `{frames}` and `{date}`, said under the title;
+  - undo and redo, by their buttons and keys, the history moved to `ui/` and shared with the recipes;
+  - saved, saved as another, and deleted, asking first; one of Tetera's own saved only as another; the server's refusal shown; leaving it with changes asks first.
+
+**Ideas from OScope.** Its ADR-0030: a stock template that can't be replaced or removed.
+
+**Out of scope.** Making a report, and seeing, printing and downloading it (P4.10d⁗).
+
+**Try it.** `cargo xtask app`: the Workspace, *Reports*; open *Recognition's summary*, save it as another, add a frame, and save.
+
+**Done when.**
+
+- A template is saved, opened again as it was saved, and deleted, from the page.
+
+**Tests.**
+
+- **Units:** a template's blocks added, moved, changed and removed; the history, the recipes' and the templates'; the editor's store against the units' server; the page's parts.
+- **Specs against a server:** a template saved as another, changed, opened again and deleted; axe in both themes.
+- **Broken on purpose:** the changes forgotten, the editor never unsaved: the specs and units of leaving with changes fail.
+
+**Open questions.** None.
+
+---
+
+## P4.10d⁗: Reports made, seen and printed
+
+| | |
+|---|---|
+| Changes | `web/`: `features/reports/` |
+| Depends on | P4.10d‴ |
+| ADRs | 0044, amended |
+| Gates | G1, G1w |
+| Second estimate | code 460 (*Make on…* 150; the reports made, followed 80; the report's page, its print and download 110; the pane's list of them 60; strings 40; glue 20) · tests 510 (units 220; specs 260, the PDF read 60 of them; pictures 30) · examples 0 · docs-as-code 0 · glue 0 = **970** (1,260 at ×1.3) |
 
 **Goal.** Reports made, seen and printed in the app.
 
 **Scope.**
 
-- **The page,** in the Workspace tab:
-  - the templates, stock and saved;
-  - a template's blocks, edited as a list, P4.09a's way, with undo;
-  - *Make* on a dataset, a job, and the report in a sandboxed frame;
+- *Make on…* a dataset, from the editor or a template's row: a job, followed in the pane, its progress, cancelled there.
+- **The report made,** at its own address, in a sandboxed frame, its title over it:
   - *Print*, the browser's, to PDF;
   - the HTML to download.
 - **The PDF, printed from the HTML (Q92):**
@@ -3312,8 +3352,8 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 
 **Tests.**
 
-- **Units:** a template's blocks edited.
-- **Specs against a server:** a report made of a capture, its title in the frame; its PDF printed; axe in both themes.
+- **Units:** a report made followed to its end, cancelled, and failed.
+- **Specs against a server:** a report made of a capture, its title in the frame; its PDF printed, each picture on one page alone; axe in both themes.
 - **Broken on purpose:** the print stylesheet's page breaks left out: the spec of figures whole on their pages fails.
 
 **Open questions.** None; Typst on the server is the owner's to raise.
@@ -3325,7 +3365,7 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 | | |
 |---|---|
 | Changes | `tetera-api` (`settings.rs`, the camera's, objective's and light's kept), `tetera-server`; `web/`: `features/settings/`, `features/theme/` |
-| Depends on | P4.10d‴ |
+| Depends on | P4.10d⁗ |
 | ADRs | — |
 | Gates | G1, G1w |
 | First estimate | code 650 (the server's part 250: one restart needed with its reasons, the log filter back to the configuration's, a root changed alone, the instrument's state kept; the tab and its sections 400) · tests 650 (the server's 250; units 200; specs 200) · examples 0 · docs-as-code 0 · glue 0 = **1,300** (1,690 at ×1.3) |
