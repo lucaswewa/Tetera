@@ -3428,11 +3428,12 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 
 | | |
 |---|---|
-| Changes | `web/`: `features/settings/`, `features/theme/`, the developer's gallery |
+| Changes | `crates/tetera-api` (the camera's white balance); `web/`: `features/settings/`, `features/theme/`, the developer's gallery, `app/` |
 | Depends on | P4.11a |
 | ADRs | — |
 | Gates | G1, G1w |
-| Estimate | code 330 (the Display section, the theme and the accent moved from the developer's gallery, and a reset, 70; the Camera section, the white balance and the live view's defaults, each with its reset, 140; the Stage section, the speed and its reset, 50; strings 40; glue 30) · tests 400 (units 240; specs 120; pictures 40) · examples 0 · docs-as-code 0 · glue 0 = **730** (950 at ×1.3) |
+| First estimate | code 330 (the Display section, the theme and the accent moved from the developer's gallery, and a reset, 70; the Camera section, the white balance and the live view's defaults, each with its reset, 140; the Stage section, the speed and its reset, 50; strings 40; glue 30) · tests 400 (units 240; specs 120; pictures 40) · examples 0 · docs-as-code 0 · glue 0 = **730** (950 at ×1.3) |
+| Second estimate | code 395 (the white balance's reset back to the light's balance 45; the Display section, the theme and the accent moved from the developer's gallery, a reset, and the app's page joining it to the tab, 75; the Camera section, the white balance and the live view's defaults, each with its reset, 150; the Stage section, the speed and its reset, 60; the tab's list 20; strings 45) · tests 560 (the server's 60; units 260; specs 200; pictures 40) · examples 0 · docs-as-code 0 · glue 0 = **955** (1,240 at ×1.3) |
 
 **Goal.** The rest of the Settings tab's sections: the display, kept in the browser, and the camera's and the stage's settings, kept by the server.
 
