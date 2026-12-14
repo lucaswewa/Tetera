@@ -2,11 +2,13 @@
 // page loads when it first opens a volume. Only `features/volume/` imports VTK.js
 // (`eslint/layers.js`). The volume is ray-cast on WebGL2 through a colour map and an opacity ramp
 // over its samples' range; a volume in colour keeps its own colours, its ramp over each voxel's
-// darkness. The ramp's opacity holds over a tenth of the volume's thinnest side. Its camera is turned and zoomed by the pointer, or by `turn` and `zoom`, and `reset`
-// shows the whole again.
+// darkness. The ramp's opacity holds over a tenth of the volume's thinnest side. Its camera is
+// turned and zoomed by the pointer, or by `turn` and `zoom`, and `reset` shows the whole again.
+// A box clips it (P4.10c′): a plane for each side moved in, kept as the volume is read again.
 import '@kitware/vtk.js/Rendering/Profiles/Volume'
 import vtkDataArray from '@kitware/vtk.js/Common/Core/DataArray'
 import vtkImageData from '@kitware/vtk.js/Common/DataModel/ImageData'
+import vtkPlane from '@kitware/vtk.js/Common/DataModel/Plane'
 import vtkPiecewiseFunction from '@kitware/vtk.js/Common/DataModel/PiecewiseFunction'
 import vtkColorTransferFunction from '@kitware/vtk.js/Rendering/Core/ColorTransferFunction'
 import vtkVolume from '@kitware/vtk.js/Rendering/Core/Volume'
@@ -14,6 +16,7 @@ import vtkVolumeMapper from '@kitware/vtk.js/Rendering/Core/VolumeMapper'
 import vtkGenericRenderWindow from '@kitware/vtk.js/Rendering/Misc/GenericRenderWindow'
 import type { Triple, Voxels } from '../../api/media'
 import { colours, rangeOf, ramp, withDarkness, type Seen } from './presets'
+import { planesOf, WHOLE, type Box } from './slices'
 
 /** A colour: red, green and blue, from 0 to 1. */
 export type Rgb = readonly [number, number, number]
@@ -30,6 +33,8 @@ export interface Scene {
   zoom(factor: number): void
   /** Shows the whole volume again, from in front. */
   reset(): void
+  /** Clips the volume to `box`, and keeps it clipped as it is shown again. */
+  clip(box: Box): void
   /** Draws behind the volume in `rgb`. */
   background(rgb: Rgb): void
   /** Fits the drawing to its container, after it changed size. */
@@ -79,6 +84,17 @@ export function openScene(container: HTMLElement, background: Rgb): Scene {
   let range: [number, number] = [0, 1]
   let colour = false
   let shown = false
+  let box: Box = WHOLE
+  let image: ReturnType<typeof vtkImageData.newInstance> | undefined
+
+  /** The box's planes, across the volume as it is now. */
+  const cut = () => {
+    mapper.removeAllClippingPlanes()
+    if (image === undefined) return
+    for (const { origin, normal } of planesOf(box, image.getBounds())) {
+      mapper.addClippingPlane(vtkPlane.newInstance({ origin: [...origin], normal: [...normal] }))
+    }
+  }
 
   const see = (seen: Seen) => {
     opacity.removeAllPoints()
@@ -92,7 +108,9 @@ export function openScene(container: HTMLElement, background: Rgb): Scene {
   }
   const reset = () => {
     const camera = renderer.getActiveCamera()
-    camera.setPosition(0, 0, 1)
+    // Along z from the first plane's side: x to the right and y down, as the viewer shows a frame.
+    // From the other side, y down puts x to the left, the frame mirrored, as P4.10c had it.
+    camera.setPosition(0, 0, -1)
     camera.setFocalPoint(0, 0, 0)
     camera.setViewUp(0, -1, 0)
     renderer.resetCamera()
@@ -110,7 +128,7 @@ export function openScene(container: HTMLElement, background: Rgb): Scene {
         numberOfComponents: colour ? 4 : 1,
         values,
       })
-      const image = vtkImageData.newInstance()
+      image = vtkImageData.newInstance()
       image.setDimensions(size[0], size[1], size[2])
       image.setSpacing([...spacing])
       image.getPointData().setScalars(scalars)
@@ -122,6 +140,7 @@ export function openScene(container: HTMLElement, background: Rgb): Scene {
       mapper.setSampleDistance(step)
       mapper.setMaximumSamplesPerRay(samplesOf(size, spacing, step))
       mapper.setInputData(image)
+      cut()
       if (!shown) {
         renderer.addVolume(volume)
         shown = true
@@ -144,6 +163,11 @@ export function openScene(container: HTMLElement, background: Rgb): Scene {
       drawn.render()
     },
     reset,
+    clip(next) {
+      box = next
+      cut()
+      drawn.render()
+    },
     background(rgb) {
       renderer.setBackground(rgb[0], rgb[1], rgb[2])
       drawn.render()

@@ -1,9 +1,11 @@
-// Covers: src/features/volume/level.ts, src/features/volume/cache.ts, src/features/volume/read.ts, src/features/volume/presets.ts, src/features/volume/render.ts, src/features/volume/VolumePage.vue, src/app/VolumeRoute.vue, src/features/gallery/DatasetFiles.vue
+// Covers: src/features/volume/level.ts, src/features/volume/cache.ts, src/features/volume/read.ts, src/features/volume/presets.ts, src/features/volume/render.ts, src/features/volume/slices.ts, src/features/volume/SlicesView.vue, src/features/volume/VolumePage.vue, src/app/VolumeRoute.vue, src/features/gallery/DatasetFiles.vue
 // A volume in 3D, in Chromium (P4.10c), against a real server with the fixture extension's
 // volume kept with a capture: opened from its dataset's files, read as one brick and drawn by
 // VTK.js on the browser's WebGL2, in software here; turned by a drag and by the keys, and shown
 // from in front again as it was; seen through another preset; kept by the page within its
-// budget, so opened again it isn't read again; and axe in both themes.
+// budget, so opened again it isn't read again; and axe in both themes. Its slices (P4.10c′): each
+// the slice route's voxels, pixel for pixel; a click on one moving the other two; the box
+// clipping the volume; without WebGL2, the slices alone, no brick read, and why; axe on them too.
 import type { Page } from '@playwright/test'
 import { act } from '../src/api/actions.ts'
 import { Api } from '../src/api/client.ts'
@@ -100,9 +102,10 @@ async function look(page: Page): Promise<Buffer> {
   return last
 }
 
-/** How many of `picture`'s pixels differ from its corner's, the background: what is drawn. The
- * WebGL canvas itself is read back blank once shown, so its picture is read. */
-const drawn = (page: Page, picture: Buffer) =>
+/** How many of `picture`'s pixels differ from its corner's, the background: what is drawn, as a
+ * share of them all; and how far across the picture they lie, their mean, 0 at its left and 1 at
+ * its right. The WebGL canvas itself is read back blank once shown, so its picture is read. */
+const measured = (page: Page, picture: Buffer) =>
   page.evaluate(async (png) => {
     const image = new Image()
     image.src = `data:image/png;base64,${png}`
@@ -112,12 +115,75 @@ const drawn = (page: Page, picture: Buffer) =>
     const pen = copy.getContext('2d', { willReadFrequently: true })!
     pen.drawImage(image, 0, 0)
     const { data } = pen.getImageData(0, 0, copy.width, copy.height)
-    let n = 0
+    let [n, across] = [0, 0]
     for (let k = 0; k < data.length; k += 4) {
-      if (Math.abs(data[k]! - data[0]!) + Math.abs(data[k + 1]! - data[1]!) > 8) n++
+      if (Math.abs(data[k]! - data[0]!) + Math.abs(data[k + 1]! - data[1]!) > 8) {
+        n++
+        across += ((k / 4) % copy.width) / copy.width
+      }
     }
-    return n / (data.length / 4)
+    return { part: n / (data.length / 4), across: across / n }
   }, picture.toString('base64'))
+const drawn = async (page: Page, picture: Buffer) => (await measured(page, picture)).part
+
+/** The figure of the slice across `axis`. */
+const slice = (page: Page, axis: string) => page.locator(`.slice[data-axis="${axis}"]`)
+
+/** The slices shown, read where the volume's point lies: at first its middle, 48, 32 and 16. */
+async function slicesAt(page: Page, [x, y, z]: number[]) {
+  await expect(slice(page, 'x')).toHaveAttribute('data-plane', String(x))
+  await expect(slice(page, 'y')).toHaveAttribute('data-plane', String(y))
+  await expect(slice(page, 'z')).toHaveAttribute('data-plane', String(z))
+}
+
+/** The slice across `axis` as its canvas shows it, each pixel's red, row by row, and the slice
+ * route's voxels at `at` of level 0, in the order the view shows them: x across and y down from
+ * above, z across and y down along x, x across and z down along y. */
+const drawnAndRead = (page: Page, volume: string, axis: string, at: number) =>
+  page.evaluate(
+    async ({ volume, axis, at }) => {
+      const canvas = document.querySelector<HTMLCanvasElement>(`[data-axis="${axis}"] canvas`)!
+      // Read from a copy, once: the browser warns when one canvas is read back again and again.
+      const copy = document.createElement('canvas')
+      ;[copy.width, copy.height] = [canvas.width, canvas.height]
+      const pen = copy.getContext('2d', { willReadFrequently: true })!
+      pen.drawImage(canvas, 0, 0)
+      const { width, height, data } = pen.getImageData(0, 0, copy.width, copy.height)
+      const answer = await fetch(`/api/v1/volume/${volume}/slice?axis=${axis}&at=${at}&level=0`)
+      const bytes = new Uint8Array(await answer.arrayBuffer())
+      const header = new DataView(bytes.buffer)
+      const size = [0, 1, 2].map((j) => header.getUint32(12 + 4 * j, true))
+      const [across, down] = ({ z: [0, 1], x: [2, 1], y: [0, 2] } as Record<string, number[]>)[
+        axis
+      ]!
+      const read: number[] = []
+      for (let v = 0; v < size[down!]!; v++) {
+        for (let u = 0; u < size[across!]!; u++) {
+          const p = [0, 0, 0]
+          ;[p[across!], p[down!]] = [u, v]
+          read.push(bytes[64 + (p[2]! * size[1]! + p[1]!) * size[0]! + p[0]!]!)
+        }
+      }
+      return {
+        drawn: {
+          width,
+          height,
+          reds: Array.from({ length: width * height }, (_, k) => data[4 * k]!),
+        },
+        read: { width: size[across!], height: size[down!], reds: read },
+      }
+    },
+    { volume, axis, at },
+  )
+
+/** Each of the slices at `planes` drawn as the route reads it, and not all one grey. */
+async function drawnAsRead(page: Page, volume: string, planes: number[]) {
+  for (const [k, axis] of ['x', 'y', 'z'].entries()) {
+    const { drawn, read } = await drawnAndRead(page, volume, axis, planes[k]!)
+    expect(drawn, `the slice across ${axis} is the route's`).toEqual(read)
+    expect(new Set(read.reds).size).toBeGreaterThan(1)
+  }
+}
 
 keptTest.describe('a volume in 3D', () => {
   keptTest.use({ server: async ({ kept }, use) => use(kept.server) })
@@ -196,11 +262,97 @@ keptTest.describe('a volume in 3D', () => {
     },
   )
 
+  keptTest(
+    'shows its slices, each the route’s, and a click on one moves the other two',
+    async ({ page, kept }) => {
+      await opened(page, kept)
+      await page.getByRole('button', { name: 'Slices' }).click()
+      await expect(stage(page)).toBeHidden()
+      // The views laid out in more than 96 pixels across: the finest level.
+      await expect(page.locator('[data-fact="sliced"]')).toHaveText('level 0, 96 × 64 × 32')
+      await slicesAt(page, [48, 32, 16])
+      await expect(slice(page, 'z').locator('figcaption')).toHaveText('z 17 of 32')
+      await drawnAsRead(page, kept.volume, [48, 32, 16])
+      // From above, 0.3 across and 0.7 down: x 28.8 of 96, y 44.8 of 64.
+      const above = slice(page, 'z').locator('canvas')
+      const { width, height } = (await above.boundingBox())!
+      await above.click({ position: { x: 0.3 * width, y: 0.7 * height } })
+      await slicesAt(page, [28, 44, 16])
+      await expect(page.getByRole('slider', { name: 'Across x' })).toHaveAttribute(
+        'aria-valuetext',
+        '29 of 96',
+      )
+      await drawnAsRead(page, kept.volume, [28, 44, 16])
+      // And the pane's slider, by the keys.
+      const across = page.getByRole('slider', { name: 'Across z' })
+      await across.focus()
+      await page.keyboard.press('End')
+      await slicesAt(page, [28, 44, 31])
+      await page.getByRole('button', { name: 'In 3D' }).click()
+      await expect(stage(page).locator('canvas')).toBeVisible()
+      await expect(slice(page, 'z')).toHaveCount(0)
+    },
+  )
+
+  keptTest('is clipped to its box, a side at a time', async ({ page, kept }) => {
+    await opened(page, kept)
+    const whole = await look(page)
+    const all = await measured(page, whole)
+    const to = page.getByRole('slider', { name: 'x to' })
+    await to.focus()
+    for (let k = 0; k < 50; k++) await page.keyboard.press('ArrowLeft')
+    await expect(to).toHaveAttribute('aria-valuetext', '50 %')
+    const half = await look(page)
+    expect(half.equals(whole)).toBe(false)
+    const left = await measured(page, half)
+    expect(left.part, 'half of it is clipped away').toBeLessThan(0.8 * all.part)
+    // Seen from in front, x runs to the right, as a frame's does: its first half is on the left.
+    expect(left.across, 'what is left lies to the left').toBeLessThan(all.across - 0.05)
+    await page.keyboard.press('End')
+    expect((await look(page)).equals(whole), 'moved back, the whole is drawn again').toBe(true)
+  })
+
   for (const scheme of ['light', 'dark'] as const) {
-    keptTest(`passes axe in ${scheme}`, async ({ page, kept }) => {
+    keptTest(`passes axe in ${scheme}, its slices too`, async ({ page, kept }) => {
       await page.emulateMedia({ colorScheme: scheme })
       await opened(page, kept)
       expect(await axeFaults(page)).toEqual([])
+      await page.getByRole('button', { name: 'Slices' }).click()
+      await slicesAt(page, [48, 32, 16])
+      expect(await axeFaults(page)).toEqual([])
     })
   }
+})
+
+keptTest.describe('a volume without WebGL2', () => {
+  keptTest.use({ server: async ({ kept }, use) => use(kept.server) })
+
+  keptTest('shows its slices alone, says why, and reads no brick', async ({ page, kept }) => {
+    // As a browser without WebGL2 answers.
+    await page.addInitScript(() => {
+      const given = HTMLCanvasElement.prototype.getContext
+      HTMLCanvasElement.prototype.getContext = function (
+        this: HTMLCanvasElement,
+        kind: string,
+        ...rest: unknown[]
+      ) {
+        return kind === 'webgl2' ? null : given.call(this, kind as '2d', ...(rest as []))
+      } as typeof given
+    })
+    const bricks: string[] = []
+    page.on('request', (request) => {
+      if (request.url().includes('/brick')) bricks.push(request.url())
+    })
+    await page.goto(`${kept.server.url}/#/gallery/${kept.dataset}`)
+    await page.locator('[data-artifacts]').getByRole('link', { name: 'In 3D' }).click()
+    await expect(page.getByRole('note')).toHaveText(
+      "This browser has no WebGL2, so the volume can't be drawn in 3D: its slices are shown alone.",
+    )
+    await slicesAt(page, [48, 32, 16])
+    await drawnAsRead(page, kept.volume, [48, 32, 16])
+    await expect(page.getByRole('button', { name: 'In 3D' })).toHaveCount(0)
+    await expect(stage(page)).toHaveCount(0)
+    expect(bricks).toEqual([])
+    expect(await axeFaults(page)).toEqual([])
+  })
 })

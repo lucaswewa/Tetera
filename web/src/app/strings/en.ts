@@ -776,6 +776,7 @@ export default {
     facts: {
       size: 'Its size',
       drawn: 'Drawn at',
+      sliced: 'Sliced at',
       voxel: 'A voxel',
       kept: 'Kept',
     },
@@ -800,6 +801,24 @@ export default {
     farther: 'Farther',
     reset: 'From in front',
     keys: 'Dragging, or the arrows, turn it; the wheel, or plus and minus, zoom; 0 shows it from in front.',
+    shown: 'Shown',
+    views: { volume: 'In 3D', slices: 'Slices' },
+    noWebgl:
+      "This browser has no WebGL2, so the volume can't be drawn in 3D: its slices are shown alone.",
+    crossing: 'Where the slices cross',
+    across: 'Across {axis}',
+    planeOf: '{n} of {of}',
+    slice: {
+      z: 'The slice across z, {n} of {of}: x across it, y down',
+      x: 'The slice across x, {n} of {of}: z across it, y down',
+      y: 'The slice across y, {n} of {of}: x across it, z down',
+      at: '{axis} {n} of {of}',
+      failed: "A slice couldn't be read: {why}",
+      clicks: 'Click a slice to move the other two there.',
+    },
+    box: 'The box',
+    from: '{axis} from',
+    to: '{axis} to',
   },
   annotations: {
     title: 'Shapes',
