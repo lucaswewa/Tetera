@@ -326,6 +326,7 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
     let developing = Arc::new(developer.clone());
     let zoom = crate::zoom::routes(store.clone(), developer, &roots.scratch, zoom)?;
     let volumes = crate::volume::routes(store.clone());
+    let reports = crate::reports::routes(store.clone());
     let web = web.map_or_else(Router::new, crate::web::routes);
     let server = ThingServer::builder()
         .api_info(API_TITLE, API_VERSION)
@@ -370,6 +371,7 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
         .merge(media)
         .merge(zoom)
         .merge(volumes)
+        .merge(reports)
         .merge(packages)
         .merge(staging)
         .merge(web)

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approvals:** P4.01 to P4.05 of 2026-12-09, with the owner's answers on merging, specs and npm packages, and the agent's to Q74–Q81; P4.06 to P4.12 of 2026-12-11, with the owner's answers on specs, checkpoints and three libraries (OpenSeadragon, VTK.js and Playwright's Firefox), and the agent's to Q82–Q94 |
-| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and twenty-three more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″, P4.07b′, P4.07c′, P4.08a′, P4.08a″, P4.08b′, P4.08b″, P4.08c′, P4.09a′, P4.09a″, P4.09a‴, P4.09b′, P4.10a′, P4.10a″, P4.10b′, P4.10c′, P4.10c″ and P4.10c‴, and one added for what a manual run found, P4.07b″: forty-five. Sixty-six in all |
+| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and twenty-six more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″, P4.07b′, P4.07c′, P4.08a′, P4.08a″, P4.08b′, P4.08b″, P4.08c′, P4.09a′, P4.09a″, P4.09a‴, P4.09b′, P4.10a′, P4.10a″, P4.10b′, P4.10c′, P4.10c″, P4.10c‴, P4.10d′, P4.10d″ and P4.10d‴, and one added for what a manual run found, P4.07b″: forty-eight. Sixty-nine in all |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.13](../implementation-plan.md#613-the-frontend-m4) gives the design, its [§9](../implementation-plan.md#milestone-4-frontend) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | For P4.06 to P4.12: M4 as merged to P4.05b″ (`0e8dbaa`), the cancel race (`c55f83a`) and the scans on a debug server (`e501e45`), and surveys of the server for what the tabs need. For P4.01 to P4.05: M3 as merged (`5b45dc8`); [M3's retrospective](../m3/retrospective.md), how estimates went and what M4 inherits; [M1's](../m1/retrospective.md#what-later-milestones-inherit) and [M2's](../m2/retrospective.md) hand-offs to M4; OScope's documents on its app (its ADRs 0014, 0038–0049 and 0059, `look.md`, its M2 notes and retrospective), read for their ideas under ADR-0002 |
 
@@ -55,7 +55,7 @@ Surveys of the server found what a browser app lacks, on 2026-12-09 for P4.01 to
 | No uploads, and nothing imports | Import | P4.08c, P4.08c′ |
 | The node catalogue untyped in the OpenAPI document; a check's problems are text | The recipe editor | P4.09a, P4.09a′, P4.09a″, P4.09a‴ |
 | No annotations kept for the user, no measurements of saved data | Measurements | P4.10a |
-| No reports beyond an extension's Markdown | Reports | P4.10d |
+| No reports beyond an extension's Markdown | Reports | P4.10d to P4.10d‴ |
 | A restart needed is said in two places; the log filter can't go back to the configuration's; changing one root clears the other; the instrument's state is lost at a restart | Settings | P4.11a |
 | The log's tail can lose records; About has neither the build nor the licences | Logging, About | P4.11c |
 | Power isn't refused during a hardware job | Power | P4.11d |
@@ -179,8 +179,11 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.10c′](#p410c-slices-and-a-clipping-box) | Slices, and a clipping box | P4.10c | 740 | 960 | G1, G1w |
 | [P4.10c″](#p410c-a-depth-map-as-a-surface) | A depth map as a surface | P4.10c′ | 1,230 | 1,600 | G1, G1w |
 | [P4.10c‴](#p410c-a-depth-maps-profile) | A depth map's profile | P4.10c″ | 720 | 940 | G1, G1w |
-| [P4.10d](#p410d-reports) | Reports | P4.10c‴ | 1,400 | 1,820 | G1, G1w |
-| [P4.11a](#p411a-settings-the-system-the-display-and-the-instruments) | Settings: the system, the display and the instrument's | P4.10d | 1,300 | 1,690 | G1, G1w |
+| [P4.10d](#p410d-a-reports-page-and-markdown) | A report's page, and Markdown | P4.10c‴ | 1,185 | 1,540 | G1, G1w |
+| [P4.10d′](#p410d-pictures-and-charts-in-a-report) | Pictures and charts in a report | P4.10d | 1,250 | 1,625 | G1, G1w |
+| [P4.10d″](#p410d-templates-and-the-job) | Templates, and the job | P4.10d′ | 970 | 1,260 | G1, G1w |
+| [P4.10d‴](#p410d-the-reports-page) | The reports page | P4.10d″ | 1,450 | 1,885 | G1, G1w |
+| [P4.11a](#p411a-settings-the-system-the-display-and-the-instruments) | Settings: the system, the display and the instrument's | P4.10d‴ | 1,300 | 1,690 | G1, G1w |
 | [P4.11b](#p411b-calibrations-wizard-the-simulator-and-extensions) | Calibration's wizard, the simulator, and extensions | P4.11a | 1,450 | 1,885 | G1, G1w |
 | [P4.11c](#p411c-logging-and-about) | Logging, and About | P4.11b | 950 | 1,235 | G1, G1w |
 | [P4.11d](#p411d-power-and-checkpoint-g) | Power, and Checkpoint G | P4.11c | 650 | 845 | G1, G1w |
@@ -202,7 +205,7 @@ Built in P4.01a and P4.01b, from plan §8:
 | 0041 | Controlling the instrument from the app | P4.06a, amended in P4.06a′ |
 | 0042 | The viewers: deep zoom and 3D | P4.08b, amended in P4.08b′, P4.10c, P4.10c′ and P4.10c″ |
 | 0043 | Uploads and import | P4.08c |
-| 0044 | The workspace and reports | P4.10a, amended in P4.10d |
+| 0044 | The workspace and reports | P4.10a, amended in P4.10d, P4.10d′, P4.10d″ and P4.10d‴ |
 
 The plan's ADR for reports, 0041, becomes part of ADR-0044, the workspace's, and P4.08c adds one, uploads and import (2026-12-13), so M5's move up by three: 0045 (devices in WSL2, P5.01), 0046 (the Tucsen driver, P5.03) and 0047 (packaging and release, P5.07).
 
@@ -3126,75 +3129,192 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 
 ---
 
-## P4.10d: Reports
+## P4.10d: A report's page, and Markdown
 
 | | |
 |---|---|
-| Changes | `tetera-store`, `tetera-api` (reports), `tetera-workflows`; `web/`: `features/reports/` |
+| Changes | `tetera-store` (a report's page, `report.html`), `tetera-api` (`reports/`: Markdown, the page, the route); `web/`: `features/results/` |
 | Depends on | P4.10c‴ |
 | ADRs | 0044, amended: reports |
 | Gates | G1, G1w |
-| First estimate | code 750 (the server's part 450: a report's blocks, made into HTML that holds everything, Markdown's subset, templates; the page's part 300) · tests 650 (the server's 400; units 100; specs 150) · examples 0 · docs-as-code 0 · glue 0 = **1,400** (1,820 at ×1.3) |
+| Second estimate | code 495 (Markdown 170; the page and its blocks 190; the page kept 40; the route 60; the summary in a frame 35) · tests 690 (Markdown 240; the page 140; kept 40; the route 100; units 60; specs 90; pictures 20) · examples 0 · docs-as-code 0 · glue 0 = **1,185** (1,540 at ×1.3) |
 
-**Goal.** A dataset's results made into a report, seen in the app, and printed.
+**Goal.** A report as one HTML page that holds everything it shows, served sandboxed; an extension's Markdown report rendered the same way.
 
 **Scope.**
 
-- **A report** is a list of blocks:
+- **A report is a list of blocks,** made into one HTML page. Here:
   - a heading;
-  - text, in a subset of Markdown: paragraphs, emphasis, lists and tables;
-  - a frame, with its region and look;
-  - an artifact: an image, a table, or annotations over their frame;
-  - a measurements table (P4.10a);
-  - a chart of a table's column, as a histogram or a series, in SVG.
-- **Templates:**
-  - JSON lists of blocks, filled from a dataset;
-  - two stock ones, *A dataset's summary* and *Recognition's summary*;
-  - the user's own, saved.
-- **`reports.make(template, dataset)`,** a compute job:
-  - it makes a `report` artifact holding `report.html`;
-  - the HTML holds everything it shows: images as data URIs, charts as SVG;
-  - it is served with `Content-Security-Policy: sandbox`;
-  - a report cancelled keeps nothing.
-- **The extensions' `report.md`** is rendered by the same Markdown subset.
+  - text, in a subset of Markdown;
+  - an artifact's table, its first thousand rows at most.
+- **Markdown's subset,** the server's own:
+  - headings, `#` to `######`;
+  - paragraphs, their lines joined;
+  - emphasis, `*` or `_`, and strong, `**` or `__`;
+  - lists, `-`, `*` or `1.`, one level;
+  - tables, a header row, its line of dashes and their rows.
+  - Anything else is text, escaped. Links stay as their text and their address, as text: a report holds no address outside itself.
 - **The page:**
-  - the templates;
-  - a template's blocks, edited as a list, P4.09a's way;
-  - *Make*, a job, and the report in a sandboxed frame;
+  - its styles in it, light, for paper;
+  - a print stylesheet: A4, its margins, no figure and no table's row broken across pages;
+  - no scripts.
+- **A report's page is kept** as a `report` artifact holding `report.html`, up to 64 MiB, beside the extensions' `report.md`.
+- **A route, `/api/v1/reports/{id}`:**
+  - a report artifact's page: its `report.html`, or its `report.md` made into a page;
+  - shown, not downloaded;
+  - with `Content-Security-Policy: sandbox allow-same-origin allow-modals; default-src 'none'; img-src data:; style-src 'unsafe-inline'`. It runs no scripts, fetches nothing, and can be printed by the page around it (P4.10d‴).
+- **Recognition's summary (P4.10b′)** shows an extension's report rendered, in a sandboxed frame, not as raw text.
+
+**Ideas from OScope.** Its ADR-0030: one HTML file that holds everything; served as `text/html` with `Content-Security-Policy: sandbox`.
+
+**Out of scope.** Pictures and charts (P4.10d′); templates and the job (P4.10d″); the page that makes reports (P4.10d‴). Markdown's links, images, code, quotes and nested lists.
+
+**Try it.** `cargo xtask app` with the nuclei extension: run it, and open its summary in the viewer: rendered, its headings and paragraphs.
+
+**Done when.**
+
+- An extension's Markdown report renders.
+- A page holds no address outside itself.
+
+**Tests.**
+
+- **The server's:**
+  - Markdown's subset, case by case;
+  - every block of the page, its text escaped;
+  - nothing fetched from outside;
+  - the route's type and headers, a page kept and a Markdown report.
+- **Units:** the summary in its frame.
+- **Specs against a server:** an extension's report rendered in its frame, its heading there.
+- **Broken on purpose:** a paragraph's text not escaped: a Markdown case with `<script>` fails.
+
+**Open questions.** None.
+
+---
+
+## P4.10d′: Pictures and charts in a report
+
+| | |
+|---|---|
+| Changes | `tetera-api` (`reports/`: pictures, charts, measurements) |
+| Depends on | P4.10d |
+| ADRs | 0044, amended |
+| Gates | G1, G1w |
+| Second estimate | code 520 (the blocks 70; pictures: a frame developed, a region, a look, fitted, JPEG and base64, 190; shapes over their frame 60; the measurements' table 50; charts 150) · tests 730 · examples 0 · docs-as-code 0 · glue 0 = **1,250** (1,625 at ×1.3) |
+
+**Goal.** A report's figures: a dataset's frames, its artifacts' pictures, shapes over them, measurements and charts, all within the page.
+
+**Scope.**
+
+- **Blocks:**
+  - a frame: its index, a region of it, and its look (black, white and gamma), developed as the viewer shows it;
+  - an image artifact, read at the level that fits;
+  - annotations over their frame, as SVG over its picture;
+  - the measurements of the user's shapes on a frame (P4.10a), as a table;
+  - a chart of a table's column: a histogram, or a series in the rows' order, in SVG, round numbers along its axes.
+- **Pictures** at most 1,600 pixels across, as JPEG in data URIs; each with its caption.
+
+**Ideas from OScope.** Its ADR-0030: images in data URIs, charts drawn as SVG, to scale.
+
+**Out of scope.** Templates and the job (P4.10d″); volumes and depth maps in a report.
+
+**Try it.** The server's tests make a page of every block; open it.
+
+**Done when.**
+
+- A report of every kind of block holds no address outside itself.
+
+**Tests.**
+
+- **The server's:** every kind of block; the pictures' sizes and looks; the charts' bins and axes; nothing fetched from outside.
+- **Broken on purpose:** an image left as a URL: the test of a report holding everything fails.
+
+**Open questions.** None.
+
+---
+
+## P4.10d″: Templates, and the job
+
+| | |
+|---|---|
+| Changes | `tetera-store` (templates kept), `tetera-api` (`reports/`, the `reports` Thing) |
+| Depends on | P4.10d′ |
+| ADRs | 0044, amended |
+| Gates | G1, G1w |
+| Second estimate | code 410 (templates filled from a dataset 120; the two stock ones 60; the user's kept 50; the `reports` Thing 130; the job 50) · tests 560 · examples 0 · docs-as-code 0 · glue 0 = **970** (1,260 at ×1.3) |
+
+**Goal.** Reports made from templates, as a job.
+
+**Scope.**
+
+- **Templates:**
+  - JSON lists of blocks, filled from a dataset: its name, project, frames and date in text; artifacts by their names;
+  - two stock ones, *A dataset's summary* and *Recognition's summary*;
+  - the user's own, saved in `tetera.db`, each checked as it is saved.
+- **The `reports` Thing:**
+  - `templates`;
+  - `get_template`, `save_template` and `delete_template`, refusing the stock ones' names;
+  - `make(template, dataset)`, a compute job that makes a `report` artifact holding `report.html`, named by the template. A report cancelled keeps nothing.
+
+**Ideas from OScope.** Its ADR-0030: a stock template that can't be replaced; a report cancelled keeps nothing.
+
+**Out of scope.** A template's own language; reports across datasets.
+
+**Try it.** `reports.make` of *Recognition's summary* on a nuclei result, through the API; open its page through the route.
+
+**Done when.**
+
+- *Recognition's summary* of a nuclei result is made, and holds no address outside itself.
+- A report cancelled keeps nothing.
+
+**Tests.**
+
+- **The server's:** templates filled; the stock ones on a capture and on a result; saved, refused and deleted; the job made, and cancelled.
+- **Broken on purpose:** the job's report begun before its blocks are made and not let go when cancelled: the test of a cancel keeping nothing fails.
+
+**Open questions.** None.
+
+---
+
+## P4.10d‴: The reports page
+
+| | |
+|---|---|
+| Changes | `web/`: `features/reports/`, the list's undo moved to `ui/` |
+| Depends on | P4.10d″ |
+| ADRs | 0044, amended |
+| Gates | G1, G1w |
+| Second estimate | code 690 (the page 520; the blocks' edits 80; glue 30; strings 60) · tests 760 (units 520; specs 200; pictures 40) · examples 0 · docs-as-code 0 · glue 0 = **1,450** (1,885 at ×1.3) |
+
+**Goal.** Reports made, seen and printed in the app.
+
+**Scope.**
+
+- **The page,** in the Workspace tab:
+  - the templates, stock and saved;
+  - a template's blocks, edited as a list, P4.09a's way, with undo;
+  - *Make* on a dataset, a job, and the report in a sandboxed frame;
   - *Print*, the browser's, to PDF;
   - the HTML to download.
 - **The PDF, printed from the HTML (Q92):**
-  - a print stylesheet: A4, margins, page breaks kept out of a figure or a table's row, and the frame's chrome hidden;
+  - the page's print stylesheet (P4.10d);
   - Q38's answer, both forms from one template, holds: the HTML from the server, the PDF from it by the browser.
   - A PDF made on the server, by Typst in process as Q38 thought, is a new class of dependency, and goes to the owner first; the report's model doesn't change if it comes later.
 
-**Ideas from OScope.** Its ADR-0030:
+**Ideas from OScope.** Its ADR-0030: one model making every form of the report.
 
-- one model making every form of the report;
-- an HTML file that holds its images and charts;
-- served sandboxed;
-- a cancelled report keeping nothing.
-
-**Out of scope.** A template's own language; reports across datasets; a PDF made on the server.
+**Out of scope.** A PDF made on the server.
 
 **Try it.** `cargo xtask app`: *Recognition's summary* on a nuclei result; the report shows; print it to PDF from the browser.
 
 **Done when.**
 
-- A report of every kind of block holds no address outside itself.
-- An extension's Markdown report renders.
 - A report prints to PDF from the browser, its figures whole on their pages.
 
 **Tests.**
 
-- **The server's:**
-  - every kind of block;
-  - nothing fetched from outside;
-  - Markdown's subset, case by case;
-  - a cancelled report keeps nothing.
 - **Units:** a template's blocks edited.
-- **Specs against a server:** a report made of a capture, its title in the frame.
-- **Broken on purpose:** an image left as a URL: the test of a report holding everything fails.
+- **Specs against a server:** a report made of a capture, its title in the frame; its PDF printed; axe in both themes.
+- **Broken on purpose:** the print stylesheet's page breaks left out: the spec of figures whole on their pages fails.
 
 **Open questions.** None; Typst on the server is the owner's to raise.
 
@@ -3205,7 +3325,7 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 | | |
 |---|---|
 | Changes | `tetera-api` (`settings.rs`, the camera's, objective's and light's kept), `tetera-server`; `web/`: `features/settings/`, `features/theme/` |
-| Depends on | P4.10d |
+| Depends on | P4.10d‴ |
 | ADRs | — |
 | Gates | G1, G1w |
 | First estimate | code 650 (the server's part 250: one restart needed with its reasons, the log filter back to the configuration's, a root changed alone, the instrument's state kept; the tab and its sections 400) · tests 650 (the server's 250; units 200; specs 200) · examples 0 · docs-as-code 0 · glue 0 = **1,300** (1,690 at ×1.3) |

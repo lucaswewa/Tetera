@@ -28,6 +28,7 @@ tetera-imaging = { path = "crates/tetera-imaging" }
 tetera-jobs = { path = "crates/tetera-jobs" }
 tetera-log = { path = "crates/tetera-log" }
 tetera-pipeline = { path = "crates/tetera-pipeline" }
+tetera-report = { path = "crates/tetera-report" }
 tetera-shm = { path = "crates/tetera-shm" }
 tetera-sim = { path = "crates/tetera-sim" }
 tetera-store = { path = "crates/tetera-store" }

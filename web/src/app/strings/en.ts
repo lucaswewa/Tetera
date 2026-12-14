@@ -730,10 +730,6 @@ export default {
       yes: 'yes',
       no: 'no',
     },
-    summary: {
-      reading: 'Reading the summary…',
-      unread: "The summary can't be read: {why}",
-    },
   },
   viewer: {
     opening: 'Opening the dataset',

@@ -1,0 +1,12 @@
+[package]
+name = "tetera-report"
+description = "Tetera's reports: Markdown's subset made into HTML, and a report's page that holds everything it shows."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

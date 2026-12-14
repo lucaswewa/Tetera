@@ -49,6 +49,7 @@ pub mod objective;
 pub mod pipeline;
 pub mod power;
 pub mod preview;
+pub mod reports;
 pub mod scan;
 pub mod server;
 pub mod settings;

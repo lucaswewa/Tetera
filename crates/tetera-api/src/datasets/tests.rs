@@ -218,7 +218,7 @@ async fn a_queued_export_is_cancelled_through_the_jobs_thing_leaving_nothing() {
 }
 
 /// Keeps an artifact with dataset `id`, its `contents` as JSON and its `parts`.
-fn keep(
+pub(crate) fn keep(
     store: &Store,
     id: &str,
     name: &str,
