@@ -93,6 +93,8 @@ export function settingsWorld() {
   const asked: string[] = []
   const world = {
     view: freshView(),
+    /** Whether the instrument is the simulator: the server describes the simulation Thing. */
+    simulated: true,
     /** The extensions' changes waiting for the next start, which the settings list after the
      * roots'. */
     extensions: [] as RestartReason[],
@@ -172,7 +174,10 @@ export function settingsWorld() {
     const path = new URL(request.url).pathname
     const body = request.method === 'GET' ? '' : await request.text()
     asked.push(body === '' ? `${request.method} ${path}` : `${request.method} ${path} ${body}`)
-    if (path === '/thing_descriptions/') return response(json(things.descriptions))
+    if (path === '/thing_descriptions/') {
+      const { simulation, ...rest } = things.descriptions
+      return response(json(world.simulated ? { ...rest, simulation } : rest))
+    }
     if (path === '/settings/settings') {
       if (world.unread !== undefined)
         return response(json({ detail: world.unread, status: 500, title: 'Internal' }, 500))

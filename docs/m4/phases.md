@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approvals:** P4.01 to P4.05 of 2026-12-09, with the owner's answers on merging, specs and npm packages, and the agent's to Q74–Q81; P4.06 to P4.12 of 2026-12-11, with the owner's answers on specs, checkpoints and three libraries (OpenSeadragon, VTK.js and Playwright's Firefox), and the agent's to Q82–Q94 |
-| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and twenty-nine more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″, P4.07b′, P4.07c′, P4.08a′, P4.08a″, P4.08b′, P4.08b″, P4.08c′, P4.09a′, P4.09a″, P4.09a‴, P4.09b′, P4.10a′, P4.10a″, P4.10b′, P4.10c′, P4.10c″, P4.10c‴, P4.10d′, P4.10d″, P4.10d‴, P4.10d⁗, P4.11a′ and P4.11b′, and one added for what a manual run found, P4.07b″: fifty-one. Seventy-two in all |
+| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and thirty more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″, P4.07b′, P4.07c′, P4.08a′, P4.08a″, P4.08b′, P4.08b″, P4.08c′, P4.09a′, P4.09a″, P4.09a‴, P4.09b′, P4.10a′, P4.10a″, P4.10b′, P4.10c′, P4.10c″, P4.10c‴, P4.10d′, P4.10d″, P4.10d‴, P4.10d⁗, P4.11a′, P4.11b′ and P4.11b″, and one added for what a manual run found, P4.07b″: fifty-two. Seventy-three in all |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.13](../implementation-plan.md#613-the-frontend-m4) gives the design, its [§9](../implementation-plan.md#milestone-4-frontend) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | For P4.06 to P4.12: M4 as merged to P4.05b″ (`0e8dbaa`), the cancel race (`c55f83a`) and the scans on a debug server (`e501e45`), and surveys of the server for what the tabs need. For P4.01 to P4.05: M3 as merged (`5b45dc8`); [M3's retrospective](../m3/retrospective.md), how estimates went and what M4 inherits; [M1's](../m1/retrospective.md#what-later-milestones-inherit) and [M2's](../m2/retrospective.md) hand-offs to M4; OScope's documents on its app (its ADRs 0014, 0038–0049 and 0059, `look.md`, its M2 notes and retrospective), read for their ideas under ADR-0002 |
 
@@ -187,8 +187,9 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.11a](#p411a-settings-the-servers-part-and-the-system) | Settings: the server's part, and the system | P4.10d⁗ | 1,190 | 1,545 | G1, G1w |
 | [P4.11a′](#p411a-settings-the-display-the-camera-and-the-stage) | Settings: the display, the camera and the stage | P4.11a | 730 | 950 | G1, G1w |
 | [P4.11b](#p411b-calibrations-wizard) | Calibration's wizard | P4.11a′ | 1,240 | 1,610 | G1, G1w |
-| [P4.11b′](#p411b-the-simulator-and-extensions) | The simulator, and extensions | P4.11b | 1,300 | 1,690 | G1, G1w |
-| [P4.11c](#p411c-logging-and-about) | Logging, and About | P4.11b′ | 950 | 1,235 | G1, G1w |
+| [P4.11b′](#p411b-the-simulator) | The simulator | P4.11b | 870 | 1,130 | G1, G1w |
+| [P4.11b″](#p411b-extensions-and-a-package-uploaded) | Extensions, and a package uploaded | P4.11b′ | 1,230 | 1,600 | G1, G1w |
+| [P4.11c](#p411c-logging-and-about) | Logging, and About | P4.11b″ | 950 | 1,235 | G1, G1w |
 | [P4.11d](#p411d-power-and-checkpoint-g) | Power, and Checkpoint G | P4.11c | 650 | 845 | G1, G1w |
 | [P4.12a](#p412a-workflow-tests-keyboard-paths-and-firefox) | Workflow tests, keyboard paths and Firefox | P4.11d | 1,180 | 1,535 | G1, G1w, G2 (the gates' code) |
 | [P4.12b](#p412b-baselines-budgets-the-users-guide-and-the-close) | Baselines, budgets, the user's guide, and the close | P4.12a | 670 | 870 | G1, G1w, G2, **G3** |
@@ -3393,7 +3394,7 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 
 **Out of scope.**
 
-- The display, the camera and the stage's sections (P4.11a′); calibration (P4.11b); the simulator and extensions (P4.11b′).
+- The display, the camera and the stage's sections (P4.11a′); calibration (P4.11b); the simulator (P4.11b′); extensions (P4.11b″).
 - The configuration file's own settings (`[server]`, `[simulator]`, `[jobs]`, `[python]`), read-only in About's details.
 - Exporting and importing settings.
 
@@ -3450,7 +3451,7 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 
 **Ideas from OScope.** Its W8.1: display preferences reset to defaults.
 
-**Out of scope.** Calibration (P4.11b); the simulator and extensions (P4.11b′).
+**Out of scope.** Calibration (P4.11b); the simulator (P4.11b′); extensions (P4.11b″).
 
 **Try it.** `cargo xtask app`, Settings: choose the dark theme and another accent, then reset them; set the stage's speed, then reset it.
 
@@ -3498,7 +3499,7 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 - the wizard's state the server's, so a reload resumes it;
 - retry.
 
-**Out of scope.** Viewing a calibration's master images; deleting a version; the simulator's and the extensions' sections (P4.11b′).
+**Out of scope.** Viewing a calibration's master images; deleting a version; the simulator's section (P4.11b′) and the extensions' (P4.11b″).
 
 **Try it.** `cargo xtask app`, Settings, *Calibration*: run the dark and the pixel size; reload mid-way, and the wizard is where it was.
 
@@ -3519,49 +3520,84 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 
 ---
 
-## P4.11b′: The simulator, and extensions
+## P4.11b′: The simulator
 
 | | |
 |---|---|
-| Changes | `web/`: `features/simulator/`, `features/extensions/`, `features/settings/`, `api/` (the package's upload), `app/` |
+| Changes | `web/`: `features/simulator/`, `features/settings/`, `app/` |
 | Depends on | P4.11b |
 | ADRs | — |
 | Gates | G1, G1w |
-| Estimate | code 580 (the Simulator section: the sample, a target and the faults, 200; the Extensions section: each extension, and its enabling, disabling and removal pending, 220; a package uploaded with its progress, through `api/`, 60; strings 75; glue 25) · tests 720 (units 340; the units' server for the simulation and the extensions 130; specs 220; pictures 30) · examples 0 · docs-as-code 0 · glue 0 = **1,300** (1,690 at ×1.3) |
+| First estimate | code 580 (the Simulator section: the sample, a target and the faults, 200; the Extensions section: each extension, and its enabling, disabling and removal pending, 220; a package uploaded with its progress, through `api/`, 60; strings 75; glue 25) · tests 720 (units 340; the units' server for the simulation and the extensions 130; specs 220; pictures 30) · examples 0 · docs-as-code 0 · glue 0 = **1,300** (1,690 at ×1.3), with P4.11b″ |
+| Second estimate | code 350 (the simulator's model: the sample and the target in words, the faults, the fields' ranges, 50; the Simulator section: the sample loaded and unloaded, a target at a place, the faults injected and cleared, and what the stage and the camera say, 230; the tab's section shown only on the simulator, and the app's page, 25; strings 45) · tests 520 (units 160; the units' server for the simulation and the status 100; the simulation Thing's description recorded 120; specs 120; pictures 20) · examples 0 · docs-as-code 0 · glue 0 = **870** (1,130 at ×1.3) |
 
-**Goal.** The simulated sample set, and extensions installed.
+**Goal.** The simulated sample set, and the devices' faults shown on demand.
 
 **Scope.**
 
-- **The simulator,** shown only when the instrument is simulated:
+- **The Simulator section** of Settings, shown only when the instrument is simulated:
   - the sample: its seed, thickness and folds; *Load* and *Unload*;
-  - a target, the micrometer or the colour chart, at a place;
-  - faults to inject, for trying the app: the stage stalled, in alarm or at its limit, and the camera stalled; and *Clear*.
-- **Extensions:**
-  - each installed one: its name, version, publisher, licence, kind and what it adds (nodes, workflows, panels, permissions);
-  - enable, disable and remove, each pending until the next start (P4.11a's restart);
-  - a package uploaded: the file as the body, through `api/`, with its progress.
+  - a target, the micrometer or the colour chart, at a place, in the sample's place;
+  - faults to inject, for trying the app: the stage stalled, in alarm or at its limit, and the camera stalled; and *Clear*, which ends the camera's stall. Homing clears the stage's alarm and limit;
+  - what the stage and the camera say now, from the status.
+
+**Ideas from OScope.** None: it has no simulator.
+
+**Out of scope.** The sample's surface and its pieces, which the API sets (P3.05a, P3.09b″); extensions (P4.11b″).
+
+**Try it.** `cargo xtask app`, Settings, *Simulator*: inject a stage alarm; the stage panel says it; home.
+
+**Done when.**
+
+- An injected fault shows where the app shows that fault.
+- A sample loaded, or unloaded, is what the camera sees.
+
+**Tests.**
+
+- **Units:** the sample, the target and the faults; the section only on the simulator.
+- **Specs against a server:**
+  - a fault injected and cleared;
+  - a sample loaded and unloaded.
+- **Broken on purpose:** the section's line for the camera read from the stage's part of the status: the camera stall's spec fails.
+
+**Open questions.** None.
+
+---
+
+## P4.11b″: Extensions, and a package uploaded
+
+| | |
+|---|---|
+| Changes | `web/`: `features/extensions/`, `features/settings/`, `api/` (the package's upload), `app/` |
+| Depends on | P4.11b′ |
+| ADRs | — |
+| Gates | G1, G1w |
+| First estimate | with P4.11b′ |
+| Second estimate | code 480 (the extensions' model: each one's state now and at the next start, what it adds, and its changes pending, 70; the Extensions section: each extension, enabled, disabled, removed or kept, 200; a package chosen and uploaded with its progress, 110; the upload to its route, through `api/`, 40; strings 50; the tab's section and the app's page 10) · tests 750 (units 300; the units' server for the extensions and the upload 120; the extensions Thing's description recorded 150; specs 160; pictures 20) · examples 0 · docs-as-code 0 · glue 0 = **1,230** (1,600 at ×1.3) |
+
+**Goal.** Extensions installed, enabled, disabled and removed from the app.
+
+**Scope.**
+
+- **The Extensions section** of Settings:
+  - each installed one: its name, version, publisher, licence, kind and what it adds (nodes, workflows, panels, permissions); what this start did with it, and why, if it failed;
+  - enable, disable and remove, each pending until the next start (P4.11a's restart); a removal undone by *Keep* before then;
+  - a package uploaded: the file as the body of `POST /extensions/packages`, through `api/`, with its progress; then what it installed, and that it waits for the next start.
 
 **Ideas from OScope.** Its W8.5: extensions' panels as data alone.
 
 **Out of scope.** An extension's own settings.
 
-**Try it.** `cargo xtask app`, Settings:
+**Try it.** `cargo xtask app`, Settings, *Extensions*: upload a package; it waits for a restart.
 
-- *Simulator*: inject a stage alarm; the stage panel says it; home;
-- *Extensions*: upload a package; it waits for a restart.
-
-**Done when.**
-
-- An injected fault shows where the app shows that fault.
-- An uploaded package is listed, pending.
+**Done when.** An uploaded package is listed, pending.
 
 **Tests.**
 
-- **Units:** the simulator's sample, target and faults; the extensions' list and their pending changes; the upload's progress.
+- **Units:** the extensions' list and their pending changes; the upload's progress.
 - **Specs against a server:**
-  - a fault injected and cleared;
-  - the fixture extension uploaded.
+  - the fixture extension uploaded, and listed pending;
+  - an extension disabled, and enabled again.
 - **Broken on purpose:** the upload sent to the uploads' route instead of the packages': its spec fails.
 
 **Open questions.** None.
@@ -3573,7 +3609,7 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 | | |
 |---|---|
 | Changes | `tetera-api` (`logs.rs`, `system.rs`, the licences' route), `tetera-server` (the build's commit); `web/`: `features/logging/`, `features/about/` |
-| Depends on | P4.11b′ |
+| Depends on | P4.11b″ |
 | ADRs | — |
 | Gates | G1, G1w |
 | First estimate | code 500 (the server's part 100: records after a sequence number, the build and uptime, the licences; the log's list 250; About 150) · tests 450 (the server's 100; units 250; specs 100) · examples 0 · docs-as-code 0 · glue 0 = **950** (1,235 at ×1.3) |

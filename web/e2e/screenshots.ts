@@ -667,6 +667,22 @@ async function sliced(page: Page) {
 }
 
 const PAGES: Record<string, Record<string, Shot>> = {
+  'p4.11b2': {
+    // The Simulator section scrolled to its faults: the stage in alarm as the status says, above
+    // the faults to inject, and Clear.
+    simulator: {
+      route: '#/settings/simulator',
+      then: async (page) => {
+        await online(page)
+        await act(page, '/simulation/inject', { imperfection: 'stage_alarm' })
+        await page.locator('[data-said="stage"][data-level="fault"]').waitFor()
+        await closeNotices(page)
+        const faults = page.locator('[data-group="faults"]')
+        await faults.getByRole('button', { name: 'Clear', exact: true }).focus()
+        await faults.evaluate((group) => group.scrollIntoView({ block: 'end' }))
+      },
+    },
+  },
   'p4.11b': {
     // Calibration's wizard: the dark and the pixel size done, the place the flat field, its words
     // the app's, and Run; two versions, the newest in use.
