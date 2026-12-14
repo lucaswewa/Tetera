@@ -6,6 +6,7 @@
 //! - **It has no scripts,** and no address outside itself: its text is escaped, and what it
 //!   shows is in it.
 
+use crate::figure::{Marked, overlay, picture};
 use crate::markdown::{escape, to_html};
 use std::fmt::Write;
 
@@ -29,8 +30,23 @@ th { border-bottom-color: #8a8a92; }
 .n, .r { text-align: right; }
 .c { text-align: center; }
 figure { margin: 0 0 1.25em; }
-figcaption { color: #55555c; font-size: 0.9em; }
+figcaption { color: #55555c; font-size: 0.9em; padding-top: 0.25em; }
 img, svg { display: block; max-width: 100%; height: auto; }
+.picture { position: relative; display: inline-block; max-width: 100%; vertical-align: top; }
+.picture svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.marks * { fill: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.marks .halo { stroke: #000; stroke-opacity: 0.6; stroke-width: 3.5; }
+.marks .mark { stroke: #ffd21f; stroke-width: 1.5; }
+.marks text { fill: #ffd21f; stroke: #000; stroke-opacity: 0.6; stroke-width: 3; paint-order: stroke; font-family: system-ui, sans-serif; }
+.chart text { fill: #55555c; font-size: 12px; font-family: system-ui, sans-serif; }
+.chart text.x, .chart text.name, .chart text.none { text-anchor: middle; }
+.chart text.y { text-anchor: end; dominant-baseline: middle; }
+.chart text.name { fill: #1b1b1f; }
+.chart text.none { text-anchor: start; }
+.chart .grid { stroke: #e3e3e8; }
+.chart .axis { stroke: #8a8a92; }
+.chart .bar, .chart .dot { fill: #3b6ea8; }
+.chart .line { fill: none; stroke: #3b6ea8; stroke-width: 2; stroke-linejoin: round; }
 @page { size: A4; margin: 18mm 16mm; }
 @media print {
   body { max-width: none; padding: 0; font-size: 10pt; }
@@ -124,6 +140,33 @@ impl Page {
             out.push_str("</tr>\n");
         }
         out.push_str("</tbody>\n</table>\n");
+    }
+
+    /// A picture, `jpeg` of `size` pixels, and its caption; and shapes drawn over it, if given:
+    /// the size of the frame it shows, and the shapes in that frame's pixels.
+    pub fn figure(
+        &mut self,
+        caption: &str,
+        jpeg: &[u8],
+        size: [u32; 2],
+        marks: Option<([u32; 2], &[Marked])>,
+    ) {
+        let over = marks.map_or_else(String::new, |(frame, marks)| overlay(frame, marks));
+        let _ = write!(
+            self.body,
+            "<figure>\n<div class=\"picture\">{}{over}</div>\n<figcaption>{}</figcaption>\n</figure>\n",
+            picture(jpeg, size, caption),
+            escape(caption)
+        );
+    }
+
+    /// A chart, `svg` as [`crate::chart`] draws it, and its caption.
+    pub fn chart(&mut self, caption: &str, svg: &str) {
+        let _ = write!(
+            self.body,
+            "<figure>\n{svg}\n<figcaption>{}</figcaption>\n</figure>\n",
+            escape(caption)
+        );
     }
 
     /// The page, whole.

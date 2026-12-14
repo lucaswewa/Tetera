@@ -1094,3 +1094,22 @@ The owner runs this. The agent ran it once at P4.08c′, from a script driving C
 - [ ] Stop the server by its id — expect 8315 free, and in its log no warnings and no errors.
 - [ ] `cargo test -p tetera-report -p tetera-store`, `cargo test -p tetera-api --lib reports` — expect all passed. In `web/`, `npx vitest run src/features/results` — expect all passed; `npx playwright test e2e/outlines.spec.ts e2e/fixtures.spec.ts` — expect all passed.
 - [ ] **Broken on purpose:** in `crates/tetera-report/src/markdown.rs`, a paragraph's text not escaped, `writeln!(out, "<p>{}</p>", paragraph.join(" "))` — expect 6 of the crate's tests to fail, among them *text is escaped and links, pictures and code stay as written* and *a page of every block holds no address outside itself*, and the route's two that read a page made. Put it back.
+
+## P4.10d′: Pictures and charts in a report
+
+- **Prerequisites:** as P4.10d's: the server and the fixture extensions built, and the app, `npm run build` in `web/`. A report is made by the server's ignored test, as no route makes one until P4.10d″.
+- [ ] A server on 8315 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, serving `web/dist`, its process's id kept. Install the artifacts' fixture extension, then stop the server by its id and start it again on the same data root.
+- [ ] Make a project *Kidney*, capture *cortex* into it, and run P4.10b′'s recipe on it, its outlines 2,000 — expect a result, 5472 × 3648, with *nuclei*, *outlines* and *summary*.
+- [ ] Save four shapes of the user's on the result's frame (`workspace.save_annotations`): a box *Tissue*, a polygon *A gland*, a line *Across* and a point *Here*; measure them (`workspace.measure`) and keep what it says. Stop the server by its id.
+- [ ] `TETERA_REPORT_ROOT=<the data root> TETERA_REPORT_DATASET=<the result's id> TETERA_REPORT_PAGE=<a file> cargo test -p tetera-api --lib reports::figures::tests::a_real_ -- --ignored --nocapture` — expect the page written and kept, nothing outside it, showing *nuclei*, *outlines* and the user's shapes.
+- [ ] Start the server again on the same data root, and open `/api/v1/reports/<the kept report's id>` in Chromium — expect the route's policy, and:
+  - the frame, 1,368 × 912, with white at 4,095, and its region at (2000, 1200), 1,200 × 800, with γ 2.2, each with its caption;
+  - the outlines over their frame, 2,000 in yellow on a dark halo, no labels;
+  - the histogram of *area (px²)*, its counts in whole numbers, and its series, a line, round numbers along both axes;
+  - the shapes' measurements, a row each, as `workspace.measure` said them;
+  - the table's first 1,000 rows of 2,000.
+- [ ] Print it (Chromium's PDF) — expect A4 pages, no picture or chart broken across two.
+- [ ] Throughout, the page's console, and what it fetched — expect no warnings, no errors, and nothing but the page.
+- [ ] Stop the server by its id — expect 8315 free, and in its log no warnings and no errors.
+- [ ] `cargo test -p tetera-report -p tetera-store`, `cargo test -p tetera-api --lib reports` — expect all passed.
+- [ ] **Broken on purpose:** in `crates/tetera-report/src/figure.rs`, leave a picture as an address, `src="picture.jpg"`, not a `data:` one — expect the crate's two picture tests to fail, and the server's *a report of every figure holds its pictures…*. Put it back.

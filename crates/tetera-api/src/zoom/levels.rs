@@ -228,7 +228,7 @@ fn paste(into: &mut Region, part: &Region, at: [u32; 2]) {
 }
 
 /// `size` pixels of `block` at `at`, through `look`: 8 bits, their channels interleaved.
-fn cut(block: &Region, at: [u32; 2], size: [u32; 2], look: &Look) -> Result<Image<u8>> {
+pub(crate) fn cut(block: &Region, at: [u32; 2], size: [u32; 2], look: &Look) -> Result<Image<u8>> {
     fn each<T: Copy>(
         planes: &[T],
         block: [usize; 2],

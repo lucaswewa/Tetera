@@ -3,11 +3,15 @@
 //! page, sandboxed.
 //!
 //! - **A report is a list of [`Block`]s,** made into a page by [`render`] from the dataset's
-//!   artifacts: a heading, text in Markdown's subset ([`tetera_report::markdown`]), a table.
+//!   artifacts: a heading, text in Markdown's subset ([`tetera_report::markdown`]), a table;
+//!   and its figures (P4.10d′), a frame, an image, annotations over their frame, the user's
+//!   shapes measured, and a chart of a table's column, every picture held in the page.
 //! - **The route** serves a report artifact's page: its `report.html` as it was kept, or an
 //!   extension's `report.md` made into one. It is shown, not downloaded, and [`POLICY`] keeps it
 //!   from running scripts or fetching anything.
 
+use crate::zoom::look::LookQuery;
+use figures::Developing;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -18,7 +22,11 @@ use teta_wot::http::axum::response::{IntoResponse, Response};
 use teta_wot::http::axum::routing::get;
 use tetera_core::{Error, ErrorKind, Result};
 use tetera_report::Page;
-use tetera_store::{ReportText, Store};
+use tetera_report::figure::Marked;
+use tetera_store::{ArtifactInfo, ReportText, Store};
+use tetera_workflows::develop::Darkroom;
+
+mod figures;
 
 /// A report artifact's page.
 pub const REPORT: &str = "/api/v1/reports/{id}";
@@ -55,10 +63,95 @@ pub enum Block {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         caption: Option<String>,
     },
+    /// A frame of the dataset, developed as the viewer shows it (P4.10d′): a region of it, if
+    /// given, through a look.
+    Frame {
+        /// The frame, from 0.
+        frame: u64,
+        /// The region of it shown: the whole frame if not given.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        region: Option<Rect>,
+        /// Its look: each left out as the viewer has it.
+        #[serde(default)]
+        look: LookQuery,
+        /// Its caption: the frame, and its region, if not given.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        caption: Option<String>,
+    },
+    /// An image or pyramid artifact of the dataset's, at its largest level that fits (P4.10d′).
+    Image {
+        /// The artifact's id.
+        artifact: String,
+        /// Its look.
+        #[serde(default)]
+        look: LookQuery,
+        /// Its caption: the artifact's name if not given.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        caption: Option<String>,
+    },
+    /// Annotations of the dataset's, drawn over the frame they are of (P4.10d′).
+    Annotations {
+        /// The artifact's id.
+        artifact: String,
+        /// The frame's look.
+        #[serde(default)]
+        look: LookQuery,
+        /// Its caption: the artifact's name and its frame if not given.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        caption: Option<String>,
+    },
+    /// The user's shapes on a frame of the dataset, measured as the workspace measures them, as
+    /// a table (P4.10d′).
+    Measurements {
+        /// The frame, from 0.
+        frame: u64,
+        /// Its caption: the frame's if not given.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        caption: Option<String>,
+    },
+    /// A chart of a table artifact's column (P4.10d′).
+    Chart {
+        /// The table's id.
+        artifact: String,
+        /// The column's name.
+        column: String,
+        /// What it shows of it.
+        chart: Charted,
+        /// A histogram's bins, 1 to 100: by Sturges' rule if not given.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bins: Option<u32>,
+        /// Its caption: the table's name and the column's if not given.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        caption: Option<String>,
+    },
 }
 
 fn section() -> u8 {
     2
+}
+
+/// A region of a frame, in its pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Rect {
+    /// Its left side.
+    pub x: u32,
+    /// Its top.
+    pub y: u32,
+    /// Its width, 1 at least.
+    pub width: u32,
+    /// Its height, 1 at least.
+    pub height: u32,
+}
+
+/// What a chart shows of a column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Charted {
+    /// How many of its values fall in each bin, from its least to its most.
+    Histogram,
+    /// Its values in its rows' order.
+    Series,
 }
 
 /// A report made: its page, and the artifacts it shows.
@@ -70,12 +163,32 @@ pub struct Made {
     pub shows: Vec<String>,
 }
 
-/// The report of dataset `dataset` titled `title`, of `blocks`. Refused for a heading's level
-/// that isn't 2 to 6, or an artifact that isn't a table of the dataset's.
-pub fn render(store: &Store, dataset: &str, title: &str, blocks: &[Block]) -> Result<Made> {
+/// Refused unless `info` is an artifact of dataset `dataset`.
+fn ours(info: &ArtifactInfo, dataset: &str) -> Result<()> {
+    if info.dataset != dataset {
+        return Err(Error::invalid_argument(format!(
+            "artifact {} is dataset {}'s, not {dataset}'s",
+            info.id, info.dataset
+        )));
+    }
+    Ok(())
+}
+
+/// The report of dataset `dataset` titled `title`, of `blocks`, its frames developed by `rig`.
+/// Refused for a heading's level that isn't 2 to 6, an artifact that isn't of the dataset's or
+/// of the block's kind, a frame it hasn't, a region not within its frame, a column its table
+/// hasn't, or a histogram's bins not 1 to 100.
+pub fn render(rig: Darkroom<'_>, dataset: &str, title: &str, blocks: &[Block]) -> Result<Made> {
+    let store = rig.store;
     let mut page = Page::new(title);
     page.heading(title, 1);
     let mut shows: Vec<String> = Vec::new();
+    let mut show = |id: &str| {
+        if !shows.iter().any(|one| one == id) {
+            shows.push(id.to_owned());
+        }
+    };
+    let mut frames = Developing::new(rig, dataset);
     for block in blocks {
         match block {
             Block::Heading { text, level } => {
@@ -89,17 +202,80 @@ pub fn render(store: &Store, dataset: &str, title: &str, blocks: &[Block]) -> Re
             Block::Text { markdown } => page.markdown(markdown, 1),
             Block::Table { artifact, caption } => {
                 let (info, table) = store.table_text(artifact)?;
-                if info.dataset != dataset {
-                    return Err(Error::invalid_argument(format!(
-                        "artifact {artifact} is dataset {}'s, not {dataset}'s",
-                        info.dataset
-                    )));
-                }
+                ours(&info, dataset)?;
                 let caption = caption.as_deref().unwrap_or(&info.name);
                 page.table(caption, &table.columns, &table.rows);
-                if !shows.contains(artifact) {
-                    shows.push(artifact.clone());
+                show(artifact);
+            }
+            Block::Frame {
+                frame,
+                region,
+                look,
+                caption,
+            } => {
+                let (jpeg, size, said) = figures::frame(&mut frames, *frame, *region, *look)?;
+                page.figure(caption.as_deref().unwrap_or(&said), &jpeg, size, None);
+            }
+            Block::Image {
+                artifact,
+                look,
+                caption,
+            } => {
+                let info = store.artifact(artifact)?;
+                ours(&info, dataset)?;
+                let (jpeg, size) = figures::image(store, artifact, *look)?;
+                page.figure(caption.as_deref().unwrap_or(&info.name), &jpeg, size, None);
+                show(artifact);
+            }
+            Block::Annotations {
+                artifact,
+                look,
+                caption,
+            } => {
+                let (info, shapes) = store.annotations_text(artifact)?;
+                ours(&info, dataset)?;
+                let Some(index) = info.frame else {
+                    return Err(Error::invalid_argument(format!(
+                        "annotations {artifact} aren't of a frame, to be drawn over it"
+                    )));
+                };
+                let (jpeg, size, _) = figures::frame(&mut frames, index, None, *look)?;
+                let said = format!("{}, over frame {}", info.name, index + 1);
+                let marks: Vec<Marked> = shapes.shapes.iter().map(figures::marked).collect();
+                let frame = [shapes.width, shapes.height];
+                let caption = caption.as_deref().unwrap_or(&said);
+                page.figure(caption, &jpeg, size, Some((frame, &marks)));
+                show(artifact);
+            }
+            Block::Measurements { frame, caption } => {
+                let said = format!("The shapes on frame {}, measured", frame + 1);
+                let caption = caption.as_deref().unwrap_or(&said);
+                match figures::measurements(&mut frames, *frame)? {
+                    Some(measured) => {
+                        page.table(caption, &measured.columns, &measured.rows);
+                        show(&measured.artifact);
+                    }
+                    None => page.table(
+                        &format!("{caption}: none drawn"),
+                        &figures::measured_columns(0),
+                        &[],
+                    ),
                 }
+            }
+            Block::Chart {
+                artifact,
+                column,
+                chart,
+                bins,
+                caption,
+            } => {
+                let (info, table) = store.table_text(artifact)?;
+                ours(&info, dataset)?;
+                let said = format!("{}: {column}", info.name);
+                let caption = caption.as_deref().unwrap_or(&said);
+                let svg = figures::chart(&info, &table, column, *chart, *bins, caption)?;
+                page.chart(caption, &svg);
+                show(artifact);
             }
         }
     }
