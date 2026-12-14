@@ -5,9 +5,9 @@
 // its reasons. The settings are read again after each change they tell of, and every 5 s, for an
 // extension's. The Display section's chooser is the look's, and the Calibration section's wizard
 // calibration's, which this feature can't import (ADR-0035): the app gives each, in a slot by the
-// section's name (P4.11a′, P4.11b), as is the Simulator section's, listed only when the server
-// describes the simulation Thing (P4.11b′); the camera's and the stage's settings are their
-// Things', kept by the server.
+// section's name (P4.11a′, P4.11b), as are the Extensions section's (P4.11b″) and the Simulator
+// section's, listed only when the server describes the simulation Thing (P4.11b′); the camera's
+// and the stage's settings are their Things', kept by the server.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'

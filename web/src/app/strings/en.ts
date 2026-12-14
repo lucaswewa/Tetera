@@ -1366,6 +1366,49 @@ export default {
       cleared: "The camera's stall is cleared.",
     },
   },
+  // The Extensions section of Settings (P4.11b″).
+  extensions: {
+    reading: 'Reading the extensions.',
+    unread: "The extensions can't be read: {why}",
+    none: 'No extension is installed.',
+    refused: 'Refused: {why}',
+    version: 'version {version}',
+    waits: 'Waits for a restart',
+    kinds: { rust: 'Rust', python: 'Python' },
+    adds: { nodes: 'Nodes', workflows: 'Workflows', panels: 'Panels', permissions: 'Permissions' },
+    now: 'This start',
+    next: 'The next start',
+    since: 'Installed since this start',
+    did: { load: 'Loaded', disabled: 'Disabled', removed: 'Removed', failed: 'Failed to load' },
+    will: {
+      load: 'Loads it',
+      disabled: 'Disabled',
+      removed: 'Removes it',
+      failed: 'Fails to load it',
+    },
+    another: '{does}, version {version}',
+    why: '{start}: {why}',
+    changes: { enable: 'Enable', disable: 'Disable', remove: 'Remove', keep: 'Keep' },
+    changeOne: {
+      enable: 'Enable {name}',
+      disable: 'Disable {name}',
+      remove: 'Remove {name}',
+      keep: 'Keep {name}',
+    },
+    install: {
+      title: 'Install a package',
+      about:
+        "An extension's package, a .tetx file: installed for the next start, or a newer version of one installed, which keeps its being enabled or not.",
+      choose: 'Choose a package…',
+      sending: 'Sending {name}',
+      sent: '{sent} of {of}',
+      cancel: 'Cancel',
+      done: '{name} {version} is installed, for the next start.',
+      same: '{name} {version} is installed already: nothing changed.',
+      refused: 'Not installed: {why}',
+    },
+  },
+
   // The Settings tab (P4.11a).
   settings: {
     sections: 'Sections',
@@ -1375,6 +1418,7 @@ export default {
       camera: 'Camera',
       stage: 'Stage',
       calibration: 'Calibration',
+      extensions: 'Extensions',
       simulator: 'Simulator',
     },
     reading: 'Reading the settings.',
@@ -1399,6 +1443,10 @@ export default {
     calibration: {
       about:
         'The objective fitted calibrated step by step: each step is a job on the instrument, and makes a new version of its calibration, which the live view and datasets take from their next frame.',
+    },
+    extensions: {
+      about:
+        'The extensions installed: what each adds, and what this start did with it. Each change, and each package installed, waits for Tetera to restart.',
     },
     simulator: {
       about:

@@ -31,12 +31,14 @@ import { EVERY } from './settings'
 import SettingsTab from './SettingsTab.vue'
 
 /** The tab as the app shows it, with a chooser of its own in the Display section's slot, a
- * wizard in the Calibration section's, and a simulator in the Simulator section's. */
+ * wizard in the Calibration section's, the extensions in the Extensions section's, and a
+ * simulator in the Simulator section's. */
 const WITH_CHOOSER = Object.assign(
   () =>
     h(SettingsTab, null, {
       display: () => h('p', { class: 'chooser' }, 'the chooser'),
       calibration: () => h('p', { class: 'wizard' }, 'the wizard'),
+      extensions: () => h('p', { class: 'extensions' }, 'the extensions'),
       simulator: () => h('p', { class: 'simulator' }, 'the simulator'),
     }),
   { displayName: 'WithChooser' },
@@ -57,10 +59,12 @@ const strings = () =>
             camera: 'Camera',
             stage: 'Stage',
             calibration: 'Calibration',
+            extensions: 'Extensions',
             simulator: 'Simulator',
           },
           display: { about: 'display about' },
           calibration: { about: 'calibration about' },
+          extensions: { about: 'extensions about' },
           simulator: { about: 'simulator about' },
           camera: {
             about: 'camera about',
@@ -216,6 +220,7 @@ describe('the sections', () => {
       'Camera',
       'Stage',
       'Calibration',
+      'Extensions',
       'Simulator',
     ])
     expect(links.map((one) => one.attributes('href'))).toEqual([
@@ -224,6 +229,7 @@ describe('the sections', () => {
       '/settings/camera',
       '/settings/stage',
       '/settings/calibration',
+      '/settings/extensions',
       '/settings/simulator',
     ])
     expect(links.map((one) => one.attributes('aria-current'))).toEqual([
@@ -233,10 +239,11 @@ describe('the sections', () => {
       undefined,
       undefined,
       undefined,
+      undefined,
     ])
     expect(at.shown.find('[data-section="system"]').exists()).toBe(true)
     // Each at its address, alone, the current one marked.
-    const others = ['display', 'camera', 'stage', 'calibration', 'simulator']
+    const others = ['display', 'camera', 'stage', 'calibration', 'extensions', 'simulator']
     for (const [index, section] of others.entries()) {
       await at.router.push(`/settings/${section}`)
       await flushPromises()
@@ -514,6 +521,20 @@ describe('the Calibration section', () => {
     expect(section.get('.about').text()).toBe('calibration about')
     expect(section.get('.wizard').text()).toBe('the wizard')
     expect(section.find('.chooser').exists()).toBe(false)
+    expect(at.reasons()).toHaveLength(1)
+  })
+})
+
+describe('the Extensions section', () => {
+  it('holds the extensions the app gives it, under its heading, and the restart still above', async () => {
+    const at = await tab((world) => {
+      world.view.settings.data.root = '/big/data'
+    }, '/settings/extensions')
+    const section = at.shown.get('[data-section="extensions"]')
+    expect(section.get('h2').text()).toBe('Extensions')
+    expect(section.get('.about').text()).toBe('extensions about')
+    expect(section.get('.extensions').text()).toBe('the extensions')
+    expect(section.find('.wizard').exists()).toBe(false)
     expect(at.reasons()).toHaveLength(1)
   })
 })

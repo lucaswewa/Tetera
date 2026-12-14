@@ -667,6 +667,29 @@ async function sliced(page: Page) {
 }
 
 const PAGES: Record<string, Record<string, Shot>> = {
+  'p4.11b3': {
+    // The Extensions section: the fixture, loaded by this start, disabled at the next; the
+    // workflow fixture's package chosen and installed since, which loads at the next; the restart
+    // above saying both.
+    extensions: {
+      route: '#/settings/extensions',
+      then: async (page) => {
+        await online(page)
+        const section = page.locator('[data-extensions]')
+        await section.locator('[data-extension] [data-start="now"]').first().waitFor()
+        await section.getByRole('button', { name: 'Disable Artifacts' }).click()
+        await section.locator('input[data-choose]').setInputFiles({
+          name: 'workflow-0.1.0.tetx',
+          mimeType: 'application/octet-stream',
+          buffer: Buffer.from(await workflowPackage()),
+        })
+        await section.locator('[data-group="install"] [role="status"]').waitFor()
+        await page.locator('[data-panel="restart"] li').nth(1).waitFor()
+        await closeNotices(page)
+        await section.getByRole('button', { name: 'Choose a package…' }).focus()
+      },
+    },
+  },
   'p4.11b2': {
     // The Simulator section scrolled to its faults: the stage in alarm as the status says, above
     // the faults to inject, and Clear.
@@ -2504,6 +2527,7 @@ async function settingsKept(page: Page, asking: boolean): Promise<void> {
 
 /** The phases whose pictures run the fixture extension's workflow. */
 const FIXTURE: ReadonlySet<string> = new Set([
+  'p4.11b3',
   'p4.10d5',
   'p4.04b2',
   'p4.07c2',

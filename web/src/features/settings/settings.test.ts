@@ -25,8 +25,16 @@ import {
 
 describe('the settings, as the tab shows them', () => {
   it('names a section by the address, the first for any other', () => {
-    expect(SECTIONS).toEqual(['system', 'display', 'camera', 'stage', 'calibration', 'simulator'])
-    expect(SECTIONS.filter(slotted)).toEqual(['display', 'calibration', 'simulator'])
+    expect(SECTIONS).toEqual([
+      'system',
+      'display',
+      'camera',
+      'stage',
+      'calibration',
+      'extensions',
+      'simulator',
+    ])
+    expect(SECTIONS.filter(slotted)).toEqual(['display', 'calibration', 'extensions', 'simulator'])
     for (const section of SECTIONS) expect(sectionOf(section)).toBe(section)
     for (const asked of [undefined, '', 'nowhere', ['camera'], 'Camera'])
       expect(sectionOf(asked), String(asked)).toBe('system')
@@ -35,7 +43,14 @@ describe('the settings, as the tab shows them', () => {
   it("shows the simulator's section only when the instrument is simulated, or not yet known", () => {
     expect(shownSections(true)).toEqual(SECTIONS)
     expect(shownSections(undefined)).toEqual(SECTIONS)
-    expect(shownSections(false)).toEqual(['system', 'display', 'camera', 'stage', 'calibration'])
+    expect(shownSections(false)).toEqual([
+      'system',
+      'display',
+      'camera',
+      'stage',
+      'calibration',
+      'extensions',
+    ])
     expect(sectionOf('simulator', shownSections(false))).toBe('system')
     expect(sectionOf('stage', shownSections(false))).toBe('stage')
     expect(sectionOf('simulator', shownSections(true))).toBe('simulator')

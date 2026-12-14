@@ -1232,3 +1232,21 @@ The owner runs this. The agent ran it once at P4.08c′, from a script driving C
 - [ ] Stop the server by its id — expect 8318 free, the page's console quiet but for headless Chromium's notices of a GPU stall from the live view's WebGL, and in the log no errors but the actions refused while the stage was in alarm.
 - [ ] `npx vitest run src/features/simulator src/features/settings` in `web/` — expect all passed.
 - [ ] **Broken on purpose:** in `web/src/features/simulator/SimulatorSection.vue`, read the camera's line from the stage's part of the status — expect `e2e/simulator.spec.ts`' camera stall test to fail at *The camera*'s level, *ok* where *fault* is expected. Put it back.
+
+## P4.11b″: Extensions, and a package uploaded
+
+- **Prerequisites:** the server and the fixture built, `cargo build -p tetera-server -p ext-fixture-artifacts`; the app built, `npm run build` in `web/`; the fixture's package written to a file, as `web/e2e/extension.ts`' `fixturePackage()` makes it; power as dry runs.
+- [ ] A server on 8318, its data root fresh, serving `web/dist`, its process's id kept.
+- [ ] In Chromium, `#/settings/extensions` — expect *Extensions* between *Calibration* and *Simulator*, *No extension is installed.*, and the chooser taking `.tetx`.
+- [ ] *Choose a package…*, the fixture's — expect *Artifacts 0.1.0 is installed, for the next start.*; its row *Example · MIT · Rust*, its nodes and workflows, *Waits for a restart*, this start *Installed since this start*, the next *Loads it*; and the restart above, *org.example.artifacts 0.1.0 is installed: it loads at the next start.*
+- [ ] The same package again — expect *… is installed already: nothing changed.*
+- [ ] A file of 400 MB — expect *Sending …*, its bytes told, *Choose a package…* disabled. *Cancel* — expect the progress gone, nothing said, and nothing installed.
+- [ ] A file that isn't a zip — expect *Not installed:* and the server's words.
+- [ ] *Restart Tetera…* — expect the dialog to say it is a dry run, and what it would run. Cancel it.
+- [ ] Stop the server by its id, and start it again on the same data root — expect the page to find it, this start *Loaded*, nothing waiting, and no restart above.
+- [ ] *Disable Artifacts* — expect the next start *Disabled*, *Waits for a restart*, and the restart above saying so. *Enable Artifacts* — expect nothing waiting.
+- [ ] *Remove Artifacts* — expect the next start *Removes it*, its name kept, *Keep* alone. *Keep Artifacts* — expect it as it was.
+- [ ] Remove it again, and start the server again — expect *No extension is installed.*
+- [ ] Stop the server by its id — expect 8318 free; the page's console quiet but for the refused package's 422 and the sockets while the server was away; and the log without errors.
+- [ ] `npx vitest run src/features/extensions src/api/uploads.test.ts` in `web/` — expect all passed.
+- [ ] **Broken on purpose:** in `web/src/api/uploads.ts`, send `install()`'s package to the uploads' route — expect `e2e/extensions.spec.ts`' upload test to fail at *Artifacts 0.1.0 is installed, for the next start.* Put it back.
