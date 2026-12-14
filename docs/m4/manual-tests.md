@@ -1250,3 +1250,19 @@ The owner runs this. The agent ran it once at P4.08c′, from a script driving C
 - [ ] Stop the server by its id — expect 8318 free; the page's console quiet but for the refused package's 422 and the sockets while the server was away; and the log without errors.
 - [ ] `npx vitest run src/features/extensions src/api/uploads.test.ts` in `web/` — expect all passed.
 - [ ] **Broken on purpose:** in `web/src/api/uploads.ts`, send `install()`'s package to the uploads' route — expect `e2e/extensions.spec.ts`' upload test to fail at *Artifacts 0.1.0 is installed, for the next start.* Put it back.
+
+## P4.11c: The log, read and followed
+
+- **Prerequisites:** the server built, `cargo build -p tetera-server`; the app built, `npm run build` in `web/`; the server's configuration with `[log] file = { dir = "logs", name = "tetera.log" }`; power as dry runs.
+- [ ] A server on 8318, its data root fresh, serving `web/dist`, its process's id kept.
+- [ ] In Chromium, `#/logging` — expect the filters *Level*, *Target* and *Text*; the counts by level; the ring's records, oldest first, each with its time, level, target and message, the newest at the bottom; and *Log files* with `tetera.log`, its size and when it was written.
+- [ ] The settings written, `POST /settings/set_log_filter {"filter": null}` — expect *the settings changed* at the tail within a second, in view, and *Info* counted one more.
+- [ ] Forty more, at once — expect each listed, the list at its end, and *Info* forty more; any *Could not pass a notification…* warning teta-wot logs listed too.
+- [ ] Scrolled to the top — expect the list to stay there, and *No new record* with *Follow*. Three more written — expect *3 new records* (or more, with the warnings), the list where it was. *Follow* — expect the end in view, and the count gone.
+- [ ] A record clicked — expect it marked, and its time, level, target, message and fields beside the list. *Close* — expect them gone.
+- [ ] *Target* `tetera_api` — expect only `tetera_api` and its modules, a moment after the last key. *Text* `SETTINGS changed` — expect only those records. Another written — expect it at the tail. *Level* *Warning* — expect *No record is listed: none the filters ask for.* *Every level* — expect them back.
+- [ ] `tetera.log` clicked — expect a download, its lines JSON.
+- [ ] Opened without a log file in the configuration — expect *The server keeps no files: the configuration's [log] file isn't set.*
+- [ ] Stop the server by its id — expect 8318 free; the page's console quiet but for the sockets while the server was away; and the log without errors.
+- [ ] `npx vitest run src/features/logging src/ui/VirtualList.test.ts` in `web/`, and `cargo test -p tetera-api --lib logs` — expect all passed.
+- [ ] **Broken on purpose:** in `web/src/features/logging/LoggingTab.vue`, take out `if (gap) void fill()` — expect `LoggingTab.test.ts`' three gap tests to fail. Put it back.

@@ -2388,6 +2388,95 @@
         }
       }
     },
+    "logs": {
+      "id": "urn:uuid:690192ae-6fc8-5e62-830a-458e192588be",
+      "title": "LogsThing",
+      "description": "The logs.",
+      "forms": [
+        {
+          "href": "/logs/properties",
+          "op": ["readallproperties"]
+        },
+        {
+          "href": "/logs/actions",
+          "op": ["queryallactions"]
+        },
+        {
+          "href": "/logs/events",
+          "op": ["subscribeallevents", "unsubscribeallevents"],
+          "subprotocol": "sse"
+        }
+      ],
+      "properties": {
+        "files": {
+          "description": "The log's files, the current one first, then the rotated ones, newest first: each one's\nname, size and when it was last written. `/api/v1/logs/files/{name}` downloads one.",
+          "title": "The log's files, the current one first, then the rotated ones, newest first: each one's",
+          "writeOnly": false,
+          "readOnly": true,
+          "type": "array",
+          "forms": [
+            {
+              "href": "/logs/files",
+              "op": ["readproperty"]
+            }
+          ]
+        },
+        "ring": {
+          "description": "The ring: the records it holds at most and now, those pushed out, and the newest's\nnumber.",
+          "title": "The ring: the records it holds at most and now, those pushed out, and the newest's",
+          "writeOnly": false,
+          "readOnly": true,
+          "type": "object",
+          "forms": [
+            {
+              "href": "/logs/ring",
+              "op": ["readproperty"]
+            }
+          ]
+        }
+      },
+      "actions": {
+        "search": {
+          "description": "The records in the ring that match, oldest first: at `level` or above, from `target` or\na module inside it, between `since` and `until`, with `text` in the message or a field,\nwhatever its case; the newest `limit` of them, 200 when not given. Each part left out\nmatches every record. With `after_seq`, those after record `after_seq` instead, and the\noldest `limit` of them: a gap in a tail filled, and asked again after the last while\nthere are more (P4.11c).",
+          "title": "The records in the ring that match, oldest first: at `level` or above, from `target` or",
+          "forms": [
+            {
+              "href": "/logs/search",
+              "op": ["invokeaction"]
+            },
+            {
+              "href": "/action_invocations/{id}",
+              "op": ["queryaction", "cancelaction"]
+            }
+          ],
+          "uriVariables": {
+            "id": {
+              "title": "Invocation ID",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "synchronous": false
+        }
+      },
+      "events": {
+        "record": {
+          "description": "Each new record, as it comes: the live tail.",
+          "title": "Each new record, as it comes: the live tail.",
+          "forms": [
+            {
+              "href": "/logs/record",
+              "op": ["subscribeevent", "unsubscribeevent"],
+              "subprotocol": "sse"
+            },
+            {
+              "href": "ws://localhost:8311/logs/ws",
+              "op": ["subscribeevent"]
+            }
+          ]
+        }
+      }
+    },
     "simulation": {
       "id": "urn:uuid:8c7013ef-7336-5e27-9693-1f5912e387da",
       "title": "Simulation",
