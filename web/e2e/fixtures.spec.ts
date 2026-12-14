@@ -8,7 +8,7 @@
 
 import { createServer, type AddressInfo } from 'node:net'
 import type { ConsoleMessage } from '@playwright/test'
-import { expect, READ_BACK, test } from './fixtures.ts'
+import { expect, PROBED, READ_BACK, test } from './fixtures.ts'
 
 /** Any line but the browser's as it shows the live view's WebGL canvas, which comes first on the
  * Control tab, where the app opens (P4.05a′). */
@@ -124,6 +124,35 @@ test("knows the browser's warning as it reads a WebGL canvas back to show it", a
     expect(
       'GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): ' + 'out of memory',
     ).not.toMatch(READ_BACK)
+  } finally {
+    await browser.close()
+  }
+})
+
+// A report's page in a frame that runs no scripts: looking into it, Playwright's own are blocked,
+// which the browser writes as errors. That they don't fail a test, the outlines' spec says.
+test("knows the browser's line as Playwright looks into a report's sandboxed frame", async ({
+  playwright,
+}) => {
+  const browser = await playwright.chromium.launch()
+  try {
+    const page = await browser.newPage()
+    const lines: string[] = []
+    page.on('console', (line) => lines.push(line.text()))
+    const report = 'http://reports.test/api/v1/reports/r1'
+    await page.route(report, (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        headers: { 'content-security-policy': 'sandbox' },
+        body: '<!doctype html><h1>Found</h1>',
+      }),
+    )
+    await page.setContent(`<iframe sandbox="" title="r" src="${report}"></iframe>`)
+    await expect(page.frameLocator('iframe').getByRole('heading')).toHaveText('Found')
+    await expect.poll(() => lines.length).toBeGreaterThan(0)
+    for (const line of lines) expect(line).toMatch(PROBED)
+    const elsewhere = lines[0]!.replace('/api/v1/reports/r1', '/api/v1/other/r1')
+    expect(elsewhere).not.toMatch(PROBED)
   } finally {
     await browser.close()
   }

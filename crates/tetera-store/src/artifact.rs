@@ -31,6 +31,10 @@ pub use write::ArtifactWriter;
 pub const ARTIFACTS: &str = "artifacts";
 /// An artifact's own description, in its folder.
 pub const DESCRIPTION: &str = "artifact.json";
+/// An extension's report's file: its Markdown.
+pub const MARKDOWN: &str = "report.md";
+/// A report's page's file (P4.10d): the report made whole.
+pub const PAGE: &str = "report.html";
 
 /// What made an artifact.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

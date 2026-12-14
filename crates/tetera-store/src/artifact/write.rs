@@ -18,7 +18,7 @@ use super::kinds::{
 };
 use super::regions::{self, Written};
 use super::volume;
-use super::{ARTIFACTS, ArtifactInfo, DESCRIPTION, Maker};
+use super::{ARTIFACTS, ArtifactInfo, DESCRIPTION, MARKDOWN, Maker, PAGE};
 use crate::dataset::{self, IMAGE, ZSTD_LEVEL, zarr};
 use crate::index::FileInfo;
 use crate::store::Shared;
@@ -261,7 +261,7 @@ impl ArtifactWriter {
         {
             volume::make_levels(&self.arrays, levels, *channels, *sample)?;
         }
-        if let Contents::Report { shows, .. } = &self.contents {
+        if let Contents::Report { shows, .. } | Contents::Page { shows, .. } = &self.contents {
             let there = self.shared.index().artifacts(&self.info.dataset)?;
             if let Some(id) = shows.iter().find(|id| !there.iter().any(|a| a.id == **id)) {
                 return Err(Error::invalid_argument(format!(
@@ -285,7 +285,8 @@ impl ArtifactWriter {
                 let json = json!({ "width": width, "height": height, "shapes": shapes });
                 Some(("annotations.json", "annotations", json.to_string()))
             }
-            Contents::Report { markdown, .. } => Some(("report.md", "report", markdown.clone())),
+            Contents::Report { markdown, .. } => Some((MARKDOWN, "report", markdown.clone())),
+            Contents::Page { html, .. } => Some((PAGE, "report", html.clone())),
             _ => None,
         };
         let mut files = match text {

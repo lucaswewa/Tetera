@@ -172,6 +172,7 @@ fn kind_of(path: &std::path::Path) -> &'static str {
         Some("json") => "application/json",
         Some("csv") => "text/csv; charset=utf-8",
         Some("md") => "text/markdown; charset=utf-8",
+        Some("html") => "text/html; charset=utf-8",
         _ => "application/octet-stream",
     }
 }

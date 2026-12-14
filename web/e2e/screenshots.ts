@@ -175,6 +175,29 @@ async function labelled(page: Page) {
 /** A capture in Kidney, and its result by a recipe whose fixture finds in it `n` outlines, circles
  * of 20 points in a grid across the frame, numbered from 1; `tabled`, of sizes that differ, with
  * a table of them and a report that shows both. */
+
+/** The summary a run of `shapes` would write: its count, its areas, and a table of them, in
+ * Markdown's subset (P4.10d). */
+function summaryOf(shapes: readonly { r: number }[]): string {
+  const areas = shapes.map(({ r }) => Math.PI * r * r)
+  const mean = areas.reduce((sum, area) => sum + area, 0) / areas.length
+  const px = (area: number) => area.toFixed(0)
+  return [
+    '# Nuclei in cortex',
+    '',
+    `**${shapes.length.toLocaleString('en')}** found, each *outlined* and measured: the table gives each nucleus's middle and area, in pixels.`,
+    '',
+    '| Area | px² |',
+    '|---|---:|',
+    `| Least | ${px(Math.min(...areas))} |`,
+    `| Mean | ${px(mean)} |`,
+    `| Most | ${px(Math.max(...areas))} |`,
+    '',
+    '- Found by the fixture extension, as `nuclei.find` finds them.',
+    '- Drawn over the frame they were found in.',
+    '',
+  ].join('\n')
+}
 async function found(page: Page, n: number, { tabled = false } = {}) {
   await act(page, '/datasets/create_project', { name: 'Kidney' })
   await act(page, '/camera/start_streaming', {})
@@ -222,7 +245,7 @@ async function found(page: Page, n: number, { tabled = false } = {}) {
       name: 'summary',
       contents: {
         kind: 'report',
-        markdown: `# Nuclei in cortex\n\n${n.toLocaleString('en')} found, each outlined and measured.\n\nThe table gives each nucleus's middle and area, in pixels.\n`,
+        markdown: summaryOf(shapes),
         shows: ['#0', '#1'],
       },
     },
@@ -754,23 +777,12 @@ const PAGES: Record<string, Record<string, Shot>> = {
         await page.mouse.move(0, 0)
       },
     },
-    // The run's summary under the picture: its report, as the text it is until P4.10d.
-    summary: {
-      route: '#/gallery',
-      then: async (page) => {
-        await page.setViewportSize({ width: 1440, height: 900 })
-        await page.emulateMedia({ reducedMotion: 'reduce' })
-        await viewing(page, 'cortex')
-        await page.locator('[data-layer="outlines"]').getByRole('checkbox').click()
-        const under = page.getByRole('group', { name: 'Under the picture' })
-        await under.getByRole('button', { name: 'summary' }).click()
-        await page.locator('pre.scroll').waitFor()
-        await page.locator('canvas.outlines[data-drawn="2000"]').waitFor()
-        await page.locator('.status-indicator[data-level="ok"]').waitFor({ timeout: 60_000 })
-        await closeNotices(page)
-        await page.mouse.move(0, 0)
-      },
-    },
+    // The run's summary under the picture: its report, made into a page since P4.10d.
+    summary: { route: '#/gallery', then: (page) => summaryShown(page, false) },
+  },
+  'p4.10d': {
+    // The run's summary under the picture, its Markdown made into a page by the server.
+    summary: { route: '#/gallery', then: (page) => summaryShown(page, true) },
   },
   'p4.10b': {
     // A frame's 2,000 outlines found, drawn across it, and their counts in the view and the frame.
@@ -2232,8 +2244,32 @@ const PAGES: Record<string, Record<string, Shot>> = {
   },
 }
 
+/** The run's summary under the picture, its page shown in its frame: the run made first if
+ * `make`, or else made by an earlier picture. */
+async function summaryShown(page: Page, make: boolean) {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  if (make) await found(page, 2_000, { tabled: true })
+  await viewing(page, 'cortex')
+  await page.locator('[data-layer="outlines"]').getByRole('checkbox').click()
+  const under = page.getByRole('group', { name: 'Under the picture' })
+  await under.getByRole('button', { name: 'summary' }).click()
+  await page.frameLocator('iframe[data-report]').locator('table').waitFor()
+  await page.locator('canvas.outlines[data-drawn="2000"]').waitFor()
+  await page.locator('.status-indicator[data-level="ok"]').waitFor({ timeout: 60_000 })
+  await closeNotices(page)
+  await page.mouse.move(0, 0)
+}
+
 /** The phases whose pictures run the fixture extension's workflow. */
-const FIXTURE: ReadonlySet<string> = new Set(['p4.04b2', 'p4.07c2', 'p4.08b3', 'p4.10b', 'p4.10b2'])
+const FIXTURE: ReadonlySet<string> = new Set([
+  'p4.04b2',
+  'p4.07c2',
+  'p4.08b3',
+  'p4.10b',
+  'p4.10b2',
+  'p4.10d',
+])
 
 const THEMES = ['light', 'dark'] as const
 

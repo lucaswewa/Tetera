@@ -2307,6 +2307,7 @@ dependencies = [
  "tetera-jobs",
  "tetera-log",
  "tetera-pipeline",
+ "tetera-report",
  "tetera-sim",
  "tetera-store",
  "tetera-workflows",
@@ -2451,6 +2452,10 @@ dependencies = [
  "tetera-imaging",
  "tetera-store",
 ]
+
+[[package]]
+name = "tetera-report"
+version = "0.1.0"
 
 [[package]]
 name = "tetera-server"

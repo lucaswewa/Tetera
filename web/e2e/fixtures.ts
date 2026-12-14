@@ -6,10 +6,17 @@
 // which the page shows as the connection Lost, and tries again (P4.03b), and for a call a server
 // that is gone refused: a read, whose value the page marks stale (P4.03b′), or a tab's page,
 // which the shell loads again when the server is back (P4.04a); and headless Chromium's own
-// line as it reads a WebGL canvas back to show it (P4.05a′).
+// line as it reads a WebGL canvas back to show it (P4.05a′); and the browser's line as Playwright
+// itself looks into a report's sandboxed frame (P4.10d).
 
 import { test as base, expect } from '@playwright/test'
 import { removeServer, startServer, type Server } from './server.ts'
+
+/** The browser's line as Playwright's own scripts look into a report's page, which runs none: its
+ * frame is sandboxed, and the server's policy for it allows none (P4.10d). Only a report's page,
+ * which holds no script (its text escaped, as the server's tests check). */
+export const PROBED =
+  /^Blocked script execution in '[^']*\/api\/v1\/reports\/[^'/]+' because the document's frame is sandboxed and the 'allow-scripts' permission is not set\.$/
 
 /** The browser's line for an answer that is a refusal or a failure. */
 const REFUSED = /^Failed to load resource: the server responded with a status of [45]\d\d\b/
@@ -67,6 +74,8 @@ export const test = base.extend<{ server: Server }>({
       if (SOCKET_FAILED.test(message.text())) return
       // The browser's, about how it shows a WebGL canvas without a GPU: not the page's.
       if (READ_BACK.test(message.text())) return
+      // Playwright's, looking into a report's page: not the page's.
+      if (PROBED.test(message.text())) return
       errors.push(`console ${message.type()}: ${message.text()} (${message.location().url})`)
     })
     await use(page)

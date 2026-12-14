@@ -31,6 +31,7 @@ pub mod import;
 pub mod index;
 pub mod ingest;
 pub mod recipes;
+pub mod reports;
 pub mod store;
 
 pub use annotations::Annotated;
@@ -47,6 +48,7 @@ pub use framelog::{FrameLog, FrameLogWriter, LogEntry, LogHeader};
 pub use index::{DatasetInfo, FileInfo, Index, Project};
 pub use ingest::{ingest, ingest_first};
 pub use recipes::{Recipes, SavedRecipe};
+pub use reports::{ReportText, TableText};
 pub use store::{DatasetWriter, Store};
 
 #[cfg(test)]

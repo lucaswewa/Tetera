@@ -113,34 +113,22 @@ impl Store {
     /// Table `id`'s points: each row's `x` and `y`, those without both left out. Refused for an
     /// artifact that isn't a table, or a table without both columns.
     pub fn table_points(&self, id: &str) -> Result<Vec<[f64; 2]>> {
-        let (info, dir) = self.shared.index().artifact(id)?;
-        if info.kind != Kind::Table {
-            return Err(Error::invalid_argument(format!(
-                "artifact {id} is a {:?}, not a table",
-                info.kind
-            )));
-        }
-        let path = self
-            .shared
-            .root
-            .join(dir)
-            .join(ARTIFACTS)
-            .join(id)
-            .join("table.csv");
-        let text = std::fs::read_to_string(&path)
-            .map_err(|e| Error::internal(format!("{}: {e}", path.display())))?;
-        let rows = crate::artifact::kinds::parse_csv(&text);
-        let mut rows = rows.into_iter();
-        let header = rows.next().unwrap_or_default();
+        let (_, table) = self.table_text(id)?;
         let column = |name: &str| {
-            header.iter().position(|one| one == name).ok_or_else(|| {
-                Error::invalid_argument(format!("table {id} has no column `{name}`"))
-            })
+            table
+                .columns
+                .iter()
+                .position(|one| one == name)
+                .ok_or_else(|| {
+                    Error::invalid_argument(format!("table {id} has no column `{name}`"))
+                })
         };
         let (x, y) = (column("x")?, column("y")?);
         let number = |row: &[String], at: usize| row.get(at).and_then(|one| one.parse().ok());
-        Ok(rows
-            .filter_map(|row| Some([number(&row, x)?, number(&row, y)?]))
+        Ok(table
+            .rows
+            .iter()
+            .filter_map(|row| Some([number(row, x)?, number(row, y)?]))
             .collect())
     }
 

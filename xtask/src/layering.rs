@@ -16,6 +16,7 @@ pub const LAYERS: &[(&str, u8)] = &[
     ("tetera-log", 1),
     ("tetera-shm", 1),
     ("tetera-imaging", 1),
+    ("tetera-report", 1),
     ("tetera-hal", 2),
     ("tetera-sim", 2),
     ("tetera-grbl", 2),

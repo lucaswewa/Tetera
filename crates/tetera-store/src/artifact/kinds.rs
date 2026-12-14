@@ -38,6 +38,8 @@ pub const MAX_SHAPES: usize = 100_000;
 pub const MAX_POINTS: usize = 1_000_000;
 /// The longest report, bytes.
 pub const MAX_REPORT: usize = 1 << 20;
+/// The largest report's page, bytes: its pictures are in it (P4.10d).
+pub const MAX_PAGE: usize = 64 << 20;
 
 /// A kind of artifact.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -170,6 +172,24 @@ pub enum Contents {
         #[serde(default)]
         shows: Vec<String>,
     },
+    /// A report made whole (P4.10d): one HTML page holding everything it shows, kept as a
+    /// `report` artifact's `report.html`.
+    Page {
+        /// The page.
+        html: String,
+        /// The ids of the artifacts it shows, of the same dataset.
+        #[serde(default)]
+        shows: Vec<String>,
+    },
+}
+
+/// Whether a report shows each of `shows` once.
+fn shown_once(shows: &[String]) -> Result<()> {
+    let mut seen = BTreeSet::new();
+    match shows.iter().find(|id| !seen.insert(*id)) {
+        Some(id) => Err(bad(format!("a report that shows {id} twice"))),
+        None => Ok(()),
+    }
 }
 
 /// A volume's channels when they aren't given.
@@ -590,7 +610,7 @@ impl Contents {
             Self::Volume { .. } => Kind::Volume,
             Self::Table { .. } => Kind::Table,
             Self::Annotations { .. } => Kind::Annotations,
-            Self::Report { .. } => Kind::Report,
+            Self::Report { .. } | Self::Page { .. } => Kind::Report,
         }
     }
 
@@ -674,11 +694,16 @@ impl Contents {
                         markdown.len()
                     )));
                 }
-                let mut seen = BTreeSet::new();
-                match shows.iter().find(|id| !seen.insert(*id)) {
-                    Some(id) => Err(bad(format!("a report that shows {id} twice"))),
-                    None => Ok(()),
+                shown_once(shows)
+            }
+            Self::Page { html, shows } => {
+                if html.len() > MAX_PAGE {
+                    return Err(bad(format!(
+                        "a report's page of {} bytes: at most {MAX_PAGE}",
+                        html.len()
+                    )));
                 }
+                shown_once(shows)
             }
         }
     }
@@ -753,7 +778,7 @@ impl Contents {
                 height,
                 shapes,
             } => json!({ "width": width, "height": height, "shapes": shapes.len() }),
-            Self::Report { shows, .. } => json!({ "shows": shows }),
+            Self::Report { shows, .. } | Self::Page { shows, .. } => json!({ "shows": shows }),
             pixels => {
                 let mut about = json!(pixels);
                 if let Some(about) = about.as_object_mut() {

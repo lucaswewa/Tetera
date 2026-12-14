@@ -62,8 +62,8 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P4.10c | The volume in 3D | Done | [P4.10c](P4.10c-the-volume-in-3d.md) |
 | P4.10c′ | Slices, and a clipping box | Done | [P4.10c′](P4.10c2-slices-and-a-clipping-box.md) |
 | P4.10c″ | A depth map as a surface | Done | [P4.10c″](P4.10c3-a-depth-map-as-a-surface.md) |
-| P4.10c‴ | A depth map's profile | In review | [P4.10c‴](P4.10c4-a-depth-maps-profile.md) |
-| P4.10d | A report's page, and Markdown | Not started | |
+| P4.10c‴ | A depth map's profile | Done | [P4.10c‴](P4.10c4-a-depth-maps-profile.md) |
+| P4.10d | A report's page, and Markdown | In review | [P4.10d](P4.10d-a-reports-page-and-markdown.md) |
 | P4.10d′ | Pictures and charts in a report | Not started | |
 | P4.10d″ | Templates, and the job | Not started | |
 | P4.10d‴ | The reports page | Not started | |

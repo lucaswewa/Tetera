@@ -132,6 +132,10 @@ const looked = ({ black, white, gamma }: Look) => ({ black, white, gamma })
 export const thumbnailPath = (dataset: string) =>
   `/api/v1/datasets/${segment(dataset)}/thumbnail.jpg`
 
+/** Report `report`'s page (P4.10d): the report made whole, or an extension's Markdown made into
+ * a page, served under a policy that runs nothing and fetches nothing. */
+export const reportPath = (report: string) => `/api/v1/reports/${segment(report)}`
+
 /** The address of dataset `dataset`'s file `path`, as its files list it, `/`-separated. */
 export const filePath = (dataset: string, path: string) =>
   `/api/v1/datasets/${segment(dataset)}/files/${path.split('/').map(segment).join('/')}`

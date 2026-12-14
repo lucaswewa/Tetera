@@ -3,12 +3,12 @@
 
 use super::{Scratch, bayer16, check_ngff_05, frames, read_json, spec};
 use crate::artifact::kinds::{
-    CellType, Column, MAX_POINTS, MAX_REPORT, MAX_ROWS, MAX_SAMPLES, MAX_SHAPES, MAX_SIDE,
+    CellType, Column, MAX_PAGE, MAX_POINTS, MAX_REPORT, MAX_ROWS, MAX_SAMPLES, MAX_SHAPES, MAX_SIDE,
 };
 use crate::artifact::{ARTIFACTS, Contents, Kind, MadeArtifact, Maker, NewArtifact, Pixels};
 use crate::dataset::IMAGE;
 use crate::store::DATABASE;
-use crate::{ArtifactInfo, Derivation, Index, Samples, Store};
+use crate::{ArtifactInfo, Derivation, Index, ReportText, Samples, Store};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -251,6 +251,28 @@ fn annotations_and_a_report_are_kept_as_they_are() {
     let report = json!({ "kind": "report", "markdown": "", "shows": [shown.id] });
     let why = refused(write(&store, &elsewhere, report, vec![]));
     assert!(why.contains("isn't an artifact of its dataset"), "{why}");
+
+    // A report made whole (P4.10d): its page, kept as `report.html`, and both read back.
+    let html = "<!doctype html>\n<title>Cells</title>\n";
+    let page = json!({ "kind": "page", "html": html, "shows": [shown.id] });
+    let whole = write(&store, &id, page, vec![]).unwrap();
+    assert_eq!(whole.kind, Kind::Report);
+    assert_eq!(whole.about, json!({ "shows": [shown.id] }));
+    assert_eq!(
+        whole.files[0].path,
+        format!("artifacts/{}/report.html", whole.id)
+    );
+    assert_eq!(whole.files[0].kind, "report");
+    assert_eq!(
+        std::fs::read_to_string(dir.join(&whole.files[0].path)).unwrap(),
+        html
+    );
+    let (read, text) = store.report_text(&whole.id).unwrap();
+    assert_eq!((read.id, text), (whole.id, ReportText::Page(html.into())));
+    let (_, text) = store.report_text(&info.id).unwrap();
+    assert_eq!(text, ReportText::Markdown(markdown.into()));
+    let why = store.report_text(&shown.id).unwrap_err().to_string();
+    assert!(why.ends_with("is annotations, not a report"), "{why}");
 }
 
 #[test]
@@ -275,6 +297,7 @@ fn what_isnt_an_artifact_is_refused_and_leaves_nothing() {
         |ty: &str, cell: Value| table(json!([{ "name": "a", "type": ty }]), json!([[cell]]));
     let shape = |at: Value| annotations(json!([{ "at": at }]));
     let report = |markdown: &str, shows: Value| json!({ "kind": "report", "markdown": markdown, "shows": shows });
+    let page = |shows: Value| json!({ "kind": "page", "html": "<p>", "shows": shows });
     let box_of = |x: f64, width: f64, height: f64| {
         shape(json!({ "shape": "box", "x": x, "y": 0.0, "width": width, "height": height }))
     };
@@ -360,6 +383,13 @@ fn what_isnt_an_artifact_is_refused_and_leaves_nothing() {
         ),
         (report("", json!(["x", "x"])), "shows x twice"),
         (report("", json!(["x"])), "isn't an artifact of its dataset"),
+        // A report's page (P4.10d), as a report's text.
+        (
+            json!({ "kind": "page", "html": "x".repeat(MAX_PAGE + 1), "shows": [] }),
+            "a report's page of",
+        ),
+        (page(json!(["x", "x"])), "shows x twice"),
+        (page(json!(["x"])), "isn't an artifact of its dataset"),
     ] {
         let said = refused(write(&store, &id, contents, vec![]));
         assert!(said.contains(why), "{said:?}, not {why:?}");
@@ -469,6 +499,12 @@ fn the_most_an_artifact_may_hold() {
         shows: Vec::new(),
     };
     assert!(check(text(MAX_REPORT)).is_ok());
+    let page = |n: usize| Contents::Page {
+        html: "x".repeat(n),
+        shows: Vec::new(),
+    };
+    assert!(check(page(MAX_PAGE)).is_ok());
+    assert!(check(page(MAX_PAGE + 1)).is_err());
     let summary = |n: usize| {
         let name = "a".to_owned();
         let new = NewArtifact {
