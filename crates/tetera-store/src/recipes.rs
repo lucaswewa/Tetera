@@ -2,132 +2,27 @@
 //! changed or deleted. The store keeps them as text: checking one against the registry is the
 //! caller's, before it is saved, as the store knows no nodes.
 
-use rusqlite::{Connection, OptionalExtension, params};
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use crate::named::Named;
 use std::path::Path;
-use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
-use tetera_core::{Error, Result, UtcTime};
+use tetera_core::Result;
 
-fn sql(e: rusqlite::Error) -> Error {
-    Error::internal(format!("the recipes: {e}"))
-}
-
-/// A saved recipe, as the store has it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct SavedRecipe {
-    /// Its name, the recipe's own.
-    pub name: String,
-    /// Its JSON.
-    pub json: String,
-    /// When it was first saved.
-    pub created: UtcTime,
-    /// When it was last changed.
-    pub changed: UtcTime,
-}
-
-/// The saved recipes.
+/// The saved recipes: [`Named`]'s, each a recipe.
 #[derive(Debug)]
-pub struct Recipes {
-    db: Mutex<Connection>,
-}
-
-/// Whether `name` names a recipe: 1 to 64 characters, not beginning or ending with a space,
-/// and no control characters.
-fn check_name(name: &str) -> Result<()> {
-    let fine = (1..=64).contains(&name.chars().count())
-        && !name.starts_with(' ')
-        && !name.ends_with(' ')
-        && !name.chars().any(char::is_control);
-    if fine {
-        Ok(())
-    } else {
-        Err(Error::invalid_argument(format!(
-            "a recipe's name, {name:?}: 1 to 64 characters, no control characters, beginning and ending with neither a space"
-        )))
-    }
-}
+pub struct Recipes(Named);
 
 impl Recipes {
-    /// The recipes in the SQLite file at `database`, its table made if missing.
+    /// The recipes in the SQLite file at `database`, their table made if missing.
     pub fn open(database: &Path) -> Result<Self> {
-        let db = Connection::open(database).map_err(sql)?;
-        db.busy_timeout(Duration::from_secs(5)).map_err(sql)?;
-        db.execute_batch(
-            "CREATE TABLE IF NOT EXISTS recipes (
-                 name TEXT PRIMARY KEY,
-                 json TEXT NOT NULL,
-                 created INTEGER NOT NULL,
-                 changed INTEGER NOT NULL
-             );",
-        )
-        .map_err(sql)?;
-        Ok(Self { db: Mutex::new(db) })
-    }
-
-    fn db(&self) -> MutexGuard<'_, Connection> {
-        self.db.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Saves `json` as recipe `name`: a new one, or changing the one of that name, which keeps
-    /// when it was first saved.
-    pub fn save(&self, name: &str, json: &str) -> Result<SavedRecipe> {
-        check_name(name)?;
-        let now = UtcTime::now().unix_nanos();
-        self.db()
-            .execute(
-                "INSERT INTO recipes (name, json, created, changed) VALUES (?1, ?2, ?3, ?3)
-                 ON CONFLICT (name) DO UPDATE SET json = ?2, changed = ?3",
-                params![name, json, now],
-            )
-            .map_err(sql)?;
-        self.get(name)
-    }
-
-    /// Recipe `name`.
-    pub fn get(&self, name: &str) -> Result<SavedRecipe> {
-        self.db()
-            .query_row(
-                "SELECT name, json, created, changed FROM recipes WHERE name = ?1",
-                [name],
-                row,
-            )
-            .optional()
-            .map_err(sql)?
-            .ok_or_else(|| Error::not_found(format!("no recipe named {name:?}")))
-    }
-
-    /// Every saved recipe, by name.
-    pub fn list(&self) -> Result<Vec<SavedRecipe>> {
-        let db = self.db();
-        let mut q = db
-            .prepare("SELECT name, json, created, changed FROM recipes ORDER BY name")
-            .map_err(sql)?;
-        let rows = q.query_map([], row).map_err(sql)?;
-        rows.map(|r| r.map_err(sql)).collect()
-    }
-
-    /// Deletes recipe `name`.
-    pub fn delete(&self, name: &str) -> Result<()> {
-        let deleted = self
-            .db()
-            .execute("DELETE FROM recipes WHERE name = ?1", [name])
-            .map_err(sql)?;
-        if deleted == 0 {
-            return Err(Error::not_found(format!("no recipe named {name:?}")));
-        }
-        Ok(())
+        Named::open(database, "recipes", "recipe").map(Self)
     }
 }
 
-fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<SavedRecipe> {
-    Ok(SavedRecipe {
-        name: r.get(0)?,
-        json: r.get(1)?,
-        created: UtcTime::from_unix_nanos(r.get(2)?),
-        changed: UtcTime::from_unix_nanos(r.get(3)?),
-    })
+impl std::ops::Deref for Recipes {
+    type Target = Named;
+
+    fn deref(&self) -> &Named {
+        &self.0
+    }
 }
 
 #[cfg(test)]

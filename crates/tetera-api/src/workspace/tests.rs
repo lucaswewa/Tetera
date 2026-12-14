@@ -3,22 +3,12 @@
 //! can't be saved or measured refused.
 
 use crate::datasets::tests::{bench, rgb};
-use crate::tests::{Scratch, invoke};
+use crate::tests::{Scratch, asked};
 use serde_json::{Value, json};
 use std::time::Duration;
-use teta_wot::testing::TestClient;
 use tetera_core::PixelFormat;
 use tetera_core::frame::meta::FrameMeta;
 use tetera_store::{DatasetSpec, Maker, NewArtifact, Samples, Store};
-
-/// What `path` answers to `body`: its output, or why it was refused.
-async fn asked(client: &TestClient, path: &str, body: Value) -> Result<Value, String> {
-    let done = invoke(client, path, body).await;
-    match done["status"].as_str() {
-        Some("completed") => Ok(done["output"].clone()),
-        _ => Err(done["error"]["detail"].as_str().unwrap().to_string()),
-    }
-}
 
 /// A grey dataset of two 16-bit frames 32 × 16, each pixel `x + 100 y + 1000 t`, a pixel 0.5 µm:
 /// its id.

@@ -1113,3 +1113,20 @@ The owner runs this. The agent ran it once at P4.08c′, from a script driving C
 - [ ] Stop the server by its id — expect 8315 free, and in its log no warnings and no errors.
 - [ ] `cargo test -p tetera-report -p tetera-store`, `cargo test -p tetera-api --lib reports` — expect all passed.
 - [ ] **Broken on purpose:** in `crates/tetera-report/src/figure.rs`, leave a picture as an address, `src="picture.jpg"`, not a `data:` one — expect the crate's two picture tests to fail, and the server's *a report of every figure holds its pictures…*. Put it back.
+
+## P4.10d″: Templates, and the job
+
+- **Prerequisites:** as P4.10d′'s: the server and the fixture extensions built, and the app, `npm run build` in `web/`.
+- [ ] A server on 8315 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, serving `web/dist`, its process's id kept. Install the artifacts' fixture extension, then stop the server by its id and start it again on the same data root.
+- [ ] Make a project *Kidney*, capture *cortex* into it, and run P4.10b′'s recipe on it, its outlines 500 — expect a result with *nuclei*, *outlines* and *summary*. Save two shapes of the user's on the result's frame, a box *Tissue* and a line *Across*.
+- [ ] `GET /reports/templates` — expect *A dataset's summary* and *Recognition's summary*, both stock.
+- [ ] `reports.make` of *Recognition's summary* on the result, then on the capture, and of *A dataset's summary* on the result — expect each a job named *report …* that succeeds, its result an artifact, and `/api/v1/reports/<id>` 200 `text/html` under P4.10d's policy:
+  - on the result: titled *What was found in* the result's name; *Of project Kidney, made on* today; the extension's summary, its headings under the title; the outlines over frame 1; the histogram of *area (px²)*; the table *nuclei*;
+  - on the capture: four lines saying no artifact is named *summary*, *outlines* or *nuclei*, the last twice;
+  - *A dataset's summary*: the frame, and the two shapes measured.
+- [ ] `reports.save_template` a template *Mine*: a heading *In {project}, {frames} frame*, a region of frame 0 with `white` 4,095, and a series of *nuclei*'s area; make it on the result — expect its title filled, the region 800 × 600 and the chart. Save it under *Recognition's summary*, with `{name` in its title, and with a heading of level 7 — expect each refused, saying why. Delete *A dataset's summary* — expect it refused; delete *Mine* — expect the two stock ones left.
+- [ ] `reports.make` and `jobs.cancel` at once — expect the job cancelled, and the result's artifacts as many as before.
+- [ ] Open each report in Chromium, and print *Recognition's summary* — expect it as on the screen; the page's console quiet, nothing fetched but the page.
+- [ ] Stop the server by its id — expect 8315 free, and in its log no warnings, and no errors but the four refusals asked for.
+- [ ] `cargo test -p tetera-store --lib`, `cargo test -p tetera-api --lib reports` — expect all passed.
+- [ ] **Broken on purpose:** in `crates/tetera-api/src/reports/thing.rs`'s `make`, begin the report, an empty page, before its blocks and finish it whatever happens — expect *a report stopped at any block keeps nothing* and *a report cancelled or that fails keeps nothing…* to fail. Put it back.

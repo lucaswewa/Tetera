@@ -5174,6 +5174,215 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/reports/delete_template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * All invocations of delete_template.
+         * @description List all the invocations of delete_template that the server is keeping, with their times and links.
+         */
+        get: operations["list_invocations_reports_delete_template_get"];
+        put?: never;
+        /**
+         * Deletes saved template `name`. Refused for one of Tetera's own.
+         * @description ## Deletes saved template `name`. Refused for one of Tetera's own.
+         *
+         *     Deletes saved template `name`. Refused for one of Tetera's own.
+         *
+         *     ## Important note
+         *
+         *     This `POST` request starts an action: the server may carry on after answering. The answer is always a 201 with the invocation, whose `href` can be polled to follow it, and whose `output` link gives the result when it has completed.
+         */
+        post: operations["start_action_reports_delete_template_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reports/get_template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * All invocations of get_template.
+         * @description List all the invocations of get_template that the server is keeping, with their times and links.
+         */
+        get: operations["list_invocations_reports_get_template_get"];
+        put?: never;
+        /**
+         * Template `name`: one of Tetera's own, or a saved one.
+         * @description ## Template `name`: one of Tetera's own, or a saved one.
+         *
+         *     Template `name`: one of Tetera's own, or a saved one.
+         *
+         *     ## Important note
+         *
+         *     This `POST` request starts an action: the server may carry on after answering. The answer is always a 201 with the invocation, whose `href` can be polled to follow it, and whose `output` link gives the result when it has completed.
+         */
+        post: operations["start_action_reports_get_template_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reports/make": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * All invocations of make.
+         * @description List all the invocations of make that the server is keeping, with their times and links.
+         */
+        get: operations["list_invocations_reports_make_get"];
+        put?: never;
+        /**
+         * Makes a report of dataset `dataset` from template `template`, by name, as a compute job:
+         * @description ## Makes a report of dataset `dataset` from template `template`, by name, as a compute job:
+         *
+         *     Makes a report of dataset `dataset` from template `template`, by name, as a compute job:
+         *     the job, which the `jobs` Thing follows and cancels, its result the report,
+         *     `{"artifact": id}`, a `report` artifact holding `report.html`, named by the template's
+         *     title. A block whose artifact the dataset hasn't is a line saying so. Cancelled, it
+         *     keeps nothing. Refused at once for a template or a dataset that isn't there.
+         *
+         *     ## Important note
+         *
+         *     This `POST` request starts an action: the server may carry on after answering. The answer is always a 201 with the invocation, whose `href` can be polled to follow it, and whose `output` link gives the result when it has completed.
+         */
+        post: operations["start_action_reports_make_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reports/save_template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * All invocations of save_template.
+         * @description List all the invocations of save_template that the server is keeping, with their times and links.
+         */
+        get: operations["list_invocations_reports_save_template_get"];
+        put?: never;
+        /**
+         * Saves `template` under its name, or changes the saved one of that name, keeping when it
+         * @description ## Saves `template` under its name, or changes the saved one of that name, keeping when it
+         *
+         *     Saves `template` under its name, or changes the saved one of that name, keeping when it
+         *     was first saved. Refused for a block that no dataset could show, text with a brace alone
+         *     or a name it isn't filled with, a block that names no artifact, or the name of one of
+         *     Tetera's own.
+         *
+         *     ## Important note
+         *
+         *     This `POST` request starts an action: the server may carry on after answering. The answer is always a 201 with the invocation, whose `href` can be polled to follow it, and whose `output` link gives the result when it has completed.
+         */
+        post: operations["start_action_reports_save_template_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reports/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The templates: Tetera's own, read only, then those saved, each by name.
+         * @description ## The templates: Tetera's own, read only, then those saved, each by name.
+         *
+         *     The templates: Tetera's own, read only, then those saved, each by name.
+         */
+        get: operations["get_property_reports_templates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reports/properties": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read All Properties
+         * @description Every property of `reports` (`readallproperties`), or their changes (`observeallproperties`).
+         */
+        get: operations["read_all_properties_reports_properties_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reports/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Query All Actions
+         * @description The invocations of each action of `reports`, newest first (`queryallactions`).
+         */
+        get: operations["query_all_actions_reports_actions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reports/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Thing Description
+         * @description The W3C Thing Description of `reports`: its properties, actions and events, and how to use them.
+         */
+        get: operations["things_reports_reports__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -10717,6 +10926,432 @@ export interface components {
             log: components["schemas"]["LogRecordModel"][];
             error?: components["schemas"]["ProblemDetails"] | null;
         };
+        reports_delete_template_input: {
+            name: string;
+        };
+        reports_delete_template_output: null;
+        reports_delete_template_invocation: {
+            status: components["schemas"]["InvocationStatus"];
+            /** Format: uuid */
+            id: string;
+            action: string;
+            /** Format: uri */
+            href: string;
+            timeStarted: string | null;
+            timeRequested: string | null;
+            timeCompleted: string | null;
+            links?: components["schemas"]["LinkElement"][];
+            input: components["schemas"]["reports_delete_template_input"];
+            output?: components["schemas"]["reports_delete_template_output"] | null;
+            log: components["schemas"]["LogRecordModel"][];
+            error?: components["schemas"]["ProblemDetails"] | null;
+        };
+        reports_get_template_input: {
+            name: string;
+        };
+        /** @description A report's template. */
+        reports_get_template_output: {
+            /** @description Its name. */
+            name: string;
+            /**
+             * @description What it makes, in a sentence.
+             * @default
+             */
+            summary: string;
+            /** @description The report's title, filled from the dataset. */
+            title: string;
+            /** @description Its blocks, their artifacts by name. */
+            blocks: ({
+                /** @constant */
+                kind: "heading";
+                /** @description Its text. */
+                text: string;
+                /**
+                 * @description Its level, from 2 to 6.
+                 * @default 2
+                 */
+                level: number;
+            } | {
+                /** @constant */
+                kind: "text";
+                /** @description The text. */
+                markdown: string;
+            } | {
+                /** @constant */
+                kind: "table";
+                /** @description The artifact's id. */
+                artifact: string;
+                /** @description Its caption: the artifact's name if not given. */
+                caption?: string | null;
+            } | {
+                /** @constant */
+                kind: "frame";
+                /** @description The frame, from 0. */
+                frame: number;
+                /** @description The region of it shown: the whole frame if not given. */
+                region?: {
+                    /** @description Its left side. */
+                    x: number;
+                    /** @description Its top. */
+                    y: number;
+                    /** @description Its width, 1 at least. */
+                    width: number;
+                    /** @description Its height, 1 at least. */
+                    height: number;
+                } | null;
+                /**
+                 * @description Its look: each left out as the viewer has it.
+                 * @default {
+                 *       "black": null,
+                 *       "white": null,
+                 *       "gamma": null
+                 *     }
+                 */
+                look: {
+                    /** @description The value shown as black. */
+                    black?: number | null;
+                    /** @description The value shown as white. */
+                    white?: number | null;
+                    /** @description The tone curve's γ, above 0: 1 is linear. */
+                    gamma?: number | null;
+                };
+                /** @description Its caption: the frame, and its region, if not given. */
+                caption?: string | null;
+            } | {
+                /** @constant */
+                kind: "image";
+                /** @description The artifact's id. */
+                artifact: string;
+                /**
+                 * @description Its look.
+                 * @default {
+                 *       "black": null,
+                 *       "white": null,
+                 *       "gamma": null
+                 *     }
+                 */
+                look: {
+                    /** @description The value shown as black. */
+                    black?: number | null;
+                    /** @description The value shown as white. */
+                    white?: number | null;
+                    /** @description The tone curve's γ, above 0: 1 is linear. */
+                    gamma?: number | null;
+                };
+                /** @description Its caption: the artifact's name if not given. */
+                caption?: string | null;
+            } | {
+                /** @constant */
+                kind: "annotations";
+                /** @description The artifact's id. */
+                artifact: string;
+                /**
+                 * @description The frame's look.
+                 * @default {
+                 *       "black": null,
+                 *       "white": null,
+                 *       "gamma": null
+                 *     }
+                 */
+                look: {
+                    /** @description The value shown as black. */
+                    black?: number | null;
+                    /** @description The value shown as white. */
+                    white?: number | null;
+                    /** @description The tone curve's γ, above 0: 1 is linear. */
+                    gamma?: number | null;
+                };
+                /** @description Its caption: the artifact's name and its frame if not given. */
+                caption?: string | null;
+            } | {
+                /** @constant */
+                kind: "measurements";
+                /** @description The frame, from 0. */
+                frame: number;
+                /** @description Its caption: the frame's if not given. */
+                caption?: string | null;
+            } | {
+                /** @constant */
+                kind: "chart";
+                /** @description The table's id. */
+                artifact: string;
+                /** @description The column's name. */
+                column: string;
+                /** @description What it shows of it. */
+                chart: "histogram" | "series";
+                /** @description A histogram's bins, 1 to 100: by Sturges' rule if not given. */
+                bins?: number | null;
+                /** @description Its caption: the table's name and the column's if not given. */
+                caption?: string | null;
+            } | {
+                /** @constant */
+                kind: "report";
+                /** @description The artifact's id. */
+                artifact: string;
+            })[];
+        };
+        reports_get_template_invocation: {
+            status: components["schemas"]["InvocationStatus"];
+            /** Format: uuid */
+            id: string;
+            action: string;
+            /** Format: uri */
+            href: string;
+            timeStarted: string | null;
+            timeRequested: string | null;
+            timeCompleted: string | null;
+            links?: components["schemas"]["LinkElement"][];
+            input: components["schemas"]["reports_get_template_input"];
+            output?: components["schemas"]["reports_get_template_output"] | null;
+            log: components["schemas"]["LogRecordModel"][];
+            error?: components["schemas"]["ProblemDetails"] | null;
+        };
+        reports_make_input: {
+            template: string;
+            dataset: string;
+        };
+        /** @description A job. */
+        reports_make_output: {
+            /** @description Its id: a UUID v7, so ids sort by when their jobs were made. */
+            id: string;
+            /** @description Which runs it. */
+            kind: "hardware" | "compute";
+            /** @description What it does, such as `capture` or `autofocus`. */
+            name: string;
+            /** @description Where it stands. */
+            state: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+            /** @description How far it has got, 0 to 1. */
+            progress: number;
+            /** @description What it is doing, or did last. */
+            message: string;
+            /** @description Its log, the latest lines. */
+            log: {
+                /**
+                 * Format: date-time
+                 * @description When it was written.
+                 */
+                time: string;
+                /** @description What it says. */
+                text: string;
+            }[];
+            /** @description Its result, once it has succeeded. */
+            result?: unknown;
+            /** @description Why it failed. */
+            error?: string | null;
+            /** @description Whether it has been asked to stop. */
+            cancel_requested: boolean;
+            /** @description The VRAM it asked for, bytes: compute jobs only. */
+            vram: number;
+            /**
+             * Format: date-time
+             * @description When it was submitted.
+             */
+            created: string;
+            /** @description When it started. */
+            started?: string | null;
+            /** @description When it ended. */
+            finished?: string | null;
+        };
+        reports_make_invocation: {
+            status: components["schemas"]["InvocationStatus"];
+            /** Format: uuid */
+            id: string;
+            action: string;
+            /** Format: uri */
+            href: string;
+            timeStarted: string | null;
+            timeRequested: string | null;
+            timeCompleted: string | null;
+            links?: components["schemas"]["LinkElement"][];
+            input: components["schemas"]["reports_make_input"];
+            output?: components["schemas"]["reports_make_output"] | null;
+            log: components["schemas"]["LogRecordModel"][];
+            error?: components["schemas"]["ProblemDetails"] | null;
+        };
+        reports_save_template_input: {
+            /** @description A report's template. */
+            template: {
+                /** @description Its name. */
+                name: string;
+                /**
+                 * @description What it makes, in a sentence.
+                 * @default
+                 */
+                summary: string;
+                /** @description The report's title, filled from the dataset. */
+                title: string;
+                /** @description Its blocks, their artifacts by name. */
+                blocks: ({
+                    /** @constant */
+                    kind: "heading";
+                    /** @description Its text. */
+                    text: string;
+                    /**
+                     * @description Its level, from 2 to 6.
+                     * @default 2
+                     */
+                    level: number;
+                } | {
+                    /** @constant */
+                    kind: "text";
+                    /** @description The text. */
+                    markdown: string;
+                } | {
+                    /** @constant */
+                    kind: "table";
+                    /** @description The artifact's id. */
+                    artifact: string;
+                    /** @description Its caption: the artifact's name if not given. */
+                    caption?: string | null;
+                } | {
+                    /** @constant */
+                    kind: "frame";
+                    /** @description The frame, from 0. */
+                    frame: number;
+                    /** @description The region of it shown: the whole frame if not given. */
+                    region?: {
+                        /** @description Its left side. */
+                        x: number;
+                        /** @description Its top. */
+                        y: number;
+                        /** @description Its width, 1 at least. */
+                        width: number;
+                        /** @description Its height, 1 at least. */
+                        height: number;
+                    } | null;
+                    /**
+                     * @description Its look: each left out as the viewer has it.
+                     * @default {
+                     *       "black": null,
+                     *       "white": null,
+                     *       "gamma": null
+                     *     }
+                     */
+                    look: {
+                        /** @description The value shown as black. */
+                        black?: number | null;
+                        /** @description The value shown as white. */
+                        white?: number | null;
+                        /** @description The tone curve's γ, above 0: 1 is linear. */
+                        gamma?: number | null;
+                    };
+                    /** @description Its caption: the frame, and its region, if not given. */
+                    caption?: string | null;
+                } | {
+                    /** @constant */
+                    kind: "image";
+                    /** @description The artifact's id. */
+                    artifact: string;
+                    /**
+                     * @description Its look.
+                     * @default {
+                     *       "black": null,
+                     *       "white": null,
+                     *       "gamma": null
+                     *     }
+                     */
+                    look: {
+                        /** @description The value shown as black. */
+                        black?: number | null;
+                        /** @description The value shown as white. */
+                        white?: number | null;
+                        /** @description The tone curve's γ, above 0: 1 is linear. */
+                        gamma?: number | null;
+                    };
+                    /** @description Its caption: the artifact's name if not given. */
+                    caption?: string | null;
+                } | {
+                    /** @constant */
+                    kind: "annotations";
+                    /** @description The artifact's id. */
+                    artifact: string;
+                    /**
+                     * @description The frame's look.
+                     * @default {
+                     *       "black": null,
+                     *       "white": null,
+                     *       "gamma": null
+                     *     }
+                     */
+                    look: {
+                        /** @description The value shown as black. */
+                        black?: number | null;
+                        /** @description The value shown as white. */
+                        white?: number | null;
+                        /** @description The tone curve's γ, above 0: 1 is linear. */
+                        gamma?: number | null;
+                    };
+                    /** @description Its caption: the artifact's name and its frame if not given. */
+                    caption?: string | null;
+                } | {
+                    /** @constant */
+                    kind: "measurements";
+                    /** @description The frame, from 0. */
+                    frame: number;
+                    /** @description Its caption: the frame's if not given. */
+                    caption?: string | null;
+                } | {
+                    /** @constant */
+                    kind: "chart";
+                    /** @description The table's id. */
+                    artifact: string;
+                    /** @description The column's name. */
+                    column: string;
+                    /** @description What it shows of it. */
+                    chart: "histogram" | "series";
+                    /** @description A histogram's bins, 1 to 100: by Sturges' rule if not given. */
+                    bins?: number | null;
+                    /** @description Its caption: the table's name and the column's if not given. */
+                    caption?: string | null;
+                } | {
+                    /** @constant */
+                    kind: "report";
+                    /** @description The artifact's id. */
+                    artifact: string;
+                })[];
+            };
+        };
+        /** @description A template, as the Thing lists it. */
+        reports_save_template_output: {
+            /** @description Its name. */
+            name: string;
+            /** @description What it makes. */
+            summary: string;
+            /** @description Whether it is one of Tetera's own, read only. */
+            stock: boolean;
+            /** @description When it was first saved; none for a stock one. */
+            created?: string | null;
+            /** @description When it was last changed; none for a stock one. */
+            changed?: string | null;
+        };
+        reports_save_template_invocation: {
+            status: components["schemas"]["InvocationStatus"];
+            /** Format: uuid */
+            id: string;
+            action: string;
+            /** Format: uri */
+            href: string;
+            timeStarted: string | null;
+            timeRequested: string | null;
+            timeCompleted: string | null;
+            links?: components["schemas"]["LinkElement"][];
+            input: components["schemas"]["reports_save_template_input"];
+            output?: components["schemas"]["reports_save_template_output"] | null;
+            log: components["schemas"]["LogRecordModel"][];
+            error?: components["schemas"]["ProblemDetails"] | null;
+        };
+        reports_templates_value: {
+            /** @description Its name. */
+            name: string;
+            /** @description What it makes. */
+            summary: string;
+            /** @description Whether it is one of Tetera's own, read only. */
+            stock: boolean;
+            /** @description When it was first saved; none for a stock one. */
+            created?: string | null;
+            /** @description When it was last changed; none for a stock one. */
+            changed?: string | null;
+        }[];
     };
     responses: never;
     parameters: never;
@@ -18210,6 +18845,337 @@ export interface operations {
         };
     };
     things_workspace_workspace__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThingDescription"];
+                };
+            };
+        };
+    };
+    list_invocations_reports_delete_template_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A list of every invocation of delete_template. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvocationSummary"][];
+                };
+            };
+        };
+    };
+    start_action_reports_delete_template_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["reports_delete_template_input"];
+            };
+        };
+        responses: {
+            /** @description Action completed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["reports_delete_template_output"];
+                };
+            };
+            /** @description Action has been invoked (and may still be running). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["reports_delete_template_invocation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_invocations_reports_get_template_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A list of every invocation of get_template. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvocationSummary"][];
+                };
+            };
+        };
+    };
+    start_action_reports_get_template_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["reports_get_template_input"];
+            };
+        };
+        responses: {
+            /** @description Action completed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["reports_get_template_output"];
+                };
+            };
+            /** @description Action has been invoked (and may still be running). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["reports_get_template_invocation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_invocations_reports_make_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A list of every invocation of make. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvocationSummary"][];
+                };
+            };
+        };
+    };
+    start_action_reports_make_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["reports_make_input"];
+            };
+        };
+        responses: {
+            /** @description Action completed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["reports_make_output"];
+                };
+            };
+            /** @description Action has been invoked (and may still be running). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["reports_make_invocation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_invocations_reports_save_template_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A list of every invocation of save_template. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvocationSummary"][];
+                };
+            };
+        };
+    };
+    start_action_reports_save_template_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["reports_save_template_input"];
+            };
+        };
+        responses: {
+            /** @description Action completed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["reports_save_template_output"];
+                };
+            };
+            /** @description Action has been invoked (and may still be running). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["reports_save_template_invocation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_property_reports_templates_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Value of templates */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["reports_templates_value"];
+                };
+            };
+        };
+    };
+    read_all_properties_reports_properties_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                    "text/event-stream": string;
+                };
+            };
+        };
+    };
+    query_all_actions_reports_actions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: components["schemas"]["InvocationSummary"][];
+                    };
+                };
+            };
+        };
+    };
+    things_reports_reports__get: {
         parameters: {
             query?: never;
             header?: never;

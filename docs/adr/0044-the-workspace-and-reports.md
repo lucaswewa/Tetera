@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-13
-- Phase: P4.10a; amended in P4.10d (2026-12-14): a report's page, decisions 8 to 12; in P4.10d′ (2026-12-14): its figures, 13 to 17
+- Phase: P4.10a; amended in P4.10d (2026-12-14): a report's page, decisions 8 to 12; in P4.10d′ (2026-12-14): its figures, 13 to 17; in P4.10d″ (2026-12-14): templates and the job, 18 to 22
 
 ## Context
 
@@ -66,6 +66,14 @@
     Their colours are the page's, by class: one blue for marks, greys for axes and the grid.
 17. **What a figure can't show is refused,** and the report with it: a region not within its frame, a frame the dataset hasn't, an artifact not the dataset's or not of the block's kind, a column the table hasn't, bins outside 1 to 100.
 
+### Templates, and the job (P4.10d″)
+
+18. **A template is a report's blocks, kept to be made of any dataset:** a name, a summary, a title, and the blocks, as JSON. Its text, its title, headings, text and captions, is filled from the dataset: `{name}`, `{project}`, `{frames}` and `{date}`, the day it was made (UTC); `{{` and `}}` are braces. Its blocks name their artifacts, not their ids: each is the dataset's newest of that name, and one the dataset hasn't is a line saying so, so that a template is made of any dataset.
+19. **Two are Tetera's own, read only:** *A dataset's summary*, its frame and the user's shapes measured on it; and *Recognition's summary*, the extension's own summary, its outlines over the frame, a histogram of *nuclei*'s areas and its table. The user's are kept by name in `tetera.db`'s `report_templates`, beside the recipes, by one store of named JSON for both. A template is checked when it is saved, each block alone, for what no dataset could show: a heading's level, a region of no pixels, bins, text that isn't filled, a block that names no artifact.
+20. **A block shows an extension's Markdown report,** its headings under the report's title. A report made whole, a page of its own, isn't shown in another.
+21. **The `reports` Thing** lists the templates, Tetera's first; reads, saves and deletes them, refusing Tetera's own names; and makes a report of a dataset from one, `make`, as a compute job that the `jobs` Thing follows and cancels. Its result is the report, a `report` artifact holding `report.html`, named by the template's title, its maker `reports.make` and the template's name.
+22. **A report is made a block at a time** and kept once it is whole: the job is told before each block and can be stopped there, and nothing is written until the last is made. A report cancelled, or one whose block fails, keeps nothing.
+
 ## Consequences
 
 - **Gains:**
@@ -75,6 +83,7 @@
   - A report is one file, to print, keep and send, and the same page wherever it is opened.
   - Nothing a report says can run, in its frame or out of it: its text is escaped as it is made, and its frame and its policy run nothing even if it weren't.
   - A report's figures are what the viewer and the workspace showed: the same development, looks and measures.
+  - A template is made of any dataset, the blocks it can't show said, not refused.
 - **Costs:**
   - A save writes a whole artifact, however small the change: the tools save when a shape is let go, not as it moves.
   - Two copies of the geometry, in Rust and TypeScript, held together by tests of the same shapes.
@@ -85,12 +94,15 @@
   - Looking into a sandboxed frame, Playwright's own scripts are blocked, and the browser writes an error each time: the specs' fixture lets that line pass, for a report's page only.
   - Pictures make a page large: a camera's frame twice, its 2,000 outlines over it and two charts came to 1.7 MB.
   - Labels are left out over more than 100 shapes, where they would hide the picture.
+  - A template names its artifacts as an extension names them: an extension that names its table otherwise isn't shown by *Recognition's summary*.
+  - A brace in a template's text is written twice.
 - **To watch:**
   - A frame's intensity in its developed units, not the camera's: the raw values aren't offered.
   - A table whose points aren't the frame's: a count is only as good as the table's frame.
   - Shapes saved by two pages at once: the last save wins, and the `changed` event tells the other.
   - A report's page near 64 MiB, its pictures in it: how a browser's frame and its print take one.
   - A series of a column whose rows aren't in an order that means anything draws a band, not a line: the chart shows what it is given.
+  - A dataset's name with Markdown's marks in it, filled into a template's text, is read as Markdown.
 
 ## Alternatives considered
 
@@ -108,10 +120,13 @@
 - **Pictures fitted by halving,** as a pyramid's levels are: a frame 4,000 wide would be shown at 1,000, not 1,334.
 - **Charts drawn in the browser by a library:** a report's page runs no script, and its print must look as it does on the screen.
 - **A labelled picture for each shape:** thousands of outlines would be thousands of figures.
+- **A template language,** with conditions and loops (minijinja, as OScope's): a new dependency, and a template that is code; a list of blocks is what the reports page edits (P4.10d‴).
+- **A template refused for a dataset without its artifacts:** *Recognition's summary* couldn't be made of a capture, and the user would learn why only by its failing.
+- **A report written as it is made,** each block to the file: a cancel would have to remove what was written, and a reader could find it half made.
 
 ## References
 
-- OScope's ADR-0030 (`docs/adr/0030-*`), read under ADR-0002: a report as one HTML file that holds everything, served sandboxed.
+- OScope's ADR-0030 (`docs/adr/0030-*`), read under ADR-0002: a report as one HTML file that holds everything, served sandboxed; a stock template that can't be replaced or removed; a template checked when it is saved, not when a report is due; a cancel keeping nothing.
 - CommonMark 0.31.2, [spec.commonmark.org](https://spec.commonmark.org/0.31.2/): ATX headings, emphasis's flanking rules (of which the subset keeps `_`'s word edges), and ordered lists' start; GitHub Flavored Markdown's tables, [github.github.com/gfm](https://github.github.com/gfm/#tables-extension-), their delimiter row and alignment.
 - W3C, *Content Security Policy Level 3*, its `sandbox` and fetch directives; WHATWG HTML, the `iframe` element's `sandbox` attribute and its flags.
 - CSS Paged Media Module Level 3 (`@page`, `size`) and CSS Fragmentation Module Level 3 (`break-inside`, `break-after`).
