@@ -1060,3 +1060,21 @@ The owner runs this. The agent ran it once at P4.08c′, from a script driving C
 - [ ] Stop the server by its id — expect 8315 free, and in its log no warnings and no errors.
 - [ ] In `web/`, `npx vitest run src/features/volume` — expect all passed; `npx playwright test e2e/surface.spec.ts` — expect 7 passed.
 - [ ] **Broken on purpose:** in `web/src/features/volume/surface.ts`, keep a square unless all four of its corners are gaps, `&&` for `||` — expect the mesh's units *leaves out each square…*, *takes neither infinity…* and *takes every n-th pixel…*, and the page's *reads the map whole…* and *says its size…*, to fail. Put it back.
+
+## P4.10c‴: A depth map's profile
+
+- **Prerequisites:** as P4.10c″'s: the server, the artifacts' fixture and the depth extension built, and the app, `npm run build` in `web/`.
+- [ ] A server on 8315 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, serving `web/dist`, its process's id kept. Install the depth extension and the artifacts' fixture; then stop it by its id and start it again on the same data root — expect both extensions loaded in its log.
+- [ ] Make a project *Tonsil 6*, start streaming, move to (2000, 2000, 1002), and scan *A stack*, a z range from 982 to 1022 µm by 2. Save the recipe *colour* as P4.10c's entry does, and run `depth.map` on the stack with it — expect *depth*, *confidence* and *all in focus*.
+- [ ] Open *A stack* in the Gallery, *In 3D* beside *depth* — expect, below the surface, the map with a line across its middle row, and beside it *Its profile*: the distance along the line in µm against the heights, its gaps unjoined, round numbers along both axes; under it the ends' heights and their rise. Open *Its … samples* — expect a row a pixel of the line, each height the map's own at its pixel, as the volume routes give it.
+- [ ] Drag across the map, from the tissue's upper left to its middle — expect the line drawn as the pointer moves, and the profile of the line drawn, its samples a pixel a step along the line's longer side.
+- [ ] Tab to the map, press the up arrow, then Shift with the down arrow — expect the line a pixel up, then ten down; at the map's edge, kept on it.
+- [ ] Tab to the chart, press Home, then the right arrow a few times, Shift with it, and End — expect the sample chosen read out, its distance, its pixel and its height, or *a gap*; a dashed line at it on the chart, and a dot at its pixel on the map. Move the pointer over the chart — expect the sample under it chosen.
+- [ ] Switch the theme to dark — expect the line, its dot and the chart readable.
+- [ ] Back to *A stack*, *In 3D* beside *confidence* — expect its profile from 0 to 1, with no gaps, round numbers up it a fifth apart.
+- [ ] In the address bar, change *confidence*'s id for *depth*'s — expect *depth* drawn in view, as it was first, its facts, its line across its middle and its profile.
+- [ ] Open *depth* in a Chromium started with `--disable-webgl --disable-3d-apis` — expect the note, no stage, and the map and its profile, a line drawn on it by the pointer as before.
+- [ ] Throughout, the page's console — expect no warnings and no errors.
+- [ ] Stop the server by its id — expect 8315 free, and in its log no warnings and no errors.
+- [ ] In `web/`, `npx vitest run src/features/volume src/ui/ticks.test.ts src/features/focus` — expect all passed; `npx playwright test e2e/surface.spec.ts e2e/focus.spec.ts` — expect all passed.
+- [ ] **Broken on purpose:** in `web/src/features/volume/profile.ts`, take each sample a row below its line, `Math.min(Math.round(y0 + share * dy) + 1, h - 1)` — expect 5 of the profile's units and 2 of the page's to fail, and the specs *is the map's own heights along its line…*, *has its line moved by the arrows…* and *shows its image alone…*. Put it back.

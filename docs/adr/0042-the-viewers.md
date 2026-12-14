@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-12
-- Phase: P4.08b; amended in P4.08b′ (2026-12-12): the viewer in the browser, decisions 8 to 11; in P4.08b″ (2026-12-13): over a frame, 12 and 13; in P4.10c (2026-12-14): a volume in 3D, 14 to 19; in P4.10c′ (2026-12-14): its slices and its box, 20 to 24, and 18's camera put right; in P4.10c″ (2026-12-14): a depth map as a surface, 25 to 29
+- Phase: P4.08b; amended in P4.08b′ (2026-12-12): the viewer in the browser, decisions 8 to 11; in P4.08b″ (2026-12-13): over a frame, 12 and 13; in P4.10c (2026-12-14): a volume in 3D, 14 to 19; in P4.10c′ (2026-12-14): its slices and its box, 20 to 24, and 18's camera put right; in P4.10c″ (2026-12-14): a depth map as a surface, 25 to 29; in P4.10c‴ (2026-12-14): its profile, 30 and 31
 
 ## Context
 
@@ -87,11 +87,22 @@ From P4.10c″:
     - **its heights are coloured through the volume's presets** over that spread, cool to warm at first;
     - **they are exaggerated by the actor's scale, about the spread's middle,** from 1 to 100 times, so the mesh isn't built again and the surface stays in view; at first so that the spread is a quarter of the map's narrower side;
     - **they are drawn towards the camera,** which looks along z as the volume's does, x to the right and y down, so the map isn't mirrored; tilted 35° to begin with, its lower edge nearer;
-    - **the view is fitted to the map's sides and the spread, as exaggerated,** and widened on a stage narrower than it is tall, as VTK.js fits to the view's height alone; its nearest and farthest take in the heights far out too;
+    - **the view is fitted to the map's sides and the spread, as exaggerated,** and widened on a stage narrower than it is tall, as VTK.js fits to the view's height alone; its nearest and farthest take in the heights far out too; fitted again for each map shown, as another map's heights may be far from the last's (P4.10c‴);
     - **it is lit 30 % all round,** the rest from the camera, so a face steep to it, as a gap's edge is, keeps its colour;
     - **it is turned and zoomed as the volume is,** by the same keys and buttons; 0 or *From above* puts it back;
     - **the map is drawn below it as an image,** a pixel a pixel, through the same colours, its gaps clear, in a strip of two fifths of the view.
 29. **Without WebGL2,** the page says so, and shows the image alone.
+
+From P4.10c‴:
+
+30. **A depth map's profile is sampled by the page** (OScope's ADR-0054), along a line drawn on its image, not on the surface: a line on a turned surface would be a pick in 3D, and the image is there without WebGL2.
+    - **A pixel a step along the line's longer side, each the nearest,** so its heights are the map's own, as the volume routes give them; those that aren't numbers are kept as gaps. OScope's profiles average a band 2 µm across; one pixel's own height is what a reader checks against the map.
+    - **Its distance along the line in µm,** a pixel's sides apart; in pixels where a pixel's size isn't known.
+    - **The line is across the map's middle row to begin with,** drawn again by the pointer, moved by the arrows a pixel or ten, and kept on the map.
+31. **Its chart** is the distance against the height, from the lowest along it to the highest, its gaps unjoined, a sample alone between gaps a dot, round numbers along both axes, `ui/ticks.ts`'s, which the focus curve shares:
+    - **a sample is chosen by the pointer over it, or by the arrows as a slider's,** read out, and marked on the chart and on the map;
+    - **its ends,** the first and last samples that are numbers, and the rise from one to the other, are said, as OScope's are, the rise to the places the heights are said to;
+    - **its samples are in a table,** made only as it is opened, as a line across a camera's map has thousands.
 
 ## Consequences
 
@@ -112,6 +123,7 @@ From P4.10c″:
 - **A slice's pixels are the route's,** byte for byte through grey, and the specs compare them so.
 - **A depth map is seen without a job or a file,** its gaps as gaps.
 - **A gap's edge can reach out of the view,** its heights past the spread drawn as they are: the facts say how far they go.
+- **A profile is as noisy as the map's own heights,** one pixel each; a gap's edge shows in it as a spike.
 - **Its confidence map is offered in 3D too,** its fractions read as µm, as nothing says otherwise.
 - **A large map's surface is coarser than its image:** every 11th pixel of a camera's 5,472. A gap between the pixels taken isn't seen in 3D; the image shows it.
 - **A map is read whole:** a camera's of 20 megapixels is 80 MB, a third of the page's 256 MiB.
@@ -140,6 +152,9 @@ From P4.10c″:
 - **The colours and the view over all the heights:** a simulated stack's depth map, most of it within a few µm of 1,002, reaches 990 and 1,012 at its gaps' edges; it was one grey, and small in its stage. Its heights clipped to the spread in the mesh would show a gap's edge as level, which it isn't.
 - **The image beside the surface:** the surface's stage was narrower than it is tall, and the surface small in it.
 - ***In 3D* for the maps `depth.map` makes alone:** the app would know an extension's names.
+- **A profile as a band's mean,** as OScope's: steadier, but not the map's own heights, and a band's width to choose.
+- **A profile's line drawn on the surface:** a pick in 3D, through VTK.js, and nothing without WebGL2.
+- **The chart drawn by a charting library:** a new class of dependency, for one line and two axes the focus curve already draws.
 
 ## References
 

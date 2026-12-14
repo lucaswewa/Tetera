@@ -180,14 +180,19 @@ describe('a surface', () => {
     ])
   })
 
-  it('keeps the view and the exaggeration of a surface shown again', () => {
+  it('fits the view again to another map shown, its heights as they are, as exaggerated', () => {
     const relief = openRelief(document.createElement('div'), [0, 0, 0])
     relief.show(MESH, [10, 15], 'grey')
     relief.exaggerate(20)
     taken()
     relief.show(MESH, [0, 4], 'hot')
     const calls = taken()
-    expect(of(calls, 'renderer', 'camera')).toEqual([])
+    // Its own heights, 2 µm either side of 2, 20 times; the actor not added twice.
+    expect(of(calls, 'renderer').filter(([name]) => name !== 'renderer.getActiveCamera')).toEqual([
+      ['renderer.resetCamera', [0, 1, 0, 0.5, -38, 42]],
+      ['renderer.resetCamera', [0, 1, 0, 0.5, -38, 42]],
+      ['renderer.resetCameraClippingRange'],
+    ])
     expect(of(calls, 'actor')).toEqual([
       ['actor.setOrigin', 0, 0, 2],
       ['actor.setScale', 1, 1, -20],

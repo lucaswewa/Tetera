@@ -122,8 +122,10 @@ export function openRelief(container: HTMLElement, background: Rgb): Relief {
       if (!shown) {
         renderer.addActor(actor)
         shown = true
-        reset()
       }
+      // Each map in view from its own heights: a depth map's near 1,000 µm, its confidence's from
+      // 0 to 1, would be out of the other's view.
+      reset()
     },
     see,
     exaggerate(next) {

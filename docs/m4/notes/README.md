@@ -61,8 +61,8 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P4.10b′ | Recognition's table, and its summary | Done | [P4.10b′](P4.10b2-recognitions-table-and-its-summary.md) |
 | P4.10c | The volume in 3D | Done | [P4.10c](P4.10c-the-volume-in-3d.md) |
 | P4.10c′ | Slices, and a clipping box | Done | [P4.10c′](P4.10c2-slices-and-a-clipping-box.md) |
-| P4.10c″ | A depth map as a surface | In review | [P4.10c″](P4.10c3-a-depth-map-as-a-surface.md) |
-| P4.10c‴ | A depth map's profile | Not started | |
+| P4.10c″ | A depth map as a surface | Done | [P4.10c″](P4.10c3-a-depth-map-as-a-surface.md) |
+| P4.10c‴ | A depth map's profile | In review | [P4.10c‴](P4.10c4-a-depth-maps-profile.md) |
 | P4.10d | Reports | Not started | |
 | P4.11a | Settings: the system, the display and the instrument's | Not started | |
 | P4.11b | Calibration's wizard, the simulator, and extensions | Not started | |

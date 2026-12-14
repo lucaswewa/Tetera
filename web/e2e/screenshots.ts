@@ -615,9 +615,45 @@ async function sliced(page: Page) {
 }
 
 const PAGES: Record<string, Record<string, Shot>> = {
+  'p4.10c4': {
+    // The z-stack's depth map, its profile along a line drawn across the tissue by the pointer,
+    // a sample chosen along it by the chart's arrows, and marked on the map.
+    profile: {
+      route: '#/gallery',
+      then: async (page) => {
+        const stack = await zStack(page)
+        await act(page, '/workflows/run', {
+          workflow: 'depth.map',
+          parameters: { dataset: stack, recipe: 'colour' },
+        })
+        await idle(page)
+        await openedInThreeD(page, 0)
+        await page.locator('.map canvas[data-drawn]').waitFor()
+        const map = page.locator('.map canvas')
+        const [w, h] = await map.evaluate((c: HTMLCanvasElement) => [c.width, c.height])
+        const box = (await page.locator('.drawn').boundingBox())!
+        const scale = Math.min(box.width / w!, box.height / h!)
+        const at = (u: number, v: number) =>
+          [box.x + u * w! * scale, box.y + v * h! * scale] as const
+        await page.mouse.move(...at(0.06, 0.12))
+        await page.mouse.down()
+        await page.mouse.move(...at(0.5, 0.42), { steps: 8 })
+        await page.mouse.up()
+        const slider = page.getByRole('slider', { name: 'Along the profile' })
+        await slider.focus()
+        await page.keyboard.press('Home')
+        for (let i = 0; i < 12; i++) await page.keyboard.press('Shift+ArrowRight')
+        await page.locator('[data-line] .marked').first().waitFor({ state: 'attached' })
+        await page.locator('.status-indicator').waitFor()
+        await closeNotices(page)
+        await page.locator('h1').focus()
+        await page.mouse.move(0, 0)
+      },
+    },
+  },
   'p4.10c3': {
     // The z-stack's depth map, made by `depth.map` on the CPU, as a surface, as it is first shown;
-    // its image beside it.
+    // its image below it.
     surface: {
       route: '#/gallery',
       then: async (page) => {
@@ -2215,6 +2251,7 @@ const OWN: Record<string, string> = {
   'p4.10c': 'ext-volume',
   'p4.10c2': 'ext-volume',
   'p4.10c3': 'ext-depth',
+  'p4.10c4': 'ext-depth',
 }
 const out = resolve(import.meta.dirname, '../../docs/m4/notes/img')
 await mkdir(out, { recursive: true })

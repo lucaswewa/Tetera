@@ -1,9 +1,9 @@
 // A focus curve in its drawing's numbers (P4.07b′): each sweep in z's order on its own line, though
 // the fine one was taken after, back over the coarse one; one axis up, from 0; the focus where it
-// is; and round numbers along both.
+// is; and round numbers along both, `ui/ticks.ts`'s.
 import { describe, expect, it } from 'vitest'
 import { flat, search } from '../../../test/focus'
-import { drawing, PLOT, ticks } from './curve'
+import { drawing, PLOT } from './curve'
 
 const drawn = (found = search()) => drawing(found.focus)!
 /** The places a line goes through. */
@@ -88,18 +88,5 @@ describe('a focus curve', () => {
     expect(along[0]!.at).toBeCloseTo(PLOT.left + (3 / 16) * (PLOT.right - PLOT.left), 1)
     expect(up.map((tick) => tick.value)).toEqual([0, 0.5])
     expect(up[0]!.at).toBe(PLOT.bottom)
-  })
-})
-
-describe('round numbers', () => {
-  it.each([
-    [0, 10, 5, [0, 2, 4, 6, 8, 10]],
-    [0, 1, 3, [0, 0.5, 1]],
-    [0, 0.3, 3, [0, 0.1, 0.2, 0.3]],
-    [997, 1_013, 5, [1_000, 1_005, 1_010]],
-    [0, 2_600_000, 3, [0, 1_000_000, 2_000_000]],
-    [5, 5, 4, [5]],
-  ])('from %d to %d, at most %d steps', (from, to, most, wanted) => {
-    expect(ticks(from, to, most)).toEqual(wanted)
   })
 })

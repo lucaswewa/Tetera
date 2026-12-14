@@ -4,6 +4,7 @@
  * axis from 0, so a flat curve is drawn flat; and round numbers along the axes.
  */
 import type { components } from '../../api/schema'
+import { ticks, type Tick } from '../../ui/ticks'
 
 /** What the last autofocus found, as the server tells it. */
 export type Autofocus = NonNullable<components['schemas']['autofocus_last_value']>
@@ -16,12 +17,6 @@ export const PLOT = { left: 44, right: 324, top: 24, bottom: 148 } as const
 
 /** A point's largest radius. */
 const RADIUS = 4
-
-/** A number along an axis, and where. */
-export interface Tick {
-  readonly at: number
-  readonly value: number
-}
 
 export interface DrawnSweep {
   readonly sweep: Sweep
@@ -37,20 +32,6 @@ export interface Drawing {
   readonly up: readonly Tick[]
   /** Where the focus is, along z, if one was found. */
   readonly focus: number | undefined
-}
-
-/** Round numbers from `from` to `to`, at most `most` steps of 1, 2 or 5 of a power of ten. */
-export function ticks(from: number, to: number, most: number): number[] {
-  const rough = (to - from) / most
-  if (!(rough > 0)) return [from]
-  const ten = 10 ** Math.floor(Math.log10(rough))
-  const step = [1, 2, 5, 10].map((n) => n * ten).find((s) => s >= rough) ?? 10 * ten
-  // A hair's room, as a tenth's multiples aren't exact.
-  const first = Math.ceil(from / step - 1e-9)
-  const last = Math.floor(to / step + 1e-9)
-  return Array.from({ length: last - first + 1 }, (_, i) =>
-    Number(((first + i) * step).toPrecision(12)),
-  )
 }
 
 const px = (value: number) => Number(value.toFixed(2))
