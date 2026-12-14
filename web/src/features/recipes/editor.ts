@@ -8,7 +8,7 @@ import { defineStore } from 'pinia'
 import { computed, onScopeDispose, ref, shallowRef } from 'vue'
 import { act } from '../../api/actions'
 import { useApi } from '../../api/client'
-import { begun, did, redone, undone, type History } from './history'
+import { begun, did, redone, undone, type History } from '../../ui/history'
 import { named, ordered, type Recipe } from './recipe'
 
 /** A recipe begun from nothing. */
@@ -18,7 +18,7 @@ export const useEditor = defineStore('recipe-editor', () => {
   const api = useApi()
   /** The open recipe's name in the library; undefined for one begun from nothing. */
   const name = ref<string>()
-  const history = shallowRef<History>()
+  const history = shallowRef<History<Recipe>>()
   /** The name being read, while it is. */
   const reading = ref<string>()
   /** Why the recipe being opened couldn't be read, if it couldn't. */

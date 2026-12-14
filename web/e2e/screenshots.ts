@@ -638,6 +638,49 @@ async function sliced(page: Page) {
 }
 
 const PAGES: Record<string, Record<string, Shot>> = {
+  'p4.10d4': {
+    // Recognition's summary saved as the user's own, a frame's region added through a look, its
+    // further settings open, and a chart lacking its column.
+    templates: {
+      route: "#/reports/Recognition's summary",
+      then: async (page) => {
+        await page.setViewportSize({ width: 1440, height: 2500 })
+        const recognition = await outputOf(page, '/reports/get_template', {
+          name: "Recognition's summary",
+        })
+        await act(page, '/reports/save_template', {
+          template: { ...(recognition as object), name: 'Nuclei, closer' },
+        })
+        await page.goto(new URL('#/reports/Nuclei, closer', page.url()).href)
+        await page.locator('#template-heading').filter({ hasText: 'Nuclei, closer' }).waitFor()
+        await page.locator('a[data-template="Nuclei, closer"]').waitFor()
+        for (const at of [0, 0, 0, 0])
+          await page.locator(`[data-block="${at}"] [data-move="remove"]`).click()
+        await page.getByRole('combobox', { name: 'Kind', exact: true }).click()
+        await page.getByRole('option', { name: 'Frame', exact: true }).click()
+        await page.getByRole('button', { name: 'Add a block', exact: true }).click()
+        const frame = page.locator('[data-block="1"]')
+        await frame.getByText('More settings').click()
+        await frame.getByRole('button', { name: 'Set', exact: true }).click()
+        for (const [field, value] of [
+          ['region.x', '2000'],
+          ['region.y', '1200'],
+          ['region.width', '800'],
+          ['region.height', '600'],
+          ['look.white', '4095'],
+        ] as const) {
+          await frame.locator(`[data-field="${field}"] input`).fill(value)
+          await frame.locator(`[data-field="${field}"] input`).press('Tab')
+        }
+        await page.getByRole('combobox', { name: 'Kind', exact: true }).click()
+        await page.getByRole('option', { name: 'Chart', exact: true }).click()
+        await page.getByRole('button', { name: 'Add a block', exact: true }).click()
+        await page.locator('[data-block="2"] [data-field="artifact"] input').fill('nuclei')
+        await page.locator('[data-block="2"] [data-field="artifact"] input').press('Tab')
+        await page.locator('#template-heading').focus()
+      },
+    },
+  },
   'p4.10c4': {
     // The z-stack's depth map, its profile along a line drawn across the tissue by the pointer,
     // a sample chosen along it by the chart's arrows, and marked on the map.

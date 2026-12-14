@@ -106,6 +106,7 @@ describe('a form from a schema', () => {
       object({
         x: { type: 'number' },
         name: { type: 'string' },
+        notes: { type: 'string', contentMediaType: 'text/markdown' },
         on: { type: 'boolean' },
         mode: { enum: ['a', 'b'] },
         raw: {},
@@ -115,6 +116,9 @@ describe('a form from a schema', () => {
     )
     await all.type('x', '2.5')
     await all.type('name', 'n')
+    expect(all.at('name').find('textarea').exists()).toBe(false)
+    expect(all.at('notes').get('textarea').attributes('rows')).toBe('5')
+    await all.type('notes', '# A\n\nB')
     await all.at('on').get('[role="switch"]').trigger('click')
     await all.choose('mode', 'b')
     await all.type('raw', '{"a": [1]}')
@@ -123,6 +127,7 @@ describe('a form from a schema', () => {
     expect(all.value()).toEqual({
       x: 2.5,
       name: 'n',
+      notes: '# A\n\nB',
       on: true,
       mode: 'b',
       raw: { a: [1] },

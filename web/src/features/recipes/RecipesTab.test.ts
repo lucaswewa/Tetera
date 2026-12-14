@@ -109,7 +109,10 @@ afterEach(() => pinias.splice(0).forEach(disposePinia))
 async function tab(world = pipelineWorld(), path = '/workspace') {
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/workspace/:recipe?', name: 'workspace', component: RecipesTab }],
+    routes: [
+      { path: '/workspace/:recipe?', name: 'workspace', component: RecipesTab },
+      { path: '/reports', name: 'reports', component: { render: () => null } },
+    ],
   })
   await router.push(path)
   const pinia = createPinia()

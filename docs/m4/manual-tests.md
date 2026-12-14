@@ -1130,3 +1130,20 @@ The owner runs this. The agent ran it once at P4.08c′, from a script driving C
 - [ ] Stop the server by its id — expect 8315 free, and in its log no warnings, and no errors but the four refusals asked for.
 - [ ] `cargo test -p tetera-store --lib`, `cargo test -p tetera-api --lib reports` — expect all passed.
 - [ ] **Broken on purpose:** in `crates/tetera-api/src/reports/thing.rs`'s `make`, begin the report, an empty page, before its blocks and finish it whatever happens — expect *a report stopped at any block keeps nothing* and *a report cancelled or that fails keeps nothing…* to fail. Put it back.
+
+## P4.10d‴: Templates edited
+
+- **Prerequisites:** as P4.10d″'s: the server and the artifacts' fixture extension built, and the app, `npm run build` in `web/`.
+- [ ] A server on 8315 as P4.10d″'s, its data root fresh, serving `web/dist`, its process's id kept; the fixture installed; a project *Kidney*, a capture *cortex*, and P4.10b′'s recipe run on it — expect a result with *nuclei*, *outlines* and *summary*.
+- [ ] In Chromium, the Workspace, then *Reports* — expect `#/reports`, the rail marking the Workspace, Tetera's two templates with what each makes, and none of the user's.
+- [ ] Open *Recognition's summary* — expect its address, its five blocks, the text's Markdown in lines, Save disabled saying it is one of Tetera's own, and no Delete.
+- [ ] Save it as *Mine* — expect its address `#/reports/Mine`, and *Mine* in the library with when it changed.
+- [ ] Change its title to *In {project}: {name}, {frames} frame*; add a heading, its level 2, its hint *from 2 to 6*, its text *What was found*, and move it to the top by Alt+↑; add a frame, a region of 800 × 600 at (2,000, 1,200) and white at 4,095; remove the table; give the chart 400 bins and save, then 24 — expect the focus with the heading as it moves, the blocks heading, text, report, annotations, chart, frame, and 400 refused by the server, saying 1 to 100.
+- [ ] Undo by its button, redo by Ctrl+Shift+Z; in the heading's text, type and press Ctrl+Z — expect the bins 400 again, then 24, and in the text the browser's own undo, the blocks untouched.
+- [ ] Save — expect `reports.get_template` of *Mine* as the page shows it, and after a reload the same.
+- [ ] `reports.make` of *Mine* on the result — expect the job to succeed, its result a report.
+- [ ] Give the title `{name` and save — expect the server's refusal in its words. Open *A dataset's summary* — expect to be asked; cancel — expect *Mine* still open, changed. Leave the page — expect the page to ask the browser.
+- [ ] In a new page, open *Mine*, delete it — expect to be asked, then `#/reports`, and the two stock templates left.
+- [ ] Stop the server by its id — expect 8315 free, the page's console quiet, nothing fetched but the server's, and in the log no warnings, and no errors but the two refusals asked for.
+- [ ] `npx vitest run src/features/reports src/ui` in `web/` — expect all passed.
+- [ ] **Broken on purpose:** in `web/src/features/reports/editor.ts`, make `unsaved` always false — expect the editor's and the page's units of saving and of leaving with changes, and four of `e2e/reports.spec.ts`'s five, to fail. Put it back.
