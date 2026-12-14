@@ -2197,8 +2197,170 @@
         }
       ],
       "properties": {
+        "sample": {
+          "description": "The sample on the stage: its seed and section, or `null` with no slide.",
+          "title": "The sample on the stage: its seed and section, or `null` with no slide.",
+          "writeOnly": false,
+          "readOnly": true,
+          "oneOf": [
+            {
+              "description": "The sample on the stage: H&E from a seed, a section of a thickness, folded or not, its\nsurface, its own or the simulator's, and the pieces it is in, if any.",
+              "type": "object",
+              "properties": {
+                "seed": {
+                  "description": "The seed the sample grows from.",
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "thickness": {
+                  "description": "The section's thickness, µm: 3 to 5.",
+                  "type": "number"
+                },
+                "folds": {
+                  "description": "Whether the section lies folded in places.",
+                  "type": "boolean"
+                },
+                "surface": {
+                  "description": "Its section's surface (P3.05a); the simulator's truths' when not given.",
+                  "oneOf": [
+                    {
+                      "description": "The section's surface (P3.05a): its lower face tilted about the simulator's start, where\nit is in focus at `section_z`, and bowed, a Gaussian bump many millimetres wide.",
+                      "type": "object",
+                      "properties": {
+                        "tilt_um_per_mm": {
+                          "description": "Its slope in x and in y, µm a mm: within 20 each way.",
+                          "default": [0.3, 0.2],
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2
+                        },
+                        "bow_um": {
+                          "description": "The bow's height, µm, up if more than 0: within 20.",
+                          "default": 2.0,
+                          "type": "number"
+                        },
+                        "bow_width_mm": {
+                          "description": "The bow's width, its Gaussian's σ, mm: 1 to 100.",
+                          "default": 10.0,
+                          "type": "number"
+                        },
+                        "bow_centre_um": {
+                          "description": "The bow's centre on the slide, µm.",
+                          "default": [7000.0, 6000.0],
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 2,
+                          "minItems": 2
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "pieces": {
+                  "description": "The pieces its section is in (P3.09b″), at most 4: none for a section over the whole\nslide.",
+                  "type": "array",
+                  "items": {
+                    "description": "A piece of a section (P3.09b″), as a slide holds a section's pieces apart: an ellipse, its\naxes along the slide's, its edge roughened by up to 120 µm either way. Its tissue is the\nsample's, with its glass among it.",
+                    "type": "object",
+                    "properties": {
+                      "centre_um": {
+                        "description": "Its middle on the slide, µm.",
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "maxItems": 2,
+                        "minItems": 2
+                      },
+                      "radii_um": {
+                        "description": "Its half-widths along x and y, µm: 200 to 50,000.",
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "maxItems": 2,
+                        "minItems": 2
+                      }
+                    },
+                    "required": ["centre_um", "radii_um"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": ["seed", "thickness", "folds"],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "forms": [
+            {
+              "href": "/simulation/sample",
+              "op": ["readproperty"]
+            },
+            {
+              "href": "/simulation/sample",
+              "op": ["observeproperty", "unobserveproperty"],
+              "subprotocol": "sse"
+            },
+            {
+              "href": "ws://localhost:8311/simulation/ws",
+              "op": ["observeproperty"]
+            }
+          ],
+          "observable": true
+        },
         "target": {
           "description": "The calibration target on the stage in the sample's place, or `null` (P1.18a).",
+          "title": "The calibration target on the stage in the sample's place, or `null` (P1.18a).",
+          "writeOnly": false,
+          "readOnly": true,
+          "oneOf": [
+            {
+              "description": "The calibration target on the stage.",
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "description": "Which.",
+                  "oneOf": [
+                    {
+                      "description": "A stage micrometer: a grid of lines 10 µm apart.",
+                      "const": "micrometer",
+                      "type": "string"
+                    },
+                    {
+                      "description": "The 24-patch colour chart.",
+                      "const": "colour_chart",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "centre": {
+                  "description": "Its centre on the slide, µm.",
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "maxItems": 2,
+                  "minItems": 2
+                }
+              },
+              "required": ["kind", "centre"]
+            },
+            {
+              "type": "null"
+            }
+          ],
           "forms": [
             {
               "href": "/simulation/target",
@@ -2214,19 +2376,16 @@
               "op": ["observeproperty"]
             }
           ],
-          "readOnly": true,
-          "title": "The calibration target on the stage in the sample's place, or `null` (P1.18a).",
-          "writeOnly": false,
           "observable": true
         }
       },
       "actions": {
-        "load_target": {
-          "description": "Puts a calibration target on the stage in the sample's place (P1.18a): a stage\nmicrometer, or the colour chart, centred at (`x`, `y`) on the slide, µm, or under the\nobjective when not given. The camera sees it from its next frame.",
-          "title": "Puts a calibration target on the stage in the sample's place (P1.18a): a stage",
+        "load": {
+          "description": "Puts an H&E sample on the stage, grown from `seed`: a section `thickness` µm thick,\n3 to 5, folded in places if `folds`, its lower face `surface` if given, else the\nsimulator's truths' (P3.05a), in `pieces` if given, else over the whole slide (P3.09b″).\nThe camera sees it from its next frame.",
+          "title": "Puts an H&E sample on the stage, grown from `seed`: a section `thickness` µm thick,",
           "forms": [
             {
-              "href": "/simulation/load_target",
+              "href": "/simulation/load",
               "op": ["invokeaction"]
             },
             {
@@ -2240,7 +2399,199 @@
               "format": "uuid",
               "type": "string"
             }
-          }
+          },
+          "input": {
+            "title": "load_input",
+            "type": "object",
+            "properties": {
+              "seed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "thickness": {
+                "default": 4.0,
+                "type": "number"
+              },
+              "folds": {
+                "default": false,
+                "type": "boolean"
+              },
+              "surface": {
+                "oneOf": [
+                  {
+                    "description": "The section's surface (P3.05a): its lower face tilted about the simulator's start, where\nit is in focus at `section_z`, and bowed, a Gaussian bump many millimetres wide.",
+                    "type": "object",
+                    "properties": {
+                      "tilt_um_per_mm": {
+                        "description": "Its slope in x and in y, µm a mm: within 20 each way.",
+                        "default": [0.3, 0.2],
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "maxItems": 2,
+                        "minItems": 2
+                      },
+                      "bow_um": {
+                        "description": "The bow's height, µm, up if more than 0: within 20.",
+                        "default": 2.0,
+                        "type": "number"
+                      },
+                      "bow_width_mm": {
+                        "description": "The bow's width, its Gaussian's σ, mm: 1 to 100.",
+                        "default": 10.0,
+                        "type": "number"
+                      },
+                      "bow_centre_um": {
+                        "description": "The bow's centre on the slide, µm.",
+                        "default": [7000.0, 6000.0],
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "maxItems": 2,
+                        "minItems": 2
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "pieces": {
+                "default": [],
+                "type": "array",
+                "items": {
+                  "description": "A piece of a section (P3.09b″), as a slide holds a section's pieces apart: an ellipse, its\naxes along the slide's, its edge roughened by up to 120 µm either way. Its tissue is the\nsample's, with its glass among it.",
+                  "type": "object",
+                  "properties": {
+                    "centre_um": {
+                      "description": "Its middle on the slide, µm.",
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2
+                    },
+                    "radii_um": {
+                      "description": "Its half-widths along x and y, µm: 200 to 50,000.",
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2
+                    }
+                  },
+                  "required": ["centre_um", "radii_um"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": ["seed"],
+            "additionalProperties": false
+          },
+          "output": {
+            "description": "The sample on the stage: H&E from a seed, a section of a thickness, folded or not, its\nsurface, its own or the simulator's, and the pieces it is in, if any.",
+            "title": "load_output",
+            "type": "object",
+            "properties": {
+              "seed": {
+                "description": "The seed the sample grows from.",
+                "type": "integer",
+                "minimum": 0
+              },
+              "thickness": {
+                "description": "The section's thickness, µm: 3 to 5.",
+                "type": "number"
+              },
+              "folds": {
+                "description": "Whether the section lies folded in places.",
+                "type": "boolean"
+              },
+              "surface": {
+                "description": "Its section's surface (P3.05a); the simulator's truths' when not given.",
+                "oneOf": [
+                  {
+                    "description": "The section's surface (P3.05a): its lower face tilted about the simulator's start, where\nit is in focus at `section_z`, and bowed, a Gaussian bump many millimetres wide.",
+                    "type": "object",
+                    "properties": {
+                      "tilt_um_per_mm": {
+                        "description": "Its slope in x and in y, µm a mm: within 20 each way.",
+                        "default": [0.3, 0.2],
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "maxItems": 2,
+                        "minItems": 2
+                      },
+                      "bow_um": {
+                        "description": "The bow's height, µm, up if more than 0: within 20.",
+                        "default": 2.0,
+                        "type": "number"
+                      },
+                      "bow_width_mm": {
+                        "description": "The bow's width, its Gaussian's σ, mm: 1 to 100.",
+                        "default": 10.0,
+                        "type": "number"
+                      },
+                      "bow_centre_um": {
+                        "description": "The bow's centre on the slide, µm.",
+                        "default": [7000.0, 6000.0],
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "maxItems": 2,
+                        "minItems": 2
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "pieces": {
+                "description": "The pieces its section is in (P3.09b″), at most 4: none for a section over the whole\nslide.",
+                "type": "array",
+                "items": {
+                  "description": "A piece of a section (P3.09b″), as a slide holds a section's pieces apart: an ellipse, its\naxes along the slide's, its edge roughened by up to 120 µm either way. Its tissue is the\nsample's, with its glass among it.",
+                  "type": "object",
+                  "properties": {
+                    "centre_um": {
+                      "description": "Its middle on the slide, µm.",
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2
+                    },
+                    "radii_um": {
+                      "description": "Its half-widths along x and y, µm: 200 to 50,000.",
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2
+                    }
+                  },
+                  "required": ["centre_um", "radii_um"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": ["seed", "thickness", "folds"],
+            "additionalProperties": false
+          },
+          "synchronous": false
         },
         "unload": {
           "description": "Takes the slide off the stage: the camera sees the light alone.",
@@ -2261,7 +2612,224 @@
               "format": "uuid",
               "type": "string"
             }
-          }
+          },
+          "input": {
+            "description": "Represent the input of an action that never takes parameters.\n\nThis may be either an empty dictionary or ``None``.",
+            "title": "unload_input",
+            "oneOf": [
+              {
+                "description": "A model representing an object that must have no keys.",
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "output": {
+            "title": "unload_output",
+            "type": "null"
+          },
+          "synchronous": false
+        },
+        "load_target": {
+          "description": "Puts a calibration target on the stage in the sample's place (P1.18a): a stage\nmicrometer, or the colour chart, centred at (`x`, `y`) on the slide, µm, or under the\nobjective when not given. The camera sees it from its next frame.",
+          "title": "Puts a calibration target on the stage in the sample's place (P1.18a): a stage",
+          "forms": [
+            {
+              "href": "/simulation/load_target",
+              "op": ["invokeaction"]
+            },
+            {
+              "href": "/action_invocations/{id}",
+              "op": ["queryaction", "cancelaction"]
+            }
+          ],
+          "uriVariables": {
+            "id": {
+              "title": "Invocation ID",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "input": {
+            "title": "load_target_input",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "description": "A calibration target the simulator puts on the stage.",
+                "oneOf": [
+                  {
+                    "description": "A stage micrometer: a grid of lines 10 µm apart.",
+                    "const": "micrometer",
+                    "type": "string"
+                  },
+                  {
+                    "description": "The 24-patch colour chart.",
+                    "const": "colour_chart",
+                    "type": "string"
+                  }
+                ]
+              },
+              "x": {
+                "oneOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "y": {
+                "oneOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": ["kind"],
+            "additionalProperties": false
+          },
+          "output": {
+            "description": "The calibration target on the stage.",
+            "title": "load_target_output",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "description": "Which.",
+                "oneOf": [
+                  {
+                    "description": "A stage micrometer: a grid of lines 10 µm apart.",
+                    "const": "micrometer",
+                    "type": "string"
+                  },
+                  {
+                    "description": "The 24-patch colour chart.",
+                    "const": "colour_chart",
+                    "type": "string"
+                  }
+                ]
+              },
+              "centre": {
+                "description": "Its centre on the slide, µm.",
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 2,
+                "minItems": 2
+              }
+            },
+            "required": ["kind", "centre"]
+          },
+          "synchronous": false
+        },
+        "inject": {
+          "description": "Shows `imperfection` now, as the device would.",
+          "title": "Shows `imperfection` now, as the device would.",
+          "forms": [
+            {
+              "href": "/simulation/inject",
+              "op": ["invokeaction"]
+            },
+            {
+              "href": "/action_invocations/{id}",
+              "op": ["queryaction", "cancelaction"]
+            }
+          ],
+          "uriVariables": {
+            "id": {
+              "title": "Invocation ID",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "input": {
+            "title": "inject_input",
+            "type": "object",
+            "properties": {
+              "imperfection": {
+                "description": "An imperfection the simulation shows when asked.",
+                "oneOf": [
+                  {
+                    "description": "The stage's next move stalls: it says it is moving, and goes nowhere.",
+                    "const": "stage_stall",
+                    "type": "string"
+                  },
+                  {
+                    "description": "An alarm stops the stage; homing clears it.",
+                    "const": "stage_alarm",
+                    "type": "string"
+                  },
+                  {
+                    "description": "A hard limit stops the stage; homing clears it.",
+                    "const": "stage_limit",
+                    "type": "string"
+                  },
+                  {
+                    "description": "The camera's stream stalls: it streams, and gives no frame; `clear` ends it (P1.20a).",
+                    "const": "camera_stall",
+                    "type": "string"
+                  }
+                ]
+              }
+            },
+            "required": ["imperfection"],
+            "additionalProperties": false
+          },
+          "output": {
+            "title": "inject_output",
+            "type": "null"
+          },
+          "synchronous": false
+        },
+        "clear": {
+          "description": "Clears the imperfections that last until cleared: the camera's stall. The stage's\nalarm and limit clear when it is homed.",
+          "title": "Clears the imperfections that last until cleared: the camera's stall. The stage's",
+          "forms": [
+            {
+              "href": "/simulation/clear",
+              "op": ["invokeaction"]
+            },
+            {
+              "href": "/action_invocations/{id}",
+              "op": ["queryaction", "cancelaction"]
+            }
+          ],
+          "uriVariables": {
+            "id": {
+              "title": "Invocation ID",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "input": {
+            "description": "Represent the input of an action that never takes parameters.\n\nThis may be either an empty dictionary or ``None``.",
+            "title": "clear_input",
+            "oneOf": [
+              {
+                "description": "A model representing an object that must have no keys.",
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "output": {
+            "title": "clear_output",
+            "type": "null"
+          },
+          "synchronous": false
         }
       }
     }

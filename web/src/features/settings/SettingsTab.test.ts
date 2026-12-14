@@ -30,13 +30,14 @@ import { useNotices } from '../../ui/notices'
 import { EVERY } from './settings'
 import SettingsTab from './SettingsTab.vue'
 
-/** The tab as the app shows it, with a chooser of its own in the Display section's slot, and a
- * wizard in the Calibration section's. */
+/** The tab as the app shows it, with a chooser of its own in the Display section's slot, a
+ * wizard in the Calibration section's, and a simulator in the Simulator section's. */
 const WITH_CHOOSER = Object.assign(
   () =>
     h(SettingsTab, null, {
       display: () => h('p', { class: 'chooser' }, 'the chooser'),
       calibration: () => h('p', { class: 'wizard' }, 'the wizard'),
+      simulator: () => h('p', { class: 'simulator' }, 'the simulator'),
     }),
   { displayName: 'WithChooser' },
 )
@@ -56,9 +57,11 @@ const strings = () =>
             camera: 'Camera',
             stage: 'Stage',
             calibration: 'Calibration',
+            simulator: 'Simulator',
           },
           display: { about: 'display about' },
           calibration: { about: 'calibration about' },
+          simulator: { about: 'simulator about' },
           camera: {
             about: 'camera about',
             reading: 'camera reading',
@@ -213,6 +216,7 @@ describe('the sections', () => {
       'Camera',
       'Stage',
       'Calibration',
+      'Simulator',
     ])
     expect(links.map((one) => one.attributes('href'))).toEqual([
       '/settings/system',
@@ -220,6 +224,7 @@ describe('the sections', () => {
       '/settings/camera',
       '/settings/stage',
       '/settings/calibration',
+      '/settings/simulator',
     ])
     expect(links.map((one) => one.attributes('aria-current'))).toEqual([
       'page',
@@ -227,10 +232,12 @@ describe('the sections', () => {
       undefined,
       undefined,
       undefined,
+      undefined,
     ])
     expect(at.shown.find('[data-section="system"]').exists()).toBe(true)
     // Each at its address, alone, the current one marked.
-    for (const [index, section] of ['display', 'camera', 'stage', 'calibration'].entries()) {
+    const others = ['display', 'camera', 'stage', 'calibration', 'simulator']
+    for (const [index, section] of others.entries()) {
       await at.router.push(`/settings/${section}`)
       await flushPromises()
       expect(
@@ -245,6 +252,16 @@ describe('the sections', () => {
     await at.router.push('/settings/nowhere')
     await flushPromises()
     expect(at.shown.find('[data-section="system"]').exists()).toBe(true)
+  })
+
+  it("leave out the simulator's when the instrument isn't simulated", async () => {
+    const at = await tab((world) => {
+      world.simulated = false
+    }, '/settings/simulator')
+    expect(at.shown.findAll('nav a').map((one) => one.text())).not.toContain('Simulator')
+    expect(at.shown.find('[data-section="simulator"]').exists()).toBe(false)
+    expect(at.shown.find('[data-section="system"]').exists()).toBe(true)
+    expect(at.shown.get('nav a').attributes('aria-current')).toBe('page')
   })
 
   it("say why the settings can't be read, and wait for them till then", async () => {

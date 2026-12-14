@@ -1214,3 +1214,21 @@ The owner runs this. The agent ran it once at P4.08c′, from a script driving C
 - [ ] Stop the server by its id — expect 8317 free, the page's console quiet, and in the log no warnings or errors.
 - [ ] `npx vitest run src/features/calibration src/features/settings` in `web/` — expect all passed.
 - [ ] **Broken on purpose:** in `web/src/features/calibration/CalibrationWizard.vue`, keep the place in the page, the dark at first and then the step last run, instead of reading it from the server's steps and jobs — expect `e2e/calibration.spec.ts`' reload test to fail at its first check after the reload, the place the dark. Put it back.
+
+## P4.11b′: The simulator
+
+- **Prerequisites:** the server built, `cargo build -p tetera-server`; the app built, `npm run build` in `web/`.
+- [ ] A server on 8318, its data root fresh, serving `web/dist`, its process's id kept.
+- [ ] In Chromium, `#/settings/simulator` — expect *Simulator* last among the sections; *On the stage: seed 7, a section 4 µm thick.*, the form 7 and 4; *The stage* and *The camera* each *OK*, with the status' reasons.
+- [ ] Capture a frame (`capture.capture`, single) into a project; *Unload* — expect *No slide on the stage.*, `simulation.sample` null, *Unload* disabled, and a frame captured now an even field, its thumbnail a fraction of the tissue's bytes.
+- [ ] Seed 11, thickness 3.5, *Folded in places*, *Load* — expect *On the stage: seed 11, a section 3.5 µm thick, folded in places.*, the same in the API, and a frame captured tissue again.
+- [ ] Thickness 6 — expect *At most 5* at its field, and nothing sent.
+- [ ] *Target* the colour chart, x 2500, y 1500, *Load the target* — expect *On the stage: the colour chart, in the sample's place, centred at 2500, 1500 µm.*, and `simulation.sample` null. The micrometer, x and y empty — expect it centred where the stage is.
+- [ ] Open `#/control` in a second tab; *Inject: The stage in alarm* — expect *Injected: The stage in alarm.*, *The stage* at *Fault*, *in alarm: home it to clear it*, the stage panel's alarm in the stage's words with *Home*, and the status indicator at Fault. *Home* there — expect the alarm gone, and *The stage* *OK*.
+- [ ] *Inject: The stage at a limit* — expect the same, *a hard limit stopped the stage*; home it.
+- [ ] *Inject: The stage stalls*, then *Move to* x 3000 in Control — expect *Moving*, the stage short of 3000, then *In alarm*, *the stage stalled*, in Control and in the section; home it.
+- [ ] Start the camera streaming (`camera.start_streaming`); *Inject: The camera stalls* — expect *The camera* at *Fault*, *streaming, but no frame for 2.0 s*, and the status indicator at Fault. *Clear* — expect *The camera's stall is cleared.*, and *The camera* no longer at Fault. Stop the streaming.
+- [ ] Reload — expect the sample as it is on the stage, and the form from it.
+- [ ] Stop the server by its id — expect 8318 free, the page's console quiet but for headless Chromium's notices of a GPU stall from the live view's WebGL, and in the log no errors but the actions refused while the stage was in alarm.
+- [ ] `npx vitest run src/features/simulator src/features/settings` in `web/` — expect all passed.
+- [ ] **Broken on purpose:** in `web/src/features/simulator/SimulatorSection.vue`, read the camera's line from the stage's part of the status — expect `e2e/simulator.spec.ts`' camera stall test to fail at *The camera*'s level, *ok* where *fault* is expected. Put it back.

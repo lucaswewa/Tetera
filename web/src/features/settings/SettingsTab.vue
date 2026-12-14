@@ -5,21 +5,29 @@
 // its reasons. The settings are read again after each change they tell of, and every 5 s, for an
 // extension's. The Display section's chooser is the look's, and the Calibration section's wizard
 // calibration's, which this feature can't import (ADR-0035): the app gives each, in a slot by the
-// section's name (P4.11a′, P4.11b); the camera's and the stage's settings are their Things', kept
-// by the server.
+// section's name (P4.11a′, P4.11b), as is the Simulator section's, listed only when the server
+// describes the simulation Thing (P4.11b′); the camera's and the stage's settings are their
+// Things', kept by the server.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { useProperty } from '../../api/live'
+import { useProperty, useThings } from '../../api/live'
 import CameraSection from './CameraSection.vue'
 import RestartBanner from './RestartBanner.vue'
 import StageSection from './StageSection.vue'
 import SystemSection from './SystemSection.vue'
-import { EVERY, SECTIONS, sectionOf, slotted, type SettingsView } from './settings'
+import { EVERY, sectionOf, shownSections, slotted, type SettingsView } from './settings'
 
 const { t } = useI18n()
 const route = useRoute()
-const section = computed(() => sectionOf(route.params.section))
+const things = useThings()
+/** The sections listed: the simulator's only when the instrument is simulated. */
+const sections = computed(() =>
+  shownSections(
+    things.described === undefined ? undefined : things.described['simulation'] !== undefined,
+  ),
+)
+const section = computed(() => sectionOf(route.params.section, sections.value))
 const read = useProperty('settings', 'settings', EVERY)
 const view = computed(() => read.state.value?.value as SettingsView | undefined)
 const unread = computed(() => read.state.value?.unread)
@@ -31,7 +39,7 @@ const unread = computed(() => read.state.value?.unread)
     <div class="body">
       <nav :aria-label="t('settings.sections')">
         <ul class="sections">
-          <li v-for="one in SECTIONS" :key="one">
+          <li v-for="one in sections" :key="one">
             <RouterLink
               :to="{ name: 'settings', params: { section: one } }"
               :aria-current="one === section ? 'page' : undefined"

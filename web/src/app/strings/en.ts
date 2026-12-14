@@ -1311,6 +1311,61 @@ export default {
       use: 'Use this version',
     },
   },
+  // The Simulator section of Settings (P4.11b′).
+  simulator: {
+    none: "This instrument isn't simulated.",
+    unread: "What is on the stage can't be read: {why}",
+    refused: 'Refused: {why}',
+    unsaid: 'The status says nothing yet.',
+    saidWhy: '{level}: {why}',
+    levels: { ok: 'OK', degraded: 'Degraded', fault: 'Fault' },
+    parts: { stage: 'The stage', camera: 'The camera' },
+    sample: {
+      title: 'The sample',
+      none: 'No slide on the stage.',
+      one: 'On the stage: seed {seed}, a section {thickness} µm thick.',
+      foldedOne: 'On the stage: seed {seed}, a section {thickness} µm thick, folded in places.',
+      target: "On the stage: the {target}, in the sample's place, centred at {x}, {y} µm.",
+      seed: 'Seed',
+      thickness: 'Thickness, µm',
+      thicknessHint: '{min} to {max}',
+      folds: 'Folded in places',
+      load: 'Load',
+      unload: 'Unload',
+    },
+    target: {
+      title: 'A calibration target',
+      about:
+        "Put in the sample's place, centred at x and y on the slide, or under the objective when they are empty.",
+      kind: 'Target',
+      kinds: { micrometer: 'stage micrometer', colour_chart: 'colour chart' },
+      x: 'x, µm',
+      y: 'y, µm',
+      under: 'Under the objective',
+      load: 'Load the target',
+    },
+    faults: {
+      title: 'Faults',
+      inject: 'Inject',
+      injectOne: 'Inject: {fault}',
+      names: {
+        stage_stall: 'The stage stalls',
+        stage_alarm: 'The stage in alarm',
+        stage_limit: 'The stage at a limit',
+        camera_stall: 'The camera stalls',
+      },
+      about: {
+        stage_stall: 'Its next move says it is moving, and goes nowhere.',
+        stage_alarm: 'An alarm stops it. Homing, in Control, clears it.',
+        stage_limit: 'A hard limit stops it. Homing, in Control, clears it.',
+        camera_stall: 'It streams, and gives no frame, until cleared.',
+      },
+      clear: 'Clear',
+      clearAbout: "Ends the camera's stall. The stage's alarm and limit clear when it is homed.",
+      injected: 'Injected: {fault}.',
+      cleared: "The camera's stall is cleared.",
+    },
+  },
   // The Settings tab (P4.11a).
   settings: {
     sections: 'Sections',
@@ -1320,6 +1375,7 @@ export default {
       camera: 'Camera',
       stage: 'Stage',
       calibration: 'Calibration',
+      simulator: 'Simulator',
     },
     reading: 'Reading the settings.',
     unread: "The settings can't be read: {why}",
@@ -1343,6 +1399,10 @@ export default {
     calibration: {
       about:
         'The objective fitted calibrated step by step: each step is a job on the instrument, and makes a new version of its calibration, which the live view and datasets take from their next frame.',
+    },
+    simulator: {
+      about:
+        "The simulated instrument: the sample on its stage, a calibration target in the sample's place, and the devices' faults, shown on demand for trying the app.",
     },
     camera: {
       about:

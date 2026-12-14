@@ -16,6 +16,7 @@ import {
   runningRoot,
   SECTIONS,
   sectionOf,
+  shownSections,
   slotted,
   shownGain,
   withGain,
@@ -24,11 +25,20 @@ import {
 
 describe('the settings, as the tab shows them', () => {
   it('names a section by the address, the first for any other', () => {
-    expect(SECTIONS).toEqual(['system', 'display', 'camera', 'stage', 'calibration'])
-    expect(SECTIONS.filter(slotted)).toEqual(['display', 'calibration'])
+    expect(SECTIONS).toEqual(['system', 'display', 'camera', 'stage', 'calibration', 'simulator'])
+    expect(SECTIONS.filter(slotted)).toEqual(['display', 'calibration', 'simulator'])
     for (const section of SECTIONS) expect(sectionOf(section)).toBe(section)
     for (const asked of [undefined, '', 'nowhere', ['camera'], 'Camera'])
       expect(sectionOf(asked), String(asked)).toBe('system')
+  })
+
+  it("shows the simulator's section only when the instrument is simulated, or not yet known", () => {
+    expect(shownSections(true)).toEqual(SECTIONS)
+    expect(shownSections(undefined)).toEqual(SECTIONS)
+    expect(shownSections(false)).toEqual(['system', 'display', 'camera', 'stage', 'calibration'])
+    expect(sectionOf('simulator', shownSections(false))).toBe('system')
+    expect(sectionOf('stage', shownSections(false))).toBe('stage')
+    expect(sectionOf('simulator', shownSections(true))).toBe('simulator')
   })
 
   it('shows a gain to three places, and changes one part of a balance or the defaults alone', () => {
