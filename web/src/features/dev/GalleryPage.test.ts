@@ -1,6 +1,5 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
-import { defineComponent, h } from 'vue'
 import { createI18n } from 'vue-i18n'
 import { readRules, rootTokens } from '../../ui/css'
 import { ICON_NAMES } from '../../ui/icons'
@@ -8,7 +7,6 @@ import { ACCENTS } from '../../ui/theme'
 import tokensCss from '../../ui/tokens.css?raw'
 import GalleryPage from './GalleryPage.vue'
 
-const CHOOSER = defineComponent({ render: () => h('p', { class: 'chooser' }, 'the chooser') })
 /** Strings as their keys: a feature's test doesn't reach for the app's (ADR-0035). */
 const keys = () =>
   createI18n({
@@ -18,7 +16,7 @@ const keys = () =>
     missingWarn: false,
     fallbackWarn: false,
   })
-const show = (props = {}) => mount(GalleryPage, { props, global: { plugins: [keys()] } })
+const show = () => mount(GalleryPage, { global: { plugins: [keys()] } })
 
 describe('the gallery', () => {
   it('shows every token in the stylesheet, by its name', () => {
@@ -48,8 +46,10 @@ describe('the gallery', () => {
     expect(page.findAll('.icons svg').length).toBe(ICON_NAMES.length)
   })
 
-  it("shows the look's chooser the app gives it, and none without", () => {
-    expect(show({ chooser: CHOOSER }).find('.chooser').text()).toBe('the chooser')
-    expect(show().text()).not.toContain('gallery.look')
+  it('sends the reader to the Settings tab to choose the look, which moved there', () => {
+    const link = show().find('.look a')
+    expect(link.attributes('href')).toBe('#/settings/display')
+    expect(link.text()).toBe('gallery.look')
+    expect(show().find('select').exists()).toBe(false)
   })
 })

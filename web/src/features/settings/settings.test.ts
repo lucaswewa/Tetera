@@ -1,14 +1,42 @@
 // The settings as the tab shows them (P4.11a): its sections, what a field's text sends, and each
-// root kept, in use and waiting.
+// root kept, in use and waiting; a gain as shown, and a balance's or the defaults' part changed
+// alone (P4.11a′).
 import { describe, expect, it } from 'vitest'
-import { DATA_ROOT, freshView, SCRATCH_ROOT } from '../../../test/settings'
-import { given, keptRoot, rootWaits, runningRoot, SECTIONS, sectionOf } from './settings'
+import {
+  DATA_ROOT,
+  freshDefaults,
+  freshView,
+  SCRATCH_ROOT,
+  STARTED_BALANCE,
+} from '../../../test/settings'
+import {
+  given,
+  keptRoot,
+  rootWaits,
+  runningRoot,
+  SECTIONS,
+  sectionOf,
+  shownGain,
+  withGain,
+  withPart,
+} from './settings'
 
 describe('the settings, as the tab shows them', () => {
   it('names a section by the address, the first for any other', () => {
-    expect(SECTIONS).toEqual(['system'])
-    for (const asked of ['system', undefined, '', 'nowhere', ['system']])
+    expect(SECTIONS).toEqual(['system', 'display', 'camera', 'stage'])
+    for (const section of SECTIONS) expect(sectionOf(section)).toBe(section)
+    for (const asked of [undefined, '', 'nowhere', ['camera'], 'Camera'])
       expect(sectionOf(asked), String(asked)).toBe('system')
+  })
+
+  it('shows a gain to three places, and changes one part of a balance or the defaults alone', () => {
+    expect([1.0361588, 2.2527486, 1, 0.0004].map(shownGain)).toEqual([1.036, 2.253, 1, 0])
+    expect(withGain(STARTED_BALANCE, 'blue', 1.5)).toEqual({ ...STARTED_BALANCE, blue: 1.5 })
+    expect(withGain(STARTED_BALANCE, 'red', 2)).toEqual({ ...STARTED_BALANCE, red: 2 })
+    const defaults = freshDefaults()
+    expect(withPart(defaults, 'quality', 55)).toEqual({ ...defaults, quality: 55 })
+    expect(withPart(defaults, 'max_rate', 24)).toEqual({ ...defaults, max_rate: 24 })
+    expect(defaults).toEqual(freshDefaults())
   })
 
   it("sends a field's text without its spaces, and none as the configuration's", () => {

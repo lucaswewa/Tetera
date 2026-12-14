@@ -1,7 +1,6 @@
 // The routes. Hash routes, so the server needs no route but the page and its files; each tab
 // is its own chunk, loaded when first opened (ADR-0035). The tabs are the shell's (P4.04a), at
 // `#/control` and the rest, `#/` opening Control; the developer's pages are apart from it.
-import { defineAsyncComponent } from 'vue'
 import { createRouter, createWebHashHistory, type Router, type RouterHistory } from 'vue-router'
 import AppShell from './AppShell.vue'
 import { TABS } from './tabs'
@@ -83,9 +82,6 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
         path: '/dev/gallery',
         name: 'dev-gallery',
         component: () => import('../features/dev/GalleryPage.vue'),
-        props: {
-          chooser: defineAsyncComponent(() => import('../features/theme/LookChooser.vue')),
-        },
       },
       {
         path: '/dev/gallery/controls',

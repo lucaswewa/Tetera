@@ -1033,6 +1033,42 @@ async fn the_camera_is_configured_property_by_property_and_streams() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_white_balance_is_balanced_for_the_light_as_it_is_now_and_saved() {
+    let scratch = Scratch::new();
+    let (started, now);
+    {
+        let (client, instrument) = client(&scratch).await;
+        started = client.get("/camera/white_balance").await.json();
+        let gains =
+            |balance: &Value| ["red", "green", "blue"].map(|c| balance[c].as_f64().unwrap());
+        let own = json!({"red": 1.5, "green": 1.0, "blue": 0.8});
+        assert_eq!(
+            client.put_json("/camera/white_balance", &own).await.status,
+            201
+        );
+        // The light made cooler: balanced for it as it is now, not as it was at the start.
+        let cooler = client
+            .put_json("/illumination/colour_temperature", &json!(6_000.0))
+            .await;
+        assert!(cooler.status.is_success(), "{}", cooler.json());
+        let balanced = invoke(&client, "/camera/balance_for_light", json!({})).await;
+        assert_eq!(balanced["status"], "completed", "{balanced}");
+        now = client.get("/camera/white_balance").await.json();
+        assert_eq!(balanced["output"], now);
+        assert_eq!(gains(&now), instrument.white_balance());
+        assert!(
+            (gains(&now)[2] - gains(&started)[2]).abs() > 1e-3,
+            "for 6000 K, not the start's 3200 K: {now} against {started}"
+        );
+        client.stop().await;
+    }
+    // Saved: the next start has it, not the balance set before it.
+    let (client, _) = client(&scratch).await;
+    assert_eq!(client.get("/camera/white_balance").await.json(), now);
+    client.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_stages_watcher_ends_with_the_server() {
     use crate::stage::StageThing;
     use tetera_core::{StagePos, Um};

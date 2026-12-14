@@ -356,6 +356,49 @@ async fn a_slow_client_never_gets_a_stale_frame_and_its_link_steps_down() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn defaults_and_a_balance_a_live_view_cant_make_are_refused_and_the_view_goes_on() {
+    let _cpu = crate::tests::CPU.read().await;
+    let served = Served::start().await;
+    let mut socket = served.socket().await;
+    let _publisher = Publisher::start(&served.instrument, Duration::from_millis(10));
+    let (first, _) = frame(&mut socket, Duration::from_secs(10)).await.unwrap();
+    send(&mut socket, json!({"ack": first.seq})).await;
+    let fine = json!({"width": 96, "height": 96, "quality": 55, "max_rate": 30.0});
+    assert!(served.put("/preview/defaults", &fine).await.contains(" 20"));
+    // What a session can't make: each refused, and the defaults left as they were.
+    for (part, value) in [
+        ("quality", json!(0)),
+        ("quality", json!(101)),
+        ("max_rate", json!(0.0)),
+        ("width", json!(8)),
+        ("height", json!(9_000)),
+    ] {
+        let mut bad = fine.clone();
+        bad[part] = value;
+        let answer = served.put("/preview/defaults", &bad).await;
+        assert!(answer.contains(" 422"), "{part}: {answer}");
+    }
+    let kept = served.http("GET", "/preview/defaults", "").await;
+    assert_eq!(
+        (kept["quality"].clone(), kept["max_rate"].clone()),
+        (json!(55), json!(30.0))
+    );
+    for gain in ["red", "green", "blue"] {
+        let mut balance = json!({"red": 1.2, "green": 1.0, "blue": 1.4});
+        balance[gain] = json!(0.0);
+        let answer = served.put("/camera/white_balance", &balance).await;
+        assert!(answer.contains(" 422"), "{gain}: {answer}");
+    }
+    // The view goes on, at the defaults kept.
+    for _ in 0..3 {
+        let (h, _) = frame(&mut socket, Duration::from_secs(10))
+            .await
+            .expect("the view goes on");
+        send(&mut socket, json!({"ack": h.seq})).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_client_that_says_nothing_gets_the_defaults_and_the_cameras_white_balance() {
     let _cpu = crate::tests::CPU.read().await;
     let served = Served::start().await;

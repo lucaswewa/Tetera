@@ -3,18 +3,38 @@
 // typed, by *Apply* or Enter, alone, or reset to the configuration's, a refusal at its field;
 // what is typed following a change made elsewhere; and the restart needed, with its reasons,
 // asked of Power and confirmed, a dry run said so, cancelled, or refused in the server's words.
+// And (P4.11a′) the Display section around the chooser the app gives it; the Camera section's
+// white balance and the live view's defaults, and the Stage section's speed: each written as
+// committed, refused at the field written, reset (the balance for the light), a reset refused by
+// its group, and a change made elsewhere shown.
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, disposePinia, type Pinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
-import { CONFIGURED_FILTER, DATA_ROOT, SCRATCH_ROOT, settingsWorld } from '../../../test/settings'
+import {
+  CONFIGURED_FILTER,
+  DATA_ROOT,
+  freshDefaults,
+  LIGHT_BALANCE,
+  OWN_SPEED,
+  SCRATCH_ROOT,
+  settingsWorld,
+  STARTED_BALANCE,
+} from '../../../test/settings'
 import { subscribing } from '../../../test/sockets'
 import Button from '../../ui/Button.vue'
+import NumberField from '../../ui/NumberField.vue'
 import { useNotices } from '../../ui/notices'
 import { EVERY } from './settings'
 import SettingsTab from './SettingsTab.vue'
+
+/** The tab as the app shows it, with a chooser of its own in the Display section's slot. */
+const WITH_CHOOSER = Object.assign(
+  () => h(SettingsTab, null, { display: () => h('p', { class: 'chooser' }, 'the chooser') }),
+  { displayName: 'WithChooser' },
+)
 
 const strings = () =>
   createI18n({
@@ -25,7 +45,30 @@ const strings = () =>
         tabs: { settings: { title: 'Settings' } },
         settings: {
           sections: 'sections',
-          section: { system: 'System' },
+          section: { system: 'System', display: 'Display', camera: 'Camera', stage: 'Stage' },
+          display: { about: 'display about' },
+          camera: {
+            about: 'camera about',
+            reading: 'camera reading',
+            unread: 'camera unread: {why}',
+            refused: 'refused: {why}',
+            balance: 'balance',
+            channels: { red: 'red', green: 'green', blue: 'blue' },
+            balanceReset: 'for the light',
+            defaults: 'defaults',
+            quality: 'quality',
+            range: '{min} to {max}',
+            rate: 'rate',
+            rateHint: 'rate {min} to {max}',
+            defaultsReset: "the server's own",
+          },
+          stage: {
+            about: 'stage about',
+            reading: 'stage reading',
+            unread: 'stage unread: {why}',
+            speed: 'speed',
+            speedHint: 'speed {min} to {max}',
+          },
           reading: 'reading',
           unread: 'unread: {why}',
           apply: 'apply',
@@ -53,6 +96,7 @@ const strings = () =>
           },
         },
         overlays: { cancel: 'cancel' },
+        controls: { refused: { below: 'below {min}', above: 'above {max}' } },
       },
     },
     missingWarn: false,
@@ -81,7 +125,7 @@ async function tab(
   change(world.world)
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/settings/:section?', name: 'settings', component: SettingsTab }],
+    routes: [{ path: '/settings/:section?', name: 'settings', component: WITH_CHOOSER }],
   })
   await router.push(path)
   const pinia = createPinia()
@@ -121,6 +165,17 @@ async function tab(
     async type(name: string, text: string) {
       await field(name).get('input').setValue(text)
     },
+    /** What number field `name` holds. */
+    number: (name: string) => field(name).getComponent(NumberField).props('modelValue') as number,
+    /** Types `text` in number field `name`, and commits it with Enter. */
+    async commit(name: string, text: string) {
+      const input = field(name).get('input')
+      await input.setValue(text)
+      await input.trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+    },
+    /** The text of what group `group` says, alerts included. */
+    group: (group: string) => shown.get(`[data-group="${group}"]`),
     /** Whether button `label` of field `name` is disabled. */
     disabled: (name: string, label: string) =>
       button(label, `[data-field="${name}"]`).attributes('disabled') !== undefined,
@@ -140,10 +195,29 @@ describe('the sections', () => {
   it('are listed, each at its address, the one shown current, the System first', async () => {
     const at = await tab()
     const links = at.shown.findAll('nav a')
-    expect(links.map((one) => one.text())).toEqual(['System'])
-    expect(links[0]!.attributes('href')).toBe('/settings/system')
-    expect(links[0]!.attributes('aria-current')).toBe('page')
+    expect(links.map((one) => one.text())).toEqual(['System', 'Display', 'Camera', 'Stage'])
+    expect(links.map((one) => one.attributes('href'))).toEqual([
+      '/settings/system',
+      '/settings/display',
+      '/settings/camera',
+      '/settings/stage',
+    ])
+    expect(links.map((one) => one.attributes('aria-current'))).toEqual([
+      'page',
+      undefined,
+      undefined,
+      undefined,
+    ])
     expect(at.shown.find('[data-section="system"]').exists()).toBe(true)
+    // Each at its address, alone, the current one marked.
+    for (const [index, section] of ['display', 'camera', 'stage'].entries()) {
+      await at.router.push(`/settings/${section}`)
+      await flushPromises()
+      expect(
+        at.shown.findAll('[data-section]').map((one) => one.attributes('data-section')),
+      ).toEqual([section])
+      expect(at.shown.findAll('nav a')[index + 1]!.attributes('aria-current')).toBe('page')
+    }
     // At its own address, or at one it doesn't know: the System's.
     await at.router.push('/settings/system')
     await flushPromises()
@@ -375,5 +449,188 @@ describe('the restart', () => {
       'not_found: the request has expired',
     )
     expect(at.notices.open).toEqual([])
+  })
+})
+
+describe('the Display section', () => {
+  it('holds the chooser the app gives it, under its heading, and the restart still above', async () => {
+    const at = await tab((world) => {
+      world.view.settings.data.root = '/big/data'
+    }, '/settings/display')
+    const section = at.shown.get('[data-section="display"]')
+    expect(section.get('h2').text()).toBe('Display')
+    expect(section.get('.about').text()).toBe('display about')
+    expect(section.get('.chooser').text()).toBe('the chooser')
+    expect(at.reasons()).toHaveLength(1)
+  })
+})
+
+describe('the Camera section', () => {
+  it('shows the balance to three places and the live view’s defaults, as the server has them', async () => {
+    const at = await tab(() => undefined, '/settings/camera')
+    expect(['red', 'green', 'blue'].map((one) => at.number(`white_balance.${one}`))).toEqual([
+      1.036, 1, 2.253,
+    ])
+    expect([at.number('quality'), at.number('max_rate')]).toEqual([80, 60])
+    expect(at.field('quality').get('.hint').text()).toBe('1 to 100')
+    expect(at.field('max_rate').get('.hint').text()).toBe('rate 1 to 120')
+    // The settings Thing's view isn't needed here: the section shows while it is unread.
+    expect(at.shown.find('.waiting').exists()).toBe(false)
+  })
+
+  it('writes a part as it is committed, the rest as kept, and a change elsewhere shows', async () => {
+    const at = await tab(() => undefined, '/settings/camera')
+    await at.commit('white_balance.blue', '1.5')
+    await at.commit('quality', '55')
+    await at.commit('max_rate', '24')
+    expect(at.written()).toEqual([
+      ['/camera/white_balance', { ...STARTED_BALANCE, blue: 1.5 }],
+      ['/preview/defaults', { ...freshDefaults(), quality: 55 }],
+      ['/preview/defaults', { ...freshDefaults(), quality: 55, max_rate: 24 }],
+    ])
+    expect([at.number('white_balance.blue'), at.number('quality'), at.number('max_rate')]).toEqual([
+      1.5, 55, 24,
+    ])
+    // Out of range, said at the field, and not sent.
+    await at.commit('quality', '0')
+    expect(at.field('quality').text()).toContain('below 1')
+    await at.commit('white_balance.red', '0')
+    expect(at.field('white_balance.red').text()).toContain('below 0.01')
+    expect(at.written()).toHaveLength(3)
+    // Changed elsewhere: told on the camera's socket.
+    at.world.balance = { red: 2, green: 1, blue: 1 }
+    at.tellProperty('/camera/white_balance')
+    await flushPromises()
+    expect(at.number('white_balance.red')).toBe(2)
+  })
+
+  it('shows a refused write at the field written, and only there', async () => {
+    const at = await tab((world) => {
+      world.refusingWrite['/camera/white_balance'] = 'blue: must be above 0'
+      world.refusingWrite['/preview/defaults'] = 'max_rate: must be above 0'
+    }, '/settings/camera')
+    await at.commit('white_balance.blue', '0.5')
+    expect(at.field('white_balance.blue').get('.error').text()).toBe('blue: must be above 0')
+    expect(at.field('white_balance.red').find('.error').exists()).toBe(false)
+    await at.commit('max_rate', '5')
+    expect(at.field('max_rate').get('.error').text()).toBe('max_rate: must be above 0')
+    expect(at.field('quality').find('.error').exists()).toBe(false)
+    expect(at.world.balance).toEqual(STARTED_BALANCE)
+    expect(at.world.defaults).toEqual(freshDefaults())
+  })
+
+  it('resets the balance for the light, and the defaults to the server’s own, each alone', async () => {
+    const at = await tab((world) => {
+      world.balance = { red: 2, green: 1, blue: 1 }
+      world.defaults = { ...freshDefaults(), quality: 30, max_rate: 5 }
+    }, '/settings/camera')
+    expect(at.group('balance').text()).toContain('for the light')
+    await at.press('reset', '[data-group="balance"]')
+    expect(at.sent()).toEqual([['/camera/balance_for_light', null]])
+    expect(['red', 'green', 'blue'].map((one) => at.number(`white_balance.${one}`))).toEqual([
+      LIGHT_BALANCE.red,
+      LIGHT_BALANCE.green,
+      LIGHT_BALANCE.blue,
+    ])
+    expect([at.number('quality'), at.number('max_rate')]).toEqual([30, 5])
+    await at.press('reset', '[data-group="defaults"]')
+    expect(at.asked).toContain('POST /preview/defaults/reset')
+    expect([at.number('quality'), at.number('max_rate')]).toEqual([80, 60])
+    expect(at.number('white_balance.red')).toBe(LIGHT_BALANCE.red)
+  })
+
+  it('says why a reset was refused, by its group, and holds both resets while one is asked', async () => {
+    let go = () => undefined as void
+    const at = await tab((world) => {
+      world.refusingReset['/camera/balance_for_light'] = 'the camera hasn’t started'
+      world.refusingReset['/preview/defaults/reset'] = 'the settings file is read-only'
+    }, '/settings/camera')
+    await at.press('reset', '[data-group="balance"]')
+    expect(at.group('balance').get('[role="alert"]').text()).toBe(
+      'refused: the camera hasn’t started',
+    )
+    expect(at.group('defaults').find('[role="alert"]').exists()).toBe(false)
+    await at.press('reset', '[data-group="defaults"]')
+    expect(at.group('defaults').get('[role="alert"]').text()).toContain('read-only')
+    expect(at.world.balance).toEqual(STARTED_BALANCE)
+    // A reset on its way holds both, and a new one clears the last refusal.
+    at.world.resetAfter = new Promise<void>((resolve) => (go = resolve))
+    await at.button('reset', '[data-group="balance"]').trigger('click')
+    await flushPromises()
+    const held = at.shown
+      .findAllComponents(Button)
+      .filter((one) => one.props('label') === 'reset')
+      .map((one) => one.attributes('disabled') !== undefined)
+    expect(held).toEqual([true, true])
+    expect(at.group('balance').find('[role="alert"]').exists()).toBe(false)
+    go()
+    await flushPromises()
+    expect(at.number('white_balance.red')).toBe(LIGHT_BALANCE.red)
+  })
+
+  it('says why a group can’t be read, and waits for it till then', async () => {
+    const at = await tab((world) => {
+      world.unreadProperty['/preview/defaults'] = 'no preview'
+    }, '/settings/camera')
+    expect(at.group('defaults').get('[role="alert"]').text()).toBe('camera unread: no preview')
+    expect(at.group('defaults').find('[data-field]').exists()).toBe(false)
+    expect(at.number('white_balance.green')).toBe(1)
+    const other = await tab((world) => {
+      world.unreadProperty['/camera/white_balance'] = 'no camera'
+    }, '/settings/camera')
+    expect(other.group('balance').get('[role="alert"]').text()).toBe('camera unread: no camera')
+    expect(other.group('balance').find('[data-field]').exists()).toBe(false)
+    expect(other.number('quality')).toBe(80)
+  })
+})
+
+describe('the Stage section', () => {
+  it('shows the speed, writes it as committed, says why it was refused, and resets it', async () => {
+    const at = await tab((world) => {
+      world.speed = 7_500
+    }, '/settings/stage')
+    expect(at.number('speed')).toBe(7_500)
+    expect(at.field('speed').get('.hint').text()).toBe('speed 1 to 100000')
+    await at.commit('speed', '200000')
+    expect(at.field('speed').text()).toContain('above 100000')
+    expect(at.written()).toEqual([])
+    await at.commit('speed', '12000')
+    expect(at.written()).toEqual([['/stage/speed', 12_000]])
+    expect(at.world.speed).toBe(12_000)
+    at.world.refusingWrite['/stage/speed'] = 'a scan holds the stage'
+    await at.commit('speed', '15000')
+    expect(at.field('speed').get('.error').text()).toBe('a scan holds the stage')
+    expect(at.world.speed).toBe(12_000)
+    await at.press('reset', '[data-section="stage"]')
+    expect(at.asked).toContain('POST /stage/speed/reset')
+    expect(at.number('speed')).toBe(OWN_SPEED)
+    expect(at.field('speed').find('.error').exists()).toBe(false)
+  })
+
+  it('says why the reset was refused, or the speed can’t be read', async () => {
+    const at = await tab((world) => {
+      world.speed = 9_000
+      world.refusingReset['/stage/speed/reset'] = 'a scan holds the stage'
+    }, '/settings/stage')
+    await at.press('reset', '[data-section="stage"]')
+    expect(at.field('speed').get('.error').text()).toBe('a scan holds the stage')
+    expect(at.number('speed')).toBe(9_000)
+    // While a reset is asked, another waits.
+    let go = () => undefined as void
+    at.world.resetAfter = new Promise<void>((resolve) => (go = resolve))
+    await at.button('reset', '[data-section="stage"]').trigger('click')
+    await flushPromises()
+    expect(at.button('reset', '[data-section="stage"]').attributes('disabled')).toBeDefined()
+    expect(at.field('speed').find('.error').exists()).toBe(false)
+    go()
+    await flushPromises()
+    expect(at.button('reset', '[data-section="stage"]').attributes('disabled')).toBeUndefined()
+    expect(at.number('speed')).toBe(OWN_SPEED)
+    const unread = await tab((world) => {
+      world.unreadProperty['/stage/speed'] = 'no stage'
+    }, '/settings/stage')
+    expect(unread.shown.get('[data-section="stage"] [role="alert"]').text()).toBe(
+      'stage unread: no stage',
+    )
   })
 })

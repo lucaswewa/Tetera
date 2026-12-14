@@ -1,7 +1,8 @@
-// Covers: src/features/theme/, src/features/dev/, src/host/, src/ui/theme.ts, src/ui/icons.ts, src/ui/Icon.vue, src/app/, index.html
-// The look in Chromium (ADR-0037): the theme and the accent chosen in the gallery, applied and
-// kept over a reload; System following the computer while the page is open; the first frame
-// in the kept theme with the app's script held back; and nothing fetched but the app's files.
+// Covers: src/features/theme/, src/features/settings/SettingsTab.vue, src/features/dev/, src/host/, src/ui/theme.ts, src/ui/icons.ts, src/ui/Icon.vue, src/app/, index.html
+// The look in Chromium (ADR-0037): the theme and the accent chosen in the Settings tab's Display
+// section (P4.11a′), applied and kept over a reload, the gallery drawn in it, and reset to the
+// app's own, kept too; System following the computer while the page is open; the first frame in
+// the kept theme with the app's script held back; and nothing fetched but the app's files.
 
 import { readFileSync } from 'node:fs'
 import type { Page, Route } from '@playwright/test'
@@ -38,15 +39,18 @@ async function drawn(page: Page, scheme: Scheme, accent: Accent): Promise<string
 
 const root = (page: Page) => page.evaluate(() => ({ ...document.documentElement.dataset }))
 
-test('the theme and the accent chosen in the gallery are drawn, and kept over a reload', async ({
+test('the theme and the accent chosen in Settings are drawn, kept over a reload, and reset', async ({
   page,
   server,
 }) => {
   const fetched: string[] = []
   page.on('request', (request) => fetched.push(request.url()))
   await page.emulateMedia({ colorScheme: 'light' })
-  await page.goto('/#/dev/gallery')
-  await expect(page.getByRole('heading', { level: 1, name: 'Gallery' })).toBeVisible()
+  await page.goto('/#/settings/display')
+  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 2, name: 'Display' })).toBeVisible()
+  const reset = page.locator('[data-section="display"]').getByRole('button', { name: 'Reset' })
+  await expect(reset).toBeDisabled()
   expect(await root(page)).toEqual({ accent: 'magenta' })
   expect(await drawn(page, 'light', 'magenta')).toEqual([])
 
@@ -61,6 +65,12 @@ test('the theme and the accent chosen in the gallery are drawn, and kept over a 
   expect(await root(page)).toEqual({ theme: 'dark', accent: 'fern' })
   expect(await drawn(page, 'dark', 'fern')).toEqual([])
 
+  // The gallery, drawn in the look chosen, with no chooser of its own now.
+  await page.goto('/#/dev/gallery')
+  await expect(page.getByRole('heading', { level: 1, name: 'Gallery' })).toBeVisible()
+  await expect(page.getByLabel('Theme')).toHaveCount(0)
+  expect(await drawn(page, 'dark', 'fern')).toEqual([])
+
   // Every icon drawn, one to each name the gallery lists (its unit test holds the list to the
   // registry), and none fetched: nothing but the app's own files.
   const names = await page.locator('.icons code').count()
@@ -69,13 +79,26 @@ test('the theme and the accent chosen in the gallery are drawn, and kept over a 
   const own = new URL(server.url).origin
   expect(fetched.length).toBeGreaterThan(2)
   expect(fetched.filter((url) => new URL(url).origin !== own || url.endsWith('.svg'))).toEqual([])
+
+  // Reset: the app's own look, and kept so over a reload.
+  await page.getByRole('link', { name: 'The look is chosen in Settings, under Display.' }).click()
+  await expect(reset).toBeEnabled()
+  await reset.click()
+  await expect(page.getByLabel('Theme')).toHaveValue('system')
+  await expect(page.getByLabel('Accent')).toHaveValue('magenta')
+  expect(await root(page)).toEqual({ accent: 'magenta' })
+  await expect(reset).toBeDisabled()
+  await page.reload()
+  await expect(page.getByLabel('Accent')).toHaveValue('magenta')
+  expect(await root(page)).toEqual({ accent: 'magenta' })
+  expect(await drawn(page, 'light', 'magenta')).toEqual([])
 })
 
 test('System follows the computer while the page is open, and a theme named does not', async ({
   page,
 }) => {
   await page.emulateMedia({ colorScheme: 'light' })
-  await page.goto('/#/dev/gallery')
+  await page.goto('/#/settings/display')
   await expect(page.getByText('In use: light')).toBeVisible()
   await page.emulateMedia({ colorScheme: 'dark' })
   await expect(page.getByText('In use: dark')).toBeVisible()
@@ -94,7 +117,7 @@ test('System follows the computer while the page is open, and a theme named does
 
 test("the first frame is in the kept look, with the app's script held back", async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' })
-  await page.goto('/#/dev/gallery')
+  await page.goto('/#/settings/display')
   await page.getByLabel('Theme').selectOption('dark')
   await page.getByLabel('Accent').selectOption('hunter')
 
@@ -113,6 +136,6 @@ test("the first frame is in the kept look, with the app's script held back", asy
 
   holding = false
   for (const route of held) await route.continue()
-  await expect(page.getByRole('heading', { level: 1, name: 'Gallery' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible()
   expect(await drawn(page, 'dark', 'hunter')).toEqual([])
 })

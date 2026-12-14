@@ -52,7 +52,7 @@ describe('the app', () => {
 })
 
 describe("the app's look", () => {
-  it('is applied from the start, and the gallery chooses it', async () => {
+  it("is applied from the start, and the Settings tab's Display section chooses it", async () => {
     const kept = new Map([['tetera.look', '{"theme":"dark","accent":"fern"}']])
     const root = document.createElement('html')
     const app = createTeteraApp(
@@ -71,14 +71,17 @@ describe("the app's look", () => {
     document.body.append(mounted)
     app.mount(mounted)
     const router = app.config.globalProperties.$router
-    await router.push('/dev/gallery')
-    // The chooser is loaded when first shown.
+    await router.push('/settings/display')
+    // The chooser is loaded when first shown, with the tab.
     const theme = await vi.waitFor(() => {
       const select = mounted.querySelector('select')
       if (select === null) throw new Error('the chooser is still loading')
       return select
     })
-    expect(mounted.querySelector('h1')?.textContent).toBe(en.gallery.title)
+    expect(mounted.querySelector('main h1')?.textContent).toBe(en.tabs.settings.title)
+    expect(mounted.querySelector('[data-section="display"] h2')?.textContent).toBe(
+      en.settings.section.display,
+    )
     expect(theme?.value).toBe('dark')
     theme.value = 'light'
     theme.dispatchEvent(new Event('change'))

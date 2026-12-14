@@ -43,7 +43,7 @@ export const TABS: readonly Tab[] = [
     name: 'settings',
     icon: 'settings',
     place: 'bottom',
-    page: () => import('../features/settings/SettingsTab.vue'),
+    page: () => import('./SettingsRoute.vue'),
   },
   {
     name: 'logging',

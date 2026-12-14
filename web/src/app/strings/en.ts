@@ -395,6 +395,7 @@ export default {
     themes: { system: 'As the computer is', light: 'Light', dark: 'Dark' },
     schemes: { light: 'light', dark: 'dark' },
     inUse: 'In use: {scheme}',
+    reset: 'Reset',
     accents: {
       magenta: 'Magenta',
       amaranth: 'Amaranth purple',
@@ -917,7 +918,7 @@ export default {
     overlays: 'What floats',
     schemas: 'Forms from schemas',
     intro: 'Every token, read from the stylesheet, every accent, and every icon.',
-    look: 'The look',
+    look: 'The look is chosen in Settings, under Display.',
     colours: 'Colours',
     accents: 'Accents',
     hover: 'Under the pointer',
@@ -1259,7 +1260,7 @@ export default {
   // The Settings tab (P4.11a).
   settings: {
     sections: 'Sections',
-    section: { system: 'System' },
+    section: { system: 'System', display: 'Display', camera: 'Camera', stage: 'Stage' },
     reading: 'Reading the settings.',
     unread: "The settings can't be read: {why}",
     apply: 'Apply',
@@ -1274,6 +1275,35 @@ export default {
       filter: 'Log filter',
       filterHint:
         "In force now: {now}. The configuration's: {configured}. As RUST_LOG takes it, such as info,tetera_api=debug.",
+    },
+    display: {
+      about:
+        'How the app looks, kept by this browser. Reset goes back to the theme of the computer and the magenta accent.',
+    },
+    camera: {
+      about:
+        "The white balance the live view applies, and what each page's live view starts from. Each is taken at once and kept by the server.",
+      reading: "Reading the camera's settings.",
+      unread: "They can't be read: {why}",
+      refused: 'Refused: {why}',
+      balance: 'White balance',
+      channels: { red: 'Red', green: 'Green', blue: 'Blue' },
+      balanceReset: "Reset balances it for the light's colour temperature as it is now.",
+      defaults: "The live view's defaults",
+      quality: 'JPEG quality',
+      range: '{min} to {max}',
+      rate: 'Most frames a second',
+      rateHint: '{min} to {max}; fewer if the camera is slower.',
+      defaultsReset:
+        "Reset goes back to the server's own: a quality of 80, and 60 frames a second.",
+    },
+    stage: {
+      about:
+        'How fast the stage moves when a move names no speed. Taken at once, and kept by the server.',
+      reading: "Reading the stage's speed.",
+      unread: "It can't be read: {why}",
+      speed: 'Speed, µm/s',
+      speedHint: "{min} to {max}. Reset goes back to the server's own, 5000.",
     },
     restart: {
       needed: 'A restart is needed',

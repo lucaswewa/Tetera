@@ -1,16 +1,13 @@
 <script setup lang="ts">
 // The developer's gallery, `#/dev/gallery` (ADR-0037): every token, found by reading the
-// stylesheet, so a new one shows here unlisted; the accents, the type, and every icon. The
-// look's chooser comes from the app, as one feature doesn't import another.
-import type { Component } from 'vue'
+// stylesheet, so a new one shows here unlisted; the accents, the type, and every icon. The look
+// is chosen in the Settings tab's Display section (P4.11a′), and the gallery shows it as chosen.
 import { useI18n } from 'vue-i18n'
 import { isColour, readRules, rootTokens } from '../../ui/css'
 import Icon from '../../ui/Icon.vue'
 import { ICON_NAMES } from '../../ui/icons'
 import { ACCENTS } from '../../ui/theme'
 import tokensCss from '../../ui/tokens.css?raw'
-
-defineProps<{ chooser?: Component }>()
 
 const { t } = useI18n()
 const tokens = rootTokens(readRules(tokensCss))
@@ -34,10 +31,9 @@ const swatch = (name: string) => ({ background: `var(${name})` })
       <a href="#/dev/gallery/schemas">{{ t('gallery.schemas') }}</a>
     </p>
 
-    <section v-if="chooser">
-      <h2>{{ t('gallery.look') }}</h2>
-      <component :is="chooser" />
-    </section>
+    <p class="look">
+      <a href="#/settings/display">{{ t('gallery.look') }}</a>
+    </p>
 
     <section>
       <h2>{{ t('gallery.colours') }}</h2>

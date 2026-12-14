@@ -1180,3 +1180,20 @@ The owner runs this. The agent ran it once at P4.08c′, from a script driving C
 - [ ] Stop the server by its id — expect 8315 free, the page's console quiet, and in the log no warnings or errors.
 - [ ] `cargo test -p tetera-api --lib -- settings:: kept::` and `npx vitest run src/features/settings src/api/power.test.ts` in `web/` — expect all passed.
 - [ ] **Broken on purpose:** in `crates/tetera-api/src/settings.rs`, make `set_roots` set both roots, the one not given to none, as it did before — expect `settings::tests`' two root tests to fail, the root not given cleared. Put it back.
+
+## P4.11a′: Settings: the display, the camera and the stage
+
+- **Prerequisites:** the server built, `cargo build -p tetera-server`; the app built, `npm run build` in `web/`.
+- [ ] A server on 8316, its data root fresh, serving `web/dist`, power as dry runs, its process's id kept.
+- [ ] In Chromium, `#/settings/display` — expect *Settings*, its sections *System*, *Display*, *Camera* and *Stage*, *Display* current, and *Reset* disabled, the look the app's own. Choose *Dark* and *Harbor blue* — expect them drawn at once, and *Reset* enabled; reload — expect them kept.
+- [ ] Open `#/dev/gallery` — expect no chooser, the gallery drawn in the look chosen, and a link, *The look is chosen in Settings, under Display.*, back to the section. *Reset* there — expect the computer's theme and *Magenta*, *Reset* disabled, and the same after a reload.
+- [ ] Start the camera streaming, and open *Camera* — expect the white balance to three places, as `GET /camera/white_balance` has it, and the live view's defaults, quality 80 and 60 frames a second.
+- [ ] Set *Blue* to 1.2, *JPEG quality* to 40 and *Most frames a second* to 5, each by Enter — expect each in `/camera/white_balance` and `/preview/defaults` at once, the rest of each as it was. Type 0 in *JPEG quality* — expect *At least 1* at the field, and nothing sent.
+- [ ] In a second tab, `#/control` — expect the live view's line to say *quality 40*.
+- [ ] Set the light to 5,500 K, and *Reset* the white balance — expect a balance for the cooler light, with less blue than the start's, shown and in `/camera/white_balance`. *Reset* the defaults — expect 80 and 60, and the live view's line *quality 80*.
+- [ ] Open *Stage* — expect the speed, 5000, and its hint. Set 12000 — expect it in `/stage/speed` and in the Control tab's pane. Start a dark calibration of 400 frames and set 9000 while it runs — expect it taken, the job still running; cancel the job. *Reset* — expect 5000.
+- [ ] `PUT /preview/defaults` with a quality of 0, or a rate of 0, and `PUT /camera/white_balance` with a gain of 0 — expect each a 422 naming the field, nothing changed, and the live view still drawing.
+- [ ] Set the speed to 7000; stop the server by its id and start it again in the same folder — expect the balance, the defaults and the speed as set, in the API and in the sections.
+- [ ] Stop the server by its id — expect 8316 free, the page's console quiet, and in the log no warnings or errors.
+- [ ] `cargo test -p tetera-api --lib -- the_white_balance_is_balanced defaults_and_a_balance` and `npx vitest run src/features/settings src/features/theme src/features/dev` in `web/` — expect all passed.
+- [ ] **Broken on purpose:** in `web/src/features/settings/StageSection.vue`, make the reset read the speed instead of posting `/stage/speed/reset` — expect the Stage section's two tests of its reset to fail, the speed left. Put it back.
