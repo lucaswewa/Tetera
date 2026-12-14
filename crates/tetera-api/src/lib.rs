@@ -7,6 +7,8 @@
 //! - [`system`]: the `system` Thing, what Tetera runs on.
 //! - [`simulation`]: the `simulation` Thing, the sample and imperfections on demand.
 //! - [`camera`], [`stage`], [`objective`] and [`illumination`]: the device Things.
+//! - [`kept`]: a device Thing's state kept across a restart: the objective, the light, the
+//!   camera's settings.
 //! - [`preview`]: the `preview` Thing, the live preview's stream (ADR-0019).
 //! - [`media`]: Tetera's own routes: the preview as MJPEG, the `live-view` page, and a
 //!   dataset's thumbnail.
@@ -43,6 +45,7 @@ pub mod host;
 pub mod illumination;
 pub mod instrument;
 pub mod jobs;
+pub mod kept;
 pub mod logs;
 pub mod media;
 pub mod objective;

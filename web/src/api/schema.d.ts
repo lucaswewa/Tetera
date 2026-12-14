@@ -4291,6 +4291,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings/changed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Each change to the settings: the settings as they are now.
+         * @description ## Each change to the settings: the settings as they are now.
+         *
+         *     Each change to the settings: the settings as they are now.
+         *
+         *     Server-sent events: each event's data, as JSON in a `data:` line, following this schema:
+         *
+         *     ```json
+         *     {
+         *       "$ref": "#/components/schemas/settings_changed_data"
+         *     }
+         *     ```
+         */
+        get: operations["subscribe_event_settings_changed_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/settings/set_log_filter": {
         parameters: {
             query?: never;
@@ -4305,11 +4335,11 @@ export interface paths {
         get: operations["list_invocations_settings_set_log_filter_get"];
         put?: never;
         /**
-         * Sets the log filter, as `RUST_LOG` takes it, such as `info,tetera_api=debug`: in force
-         * @description ## Sets the log filter, as `RUST_LOG` takes it, such as `info,tetera_api=debug`: in force
+         * Sets the log filter, as `RUST_LOG` takes it, such as `info,tetera_api=debug`, or `null`
+         * @description ## Sets the log filter, as `RUST_LOG` takes it, such as `info,tetera_api=debug`, or `null`
          *
-         *     Sets the log filter, as `RUST_LOG` takes it, such as `info,tetera_api=debug`: in force
-         *     at once, and kept. Refused if it isn't one.
+         *     Sets the log filter, as `RUST_LOG` takes it, such as `info,tetera_api=debug`, or `null`
+         *     for the configuration's: in force at once, and kept. Refused if it isn't one.
          *
          *     ## Important note
          *
@@ -4340,7 +4370,7 @@ export interface paths {
          * @description ## Sets the data root, the scratch root, or both, each absolute, or `null` for the
          *
          *     Sets the data root, the scratch root, or both, each absolute, or `null` for the
-         *     configuration's: kept, and taken at the next start.
+         *     configuration's; a root left out is left as it is. Kept, and taken at the next start.
          *
          *     ## Important note
          *
@@ -4361,11 +4391,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The settings as kept, the file they are in, the log filter in force, the roots the
-         * @description ## The settings as kept, the file they are in, the log filter in force, the roots the
+         * The settings as kept, the file they are in, the log filter in force and the
+         * @description ## The settings as kept, the file they are in, the log filter in force and the
          *
-         *     The settings as kept, the file they are in, the log filter in force, the roots the
-         *     server runs with, and whether a root the settings name takes a restart.
+         *     The settings as kept, the file they are in, the log filter in force and the
+         *     configuration's, the roots the server runs with, and every change that waits for the
+         *     next start, with its reason.
          */
         get: operations["get_property_settings_settings_get"];
         put?: never;
@@ -4408,6 +4439,26 @@ export interface paths {
          * @description The invocations of each action of `settings`, newest first (`queryallactions`).
          */
         get: operations["query_all_actions_settings_actions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Subscribe All Events
+         * @description Server-sent events: every event of `settings`, named after it (`subscribeallevents`).
+         */
+        get: operations["subscribe_all_events_settings_events_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -10038,8 +10089,59 @@ export interface components {
             log: components["schemas"]["LogRecordModel"][];
             error?: components["schemas"]["ProblemDetails"] | null;
         };
+        /** @description The settings, and what they make of the server. */
+        settings_changed_data: {
+            /** @description The settings as kept. */
+            settings: {
+                /**
+                 * @description Where Tetera keeps its files.
+                 * @default {
+                 *       "root": null,
+                 *       "scratch": null
+                 *     }
+                 */
+                data: {
+                    /** @description The data root, over the configuration's, from the next start. */
+                    root?: string | null;
+                    /** @description The scratch root, over the configuration's, from the next start. */
+                    scratch?: string | null;
+                };
+                /**
+                 * @description Logging.
+                 * @default {
+                 *       "filter": null
+                 *     }
+                 */
+                log: {
+                    /** @description The filter, over the configuration's, as `RUST_LOG` takes it. */
+                    filter?: string | null;
+                };
+            };
+            /** @description The file they are kept in. */
+            file: string;
+            /** @description The log filter in force now. */
+            log_filter: string;
+            /** @description The data root the server runs with now. */
+            data_root: string;
+            /** @description The scratch root the server runs with now. */
+            scratch_root: string;
+            /** @description The log filter the configuration gives, which a reset goes back to. */
+            log_filter_configured: string;
+            /**
+             * @description Every change that waits for the next start, and why: a root changed since this start,
+             *     and each extension whose next start differs from this one's. Empty, none does.
+             */
+            restart_needed: {
+                /** @description What waits. */
+                what: "data_root" | "scratch_root" | "extension";
+                /** @description The extension's id, for an extension's change. */
+                extension?: string | null;
+                /** @description Why, in words. */
+                why: string;
+            }[];
+        };
         settings_set_log_filter_input: {
-            filter: string;
+            filter?: string | null;
         };
         /** @description The settings, and what they make of the server. */
         settings_set_log_filter_output: {
@@ -10077,8 +10179,20 @@ export interface components {
             data_root: string;
             /** @description The scratch root the server runs with now. */
             scratch_root: string;
-            /** @description Whether a root the settings name takes a restart to take. */
-            restart_needed: boolean;
+            /** @description The log filter the configuration gives, which a reset goes back to. */
+            log_filter_configured: string;
+            /**
+             * @description Every change that waits for the next start, and why: a root changed since this start,
+             *     and each extension whose next start differs from this one's. Empty, none does.
+             */
+            restart_needed: {
+                /** @description What waits. */
+                what: "data_root" | "scratch_root" | "extension";
+                /** @description The extension's id, for an extension's change. */
+                extension?: string | null;
+                /** @description Why, in words. */
+                why: string;
+            }[];
         };
         settings_set_log_filter_invocation: {
             status: components["schemas"]["InvocationStatus"];
@@ -10096,8 +10210,17 @@ export interface components {
             log: components["schemas"]["LogRecordModel"][];
             error?: components["schemas"]["ProblemDetails"] | null;
         };
+        /**
+         * @description What `set_roots` changes: each root given, a path or `null` for the configuration's; a root
+         *     not given is left as it is.
+         */
         settings_set_roots_input: {
+            /** @description The data root, absolute, or `null` for the configuration's; left out, it is unchanged. */
             data?: string | null;
+            /**
+             * @description The scratch root, absolute, or `null` for the configuration's; left out, it is
+             *     unchanged.
+             */
             scratch?: string | null;
         };
         /** @description The settings, and what they make of the server. */
@@ -10136,8 +10259,20 @@ export interface components {
             data_root: string;
             /** @description The scratch root the server runs with now. */
             scratch_root: string;
-            /** @description Whether a root the settings name takes a restart to take. */
-            restart_needed: boolean;
+            /** @description The log filter the configuration gives, which a reset goes back to. */
+            log_filter_configured: string;
+            /**
+             * @description Every change that waits for the next start, and why: a root changed since this start,
+             *     and each extension whose next start differs from this one's. Empty, none does.
+             */
+            restart_needed: {
+                /** @description What waits. */
+                what: "data_root" | "scratch_root" | "extension";
+                /** @description The extension's id, for an extension's change. */
+                extension?: string | null;
+                /** @description Why, in words. */
+                why: string;
+            }[];
         };
         settings_set_roots_invocation: {
             status: components["schemas"]["InvocationStatus"];
@@ -10191,8 +10326,20 @@ export interface components {
             data_root: string;
             /** @description The scratch root the server runs with now. */
             scratch_root: string;
-            /** @description Whether a root the settings name takes a restart to take. */
-            restart_needed: boolean;
+            /** @description The log filter the configuration gives, which a reset goes back to. */
+            log_filter_configured: string;
+            /**
+             * @description Every change that waits for the next start, and why: a root changed since this start,
+             *     and each extension whose next start differs from this one's. Empty, none does.
+             */
+            restart_needed: {
+                /** @description What waits. */
+                what: "data_root" | "scratch_root" | "extension";
+                /** @description The extension's id, for an extension's change. */
+                extension?: string | null;
+                /** @description Why, in words. */
+                why: string;
+            }[];
         };
         /** @description The actions, and whether the server makes every one a dry run. */
         power_actions_value: {
@@ -17604,6 +17751,26 @@ export interface operations {
             };
         };
     };
+    subscribe_event_settings_changed_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Server-sent events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+        };
+    };
     list_invocations_settings_set_log_filter_get: {
         parameters: {
             query?: never;
@@ -17787,6 +17954,26 @@ export interface operations {
                     "application/json": {
                         [key: string]: components["schemas"]["InvocationSummary"][];
                     };
+                };
+            };
+        };
+    };
+    subscribe_all_events_settings_events_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Server-sent events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
                 };
             };
         };

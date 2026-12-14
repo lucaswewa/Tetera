@@ -107,7 +107,16 @@ pub fn run(cli: &Cli) -> ExitCode {
         }
     };
     let logs = match tetera_log::init(&config.log) {
-        Ok(logs) => logs,
+        // What a reset goes back to: the configuration's filter, as `RUST_LOG` would leave it.
+        Ok(logs) => match &config.log_filter_configured {
+            Some(configured) => {
+                let rust_log = std::env::var("RUST_LOG").ok();
+                let directives =
+                    tetera_log::config::filter_directives(configured, rust_log.as_deref());
+                logs.with_configured(directives)
+            }
+            None => logs,
+        },
         Err(e) => {
             eprintln!("tetera-server: logging: {e}");
             return ExitCode::from(2);
@@ -178,7 +187,7 @@ pub fn with_settings(mut config: Config) -> Result<Config> {
     let (settings, from) = tetera_api::settings::migrate(&settings_folder(&config))?;
     config.settings_migrated_from = from;
     if let Some(filter) = settings.log.filter {
-        config.log.filter = filter;
+        config.log_filter_configured = Some(std::mem::replace(&mut config.log.filter, filter));
     }
     // A scratch root neither names stays the data root's, wherever that is.
     if let Some(scratch) = settings.data.scratch {
@@ -374,6 +383,7 @@ mod tests {
         assert_eq!(same.data, config.data);
         assert_eq!(same.log.filter, config.log.filter);
         assert_eq!(same.settings_folder, None);
+        assert_eq!(same.log_filter_configured, None);
         // Version 0's file: migrated, its old self kept, and taken.
         let folder = settings_folder(&config);
         std::fs::create_dir_all(&folder).unwrap();
@@ -390,6 +400,11 @@ mod tests {
         assert_eq!(moved.settings_migrated_from, Some(0));
         assert_eq!(moved.data.root, moved_to);
         assert_eq!(moved.log.filter, "debug");
+        // The configuration's filter kept, for the settings' reset to go back to (P4.11a).
+        assert_eq!(
+            moved.log_filter_configured.as_deref(),
+            Some(config.log.filter.as_str())
+        );
         assert_eq!(
             moved.settings_folder,
             Some(folder.clone()),

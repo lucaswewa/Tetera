@@ -10,6 +10,7 @@ use crate::tests::{Scratch, invoke};
 use serde_json::json;
 use std::sync::Arc;
 use teta_wot::testing::TestClient;
+use tetera_ext::installed::{Pending, Side};
 
 fn some() -> Settings {
     Settings {
@@ -142,7 +143,8 @@ async fn the_settings_thing_applies_the_filter_at_once_keeps_the_roots_and_both_
             json!({ "data": { "root": null, "scratch": null }, "log": { "filter": null } })
         );
         assert_eq!(view["log_filter"], "info");
-        assert_eq!(view["restart_needed"], false);
+        assert_eq!(view["log_filter_configured"], "info");
+        assert_eq!(view["restart_needed"], json!([]));
         assert_eq!(
             view["data_root"],
             scratch.0.join("data").to_string_lossy().as_ref()
@@ -178,7 +180,18 @@ async fn the_settings_thing_applies_the_filter_at_once_keeps_the_roots_and_both_
         assert_eq!(logs.filter(), "debug");
         // The roots, for the next start.
         let set = invoke(&client, "/settings/set_roots", json!({ "data": elsewhere })).await;
-        assert_eq!(set["output"]["restart_needed"], true, "{set}");
+        assert_eq!(
+            set["output"]["restart_needed"],
+            json!([{
+                "what": "data_root",
+                "why": format!(
+                    "The data root moves to {} at the next start: it is {} now.",
+                    elsewhere.display(),
+                    scratch.0.join("data").display()
+                )
+            }]),
+            "{set}"
+        );
         assert_eq!(
             set["output"]["data_root"],
             scratch.0.join("data").to_string_lossy().as_ref()
@@ -205,7 +218,7 @@ async fn the_settings_thing_applies_the_filter_at_once_keeps_the_roots_and_both_
         elsewhere.to_string_lossy().as_ref()
     );
     assert_eq!(
-        view["restart_needed"], true,
+        view["restart_needed"][0]["what"], "data_root",
         "this server still runs on its own roots"
     );
     let shown = client.get("/preview/defaults").await.json();
@@ -213,7 +226,207 @@ async fn the_settings_thing_applies_the_filter_at_once_keeps_the_roots_and_both_
         (&shown["width"], &shown["quality"]),
         (&json!(320), &json!(60))
     );
-    // Set back to the configuration's: no restart needed.
-    let back = invoke(&client, "/settings/set_roots", json!({})).await;
-    assert_eq!(back["output"]["restart_needed"], false, "{back}");
+    // Nothing given changes nothing.
+    let same = invoke(&client, "/settings/set_roots", json!({})).await;
+    assert_eq!(
+        same["output"]["settings"]["data"]["root"],
+        elsewhere.to_string_lossy().as_ref()
+    );
+    // Set back to the configuration's: this start took the other, so a restart is still needed.
+    let back = invoke(&client, "/settings/set_roots", json!({ "data": null })).await;
+    assert_eq!(back["output"]["settings"]["data"]["root"], json!(null));
+    assert_eq!(
+        back["output"]["restart_needed"][0]["why"],
+        format!(
+            "The data root goes back to the configuration's at the next start: it is {} now.",
+            scratch.0.join("data").display()
+        ),
+        "{back}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_root_changes_alone_the_filter_goes_back_to_the_configurations_and_each_change_is_told() {
+    let scratch = Scratch::new();
+    let logs = LogHandle::detached(64, "info").with_configured("warn");
+    let client = served(&scratch, logs.clone()).await;
+    let mut changes = client.events("/settings/changed").await;
+    let mut next = async || {
+        changes
+            .next_within(std::time::Duration::from_secs(10))
+            .await
+            .expect("a change")
+    };
+    let data = scratch.0.join("moved/data");
+    let spare = scratch.0.join("moved/scratch");
+    // One root, then the other: the first kept.
+    let set = invoke(&client, "/settings/set_roots", json!({ "data": data })).await;
+    assert_eq!(set["status"], "completed", "{set}");
+    assert_eq!(next().await, set["output"]);
+    let set = invoke(&client, "/settings/set_roots", json!({ "scratch": spare })).await;
+    let view = &set["output"];
+    assert_eq!(
+        view["settings"]["data"],
+        json!({ "root": data, "scratch": spare })
+    );
+    let waits: Vec<_> = view["restart_needed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["what"].clone())
+        .collect();
+    assert_eq!(waits, [json!("data_root"), json!("scratch_root")]);
+    assert_eq!(next().await, *view);
+    // The scratch root back to the configuration's, the data root left.
+    let set = invoke(&client, "/settings/set_roots", json!({ "scratch": null })).await;
+    assert_eq!(
+        set["output"]["settings"]["data"],
+        json!({ "root": data, "scratch": null })
+    );
+    assert_eq!(next().await, set["output"]);
+    // A filter, then none: the configuration's, which the handle was told is `warn`.
+    let set = invoke(
+        &client,
+        "/settings/set_log_filter",
+        json!({ "filter": "debug" }),
+    )
+    .await;
+    assert_eq!(set["output"]["log_filter"], "debug", "{set}");
+    assert_eq!(next().await["log_filter"], "debug");
+    let reset = invoke(&client, "/settings/set_log_filter", json!({})).await;
+    assert_eq!(reset["output"]["settings"]["log"]["filter"], json!(null));
+    assert_eq!(reset["output"]["log_filter"], "warn", "{reset}");
+    assert_eq!(reset["output"]["log_filter_configured"], "warn");
+    assert_eq!(logs.filter(), "warn");
+    assert_eq!(next().await["log_filter"], "warn");
+    // A refusal is told of nothing, and changes nothing.
+    let bad = invoke(
+        &client,
+        "/settings/set_roots",
+        json!({ "data": "relative" }),
+    )
+    .await;
+    assert!(bad["error"].to_string().contains("isn't absolute"), "{bad}");
+    assert_eq!(
+        changes
+            .next_within(std::time::Duration::from_millis(300))
+            .await,
+        None
+    );
+    // A root it doesn't know is refused before it runs.
+    let unknown = client
+        .post_json("/settings/set_roots", Some(&json!({ "logs": "/x" })))
+        .await;
+    assert_eq!(unknown.status, 422, "{}", unknown.json());
+    client.stop().await;
+}
+
+fn pending(id: &str, now: Side, next: Side) -> Pending {
+    Pending {
+        id: id.to_owned(),
+        now,
+        next,
+    }
+}
+
+#[test]
+fn the_reasons_to_restart_name_each_root_and_extension_that_waits() {
+    let roots = Roots::make(
+        std::env::temp_dir().join("tetera-reasons/data"),
+        std::env::temp_dir().join("tetera-reasons/scratch"),
+    )
+    .unwrap();
+    let at = |p: &str| Some(PathBuf::from(p));
+    let data = |root: Option<PathBuf>, scratch: Option<PathBuf>| DataSettings { root, scratch };
+    let whys = |kept: DataSettings, took: DataSettings, pending: &[Pending]| {
+        restart_reasons(&kept, &took, &roots, pending)
+            .into_iter()
+            .map(|r| r.why)
+            .collect::<Vec<_>>()
+    };
+    let none = data(None, None);
+    // Nothing kept, nothing taken: nothing waits.
+    assert!(whys(none.clone(), none.clone(), &[]).is_empty());
+    // Kept and taken, the server on it: nothing waits.
+    let running = data(Some(roots.data.clone()), Some(roots.scratch.clone()));
+    assert!(whys(running.clone(), running.clone(), &[]).is_empty());
+    // Moved since this start; back to the configuration's; and a root a start didn't take.
+    let here = roots.data.display();
+    assert_eq!(
+        whys(data(at("/new"), None), none.clone(), &[]),
+        [format!(
+            "The data root moves to /new at the next start: it is {here} now."
+        )]
+    );
+    assert_eq!(
+        whys(none.clone(), data(None, at("/old")), &[]),
+        [format!(
+            "The scratch root goes back to the configuration's at the next start: it is {} now.",
+            roots.scratch.display()
+        )]
+    );
+    assert_eq!(
+        whys(data(at("/new"), None), data(at("/new"), None), &[]).len(),
+        1,
+        "the server runs elsewhere"
+    );
+    // Each extension's change, after the roots.
+    let load = |v: &str| Some((v.to_owned(), Outcome::Load));
+    let reasons = restart_reasons(
+        &data(at("/new"), None),
+        &none,
+        &roots,
+        &[
+            pending("a", None, load("1.0.0")),
+            pending("b", load("1.0.0"), load("2.0.0")),
+            pending(
+                "c",
+                load("1.0.0"),
+                Some(("1.0.0".into(), Outcome::Disabled)),
+            ),
+            pending("d", load("1.0.0"), None),
+            pending(
+                "e",
+                Some(("1.0.0".into(), Outcome::Disabled)),
+                Some(("1.0.0".into(), Outcome::Failed("no library".into()))),
+            ),
+            pending("f", load("1.0.0"), Some(("1.0.0".into(), Outcome::Removed))),
+        ],
+    );
+    let told: Vec<_> = reasons
+        .iter()
+        .map(|r| (r.what, r.extension.as_deref(), r.why.as_str()))
+        .collect();
+    assert_eq!(told[0].0, Waits::DataRoot);
+    assert_eq!(
+        &told[1..],
+        [
+            (
+                Waits::Extension,
+                Some("a"),
+                "a 1.0.0 is installed: it loads at the next start."
+            ),
+            (
+                Waits::Extension,
+                Some("b"),
+                "b 2.0.0 replaces 1.0.0: it loads at the next start."
+            ),
+            (
+                Waits::Extension,
+                Some("c"),
+                "c is disabled at the next start."
+            ),
+            (Waits::Extension, Some("d"), "d is gone at the next start."),
+            (
+                Waits::Extension,
+                Some("e"),
+                "e can't load: no library at the next start."
+            ),
+            (
+                Waits::Extension,
+                Some("f"),
+                "f is removed at the next start."
+            ),
+        ]
+    );
 }

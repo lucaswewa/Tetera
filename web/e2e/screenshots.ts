@@ -638,6 +638,13 @@ async function sliced(page: Page) {
 }
 
 const PAGES: Record<string, Record<string, Shot>> = {
+  'p4.11a': {
+    // The System section: the data folder kept for the next start, the restart it needs said
+    // with its reason; the log filter in force, the scratch folder the configuration's.
+    system: { route: '#/settings/system', then: (page) => settingsKept(page, false) },
+    // The restart asked of Power: what it would run, a dry run.
+    restart: { route: '#/settings/system', then: (page) => settingsKept(page, true) },
+  },
   'p4.10d5': {
     // Recognition's summary to be made: the capture and its result offered, the result chosen.
     make: { route: '#/reports', then: (page) => making(page, false) },
@@ -2354,6 +2361,23 @@ async function making(page: Page, made: boolean) {
   await page.locator('[data-made][data-state="succeeded"]').nth(1).waitFor({ timeout: 60_000 })
   await closeNotices(page)
   await page.getByRole('link', { name: 'See the report' }).first().focus()
+}
+
+/** The settings with a data folder kept for the next start and a log filter in force, and the
+ * restart asked for, if `asking`. */
+async function settingsKept(page: Page, asking: boolean): Promise<void> {
+  await online(page)
+  await act(page, '/settings/set_roots', { data: '/srv/tetera/data' })
+  await act(page, '/settings/set_log_filter', { filter: 'info,tetera_api=debug' })
+  const restart = page.locator('[data-panel="restart"]')
+  await restart.waitFor()
+  // In force, as the field says: its example names the same, so the start of its hint.
+  await page
+    .locator('[data-field="filter"] .hint', { hasText: 'In force now: info,tetera_api=debug.' })
+    .waitFor()
+  if (!asking) return void (await restart.getByRole('button').focus())
+  await restart.getByRole('button', { name: 'Restart Tetera…' }).click()
+  await page.getByRole('alertdialog').locator('code').first().waitFor()
 }
 
 /** The phases whose pictures run the fixture extension's workflow. */

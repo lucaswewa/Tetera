@@ -10,6 +10,7 @@ import { TABS } from './tabs'
 const ADDRESSES: Partial<Record<string, string>> = {
   gallery: 'gallery/:dataset?',
   workspace: 'workspace/:recipe?',
+  settings: 'settings/:section?',
 }
 
 /** The app's router, on the page's hash unless `history` is given. */
@@ -23,7 +24,7 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
         children: [
           { path: '', redirect: { name: 'control' } },
           // The Gallery's, at a dataset's own address (P4.07b's link; P4.08a opens it); the
-          // Workspace's, at a recipe's (P4.09a′).
+          // Workspace's, at a recipe's (P4.09a′); the Settings', at a section's (P4.11a).
           ...TABS.map((tab) => ({
             path: ADDRESSES[tab.name] ?? tab.name,
             name: tab.name,

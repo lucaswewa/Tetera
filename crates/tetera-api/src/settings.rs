@@ -4,6 +4,11 @@
 //! - **the data and scratch roots,** taken at the next start;
 //! - **the log filter,** taken at once, and at the next start.
 //!
+//! What waits for the next start is listed with its reason (P4.11a): a root changed since this
+//! start took it, and each extension whose next start differs from this one's. The log filter
+//! goes back to the configuration's, and each root is changed alone, the other left as it is.
+//! Each change is told by the `changed` event.
+//!
 //! The display defaults are the preview's, `preview/defaults`, which teta-wot keeps in the same
 //! folder (P1.14b). A settings file the server reads is migrated to the newest version and
 //! written back, the old one kept beside it; one from a newer Tetera is refused.
@@ -27,11 +32,14 @@
 use crate::error;
 use anyhow::Context;
 use schemars::JsonSchema;
+use serde::Deserializer;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use teta_wot::prelude::*;
 use tetera_core::{Error, Result};
+use tetera_ext::installed::{Pending, Side};
+use tetera_ext::{Extensions, Outcome};
 use tetera_log::LogHandle;
 
 /// The settings' file, in the settings folder.
@@ -213,6 +221,125 @@ fn check_root(name: &str, root: &Option<PathBuf>) -> Result<()> {
     }
 }
 
+/// What waits for the next start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Waits {
+    /// The data root.
+    DataRoot,
+    /// The scratch root.
+    ScratchRoot,
+    /// An extension: installed, changed, enabled, disabled or removed.
+    Extension,
+}
+
+/// A change that waits for the next start, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct RestartReason {
+    /// What waits.
+    pub what: Waits,
+    /// The extension's id, for an extension's change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extension: Option<String>,
+    /// Why, in words.
+    pub why: String,
+}
+
+/// A root's reason to restart: none if `kept` is what this start took, `took`, and the server
+/// runs on it, `running`.
+fn root_reason(
+    what: Waits,
+    name: &str,
+    kept: &Option<PathBuf>,
+    took: &Option<PathBuf>,
+    running: &Path,
+) -> Option<RestartReason> {
+    let elsewhere = kept.as_deref().is_some_and(|root| root != running);
+    if kept == took && !elsewhere {
+        return None;
+    }
+    let next = match kept {
+        Some(root) => format!("moves to {}", root.display()),
+        None => "goes back to the configuration's".to_owned(),
+    };
+    Some(RestartReason {
+        what,
+        extension: None,
+        why: format!(
+            "The {name} root {next} at the next start: it is {} now.",
+            running.display()
+        ),
+    })
+}
+
+/// What an extension does at a start, in words.
+fn does(outcome: &Outcome) -> String {
+    match outcome {
+        Outcome::Load => "loads".to_owned(),
+        Outcome::Disabled => "is disabled".to_owned(),
+        Outcome::Removed => "is removed".to_owned(),
+        Outcome::Failed(why) => format!("can't load: {why}"),
+    }
+}
+
+/// An extension's pending change, as a reason to restart.
+fn extension_reason(pending: &Pending) -> RestartReason {
+    let id = &pending.id;
+    fn side(s: &Side) -> Option<(&str, &Outcome)> {
+        s.as_ref()
+            .map(|(version, outcome)| (version.as_str(), outcome))
+    }
+    let why = match (side(&pending.now), side(&pending.next)) {
+        (_, None) => format!("{id} is gone at the next start."),
+        (None, Some((version, outcome))) => format!(
+            "{id} {version} is installed: it {} at the next start.",
+            does(outcome)
+        ),
+        (Some((was, _)), Some((version, outcome))) if was != version => format!(
+            "{id} {version} replaces {was}: it {} at the next start.",
+            does(outcome)
+        ),
+        (Some(_), Some((_, outcome))) => format!("{id} {} at the next start.", does(outcome)),
+    };
+    RestartReason {
+        what: Waits::Extension,
+        extension: Some(id.clone()),
+        why,
+    }
+}
+
+/// Every change that waits for the next start, and why: the roots `kept`, against those this
+/// start took, `took`, which the server runs on, `running`; then each extension's `pending`
+/// change.
+pub fn restart_reasons(
+    kept: &DataSettings,
+    took: &DataSettings,
+    running: &crate::server::Roots,
+    pending: &[Pending],
+) -> Vec<RestartReason> {
+    let roots = [
+        root_reason(
+            Waits::DataRoot,
+            "data",
+            &kept.root,
+            &took.root,
+            &running.data,
+        ),
+        root_reason(
+            Waits::ScratchRoot,
+            "scratch",
+            &kept.scratch,
+            &took.scratch,
+            &running.scratch,
+        ),
+    ];
+    roots
+        .into_iter()
+        .flatten()
+        .chain(pending.iter().map(extension_reason))
+        .collect()
+}
+
 /// What the `settings` Thing works with, found when it starts.
 #[derive(Clone)]
 struct Parts {
@@ -220,14 +347,50 @@ struct Parts {
     logs: LogHandle,
     /// The roots the server runs with now.
     running: crate::server::Roots,
+    /// The roots the settings named as this start took them.
+    took: DataSettings,
+    /// The extensions, for their pending changes, if the server has them.
+    extensions: Option<Arc<Extensions>>,
 }
 
 /// The settings.
 #[derive(Thing)]
 pub struct SettingsThing {
+    /// Each change to the settings: the settings as they are now.
+    #[event]
+    changed: Event<SettingsView>,
     parts: OnceLock<Parts>,
     /// The settings as kept, guarded so two changes don't cross.
     kept: Mutex<Option<Settings>>,
+}
+
+/// `Some` of what a field holds, even `null`: for a field whose absence means "unchanged".
+fn given<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
+}
+
+/// What `set_roots` changes: each root given, a path or `null` for the configuration's; a root
+/// not given is left as it is.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RootsChange {
+    /// The data root, absolute, or `null` for the configuration's; left out, it is unchanged.
+    #[serde(
+        default,
+        deserialize_with = "given",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "Option<PathBuf>")]
+    pub data: Option<Option<PathBuf>>,
+    /// The scratch root, absolute, or `null` for the configuration's; left out, it is
+    /// unchanged.
+    #[serde(
+        default,
+        deserialize_with = "given",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "Option<PathBuf>")]
+    pub scratch: Option<Option<PathBuf>>,
 }
 
 /// The settings, and what they make of the server.
@@ -243,8 +406,11 @@ pub struct SettingsView {
     pub data_root: PathBuf,
     /// The scratch root the server runs with now.
     pub scratch_root: PathBuf,
-    /// Whether a root the settings name takes a restart to take.
-    pub restart_needed: bool,
+    /// The log filter the configuration gives, which a reset goes back to.
+    pub log_filter_configured: String,
+    /// Every change that waits for the next start, and why: a root changed since this start,
+    /// and each extension whose next start differs from this one's. Empty, none does.
+    pub restart_needed: Vec<RestartReason>,
 }
 
 impl SettingsThing {
@@ -264,22 +430,31 @@ impl SettingsThing {
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
             .unwrap_or_default();
-        let differs =
-            |set: &Option<PathBuf>, running: &Path| set.as_deref().is_some_and(|p| p != running);
-        let restart_needed = differs(&settings.data.root, &parts.running.data)
-            || differs(&settings.data.scratch, &parts.running.scratch);
+        // An extension's pending changes that can't be read aren't a reason to fail.
+        let pending = parts
+            .extensions
+            .as_ref()
+            .and_then(|e| {
+                e.pending()
+                    .inspect_err(
+                        |e| tracing::warn!(error = %e, "the extensions' changes won't read"),
+                    )
+                    .ok()
+            })
+            .unwrap_or_default();
         Ok(SettingsView {
             file: parts.folder.join(FILE),
             log_filter: parts.logs.filter(),
             data_root: parts.running.data.clone(),
             scratch_root: parts.running.scratch.clone(),
-            restart_needed,
+            log_filter_configured: parts.logs.configured().to_owned(),
+            restart_needed: restart_reasons(&settings.data, &parts.took, &parts.running, &pending),
             settings,
         })
     }
 
-    /// Changes the settings as `change` says, checks them, applies the log filter at once,
-    /// and keeps them.
+    /// Changes the settings as `change` says, checks them, applies the log filter at once, or
+    /// the configuration's if there is none, keeps them, and tells of them.
     fn change(&self, change: impl FnOnce(&mut Settings)) -> Result<SettingsView> {
         let parts = self.parts()?;
         {
@@ -292,13 +467,16 @@ impl SettingsThing {
                 tetera_log::check_filter(filter)?;
             }
             save(&parts.folder, &settings)?;
-            if let Some(filter) = &settings.log.filter {
-                parts.logs.set_filter(filter)?;
-            }
+            let filter = settings.log.filter.as_deref();
+            parts
+                .logs
+                .set_filter(filter.unwrap_or(parts.logs.configured()))?;
             *kept = Some(settings);
         }
         tracing::info!("the settings changed");
-        self.view()
+        let view = self.view()?;
+        self.changed.emit(view.clone());
+        Ok(view)
     }
 }
 
@@ -321,41 +499,48 @@ impl SettingsThing {
         if let Some(filter) = &settings.log.filter {
             logs.set_filter(filter)?;
         }
+        let took = settings.data.clone();
         *self.kept.lock().unwrap_or_else(PoisonError::into_inner) = Some(settings);
         let _ = self.parts.set(Parts {
             folder,
             logs: (*logs).clone(),
             running: (*roots).clone(),
+            took,
+            extensions: server.service::<Extensions>(),
         });
         Ok(())
     }
 
-    /// The settings as kept, the file they are in, the log filter in force, the roots the
-    /// server runs with, and whether a root the settings name takes a restart.
+    /// The settings as kept, the file they are in, the log filter in force and the
+    /// configuration's, the roots the server runs with, and every change that waits for the
+    /// next start, with its reason.
     #[property]
     async fn settings(&self) -> Result<SettingsView, PropertyError> {
         self.view().map_err(|e| error::property(e, None))
     }
 
-    /// Sets the log filter, as `RUST_LOG` takes it, such as `info,tetera_api=debug`: in force
-    /// at once, and kept. Refused if it isn't one.
+    /// Sets the log filter, as `RUST_LOG` takes it, such as `info,tetera_api=debug`, or `null`
+    /// for the configuration's: in force at once, and kept. Refused if it isn't one.
     #[action(global_lock = false)]
-    async fn set_log_filter(&self, filter: String) -> Result<SettingsView, ActionError> {
-        self.change(|s| s.log.filter = Some(filter))
+    async fn set_log_filter(
+        &self,
+        #[param(default)] filter: Option<String>,
+    ) -> Result<SettingsView, ActionError> {
+        self.change(|s| s.log.filter = filter)
             .map_err(error::action)
     }
 
     /// Sets the data root, the scratch root, or both, each absolute, or `null` for the
-    /// configuration's: kept, and taken at the next start.
+    /// configuration's; a root left out is left as it is. Kept, and taken at the next start.
     #[action(global_lock = false)]
-    async fn set_roots(
-        &self,
-        #[param(default)] data: Option<PathBuf>,
-        #[param(default)] scratch: Option<PathBuf>,
-    ) -> Result<SettingsView, ActionError> {
+    async fn set_roots(&self, #[input] roots: RootsChange) -> Result<SettingsView, ActionError> {
         self.change(|s| {
-            s.data.root = data;
-            s.data.scratch = scratch;
+            if let Some(data) = roots.data {
+                s.data.root = data;
+            }
+            if let Some(scratch) = roots.scratch {
+                s.data.scratch = scratch;
+            }
         })
         .map_err(error::action)
     }

@@ -1913,6 +1913,87 @@
         }
       },
       "events": {}
+    },
+    "settings": {
+      "id": "urn:uuid:ae5f70c1-8402-5137-8dc1-8c5e65251cd3",
+      "title": "SettingsThing",
+      "description": "The settings.",
+      "forms": [
+        {
+          "href": "/settings/properties",
+          "op": ["readallproperties"]
+        },
+        {
+          "href": "/settings/actions",
+          "op": ["queryallactions"]
+        },
+        {
+          "href": "/settings/events",
+          "op": ["subscribeallevents", "unsubscribeallevents"],
+          "subprotocol": "sse"
+        }
+      ],
+      "properties": {
+        "settings": {
+          "description": "The settings as kept, the file they are in, the log filter in force and the\nconfiguration's, the roots the server runs with, and every change that waits for the\nnext start, with its reason.",
+          "title": "The settings as kept, the file they are in, the log filter in force and the",
+          "writeOnly": false,
+          "readOnly": true,
+          "forms": [
+            {
+              "href": "/settings/settings",
+              "op": ["readproperty"]
+            }
+          ]
+        }
+      },
+      "actions": {
+        "set_log_filter": {
+          "description": "Sets the log filter, as `RUST_LOG` takes it, such as `info,tetera_api=debug`, or `null`\nfor the configuration's: in force at once, and kept. Refused if it isn't one.",
+          "title": "Sets the log filter, as `RUST_LOG` takes it, such as `info,tetera_api=debug`, or `null`",
+          "forms": [
+            {
+              "href": "/settings/set_log_filter",
+              "op": ["invokeaction"]
+            },
+            {
+              "href": "/action_invocations/{id}",
+              "op": ["queryaction", "cancelaction"]
+            }
+          ]
+        },
+        "set_roots": {
+          "description": "Sets the data root, the scratch root, or both, each absolute, or `null` for the\nconfiguration's; a root left out is left as it is. Kept, and taken at the next start.",
+          "title": "Sets the data root, the scratch root, or both, each absolute, or `null` for the",
+          "forms": [
+            {
+              "href": "/settings/set_roots",
+              "op": ["invokeaction"]
+            },
+            {
+              "href": "/action_invocations/{id}",
+              "op": ["queryaction", "cancelaction"]
+            }
+          ]
+        }
+      },
+      "events": {
+        "changed": {
+          "description": "Each change to the settings: the settings as they are now.",
+          "title": "Each change to the settings: the settings as they are now.",
+          "forms": [
+            {
+              "href": "/settings/changed",
+              "op": ["subscribeevent", "unsubscribeevent"],
+              "subprotocol": "sse"
+            },
+            {
+              "href": "ws://localhost:8311/settings/ws",
+              "op": ["subscribeevent"]
+            }
+          ]
+        }
+      }
     }
   }
 }

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approvals:** P4.01 to P4.05 of 2026-12-09, with the owner's answers on merging, specs and npm packages, and the agent's to Q74–Q81; P4.06 to P4.12 of 2026-12-11, with the owner's answers on specs, checkpoints and three libraries (OpenSeadragon, VTK.js and Playwright's Firefox), and the agent's to Q82–Q94 |
-| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and twenty-six more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″, P4.07b′, P4.07c′, P4.08a′, P4.08a″, P4.08b′, P4.08b″, P4.08c′, P4.09a′, P4.09a″, P4.09a‴, P4.09b′, P4.10a′, P4.10a″, P4.10b′, P4.10c′, P4.10c″, P4.10c‴, P4.10d′, P4.10d″, P4.10d‴ and P4.10d⁗, and one added for what a manual run found, P4.07b″: forty-nine. Seventy in all |
+| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and twenty-eight more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″, P4.07b′, P4.07c′, P4.08a′, P4.08a″, P4.08b′, P4.08b″, P4.08c′, P4.09a′, P4.09a″, P4.09a‴, P4.09b′, P4.10a′, P4.10a″, P4.10b′, P4.10c′, P4.10c″, P4.10c‴, P4.10d′, P4.10d″, P4.10d‴, P4.10d⁗ and P4.11a′, and one added for what a manual run found, P4.07b″: fifty. Seventy-one in all |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.13](../implementation-plan.md#613-the-frontend-m4) gives the design, its [§9](../implementation-plan.md#milestone-4-frontend) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | For P4.06 to P4.12: M4 as merged to P4.05b″ (`0e8dbaa`), the cancel race (`c55f83a`) and the scans on a debug server (`e501e45`), and surveys of the server for what the tabs need. For P4.01 to P4.05: M3 as merged (`5b45dc8`); [M3's retrospective](../m3/retrospective.md), how estimates went and what M4 inherits; [M1's](../m1/retrospective.md#what-later-milestones-inherit) and [M2's](../m2/retrospective.md) hand-offs to M4; OScope's documents on its app (its ADRs 0014, 0038–0049 and 0059, `look.md`, its M2 notes and retrospective), read for their ideas under ADR-0002 |
 
@@ -56,7 +56,7 @@ Surveys of the server found what a browser app lacks, on 2026-12-09 for P4.01 to
 | The node catalogue untyped in the OpenAPI document; a check's problems are text | The recipe editor | P4.09a, P4.09a′, P4.09a″, P4.09a‴ |
 | No annotations kept for the user, no measurements of saved data | Measurements | P4.10a |
 | No reports beyond an extension's Markdown | Reports | P4.10d to P4.10d⁗ |
-| A restart needed is said in two places; the log filter can't go back to the configuration's; changing one root clears the other; the instrument's state is lost at a restart | Settings | P4.11a |
+| A restart needed is said in two places; the log filter can't go back to the configuration's; changing one root clears the other; the instrument's state is lost at a restart | Settings | P4.11a, P4.11a′ |
 | The log's tail can lose records; About has neither the build nor the licences | Logging, About | P4.11c |
 | Power isn't refused during a hardware job | Power | P4.11d |
 
@@ -184,8 +184,9 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.10d″](#p410d-templates-and-the-job) | Templates, and the job | P4.10d′ | 970 | 1,260 | G1, G1w |
 | [P4.10d‴](#p410d-templates-edited) | Templates edited | P4.10d″ | 1,500 | 1,950 | G1, G1w |
 | [P4.10d⁗](#p410d-reports-made-seen-and-printed) | Reports made, seen and printed | P4.10d‴ | 1,380 | 1,795 | G1, G1w |
-| [P4.11a](#p411a-settings-the-system-the-display-and-the-instruments) | Settings: the system, the display and the instrument's | P4.10d⁗ | 1,300 | 1,690 | G1, G1w |
-| [P4.11b](#p411b-calibrations-wizard-the-simulator-and-extensions) | Calibration's wizard, the simulator, and extensions | P4.11a | 1,450 | 1,885 | G1, G1w |
+| [P4.11a](#p411a-settings-the-servers-part-and-the-system) | Settings: the server's part, and the system | P4.10d⁗ | 1,190 | 1,545 | G1, G1w |
+| [P4.11a′](#p411a-settings-the-display-the-camera-and-the-stage) | Settings: the display, the camera and the stage | P4.11a | 730 | 950 | G1, G1w |
+| [P4.11b](#p411b-calibrations-wizard-the-simulator-and-extensions) | Calibration's wizard, the simulator, and extensions | P4.11a′ | 1,450 | 1,885 | G1, G1w |
 | [P4.11c](#p411c-logging-and-about) | Logging, and About | P4.11b | 950 | 1,235 | G1, G1w |
 | [P4.11d](#p411d-power-and-checkpoint-g) | Power, and Checkpoint G | P4.11c | 650 | 845 | G1, G1w |
 | [P4.12a](#p412a-workflow-tests-keyboard-paths-and-firefox) | Workflow tests, keyboard paths and Firefox | P4.11d | 1,180 | 1,535 | G1, G1w, G2 (the gates' code) |
@@ -1413,7 +1414,7 @@ The plan's ADR for reports, 0041, becomes part of ADR-0044, the workspace's, and
 
 - The camera's ROI (P4.06a′).
 - Auto exposure and auto white balance: the server has no routine for them yet.
-- The preview's look (black, white, gamma), which stays the preview's defaults (P4.11a).
+- The preview's look (black, white, gamma), which stays the preview's defaults (P4.11a′).
 
 **Try it.** `cargo xtask app`, the Control tab, streaming: set the exposure; the frames brighten within a second, and a second browser shows the new exposure.
 
@@ -3360,17 +3361,18 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 
 ---
 
-## P4.11a: Settings: the system, the display and the instrument's
+## P4.11a: Settings: the server's part, and the system
 
 | | |
 |---|---|
-| Changes | `tetera-api` (`settings.rs`, the camera's, objective's and light's kept), `tetera-server`; `web/`: `features/settings/`, `features/theme/` |
+| Changes | `tetera-api` (`settings.rs`; `kept.rs`, the camera's, objective's and light's state kept), `tetera-server`; `web/`: `features/settings/` |
 | Depends on | P4.10d⁗ |
 | ADRs | — |
 | Gates | G1, G1w |
-| First estimate | code 650 (the server's part 250: one restart needed with its reasons, the log filter back to the configuration's, a root changed alone, the instrument's state kept; the tab and its sections 400) · tests 650 (the server's 250; units 200; specs 200) · examples 0 · docs-as-code 0 · glue 0 = **1,300** (1,690 at ×1.3) |
+| First estimate | code 650 (the server's part 250: one restart needed with its reasons, the log filter back to the configuration's, a root changed alone, the instrument's state kept; the tab and its sections 400) · tests 650 (the server's 250; units 200; specs 200) · examples 0 · docs-as-code 0 · glue 0 = **1,300** (1,690 at ×1.3), for the whole |
+| Second estimate | code 590 (the server's part 290: the reasons a restart is needed, the roots' and each extension's pending change, 60; the log filter back to the configuration's, the configuration's kept through the start, 45; a root changed alone 25; a `changed` event 20; a Thing's state kept in its folder, `kept.rs`, 60; the camera's, the objective's and the light's kept and put back at the start 80; the tab, its list of sections, 60; the System section, the folders, the log filter and the restart with its reasons, through Power's confirmation, 160; strings 50; glue 30) · tests 600 (the server's 300: the reasons, the filter's reset, a root alone, the event, `kept.rs`, the instrument's state across a restart in the same folder; units 160; specs 110; pictures 30) · examples 0 · docs-as-code 0 · glue 0 = **1,190** (1,545 at ×1.3) |
 
-**Goal.** Tetera's settings changed in the Settings tab, and a change that waits for a restart said so, with the restart offered.
+**Goal.** Tetera's settings that the server keeps changed in the Settings tab, a change that waits for a restart said so with its reasons and the restart offered, and the instrument's state kept across a restart.
 
 **Scope.**
 
@@ -3378,26 +3380,19 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
   - `settings.restart_needed` gathers every change that waits for a restart: the roots, and the extensions' pending changes. Each comes with its reason.
   - `set_log_filter(null)` goes back to the configuration's.
   - `set_roots` changes only the root it is given. Today it clears the other.
-  - The objective fitted, the light, and the live view's camera settings are kept across a restart.
+  - The objective fitted, the light, and the live view's camera settings are kept across a restart, each Thing's in its own folder, and put back once its device has started.
   - A `changed` event when a setting changes.
-- **The Settings tab:** sections in a list:
+- **The Settings tab:** its sections in a list, and the first:
   - **System:**
     - the data and scratch folders, applied at the next start;
     - the log filter, with its reset;
-    - the restart needed, with its reasons and *Restart*, through Power's confirmation (P4.11d).
-  - **Display:**
-    - the theme and the accent, moved from the developer's gallery;
-    - a reset.
+    - the restart needed, with its reasons and *Restart*, through Power's confirmation, which P4.11d's tab shares.
 
-    They are kept in the browser, as today.
-  - **Camera:** the white balance and the live view's defaults, each with its reset.
-  - **Stage:** the speed, with its reset.
-  - Calibration, the simulator and extensions come in P4.11b.
-
-**Ideas from OScope.** Its W8.1: a change waiting for a restart flagged, and the restart offered; display preferences reset to defaults; a list of sections.
+**Ideas from OScope.** Its W8.1: a change waiting for a restart flagged, and the restart offered; a list of sections.
 
 **Out of scope.**
 
+- The display, the camera and the stage's sections (P4.11a′); calibration, the simulator and extensions (P4.11b).
 - The configuration file's own settings (`[server]`, `[simulator]`, `[jobs]`, `[python]`), read-only in About's details.
 - Exporting and importing settings.
 
@@ -3421,9 +3416,51 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
   - the filter's reset;
   - one root changed alone;
   - the instrument's state across a restart in the same folder.
-- **Units:** the sections; the resets.
-- **Specs against a server:** the log filter set and reset; the restart banner.
+- **Units:** the sections' list; the System section, its resets and the restart.
+- **Specs against a server:** the log filter set and reset; the restart banner, and the restart confirmed, a dry run.
 - **Broken on purpose:** `set_roots` clearing the other root again: its test fails.
+
+**Open questions.** None.
+
+---
+
+## P4.11a′: Settings: the display, the camera and the stage
+
+| | |
+|---|---|
+| Changes | `web/`: `features/settings/`, `features/theme/`, the developer's gallery |
+| Depends on | P4.11a |
+| ADRs | — |
+| Gates | G1, G1w |
+| Estimate | code 330 (the Display section, the theme and the accent moved from the developer's gallery, and a reset, 70; the Camera section, the white balance and the live view's defaults, each with its reset, 140; the Stage section, the speed and its reset, 50; strings 40; glue 30) · tests 400 (units 240; specs 120; pictures 40) · examples 0 · docs-as-code 0 · glue 0 = **730** (950 at ×1.3) |
+
+**Goal.** The rest of the Settings tab's sections: the display, kept in the browser, and the camera's and the stage's settings, kept by the server.
+
+**Scope.**
+
+- **Display:**
+  - the theme and the accent, moved from the developer's gallery;
+  - a reset.
+
+  They are kept in the browser, as today.
+- **Camera:** the white balance and the live view's defaults, each with its reset.
+- **Stage:** the speed, with its reset.
+
+**Ideas from OScope.** Its W8.1: display preferences reset to defaults.
+
+**Out of scope.** Calibration, the simulator and extensions (P4.11b).
+
+**Try it.** `cargo xtask app`, Settings: choose the dark theme and another accent, then reset them; set the stage's speed, then reset it.
+
+**Done when.**
+
+- Each section's settings are changed and reset in the tab.
+
+**Tests.**
+
+- **Units:** the sections; the resets.
+- **Specs against a server:** each section's setting changed and reset, kept after a reload; axe in both themes.
+- **Broken on purpose:** a reset that leaves the value: its tests fail.
 
 **Open questions.** None.
 
@@ -3434,7 +3471,7 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 | | |
 |---|---|
 | Changes | `tetera-api` (`calibration.rs`); `web/`: `features/calibration/`, `features/simulator/`, `features/extensions/`, `api/` (the package's upload) |
-| Depends on | P4.11a |
+| Depends on | P4.11a′ |
 | ADRs | — |
 | Gates | G1, G1w |
 | First estimate | code 750 (the wizard 300; the simulator's section 150; extensions and their upload 300) · tests 700 (units 250; specs 450) · examples 0 · docs-as-code 0 · glue 0 = **1,450** (1,885 at ×1.3) |

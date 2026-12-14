@@ -130,6 +130,15 @@ async fn an_upload_installs_a_package_for_the_next_start() {
         client.get("/extensions/pending").await.json(),
         json!([{ "id": ID, "now": null, "next": { "version": "1.2.3", "does": "load", "why": null } }])
     );
+    // A reason to restart, as the settings tell them (P4.11a).
+    assert_eq!(
+        client.get("/settings/settings").await.json()["restart_needed"],
+        json!([{
+            "what": "extension",
+            "extension": ID,
+            "why": format!("{ID} 1.2.3 is installed: it loads at the next start.")
+        }])
+    );
     // The same package again changes nothing.
     let (status, again) = upload(&client, bytes).await;
     assert_eq!((status, &again["changed"]), (200, &json!(false)), "{again}");

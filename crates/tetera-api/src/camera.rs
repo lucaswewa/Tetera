@@ -12,9 +12,12 @@
 //!   refused before the stream stops.
 //! - **A write while a hardware job runs** is refused, naming the job: a scan, a capture, an
 //!   autofocus, a calibration or a workflow sets the camera for itself (Q85).
+//! - **The configuration a person sets** through this Thing is kept, and set again at the next
+//!   start (P4.11a): the live view's, not what a job sets for itself.
 
 use crate::error;
 use crate::instrument::Instrument;
+use crate::kept::Kept;
 use anyhow::Context;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -89,6 +92,9 @@ pub struct CameraThing {
     bus: OnceLock<Arc<FrameBus>>,
     /// Itself, for the stream's sink to update its properties from the camera's thread.
     me: OnceLock<Weak<CameraThing>>,
+    /// The configuration as a person last set it, through this Thing, kept for the next start
+    /// (P4.11a): the live view's, not a scan's or a capture's.
+    kept: OnceLock<Kept<CameraConfig>>,
 }
 
 impl CameraThing {
@@ -144,10 +150,16 @@ impl CameraThing {
         let mut config = camera.config();
         change(&mut config);
         let sink = self.live_sink();
-        tokio::task::spawn_blocking(move || configure_live(camera.as_ref(), &config, sink))
-            .await
-            .map_err(|e| PropertyError::failed(anyhow::Error::from(e)))?
-            .map_err(|e| error::property(e, Some(&value)))
+        let taken = tokio::task::spawn_blocking(move || {
+            configure_live(camera.as_ref(), &config, sink).map(|()| camera.config())
+        })
+        .await
+        .map_err(|e| PropertyError::failed(anyhow::Error::from(e)))?
+        .map_err(|e| error::property(e, Some(&value)))?;
+        if let Some(kept) = self.kept.get() {
+            kept.keep(&taken);
+        }
+        Ok(())
     }
 
     /// Why the camera can't be set now: the hardware job running, if one is.
@@ -195,7 +207,7 @@ fn configure_live(
 
 #[thing_impl]
 impl CameraThing {
-    /// Finds the camera.
+    /// Finds the camera, and sets it as it was kept, if it was.
     #[on_start]
     async fn start(&self, ctx: ThingCtx) -> anyhow::Result<()> {
         let instrument = ctx
@@ -209,6 +221,15 @@ impl CameraThing {
             .context("the camera Thing isn't on the server")?;
         // Subscribed before the first reading, so no change falls between them.
         Self::follow(Arc::downgrade(ThingRef::thing(&me)), &camera)?;
+        let kept = Kept::<CameraConfig>::of(&ctx)?;
+        if let Some(config) = kept.read() {
+            let set = camera.clone();
+            let taken = tokio::task::spawn_blocking(move || set.configure(&config)).await?;
+            if let Err(e) = taken {
+                tracing::warn!(error = %e, "the camera can't be set as it was kept");
+            }
+        }
+        let _ = self.kept.set(kept);
         self.configured.set(Some(camera.config()))?;
         let _ = self.camera.set(camera);
         let _ = self.bus.set(instrument.bus.clone());

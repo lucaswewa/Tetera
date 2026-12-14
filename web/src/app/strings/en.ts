@@ -1256,6 +1256,38 @@ export default {
     calibration: '{objective}, version {version}',
     noCalibration: 'None',
   },
+  // The Settings tab (P4.11a).
+  settings: {
+    sections: 'Sections',
+    section: { system: 'System' },
+    reading: 'Reading the settings.',
+    unread: "The settings can't be read: {why}",
+    apply: 'Apply',
+    reset: 'Reset',
+    system: {
+      about: 'Where Tetera keeps its files, and what it logs.',
+      data: 'Data folder',
+      scratch: 'Scratch folder',
+      inUse: 'In use now: {path}.',
+      nextStart: 'The change is taken at the next start.',
+      configured: "The configuration's",
+      filter: 'Log filter',
+      filterHint:
+        "In force now: {now}. The configuration's: {configured}. As RUST_LOG takes it, such as info,tetera_api=debug.",
+    },
+    restart: {
+      needed: 'A restart is needed',
+      button: 'Restart Tetera…',
+      title: 'Restart Tetera?',
+      description:
+        "Tetera's service stops and starts again: the app loses the server for a moment, and a job running stops.",
+      dryRun: 'A dry run: the server only logs what it would run.',
+      runs: 'It runs:',
+      confirm: 'Restart',
+      done: 'Tetera is restarting.',
+      dryRunDone: 'A dry run: nothing restarted. The server logged what it would run.',
+    },
+  },
   thingsPage: {
     title: 'Things',
     connection: {

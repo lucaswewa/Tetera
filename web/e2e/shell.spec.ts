@@ -38,7 +38,7 @@ async function shown(page: Page, index: number) {
   await expect(heading(page)).toHaveText(title)
   await expect(heading(page)).toBeFocused()
   expect(new URL(page.url()).hash).toBe(`#/${path}`)
-  await expect(page.locator('nav a[aria-current="page"]')).toHaveText(label)
+  await expect(page.locator('nav.rail a[aria-current="page"]')).toHaveText(label)
   await expect(page).toHaveTitle(`${title} · Tetera`)
 }
 
@@ -124,7 +124,7 @@ test('the rail is 84 px wide, its tabs 64 px tall, the chosen filled; it fits 72
   await page.setViewportSize({ width: 1280, height: 720 })
   await page.goto('/#/control')
   await expect(heading(page)).toHaveText('Control and Live View')
-  const rail = page.locator('nav')
+  const rail = page.locator('nav.rail')
   expect((await rail.boundingBox())?.width).toBe(84)
   for (const link of await rail.locator('a').all()) {
     expect((await link.boundingBox())?.height).toBe(64)
