@@ -63,7 +63,10 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P4.10c′ | Slices, and a clipping box | Done | [P4.10c′](P4.10c2-slices-and-a-clipping-box.md) |
 | P4.10c″ | A depth map as a surface | Done | [P4.10c″](P4.10c3-a-depth-map-as-a-surface.md) |
 | P4.10c‴ | A depth map's profile | In review | [P4.10c‴](P4.10c4-a-depth-maps-profile.md) |
-| P4.10d | Reports | Not started | |
+| P4.10d | A report's page, and Markdown | Not started | |
+| P4.10d′ | Pictures and charts in a report | Not started | |
+| P4.10d″ | Templates, and the job | Not started | |
+| P4.10d‴ | The reports page | Not started | |
 | P4.11a | Settings: the system, the display and the instrument's | Not started | |
 | P4.11b | Calibration's wizard, the simulator, and extensions | Not started | |
 | P4.11c | Logging, and About | Not started | |
