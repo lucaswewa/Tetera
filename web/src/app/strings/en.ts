@@ -1257,10 +1257,70 @@ export default {
     calibration: '{objective}, version {version}',
     noCalibration: 'None',
   },
+  // Calibration's wizard (P4.11b).
+  calibration: {
+    objective: 'For the {name} objective.',
+    none: 'No objective is fitted: fit one in the Control tab, then calibrate it here.',
+    reading: 'Reading the steps.',
+    unread: "The steps can't be read: {why}",
+    steps: 'Steps',
+    part: { dark: 'Dark', flat: 'Flat field', pixel_size: 'Pixel size', colour: 'Colour' },
+    state: {
+      todo: 'Not done',
+      done: 'Done',
+      queued: 'Waiting its turn',
+      running: 'Running',
+      failed: 'Failed',
+      cancelled: 'Cancelled',
+    },
+    first: {
+      dark: "Nothing to load: the light is turned off, and on again after. Set the live view's exposure first, as the flat field will need it: with no slide, the field bright but under 90 % of full scale. A dark is for one exposure.",
+      flat: 'The blank field: no slide, or clear glass, the field bright but under 90 % of full scale. The dark first, at this exposure.',
+      pixel_size: 'A sample with texture, in focus: a section loaded, and autofocus run.',
+      colour: 'The colour chart, centred under the objective. The dark and the flat first.',
+      colourSimulated:
+        'The dark and the flat first. On the simulator, the colour chart is put under the objective for this step, and taken off after.',
+    },
+    found: {
+      dark: '{darks} darks, the newest from version {version}, {time}.',
+      flat: 'A flat field, from version {version}, {time}.',
+      pixel_size:
+        'A pixel is {pixel} µm at the sample, and the camera is turned {angle}°: from version {version}, {time}.',
+      colour:
+        'The white balance is {red}, {green}, {blue}, and the colours are within ΔE {error}: from version {version}, {time}.',
+    },
+    run: 'Run',
+    again: 'Run again',
+    retry: 'Retry',
+    starting: 'Starting…',
+    cancel: 'Cancel',
+    cancelling: 'Cancelling…',
+    progress: '{part}: how far it has got',
+    waits: 'Waiting for the instrument.',
+    failed: 'It failed: {why}',
+    cancelled: 'It was cancelled.',
+    refused: 'Refused: {why}',
+    allDone: 'Every step is done for this objective. Choose one to run it again.',
+    versions: {
+      title: 'Versions',
+      current: 'In use: version {version}, made {time}, with {parts}.',
+      none: 'No version yet for this objective.',
+      version: 'Version',
+      option: 'Version {version}, {time}: {parts}',
+      nothing: 'nothing',
+      use: 'Use this version',
+    },
+  },
   // The Settings tab (P4.11a).
   settings: {
     sections: 'Sections',
-    section: { system: 'System', display: 'Display', camera: 'Camera', stage: 'Stage' },
+    section: {
+      system: 'System',
+      display: 'Display',
+      camera: 'Camera',
+      stage: 'Stage',
+      calibration: 'Calibration',
+    },
     reading: 'Reading the settings.',
     unread: "The settings can't be read: {why}",
     apply: 'Apply',
@@ -1279,6 +1339,10 @@ export default {
     display: {
       about:
         'How the app looks, kept by this browser. Reset goes back to the theme of the computer and the magenta accent.',
+    },
+    calibration: {
+      about:
+        'The objective fitted calibrated step by step: each step is a job on the instrument, and makes a new version of its calibration, which the live view and datasets take from their next frame.',
     },
     camera: {
       about:

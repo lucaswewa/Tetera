@@ -1197,3 +1197,20 @@ The owner runs this. The agent ran it once at P4.08c′, from a script driving C
 - [ ] Stop the server by its id — expect 8316 free, the page's console quiet, and in the log no warnings or errors.
 - [ ] `cargo test -p tetera-api --lib -- the_white_balance_is_balanced defaults_and_a_balance` and `npx vitest run src/features/settings src/features/theme src/features/dev` in `web/` — expect all passed.
 - [ ] **Broken on purpose:** in `web/src/features/settings/StageSection.vue`, make the reset read the speed instead of posting `/stage/speed/reset` — expect the Stage section's two tests of its reset to fail, the speed left. Put it back.
+
+## P4.11b: Calibration's wizard
+
+- **Prerequisites:** the server built, `cargo build -p tetera-server`; the app built, `npm run build` in `web/`.
+- [ ] A server on 8317, its data root fresh, serving `web/dist`, its process's id kept.
+- [ ] In Chromium, `#/settings/calibration` — expect *Calibration* among the sections, *For the 20x objective.*, the steps *Dark*, *Flat field*, *Pixel size* and *Colour*, each *Not done*, *Dark* the place and shown, with the app's words for it, not the server's, and *No version yet for this objective.*
+- [ ] Set the live view's exposure to 8 ms (`PUT /camera/exposure`), so the blank field is under 90 % of full scale, and *Run* — expect the dark's progress and what it is doing, then *Done*, and the place on to *Flat field*.
+- [ ] Take the sample off (`simulation.unload`), and *Run* the flat field — expect *Done*, and the place on to *Pixel size*.
+- [ ] *Run* the pixel size over the bare glass — expect *Failed*, the job's reason, and *Retry*. Put a sample on (`simulation.load`, seed 7), and *Retry* — expect *Done*, and what it found, a pixel within 0.5 % of `simulation.truths`' for 20x.
+- [ ] *Run* the colour — expect the colour chart on the stage while it runs (`simulation.target`), and off once it ends; *Done*, the white balance and the colours' ΔE said, and *Every step is done for this objective.*
+- [ ] Choose *Dark*, *Run again*, and reload while it runs — expect the wizard at the dark, its progress shown, and *Done* after.
+- [ ] *Run again* and *Cancel* — expect *Cancelled*, *It was cancelled.*, and *Retry*, which runs it to *Done*.
+- [ ] Choose an older version and *Use this version* — expect it in use, its parts said, and the steps it lacks *Not done*; the newest again — expect every step *Done*.
+- [ ] Fit 10x (`PUT /objective/fitted`) — expect *For the 10x objective.*, every step *Not done*, and no version; fit 20x again — expect its steps as they were.
+- [ ] Stop the server by its id — expect 8317 free, the page's console quiet, and in the log no warnings or errors.
+- [ ] `npx vitest run src/features/calibration src/features/settings` in `web/` — expect all passed.
+- [ ] **Broken on purpose:** in `web/src/features/calibration/CalibrationWizard.vue`, keep the place in the page, the dark at first and then the step last run, instead of reading it from the server's steps and jobs — expect `e2e/calibration.spec.ts`' reload test to fail at its first check after the reload, the place the dark. Put it back.

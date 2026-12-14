@@ -1042,9 +1042,139 @@
           "readOnly": true,
           "title": "The fitted objective's current set: `null` without an objective, or before its first.",
           "writeOnly": false
+        },
+        "steps": {
+          "description": "The steps a calibration wizard follows, in order (for M4): each with what to load and\ndo first, the action it runs, and whether the fitted objective's current set has its\npart.",
+          "forms": [
+            {
+              "href": "/calibration/steps",
+              "op": ["readproperty"]
+            }
+          ],
+          "readOnly": true,
+          "title": "The steps a calibration wizard follows, in order (for M4): each with what to load and",
+          "writeOnly": false
+        },
+        "sets": {
+          "description": "Every objective's calibration versions, oldest first.",
+          "forms": [
+            {
+              "href": "/calibration/sets",
+              "op": ["readproperty"]
+            }
+          ],
+          "readOnly": true,
+          "title": "Every objective's calibration versions, oldest first.",
+          "writeOnly": false
         }
       },
-      "actions": {}
+      "actions": {
+        "dark": {
+          "description": "Master darks, as a hardware job: `frames` frames with the light off, 16 when not\ngiven, in the live view's configuration and in each of the camera's modes at 12 bits,\nso that a workflow's frame, binned or not, has its dark (P3.09a). Its result, the next\nversion and what the dark found. Refused at once without an objective fitted.",
+          "title": "Master darks, as a hardware job: `frames` frames with the light off, 16 when not",
+          "forms": [
+            {
+              "href": "/calibration/dark",
+              "op": ["invokeaction"]
+            },
+            {
+              "href": "/action_invocations/{id}",
+              "op": ["queryaction", "cancelaction"]
+            }
+          ],
+          "uriVariables": {
+            "id": {
+              "title": "Invocation ID",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        },
+        "flat": {
+          "description": "A master flat on the blank field, as a hardware job: `frames` frames, 16 when not\ngiven, `defocus` depths of field above focus, 3 when not given, less the current\nset's dark. Refused at once without an objective fitted; the job fails without a\ndark for the live view.",
+          "title": "A master flat on the blank field, as a hardware job: `frames` frames, 16 when not",
+          "forms": [
+            {
+              "href": "/calibration/flat",
+              "op": ["invokeaction"]
+            },
+            {
+              "href": "/action_invocations/{id}",
+              "op": ["queryaction", "cancelaction"]
+            }
+          ],
+          "uriVariables": {
+            "id": {
+              "title": "Invocation ID",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        },
+        "pixel_size": {
+          "description": "The pixel's size and the camera's rotation on a sample with texture, in focus, as a\nhardware job: moves of `distance_um`, a quarter of the field when not given. Refused\nat once without an objective fitted.",
+          "title": "The pixel's size and the camera's rotation on a sample with texture, in focus, as a",
+          "forms": [
+            {
+              "href": "/calibration/pixel_size",
+              "op": ["invokeaction"]
+            },
+            {
+              "href": "/action_invocations/{id}",
+              "op": ["queryaction", "cancelaction"]
+            }
+          ],
+          "uriVariables": {
+            "id": {
+              "title": "Invocation ID",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        },
+        "colour": {
+          "description": "White balance and the colour matrix on the colour chart, centred under the\nobjective, as a hardware job: each patch's middle `measured_um` µm, 100 when not\ngiven, less the current set's dark and divided by its flat. The chart is the\nsimulator's. Refused at once without an objective fitted; the job fails without a\ndark.",
+          "title": "White balance and the colour matrix on the colour chart, centred under the",
+          "forms": [
+            {
+              "href": "/calibration/colour",
+              "op": ["invokeaction"]
+            },
+            {
+              "href": "/action_invocations/{id}",
+              "op": ["queryaction", "cancelaction"]
+            }
+          ],
+          "uriVariables": {
+            "id": {
+              "title": "Invocation ID",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        },
+        "choose": {
+          "description": "Chooses `objective`'s current version, `version`, or its newest again when not\ngiven: the set the preview and datasets take from their next frame.",
+          "title": "Chooses `objective`'s current version, `version`, or its newest again when not",
+          "forms": [
+            {
+              "href": "/calibration/choose",
+              "op": ["invokeaction"]
+            },
+            {
+              "href": "/action_invocations/{id}",
+              "op": ["queryaction", "cancelaction"]
+            }
+          ],
+          "uriVariables": {
+            "id": {
+              "title": "Invocation ID",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        }
+      }
     },
     "datasets": {
       "id": "urn:uuid:edb2a9ba-284f-5428-8070-3c9809f750de",
@@ -2044,6 +2174,94 @@
               "op": ["subscribeevent"]
             }
           ]
+        }
+      }
+    },
+    "simulation": {
+      "id": "urn:uuid:8c7013ef-7336-5e27-9693-1f5912e387da",
+      "title": "Simulation",
+      "description": "The simulation: the sample on the stage, and imperfections on demand.",
+      "forms": [
+        {
+          "href": "/simulation/properties",
+          "op": ["readallproperties"]
+        },
+        {
+          "href": "/simulation/properties",
+          "op": ["observeallproperties", "unobserveallproperties"],
+          "subprotocol": "sse"
+        },
+        {
+          "href": "/simulation/actions",
+          "op": ["queryallactions"]
+        }
+      ],
+      "properties": {
+        "target": {
+          "description": "The calibration target on the stage in the sample's place, or `null` (P1.18a).",
+          "forms": [
+            {
+              "href": "/simulation/target",
+              "op": ["readproperty"]
+            },
+            {
+              "href": "/simulation/target",
+              "op": ["observeproperty", "unobserveproperty"],
+              "subprotocol": "sse"
+            },
+            {
+              "href": "ws://localhost:8311/simulation/ws",
+              "op": ["observeproperty"]
+            }
+          ],
+          "readOnly": true,
+          "title": "The calibration target on the stage in the sample's place, or `null` (P1.18a).",
+          "writeOnly": false,
+          "observable": true
+        }
+      },
+      "actions": {
+        "load_target": {
+          "description": "Puts a calibration target on the stage in the sample's place (P1.18a): a stage\nmicrometer, or the colour chart, centred at (`x`, `y`) on the slide, µm, or under the\nobjective when not given. The camera sees it from its next frame.",
+          "title": "Puts a calibration target on the stage in the sample's place (P1.18a): a stage",
+          "forms": [
+            {
+              "href": "/simulation/load_target",
+              "op": ["invokeaction"]
+            },
+            {
+              "href": "/action_invocations/{id}",
+              "op": ["queryaction", "cancelaction"]
+            }
+          ],
+          "uriVariables": {
+            "id": {
+              "title": "Invocation ID",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        },
+        "unload": {
+          "description": "Takes the slide off the stage: the camera sees the light alone.",
+          "title": "Takes the slide off the stage: the camera sees the light alone.",
+          "forms": [
+            {
+              "href": "/simulation/unload",
+              "op": ["invokeaction"]
+            },
+            {
+              "href": "/action_invocations/{id}",
+              "op": ["queryaction", "cancelaction"]
+            }
+          ],
+          "uriVariables": {
+            "id": {
+              "title": "Invocation ID",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
         }
       }
     }

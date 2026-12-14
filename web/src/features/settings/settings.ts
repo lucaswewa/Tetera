@@ -12,11 +12,20 @@ export type RestartReason = SettingsView['restart_needed'][number]
 export type Root = 'data' | 'scratch'
 
 /** The tab's sections, in its order: the System's (P4.11a); the display's, the camera's and the
- * stage's (P4.11a′); calibration's, the simulator's and the extensions' next (P4.11b). */
-export const SECTIONS = ['system', 'display', 'camera', 'stage'] as const
+ * stage's (P4.11a′); calibration's (P4.11b); the simulator's and the extensions' next
+ * (P4.11b′). */
+export const SECTIONS = ['system', 'display', 'camera', 'stage', 'calibration'] as const
 
 /** A section of the tab. */
 export type Section = (typeof SECTIONS)[number]
+
+/** The sections whose body is another feature's, which the app gives in a slot by the section's
+ * name (ADR-0035): the tab gives each its heading and its words. */
+export const SLOTTED = ['display', 'calibration'] as const satisfies readonly Section[]
+
+/** Whether `section`'s body is the app's to give. */
+export const slotted = (section: Section): section is (typeof SLOTTED)[number] =>
+  (SLOTTED as readonly Section[]).includes(section)
 
 /** The section `asked` names, as the address gives it: the first if it names none. */
 export function sectionOf(asked: unknown): Section {

@@ -16,6 +16,7 @@ import {
   runningRoot,
   SECTIONS,
   sectionOf,
+  slotted,
   shownGain,
   withGain,
   withPart,
@@ -23,7 +24,8 @@ import {
 
 describe('the settings, as the tab shows them', () => {
   it('names a section by the address, the first for any other', () => {
-    expect(SECTIONS).toEqual(['system', 'display', 'camera', 'stage'])
+    expect(SECTIONS).toEqual(['system', 'display', 'camera', 'stage', 'calibration'])
+    expect(SECTIONS.filter(slotted)).toEqual(['display', 'calibration'])
     for (const section of SECTIONS) expect(sectionOf(section)).toBe(section)
     for (const asked of [undefined, '', 'nowhere', ['camera'], 'Camera'])
       expect(sectionOf(asked), String(asked)).toBe('system')

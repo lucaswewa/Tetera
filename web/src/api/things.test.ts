@@ -36,6 +36,7 @@ describe("the Things' descriptions", () => {
       'workspace',
       'reports',
       'settings',
+      'simulation',
     ])
     expect(read.camera?.title).toBe('CameraThing')
     expect(asked[0]?.url).toBe('http://tetera.test/thing_descriptions/')
