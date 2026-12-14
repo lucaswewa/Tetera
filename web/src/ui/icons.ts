@@ -37,6 +37,7 @@ import palette from '@material-symbols/svg-300/outlined/palette.svg?raw'
 import photoLibrary from '@material-symbols/svg-300/outlined/photo_library.svg?raw'
 import playArrow from '@material-symbols/svg-300/outlined/play_arrow.svg?raw'
 import power from '@material-symbols/svg-300/outlined/power_settings_new.svg?raw'
+import print from '@material-symbols/svg-300/outlined/print.svg?raw'
 import receiptLong from '@material-symbols/svg-300/outlined/receipt_long.svg?raw'
 import redo from '@material-symbols/svg-300/outlined/redo.svg?raw'
 import restart from '@material-symbols/svg-300/outlined/restart_alt.svg?raw'
@@ -127,6 +128,8 @@ const FILES = {
   remove: deleteIcon,
   undo,
   redo,
+  // A report printed (P4.10d⁗).
+  print,
 } as const
 
 /** The app's names for its icons. */

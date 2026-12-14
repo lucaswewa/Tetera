@@ -3,13 +3,16 @@
 // its name, what it makes and its title; blocks added of a kind, moved by button and by key, and
 // removed, the focus following; a block set by its form, a line typed one edit once the focus
 // leaves it; undo and redo, by button and by key; saved, as another, refused and deleted; and
-// changes not dropped without asking.
+// changes not dropped without asking. And (P4.10d⁗) *Make on…*, from a template's row or the
+// editor, for a template as saved: datasets chosen, results among them, a report each, refused
+// with why; the reports made followed in the pane, cancelled, failed, and linked once made.
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, disposePinia, type Pinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
+import { datasetOf, projectOf } from '../../../test/gallery'
 import { reportsWorld, savedOf, STOCK_TEMPLATES } from '../../../test/reports'
 import Button from '../../ui/Button.vue'
 import NameDialog from '../../ui/NameDialog.vue'
@@ -60,6 +63,34 @@ const strings = () =>
             stock: 'stock name',
             taken: 'name taken',
             saved: 'as saved',
+            unmade: 'unmade',
+            changed: 'changed',
+          },
+          makeOn: 'make on',
+          makeNamed: 'make {template}',
+          make: {
+            title: 'make {template}?',
+            description: 'a report each',
+            reading: 'reading',
+            unread: 'unread: {why}',
+            none: 'none to make it of',
+            dataset: '{frames}, {time}',
+            result: 'a result, {frames}, {time}',
+            frames: 'one frame | {n} frames',
+            refused: 'one refused | {n} refused',
+            make: 'make | make one | make {n}',
+          },
+          made: {
+            title: 'made',
+            on: '{template} of {dataset}',
+            cancel: 'cancel {template} of {dataset}',
+            queued: 'waiting',
+            running: 'running {percent}',
+            cancelling: 'cancelling',
+            cancelled: 'cancelled',
+            failed: 'failed: {why}',
+            succeeded: 'made',
+            see: 'see it',
           },
           unsaved: 'unsaved: {why}',
           undeleted: 'undeleted: {why}',
@@ -99,6 +130,7 @@ async function page(world = reportsWorld(), path = '/reports') {
     routes: [
       { path: '/reports/:template?', name: 'reports', component: ReportsPage },
       { path: '/workspace', name: 'workspace', component: { render: () => null } },
+      { path: '/report/:dataset/:artifact', name: 'report', component: { render: () => null } },
     ],
   })
   await router.push(path)
@@ -550,5 +582,294 @@ describe('saved', () => {
     await flushPromises()
     expect(router.currentRoute.value.params.template ?? '').toBe('')
     expect(heading()).toBe('untitled')
+  })
+})
+
+/** The page over a server with a project *Kidney*: a capture and its result, and one being
+ * written; a capture without frames, and its result; and a project *Empty* of none to make a
+ * report of. */
+function kidney() {
+  const world = reportsWorld()
+  world.world.projects = [projectOf('Kidney'), projectOf('Empty')]
+  world.world.datasets = [
+    datasetOf('Kidney', 'cortex', { frames: 3 }),
+    datasetOf('Kidney', 'no frames', { frames: 0 }),
+    datasetOf('Empty', 'being written too', { complete: false }),
+  ]
+  world.world.results = {
+    'id-cortex': [
+      datasetOf('Kidney', 'nuclei: image', { kind: 'result', source: 'id-cortex' }),
+      datasetOf('Kidney', 'being written', {
+        kind: 'result',
+        source: 'id-cortex',
+        complete: false,
+      }),
+    ],
+    'id-no frames': [datasetOf('Kidney', 'orphan', { kind: 'result', source: 'id-no frames' })],
+  }
+  return world
+}
+const found = (selector: string) => {
+  const one = document.querySelector<HTMLElement>(selector)
+  if (one === null) throw new Error(`nothing is ${selector}`)
+  return one
+}
+/** The button labelled `label` in `within`, by its label or its text. */
+function labelled(label: string, within: ParentNode = document): HTMLButtonElement {
+  const one = [...within.querySelectorAll('button')].find(
+    (b) => b.getAttribute('aria-label') === label || b.textContent?.trim() === label,
+  )
+  if (one === undefined) throw new Error(`no button ${label}`)
+  return one
+}
+async function click(label: string, within?: ParentNode): Promise<void> {
+  labelled(label, within).click()
+  await flushPromises()
+}
+/** The datasets the dialog offers, by project. */
+const offered = () =>
+  [...found('[data-make-dialog]').querySelectorAll<HTMLElement>('fieldset')].map((one) => [
+    one.dataset.project,
+    [...one.querySelectorAll<HTMLElement>('[data-dataset]')].map((li) => li.dataset.dataset),
+  ])
+async function tick(name: string): Promise<void> {
+  found(`[data-dataset="${name}"] button[role="checkbox"]`).click()
+  await flushPromises()
+}
+/** `text` as it reads, its spaces one. */
+const read = (text: string | null | undefined) => (text ?? '').replace(/\s+/g, ' ').trim()
+/** The reports made, each as its parts read: what, how it stands, its link, why a cancel was
+ * refused. */
+const made = () =>
+  [...document.querySelectorAll<HTMLElement>('[data-made]')].map((li) =>
+    [...li.querySelectorAll('.what, .standing, a, .refused')]
+      .map((one) => read(one.textContent))
+      .join(' | '),
+  )
+
+describe('Make on…', () => {
+  it('makes a template of the datasets chosen, results among them, a report each', async () => {
+    const { world } = await page(kidney())
+    // Nothing made, the pane has no list.
+    expect(document.querySelector('.made')).toBeNull()
+    await click(`make ${RECOGNITION}`)
+    expect(found('[role="dialog"] h2').textContent).toBe(`make ${RECOGNITION}?`)
+    // A capture followed by its result; one being written, one without frames, its result, and a
+    // project of none aren't offered.
+    expect(offered()).toEqual([['Kidney', ['cortex', 'nuclei: image']]])
+    expect(read(found('[data-dataset="cortex"] .about').textContent)).toMatch(/^3 frames, /)
+    expect(read(found('[data-dataset="nuclei: image"] .about').textContent)).toMatch(
+      /^a result, one frame, /,
+    )
+    expect(labelled('make', dialog()!).disabled).toBe(true)
+    await tick('cortex')
+    await tick('nuclei: image')
+    expect(labelled('make 2', dialog()!).disabled).toBe(false)
+    await tick('cortex')
+    await tick('cortex')
+    await click('make 2', dialog()!)
+    // In the order listed, the newest first.
+    expect(world.made()).toEqual([
+      { template: RECOGNITION, dataset: 'id-cortex' },
+      { template: RECOGNITION, dataset: 'id-nuclei: image' },
+    ])
+    expect(dialog()).toBeNull()
+    expect(made()).toEqual([
+      `${RECOGNITION} of nuclei: image | waiting`,
+      `${RECOGNITION} of cortex | waiting`,
+    ])
+    // Opened again, nothing is chosen, though one was as it was last put away.
+    await click(`make ${DATASET}`)
+    expect(found('[role="dialog"] h2').textContent).toBe(`make ${DATASET}?`)
+    expect(labelled('make', dialog()!).disabled).toBe(true)
+    await tick('cortex')
+    await click('cancel', dialog()!)
+    await click(`make ${DATASET}`)
+    expect(labelled('make', dialog()!).disabled).toBe(true)
+  })
+
+  it('keeps one refused chosen, with why, and closes once each has started', async () => {
+    const world = kidney()
+    world.world.refusesMake['id-cortex'] = 'not_found: no dataset id-cortex'
+    await page(world)
+    await click(`make ${RECOGNITION}`)
+    await tick('cortex')
+    await tick('nuclei: image')
+    await click('make 2', dialog()!)
+    expect(found('[data-dataset="cortex"] .refused').textContent).toBe(
+      'not_found: no dataset id-cortex',
+    )
+    expect(found('[data-make-dialog] > [role="alert"]').textContent?.trim()).toBe('one refused')
+    expect(
+      found('[data-dataset="cortex"] button[role="checkbox"]').getAttribute('aria-checked'),
+    ).toBe('true')
+    expect(
+      found('[data-dataset="nuclei: image"] button[role="checkbox"]').getAttribute('aria-checked'),
+    ).toBe('false')
+    expect(made()).toHaveLength(1)
+    delete world.world.refusesMake['id-cortex']
+    await click('make one', dialog()!)
+    expect(dialog()).toBeNull()
+    expect(made()).toHaveLength(2)
+  })
+
+  it('says when there is nothing to make it of, or the datasets can’t be read', async () => {
+    const world = kidney()
+    world.world.datasets = []
+    await page(world)
+    await click(`make ${RECOGNITION}`)
+    expect(found('[data-make-dialog] .none').textContent).toBe('none to make it of')
+    await click('cancel', dialog()!)
+    world.world.datasets = kidney().world.datasets
+    world.world.refusesLists = 'unavailable: the index is busy'
+    await click(`make ${RECOGNITION}`)
+    expect(found('[data-make-dialog] [role="alert"]').textContent?.trim()).toBe(
+      'unread: unavailable: the index is busy',
+    )
+  })
+
+  it('reads the datasets as it opens, once the projects are known, the latest read kept', async () => {
+    const world = kidney()
+    world.world.projects = [projectOf('Kidney')]
+    let known!: () => void
+    world.world.projectsAfter = new Promise((go) => (known = go))
+    await page(world)
+    await click(`make ${RECOGNITION}`)
+    // The projects not yet known, it says it is reading, not that there is nothing.
+    expect(found('[data-make-dialog]').textContent).toContain('reading')
+    known()
+    await flushPromises()
+    expect(offered()).toEqual([['Kidney', ['cortex', 'nuclei: image']]])
+    // Put away and opened again before its read is answered: that read, answered last, isn't
+    // kept, nor its refusal.
+    const held: (() => void)[] = []
+    const hold = () => world.world.listsAfter.push(new Promise((go) => held.push(go)))
+    hold()
+    hold()
+    await click('cancel', dialog()!)
+    await click(`make ${RECOGNITION}`)
+    await click('cancel', dialog()!)
+    await click(`make ${RECOGNITION}`)
+    held[1]!()
+    await flushPromises()
+    expect(offered()).toEqual([['Kidney', ['cortex', 'nuclei: image']]])
+    world.world.datasets.unshift(datasetOf('Kidney', 'late'))
+    held[0]!()
+    await flushPromises()
+    expect(offered()).toEqual([['Kidney', ['cortex', 'nuclei: image']]])
+    // Again, the late read refused.
+    hold()
+    hold()
+    await click('cancel', dialog()!)
+    await click(`make ${RECOGNITION}`)
+    await click('cancel', dialog()!)
+    await click(`make ${RECOGNITION}`)
+    held[3]!()
+    await flushPromises()
+    world.world.refusesLists = 'unavailable: the index is busy'
+    held[2]!()
+    await flushPromises()
+    expect(offered()).toEqual([['Kidney', ['late', 'cortex', 'nuclei: image']]])
+    expect(document.querySelector('[data-make-dialog] [role="alert"]')).toBeNull()
+  })
+
+  it('is for a template as saved, from the editor too: not one new or changed', async () => {
+    const world = kidney()
+    world.world.templates.push(savedOf(MINE))
+    const { press, about, router } = await page(world, '/reports/Mine')
+    const making = () => labelled('make on')
+    expect([making().disabled, found('#template-unmakeable').textContent]).toEqual([false, ''])
+    await about(1, 'changed')
+    expect([making().disabled, found('#template-unmakeable').textContent]).toEqual([
+      true,
+      'changed',
+    ])
+    await press('undo')
+    expect(making().disabled).toBe(false)
+    await click('make on')
+    expect(found('[role="dialog"] h2').textContent).toBe('make Mine?')
+    await click('cancel', dialog()!)
+    // One of Tetera's own, as it is.
+    await router.push('/reports/' + DATASET)
+    await flushPromises()
+    expect(making().disabled).toBe(false)
+    await press('new')
+    expect([making().disabled, found('#template-unmakeable').textContent]).toEqual([true, 'unmade'])
+  })
+})
+
+describe('the reports made', () => {
+  it('are followed in the pane: running, made and linked, failed, or cancelled', async () => {
+    const world = kidney()
+    const { router } = await page(world)
+    await click(`make ${RECOGNITION}`)
+    await tick('cortex')
+    await tick('nuclei: image')
+    await click('make 2', dialog()!)
+    const [result, cortex] = [...document.querySelectorAll<HTMLElement>('[data-made]')].map(
+      (li) => li.dataset.made!,
+    )
+    expect(document.querySelector('.made h2')?.textContent).toBe('made')
+    world.move(result!, { state: 'running', progress: 0.42 })
+    await flushPromises()
+    expect(made()[0]).toBe(`${RECOGNITION} of nuclei: image | running 42`)
+    // Made: linked to the report at its own address.
+    world.move(result!, { state: 'succeeded', result: { artifact: 'report-1' } })
+    await flushPromises()
+    expect(made()[0]).toBe(`${RECOGNITION} of nuclei: image | made | see it`)
+    // Made, it can't be cancelled.
+    expect(document.querySelector(`[data-made="${result}"] button`)).toBeNull()
+    expect(found(`[data-made="${result}"] a`).getAttribute('href')).toBe(
+      '/report/id-nuclei:%20image/report-1',
+    )
+    found(`[data-made="${result}"] a`).click()
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('report')
+    await router.push('/reports')
+    await flushPromises()
+    // Failed: why.
+    world.move(cortex!, { state: 'failed', error: 'invalid_argument: frame 3: it has 1' })
+    await flushPromises()
+    expect(made()[1]).toBe(`${RECOGNITION} of cortex | failed: invalid_argument: frame 3: it has 1`)
+    expect(found(`[data-made="${cortex}"]`).dataset.state).toBe('failed')
+  })
+
+  it('are cancelled while queued at once, and while running once they stop', async () => {
+    const world = kidney()
+    await page(world)
+    await click(`make ${RECOGNITION}`)
+    await tick('cortex')
+    await tick('nuclei: image')
+    await click('make 2', dialog()!)
+    const [result, cortex] = [...document.querySelectorAll<HTMLElement>('[data-made]')].map(
+      (li) => li.dataset.made!,
+    )
+    await click(`cancel ${RECOGNITION} of cortex`)
+    expect(made()[1]).toBe(`${RECOGNITION} of cortex | cancelled`)
+    world.move(result!, { state: 'running', progress: 0.1 })
+    await flushPromises()
+    await click(`cancel ${RECOGNITION} of nuclei: image`)
+    expect(made()[0]).toBe(`${RECOGNITION} of nuclei: image | cancelling`)
+    expect(labelled(`cancel ${RECOGNITION} of nuclei: image`).disabled).toBe(true)
+    world.move(result!, { state: 'cancelled' })
+    await flushPromises()
+    expect(made()[0]).toBe(`${RECOGNITION} of nuclei: image | cancelled`)
+    expect(world.cancelled()).toEqual([cortex, result])
+  })
+
+  it('say why a cancel was refused', async () => {
+    const world = kidney()
+    await page(world)
+    await click(`make ${RECOGNITION}`)
+    await tick('cortex')
+    await click('make one', dialog()!)
+    world.world.refusesCancel = 'unavailable: shutting down'
+    await click(`cancel ${RECOGNITION} of cortex`)
+    expect(found('[data-made] .refused').textContent).toBe('unavailable: shutting down')
+    expect(made()[0]).toContain('waiting')
+    // Asked again, and cancelled: why it was refused is gone.
+    world.world.refusesCancel = undefined
+    await click(`cancel ${RECOGNITION} of cortex`)
+    expect(made()[0]).toBe(`${RECOGNITION} of cortex | cancelled`)
   })
 })

@@ -638,6 +638,27 @@ async function sliced(page: Page) {
 }
 
 const PAGES: Record<string, Record<string, Shot>> = {
+  'p4.10d5': {
+    // Recognition's summary to be made: the capture and its result offered, the result chosen.
+    make: { route: '#/reports', then: (page) => making(page, false) },
+    // Two reports made in the pane: Recognition's summary of the result, linked, and A dataset's
+    // summary of the capture.
+    made: { route: '#/reports', then: (page) => making(page, true) },
+    // The result's report at its own address: its page in the frame, Print and its HTML.
+    report: {
+      route: '#/reports',
+      then: async (page) => {
+        await making(page, true)
+        await page
+          .locator('[data-made]')
+          .filter({ hasText: "Recognition's summary" })
+          .getByRole('link', { name: 'See the report' })
+          .click()
+        await page.frameLocator('iframe[data-report]').locator('figure img').first().waitFor()
+        await page.getByRole('button', { name: 'Print', exact: true }).focus()
+      },
+    },
+  },
   'p4.10d4': {
     // Recognition's summary saved as the user's own, a frame's region added through a look, its
     // further settings open, and a chart lacking its column.
@@ -2304,8 +2325,40 @@ async function summaryShown(page: Page, make: boolean) {
   await page.mouse.move(0, 0)
 }
 
+/** *Make on…* for Recognition's summary, its result chosen; and, if `made`, made, and A dataset's
+ * summary made of the capture, both followed to their end. The capture and its result are made
+ * once, for the theme's first picture. */
+async function making(page: Page, made: boolean) {
+  const projects = (await (
+    await page.request.get(new URL('/datasets/projects', page.url()).href)
+  ).json()) as { name: string }[]
+  if (!projects.some(({ name }) => name === 'Kidney')) await found(page, 60, { tabled: true })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.reload()
+  await online(page)
+  const make = async (template: string, result: boolean) => {
+    await page.getByRole('button', { name: `Make ${template} on…`, exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.locator(`[data-dataset]`).nth(1).waitFor()
+    const one = dialog
+      .locator('[data-dataset]')
+      .filter(result ? { hasText: 'a result' } : { hasNotText: 'a result' })
+    await one.getByRole('checkbox').click()
+    return dialog
+  }
+  const dialog = await make("Recognition's summary", true)
+  if (!made) return void (await dialog.getByRole('button', { name: 'Make one' }).focus())
+  await dialog.getByRole('button', { name: 'Make one', exact: true }).click()
+  await dialog.waitFor({ state: 'hidden' })
+  await (await make("A dataset's summary", false)).getByRole('button', { name: 'Make one' }).click()
+  await page.locator('[data-made][data-state="succeeded"]').nth(1).waitFor({ timeout: 60_000 })
+  await closeNotices(page)
+  await page.getByRole('link', { name: 'See the report' }).first().focus()
+}
+
 /** The phases whose pictures run the fixture extension's workflow. */
 const FIXTURE: ReadonlySet<string> = new Set([
+  'p4.10d5',
   'p4.04b2',
   'p4.07c2',
   'p4.08b3',

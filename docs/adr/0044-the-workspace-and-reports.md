@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-13
-- Phase: P4.10a; amended in P4.10d (2026-12-14): a report's page, decisions 8 to 12; in P4.10d′ (2026-12-14): its figures, 13 to 17; in P4.10d″ (2026-12-14): templates and the job, 18 to 22; in P4.10d‴ (2026-12-14): templates edited, 23 to 27
+- Phase: P4.10a; amended in P4.10d (2026-12-14): a report's page, decisions 8 to 12; in P4.10d′ (2026-12-14): its figures, 13 to 17; in P4.10d″ (2026-12-14): templates and the job, 18 to 22; in P4.10d‴ (2026-12-14): templates edited, 23 to 27; in P4.10d⁗ (2026-12-14): reports made, seen and printed, 28 to 31
 
 ## Context
 
@@ -81,6 +81,10 @@
 25. **A block is added of a kind, at the end, and moved by its buttons or by Alt and an arrow,** the focus going with it, on the same button while it can, else the block's first field; removed, the focus goes to the block that takes its place, or to *Add a block*. A kind's block begins with what it needs left empty, and the form says what it lacks; a block that lacks anything is not an edit.
 26. **Every change is one step to undo,** as the recipes' are (P4.09a), and one history serves both, moved to `ui/history.ts`. A line of text is one change as it is left, or as its block is moved or removed, not a change a letter; what is chosen, switched or committed is one at once. Ctrl+Z undoes, and Ctrl+Shift+Z or Ctrl+Y redo, except in a text field, whose own they are.
 27. **What isn't saved isn't lost without asking:** opening another template, beginning one, or leaving the page asks first, the browser asking too before a reload or a close. Saving says why it can't (a name that is empty, malformed, taken or Tetera's own, or nothing changed); what the server refuses is shown in its words.
+28. **A report is made from the reports page,** by *Make on…* from a template's row or its editor, of the template as saved: a dialog of the datasets, by project, each capture followed by its results, a report each of those chosen. One refused stays chosen, saying why. Each is a job (decision 22), followed in the page's pane, *Reports made*, as the recipes' runs are (P4.07b): waiting, running, cancelled there, failed with why, or made, with a link to it. The list is the page's while the app is open; the reports are the dataset's artifacts, and the Gallery lists them.
+29. **A report made is seen at its own address,** `#/report/<dataset>/<report>`, the Workspace's: its name, read from the dataset's artifacts, over the report's page in a frame, sandboxed as decision 12's is, with `allow-same-origin allow-modals` as the route's policy has, so that the app may print it. A report that isn't the dataset's, or isn't there, is said to be so. The Gallery's details link each report kept as a page to it.
+30. **A report's PDF is the browser's,** printed from its page (Q38, Q92): *Print* calls the frame's own window's, so that what prints is the report's page, not the app's, by its print stylesheet (decision 8): A4, each figure and table row kept on one page, a heading with what follows it. Its HTML is downloaded as the dataset keeps it, the one file that holds everything.
+31. **That a figure is kept whole is checked in a PDF,** read by the specs (`e2e/pdf.ts`): its pages, the pictures each draws, and its text, through each font's ToUnicode map. A figure made to end at a page's foot, measured as printed, is moved on with its caption, not parted from it. Chromium never parts a picture itself: a picture is one box, which it moves on whole.
 
 ## Consequences
 
@@ -115,6 +119,8 @@
   - A series of a column whose rows aren't in an order that means anything draws a band, not a line: the chart shows what it is given.
   - A dataset's name with Markdown's marks in it, filled into a template's text, is read as Markdown.
   - A template edited in two pages at once: the last save wins; the library shows when it changed.
+  - A figure taller than a page: it can't be kept whole, and is printed as the browser parts it.
+  - The reports made are the page's until the app is closed: one made before is found in the Gallery.
 
 ## Alternatives considered
 
@@ -140,12 +146,17 @@
 - **A template edited as JSON:** what the recipes' page shows beside its editor, but not a way to make one.
 - **Blocks dragged to move them:** a pointer only; buttons and keys do it for everyone, as the recipes' steps are moved.
 - **A letter typed one step to undo:** undo would go back a letter at a time.
+- **A PDF made on the server by Typst,** in process, as Q38 thought: a new class of dependency, the owner's to raise; the browser prints the same page now, and the report's model wouldn't change if it came.
+- **The report's page opened in a tab of its own to print:** the app's page keeps the user where they were, and its *Print* is one click.
+- **A PDF library in the specs** (pdf.js): a new dependency to read pages, pictures and text, which a reader of two hundred lines does for Chromium's PDFs.
+- **The reports made read back from the server's jobs:** a job ends with its result; the dataset's artifacts are where a report stays.
 
 ## References
 
 - OScope's ADR-0030 (`docs/adr/0030-*`), read under ADR-0002: a report as one HTML file that holds everything, served sandboxed; a stock template that can't be replaced or removed; a template checked when it is saved, not when a report is due; a cancel keeping nothing.
 - CommonMark 0.31.2, [spec.commonmark.org](https://spec.commonmark.org/0.31.2/): ATX headings, emphasis's flanking rules (of which the subset keeps `_`'s word edges), and ordered lists' start; GitHub Flavored Markdown's tables, [github.github.com/gfm](https://github.github.com/gfm/#tables-extension-), their delimiter row and alignment.
 - W3C, *Content Security Policy Level 3*, its `sandbox` and fetch directives; WHATWG HTML, the `iframe` element's `sandbox` attribute and its flags.
+- ISO 32000-1:2008, *Document management — Portable document format — Part 1: PDF 1.7*: its objects and streams (§7.3), the page tree (§7.7.3), XObjects (§8.8, §8.10), text (§9.4) and the ToUnicode CMap (§9.10.3), as `e2e/pdf.ts` reads them.
 - CSS Paged Media Module Level 3 (`@page`, `size`) and CSS Fragmentation Module Level 3 (`break-inside`, `break-after`).
 - S. Josefsson, *The Base16, Base32, and Base64 Data Encodings*, RFC 4648, 2006: its section 4, and its section 10's test vectors.
 - H. A. Sturges, *The choice of a class interval*, Journal of the American Statistical Association 21 (153), 65–66, 1926: ⌈log₂ n⌉ + 1 bins.

@@ -1147,3 +1147,20 @@ The owner runs this. The agent ran it once at P4.08c′, from a script driving C
 - [ ] Stop the server by its id — expect 8315 free, the page's console quiet, nothing fetched but the server's, and in the log no warnings, and no errors but the two refusals asked for.
 - [ ] `npx vitest run src/features/reports src/ui` in `web/` — expect all passed.
 - [ ] **Broken on purpose:** in `web/src/features/reports/editor.ts`, make `unsaved` always false — expect the editor's and the page's units of saving and of leaving with changes, and four of `e2e/reports.spec.ts`'s five, to fail. Put it back.
+
+## P4.10d⁗: Reports made, seen and printed
+
+- **Prerequisites:** as P4.10d‴'s: the server and the artifacts' fixture extension built, and the app, `npm run build` in `web/`.
+- [ ] A server on 8315 as P4.10d‴'s, its data root fresh, serving `web/dist`, its process's id kept; the fixture installed; a project *Kidney*, a capture *cortex*, and P4.10b′'s recipe run on it — expect a result *nuclei: image* with *nuclei*, *outlines* and *summary*.
+- [ ] In Chromium, `#/reports`, and *Recognition's summary*'s ▷ — expect *Make Recognition's summary on…*, *Kidney*'s capture and its result offered, each with its frames and when it was made, the result said to be one, and *Make* disabled.
+- [ ] Choose both, and *Make 2* — expect the dialog closed, and under *Reports made*, the newest first, each followed until *Made*, with *See the report*.
+- [ ] *A dataset's summary* on the capture, cancelled at once by its ■ — expect *Cancelled: nothing was kept*.
+- [ ] *See the report* of the result's — expect `#/report/<result>/<report>`, the rail marking the Workspace, *What was found in nuclei: image* over the report's page in its frame, sandboxed `allow-same-origin allow-modals`, its two figures and two tables.
+- [ ] *Print* — expect the browser's print dialog, the report's page, A4, its picture and its caption on one page; save it as PDF and look at it.
+- [ ] *Download its HTML* — expect `report.html`, which opens alone as the same page.
+- [ ] The result's details in the Gallery — expect *See the report* by each report kept as a page, leading to the same address.
+- [ ] `#/report/<result>/nothing-here` — expect *The report couldn't be read: the dataset has no such report*, and no frame.
+- [ ] Open *Recognition's summary* in the editor, save it as *Mine*, and change its title — expect *Make on…* disabled, saying to save it first; save — expect it enabled; make *Mine* of the result — expect it made. *New template* — expect it disabled, saying to save it.
+- [ ] Stop the server by its id — expect 8315 free, the page's console quiet, nothing fetched but the server's, and in the log no warnings or errors.
+- [ ] `npx vitest run src/features/reports src/features/gallery` in `web/` — expect all passed.
+- [ ] **Broken on purpose:** in `crates/tetera-report/src/page.rs`, leave `figure, img, svg` out of the print stylesheet's `break-inside: avoid`, and build the server — expect `e2e/reports-made.spec.ts`'s PDF spec to fail, the first figure's picture on page one and its caption on page two. Put it back.

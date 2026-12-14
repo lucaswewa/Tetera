@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // A dataset's files and what was made of it (P4.08a″): each file with its size, to download, but
 // the OME-Zarr image, which is a folder; and each artifact with its kind, what it is, what made it,
-// and its files.
+// and its files. A report made into a page is seen at its own address (P4.10d⁗).
 import { useI18n } from 'vue-i18n'
 import { filePath } from '../../api/media'
 import { bytes } from '../../ui/bytes'
@@ -62,6 +62,11 @@ const named = (path: string) => path.slice(path.lastIndexOf('/') + 1)
         <a v-else-if="isMap(info)" :href="`#/gallery/${dataset}/surface/${info.id}`">{{
           t('dataset.inThreeD')
         }}</a>
+        <a
+          v-if="info.kind === 'report' && downloads.some((path) => path.endsWith('/report.html'))"
+          :href="`#/report/${dataset}/${info.id}`"
+          >{{ t('dataset.seeReport') }}</a
+        >
         <p v-if="info.summary">{{ info.summary }}</p>
         <ul v-if="info.kind === 'table' || info.kind === 'annotations' || info.kind === 'report'">
           <li v-for="path in downloads" :key="path">

@@ -36,6 +36,7 @@ const strings = () =>
         dataset: {
           viewIt: 'view it',
           inThreeD: 'in 3D',
+          seeReport: 'see the report',
           ofFrame: 'of frame {n}',
           formats: { bayer16: 'raw {pattern} {significant_bits}', rgb8: 'colour' },
           before: 'before',
@@ -228,6 +229,12 @@ describe('a dataset’s details', () => {
       artifact('labels', 'image', 'image.ome.zarr', null, { channels: 1, sample: 'u16' }),
       artifact('picture', 'image', 'image.ome.zarr', null, { channels: 3, sample: 'f32' }),
       artifact('stack', 'volume', 'image.ome.zarr'),
+      // A report made into a page is seen at its own address; an extension's Markdown is only
+      // downloaded.
+      artifact('found', 'report', 'report.html'),
+      artifact('summary', 'report', 'report.md'),
+      // A page that isn't a report's is only downloaded.
+      artifact('page', 'table', 'report.html'),
     ]
     world.world.details[one.id] = {
       ...detailsOf(one),
@@ -252,6 +259,10 @@ describe('a dataset’s details', () => {
       ['view it', '#/gallery/id-b/view/id-labels'],
       ['view it', '#/gallery/id-b/view/id-picture'],
       ['in 3D', '#/gallery/id-b/3d/id-stack'],
+      ['see the report', '#/report/id-b/id-found'],
+      ['report.html', '/api/v1/datasets/id-b/files/artifacts/id-found/report.html'],
+      ['report.md', '/api/v1/datasets/id-b/files/artifacts/id-summary/report.md'],
+      ['report.html', '/api/v1/datasets/id-b/files/artifacts/id-page/report.html'],
     ])
     expect(shown.get('[data-artifact="id-map"]').text()).toContain('image by cells.count 0.2.0')
     // Which frame it is of, if it is of one.
