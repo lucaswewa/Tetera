@@ -81,6 +81,68 @@ describe('what lies over a frame', () => {
     ])
   })
 
+  it('gives outlines the table and the report of the run that found them', () => {
+    /** An artifact of the source's, of frame 0, made by `maker` at `key`, with its file. */
+    const made = (
+      name: string,
+      kind: 'annotations' | 'table' | 'report',
+      key: string | null,
+      { maker = 'nuclei.find', about = {} as object, dataset = 'id-b' } = {},
+    ): Artifact => {
+      const one = artifactOf(source, name, kind, { frame: 0, about })
+      const file = { annotations: 'annotations.json', table: 'table.csv', report: 'report.md' }
+      const files = [{ path: `artifacts/id-${name}/${file[kind]}`, kind, bytes: 9 }]
+      const { info } = one
+      const by = { ...info.maker, id: maker }
+      return { ...one, info: { ...info, key, dataset, maker: by, files } }
+    }
+    const columns = { columns: [{ name: 'nucleus', type: 'integer' }], rows: 2 }
+    const elsewhere = { dataset: 'id-other' }
+    const own = [
+      // Another dataset's, whose files aren't the outlines' dataset's: none of them.
+      made('away', 'report', 'k2', { ...elsewhere, about: { shows: ['id-found', 'id-cells'] } }),
+      made('nuclei', 'table', 'k1', { ...elsewhere, about: { columns: [] } }),
+      // The report that shows the outlines, of another run, and the table beside them, not the
+      // run's own.
+      made('found', 'annotations', 'k1'),
+      made('also', 'table', 'k1'),
+      made('summary', 'report', 'k5', { about: { shows: ['id-nuclei', 'id-found'] } }),
+      made('nuclei', 'table', 'kx', { about: columns }),
+      // A report that shows none: the run's report, and its table, by the same node at the
+      // same key.
+      made('cells', 'annotations', 'k2'),
+      made('theirs', 'table', 'k2', { maker: 'cells.count' }),
+      made('counts', 'table', 'k2'),
+      made('notes', 'report', 'k2'),
+      made('later', 'report', 'k9'),
+      // Made by no run: nothing is the same run's.
+      made('drawn', 'annotations', null),
+      made('loose', 'table', null),
+    ]
+    const outlines = over(0, own, []).filter((one) => one.kind === 'outlines')
+    const path = (name: string, file: string) => `artifacts/id-${name}/${file}`
+    expect(outlines.map((one) => [one.name, one.table, one.report])).toEqual([
+      [
+        'found',
+        {
+          artifact: 'id-nuclei',
+          name: 'nuclei',
+          path: path('nuclei', 'table.csv'),
+          about: columns,
+        },
+        { artifact: 'id-summary', name: 'summary', path: path('summary', 'report.md') },
+      ],
+      [
+        'cells',
+        { artifact: 'id-counts', name: 'counts', path: path('counts', 'table.csv'), about: {} },
+        { artifact: 'id-notes', name: 'notes', path: path('notes', 'report.md') },
+      ],
+      ['drawn', undefined, undefined],
+    ])
+    // Without a key of their own in it: not with a key of none.
+    expect(Object.keys(outlines[2]!)).not.toContain('table')
+  })
+
   it('tells labels, a whole number a pixel, from a picture, and a picture from the rest', () => {
     expect(isLabels(artifactOf(source, 'a', 'image', { about: labels }))).toBe(true)
     expect(isLabels(artifactOf(source, 'a', 'image', { about: { ...labels, channels: 3 } }))).toBe(

@@ -1,8 +1,11 @@
-// Covers: src/features/results/outlines.ts, src/features/results/useOutlines.ts, src/features/results/OutlinesLayer.vue, src/features/viewer/layers.ts
+// Covers: src/features/results/outlines.ts, src/features/results/useOutlines.ts, src/features/results/OutlinesLayer.vue, src/features/results/table.ts, src/features/results/FoundTable.vue, src/features/results/FoundSummary.vue, src/features/viewer/layers.ts, src/app/ViewerRoute.vue
 // The outlines found in a frame, in Chromium (P4.10b), against a real server with the fixture
 // extension's outlines, a table of them and a report, as `nuclei.find` makes them: offered over
 // the frame and drawn, all of them across it, fewer nearer; counted in the view and in the frame;
-// one clicked chosen, and none beside them; and axe in both themes with them shown.
+// one clicked chosen, and none beside them; and axe in both themes with them shown. Their run's
+// table and summary under the picture (P4.10b′): a row for each outline; a row centring the view
+// on its outline, near enough to see, and choosing it; an outline clicked choosing its row; and
+// axe on the table in both themes.
 import type { Page } from '@playwright/test'
 import { act } from '../src/api/actions.ts'
 import { Api } from '../src/api/client.ts'
@@ -133,6 +136,19 @@ const outlinedTest = test.extend<object, { outlined: Outlined }>({
 })
 
 const canvas = (page: Page) => page.locator('canvas.outlines')
+/** How many of the outlines' canvas's pixels are drawn on: read from a copy, as Chromium warns
+ * of a canvas read again and again. */
+const inked = (page: Page) =>
+  canvas(page).evaluate((element: HTMLCanvasElement) => {
+    const copy = document.createElement('canvas')
+    ;[copy.width, copy.height] = [element.width, element.height]
+    const pen = copy.getContext('2d', { willReadFrequently: true })!
+    pen.drawImage(element, 0, 0)
+    const { data } = pen.getImageData(0, 0, copy.width, copy.height)
+    let n = 0
+    for (let k = 3; k < data.length; k += 4) if (data[k]! > 0) n++
+    return n
+  })
 
 /** The viewer at the frame, its outlines chosen over it, and the view's place and scale. */
 async function shown(page: Page, { server, source }: Outlined) {
@@ -204,8 +220,11 @@ outlinedTest.describe('the outlines found in a frame', () => {
     const k = Math.floor((my / height) * DOWN) * ACROSS + Math.floor((mx / width) * ACROSS)
     const at = placed(k, width, height)
     const screen = (fx: number, fy: number) => [box.x + x + fx * scale, box.y + y + fy * scale]
+    const before = await inked(page)
     await page.mouse.click(...(screen(at.x, at.y) as [number, number]))
     await expect(canvas(page)).toHaveAttribute('data-chosen', `${outlines}/${k}`)
+    // Drawn over the others, not in their place (P4.10b′'s manual run).
+    await expect.poll(() => inked(page)).toBeGreaterThanOrEqual(before)
     // Halfway to the next outline across: none.
     const beside = screen(at.x + width / ACROSS / 2, at.y) as [number, number]
     await page.mouse.click(...beside)
@@ -222,5 +241,86 @@ outlinedTest.describe('the outlines found in a frame', () => {
         expect(await axeFaults(page)).toEqual([])
       },
     )
+  }
+})
+
+/** What is under the picture, one at a time. */
+const under = (page: Page) => page.getByRole('group', { name: 'Under the picture' })
+
+outlinedTest.describe('the table and summary of the run that found them', () => {
+  outlinedTest.use({ server: async ({ outlined }, use) => use(outlined.server) })
+
+  outlinedTest(
+    'are offered under the picture, a row for each outline, and the summary as text',
+    async ({ page, outlined }) => {
+      await shown(page, outlined)
+      await expect(under(page).getByRole('button')).toHaveText([
+        'Measurements',
+        'nuclei',
+        'summary',
+      ])
+      await under(page).getByRole('button', { name: 'nuclei' }).click()
+      const table = page.getByRole('region', { name: 'nuclei', exact: true })
+      await expect(page.locator('[data-rows]')).toHaveText(`Rows 1 to 100 of ${MADE}`)
+      await expect(table.locator('thead th')).toHaveText(['nucleus', 'x (px)', 'y (px)'])
+      await expect(table.locator('tbody tr').first()).toHaveAttribute('data-key', '1')
+      // As many rows as outlines drawn across the frame.
+      await expect(canvas(page)).toHaveAttribute('data-drawn', String(MADE))
+      await under(page).getByRole('button', { name: 'summary' }).click()
+      await expect(page.getByRole('region', { name: 'summary', exact: true })).toHaveText('# Found')
+      await under(page).getByRole('button', { name: 'Measurements' }).click()
+      await expect(page.getByRole('heading', { name: 'Measurements' })).toBeVisible()
+    },
+  )
+
+  outlinedTest(
+    'a row centres the view on its outline, near enough to see, and chooses it',
+    async ({ page, outlined }) => {
+      await shown(page, outlined)
+      await under(page).getByRole('button', { name: 'nuclei' }).click()
+      await page.getByRole('button', { name: 'The rows after' }).click()
+      await page.getByRole('button', { name: 'Show 150 on the picture' }).click()
+      const { outlines, width, height } = outlined
+      await expect(canvas(page)).toHaveAttribute('data-chosen', `${outlines}/149`)
+      const { x, y, scale } = await settled(page)
+      const box = (await canvas(page).boundingBox())!
+      const at = placed(149, width, height)
+      // Its middle in the view's, within a pixel of the frame's; and drawn 64 CSS pixels across.
+      expect(Math.abs((box.width / 2 - x) / scale - at.x)).toBeLessThan(1)
+      expect(Math.abs((box.height / 2 - y) / scale - at.y)).toBeLessThan(1)
+      expect(2 * at.r * scale).toBeCloseTo(64, 0)
+      await expect(page.locator('tr[aria-current="true"]')).toHaveAttribute('data-key', '150')
+    },
+  )
+
+  outlinedTest('an outline clicked chooses its row', async ({ page, outlined }) => {
+    await shown(page, outlined)
+    await page.locator('.deep').focus()
+    for (let k = 0; k < 2; k++) await page.keyboard.press('+')
+    const { x, y, scale } = await settled(page)
+    const box = (await canvas(page).boundingBox())!
+    const { width, height } = outlined
+    const [mx, my] = [(box.width / 2 - x) / scale, (box.height / 2 - y) / scale]
+    const k = Math.floor((my / height) * DOWN) * ACROSS + Math.floor((mx / width) * ACROSS)
+    const at = placed(k, width, height)
+    await page.mouse.click(box.x + x + at.x * scale, box.y + y + at.y * scale)
+    // Its table shown, at the page of its row.
+    await expect(under(page).getByRole('button', { name: 'nuclei' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await expect(page.locator('tr[aria-current="true"]')).toHaveAttribute('data-key', String(k + 1))
+    await expect(page.locator('tr[aria-current="true"]')).toBeInViewport()
+  })
+
+  for (const scheme of ['light', 'dark'] as const) {
+    outlinedTest(`the table passes axe in ${scheme}, a row chosen`, async ({ page, outlined }) => {
+      await page.emulateMedia({ colorScheme: scheme })
+      await shown(page, outlined)
+      await under(page).getByRole('button', { name: 'nuclei' }).click()
+      await page.getByRole('button', { name: 'Show 3 on the picture' }).click()
+      await expect(page.locator('tr[aria-current="true"]')).toHaveAttribute('data-key', '3')
+      expect(await axeFaults(page)).toEqual([])
+    })
   }
 })

@@ -8,7 +8,8 @@
 // page that holds this one gives: its slots `over` and `tools`, with the picture's keys (P4.10a′);
 // and more under it, `below`, with the tables made of it (P4.10a″). The outlines found in a frame
 // are offered over it as its pictures are, and those chosen go to that page to draw, with where
-// the picture is clicked (P4.10b).
+// the picture is clicked (P4.10b), and the table and report of the run that found them; that page
+// may centre the frame on an outline (P4.10b′).
 import { computed, reactive, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
@@ -23,7 +24,7 @@ import PaneLayout from '../../ui/PaneLayout.vue'
 import { barLength, places } from '../../ui/scale'
 import ScaleBar from '../../ui/ScaleBar.vue'
 import Slider from '../../ui/Slider.vue'
-import type { Layer, View } from './deepZoom'
+import type { Box, Layer, View } from './deepZoom'
 import DeepZoom from './DeepZoom.vue'
 import {
   isPicture,
@@ -194,6 +195,8 @@ const bar = (view: View) => {
 
 const failed = ref<string>()
 const zoom = useTemplateRef('zoom')
+// The page that holds it centres the frame on what it shows of it: an outline (P4.10b′).
+defineExpose({ look: (box: Box) => zoom.value?.look(box) })
 
 const title = computed(() => {
   if (frame.value !== undefined) {
