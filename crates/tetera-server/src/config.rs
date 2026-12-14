@@ -96,6 +96,10 @@ pub struct Config {
     /// logging has started.
     #[serde(skip)]
     pub settings_migrated_from: Option<u32>,
+    /// The log filter the configuration gives, when a kept setting replaced it at start
+    /// (P4.11a): what the settings' reset goes back to. Set at start, never from the file.
+    #[serde(skip)]
+    pub log_filter_configured: Option<String>,
 }
 
 /// Where the server looks for its configuration when none is named.

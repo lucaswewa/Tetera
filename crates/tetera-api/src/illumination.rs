@@ -5,9 +5,12 @@
 //! change made anywhere, by another page or by a job (P4.06c, Q83). `on`, `intensity` and
 //! `colour_temperature` still read it, and change it, refused while a hardware job runs, naming
 //! the job (Q85).
+//!
+//! The light as a person last set it is kept, and set so again at the next start (P4.11a).
 
 use crate::error;
 use crate::instrument::Instrument;
+use crate::kept::Kept;
 use anyhow::Context;
 use std::sync::{Arc, OnceLock, Weak};
 use teta_wot::prelude::*;
@@ -27,6 +30,8 @@ pub struct IlluminationThing {
     light: OnceLock<Arc<dyn Illumination>>,
     /// The jobs, for a change during a hardware job to be refused.
     jobs: OnceLock<Arc<JobService>>,
+    /// The light as a person last set it, kept for the next start.
+    kept: OnceLock<Kept<LightState>>,
 }
 
 impl IlluminationThing {
@@ -56,7 +61,11 @@ impl IlluminationThing {
         change(&mut state);
         self.light()?
             .set(CHANNEL, state)
-            .map_err(|e| error::property(e, Some(&value)))
+            .map_err(|e| error::property(e, Some(&value)))?;
+        if let Some(kept) = self.kept.get() {
+            kept.keep(&state);
+        }
+        Ok(())
     }
 
     /// Why the light can't be set now: the hardware job running, if one is.
@@ -86,7 +95,7 @@ impl IlluminationThing {
 
 #[thing_impl]
 impl IlluminationThing {
-    /// Finds the light, and follows it.
+    /// Finds the light, follows it, and sets it as it was kept, if it was.
     #[on_start]
     async fn start(&self, ctx: ThingCtx) -> anyhow::Result<()> {
         let instrument = ctx
@@ -100,6 +109,13 @@ impl IlluminationThing {
             .context("the illumination Thing isn't on the server")?;
         // Subscribed before the first reading, so no change falls between them.
         Self::follow(Arc::downgrade(ThingRef::thing(&me)), &light)?;
+        let kept = Kept::<LightState>::of(&ctx)?;
+        if let Some(state) = kept.read()
+            && let Err(e) = light.set(CHANNEL, state)
+        {
+            tracing::warn!(error = %e, "the light can't be set as it was kept");
+        }
+        let _ = self.kept.set(kept);
         self.state.set(light.state(CHANNEL).ok())?;
         let _ = self.light.set(light);
         if let Some(jobs) = ctx.server().service::<JobService>() {

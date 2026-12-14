@@ -102,6 +102,8 @@ pub struct LogHandle {
     keep: usize,
     /// The filter's directives now.
     filter: Arc<Mutex<String>>,
+    /// The filter the configuration gives, which a reset goes back to (P4.11a).
+    configured: Arc<str>,
     /// Changes the subscriber's filter, if it has one to change.
     reload: Option<Reload>,
 }
@@ -155,7 +157,25 @@ impl LogHandle {
             file: None,
             keep: 0,
             filter: Arc::new(Mutex::new(filter.to_string())),
+            configured: Arc::from(filter),
             reload: None,
+        }
+    }
+
+    /// The filter the configuration gives: what it started with, unless a kept setting
+    /// replaced that as logging began, as [`LogHandle::with_configured`] says.
+    pub fn configured(&self) -> &str {
+        &self.configured
+    }
+
+    /// The same handle, the configuration's filter `directives` (P4.11a): for a server whose
+    /// kept setting replaced the configuration's filter before logging began, so that a reset
+    /// goes back to the configuration's.
+    #[must_use]
+    pub fn with_configured(self, directives: &str) -> Self {
+        Self {
+            configured: Arc::from(directives),
+            ..self
         }
     }
 
@@ -280,6 +300,7 @@ pub fn build(
         file: file_path,
         keep: config.file.as_ref().map_or(0, |f| f.keep),
         filter: Arc::new(Mutex::new(directives.to_string())),
+        configured: Arc::from(directives),
         reload: Some(reload),
     };
     Ok((subscriber, handle))
@@ -380,6 +401,15 @@ mod tests {
         assert!(detached.set_filter("=nope=").is_err());
         assert_eq!(detached.ring().capacity(), 8);
         assert!(detached.files().is_empty() && detached.file_path("tetera.log").is_none());
+        // The configuration's filter stays what it started with, or what it is told it is
+        // (P4.11a), whatever the filter now.
+        assert_eq!(handle.configured(), "warn");
+        assert_eq!(detached.configured(), "info");
+        let told = detached.with_configured("warn");
+        assert_eq!(
+            (told.configured(), told.filter()),
+            ("warn", "tetera_api=debug".into())
+        );
     }
 
     #[test]
