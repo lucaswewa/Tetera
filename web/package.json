@@ -53,6 +53,9 @@
     "vue-tsc": "^3.3.14"
   },
   "overrides": {
+    "cross-spawn": "7.1.2",
+    "minimatch@10": "11.0.10",
+    "minimatch@11": "11.0.10",
     "openapi-typescript": {
       "typescript": "$typescript"
     }
