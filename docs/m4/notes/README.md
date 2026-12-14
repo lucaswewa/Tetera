@@ -70,7 +70,8 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P4.10d⁗ | Reports made, seen and printed | Done | [P4.10d⁗](P4.10d5-reports-made.md) |
 | P4.11a | Settings: the server's part, and the system | Done | [P4.11a](P4.11a-settings.md) |
 | P4.11a′ | Settings: the display, the camera and the stage | In review | [P4.11a′](P4.11a2-display-camera-stage.md) |
-| P4.11b | Calibration's wizard, the simulator, and extensions | Not started | |
+| P4.11b | Calibration's wizard | Not started | |
+| P4.11b′ | The simulator, and extensions | Not started | |
 | P4.11c | Logging, and About | Not started | |
 | P4.11d | Power, and Checkpoint G | Not started | |
 | P4.12a | Workflow tests, keyboard paths and Firefox | Not started | |
