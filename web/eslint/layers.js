@@ -35,6 +35,14 @@ export const ONLY_FILE = {
 }
 
 /**
+ * Packages only one folder may import, by package: the folder, from `src/`, that wraps it (P4.10c).
+ * @type {Record<string, string>}
+ */
+export const ONLY_FOLDER = {
+  '@kitware/vtk.js': 'features/volume',
+}
+
+/**
  * The layer a file of `src/` is in, and for a feature its name; undefined outside `src/`.
  * @param {string} file an absolute path
  * @param {string} src the absolute path of `src/`
@@ -68,8 +76,11 @@ export function refusal(from, spec, src) {
     const only = name === undefined ? undefined : ONLY_IN[name]
     if (only !== undefined && only !== here.layer) return `only \`${only}/\` may import \`${name}\``
     const file = name === undefined ? undefined : ONLY_FILE[name]
-    return file !== undefined && path.relative(src, from).split(path.sep).join('/') !== file
-      ? `only \`${file}\` may import \`${name}\``
+    const relative = path.relative(src, from).split(path.sep).join('/')
+    if (file !== undefined && relative !== file) return `only \`${file}\` may import \`${name}\``
+    const folder = name === undefined ? undefined : ONLY_FOLDER[name]
+    return folder !== undefined && !relative.startsWith(`${folder}/`)
+      ? `only \`${folder}/\` may import \`${name}\``
       : undefined
   }
   const there = layerOf(target, src)

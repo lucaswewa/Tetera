@@ -1,6 +1,7 @@
 //! P3.07a′: volumes over HTTP. The header's bytes; a box cut at the edge, and the level that
 //! holds it; and over HTTP, `meta`, slices along each axis and bricks against the voxels kept,
-//! through the look or as they are, and what isn't in the volume refused.
+//! through the look or as they are, and what isn't in the volume refused. P4.10c: bricks made a
+//! few at a time, the rest waiting their turn, and one given up while it waits never made.
 
 use super::*;
 use crate::instrument::tests::instrument;
@@ -459,4 +460,96 @@ async fn what_isnt_a_finished_volume_or_isnt_in_it_is_refused() {
     }
     drop(open);
     client.stop().await;
+}
+
+/// A brick of the whole of volume `id`, as its route's handler answers it, with `turns`.
+fn whole(
+    store: &Arc<Store>,
+    turns: &Arc<Turns>,
+    id: &str,
+) -> impl Future<Output = Response> + use<> {
+    let volumes = Volumes {
+        store: store.clone(),
+        turns: turns.clone(),
+    };
+    let query: BrickQuery = serde_json::from_value(json!({})).unwrap();
+    brick(State(volumes), Path(id.to_owned()), Ok(Query(query)))
+}
+
+/// What `f` gives, polled once: none while it waits.
+fn now<F: Future>(f: std::pin::Pin<&mut F>) -> Option<F::Output> {
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    match f.poll(&mut cx) {
+        std::task::Poll::Ready(out) => Some(out),
+        std::task::Poll::Pending => None,
+    }
+}
+
+#[tokio::test]
+async fn bricks_past_the_limit_wait_their_turn() {
+    let scratch = Scratch::new();
+    let (_client, store, dataset) = bench(&scratch).await;
+    let contents = json!({
+        "kind": "volume", "width": 8, "height": 4, "planes": 2, "channels": 3, "sample": "u8",
+    });
+    let id = keep(&store, &dataset, contents, planes([8, 4, 2]));
+    let turns = Arc::new(Turns::new(BRICKS_AT_ONCE));
+
+    // The limit's worth of turns taken at once, and the next brick waits.
+    let mut held = Vec::new();
+    for _ in 0..BRICKS_AT_ONCE {
+        let turn = now(std::pin::pin!(turns.take()));
+        held.push(turn.expect("a turn under the limit is taken at once"));
+    }
+    let next = tokio::spawn(whole(&store, &turns, &id));
+    while turns.waiting() == 0 && !next.is_finished() {
+        tokio::task::yield_now().await;
+    }
+    assert!(!next.is_finished(), "past the limit, a brick waits");
+    assert_eq!(turns.waiting(), 1);
+
+    // One made, and the one waiting has its turn, and its voxels.
+    drop(held.pop());
+    let answer = next.await.unwrap();
+    assert_eq!(answer.status(), StatusCode::OK);
+    assert_eq!(turns.waiting(), 0);
+    let body = teta_wot::http::axum::body::to_bytes(answer.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let voxels: Vec<u8> = (0..2)
+        .flat_map(|z| {
+            (0..4).flat_map(move |y| {
+                (0..8).flat_map(move |x| (0..3).map(move |c| sample(x, y, z, c)))
+            })
+        })
+        .collect();
+    assert_eq!(&body[HEADER..], voxels);
+    // Its turn given back once it was made.
+    assert_eq!(turns.permits.available_permits(), 1);
+}
+
+#[tokio::test]
+async fn a_brick_given_up_while_it_waits_is_never_made() {
+    let scratch = Scratch::new();
+    let (_client, store, dataset) = bench(&scratch).await;
+    let contents = json!({
+        "kind": "volume", "width": 8, "height": 4, "planes": 2, "channels": 3, "sample": "u8",
+    });
+    let id = keep(&store, &dataset, contents, planes([8, 4, 2]));
+    let turns = Arc::new(Turns::new(BRICKS_AT_ONCE));
+    let mut held = Vec::new();
+    for _ in 0..BRICKS_AT_ONCE {
+        held.push(turns.take().await);
+    }
+
+    // Asked for, waiting, and given up, as a browser does when the brick is no longer needed.
+    let mut asked = Box::pin(whole(&store, &turns, &id));
+    assert!(now(asked.as_mut()).is_none());
+    assert_eq!(turns.waiting(), 1);
+    drop(asked);
+    assert_eq!(turns.waiting(), 0, "given up, it no longer waits");
+
+    // The turns given back are all there: none went to the brick given up.
+    held.clear();
+    assert_eq!(turns.permits.available_permits(), BRICKS_AT_ONCE);
 }

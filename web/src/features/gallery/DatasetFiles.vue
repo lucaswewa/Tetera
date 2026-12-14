@@ -56,6 +56,9 @@ const named = (path: string) => path.slice(path.lastIndexOf('/') + 1)
           :href="`#/gallery/${dataset}/view/${info.id}`"
           >{{ t('dataset.viewIt') }}</a
         >
+        <a v-if="info.kind === 'volume'" :href="`#/gallery/${dataset}/3d/${info.id}`">{{
+          t('dataset.inThreeD')
+        }}</a>
         <p v-if="info.summary">{{ info.summary }}</p>
         <ul v-if="info.kind === 'table' || info.kind === 'annotations' || info.kind === 'report'">
           <li v-for="path in downloads" :key="path">

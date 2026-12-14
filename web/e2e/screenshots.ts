@@ -6,7 +6,7 @@
 import { chromium, type Page } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { installFixture, VIEW, workflowPackage } from './extension.ts'
+import { installFixture, VIEW, volumePackage, workflowPackage } from './extension.ts'
 import { removeServer, startServer, type Server } from './server.ts'
 
 /** A picture: its route, and what is done there first, as opening what floats. */
@@ -540,7 +540,76 @@ async function shown(page: Page) {
   )
 }
 
+/** A z-stack of 21 planes 2 µm apart in Tonsil 3, made into a volume by `volume.make`, its
+ * voxels `values`; the stack's dataset opened, and the volume in 3D, turned a little. */
+async function inThreeD(page: Page, values: 'colour' | 'absorbance') {
+  if (values === 'colour') {
+    await act(page, '/datasets/create_project', { name: 'Tonsil 3' })
+    await act(page, '/camera/start_streaming', {})
+    await act(page, '/stage/move_to', { x: 2000, y: 2000, z: 1002 })
+    const pattern = { kind: 'z_range', from: 982, to: 1022, step: 2 }
+    await act(page, '/scan/scan', { project: 'Tonsil 3', name: 'A stack', pattern })
+    await idle(page)
+    await act(page, '/camera/stop_streaming', {})
+  }
+  const [stack] = (await outputOf(page, '/datasets/list', { project: 'Tonsil 3' })) as {
+    id: string
+  }[]
+  // Developed without a dark frame or a flat, which a new server lacks: the stock recipe's last two
+  // steps.
+  const recipe = {
+    name: 'colour',
+    inputs: { raw: { kind: 'raw' } },
+    nodes: [
+      { id: 'rgb', node: 'tetera.demosaic', inputs: { raw: 'raw' } },
+      {
+        id: 'colour',
+        node: 'tetera.colour',
+        params: { levels: [0, 1, 2].map(() => ({ black: 0, white: 4095 })), curve: 'srgb' },
+        inputs: { image: 'rgb.image' },
+      },
+    ],
+    outputs: { image: 'colour.image' },
+  }
+  await act(page, '/pipeline/save_recipe', { recipe })
+  await act(page, '/workflows/run', {
+    workflow: 'volume.make',
+    parameters: { dataset: stack!.id, values, recipe: 'colour' },
+  })
+  await idle(page)
+  await page.locator('[data-project]', { hasText: 'Tonsil 3' }).click()
+  await page.locator('a[data-dataset]', { hasText: 'A stack' }).click()
+  await page
+    .locator('[data-artifacts]')
+    .getByRole('link', { name: 'In 3D' })
+    .nth(values === 'colour' ? 0 : 1)
+    .click()
+  await page.locator('.stage[aria-busy="false"] canvas').waitFor({ timeout: 60_000 })
+  await page.locator('.stage').focus()
+  await page.keyboard.press('Shift+ArrowUp')
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('ArrowLeft')
+  await page.locator('.status-indicator').waitFor()
+  await closeNotices(page)
+  await page.locator('h1').focus()
+  await page.mouse.move(0, 0)
+}
+
 const PAGES: Record<string, Record<string, Shot>> = {
+  'p4.10c': {
+    // A volume of a stack in colour, in 3D: its own colours, the ramp over each voxel's darkness.
+    colour: { route: '#/gallery', then: (page) => inThreeD(page, 'colour') },
+    // The same stack as absorbance, through the Hot preset.
+    density: {
+      route: '#/gallery',
+      then: async (page) => {
+        await inThreeD(page, 'absorbance')
+        await page.getByRole('combobox', { name: 'Colours' }).click()
+        await page.getByRole('option', { name: 'Hot' }).click()
+        await page.locator('h1').focus()
+      },
+    },
+  },
   'p4.10b2': {
     // The run's table under the picture, sorted by area, largest first; the first row of its
     // second page, from the frame's middle, shown: the view centred on its outline, and near
@@ -2067,9 +2136,15 @@ await mkdir(out, { recursive: true })
  * installed, and loaded at its next start, for a phase that needs it. */
 async function serve(): Promise<Server> {
   const first = await startServer()
-  if (!FIXTURE.has(phase)) return first
+  if (!FIXTURE.has(phase) && phase !== 'p4.10c') return first
   try {
-    await installFixture(first.url, phase === 'p4.07c2' ? await workflowPackage() : undefined)
+    const given =
+      phase === 'p4.07c2'
+        ? await workflowPackage()
+        : phase === 'p4.10c'
+          ? await volumePackage()
+          : undefined
+    await installFixture(first.url, given)
   } finally {
     await first.stop()
   }

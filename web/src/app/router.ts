@@ -37,6 +37,14 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
             component: () => import('./ViewerRoute.vue'),
             props: true,
           },
+          // A volume in 3D (P4.10c): the Gallery's.
+          {
+            path: 'gallery/:dataset/3d/:what',
+            name: 'volume',
+            meta: { tab: 'gallery' },
+            component: () => import('./VolumeRoute.vue'),
+            props: true,
+          },
           // A dataset's results (P4.09b): the Workspace's.
           {
             path: 'results/:dataset',
