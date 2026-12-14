@@ -1,10 +1,12 @@
 <script setup lang="ts">
 // The templates in the reports page's pane (P4.10d‴), as the recipes are in the Workspace's: Tetera's
 // own, read only and marked, then the user's, each with when it changed; each opened at its own
-// address, the open one marked by its link; and a new one begun from nothing.
+// address, the open one marked by its link; and a new one begun from nothing. Each is made of
+// datasets from its row, *Make on…* (P4.10d⁗).
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Button from '../../ui/Button.vue'
+import IconButton from '../../ui/IconButton.vue'
 import { stamp } from '../../ui/time'
 import type { Listed } from './library'
 
@@ -12,7 +14,7 @@ const props = defineProps<{
   /** None until they are read. */
   templates: readonly Listed[] | undefined
 }>()
-const emit = defineEmits<{ begin: [] }>()
+const emit = defineEmits<{ begin: []; make: [template: string] }>()
 const { t } = useI18n()
 
 const stock = computed(() => props.templates?.filter((one) => one.stock) ?? [])
@@ -34,6 +36,11 @@ const yours = computed(() => props.templates?.filter((one) => !one.stock) ?? [])
             <span class="name">{{ one.name }}</span>
             <span class="about">{{ one.summary }}</span>
           </RouterLink>
+          <IconButton
+            icon="start"
+            :label="t('reports.makeNamed', { template: one.name })"
+            @click="emit('make', one.name)"
+          />
         </li>
       </ul>
       <h3>{{ t('reports.yours') }}</h3>
@@ -49,6 +56,11 @@ const yours = computed(() => props.templates?.filter((one) => !one.stock) ?? [])
               {{ t('reports.changed', { time: stamp(new Date(one.changed)) }) }}
             </span>
           </RouterLink>
+          <IconButton
+            icon="start"
+            :label="t('reports.makeNamed', { template: one.name })"
+            @click="emit('make', one.name)"
+          />
         </li>
       </ul>
     </template>
@@ -81,7 +93,15 @@ ul {
   list-style: none;
 }
 
+li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
 a {
+  flex: 1;
+  min-width: 0;
   display: grid;
   gap: 2px;
   padding: var(--space-1) var(--space-2);

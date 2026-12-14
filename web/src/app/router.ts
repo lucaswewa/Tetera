@@ -60,6 +60,13 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
             meta: { tab: 'workspace' },
             component: () => import('../features/reports/ReportsPage.vue'),
           },
+          // A report made (P4.10d⁗): the Workspace's.
+          {
+            path: 'report/:dataset/:artifact',
+            name: 'report',
+            meta: { tab: 'workspace' },
+            component: () => import('../features/reports/ReportPage.vue'),
+          },
           // A dataset's results (P4.09b): the Workspace's.
           {
             path: 'results/:dataset',

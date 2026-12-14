@@ -6,7 +6,7 @@
 // focus follows what is edited: a block moved, the block after one removed, a block added; and the
 // heading once what had it is gone. Saved under its name, or as another, and deleted, asking first;
 // one of Tetera's own is saved only as another. The server checks it as it is saved (P4.10d″), and
-// says why it refuses.
+// says why it refuses. *Make on…* makes it of datasets, as it is saved (P4.10d⁗).
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
@@ -35,6 +35,7 @@ import {
   type Template,
 } from './template'
 
+const emit = defineEmits<{ make: [template: string] }>()
 const props = defineProps<{
   template: Template
   /** Whether it is one of Tetera's own. */
@@ -68,6 +69,12 @@ const unsavable = computed(() => {
 })
 /** Whether it is one of the user's, saved: one that can be deleted. */
 const deletable = computed(() => editor.name !== undefined && !props.stock)
+/** Why *Make on…* can't, if it can't: a report is made of the template as saved. */
+const unmakeable = computed(() => {
+  if (editor.name === undefined) return t('reports.why.unmade')
+  if (editor.unsaved) return t('reports.why.changed')
+  return undefined
+})
 /** Why the last save or deletion was refused, if it was. */
 const refused = ref<string>()
 const naming = ref(false)
@@ -203,7 +210,15 @@ function shortcut(event: KeyboardEvent): void {
         :disabled="editor.saving"
         @click="deleting = true"
       />
+      <Button
+        icon="start"
+        :label="t('reports.makeOn')"
+        :disabled="unmakeable !== undefined"
+        aria-describedby="template-unmakeable"
+        @click="editor.name !== undefined && emit('make', editor.name)"
+      />
       <p id="template-unsavable" class="why" role="status">{{ unsavable }}</p>
+      <p id="template-unmakeable" class="why">{{ unmakeable }}</p>
     </div>
     <p v-if="refused" class="refused" role="alert">{{ refused }}</p>
     <p v-if="stock" class="note">{{ t('reports.stockNote') }}</p>

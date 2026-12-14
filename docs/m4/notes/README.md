@@ -66,8 +66,8 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P4.10d | A report's page, and Markdown | Done | [P4.10d](P4.10d-a-reports-page-and-markdown.md) |
 | P4.10d′ | Pictures and charts in a report | Done | [P4.10d′](P4.10d2-pictures-and-charts.md) |
 | P4.10d″ | Templates, and the job | Done | [P4.10d″](P4.10d3-templates-and-the-job.md) |
-| P4.10d‴ | Templates edited | In review | [P4.10d‴](P4.10d4-templates-edited.md) |
-| P4.10d⁗ | Reports made, seen and printed | Not started | |
+| P4.10d‴ | Templates edited | Done | [P4.10d‴](P4.10d4-templates-edited.md) |
+| P4.10d⁗ | Reports made, seen and printed | In review | [P4.10d⁗](P4.10d5-reports-made.md) |
 | P4.11a | Settings: the system, the display and the instrument's | Not started | |
 | P4.11b | Calibration's wizard, the simulator, and extensions | Not started | |
 | P4.11c | Logging, and About | Not started | |

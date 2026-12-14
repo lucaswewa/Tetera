@@ -4,13 +4,19 @@
 // `#/reports`, as the recipes are in the Workspace (P4.09a′). The open template is kept as the page
 // is left. Opening another, or *New template*, while the open one has changes asks first; one saved
 // under another name goes to that name's address. The Workspace's recipes are a link away.
+// *Make on…*, from a template's row or the editor, makes it of datasets, and the reports made are
+// followed in the pane (P4.10d⁗).
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { onBeforeRouteUpdate, useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import AlertDialog from '../../ui/AlertDialog.vue'
 import PaneLayout from '../../ui/PaneLayout.vue'
+import { useProperty } from '../../api/live'
 import { useTemplateEditor } from './editor'
 import { useTemplates } from './library'
+import MakeDialog from './MakeDialog.vue'
+import { useMade, type Job } from './made'
+import ReportsMade from './ReportsMade.vue'
 import TemplateEditor from './TemplateEditor.vue'
 import TemplateLibrary from './TemplateLibrary.vue'
 
@@ -19,6 +25,20 @@ const route = useRoute()
 const router = useRouter()
 const editor = useTemplateEditor()
 const templates = useTemplates()
+const made = useMade()
+const active = useProperty('jobs', 'active')
+watch(
+  () => active.state.value?.value as Job[] | undefined,
+  (now) => now && made.follow(now),
+  { immediate: true },
+)
+/** The template *Make on…* is for, and whether its dialog is open. */
+const making = ref<string>()
+const makeOpen = ref(false)
+function make(template: string): void {
+  making.value = template
+  makeOpen.value = true
+}
 
 /** The template whose address this is, if it is one's. */
 const asked = computed(() => String(route.params.template ?? '') || undefined)
@@ -99,9 +119,16 @@ function start(): void {
       <p class="elsewhere">
         <RouterLink :to="{ name: 'workspace' }">{{ t('reports.toRecipes') }}</RouterLink>
       </p>
-      <TemplateLibrary :templates="templates" @begin="begin" />
+      <TemplateLibrary :templates="templates" @begin="begin" @make="make" />
+      <ReportsMade />
     </template>
-    <TemplateEditor v-if="shown" :template="shown" :stock="stock" :library="templates ?? []" />
+    <TemplateEditor
+      v-if="shown"
+      :template="shown"
+      :stock="stock"
+      :library="templates ?? []"
+      @make="make"
+    />
     <p v-else-if="editor.reading" class="waiting" role="status">
       {{ t('reports.opening', { name: editor.reading }) }}
     </p>
@@ -117,6 +144,7 @@ function start(): void {
       danger
       @confirm="drop"
     />
+    <MakeDialog v-model:open="makeOpen" :template="making" />
   </PaneLayout>
 </template>
 
