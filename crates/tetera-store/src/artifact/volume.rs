@@ -5,6 +5,10 @@
 //! Neither holds the volume. A level whose z is halved is made from two planes of the one
 //! before at a time, each voxel the mean of the two by two by two it halves; one whose z isn't,
 //! from one plane, each voxel the mean of the two by two.
+//!
+//! An image of one channel is read so too (P4.10c″), as a volume of one plane: its array is its
+//! channels, its height and its width, as a volume of one channel's is its planes, its height and
+//! its width. A depth map is one, its heights the volume's samples.
 
 use super::kinds::{Contents, Pixels, SampleType, VolumeLevel};
 use super::regions::{Mean, halve_planes};
@@ -110,48 +114,72 @@ pub struct VolumeReader {
 }
 
 impl VolumeReader {
-    /// Artifact `info`'s, kept in `dir`: refused for an artifact of another kind.
+    /// Artifact `info`'s, kept in `dir`: a volume, or an image of one channel as a volume of one
+    /// plane; refused for an artifact of another kind, and for an image in colour.
     pub(crate) fn open(info: &ArtifactInfo, dir: &Path) -> Result<Self> {
         let id = &info.id;
-        if info.kind != Kind::Volume {
-            let kind = json!(info.kind);
-            let kind = kind.as_str().unwrap_or_default();
+        let kind = json!(info.kind);
+        let kind = kind.as_str().unwrap_or_default();
+        if !matches!(info.kind, Kind::Volume | Kind::Image) {
             let a = if kind.starts_with(['a', 'e', 'i', 'o', 'u']) {
                 "an"
             } else {
                 "a"
             };
             return Err(Error::invalid_argument(format!(
-                "artifact {id} is {a} {kind}, not a volume"
+                "artifact {id} is {a} {kind}, not a volume or an image"
             )));
         }
         // What it holds, as its `about` keeps it, without its kind.
         let mut about = info.about.clone();
-        about["kind"] = json!("volume");
+        about["kind"] = json!(kind);
         let contents: Contents = serde_json::from_value(about)
-            .map_err(|e| Error::internal(format!("volume {id}'s description: {e}")))?;
-        let Contents::Volume {
-            width,
-            height,
-            planes,
-            channels,
-            sample,
-            pixel_size_um,
-            z_step_um,
-            mut levels,
-        } = contents
-        else {
-            return Err(Error::internal(format!(
-                "volume {id} isn't described as one"
-            )));
+            .map_err(|e| Error::internal(format!("{kind} {id}'s description: {e}")))?;
+        let (channels, sample, pixel_size_um, z_step_um, levels) = match contents {
+            Contents::Volume {
+                width,
+                height,
+                planes,
+                channels,
+                sample,
+                pixel_size_um,
+                z_step_um,
+                levels,
+            } => {
+                // One kept before P3.07a has its own size alone.
+                let levels = match levels.is_empty() {
+                    true => vec![VolumeLevel {
+                        size: [width, height, planes],
+                        scale: [1, 1, 1],
+                    }],
+                    false => levels,
+                };
+                (channels, sample, pixel_size_um, z_step_um, levels)
+            }
+            Contents::Image {
+                width,
+                height,
+                channels: 1,
+                sample,
+                pixel_size_um,
+            } => {
+                let level = VolumeLevel {
+                    size: [width, height, 1],
+                    scale: [1, 1, 1],
+                };
+                (1, sample, pixel_size_um, None, vec![level])
+            }
+            Contents::Image { channels, .. } => {
+                return Err(Error::invalid_argument(format!(
+                    "artifact {id} is an image of {channels} channels: only one of one is read as a volume"
+                )));
+            }
+            _ => {
+                return Err(Error::internal(format!(
+                    "{kind} {id} isn't described as one"
+                )));
+            }
         };
-        // One kept before P3.07a has its own size alone.
-        if levels.is_empty() {
-            levels.push(VolumeLevel {
-                size: [width, height, planes],
-                scale: [1, 1, 1],
-            });
-        }
         let store = Arc::new(FilesystemStore::new(dir.join(IMAGE)).map_err(zarr)?);
         let arrays = (0..levels.len())
             .map(|k| Array::open(store.clone(), &format!("/{k}")).map_err(zarr))

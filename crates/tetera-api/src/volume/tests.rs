@@ -369,6 +369,89 @@ async fn deeper_samples_are_shown_through_the_look_or_given_as_they_are() {
 }
 
 #[tokio::test]
+async fn a_depth_map_is_read_as_a_volume_of_one_plane_its_heights_as_they_are() {
+    let scratch = Scratch::new();
+    let (client, store, dataset) = bench(&scratch).await;
+    // Heights in µm, a gap where it was unclear.
+    let (w, h) = (6_u32, 4_u32);
+    let heights: Vec<f32> = (0..w * h)
+        .map(|i| match i {
+            9 => f32::NAN,
+            _ => 1000.0 + i as f32 * 0.25,
+        })
+        .collect();
+    let contents = json!({
+        "kind": "image", "width": w, "height": h, "channels": 1, "sample": "f32",
+        "pixel_size_um": 0.5,
+    });
+    let id = keep(
+        &store,
+        &dataset,
+        contents,
+        vec![Pixels::F32(heights.clone())],
+    );
+
+    let (status, body) = fetch(&client, &volume_path(&id, "meta")).await;
+    assert_eq!(status, 200);
+    let meta: Meta = serde_json::from_slice(&body).unwrap();
+    let one = VolumeLevel {
+        size: [w, h, 1],
+        scale: [1, 1, 1],
+    };
+    assert_eq!(
+        meta,
+        Meta {
+            id: id.clone(),
+            channels: 1,
+            sample: SampleType::F32,
+            pixel_size_um: Some(0.5),
+            z_step_um: None,
+            levels: vec![one],
+        }
+    );
+
+    let floats = |body: &[u8]| -> Vec<u32> {
+        body[HEADER..]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| u32::from_le_bytes(*b))
+            .collect()
+    };
+    let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    // The whole of it as a brick, as the page reads it; and its one slice along z.
+    for path in [
+        format!("{}?raw=true&voxels={}", volume_path(&id, "brick"), w * h),
+        format!("{}?axis=z&at=0&raw=true", volume_path(&id, "slice")),
+    ] {
+        let (status, body) = fetch(&client, &path).await;
+        assert_eq!(status, 200, "{path}");
+        let header = Header::from_bytes(&body).unwrap();
+        assert_eq!(
+            (header.sample, header.channels, header.size, header.at),
+            (SampleType::F32, 1, [w, h, 1], [0, 0, 0]),
+            "{path}"
+        );
+        // Its plane's depth isn't known: it has one.
+        assert_eq!(header.voxel_um, [0.5, 0.5, 0.0], "{path}");
+        assert_eq!(floats(&body), bits(&heights), "{path}");
+    }
+    // A column of it, along x: its pixels down the column.
+    let path = format!("{}?axis=x&at=3&raw=true", volume_path(&id, "slice"));
+    let (status, body) = fetch(&client, &path).await;
+    assert_eq!(status, 200);
+    let column: Vec<f32> = (0..h).map(|y| heights[(y * w + 3) as usize]).collect();
+    assert_eq!(floats(&body), bits(&column));
+    // A second plane isn't there.
+    let path = format!("{}?axis=z&at=1", volume_path(&id, "slice"));
+    let (status, body) = fetch(&client, &path).await;
+    assert_eq!(
+        (status, String::from_utf8_lossy(&body).into_owned()),
+        (400, "a slice at 1 along z of level 0's 1".to_owned())
+    );
+}
+
+#[tokio::test]
 async fn what_isnt_a_finished_volume_or_isnt_in_it_is_refused() {
     let scratch = Scratch::new();
     let (client, store, dataset) = bench(&scratch).await;
@@ -381,8 +464,8 @@ async fn what_isnt_a_finished_volume_or_isnt_in_it_is_refused() {
     let image = keep(
         &store,
         &dataset,
-        json!({ "kind": "image", "width": 2, "height": 2, "channels": 1, "sample": "u8" }),
-        vec![Pixels::U8(vec![0; 4])],
+        json!({ "kind": "image", "width": 2, "height": 2, "channels": 3, "sample": "u8" }),
+        vec![Pixels::U8(vec![0; 12])],
     );
     // One still being written isn't found.
     let new: NewArtifact = serde_json::from_value(json!({ "name": "open", "contents": {
@@ -406,7 +489,7 @@ async fn what_isnt_a_finished_volume_or_isnt_in_it_is_refused() {
         (
             volume_path(&image, "brick"),
             404,
-            "is an image, not a volume",
+            "is an image of 3 channels: only one of one is read as a volume",
         ),
         (
             format!("{slice}?axis=z&at=9"),

@@ -5,7 +5,7 @@
 use super::Scratch;
 use super::artifacts::{array, maker, new, ome, refused, store};
 use crate::Store;
-use crate::artifact::kinds::{MAX_LEVELS, MAX_SIDE, VolumeLevel, volume_levels};
+use crate::artifact::kinds::{MAX_LEVELS, MAX_SIDE, SampleType, VolumeLevel, volume_levels};
 use crate::artifact::{Brick, Pixels};
 use serde_json::{Value, json};
 use tetera_core::ErrorKind;
@@ -351,17 +351,21 @@ fn a_box_of_any_level_is_read_back_and_one_not_in_it_refused() {
         crop(&expected[2], [150, 10, 3], 3, [149, 9, 2], [1, 1, 1])
     );
 
-    // Other kinds aren't volumes; nor is what isn't there.
-    let image = json!({ "kind": "image", "width": 1, "height": 1, "channels": 1, "sample": "u8" });
+    // An image in colour isn't a volume (P4.10c″), nor are other kinds; nor is what isn't there.
+    let image = json!({ "kind": "image", "width": 1, "height": 1, "channels": 3, "sample": "u8" });
     let mut w = store
         .create_artifact(&id, new(image), maker(), None)
         .unwrap();
-    w.pixels(0, Pixels::U8(vec![0])).unwrap();
+    w.pixels(0, Pixels::U8(vec![0, 0, 0])).unwrap();
     let image = w.finish().unwrap();
     let why = store.volume(&image.id).unwrap_err();
+    assert_eq!(why.kind(), ErrorKind::InvalidArgument, "{why}");
     assert_eq!(
         why.message(),
-        format!("artifact {} is an image, not a volume", image.id)
+        format!(
+            "artifact {} is an image of 3 channels: only one of one is read as a volume",
+            image.id
+        )
     );
     let report = json!({ "kind": "report", "markdown": "a" });
     let report = store
@@ -371,7 +375,8 @@ fn a_box_of_any_level_is_read_back_and_one_not_in_it_refused() {
         .unwrap();
     let why = store.volume(&report.id).unwrap_err();
     assert!(
-        why.message().ends_with("is a report, not a volume"),
+        why.message()
+            .ends_with("is a report, not a volume or an image"),
         "{why}"
     );
     assert_eq!(
@@ -409,4 +414,61 @@ fn a_volumes_levels_are_the_stores_and_its_planes_its_own_channels() {
         grey.about["levels"],
         json!([{ "size": [2, 1, 1], "scale": [1, 1, 1] }])
     );
+}
+
+#[test]
+fn an_image_of_one_channel_is_a_volume_of_one_plane() {
+    let scratch = Scratch::new();
+    let (store, id, _) = store(&scratch);
+    // A depth map's: heights in µm, not a number where unclear.
+    let (w, h) = (5_u32, 3_u32);
+    let heights: Vec<f32> = (0..w * h)
+        .map(|i| {
+            if i == 7 {
+                f32::NAN
+            } else {
+                i as f32 * 0.5 - 2.0
+            }
+        })
+        .collect();
+    let about = json!({
+        "kind": "image", "width": w, "height": h, "channels": 1, "sample": "f32",
+        "pixel_size_um": 0.25,
+    });
+    let mut writer = store
+        .create_artifact(&id, new(about), maker(), None)
+        .unwrap();
+    writer.pixels(0, Pixels::F32(heights.clone())).unwrap();
+    let image = writer.finish().unwrap();
+
+    let reader = store.volume(&image.id).unwrap();
+    assert_eq!(reader.id(), image.id);
+    assert_eq!(
+        reader.levels(),
+        [VolumeLevel {
+            size: [w, h, 1],
+            scale: [1, 1, 1]
+        }]
+    );
+    assert_eq!(reader.channels(), 1);
+    assert_eq!(reader.sample(), SampleType::F32);
+    assert_eq!(reader.pixel_size_um(), Some(0.25));
+    assert_eq!(reader.z_step_um(), None);
+    // Its pixels, row by row, are the plane's voxels: the gap's too.
+    let whole = reader.read(0, [0, 0, 0], [w, h, 1]).unwrap();
+    let Pixels::F32(read) = &whole.voxels else {
+        panic!("{:?}", whole.voxels)
+    };
+    let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    assert_eq!(bits(read), bits(&heights));
+    // A box of it, and a column: x first, then y.
+    let part = reader.read(0, [1, 1, 0], [3, 2, 1]).unwrap();
+    let Pixels::F32(part) = &part.voxels else {
+        panic!()
+    };
+    let expected: Vec<f32> = [6, 7, 8, 11, 12, 13].map(|i| heights[i]).to_vec();
+    assert_eq!(bits(part), bits(&expected));
+    // There is no second plane.
+    let why = reader.read(0, [0, 0, 1], [1, 1, 1]).unwrap_err();
+    assert_eq!(why.kind(), ErrorKind::InvalidArgument, "{why}");
 }

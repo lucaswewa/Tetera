@@ -158,15 +158,16 @@ export async function workflowPackage(): Promise<Uint8Array<ArrayBuffer>> {
   })
 }
 
-/** The repository's own volume extension's package (P4.10c), `volume.make`, for the pictures of a
- * volume made from a z-stack: its manifest, and its library from the workspace's debug build. */
-export async function volumePackage(): Promise<Uint8Array<ArrayBuffer>> {
-  const file = 'libext_volume.so'
+/** One of the repository's own extensions' packages, by its crate: the volume's, `volume.make`
+ * (P4.10c), or the depth's, `depth.map` (P4.10c″), for the pictures of what they make from a
+ * z-stack. Its manifest, and its library from the workspace's debug build. */
+export async function ownPackage(crate: string): Promise<Uint8Array<ArrayBuffer>> {
+  const file = `lib${crate.replaceAll('-', '_')}.so`
   const built = await readFile(join(repository, 'target/debug', file)).catch((e: unknown) => {
     const why = e instanceof Error ? e.message : String(e)
-    throw new Error(`${why}: build it with cargo build -p ext-volume`)
+    throw new Error(`${why}: build it with cargo build -p ${crate}`)
   })
-  const manifest = await readFile(join(repository, 'extensions/rust/ext-volume/manifest.toml'))
+  const manifest = await readFile(join(repository, `extensions/rust/${crate}/manifest.toml`))
   return zip({ 'manifest.toml': new Uint8Array(manifest), [`lib/${file}`]: new Uint8Array(built) })
 }
 

@@ -45,6 +45,14 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
             component: () => import('./VolumeRoute.vue'),
             props: true,
           },
+          // A depth map as a surface (P4.10c″): the Gallery's.
+          {
+            path: 'gallery/:dataset/surface/:what',
+            name: 'surface',
+            meta: { tab: 'gallery' },
+            component: () => import('./SurfaceRoute.vue'),
+            props: true,
+          },
           // A dataset's results (P4.09b): the Workspace's.
           {
             path: 'results/:dataset',
