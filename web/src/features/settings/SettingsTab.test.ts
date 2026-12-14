@@ -163,6 +163,11 @@ describe('the sections', () => {
     await vi.advanceTimersByTimeAsync(EVERY)
     expect(at.shown.find('[role="alert"]').exists()).toBe(false)
     expect(at.shows('data').value).toBe('')
+    // A later read that fails leaves the settings shown as last read.
+    at.world.unread = 'the disk is gone'
+    await vi.advanceTimersByTimeAsync(EVERY)
+    expect(at.shown.find('[role="alert"]').exists()).toBe(false)
+    expect(at.shown.find('[data-section="system"]').exists()).toBe(true)
   })
 })
 
@@ -240,6 +245,7 @@ describe('the System section', () => {
       error: '',
     })
     expect(at.field('filter').get('input').attributes('placeholder')).toBe(CONFIGURED_FILTER)
+    expect([at.disabled('filter', 'apply'), at.disabled('filter', 'reset')]).toEqual([true, true])
     await at.type('filter', 'debug')
     await at.press('apply', '[data-field="filter"]')
     expect(at.sent()).toEqual([['/settings/set_log_filter', { filter: 'debug' }]])
@@ -318,6 +324,21 @@ describe('the restart', () => {
     await at.press('restart', '')
     expect(at.sent().at(-1)).toEqual(['/power/confirm', { token: 'token-1' }])
     expect(at.notices.open.map((one) => one.text)).toEqual(['dry run done'])
+  })
+
+  it('waits while Power is asked: one request for one press', async () => {
+    let answer = () => undefined as void
+    const at = await tab((world) => {
+      world.view.settings.data.root = '/big/data'
+      world.requestAfter = new Promise((done) => (answer = done))
+    })
+    await at.press('restart…')
+    expect(at.button('restart…', '[data-panel="restart"]').attributes('disabled')).toBeDefined()
+    await at.press('restart…')
+    answer()
+    await flushPromises()
+    expect(at.sent().map(([path]) => path)).toEqual(['/power/request'])
+    expect(at.dialog()).toContain('restart?')
   })
 
   it('tells a restart that runs, and leaves one cancelled unconfirmed', async () => {

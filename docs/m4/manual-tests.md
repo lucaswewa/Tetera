@@ -1164,3 +1164,19 @@ The owner runs this. The agent ran it once at P4.08c′, from a script driving C
 - [ ] Stop the server by its id — expect 8315 free, the page's console quiet, nothing fetched but the server's, and in the log no warnings or errors.
 - [ ] `npx vitest run src/features/reports src/features/gallery` in `web/` — expect all passed.
 - [ ] **Broken on purpose:** in `crates/tetera-report/src/page.rs`, leave `figure, img, svg` out of the print stylesheet's `break-inside: avoid`, and build the server — expect `e2e/reports-made.spec.ts`'s PDF spec to fail, the first figure's picture on page one and its caption on page two. Put it back.
+
+## P4.11a: Settings: the server's part, and the system
+
+- **Prerequisites:** the server and the artifacts' fixture extension built, `cargo build -p tetera-server -p ext-fixture-artifacts`; the app built, `npm run build` in `web/`.
+- [ ] A server on 8315, its data root fresh, serving `web/dist`, its log filter `info`, power as dry runs, its process's id kept.
+- [ ] In Chromium, `#/settings` — expect *Settings*, its sections listed beside it, *System* current, no *A restart is needed*, and the log filter's field empty, *In force now: info. The configuration's: info.*
+- [ ] Type `debug` in *Log filter*, and Enter — expect *In force now: debug*, and `GET /logs/filter` `debug`. *Reset* — expect the field empty, *In force now: info*, and `/logs/filter` `info`.
+- [ ] Type a folder in *Scratch folder*, and *Apply* — expect *A restart is needed*, *The scratch root moves to <folder> at the next start: it is <the scratch in use> now.*, the field's hint saying the change is taken at the next start, and *Data folder* still empty.
+- [ ] Install the fixture extension — expect within 5 s a second reason, *org.example.artifacts 0.1.0 is installed: it loads at the next start.*
+- [ ] *Restart Tetera…* — expect *Restart Tetera?*, *A dry run: the server only logs what it would run.*, and `systemctl restart --no-block tetera.service`; *Restart* — expect *A dry run: nothing restarted.* as a notice, and the server's log saying nothing was run.
+- [ ] Fit 10×, set the light to 40 % and 4,200 K and the camera to 12.5 ms and gain 2; stop the server by its id and start it again in the same folder — expect 10× fitted, the light and the camera as set, the scratch root the folder kept, and nothing waiting for a restart.
+- [ ] *Reset* the scratch folder — expect *The scratch root goes back to the configuration's at the next start*; start the server again — expect the configuration's scratch root, and nothing waiting.
+- [ ] Set the log filter to `debug` and start the server again — expect `debug` in force, the configuration's `info`; *Reset* — expect `info` in force.
+- [ ] Stop the server by its id — expect 8315 free, the page's console quiet, and in the log no warnings or errors.
+- [ ] `cargo test -p tetera-api --lib -- settings:: kept::` and `npx vitest run src/features/settings src/api/power.test.ts` in `web/` — expect all passed.
+- [ ] **Broken on purpose:** in `crates/tetera-api/src/settings.rs`, make `set_roots` set both roots, the one not given to none, as it did before — expect `settings::tests`' two root tests to fail, the root not given cleared. Put it back.

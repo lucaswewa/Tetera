@@ -7,6 +7,8 @@
 // another client shows within its second's read, one its socket tells without a read, a refused
 // write goes back, and after a restart the values are the new server's, without a reload.
 
+import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { API_VERSION } from '../src/api/version.ts'
 import { axeFaults } from './axe.ts'
@@ -203,11 +205,17 @@ test('the connection is Online, Lost when the server stops, and Online again wit
     // Unconfirmed for 5 s, the value stays, marked stale.
     await expect(exposure.locator('span.stale')).toHaveText('Stale', { timeout: 7_000 })
     await expect(exposure.locator('output')).toHaveText('12')
+    // The camera's settings are kept across a restart (P4.11a): changed while the server is away,
+    // so that what the page shows next is the new server's.
+    const kept = join(server.folder, 'data/settings/camera/kept.json')
+    const camera = JSON.parse(await readFile(kept, 'utf8')) as { exposure: number }
+    expect(camera.exposure).toBe(12)
+    await writeFile(kept, JSON.stringify({ ...camera, exposure: 15 }))
     server = await startServer({ folder: server.folder, port: server.port })
     await expect(connection).toHaveAttribute('data-state', 'online', { timeout: 20_000 })
     await expect(page.locator('h2')).toHaveText('camera')
-    // The new server's exposure, its first, read without a reload.
-    await expect(exposure.locator('output')).toHaveText('10')
+    // The new server's exposure, as it was kept, read without a reload.
+    await expect(exposure.locator('output')).toHaveText('15')
     await expect(exposure.locator('span.stale')).toHaveCount(0)
     // Nothing was read while the connection was Lost: at most the reads in flight as the server
     // went, one for each property.

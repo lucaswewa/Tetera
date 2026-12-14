@@ -64,6 +64,8 @@ export function settingsWorld() {
     changeAfter: undefined as Promise<void> | undefined,
     /** Whether the server makes every power request a dry run. */
     dryRun: true,
+    /** What a power request's answer waits for, if anything. */
+    requestAfter: undefined as Promise<void> | undefined,
     /** Why a power request is refused, and why its confirmation is, if they are. */
     refusesRequest: undefined as string | undefined,
     refusesConfirm: undefined as string | undefined,
@@ -128,6 +130,7 @@ export function settingsWorld() {
       })
     }
     if (path === '/power/request') {
+      await world.requestAfter
       const { action } = JSON.parse(body) as { action: string }
       const commands = ['systemctl restart tetera.service']
       const request = {
