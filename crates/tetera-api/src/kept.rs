@@ -136,6 +136,52 @@ mod tests {
         assert_eq!(kept.read(), None);
     }
 
+    /// The messages of what `work` logs at warning and above.
+    fn warned(work: impl FnOnce()) -> Vec<String> {
+        let config = tetera_log::LogConfig {
+            stderr: tetera_log::Toggle::Off,
+            journald: tetera_log::Toggle::Off,
+            ..tetera_log::LogConfig::default()
+        };
+        let env = tetera_log::Env {
+            rust_log: None,
+            under_systemd: false,
+            journald_socket: PathBuf::from("/nonexistent/journal.sock"),
+        };
+        let (subscriber, handle) = tetera_log::build(&config, &env).unwrap();
+        tracing::subscriber::with_default(subscriber, work);
+        handle
+            .ring()
+            .snapshot()
+            .into_iter()
+            .filter(|entry| entry.record.level >= tetera_core::log::LogLevel::Warn)
+            .map(|entry| entry.record.message)
+            .collect()
+    }
+
+    #[test]
+    fn nothing_kept_is_quiet_and_what_cant_be_read_is_warned_of() {
+        let scratch = Scratch::new();
+        let folder = scratch.0.join("settings/light");
+        let kept = Kept::<State>::new(&folder);
+        assert_eq!(
+            warned(|| assert_eq!(kept.read(), None)),
+            Vec::<String>::new()
+        );
+        // A file that won't open, here a folder in its place; and one that isn't a state.
+        std::fs::create_dir_all(folder.join(FILE)).unwrap();
+        assert_eq!(
+            warned(|| assert_eq!(kept.read(), None)),
+            ["a kept state won't open"]
+        );
+        std::fs::remove_dir(folder.join(FILE)).unwrap();
+        std::fs::write(folder.join(FILE), "{ on: ").unwrap();
+        assert_eq!(
+            warned(|| assert_eq!(kept.read(), None)),
+            ["a kept state can't be read"]
+        );
+    }
+
     #[test]
     fn a_state_that_cant_be_written_is_lost_not_fatal() {
         let scratch = Scratch::new();
