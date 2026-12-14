@@ -158,6 +158,18 @@ export async function workflowPackage(): Promise<Uint8Array<ArrayBuffer>> {
   })
 }
 
+/** The repository's own volume extension's package (P4.10c), `volume.make`, for the pictures of a
+ * volume made from a z-stack: its manifest, and its library from the workspace's debug build. */
+export async function volumePackage(): Promise<Uint8Array<ArrayBuffer>> {
+  const file = 'libext_volume.so'
+  const built = await readFile(join(repository, 'target/debug', file)).catch((e: unknown) => {
+    const why = e instanceof Error ? e.message : String(e)
+    throw new Error(`${why}: build it with cargo build -p ext-volume`)
+  })
+  const manifest = await readFile(join(repository, 'extensions/rust/ext-volume/manifest.toml'))
+  return zip({ 'manifest.toml': new Uint8Array(manifest), [`lib/${file}`]: new Uint8Array(built) })
+}
+
 /** Installs the fixture, or the package given, on the server at `url`: it loads at the server's
  * next start. */
 export async function installFixture(url: string, given?: Uint8Array<ArrayBuffer>): Promise<void> {

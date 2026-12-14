@@ -194,6 +194,8 @@ export function galleryWorld(...names: string[]) {
     holdingJobs: false,
     heldJobs: [] as (() => void)[],
     cancelled: [] as string[],
+    /** What answers the media routes, `/api/v1/…`, if anything does (P4.10c). */
+    media: undefined as ((request: Request) => Response | Promise<Response>) | undefined,
   }
   const counted = (one: Project) => ({
     ...one,
@@ -213,6 +215,7 @@ export function galleryWorld(...names: string[]) {
     const input = (body === '' ? {} : JSON.parse(body)) as Record<string, string>
     if (path === '/thing_descriptions/') return response(json(things.descriptions))
     if (path === '/datasets/projects') return response(json(world.projects.map(counted)))
+    if (path.startsWith('/api/v1/') && world.media !== undefined) return world.media(request)
     let detail = world.refuses[path]
     let output: unknown
     if (path === '/datasets/create_project') {

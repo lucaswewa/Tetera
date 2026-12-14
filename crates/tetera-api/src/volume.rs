@@ -19,12 +19,16 @@
 //! The voxels are read a plane at a time, the planes in parallel, each into its place in the
 //! answer: a brick holds no more than its answer and a plane a thread. Each answer's
 //! `Server-Timing` says how long it took.
+//!
+//! **Bricks are made [`BRICKS_AT_ONCE`] at a time** (P4.10c): two of 512³ in colour hold 806 MB.
+//! Beyond that, a brick waits its turn; one given up while it waits is never made.
 
 use crate::zoom::look::{Look, LookQuery};
 use rayon::prelude::*;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 use teta_wot::http::axum::Router;
 use teta_wot::http::axum::extract::rejection::QueryRejection;
@@ -35,6 +39,7 @@ use teta_wot::http::axum::routing::get;
 use tetera_core::{Error, ErrorKind, Result};
 use tetera_store::artifact::kinds::{SampleType, VolumeLevel};
 use tetera_store::{Pixels, Store, VolumeReader};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 /// The routes, by what follows the artifact's ID.
 pub const META: &str = "/api/v1/volume/{artifact}/meta";
@@ -47,6 +52,9 @@ pub const BRICK: &str = "/api/v1/volume/{artifact}/brick";
 pub const VOXELS: u64 = 1 << 24;
 /// A brick's voxels at most: 512³.
 pub const MOST_VOXELS: u64 = 1 << 27;
+
+/// Bricks made at once (P4.10c): beyond them, a brick waits its turn.
+pub const BRICKS_AT_ONCE: usize = 2;
 
 /// The header's first four bytes.
 pub const MAGIC: [u8; 4] = *b"TVOL";
@@ -391,15 +399,56 @@ fn answer_with(
 #[derive(Debug, Clone)]
 struct Volumes {
     store: Arc<Store>,
+    turns: Arc<Turns>,
+}
+
+/// The turns to make a brick: so many at once, and how many wait for one.
+#[derive(Debug)]
+struct Turns {
+    permits: Arc<Semaphore>,
+    waiting: AtomicUsize,
+}
+
+impl Turns {
+    fn new(at_once: usize) -> Self {
+        Self {
+            permits: Arc::new(Semaphore::new(at_once)),
+            waiting: AtomicUsize::new(0),
+        }
+    }
+
+    /// A turn: at once while fewer than the limit are being made, else once one ends. Given up
+    /// while it waits, it is no longer counted, and never taken.
+    async fn take(&self) -> OwnedSemaphorePermit {
+        /// One waiting, counted until it has its turn or is given up.
+        struct Waiting<'a>(&'a AtomicUsize);
+        impl Drop for Waiting<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::SeqCst);
+            }
+        }
+        self.waiting.fetch_add(1, Ordering::SeqCst);
+        let _waiting = Waiting(&self.waiting);
+        // The semaphore is never closed, so a turn always comes.
+        let permit = self.permits.clone().acquire_owned().await;
+        permit.expect("the turns are never closed")
+    }
+
+    /// How many wait for a turn.
+    #[cfg(test)]
+    fn waiting(&self) -> usize {
+        self.waiting.load(Ordering::SeqCst)
+    }
 }
 
 /// The routes, for `ThingServerBuilder::merge`.
 pub(crate) fn routes(store: Arc<Store>) -> Router {
+    let turns = Arc::new(Turns::new(BRICKS_AT_ONCE));
     Router::new()
         .route(META, get(meta))
         .route(SLICE, get(slice))
         .route(BRICK, get(brick))
-        .with_state(Volumes { store })
+        .with_state(Volumes { store, turns })
 }
 
 /// Why a route refuses: its status and its reason.
@@ -495,6 +544,7 @@ async fn brick(
     query: std::result::Result<Query<BrickQuery>, QueryRejection>,
 ) -> Response {
     let began = Instant::now();
+    let turns = volumes.turns.clone();
     let Ok(Query(q)) = query else {
         return (
             StatusCode::BAD_REQUEST,
@@ -537,7 +587,13 @@ async fn brick(
         let body = answer_with(&volume, level, at, size, &shown).map_err(bad)?;
         Ok(("application/octet-stream", body))
     };
-    respond(began, "read", tokio::task::spawn_blocking(answer).await)
+    // Its turn, held until it is made: waited for here, so one given up is never made.
+    let turn = turns.take().await;
+    let made = tokio::task::spawn_blocking(move || {
+        let _turn = turn;
+        answer()
+    });
+    respond(began, "read", made.await)
 }
 
 /// The answer, its type and `Server-Timing`, `from` and how long since `began`; or why not.

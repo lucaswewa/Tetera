@@ -1002,3 +1002,24 @@ The owner runs this. The agent ran it once at P4.08c′, from a script driving C
 - [ ] Stop the server by its id — expect 8315 free, and in its log no warnings and no errors.
 - [ ] In `web/`, `npx vitest run src/features/results src/features/viewer` — expect all passed; `npx playwright test e2e/outlines.spec.ts` — expect 9 passed.
 - [ ] **Broken on purpose:** in `web/src/features/results/useOutlines.ts`, match a row to the next outline: `all.findIndex((one) => one.label === label) + 1` — expect the units of choosing by a label to fail, and the spec *a row centres the view on its outline* to find the next outline chosen. Put it back.
+
+## P4.10c: The volume in 3D
+
+- **Prerequisites:** the server, the fixture extensions and the volume extension built, `cargo build -p tetera-server -p ext-fixture-artifacts -p ext-fixture-workflow -p ext-volume`, and the app, `npm run build` in `web/`.
+- [ ] A server on 8315 with `configs/tetera.toml`, its port, data root, fresh, and `dry_run = true` changed, serving `web/dist`, its process's id kept.
+- [ ] Install the volume extension (`target/debug/libext_volume.so` with `extensions/rust/ext-volume/manifest.toml`, packed as `web/e2e/extension.ts` packs it) and the artifacts' fixture, then stop the server by its id and start it again on the same data root — expect both extensions loaded in its log.
+- [ ] Make a project *Tonsil 3*, start streaming, move to (2000, 2000, 1002), and scan *A stack*, a z range from 982 to 1022 µm by 2. Save a recipe *colour*: `tetera.demosaic`, then `tetera.colour` with levels 0 to 4095 and the sRGB curve. Run `volume.make` on the stack with it, once in colour and once as absorbance — expect two volume artifacts, *volume* and *absorbance*.
+- [ ] Open `http://127.0.0.1:8315/#/gallery`, *Tonsil 3*, then *A stack* — expect *In 3D* beside each volume, and VTK.js's chunk (`render-*.js`) not yet loaded.
+- [ ] Choose *In 3D* beside *volume* — expect VTK.js's chunk loaded; its size, 5472 × 3648 × 21 voxels; the level that fits the stage; its voxel in µm; what is kept, of 256 MiB; its own colours, with no preset to choose; the tissue seen and the glass clear.
+- [ ] Drag across it, then turn the wheel — expect it turned, then nearer.
+- [ ] On the stage, press ←, →, Shift+↑, ↓, + and − — expect each to change it; then 0 — expect it as it opened. The same with the pane's buttons, then *From in front*.
+- [ ] Move *Clear up to* to 0, then *Dense from* to 0 and *Clear up to* past it — expect each to change it, the last with the ramp turned over.
+- [ ] Back to *A stack*, then *In 3D* beside *absorbance* — expect a preset to choose; *Hot* and *Cool to warm* each to change it, and *Grey* to bring it back.
+- [ ] Back, and *In 3D* beside *volume* again — expect no brick asked for: it is kept.
+- [ ] Make the window 800 × 600 — expect a coarser level read; back to 1440 × 900 — expect the finer one, from what is kept, and the ramp's ends as they were.
+- [ ] Switch the theme to dark — expect it drawn again on the stage's dark background.
+- [ ] Ask the server for six bricks of *volume* at once (`/api/v1/volume/{id}/brick?raw=true`) — expect all six, in three waves of two, each a little later than one asked for alone.
+- [ ] Throughout, the page's console — expect no warnings and no errors.
+- [ ] Stop the server by its id — expect 8315 free, and in its log no warnings and no errors.
+- [ ] In `web/`, `npx vitest run src/features/volume` — expect all passed; `npx playwright test e2e/volume.spec.ts` — expect 6 passed. `cargo test -p tetera-api volume` — expect all passed.
+- [ ] **Broken on purpose:** in `web/src/features/volume/cache.ts`, ignore the budget: `if (true) break` in `put`'s loop — expect the cache's units of eviction to fail. Put it back. In `crates/tetera-api/src/volume.rs`, make a brick without its turn — expect `bricks_past_the_limit_wait_their_turn` and `a_brick_given_up_while_it_waits_is_never_made` to fail. Put it back.

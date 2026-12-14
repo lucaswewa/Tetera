@@ -65,6 +65,18 @@ describe('the layers, as ESLint sees them', () => {
     ])
     expect(await lint('features/viewer/deepZoom.ts', code)).toEqual([])
   })
+
+  it('refuses VTK.js outside the folder that wraps it', async () => {
+    const code =
+      "import vtkVolume from '@kitware/vtk.js/Rendering/Core/Volume'\nexport const v = vtkVolume\n"
+    const refused = [
+      'tetera/layers: Layers (ADR-0035): only `features/volume/` may import `@kitware/vtk.js`.',
+    ]
+    expect(await lint('features/viewer/a.ts', code)).toEqual(refused)
+    expect(await lint('features/volumes/a.ts', code)).toEqual(refused)
+    expect(await lint('features/volume/render.ts', code)).toEqual([])
+    expect(await lint('features/volume/surface/mesh.ts', code)).toEqual([])
+  })
 })
 
 describe('which layer may import which', () => {

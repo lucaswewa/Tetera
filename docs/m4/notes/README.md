@@ -58,8 +58,8 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P4.10a′ | Drawing on the viewer | Done | [P4.10a′](P4.10a2-drawing-on-the-viewer.md) |
 | P4.10a″ | Kept, and the measurements' table | Done | [P4.10a″](P4.10a3-kept-and-the-measurements-table.md) |
 | P4.10b | Outlines over the frame | Done | [P4.10b](P4.10b-outlines-over-the-frame.md) |
-| P4.10b′ | Recognition's table, and its summary | In review | [P4.10b′](P4.10b2-recognitions-table-and-its-summary.md) |
-| P4.10c | The volume in 3D | Not started | |
+| P4.10b′ | Recognition's table, and its summary | Done | [P4.10b′](P4.10b2-recognitions-table-and-its-summary.md) |
+| P4.10c | The volume in 3D | In review | [P4.10c](P4.10c-the-volume-in-3d.md) |
 | P4.10c′ | Slices, and a clipping box | Not started | |
 | P4.10c″ | A depth map as a surface | Not started | |
 | P4.10d | Reports | Not started | |
