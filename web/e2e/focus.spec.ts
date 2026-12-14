@@ -1,4 +1,4 @@
-// Covers: src/features/focus/, src/app/ControlTab.vue, src/ui/focus.ts
+// Covers: src/features/focus/, src/app/ControlTab.vue, src/ui/focus.ts, src/ui/ticks.ts
 // Autofocus from the Control tab in Chromium (P4.07b′), against a real server's simulated
 // instrument: from 5 µm out, the stage left within a depth of field of where the simulator's
 // section is in focus, the curve drawn as the server has it, peaking there, and the range said in

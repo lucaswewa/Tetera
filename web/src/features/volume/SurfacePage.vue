@@ -5,8 +5,10 @@
 // left out, and drawn by VTK.js, loaded in the volume's chunk the first time; its heights
 // exaggerated, at first so that the range where they mostly lie, their hundredth to their
 // ninety-ninth, is a quarter of the map's narrower side; coloured by a preset over that range.
-// The map is shown below it as an image, through the same colours, its gaps clear. Without
-// WebGL2, the image alone, and why, and VTK.js not loaded.
+// The map is shown below it as an image, through the same colours, its gaps clear; and beside the
+// map, its profile along a line drawn on it (P4.10c‴), across its middle to begin with, drawn by
+// the pointer and moved by the arrows. Without WebGL2, the image and the profile alone, and why,
+// and VTK.js not loaded.
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { act } from '../../api/actions'
@@ -19,6 +21,8 @@ import Select from '../../ui/Select.vue'
 import Slider from '../../ui/Slider.vue'
 import CameraControls from './CameraControls.vue'
 import { steer } from './keys'
+import ProfileChart from './ProfileChart.vue'
+import { middleOf, movedBy, pixelAt, profileOf, type Line, type Pixel } from './profile'
 import { PRESETS, rangeOf, type Preset } from './presets'
 import { readVolume } from './read'
 import type { Relief } from './relief'
@@ -74,6 +78,9 @@ const mesh = shallowRef<Mesh>()
 const failed = ref<string>()
 const preset = ref<Preset>('coolWarm')
 const exaggeration = ref(1)
+/** The line on the map whose profile is charted, and the sample chosen along it. */
+const line = shallowRef<Line>()
+const chosen = ref<number>()
 
 /** Whether the surface can be drawn here; if not, the map's image is shown alone. */
 const webgl = hasWebgl2()
@@ -145,6 +152,8 @@ async function draw(): Promise<void> {
     }
     exaggeration.value = exaggerationFor(read.spread, [size[0] * sx, size[1] * sy])
     map.value = read
+    line.value = middleOf(read.sides)
+    chosen.value = undefined
     failed.value = undefined
     paint()
     if (wrapper === undefined) return
@@ -160,6 +169,73 @@ async function draw(): Promise<void> {
     if (mine.signal.aborted) return
     failed.value = e instanceof Error ? e.message : String(e)
   }
+}
+
+/** Whether a pixel's size is known, so that the profile's distances are µm. */
+const known = computed(() => {
+  const side = about.value?.meta.pixel_size_um
+  return side !== null && side !== undefined && side > 0
+})
+const profile = computed(() => {
+  const [read, drawn] = [map.value, line.value]
+  if (read === undefined || drawn === undefined) return undefined
+  return profileOf(read.heights, read.sides, read.spacing, drawn)
+})
+/** The sample chosen, to be marked on the map. */
+const marked = computed(() =>
+  chosen.value === undefined ? undefined : profile.value?.samples[chosen.value],
+)
+/** The line, said. */
+const lineSaid = computed(() => {
+  const drawn = line.value
+  if (drawn === undefined) return t('surface.image', { name: about.value?.name ?? '' })
+  const [[x0, y0], [x1, y1]] = [drawn.from, drawn.to]
+  return t('surface.profile.line', { x0, y0, x1, y1 })
+})
+
+/** Where the pointer began the line it draws, while it draws one. */
+let begun: Pixel | undefined
+/** The map's pixel under `event`'s pointer. */
+function pixelOf(event: PointerEvent): Pixel | undefined {
+  const read = map.value
+  if (read === undefined) return undefined
+  const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  return pixelAt(event.clientX - box.left, event.clientY - box.top, box, read.sides)
+}
+/** A line begun where the map is pressed. */
+function press(event: PointerEvent): void {
+  const at = pixelOf(event)
+  if (at === undefined) return
+  ;(event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId)
+  begun = at
+  line.value = { from: at, to: at }
+  chosen.value = undefined
+}
+/** The line drawn on to the pointer. */
+function drag(event: PointerEvent): void {
+  if (begun === undefined) return
+  const at = pixelOf(event)
+  if (at === undefined) return
+  line.value = { from: begun, to: at }
+}
+function release(): void {
+  begun = undefined
+}
+/** The line moved by the arrows: a pixel, or ten with Shift. */
+function nudge(event: KeyboardEvent): void {
+  const [read, drawn] = [map.value, line.value]
+  const step = event.shiftKey ? 10 : 1
+  const by = (
+    {
+      ArrowLeft: [-step, 0],
+      ArrowRight: [step, 0],
+      ArrowUp: [0, -step],
+      ArrowDown: [0, step],
+    } as Record<string, [number, number]>
+  )[event.key]
+  if (read === undefined || drawn === undefined || by === undefined) return
+  event.preventDefault()
+  line.value = movedBy(drawn, by[0], by[1], read.sides)
 }
 
 /** Paints the map's image through the preset's colours. */
@@ -264,15 +340,55 @@ onBeforeUnmount(() => {
           {{ t('surface.reading') }}
         </p>
       </div>
-      <figure class="map">
-        <canvas
-          ref="image"
-          role="img"
-          :aria-label="t('surface.image', { name: about?.name ?? '' })"
-          :data-drawn="map?.id"
-        />
-        <figcaption>{{ t('surface.imageOf') }}</figcaption>
-      </figure>
+      <div class="below">
+        <figure class="map">
+          <div
+            class="drawn"
+            tabindex="0"
+            role="group"
+            :aria-label="lineSaid"
+            @pointerdown="press"
+            @pointermove="drag"
+            @pointerup="release"
+            @pointercancel="release"
+            @keydown="nudge"
+          >
+            <canvas
+              ref="image"
+              role="img"
+              :aria-label="t('surface.image', { name: about?.name ?? '' })"
+              :data-drawn="map?.id"
+            />
+            <svg
+              v-if="map && line"
+              class="line"
+              :viewBox="`0 0 ${map.sides[0]} ${map.sides[1]}`"
+              preserveAspectRatio="xMinYMin meet"
+              aria-hidden="true"
+              :data-line="`${line.from} ${line.to}`"
+            >
+              <g v-for="kind in ['halo', 'stroke']" :key="kind" :class="kind">
+                <line
+                  :x1="line.from[0] + 0.5"
+                  :y1="line.from[1] + 0.5"
+                  :x2="line.to[0] + 0.5"
+                  :y2="line.to[1] + 0.5"
+                />
+                <line
+                  v-if="marked"
+                  class="marked"
+                  :x1="marked.x + 0.5"
+                  :y1="marked.y + 0.5"
+                  :x2="marked.x + 0.5"
+                  :y2="marked.y + 0.5"
+                />
+              </g>
+            </svg>
+          </div>
+          <figcaption>{{ t('surface.imageOf') }} {{ t('surface.profile.keys') }}</figcaption>
+        </figure>
+        <ProfileChart v-if="profile" v-model:chosen="chosen" :profile="profile" :known="known" />
+      </div>
     </div>
   </PaneLayout>
 </template>
@@ -312,27 +428,77 @@ onBeforeUnmount(() => {
   color: var(--text-muted);
 }
 
-.map {
+/* The map, and its profile beside it. */
+.below {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-  justify-items: start;
-  gap: var(--space-2);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-4);
   min-block-size: 0;
-  margin: 0;
   padding: var(--space-4);
   overflow: hidden;
   border-block-start: 1px solid var(--line-hairline);
 }
 
-.flat .map {
+.flat .below {
   border-block-start: none;
 }
 
-/* Its pixels as they are, as large as the strip holds them. */
-.map canvas {
-  max-inline-size: 100%;
-  max-block-size: 100%;
+.map {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  min-block-size: 0;
+  margin: 0;
+}
+
+/* The map as large as its place holds it, from its top left, its pixels as they are; the line
+   over it, drawn alike. */
+.drawn {
+  position: relative;
+  min-block-size: 0;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.drawn > * {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.drawn canvas {
+  object-fit: contain;
+  object-position: left top;
   image-rendering: pixelated;
+}
+
+.line {
+  overflow: visible;
+  pointer-events: none;
+}
+
+.line line {
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.halo {
+  stroke: var(--overlay-halo);
+  stroke-width: 4;
+}
+
+.stroke {
+  stroke: var(--overlay-line);
+  stroke-width: 2;
+}
+
+.halo .marked {
+  stroke-width: 11;
+}
+
+.stroke .marked {
+  stroke-width: 7;
 }
 
 figcaption {

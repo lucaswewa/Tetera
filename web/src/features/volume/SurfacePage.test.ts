@@ -19,6 +19,8 @@ import Slider from '../../ui/Slider.vue'
 import type { Preset } from './presets'
 import { kept } from './read'
 import type { Rgb } from './render'
+import { profileOf } from './profile'
+import ProfileChart from './ProfileChart.vue'
 import { mapPixelsOf, type Mesh } from './surface'
 import SurfacePage from './SurfacePage.vue'
 
@@ -107,6 +109,22 @@ const strings = () =>
           times: '× {n}',
           reset: 'From above',
           keys: 'The keys.',
+          profile: {
+            title: 'Its profile',
+            keys: 'Drag a line.',
+            line: 'The line from ({x0}, {y0}) to ({x1}, {y1})',
+            along: 'Along the profile',
+            unchosen: '{n} samples',
+            at: '{along} along, at ({x}, {y}): {height}',
+            gap: 'a gap',
+            pixels: '{n} pixels',
+            alongUm: 'Along, µm',
+            alongPixels: 'Along, pixels',
+            height: 'Height, µm',
+            ends: 'From {first} to {last}: a rise of {rise}.',
+            none: 'Gaps alone.',
+            table: 'Its {n} samples',
+          },
         },
       },
     },
@@ -343,7 +361,9 @@ describe('a depth map as a surface', () => {
       'aria-label': 'depth, as an image',
       'data-drawn': 'depth',
     })
-    expect(shown.get('figcaption').text()).toBe('The map in the same colours, its gaps clear.')
+    expect(shown.get('figcaption').text()).toBe(
+      'The map in the same colours, its gaps clear. Drag a line.',
+    )
   })
 
   it('is coloured by the preset chosen, the image too, and exaggerated as the slider says', async () => {
@@ -488,6 +508,109 @@ describe('a depth map as a surface', () => {
     expect(painted.get(second.image())).toBeDefined()
   })
 
+  it('charts the map’s profile across its middle to begin with, beside the map', async () => {
+    const { shown } = await page()
+    // The middle row, y 2, with the gap at (3, 2).
+    expect(shown.get('[data-line]').attributes('data-line')).toBe('0,2 7,2')
+    expect(shown.get('.drawn').attributes('aria-label')).toBe('The line from (0, 2) to (7, 2)')
+    const chart = shown.getComponent(ProfileChart)
+    expect(chart.props('profile')).toEqual(
+      profileOf(HEIGHTS, [8, 5], [2, 2], { from: [0, 2], to: [7, 2] }),
+    )
+    expect(chart.props('profile').samples[3]!.height).toBeNaN()
+    expect(chart.props('known')).toBe(true)
+    expect(shown.get('[data-line] line').attributes()).toMatchObject({
+      x1: '0.5',
+      y1: '2.5',
+      x2: '7.5',
+      y2: '2.5',
+    })
+    expect(shown.find('[data-line] .marked').exists()).toBe(false)
+  })
+
+  it('draws the line by the pointer over the map, as large as its place holds it', async () => {
+    const { shown } = await page()
+    const drawn = shown.get('.drawn')
+    // 8 × 5 pixels in a box 160 × 50 at (10, 20): 10 px a pixel, as its height allows.
+    drawn.element.getBoundingClientRect = () =>
+      ({ left: 10, top: 20, width: 160, height: 50 }) as DOMRect
+    const line = () => shown.get('[data-line]').attributes('data-line')
+    shown.getComponent(ProfileChart).vm.$emit('update:chosen', 4)
+    await flushPromises()
+    await drawn.trigger('pointerdown', { clientX: 25, clientY: 25, pointerId: 1 })
+    expect(line()).toBe('1,0 1,0')
+    // Begun afresh: nothing chosen along it.
+    expect(shown.getComponent(ProfileChart).props('chosen')).toBeUndefined()
+    await drawn.trigger('pointermove', { clientX: 79, clientY: 69, pointerId: 1 })
+    expect(line()).toBe('1,0 6,4')
+    // Past the map, to its edge.
+    await drawn.trigger('pointermove', { clientX: 500, clientY: 500, pointerId: 1 })
+    expect(line()).toBe('1,0 7,4')
+    await drawn.trigger('pointerup', { pointerId: 1 })
+    await drawn.trigger('pointermove', { clientX: 15, clientY: 25, pointerId: 1 })
+    expect(line()).toBe('1,0 7,4')
+    expect(shown.getComponent(ProfileChart).props('profile').samples).toHaveLength(7)
+    // A pointer let go of elsewhere ends it too.
+    await drawn.trigger('pointerdown', { clientX: 15, clientY: 25, pointerId: 2 })
+    await drawn.trigger('pointercancel', { pointerId: 2 })
+    await drawn.trigger('pointermove', { clientX: 79, clientY: 69, pointerId: 2 })
+    expect(line()).toBe('0,0 0,0')
+    // A map of no size on the page takes no line.
+    drawn.element.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 0, height: 0 }) as DOMRect
+    await drawn.trigger('pointerdown', { clientX: 79, clientY: 69, pointerId: 3 })
+    expect(line()).toBe('0,0 0,0')
+  })
+
+  it('moves the line by the arrows, ten pixels with Shift, within the map', async () => {
+    const { shown } = await page()
+    const drawn = shown.get('.drawn')
+    const press = async (key: string, shiftKey = false) => {
+      const event = new KeyboardEvent('keydown', { key, shiftKey, cancelable: true })
+      drawn.element.dispatchEvent(event)
+      await flushPromises()
+      return event.defaultPrevented
+    }
+    const line = () => shown.get('[data-line]').attributes('data-line')
+    expect(await press('ArrowDown')).toBe(true)
+    expect(line()).toBe('0,3 7,3')
+    await press('ArrowUp', true)
+    expect(line()).toBe('0,0 7,0')
+    // No room across.
+    await press('ArrowLeft')
+    await press('ArrowRight', true)
+    expect(line()).toBe('0,0 7,0')
+    expect(await press('a')).toBe(false)
+    expect(shown.get('.drawn').attributes('aria-label')).toBe('The line from (0, 0) to (7, 0)')
+  })
+
+  it('marks the sample chosen on the map, and starts afresh on another map', async () => {
+    const { shown } = await page(world({ others: ['other'] }))
+    shown.getComponent(ProfileChart).vm.$emit('update:chosen', 5)
+    await flushPromises()
+    expect(
+      shown.findAll('[data-line] .marked').map((m) => [m.attributes('x1'), m.attributes('y2')]),
+    ).toEqual([
+      ['5.5', '2.5'],
+      ['5.5', '2.5'],
+    ])
+    await shown.get('.drawn').trigger('keydown', { key: 'ArrowUp' })
+    await shown.setProps({ what: 'other' })
+    await flushPromises()
+    expect(shown.get('[data-line]').attributes('data-line')).toBe('0,2 7,2')
+    expect(shown.getComponent(ProfileChart).props('chosen')).toBeUndefined()
+    expect(shown.find('[data-line] .marked').exists()).toBe(false)
+  })
+
+  it('measures the profile in pixels where a pixel’s size isn’t known', async () => {
+    const { shown } = await page(world({ map: { ...MAP, pixel_size_um: null } }))
+    expect(shown.getComponent(ProfileChart).props('known')).toBe(false)
+    expect(shown.getComponent(ProfileChart).props('profile').length).toBe(7)
+    // Nor of no size.
+    const none = await page(world({ map: { ...MAP, pixel_size_um: 0 } }))
+    expect(none.shown.getComponent(ProfileChart).props('known')).toBe(false)
+  })
+
   it('shows the image alone without WebGL2, and why', async () => {
     stub.webgl = false
     const { shown, facts, image, alerts } = await page()
@@ -502,5 +625,7 @@ describe('a depth map as a surface', () => {
     expect(facts().map(([name]) => name)).toEqual(['size', 'pixel', 'heights', 'gaps'])
     expect(shown.findComponent(Slider).exists()).toBe(false)
     expect(shown.findAllComponents(Button)).toEqual([])
+    // Its profile still charted.
+    expect(shown.getComponent(ProfileChart).props('profile').samples).toHaveLength(8)
   })
 })
