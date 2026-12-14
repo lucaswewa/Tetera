@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approvals:** P4.01 to P4.05 of 2026-12-09, with the owner's answers on merging, specs and npm packages, and the agent's to Q74–Q81; P4.06 to P4.12 of 2026-12-11, with the owner's answers on specs, checkpoints and three libraries (OpenSeadragon, VTK.js and Playwright's Firefox), and the agent's to Q82–Q94 |
-| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and twenty more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″, P4.07b′, P4.07c′, P4.08a′, P4.08a″, P4.08b′, P4.08b″, P4.08c′, P4.09a′, P4.09a″, P4.09a‴, P4.09b′, P4.10a′, P4.10a″ and P4.10b′, and one added for what a manual run found, P4.07b″: forty-two. Sixty-three in all |
+| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and twenty-two more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″, P4.07b′, P4.07c′, P4.08a′, P4.08a″, P4.08b′, P4.08b″, P4.08c′, P4.09a′, P4.09a″, P4.09a‴, P4.09b′, P4.10a′, P4.10a″, P4.10b′, P4.10c′ and P4.10c″, and one added for what a manual run found, P4.07b″: forty-four. Sixty-five in all |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.13](../implementation-plan.md#613-the-frontend-m4) gives the design, its [§9](../implementation-plan.md#milestone-4-frontend) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | For P4.06 to P4.12: M4 as merged to P4.05b″ (`0e8dbaa`), the cancel race (`c55f83a`) and the scans on a debug server (`e501e45`), and surveys of the server for what the tabs need. For P4.01 to P4.05: M3 as merged (`5b45dc8`); [M3's retrospective](../m3/retrospective.md), how estimates went and what M4 inherits; [M1's](../m1/retrospective.md#what-later-milestones-inherit) and [M2's](../m2/retrospective.md) hand-offs to M4; OScope's documents on its app (its ADRs 0014, 0038–0049 and 0059, `look.md`, its M2 notes and retrospective), read for their ideas under ADR-0002 |
 
@@ -175,8 +175,10 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.10a″](#p410a-kept-and-the-measurements-table) | Kept, and the measurements' table | P4.10a′ | 880 | 1,140 | G1, G1w |
 | [P4.10b](#p410b-outlines-over-the-frame) | Outlines over the frame | P4.10a″ | 970 | 1,260 | G1, G1w |
 | [P4.10b′](#p410b-recognitions-table-and-its-summary) | Recognition's table, and its summary | P4.10b | 780 | 1,010 | G1, G1w |
-| [P4.10c](#p410c-3d-in-vtkjs) | 3D, in VTK.js | P4.10b′ | 1,260 | 1,640 | G1, G1w, G2 (the lock) |
-| [P4.10d](#p410d-reports) | Reports | P4.10c | 1,400 | 1,820 | G1, G1w |
+| [P4.10c](#p410c-the-volume-in-3d) | The volume in 3D | P4.10b′ | 1,280 | 1,660 | G1, G1w, G2 (the lock) |
+| [P4.10c′](#p410c-slices-and-a-clipping-box) | Slices, and a clipping box | P4.10c | 740 | 960 | G1, G1w |
+| [P4.10c″](#p410c-a-depth-map-as-a-surface) | A depth map as a surface | P4.10c′ | 1,000 | 1,300 | G1, G1w |
+| [P4.10d](#p410d-reports) | Reports | P4.10c″ | 1,400 | 1,820 | G1, G1w |
 | [P4.11a](#p411a-settings-the-system-the-display-and-the-instruments) | Settings: the system, the display and the instrument's | P4.10d | 1,300 | 1,690 | G1, G1w |
 | [P4.11b](#p411b-calibrations-wizard-the-simulator-and-extensions) | Calibration's wizard, the simulator, and extensions | P4.11a | 1,450 | 1,885 | G1, G1w |
 | [P4.11c](#p411c-logging-and-about) | Logging, and About | P4.11b | 950 | 1,235 | G1, G1w |
@@ -197,7 +199,7 @@ Built in P4.01a and P4.01b, from plan §8:
 | 0039 | The typed client and live properties | P4.03a, amended in P4.03a′, P4.03b and P4.03b′ |
 | 0040 | The preview client | P4.05a, amended in P4.05a′, P4.05b, P4.05b′ and P4.05b″ |
 | 0041 | Controlling the instrument from the app | P4.06a, amended in P4.06a′ |
-| 0042 | The viewers: deep zoom and 3D | P4.08b, amended in P4.08b′ and P4.10c |
+| 0042 | The viewers: deep zoom and 3D | P4.08b, amended in P4.08b′, P4.10c, P4.10c′ and P4.10c″ |
 | 0043 | Uploads and import | P4.08c |
 | 0044 | The workspace and reports | P4.10a, amended in P4.10d |
 
@@ -2949,61 +2951,132 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 
 ---
 
-## P4.10c: 3D, in VTK.js
+## P4.10c: The volume in 3D
 
 | | |
 |---|---|
-| Changes | `tetera-api` (`volume.rs`, bricks served at once); `web/`: `features/volume/`; `package.json` (VTK.js) |
+| Changes | `tetera-api` (`volume.rs`, bricks served at once); `web/`: `features/volume/`, `app/` (its route), `features/gallery/DatasetFiles.vue`; `package.json`, `.npmrc` (VTK.js), `eslint.config.ts` |
 | Depends on | P4.10b′ |
 | ADRs | 0042, amended: 3D |
 | Gates | G1, G1w, G2 (the lock) |
-| First estimate | code 700 (the server's part 50; volumes, the cache and the slices 400; surfaces 250) · tests 550 (units 350; specs 200) · examples 0 · docs-as-code 0 · glue 10 = **1,260** (1,640 at ×1.3) |
+| First estimate | At its split, 2026-12-14: code 550 (the server's bricks at once 40; VTK.js wrapped 170: a render window, the volume ray-cast from a brick, a transfer function from presets, an opacity ramp, the camera turned and reset; the level 30; the cache 60; reading 70; the page 150; strings 30) · tests 710 (the server's 80; units 470; specs 120; pictures 40) · examples 0 · docs-as-code 0 · glue 20 = **1,280** (1,660 at ×1.3) |
 
-**Goal.** Volumes and depth maps seen in 3D, in the browser.
+**Goal.** A volume seen in 3D, in the browser.
 
 **Scope.**
 
 - **VTK.js** (`@kitware/vtk.js`, approved by the owner, 2026-12-11), version at least two weeks old:
   - in a chunk of its own, loaded when a 3D view first opens;
-  - an ESLint rule keeping its import in `features/volume/`.
-- **A volume** (a `volume` artifact, `volume.make`):
+  - an ESLint rule keeping its import in `features/volume/`;
+  - its peers, `wslink` and `autoprefixer`, left out: the parts of VTK.js the app uses don't need them, and `autoprefixer` brings a licence the list doesn't hold.
+- **A volume** (a `volume` artifact, `volume.make`), opened *In 3D* from its dataset's files:
   - its bricks read at the level that fits the screen;
   - kept in the page in a cache of at most 256 MiB, the least used going first;
   - ray-cast with a transfer function chosen from presets and an opacity ramp;
-  - three linked slices, read through the slice route;
-  - a clipping box.
-- **The server's limit on bricks made at once** (M3's hand-off): beyond it a brick waits its turn.
-- **A depth map as a surface:**
-  - its mesh built by the app, two triangles a square, with gaps left out;
-  - the heights exaggerated;
-  - a colour map;
-  - a profile along a line drawn on it.
-- **Without WebGL2:** the slices alone, as images.
+  - turned and zoomed by its camera, and reset.
+- **The server's limit on bricks made at once** (M3's hand-off): beyond it a brick waits its turn, and one given up while it waits is never made.
 
-**Ideas from OScope.** Its ADR-0054:
+**Ideas from OScope.** Its ADR-0054: VTK.js loaded on first use and kept to one folder; the level of detail kept within a few hundred thousand voxels. Its W7.8: a brick cache under a memory budget.
 
-- VTK.js loaded on first use and kept to one folder;
-- the mesh built by the app and the profile sampled by it, so both are tested without a browser;
-- the level of detail kept within a few hundred thousand voxels.
+**Out of scope.** The slices and the clipping box, and a browser without WebGL2 (P4.10c′); depth maps (P4.10c″); before-and-after views linked side by side; a transfer function drawn by hand.
 
-Its W7.8: a brick cache under a memory budget.
-
-**Out of scope.** Before-and-after views linked side by side; a transfer function drawn by hand.
-
-**Try it.** `cargo xtask app` with the volume extension: make a volume of a z range; open it in 3D; turn it; move a slice.
+**Try it.** `cargo xtask app` with the volume extension: make a volume of a z range; open it in 3D from its dataset; turn it; choose another preset.
 
 **Done when.**
 
 - A volume opens and turns.
-- Its slices equal the server's slice route.
 - The cache stays within its budget.
+- A brick past the server's limit waits its turn.
+
+**Tests.**
+
+- **Units:** the level chosen; the cache's eviction; the wrapper against a stand-in for VTK.js.
+- **The server's:** bricks past the limit wait, and one given up while waiting is never made.
+- **Specs against a server,** on the fixture extension's volume: it opens and turns; a preset changes it; the cache within its budget.
+- **Broken on purpose:** the cache's budget ignored: its unit test fails.
+
+**Open questions.** None.
+
+---
+
+## P4.10c′: Slices, and a clipping box
+
+| | |
+|---|---|
+| Changes | `web/`: `features/volume/` |
+| Depends on | P4.10c |
+| ADRs | 0042, amended: the slices |
+| Gates | G1, G1w |
+| First estimate | At its split, 2026-12-14: code 310 (the slices' model 60: a point's slice along each axis, and a slice's level; the three slices 150: read through the slice route, a crosshair each, a click moving the point, a slider through each; the clipping box 60; without WebGL2 20; strings 20) · tests 430 (units 280; specs 120; pictures 30) · examples 0 · docs-as-code 0 · glue 0 = **740** (960 at ×1.3) |
+
+**Goal.** A volume looked through: three slices linked to it, and a box that clips it.
+
+**Scope.**
+
+- **Three linked slices,** x, y and z, read through the slice route: each with a crosshair at the point the three share, a click on one moving the point, and a slider through each.
+- **A clipping box,** six sides, each moved on its own.
+- **Without WebGL2:** the slices alone, as images, and why.
+
+**Ideas from OScope.** Its W7.8: the three orthogonal planes, linked to the volume, with a slider through each; clipping.
+
+**Out of scope.** A slice at an angle; a transfer function drawn by hand.
+
+**Try it.** `cargo xtask app` with the volume extension: open a volume in 3D; click a slice, and the other two move; clip the volume with its box.
+
+**Done when.**
+
+- Its slices equal the server's slice route.
+- A click on one slice moves the other two.
 - Without WebGL2, the slices show, and say why.
 
 **Tests.**
 
-- **Units:** the mesh; the level chosen; the cache's eviction.
-- **Specs against a server,** on the fixture extension's volume: a slice's pixels against the route's.
-- **Broken on purpose:** the cache's budget ignored: its unit test fails.
+- **Units:** a point's slices, and back; the box's planes.
+- **Specs against a server,** on the fixture extension's volume: a slice's pixels against the route's; a click links the slices; without WebGL2, the slices and why.
+- **Broken on purpose:** a slice read at the next plane: the spec's pixels aren't the route's.
+
+**Open questions.** None.
+
+---
+
+## P4.10c″: A depth map as a surface
+
+| | |
+|---|---|
+| Changes | `tetera-api` (`volume.rs`: an image as a volume of one plane); `web/`: `features/volume/`, `features/gallery/DatasetFiles.vue` |
+| Depends on | P4.10c′ |
+| ADRs | 0042, amended: surfaces |
+| Gates | G1, G1w |
+| First estimate | At its split, 2026-12-14: code 450 (the server's part 70: an image artifact, a depth map, read as a volume of one plane; the mesh 70; the profile 50; the surface in VTK.js 80: its heights exaggerated, a colour map; the page 150: the depth map as an image, a line drawn on it, the profile's chart; *In 3D* for a depth map 10; strings 20) · tests 550 (the server's 90; units 330; specs 100; pictures 30) · examples 0 · docs-as-code 0 · glue 0 = **1,000** (1,300 at ×1.3) |
+
+**Goal.** A depth map (P3.06a) seen as a surface, and measured along a line.
+
+**Scope.**
+
+- **The server:** an image artifact of one channel read through the volume routes as a volume of one plane, its own samples with `raw`: a depth map's heights in µm.
+- **A depth map as a surface:**
+  - its mesh built by the app, two triangles a square, with gaps, the heights that aren't numbers, left out;
+  - the heights exaggerated;
+  - a colour map;
+  - a profile along a line drawn on it, sampled by the app.
+
+**Ideas from OScope.** Its ADR-0054: the mesh built by the app and the profile sampled by it, so both are tested without a browser; the heights read as bricks, coarser from afar; without WebGL2 the height map as an image, its profile still drawn.
+
+**Out of scope.** The all-in-focus picture laid on the surface; a depth map of a whole tiled scan.
+
+**Try it.** `cargo xtask app` with the depth extension: run `depth.map` on a z-stack; open its depth map in 3D; exaggerate it; draw a line, and read its profile.
+
+**Done when.**
+
+- A depth map opens as a surface, its gaps left out.
+- A profile's heights equal the depth map's along its line.
+
+**Tests.**
+
+- **Units:** the mesh, its gaps; the profile; the surface against a stand-in for VTK.js.
+- **The server's:** an image read as a volume of one plane, and its samples.
+- **Specs against a server,** on the fixture extension's image: the surface opens; a profile against the route's values.
+- **Broken on purpose:** a square with a gap kept in the mesh: its unit test fails.
 
 **Open questions.** None.
 
@@ -3014,7 +3087,7 @@ Its W7.8: a brick cache under a memory budget.
 | | |
 |---|---|
 | Changes | `tetera-store`, `tetera-api` (reports), `tetera-workflows`; `web/`: `features/reports/` |
-| Depends on | P4.10c |
+| Depends on | P4.10c″ |
 | ADRs | 0044, amended: reports |
 | Gates | G1, G1w |
 | First estimate | code 750 (the server's part 450: a report's blocks, made into HTML that holds everything, Markdown's subset, templates; the page's part 300) · tests 650 (the server's 400; units 100; specs 150) · examples 0 · docs-as-code 0 · glue 0 = **1,400** (1,820 at ×1.3) |
