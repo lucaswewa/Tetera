@@ -1393,6 +1393,19 @@
         }
       ],
       "properties": {
+        "installed": {
+          "description": "Each installed extension as the next start will find it: its state, what its manifest\nsays, and what the next start will do with it.",
+          "title": "Each installed extension as the next start will find it: its state, what its manifest",
+          "writeOnly": false,
+          "readOnly": true,
+          "type": "array",
+          "forms": [
+            {
+              "href": "/extensions/installed",
+              "op": ["readproperty"]
+            }
+          ]
+        },
         "panels": {
           "description": "The panels of the extensions that this start loaded: each one's extension, where it goes,\nits form, its buttons, and the artifacts it shows.",
           "title": "The panels of the extensions that this start loaded: each one's extension, where it goes,",
@@ -1405,9 +1418,207 @@
               "op": ["readproperty"]
             }
           ]
+        },
+        "pending": {
+          "description": "What waits for the next start: each extension whose next start differs from this\none's. `power`'s `restart_service` is the next start.",
+          "title": "What waits for the next start: each extension whose next start differs from this",
+          "writeOnly": false,
+          "readOnly": true,
+          "type": "array",
+          "forms": [
+            {
+              "href": "/extensions/pending",
+              "op": ["readproperty"]
+            }
+          ]
+        },
+        "plan": {
+          "description": "This start's load plan: each extension's version, and whether it loads, is disabled,\nwas removed, or failed, and why.",
+          "title": "This start's load plan: each extension's version, and whether it loads, is disabled,",
+          "writeOnly": false,
+          "readOnly": true,
+          "type": "array",
+          "forms": [
+            {
+              "href": "/extensions/plan",
+              "op": ["readproperty"]
+            }
+          ]
         }
       },
-      "actions": {},
+      "actions": {
+        "enable": {
+          "description": "Enables extension `id` from the next start, and withdraws a removal asked: its state.",
+          "title": "Enables extension `id` from the next start, and withdraws a removal asked: its state.",
+          "forms": [
+            {
+              "href": "/extensions/enable",
+              "op": ["invokeaction"]
+            },
+            {
+              "href": "/action_invocations/{id}",
+              "op": ["queryaction", "cancelaction"]
+            }
+          ],
+          "uriVariables": {
+            "id": {
+              "title": "Invocation ID",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "input": {
+            "title": "enable_input",
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": ["id"],
+            "additionalProperties": false
+          },
+          "output": {
+            "description": "An extension's state.",
+            "title": "enable_output",
+            "type": "object",
+            "properties": {
+              "version": {
+                "description": "The version installed.",
+                "type": "string"
+              },
+              "sha256": {
+                "description": "Its package's SHA-256, in hex.",
+                "type": "string"
+              },
+              "enabled": {
+                "description": "Whether a start loads it.",
+                "type": "boolean"
+              },
+              "remove": {
+                "description": "Whether the next start removes it.",
+                "type": "boolean"
+              }
+            },
+            "required": ["version", "sha256", "enabled", "remove"]
+          },
+          "synchronous": false
+        },
+        "disable": {
+          "description": "Disables extension `id` from the next start: its state.",
+          "title": "Disables extension `id` from the next start: its state.",
+          "forms": [
+            {
+              "href": "/extensions/disable",
+              "op": ["invokeaction"]
+            },
+            {
+              "href": "/action_invocations/{id}",
+              "op": ["queryaction", "cancelaction"]
+            }
+          ],
+          "uriVariables": {
+            "id": {
+              "title": "Invocation ID",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "input": {
+            "title": "disable_input",
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": ["id"],
+            "additionalProperties": false
+          },
+          "output": {
+            "description": "An extension's state.",
+            "title": "disable_output",
+            "type": "object",
+            "properties": {
+              "version": {
+                "description": "The version installed.",
+                "type": "string"
+              },
+              "sha256": {
+                "description": "Its package's SHA-256, in hex.",
+                "type": "string"
+              },
+              "enabled": {
+                "description": "Whether a start loads it.",
+                "type": "boolean"
+              },
+              "remove": {
+                "description": "Whether the next start removes it.",
+                "type": "boolean"
+              }
+            },
+            "required": ["version", "sha256", "enabled", "remove"]
+          },
+          "synchronous": false
+        },
+        "remove": {
+          "description": "Asks the next start to remove extension `id`: its state. `enable` withdraws it.",
+          "title": "Asks the next start to remove extension `id`: its state. `enable` withdraws it.",
+          "forms": [
+            {
+              "href": "/extensions/remove",
+              "op": ["invokeaction"]
+            },
+            {
+              "href": "/action_invocations/{id}",
+              "op": ["queryaction", "cancelaction"]
+            }
+          ],
+          "uriVariables": {
+            "id": {
+              "title": "Invocation ID",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "input": {
+            "title": "remove_input",
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": ["id"],
+            "additionalProperties": false
+          },
+          "output": {
+            "description": "An extension's state.",
+            "title": "remove_output",
+            "type": "object",
+            "properties": {
+              "version": {
+                "description": "The version installed.",
+                "type": "string"
+              },
+              "sha256": {
+                "description": "Its package's SHA-256, in hex.",
+                "type": "string"
+              },
+              "enabled": {
+                "description": "Whether a start loads it.",
+                "type": "boolean"
+              },
+              "remove": {
+                "description": "Whether the next start removes it.",
+                "type": "boolean"
+              }
+            },
+            "required": ["version", "sha256", "enabled", "remove"]
+          },
+          "synchronous": false
+        }
+      },
       "events": {}
     },
     "pipeline": {
