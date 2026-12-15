@@ -18,7 +18,7 @@ The [plan's §10](../implementation-plan.md#10-planned-adrs) lists the ADRs stil
 | [0010](0010-building-and-loading-cuda-kernels-under-wsl2.md) | Building and loading CUDA kernels under WSL2 | Accepted | P1.04b |
 | [0011](0011-fused-kernels.md) | Fused kernels | Accepted | P1.06b |
 | [0012](0012-the-pipeline-model.md) | The pipeline model | Accepted | P1.08a |
-| [0013](0013-the-hardware-abstraction-layer.md) | The hardware abstraction layer | Accepted | P1.09a |
+| [0013](0013-the-hardware-abstraction-layer.md) | The hardware abstraction layer | Accepted | P1.09a; amended in P5.01a |
 | [0014](0014-the-simulated-clock.md) | The simulated clock | Accepted | P1.10a |
 | [0015](0015-simulated-samples-on-the-gpu.md) | Simulated samples on the GPU | Accepted | P1.11a; amended in P3.05a and P3.05a′ |
 | [0016](0016-the-virtual-cameras-model.md) | The virtual camera's model | Accepted | P1.12a; amended after P3.05a, defocus blurs the light |

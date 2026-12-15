@@ -8,7 +8,6 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
 use teta_wot::testing::TestClient;
-use tetera_hal::camera::Camera;
 use tetera_jobs::{JobKind, JobService};
 
 /// How long a condition may take on a loaded machine, as the stress runs load it.

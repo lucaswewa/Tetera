@@ -1,7 +1,9 @@
 //! The `simulation` Thing: what only a simulated instrument has. The sample on the stage,
 //! loaded from a seed or taken away, and its ground truth; a calibration target in its
 //! place; the imperfections calibration finds, its truths; and the devices' faults, shown on
-//! demand.
+//! demand. What acts on a device that isn't virtual is refused, saying why (P5.01a): with a
+//! camera that isn't the simulator's, there is no sample, target or ground truth, and no
+//! camera's stall.
 
 use crate::error;
 use crate::ground_truth::{GroundTruth, SlideRegion};
@@ -66,13 +68,22 @@ impl Simulation {
 
     /// What the simulator truly does, for calibration to be checked against: the camera's
     /// rotation, each objective's true magnification and pixel, the sensor's fixed pattern
-    /// and crosstalk, and the targets' layouts and values (P1.18a).
+    /// and crosstalk, and the targets' layouts and values (P1.18a). Refused, saying why, when
+    /// the camera isn't the simulator's (P5.01a): they are its truths.
     #[property]
     async fn truths(&self) -> Result<TruthsReport, PropertyError> {
         let instrument = self
             .instrument
             .get()
             .ok_or_else(|| PropertyError::failed(anyhow::anyhow!("not started")))?;
+        if instrument.virtual_camera().is_none() {
+            return Err(error::property(
+                tetera_core::Error::not_found(
+                    "the camera isn't the simulator's, so the simulator knows no truths of it",
+                ),
+                None,
+            ));
+        }
         Ok(instrument.truths())
     }
 
@@ -176,11 +187,11 @@ impl Simulation {
             Imperfection::StageAlarm => VirtualStageFault::Alarm,
             Imperfection::StageLimit => VirtualStageFault::LimitHit,
             Imperfection::CameraStall => {
-                instrument.camera.stall(true);
+                virtual_device(instrument.virtual_camera(), "camera")?.stall(true);
                 return Ok(());
             }
         };
-        instrument.stage.inject(fault);
+        virtual_device(instrument.virtual_stage(), "stage")?.inject(fault);
         Ok(())
     }
 
@@ -188,7 +199,24 @@ impl Simulation {
     /// alarm and limit clear when it is homed.
     #[action(global_lock = false)]
     async fn clear(&self) -> Result<(), ActionError> {
-        self.instrument()?.camera.stall(false);
+        if let Some(camera) = self.instrument()?.virtual_camera() {
+            camera.stall(false);
+        }
         Ok(())
     }
 }
+
+/// The virtual `device`, `what` it is; refused, saying why, when it isn't the simulator's.
+fn virtual_device<'a, T>(
+    device: Option<&'a Arc<T>>,
+    what: &str,
+) -> Result<&'a Arc<T>, ActionError> {
+    device.ok_or_else(|| {
+        error::action(tetera_core::Error::invalid_argument(format!(
+            "the {what} isn't the simulator's, so it shows no simulated fault"
+        )))
+    })
+}
+
+#[cfg(test)]
+mod tests;

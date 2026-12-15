@@ -15,8 +15,19 @@ root = ".tetera"
 # Raw frame logs and other scratch; `scratch` in the data root when not set.
 # scratch = "/mnt/scratch/tetera"
 
+[camera]
+# Which camera (P5.01a): "virtual", the simulator's, drawing its sample under the stage;
+# "fake", a moving test pattern whatever the stage does; "tucsen", the MIChrome 20, from
+# P5.03. With a camera that isn't virtual there is no sample, target or truths of it, and the
+# clock runs at real time.
+driver = "virtual"
+
+[stage]
+# Which stage (P5.01a): "virtual", the simulator's; grblHAL from P5.02.
+driver = "virtual"
+
 [simulator]
-# How fast the simulated clock runs: 1 is real time.
+# How fast the simulated clock runs: 1 is real time; 1 when a device isn't virtual.
 clock_rate = 1.0
 # Render on the GPU when there is one.
 gpu = true

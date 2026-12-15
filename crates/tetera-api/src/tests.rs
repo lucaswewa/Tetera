@@ -10,7 +10,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use teta_wot::testing::TestClient;
 use tetera_core::Clock;
-use tetera_hal::camera::Camera;
 use tetera_sim::GrblState;
 
 /// The CPU, as the tests share it: autofocus's take it alone, as the virtual camera renders
@@ -370,9 +369,9 @@ async fn simulation_puts_a_calibration_target_on_the_stage_and_says_its_truths()
         client.get("/simulation/target").await.json(),
         loaded["output"]
     );
-    assert_eq!(instrument.camera.sample(), None);
+    assert_eq!(instrument.virtual_camera().unwrap().sample(), None);
     assert_eq!(
-        instrument.camera.target(),
+        instrument.virtual_camera().unwrap().target(),
         Some(tetera_sim::Target::Micrometer {
             centre: (2_000.0, 2_000.0)
         })
@@ -399,7 +398,7 @@ async fn simulation_puts_a_calibration_target_on_the_stage_and_says_its_truths()
     // A sample loaded takes it away; unloaded, the slide is bare.
     invoke(&client, "/simulation/load", json!({"seed": 7})).await;
     assert_eq!(client.get("/simulation/target").await.json(), Value::Null);
-    assert_eq!(instrument.camera.target(), None);
+    assert_eq!(instrument.virtual_camera().unwrap().target(), None);
     invoke(
         &client,
         "/simulation/load_target",
@@ -409,7 +408,10 @@ async fn simulation_puts_a_calibration_target_on_the_stage_and_says_its_truths()
     invoke(&client, "/simulation/unload", json!({})).await;
     assert_eq!(client.get("/simulation/target").await.json(), Value::Null);
     assert_eq!(
-        (instrument.camera.target(), instrument.camera.sample()),
+        (
+            instrument.virtual_camera().unwrap().target(),
+            instrument.virtual_camera().unwrap().sample()
+        ),
         (None, None)
     );
     assert_eq!(instrument.describe()["target"], Value::Null);
@@ -437,7 +439,11 @@ async fn simulation_loads_and_unloads_a_sample() {
     );
     assert_eq!(instrument.sample().map(|s| s.seed), Some(8));
     assert_eq!(
-        instrument.camera.sample().map(|s| s.section().folds),
+        instrument
+            .virtual_camera()
+            .unwrap()
+            .sample()
+            .map(|s| s.section().folds),
         Some(true)
     );
     assert_eq!(client.get("/simulation/sample").await.json()["seed"], 8);
@@ -492,7 +498,7 @@ async fn simulation_loads_and_unloads_a_sample() {
         client.get("/simulation/sample").await.json()["pieces"],
         pieces
     );
-    let seen = instrument.camera.sample().unwrap();
+    let seen = instrument.virtual_camera().unwrap().sample().unwrap();
     assert_eq!(seen.section().pieces.as_slice().len(), 1);
     assert_eq!(seen.tissue(3_000.0, 2_000.0), 0.0, "glass beyond it");
     // The ground truth reads it: glass beyond the piece, and no nucleus there.
@@ -528,7 +534,7 @@ async fn simulation_loads_and_unloads_a_sample() {
     let done = invoke(&client, "/simulation/unload", json!({})).await;
     assert_eq!(done["status"], "completed", "{done}");
     assert_eq!(client.get("/simulation/sample").await.json(), Value::Null);
-    assert_eq!(instrument.camera.sample(), None);
+    assert_eq!(instrument.virtual_camera().unwrap().sample(), None);
     client.stop().await;
 }
 
@@ -551,7 +557,7 @@ async fn simulation_gives_the_ground_truth_of_the_sample_on_the_stage() {
     // grid's middle point is there.
     assert_eq!(truth["lower_face_z_um"][7], 1_000.0);
     assert_eq!(truth["middle_z_um"][7], 1_002.0);
-    let seen = instrument.camera.sample().unwrap();
+    let seen = instrument.virtual_camera().unwrap().sample().unwrap();
     let nuclei = truth["nuclei"].as_array().unwrap();
     assert!(!nuclei.is_empty(), "{truth}");
     let n = &nuclei[0];
@@ -644,7 +650,10 @@ async fn simulation_shows_imperfections_on_demand() {
     )
     .await;
     assert_eq!(done["status"], "completed", "{done}");
-    assert_eq!(instrument.stage.grbl_state(), GrblState::Alarm);
+    assert_eq!(
+        instrument.virtual_stage().unwrap().grbl_state(),
+        GrblState::Alarm
+    );
     let unknown = client
         .post_json(
             "/simulation/inject",
@@ -697,7 +706,7 @@ async fn a_move_through_http_takes_the_time_the_stage_says_and_is_watched_as_it_
     ws.send_json(&json!({"messageType": "addPropertyObservation", "data": {"nothing": true}}))
         .await;
     ws.receive_json().await;
-    let config = instrument.stage.config();
+    let config = instrument.virtual_stage().unwrap().config();
     let limits = config.axes.map(|a| a.limits);
     let (from, to) = (
         StagePos::new(Um(2_000.0), Um(2_000.0), Um(1_002.0)),
@@ -849,9 +858,9 @@ async fn a_cancelled_move_stops_the_stage_and_a_jog_ends_on_request() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert_eq!(status["status"], "cancelled", "{status}");
-    let x = instrument.stage.position().x.um();
+    let x = instrument.virtual_stage().unwrap().position().x.um();
     assert!(x > 2_000.0 && x < 60_000.0, "stopped on the way, at {x}");
-    assert!(instrument.stage.grbl_state() == GrblState::Idle);
+    assert!(instrument.virtual_stage().unwrap().grbl_state() == GrblState::Idle);
     // A jog, then its end.
     let jog = invoke(
         &client,
@@ -860,7 +869,10 @@ async fn a_cancelled_move_stops_the_stage_and_a_jog_ends_on_request() {
     )
     .await;
     assert_eq!(jog["status"], "completed", "{jog}");
-    assert_eq!(instrument.stage.grbl_state(), GrblState::Jog);
+    assert_eq!(
+        instrument.virtual_stage().unwrap().grbl_state(),
+        GrblState::Jog
+    );
     let ended = invoke(&client, "/stage/stop_jog", json!({})).await;
     assert_eq!(ended["status"], "completed", "{ended}");
     assert_eq!(ended["output"]["state"], "idle");
@@ -1074,7 +1086,6 @@ async fn the_white_balance_is_balanced_for_the_light_as_it_is_now_and_saved() {
 async fn the_stages_watcher_ends_with_the_server() {
     use crate::stage::StageThing;
     use tetera_core::{StagePos, Um};
-    use tetera_hal::stage::Stage;
     let scratch = Scratch::new();
     let (client, instrument) = client(&scratch).await;
     let thing = client
@@ -1199,7 +1210,7 @@ async fn the_light_is_turned_dimmed_and_warmed() {
         client.get("/illumination/intensity").await.json(),
         json!(0.25)
     );
-    assert!((instrument.light.light().intensity - 250.0).abs() < 1e-3);
+    assert!((instrument.virtual_light().unwrap().light().intensity - 250.0).abs() < 1e-3);
     assert_eq!(
         client
             .put_json("/illumination/intensity", &json!(1.5))
@@ -1232,7 +1243,7 @@ async fn the_light_is_turned_dimmed_and_warmed() {
             .status,
         201
     );
-    assert_eq!(instrument.light.light().intensity, 0.0);
+    assert_eq!(instrument.virtual_light().unwrap().light().intensity, 0.0);
     assert_eq!(client.get("/illumination/on").await.json(), false);
     let caps = client.get("/illumination/capabilities").await.json();
     assert_eq!(caps["channels"][0]["name"], "transmitted", "{caps}");

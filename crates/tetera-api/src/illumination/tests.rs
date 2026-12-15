@@ -6,7 +6,6 @@ use crate::tests::{Scratch, client, ended, holding, observe};
 use serde_json::json;
 use std::time::Duration;
 use tetera_core::frame::meta::LightState;
-use tetera_hal::illumination::Illumination;
 use tetera_sim::light::CHANNEL;
 
 /// How long a change may take to be told on a loaded machine, as the stress runs load it.

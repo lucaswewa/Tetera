@@ -28,8 +28,7 @@ use tetera_api::instrument::{
     Instrument, ObjectivesConfig, SensorSize, SimulatorConfig, TargetKind,
 };
 use tetera_api::server::{Roots, build};
-use tetera_hal::Stage;
-use tetera_hal::camera::{Camera, CameraConfig};
+use tetera_hal::camera::CameraConfig;
 use tetera_hal::objective::ObjectiveMount;
 use tetera_imaging::correct::DarkLibrary;
 use tetera_sim::light::CHANNEL;

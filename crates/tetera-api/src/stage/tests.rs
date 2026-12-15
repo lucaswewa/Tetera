@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use teta_wot::testing::TestClient;
 use tetera_core::{StagePos, Um};
-use tetera_hal::stage::{Stage, StageEvent, StageState};
+use tetera_hal::stage::{StageEvent, StageState};
 use tetera_jobs::{JobKind, JobService};
 
 /// How long a condition may take on a loaded machine, as the stress runs load it.

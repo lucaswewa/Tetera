@@ -17,9 +17,7 @@ use tetera_api::instrument::{
     Instrument, ObjectivesConfig, SensorSize, SimulatorConfig, TargetKind,
 };
 use tetera_core::frame::meta::LightState;
-use tetera_hal::Stage;
-use tetera_hal::camera::{Camera, CameraConfig};
-use tetera_hal::illumination::Illumination;
+use tetera_hal::camera::CameraConfig;
 use tetera_hal::objective::ObjectiveMount;
 use tetera_sim::Target;
 use tetera_sim::light::CHANNEL;

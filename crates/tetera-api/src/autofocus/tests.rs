@@ -6,7 +6,6 @@ use crate::tests::{Scratch, ended, invoke, serve};
 use serde_json::{Value, json};
 use std::time::Duration;
 use teta_wot::testing::TestClient;
-use tetera_hal::stage::Stage;
 
 /// The test instrument's true focus: the section's bottom at 1,000 µm, its middle 2 µm up.
 const FOCUS: f64 = 1_002.0;

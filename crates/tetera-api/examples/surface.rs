@@ -24,8 +24,7 @@ use tetera_api::instrument::{
     Instrument, ObjectivesConfig, Sample, SensorSize, SimulatorConfig, SurfaceTruth,
 };
 use tetera_core::{Frame, StagePos, Um};
-use tetera_hal::Stage;
-use tetera_hal::camera::{Camera, CameraConfig};
+use tetera_hal::camera::CameraConfig;
 use tetera_hal::objective::ObjectiveMount;
 use tetera_sim::levels::STEP;
 use tetera_workflows::{AutofocusRequest, FocusRig, SearchOptions, autofocus, depth_of_field};

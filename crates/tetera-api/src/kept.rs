@@ -91,7 +91,6 @@ mod tests {
     use crate::tests::{Scratch, client, invoke};
     use serde::Deserialize;
     use serde_json::json;
-    use tetera_hal::camera::Camera;
     use tetera_hal::objective::ObjectiveMount;
 
     #[derive(Debug, PartialEq, Serialize, Deserialize)]

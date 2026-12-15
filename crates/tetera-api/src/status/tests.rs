@@ -187,7 +187,7 @@ fn the_gpu_is_degraded_warm_full_or_missed_and_a_fault_hot() {
         used_mib: used,
         total_mib: 1_000.0,
     };
-    let fine = gpu(&cuda(), true, Some(at(84.9, 940.0)));
+    let fine = gpu(&cuda(), true, true, Some(at(84.9, 940.0)));
     assert_eq!(fine.level, Level::Ok, "{fine:?}");
     assert!(fine.reasons[0].contains("RTX A2000"));
     assert!(
@@ -195,26 +195,31 @@ fn the_gpu_is_degraded_warm_full_or_missed_and_a_fault_hot() {
         "{fine:?}"
     );
     assert_eq!(
-        gpu(&cuda(), true, Some(at(85.0, 10.0))).level,
+        gpu(&cuda(), true, true, Some(at(85.0, 10.0))).level,
         Level::Degraded
     );
-    let hot = gpu(&cuda(), true, Some(at(95.0, 10.0)));
+    let hot = gpu(&cuda(), true, true, Some(at(95.0, 10.0)));
     assert_eq!(hot.level, Level::Fault);
     assert!(hot.reasons[1].contains("95 °C, hot"), "{hot:?}");
-    let full = gpu(&cuda(), true, Some(at(40.0, 950.0)));
+    let full = gpu(&cuda(), true, true, Some(at(40.0, 950.0)));
     assert_eq!(full.level, Level::Degraded);
     assert!(full.reasons[2].contains("memory nearly full"), "{full:?}");
-    let silent = gpu(&cuda(), true, None);
+    let silent = gpu(&cuda(), true, true, None);
     assert_eq!(silent.level, Level::Ok);
     assert_eq!(silent.reasons[1], "nvidia-smi doesn't answer");
     // The CPU: fine when it was asked for, degraded when the GPU was.
-    let asked = gpu(&cpu("the configuration asks for the CPU"), false, None);
+    let asked = gpu(
+        &cpu("the configuration asks for the CPU"),
+        true,
+        false,
+        None,
+    );
     assert_eq!(asked.level, Level::Ok);
     assert_eq!(
         asked.reasons,
         ["on the CPU: the configuration asks for the CPU"]
     );
-    let missed = gpu(&cpu("no CUDA device"), true, None);
+    let missed = gpu(&cpu("no CUDA device"), true, true, None);
     assert_eq!(missed.level, Level::Degraded);
     assert!(missed.reasons[0].contains("though the GPU was asked for: no CUDA device"));
 }
@@ -538,7 +543,7 @@ fn the_instrument_says_whether_the_configuration_asked_for_the_gpu() {
         .unwrap();
         assert_eq!(i.gpu_wanted(), wanted);
         // Asked for and missed, degraded; had, or not asked for, fine.
-        let level = gpu(i.compute(), i.gpu_wanted(), None).level;
+        let level = gpu(i.compute(), true, i.gpu_wanted(), None).level;
         let missed = wanted && i.compute().backend == "cpu";
         assert_eq!(level == Level::Degraded, missed, "{:?}", i.compute());
     }

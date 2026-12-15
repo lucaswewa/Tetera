@@ -38,9 +38,15 @@ impl Drop for Scratch {
 /// A configuration in `dir`: port 0, its own data root, the simulator on the CPU with the
 /// small sensor, power as dry runs.
 fn config(dir: &Path) -> PathBuf {
+    config_with(dir, "virtual", "")
+}
+
+/// The same, with the camera's `driver`, and `simulator`'s lines added to its table.
+fn config_with(dir: &Path, driver: &str, simulator: &str) -> PathBuf {
     let catalogue = concat!(env!("CARGO_MANIFEST_DIR"), "/../../configs/objectives.toml");
     let text = format!(
-        "[server]\nport = 0\n[data]\nroot = {:?}\n[simulator]\ngpu = false\nsensor = \"small\"\n\
+        "[server]\nport = 0\n[data]\nroot = {:?}\n[camera]\ndriver = {driver:?}\n\
+         [simulator]\ngpu = false\nsensor = \"small\"\n{simulator}\n\
          [objectives]\ncatalogue = {catalogue:?}\n[power]\ndry_run = true\n",
         dir.join("data").display().to_string(),
     );
@@ -247,6 +253,55 @@ fn an_apps_folder_without_its_page_is_refused_at_start_and_says_why() {
     .expect_err("it won't start");
     assert_eq!(status.code(), Some(1));
     assert!(said.contains("holds no index.html"), "{said}");
+}
+
+/// The server with the fake camera beside the virtual stage (P5.01a): serving, its camera the
+/// fake one, its simulation without a sample, its dataset's metadata saying so.
+#[test]
+fn a_server_serves_a_camera_that_isnt_the_simulators_beside_the_virtual_stage() {
+    let scratch = Scratch::new("fake");
+    let config = config_with(&scratch.0, "fake", "");
+    let (server, address) = start(&["--config", config.to_str().unwrap()]).expect("it serves");
+    let mut server = Serving(Some(server));
+    let capabilities: Value =
+        serde_json::from_str(&get(&address, "/camera/capabilities").2).unwrap();
+    assert_eq!(capabilities["model"], "Tetera fake camera");
+    let loaded = invoke(&address, "/simulation/load", r#"{"seed": 1}"#);
+    assert_eq!(loaded["status"], "error", "{loaded}");
+    assert!(
+        loaded["error"]["detail"].as_str().is_some_and(
+            |d| d.ends_with("a sample needs the simulator's camera, and this camera is `fake`")
+        ),
+        "{loaded}"
+    );
+    assert!(stop(server.0.take().unwrap()).success());
+}
+
+/// A driver not in this build, and a clock faster than real time beside a device that isn't
+/// virtual, each refuse the start and say why.
+#[test]
+fn a_driver_not_built_in_and_a_fast_clock_beside_a_real_device_are_refused_at_start() {
+    for (name, driver, simulator, says) in [
+        (
+            "tucsen",
+            "tucsen",
+            "",
+            "the camera's driver `tucsen` isn't in this build yet",
+        ),
+        (
+            "fast",
+            "fake",
+            "clock_rate = 10.0",
+            "the camera (`fake`) isn't the simulator's, so the clock runs at real time",
+        ),
+    ] {
+        let scratch = Scratch::new(name);
+        let config = config_with(&scratch.0, driver, simulator);
+        let (status, said) =
+            start(&["--config", config.to_str().unwrap()]).expect_err("it won't start");
+        assert_eq!(status.code(), Some(1), "{name}: {said}");
+        assert!(said.contains(says), "{name}: {said}");
+    }
 }
 
 /// Invokes the action at `path` with the JSON `body`, and waits for the invocation to end:

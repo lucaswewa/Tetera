@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-27
-- Phase: P1.09a; the stage, P1.09b
+- Phase: P1.09a; the stage, P1.09b; amended in P5.01a (2026-12-15): the instrument from its parts, decision 11
 
 ## Context
 
@@ -37,6 +37,11 @@
    - so a scan can move and expose at once, and `stop` can be called from another thread while a move is under way;
    - a stage's states are grblHAL's: idle, moving, jogging, homing, and alarm, which only homing clears.
 10. **Each contract suite has tests of its own:** a device flawed on purpose, in one way for each check, fails that check, so a check that stops checking is caught.
+11. **The instrument holds its devices as their traits** (P5.01a): `Arc<dyn Camera>`, `Arc<dyn Stage>` and `Arc<dyn Illumination>`, each built from the driver the configuration's `[camera]` or `[stage]` table names, `virtual` when none is named.
+    - **What only the simulator has** is reached through the virtual device, and only while it is there: the sample, the calibration targets, the ground truth, the truths and the camera's stall need the virtual camera; the stage's faults need the virtual stage. With a camera that isn't the simulator's, each is refused, saying which device and why, and the `simulation` Thing is still served while any device is virtual.
+    - **The virtual camera needs the virtual stage:** it draws the sample under it. A virtual camera beside a real stage would draw a slide the stage doesn't carry, so it isn't offered; with a real camera, the light is one set by hand, as the instrument's is.
+    - **One clock:** with any device that isn't virtual, the simulated clock runs at real time; a `clock_rate` other than 1, or a stepped clock, refuses the start, naming the device.
+    - **A driver not in the build refuses the start,** saying which; `tucsen` until P5.03. `tetera-hal`'s `FakeCamera` is a driver, `fake`, for tests and trials: a camera whose pictures don't follow the stage.
 
 ## Consequences
 
@@ -47,7 +52,11 @@
 - **Costs:**
   - each camera's thread hands frames to a sink, a copy-free handoff, but one more thread than a pull API;
   - the suite's timing checks wait in real time, a second or so.
+- **Gains, from decision 11:**
+  - a real camera sits beside the virtual stage with no change above the instrument: the Things, the preview, captures and scans see the traits;
+  - what can't hold on a real device says so, rather than acting on a simulator that isn't drawing.
 - **To watch:**
+  - the app still offers the simulator's section with a real camera; P5.03c hides what doesn't apply;
   - an external trigger is declared, but the fake doesn't do it yet, and the suite doesn't test it;
   - a sink that blocks also blocks the camera's thread, and `stop` waits for it. Sinks should hand frames on, not process them.
 

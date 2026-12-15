@@ -6,6 +6,7 @@
 use serde::{Deserialize, Serialize};
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::{Path, PathBuf};
+use tetera_api::instrument::{CameraTable, Devices, StageTable};
 use tetera_api::{JobsOptions, ObjectivesConfig, PowerOptions, PythonOptions, SimulatorConfig};
 use tetera_core::{Error, Result};
 use tetera_log::LogConfig;
@@ -74,7 +75,11 @@ pub struct Config {
     pub server: Listen,
     /// Where it keeps its files.
     pub data: Data,
-    /// The simulated instrument.
+    /// Which camera (P5.01a): the simulator's unless another driver is named.
+    pub camera: CameraTable,
+    /// Which stage (P5.01a): the simulator's unless another driver is named.
+    pub stage: StageTable,
+    /// The simulated instrument: the devices that are virtual, and what they show.
     pub simulator: SimulatorConfig,
     /// The objectives.
     pub objectives: ObjectivesConfig,
@@ -106,6 +111,11 @@ pub struct Config {
 pub const DEFAULT_PATH: &str = "configs/tetera.toml";
 
 impl Config {
+    /// The instrument's devices, each by the driver its table names.
+    pub fn devices(&self) -> Devices {
+        Devices::from_tables(&self.camera, &self.stage)
+    }
+
     /// The configuration in `text`, its relative paths from `folder`.
     pub fn from_toml(text: &str, folder: &Path) -> Result<Self> {
         let mut config: Config = toml::from_str(text)
@@ -191,6 +201,7 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tetera_api::instrument::{CameraDriver, StageDriver};
     use tetera_api::{Sample, SensorSize};
 
     #[test]
@@ -350,6 +361,30 @@ mod tests {
     }
 
     #[test]
+    fn each_device_is_virtual_unless_its_table_names_another_driver() {
+        let devices = |text: &str| Config::from_toml(text, Path::new(".")).unwrap().devices();
+        assert_eq!(devices(""), Devices::default());
+        assert!(Devices::default().all_virtual());
+        let fake = devices("[camera]\ndriver = \"fake\"\n[stage]\ndriver = \"virtual\"");
+        assert_eq!(
+            (fake.camera, fake.stage),
+            (CameraDriver::Fake, StageDriver::Virtual)
+        );
+        assert!(!fake.all_virtual());
+        // The driver not in this build is refused at start, by the instrument, not here.
+        assert_eq!(
+            devices("[camera]\ndriver = \"tucsen\"").camera,
+            CameraDriver::Tucsen
+        );
+        let shipped = Config::from_toml(
+            include_str!("../../../configs/tetera.toml"),
+            Path::new("configs"),
+        )
+        .unwrap();
+        assert_eq!(shipped.devices(), Devices::default(), "the shipped one");
+    }
+
+    #[test]
     fn a_bad_configuration_is_refused_with_what_is_wrong() {
         for (text, says) in [
             ("[server]\nprot = 8000", "prot"),
@@ -366,7 +401,15 @@ mod tests {
             ("[python]\ncall_s = 0", "`call_s` is a time"),
             ("[python]\nidle_s = -1", "`idle_s` is a time"),
             ("[python]\ntimeout = 1", "timeout"),
-            ("[stage]\nspeed = 1", "stage"),
+            ("[stage]\nspeed = 1", "speed"),
+            (
+                "[stage]\ndriver = \"grbl\"",
+                "unknown variant `grbl`, expected `virtual`",
+            ),
+            (
+                "[camera]\ndriver = \"basler\"",
+                "unknown variant `basler`, expected one of `virtual`, `fake`, `tucsen`",
+            ),
             ("server = 3", "server"),
         ] {
             let e = Config::from_toml(text, Path::new(".")).expect_err(text);

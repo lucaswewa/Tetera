@@ -2,22 +2,22 @@
 
 Tetera's HTTP interface, L5 (plan §6.2, [ADR-0017](../../docs/adr/0017-control-plane-and-media-plane.md)): the instrument as [teta-wot](https://github.com/lucaswewa/teta-wot) v0.2.0 Things. It is the only crate that depends on teta-wot ([ADR-0004](../../docs/adr/0004-teta-wot-v0-2-0-extended-upstream-first.md)).
 
-- **`Instrument`** is the virtual instrument, assembled from `configs/tetera.toml`'s `[simulator]` and `[objectives]` tables (`SimulatorConfig`, `ObjectivesConfig`). It holds:
-  - the simulated clock;
-  - the virtual stage;
-  - the virtual camera, on the GPU when there is one;
+- **`Instrument`** is the instrument, assembled from `configs/tetera.toml`'s `[camera]`, `[stage]`, `[simulator]` and `[objectives]` tables (`Devices`, `SimulatorConfig`, `ObjectivesConfig`). It holds each device as its trait, virtual unless its table names another driver (P5.01a, [ADR-0013](../../docs/adr/0013-the-hardware-abstraction-layer.md)'s decision 11):
+  - the simulated clock, at real time when a device isn't virtual;
+  - the stage, `virtual`;
+  - the camera: `virtual`, on the GPU when there is one; `fake`, `tetera-hal`'s moving test pattern; `tucsen` from P5.03;
   - the objective mount;
-  - the light, on at the start;
-  - the sample on the stage;
-  - the frame bus, which the camera's stream goes into, and where previews are made, on the GPU when the camera renders there.
+  - the light, on at the start: the virtual one, or one set by hand beside a camera that isn't virtual;
+  - the sample on the stage, while the camera is the simulator's;
+  - the frame bus, which the camera's stream goes into, and where previews are made, on the GPU when there is one.
 
-  `load` and `unload` change the sample while the camera runs.
+  `load` and `unload` change the sample while the camera runs. `Instrument::new` is the all-virtual one; `Instrument::build` takes the devices. `virtual_camera()`, `virtual_stage()` and `virtual_light()` reach the simulator's own, while they are there.
 - **The Things,** each with its Thing Description at `/{thing}/`:
 
   | Thing | Properties | Actions |
   |---|---|---|
   | `system` | `version`; `platform` (the kernel, the distribution, WSL's version); `compute` (the GPU or the CPU, and the camera's sensor); `memory`; `disks` (the data and scratch roots') | — |
-  | `simulation` | `sample` (its seed and section, or `null`), `target` (a calibration target, or `null`), `truths` (what calibration finds) | `load` (`seed`, `thickness`, `folds`, `surface`, `pieces`), `load_target` (`micrometer` or `colour_chart`, at `x` and `y` or under the objective), `unload`, `ground_truth` (`region`, `step`, `nuclei`: the sample's focus, tissue and nuclei, P3.05a′), `inject` (`stage_stall`, `stage_alarm`, `stage_limit`, `camera_stall`), `clear` (the camera's stall; homing clears the stage's) |
+  | `simulation` | `sample` (its seed and section, or `null`), `target` (a calibration target, or `null`), `truths` (what calibration finds) | `load` (`seed`, `thickness`, `folds`, `surface`, `pieces`), `load_target` (`micrometer` or `colour_chart`, at `x` and `y` or under the objective), `unload`, `ground_truth` (`region`, `step`, `nuclei`: the sample's focus, tissue and nuclei, P3.05a′), `inject` (`stage_stall`, `stage_alarm`, `stage_limit`, `camera_stall`), `clear` (the camera's stall; homing clears the stage's). With a camera that isn't the simulator's, only the stage's faults and `clear`: the rest, and `truths`, are refused, saying why (P5.01a) |
   | `camera` | `capabilities`; `config`, and each of its settings: `mode`, `exposure` (ms), `gain`, `bit_depth`, `binning`, `roi`; `pixel_format`; `white_balance`, for the preview; `streaming`, `frames` (delivered and dropped), `last_frame` (its metadata) | `start_streaming`, `stop_streaming`: the stream goes into the frame bus; `balance_for_light`: the white balance for the light as it is now (P4.11a′) |
   | `stage` | `capabilities`; `position` (µm), `state`, `moving`, kept current as it moves, so they can be watched; `speed`, the speed of moves that name none, a setting | `move_to`, `move_by` (each ends when the stage is still, and stops it if cancelled), `jog`, `stop_jog`, `halt`, `home` |
   | `objective` | `catalogue`; `fitted`, by name, written to say which is fitted; `objective`, in full | `remove`, to say none is |
@@ -630,6 +630,16 @@ On this PC, the simulator on the GPU, its section in two pieces: the scan of 10 
 With the server running, open `http://localhost:8310/live-view` in a browser on Windows and press *Start*. The page shows the camera live, with its rate and its time from each frame's exposure to the page's paint, and a histogram of the frame. Hold an arrow to jog the stage. The MJPEG stream plays on its own at `http://localhost:8310/api/v1/preview/mjpeg?width=960&height=640`.
 
 The tests run each Thing through teta-wot's in-process test client, and the preview's stream over a real socket. A capture is taken, read back, deleted, and cancelled through the `jobs` Thing: `cargo test -p tetera-api`.
+
+## The rig
+
+```bash
+cargo run --release -p tetera-api --example rig
+```
+
+A camera that isn't the simulator's beside the virtual stage (P5.01a), over HTTP on a loopback port: the fake camera, a moving test pattern whatever the stage does, standing in for the MIChrome 20 until its driver comes. First a clock ten times real time is refused beside it. Then the devices and the clock, at real time; the Things served, the simulation among them, as the stage is virtual; the simulation's actions, each tried: the stage's alarm shown and homed away, and the sample, the target, the ground truth, the camera's stall and the truths refused, each saying why. A frame is snapped from the camera, 640 × 480 in 12-bit Bayer, and a burst of three captured, its metadata saying the instrument isn't simulated and naming the devices. `-- --smoke` does the same: the fake camera is small, and nothing renders.
+
+In the server, `[camera] driver = "fake"` in the configuration does the same; a `clock_rate` other than 1 beside it refuses the start, as `driver = "tucsen"` does until P5.03.
 
 ## Import
 

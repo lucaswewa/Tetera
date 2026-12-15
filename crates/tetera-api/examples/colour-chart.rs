@@ -19,8 +19,7 @@ use tetera_api::instrument::{
 };
 use tetera_core::{StagePos, Um};
 use tetera_ext::Writer;
-use tetera_hal::Stage;
-use tetera_hal::camera::{Camera, CameraConfig};
+use tetera_hal::camera::CameraConfig;
 use tetera_hal::objective::ObjectiveMount;
 use tetera_imaging::Mosaic;
 use tetera_imaging::colorimetry::srgb_lab;

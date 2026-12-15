@@ -78,7 +78,7 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P4.11d | Power, and Checkpoint G | Done | [P4.11d](P4.11d-power.md) |
 | P4.12a | Workflow tests, and the keyboard's paths | Done | [P4.12a](P4.12a-workflows.md) |
 | P4.12a′ | axe on every route and dialog, and Firefox | Done | [P4.12a′](P4.12a2-axe-and-firefox.md) |
-| P4.12b | Baselines, budgets, the user's guide, and the close | In review | [P4.12b](P4.12b-the-close.md) |
+| P4.12b | Baselines, budgets, the user's guide, and the close | Done | [P4.12b](P4.12b-the-close.md) |
 
 Between phases:
 

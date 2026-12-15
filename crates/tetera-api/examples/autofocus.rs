@@ -11,8 +11,6 @@
 use std::time::Duration;
 use tetera_api::instrument::{Instrument, ObjectivesConfig, Sample, SensorSize, SimulatorConfig};
 use tetera_core::{StagePos, Um};
-use tetera_hal::Stage;
-use tetera_hal::camera::Camera;
 use tetera_hal::objective::ObjectiveMount;
 use tetera_imaging::focus::FocusMeasure;
 use tetera_workflows::focus::synthetic::Synthetic;
