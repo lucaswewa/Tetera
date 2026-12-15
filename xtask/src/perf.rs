@@ -677,9 +677,10 @@ pub fn app_config(shipped: &str, root: &Path, dir: &Path) -> Result<String, Stri
 }
 
 /// The app's measures against the server at `address`, in the workspace at `root`: the latency's
-/// over 200 frames, then the budgets' script. The latency's first, as the server has just started:
-/// it compares the page's clock with the server's mapping to UTC, which WSL's clock steps move
-/// as the minutes pass (R11), and refuses a verdict when they disagree.
+/// over 200 frames, and the budgets' script. Each is run against a server just started: the
+/// latency compares the page's clock with the server's mapping to UTC, which WSL's clock steps
+/// move as the minutes pass (R11), and refuses a verdict when they disagree; and after the
+/// latency's session the budgets' preview was slower, as after a capture (P4.12b's notes).
 pub fn app_measures(root: &Path, address: &str) -> Vec<Cmd> {
     let web = root.join(web::DIR);
     let url = format!("http://{address}");
@@ -689,9 +690,9 @@ pub fn app_measures(root: &Path, address: &str) -> Vec<Cmd> {
     ]
 }
 
-/// The app's part (P4.12b): the app and the release server built; the server started on a port
-/// of its own, its data in a scratch folder; [`app_measures`] run against it, each logged in
-/// `logs`; then the server stopped. What they measured.
+/// The app's part (P4.12b): the app and the release server built; for each of
+/// [`app_measures`], the server started on a port of its own, its data in a scratch folder, the
+/// measure run against it and logged in `logs`, and the server stopped. What they measured.
 fn app_part(root: &Path, logs: &Path) -> Result<BTreeMap<String, Measured>, String> {
     let install = web::ci_needed(&root.join(web::DIR))?.is_some();
     for (n, cmd) in app::builds(root, Mode::Serve, install)
@@ -719,9 +720,12 @@ fn app_part(root: &Path, logs: &Path) -> Result<BTreeMap<String, Measured>, Stri
         mode: Mode::Serve,
         port: None,
     };
-    let (mut server, address) = app::start(&app::server(root, &opts, &config), false)?;
     let mut found = BTreeMap::new();
-    for (n, cmd) in app_measures(root, &address).into_iter().enumerate() {
+    // Each script against a server of its own, just started: the latency's clocks agree only
+    // so, and one script's session can slow the next's preview (P4.12b's notes).
+    for n in 0..app_measures(root, "").len() {
+        let (mut server, address) = app::start(&app::server(root, &opts, &config), false)?;
+        let cmd = app_measures(root, &address).swap_remove(n);
         println!("perf: {cmd}");
         let log = logs.join(format!("app-{n}-{}.log", cmd.args[1]));
         let outcome = run_logged(
@@ -743,12 +747,11 @@ fn app_part(root: &Path, logs: &Path) -> Result<BTreeMap<String, Measured>, Stri
             log.display()
         );
         found.extend(measured);
+        if !app::stop(&mut server).is_some_and(|s| s.success()) {
+            return Err(format!("the server at {address} didn't stop cleanly"));
+        }
     }
-    let stopped = app::stop(&mut server);
     let _ = std::fs::remove_dir_all(&dir);
-    if !stopped.is_some_and(|s| s.success()) {
-        return Err(format!("the server at {address} didn't stop cleanly"));
-    }
     Ok(found)
 }
 

@@ -146,7 +146,8 @@ Each phase's second estimate, made before its code, against the lines that it ad
 
 - **Estimates,** at ×1.37; see above.
 - **Tests that fail by chance** stopped gates again, most under the stress runs' load: WSL's clock steps (R11) made the status *Degraded* mid-test, and its notice covered a control; a notice closed as another came; two latency tests and a clock test. Each was mended where found, or offered to the owner as a task.
-- **The live view slows after a capture,** found at the close: after one burst, the server takes some 23 ms more for each preview frame, and the view draws 80% of the camera's frames, until the server is started again (P4.12b's notes). Offered as a task.
+- **The live view slows after a capture,** found at the close: after one burst, or after a page's Start and Stop, the server takes some 20 ms more for each preview frame, and the view draws 80% of the camera's frames, until the server is started again (P4.12b's notes). Offered as a task.
+- **The soak's first raster failed** in both of the close's G3 runs: the simulated camera took 13.8 s to render the frame exposed during the stage's long move to it, past the scan's 10 s. M3's code does the same on this PC today. The soak now moves the stage there first; the simulator's cost is offered as a task.
 - **What the page loads first is 128 kB,** over its budget of 100, as vue-i18n compiles the strings as the app runs. Precompiling them needs a build plugin, not yet put to the owner.
 - **Advisories:** two on `glob` 7.2.3, under VTK.js's `shelljs`, are ignored until 2026-12-21 with the owner's word; it can't move with VTK.js as it is. Three on `serde_json` are ignored until the same day, when 1.0.157 is two weeks old.
 - **The disk filled again:** a G2's fresh clone takes some 100 GB; each is removed after it.
@@ -172,7 +173,8 @@ MILESTONES
 ## What later milestones inherit
 
 - **Before or with M5:**
-  - the live view after a capture, back to its rate;
+  - the live view after a capture, or after the camera is stopped and started from a page, back to its rate;
+  - the simulated camera's frame across a long move, some 14 s to render the first time; the soak moves its stage to its raster's place before its cycles meanwhile;
   - a frame's default look by its bits, so that a 12-bit frame kept in 16 bits isn't dark in the viewer or a report;
   - a halt during homing, which reports itself failed;
   - the crop's schema, whose minimum says 0 where it means 1;

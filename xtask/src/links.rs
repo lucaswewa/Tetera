@@ -69,8 +69,7 @@ pub fn links(text: &str) -> Vec<(usize, String)> {
             continue;
         }
         let mut rest = line.as_str();
-        while let Some(at) = rest.find("](") {
-            let after = &rest[at + 2..];
+        while let Some((_, after)) = rest.split_once("](") {
             match inline_target(after) {
                 Some((target, then)) => {
                     found.push((n + 1, target));
@@ -94,20 +93,20 @@ fn fence_marker(trimmed: &str) -> Option<&'static str> {
     }
 }
 
-/// `line` with its code spans taken out: from a run of backticks to the next run as long.
+/// `line` with its code spans taken out: from a run of backticks to the next run as long. Each
+/// turn slices past at least one backtick, so it always ends.
 fn without_code(line: &str) -> String {
     let mut out = String::new();
     let mut rest = line;
-    while let Some(at) = rest.find('`') {
-        out.push_str(&rest[..at]);
-        let run = rest[at..].chars().take_while(|&c| c == '`').count();
-        let after = &rest[at + run..];
-        let closing = "`".repeat(run);
-        match after.find(&closing) {
-            Some(end) => rest = &after[end + run..],
+    while let Some((before, here)) = rest.split_once('`') {
+        out.push_str(before);
+        let after = here.trim_start_matches('`');
+        let ticks = &rest[before.len()..rest.len() - after.len()];
+        match after.split_once(ticks) {
+            Some((_, then)) => rest = then,
             // Unclosed: backticks as they are.
             None => {
-                out.push_str(&rest[at..at + run]);
+                out.push_str(ticks);
                 rest = after;
             }
         }
@@ -312,26 +311,21 @@ fn named_anchors(line: &str) -> Vec<String> {
     found
 }
 
-/// `%xx` escapes decoded, as a browser decodes a link's path.
+/// `%xx` escapes decoded, as a browser decodes a link's path. Each turn slices off a byte or an
+/// escape, so it always ends.
 fn decoded(path: &str) -> String {
-    let bytes = path.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        let hex = |b: u8| (b as char).to_digit(16);
-        match (
-            bytes[i],
-            bytes.get(i + 1).copied().and_then(hex),
-            bytes.get(i + 2).copied().and_then(hex),
-        ) {
-            (b'%', Some(high), Some(low)) => {
-                out.push((high * 16 + low) as u8);
-                i += 3;
-            }
-            (b, ..) => {
-                out.push(b);
-                i += 1;
-            }
+    let hex = |b: u8| (b as char).to_digit(16);
+    let mut out = Vec::with_capacity(path.len());
+    let mut rest = path.as_bytes();
+    while let Some((&first, tail)) = rest.split_first() {
+        if let (b'%', [high, low, then @ ..]) = (first, tail)
+            && let (Some(high), Some(low)) = (hex(*high), hex(*low))
+        {
+            out.push((high * 16 + low) as u8);
+            rest = then;
+        } else {
+            out.push(first);
+            rest = tail;
         }
     }
     String::from_utf8_lossy(&out).into_owned()
@@ -482,6 +476,7 @@ mod tests {
                     `[not](code.md)` but [c](f(1).md#y)\n\
                     `a` [d](d.md) `b` and ``[not](two.md)`` [e](e.md)\n\
                     [odd](a`b.md)\n\
+                    ``a ` [no](no.md) b`` [f](f.md)\n\
                     ```\n[not](fenced.md)\n```\n\
                     ~~~\n```\n[not](tilde.md)\n~~~\n\
                     [ref]: refs/r.md#z \"t\"\n   [r]: three.md\n    [four]: four.md\n\
@@ -502,8 +497,9 @@ mod tests {
                 "3 d.md",
                 "3 e.md",
                 "4 a`b.md",
-                "12 refs/r.md#z",
-                "13 three.md"
+                "5 f.md",
+                "13 refs/r.md#z",
+                "14 three.md"
             ]
         );
     }
