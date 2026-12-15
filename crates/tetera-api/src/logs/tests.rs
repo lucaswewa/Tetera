@@ -1,5 +1,6 @@
-//! The `logs` Thing over HTTP: the ring searched; each new record as an event, the tail; the
-//! ring and the filter; and the log's files, listed and downloaded, only those it lists.
+//! The `logs` Thing over HTTP: the ring searched, and after a record; each new record as an
+//! event, the tail; the ring and the filter; and the log's files, listed and downloaded, only
+//! those it lists.
 
 use crate::instrument::tests::instrument;
 use crate::server::{Options, Roots, build_from};
@@ -162,4 +163,49 @@ async fn the_logs_files_are_listed_and_downloaded_only_as_listed() {
         let refused = client.get(&format!("/api/v1/logs/files/{name}")).await;
         assert_eq!(refused.status, 404, "{name}");
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_records_after_one_fill_a_gap_oldest_first_and_filtered() {
+    let scratch = Scratch::new();
+    let logs = LogHandle::detached(100, "info");
+    let ring = logs.ring().clone();
+    let client = served(&scratch, logs).await;
+    for n in 1..=10 {
+        let level = if n % 2 == 0 {
+            LogLevel::Warn
+        } else {
+            LogLevel::Info
+        };
+        ring.push(record(level, "tetera_api::scan", &format!("line {n}")));
+    }
+    let search = |body: Value| invoke(&client, "/logs/search", body);
+    // After record 7: 8, 9 and 10, oldest first.
+    assert_eq!(
+        messages(&search(json!({ "after_seq": 7 })).await),
+        ["line 8", "line 9", "line 10"]
+    );
+    // The oldest `limit` after it, not the newest: asked again after the last, the rest.
+    let first = search(json!({ "after_seq": 2, "limit": 3 })).await;
+    assert_eq!(messages(&first), ["line 3", "line 4", "line 5"]);
+    let last = first["output"][2]["seq"].as_u64().unwrap();
+    assert_eq!(
+        messages(&search(json!({ "after_seq": last, "limit": 3 })).await),
+        ["line 6", "line 7", "line 8"]
+    );
+    // Filtered as any search is.
+    assert_eq!(
+        messages(&search(json!({ "after_seq": 2, "level": "warn" })).await),
+        ["line 4", "line 6", "line 8", "line 10"]
+    );
+    // After the newest, or after the ring's end: none.
+    assert!(messages(&search(json!({ "after_seq": 10 })).await).is_empty());
+    assert!(messages(&search(json!({ "after_seq": 99 })).await).is_empty());
+    // Before the oldest the ring holds: all it holds, the gap it can't fill left as it is.
+    for n in 11..=120 {
+        ring.push(record(LogLevel::Info, "tetera_api", &format!("line {n}")));
+    }
+    let held = search(json!({ "after_seq": 0, "limit": 1000 })).await;
+    assert_eq!(messages(&held).len(), 100);
+    assert_eq!(held["output"][0]["seq"], 21);
 }

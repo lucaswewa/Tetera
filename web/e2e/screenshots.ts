@@ -667,6 +667,36 @@ async function sliced(page: Page) {
 }
 
 const PAGES: Record<string, Record<string, Shot>> = {
+  'p4.11c': {
+    // The Logging tab: the settings written forty times, a status record's fields asked for, and
+    // the list scrolled up, holding, with the three records made since counted; the log's file
+    // below.
+    logging: {
+      route: '#/logging',
+      then: async (page) => {
+        await online(page)
+        const list = page.getByRole('list', { name: 'Records', exact: true })
+        for (let i = 0; i < 40; i += 1)
+          await act(page, '/settings/set_log_filter', { filter: null })
+        await page.waitForFunction(
+          () => Number(document.querySelector('.rows')?.getAttribute('data-count')) > 40,
+        )
+        // Scrolled to the top, again if a record arrived first and the list followed it.
+        const held = page.locator('[data-held]')
+        while (!(await held.isVisible())) {
+          await page.locator('.virtual').evaluate((box) => (box.scrollTop = 0))
+          await held.waitFor({ timeout: 1_000 }).catch(() => undefined)
+        }
+        for (let i = 0; i < 3; i += 1) await act(page, '/settings/set_log_filter', { filter: null })
+        await page.getByText(/^\d+ new records$/).waitFor()
+        await list.locator('[data-seq]').filter({ hasText: 'the status is' }).first().click()
+        await page.locator('[data-chosen]').waitFor()
+        await page.locator('[data-file="tetera.log"]').waitFor()
+        await closeNotices(page)
+        await page.getByRole('button', { name: 'Follow' }).focus()
+      },
+    },
+  },
   'p4.11b3': {
     // The Extensions section: the fixture, loaded by this start, disabled at the next; the
     // workflow fixture's package chosen and installed since, which loads at the next; the restart
@@ -2560,7 +2590,8 @@ await mkdir(out, { recursive: true })
 /** A server for one theme's pictures, so each starts the same: with the fixture extension
  * installed, and loaded at its next start, for a phase that needs it. */
 async function serve(): Promise<Server> {
-  const first = await startServer()
+  // The Logging tab's pictures show the log's file.
+  const first = await startServer({ log: phase === 'p4.11c' })
   const own = OWN[phase]
   if (!FIXTURE.has(phase) && own === undefined) return first
   try {

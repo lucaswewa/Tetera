@@ -1366,6 +1366,38 @@ export default {
       cleared: "The camera's stall is cleared.",
     },
   },
+  // The Logging tab (P4.11c).
+  logging: {
+    level: 'Level',
+    everyLevel: 'Every level',
+    levels: {
+      trace: 'Trace',
+      debug: 'Debug',
+      info: 'Info',
+      warn: 'Warning',
+      error: 'Error',
+      critical: 'Critical',
+    },
+    target: 'Target',
+    targetHint: 'A module, such as tetera_api, and those inside it.',
+    text: 'Text',
+    textHint: 'In the message or a field, whatever its case.',
+    counts: 'Records listed, by level',
+    records: 'Records',
+    reading: 'Reading the log.',
+    unread: "The log can't be read: {why}",
+    none: 'No record is listed: none the filters ask for.',
+    unseen: 'No new record | One new record | {n} new records',
+    follow: 'Follow',
+    record: 'Record {seq}',
+    close: 'Close',
+    time: 'Time',
+    message: 'Message',
+    files: 'Log files',
+    noFiles: "The server keeps no files: the configuration's [log] file isn't set.",
+    file: '{bytes}, written {at}',
+  },
+
   // The Extensions section of Settings (P4.11b″).
   extensions: {
     reading: 'Reading the extensions.',

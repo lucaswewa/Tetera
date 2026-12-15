@@ -4234,7 +4234,9 @@ export interface paths {
          *     The records in the ring that match, oldest first: at `level` or above, from `target` or
          *     a module inside it, between `since` and `until`, with `text` in the message or a field,
          *     whatever its case; the newest `limit` of them, 200 when not given. Each part left out
-         *     matches every record.
+         *     matches every record. With `after_seq`, those after record `after_seq` instead, and the
+         *     oldest `limit` of them: a gap in a tail filled, and asked again after the last while
+         *     there are more (P4.11c).
          *
          *     ## Important note
          *
@@ -10127,6 +10129,7 @@ export interface components {
             until?: string | null;
             text?: string | null;
             limit?: number | null;
+            after_seq?: number | null;
         };
         logs_search_output: {
             /** @description Its place in the order of records: 1 for the first, one more for each after. */

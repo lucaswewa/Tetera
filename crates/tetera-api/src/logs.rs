@@ -1,7 +1,12 @@
 //! The `logs` Thing (P1.20b, plan §6.14): the newest records, from the ring `tetera-log`
-//! keeps, searched by level, target, time and text; each new record as it comes, a live tail;
+//! keeps, searched by level, target, time and text, or those after a record, to fill a gap in
+//! the tail (P4.11c); each new record as it comes, a live tail;
 //! the log's files, which a media route downloads; and the filter in force, which the
 //! `settings` Thing changes.
+
+// The `search` action takes a query's fields, each a parameter as HTTP gives it, and teta-wot's
+// macro makes a function of them all, where an attribute on the action can't reach.
+#![allow(clippy::too_many_arguments)]
 
 use anyhow::Context;
 use schemars::JsonSchema;
@@ -139,7 +144,9 @@ impl LogsThing {
     /// The records in the ring that match, oldest first: at `level` or above, from `target` or
     /// a module inside it, between `since` and `until`, with `text` in the message or a field,
     /// whatever its case; the newest `limit` of them, 200 when not given. Each part left out
-    /// matches every record.
+    /// matches every record. With `after_seq`, those after record `after_seq` instead, and the
+    /// oldest `limit` of them: a gap in a tail filled, and asked again after the last while
+    /// there are more (P4.11c).
     #[action(global_lock = false)]
     async fn search(
         &self,
@@ -149,16 +156,27 @@ impl LogsThing {
         #[param(default)] until: Option<UtcTime>,
         #[param(default)] text: Option<String>,
         #[param(default)] limit: Option<usize>,
+        #[param(default)] after_seq: Option<u64>,
     ) -> Result<Vec<LogEntry>, ActionError> {
+        let limit = limit.unwrap_or(200);
         let query = LogQuery {
             level,
             target,
             since,
             until,
             text,
-            limit: Some(limit.unwrap_or(200)),
+            limit: Some(limit),
         };
-        Ok(query.search(self.logs()?.ring()))
+        let ring = self.logs()?.ring();
+        Ok(match after_seq {
+            None => query.search(ring),
+            Some(after) => ring
+                .since(after)
+                .into_iter()
+                .filter(|entry| query.matches(&entry.record))
+                .take(limit)
+                .collect(),
+        })
     }
 }
 

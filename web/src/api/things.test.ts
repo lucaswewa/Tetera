@@ -36,6 +36,7 @@ describe("the Things' descriptions", () => {
       'workspace',
       'reports',
       'settings',
+      'logs',
       'simulation',
     ])
     expect(read.camera?.title).toBe('CameraThing')

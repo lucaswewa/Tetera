@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Written under the owner's standing approvals:** P4.01 to P4.05 of 2026-12-09, with the owner's answers on merging, specs and npm packages, and the agent's to Q74–Q81; P4.06 to P4.12 of 2026-12-11, with the owner's answers on specs, checkpoints and three libraries (OpenSeadragon, VTK.js and Playwright's Firefox), and the agent's to Q82–Q94 |
-| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and thirty more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″, P4.07b′, P4.07c′, P4.08a′, P4.08a″, P4.08b′, P4.08b″, P4.08c′, P4.09a′, P4.09a″, P4.09a‴, P4.09b′, P4.10a′, P4.10a″, P4.10b′, P4.10c′, P4.10c″, P4.10c‴, P4.10d′, P4.10d″, P4.10d‴, P4.10d⁗, P4.11a′, P4.11b′ and P4.11b″, and one added for what a manual run found, P4.07b″: fifty-two. Seventy-three in all |
+| Covers | **The app's foundations, P4.01 to P4.05:** the plan's five phases split into eleven, and ten more from splits before their code, P4.01a′ to P4.05b″: twenty-one. **Its tabs and the close, P4.06 to P4.12:** the plan's seven phases split into twenty-one, written on 2026-12-11, and thirty-one more from splits before their code, P4.06a′, P4.06b′, P4.06c′, P4.06c″, P4.07a′, P4.07a″, P4.07b′, P4.07c′, P4.08a′, P4.08a″, P4.08b′, P4.08b″, P4.08c′, P4.09a′, P4.09a″, P4.09a‴, P4.09b′, P4.10a′, P4.10a″, P4.10b′, P4.10c′, P4.10c″, P4.10c‴, P4.10d′, P4.10d″, P4.10d‴, P4.10d⁗, P4.11a′, P4.11b′, P4.11b″ and P4.11c′, and one added for what a manual run found, P4.07b″: fifty-three. Seventy-four in all |
 | Companion | [The implementation plan](../implementation-plan.md): its [§6.13](../implementation-plan.md#613-the-frontend-m4) gives the design, its [§9](../implementation-plan.md#milestone-4-frontend) the overview, its [§7](../implementation-plan.md#7-how-phases-work) the delivery rules, its [§8](../implementation-plan.md#8-local-ci-gates) the gates |
 | Inputs | For P4.06 to P4.12: M4 as merged to P4.05b″ (`0e8dbaa`), the cancel race (`c55f83a`) and the scans on a debug server (`e501e45`), and surveys of the server for what the tabs need. For P4.01 to P4.05: M3 as merged (`5b45dc8`); [M3's retrospective](../m3/retrospective.md), how estimates went and what M4 inherits; [M1's](../m1/retrospective.md#what-later-milestones-inherit) and [M2's](../m2/retrospective.md) hand-offs to M4; OScope's documents on its app (its ADRs 0014, 0038–0049 and 0059, `look.md`, its M2 notes and retrospective), read for their ideas under ADR-0002 |
 
@@ -57,7 +57,7 @@ Surveys of the server found what a browser app lacks, on 2026-12-09 for P4.01 to
 | No annotations kept for the user, no measurements of saved data | Measurements | P4.10a |
 | No reports beyond an extension's Markdown | Reports | P4.10d to P4.10d⁗ |
 | A restart needed is said in two places; the log filter can't go back to the configuration's; changing one root clears the other; the instrument's state is lost at a restart | Settings | P4.11a, P4.11a′ |
-| The log's tail can lose records; About has neither the build nor the licences | Logging, About | P4.11c |
+| The log's tail can lose records; About has neither the build nor the licences | Logging, About | P4.11c, P4.11c′ |
 | Power isn't refused during a hardware job | Power | P4.11d |
 
 **Three things the server does that the app relies on:**
@@ -189,8 +189,9 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.11b](#p411b-calibrations-wizard) | Calibration's wizard | P4.11a′ | 1,240 | 1,610 | G1, G1w |
 | [P4.11b′](#p411b-the-simulator) | The simulator | P4.11b | 870 | 1,130 | G1, G1w |
 | [P4.11b″](#p411b-extensions-and-a-package-uploaded) | Extensions, and a package uploaded | P4.11b′ | 1,230 | 1,600 | G1, G1w |
-| [P4.11c](#p411c-logging-and-about) | Logging, and About | P4.11b″ | 950 | 1,235 | G1, G1w |
-| [P4.11d](#p411d-power-and-checkpoint-g) | Power, and Checkpoint G | P4.11c | 650 | 845 | G1, G1w |
+| [P4.11c](#p411c-the-log-read-and-followed) | The log, read and followed | P4.11b″ | 1,450 | 1,885 | G1, G1w |
+| [P4.11c′](#p411c-about) | About | P4.11c | 940 | 1,220 | G1, G1w |
+| [P4.11d](#p411d-power-and-checkpoint-g) | Power, and Checkpoint G | P4.11c′ | 650 | 845 | G1, G1w |
 | [P4.12a](#p412a-workflow-tests-keyboard-paths-and-firefox) | Workflow tests, keyboard paths and Firefox | P4.11d | 1,180 | 1,535 | G1, G1w, G2 (the gates' code) |
 | [P4.12b](#p412b-baselines-budgets-the-users-guide-and-the-close) | Baselines, budgets, the user's guide, and the close | P4.12a | 670 | 870 | G1, G1w, G2, **G3** |
 | | **P4.06 to P4.12** | | **32,605** | **42,400** | |
@@ -3604,24 +3605,22 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 
 ---
 
-## P4.11c: Logging, and About
+## P4.11c: The log, read and followed
 
 | | |
 |---|---|
-| Changes | `tetera-api` (`logs.rs`, `system.rs`, the licences' route), `tetera-server` (the build's commit); `web/`: `features/logging/`, `features/about/` |
+| Changes | `tetera-api` (`logs.rs`); `web/`: `features/logging/`, `ui/` (a list that draws only what shows) |
 | Depends on | P4.11b″ |
 | ADRs | — |
 | Gates | G1, G1w |
-| First estimate | code 500 (the server's part 100: records after a sequence number, the build and uptime, the licences; the log's list 250; About 150) · tests 450 (the server's 100; units 250; specs 100) · examples 0 · docs-as-code 0 · glue 0 = **950** (1,235 at ×1.3) |
+| First estimate | code 500 (the server's part 100: records after a sequence number, the build and uptime, the licences; the log's list 250; About 150) · tests 450 (the server's 100; units 250; specs 100) · examples 0 · docs-as-code 0 · glue 0 = **950** (1,235 at ×1.3), with P4.11c′ |
+| Second estimate | code 620 (the server's records after a sequence number 30; a list that draws only the rows in view, in `ui/`, 110; the log's model: records kept in order, a gap found, the filters, the counts by level, 150; the Logging tab: the filters, the list, a record's fields, the counts, the tail held and followed, the files 270; strings 50; the tab's route and glue 10) · tests 830 (the server's 50; units 330; the units' server for the logs 120; the logs Thing's description recorded 180; specs 130; pictures 20) · examples 0 · docs-as-code 0 · glue 0 = **1,450** (1,885 at ×1.3) |
 
-**Goal.** Tetera's log read and followed in the app, and what Tetera is and runs on, with its licences.
+**Goal.** Tetera's log read and followed in the app.
 
 **Scope.**
 
-- **The server:**
-  - `logs.search` gains `after_seq`, so a gap in the tail is filled from the ring;
-  - `system` gains the build's commit and date, and the uptime;
-  - `/api/v1/about/licences` serves the Rust crates' notices (`THIRD_PARTY_NOTICES.md`) and the app's packages (`.packages.json`).
+- **The server:** `logs.search` gains `after_seq`, the records after it, oldest first, so a gap in the tail is filled from the ring.
 - **The Logging tab:**
   - a list of the ring's records, only those in view drawn, read with `search` on opening, then followed by the `record` event;
   - filters: the least level, the target and text, applied to both;
@@ -3630,13 +3629,6 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
   - a record's fields shown on asking;
   - the counts by level;
   - the log files, each to download, when `[log] file` is set.
-- **About:**
-  - the version, the build and the uptime;
-  - the platform: the kernel, the distribution and WSL;
-  - the compute, GPU or CPU, and why;
-  - the memory and the disks;
-  - the licences: the server's crates and the app's packages;
-  - a link to the user's guide (P4.12b).
 
 **Ideas from OScope.** Its W4.2:
 
@@ -3645,25 +3637,67 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 - counts by level;
 - the files to download.
 
-Its user's guide: licences from the app's own packages.
+**Out of scope.** Changing the log filter (P4.11a); a search across the files; About (P4.11c′).
 
-**Out of scope.** Changing the log filter (P4.11a); a search across the files.
-
-**Try it.** `cargo xtask app`: Logging, then change a setting in another tab: its record arrives; scroll up: the tail holds; About: the version and the licences.
+**Try it.** `cargo xtask app`: Logging, then change a setting in another tab: its record arrives; scroll up: the tail holds.
 
 **Done when.**
 
 - A record made arrives at the tail.
 - A gap is filled.
 - A hundred thousand records scroll at the screen's rate.
-- About shows the build and the licences.
 
 **Tests.**
 
-- **The server's:** `after_seq`; the licences' route.
+- **The server's:** `after_seq`.
 - **Units:** the list over 100,000 records, only the window drawn; holding and following; a gap filled.
 - **Specs against a server:** a record at the tail; the filters.
 - **Broken on purpose:** the gap's filling taken out: its unit test fails.
+
+**Open questions.** None.
+
+---
+
+## P4.11c′: About
+
+| | |
+|---|---|
+| Changes | `tetera-api` (`system.rs`, the licences' route), `tetera-server` (the build's commit); `web/`: `features/about/`, `api/` (the licences), `vite/packages.ts` (each package's licence) |
+| Depends on | P4.11c |
+| ADRs | — |
+| Gates | G1, G1w |
+| First estimate | with P4.11c |
+| Second estimate | code 420 (the server's part 120: the build's commit and date, from `tetera-server`'s build script, 40, the uptime 15, the licences' route 65; the licences through `api/` 30; About 200; each package's licence in the bundle's record 20; strings 50) · tests 520 (the server's 110; units 180; the units' server 60; the system Thing's description recorded 60; specs 90; pictures 20) · examples 0 · docs-as-code 0 · glue 0 = **940** (1,220 at ×1.3) |
+
+**Goal.** What Tetera is and runs on, with its licences.
+
+**Scope.**
+
+- **The server:**
+  - `system` gains the build's commit and date, and the uptime;
+  - `/api/v1/about/licences` serves the Rust crates' notices (`THIRD_PARTY_NOTICES.md`) and the app's packages (`.packages.json`), each with its licence.
+- **About:**
+  - the version, the build and the uptime;
+  - the platform: the kernel, the distribution and WSL;
+  - the compute, GPU or CPU, and why;
+  - the memory and the disks;
+  - the licences: the server's crates and the app's packages;
+  - a link to the user's guide (P4.12b).
+
+**Ideas from OScope.** Its user's guide: licences from the app's own packages.
+
+**Out of scope.** The user's guide itself (P4.12b).
+
+**Try it.** `cargo xtask app`: About: the version, the build and the licences.
+
+**Done when.** About shows the build and the licences.
+
+**Tests.**
+
+- **The server's:** the build and the uptime; the licences' route.
+- **Units:** About's parts from the `system` Thing; the licences listed.
+- **Specs against a server:** About, and its licences.
+- **Broken on purpose:** the app's packages read from the data root instead of the app's: the route's test fails.
 
 **Open questions.** None.
 
@@ -3674,7 +3708,7 @@ Its user's guide: licences from the app's own packages.
 | | |
 |---|---|
 | Changes | `tetera-api` (`power.rs`); `web/`: `features/power/`, `api/` (the connection after a restart); `docs/m4/manual-tests.md` |
-| Depends on | P4.11c |
+| Depends on | P4.11c′ |
 | ADRs | — |
 | Gates | G1, G1w |
 | First estimate | code 300 (the server's part 50: refused during a hardware job, unless forced; the tab 250) · tests 350 (the server's 50; units 100; specs 200) · examples 0 · docs-as-code 0 · glue 0 = **650** (845 at ×1.3) |
