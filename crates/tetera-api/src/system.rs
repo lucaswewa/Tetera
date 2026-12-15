@@ -1,11 +1,14 @@
-//! The `system` Thing: what Tetera runs on. Its version; the platform, WSL's version among it;
-//! where the camera renders; the host's memory; the disks of the data and scratch roots.
+//! The `system` Thing: what Tetera runs on. Its version, and what it is built from; how long it
+//! has run (P4.11c′); the platform, WSL's version among it; where the camera renders; the host's
+//! memory; the disks of the data and scratch roots.
 
+use crate::about::{Build, BuildInfo};
 use crate::host::{self, Disk, Memory, Platform};
 use crate::instrument::{Compute, Instrument};
 use crate::server::Roots;
 use anyhow::Context;
 use std::sync::{Arc, OnceLock};
+use std::time::Instant;
 use teta_wot::prelude::*;
 
 /// What Tetera runs on.
@@ -14,6 +17,8 @@ pub struct System {
     instrument: OnceLock<Arc<Instrument>>,
     roots: OnceLock<Arc<Roots>>,
     platform: OnceLock<Platform>,
+    build: OnceLock<Arc<Build>>,
+    started: OnceLock<Instant>,
 }
 
 #[thing_impl]
@@ -22,6 +27,7 @@ impl System {
     /// WSL's version takes a moment.
     #[on_start]
     async fn start(&self, ctx: ThingCtx) -> anyhow::Result<()> {
+        let _ = self.started.set(Instant::now());
         let server = ctx.server();
         let instrument = server
             .service::<Instrument>()
@@ -29,10 +35,14 @@ impl System {
         let roots = server
             .service::<Roots>()
             .context("the server has no roots")?;
+        let build = server
+            .service::<Build>()
+            .context("the server has no build")?;
         let platform = tokio::task::spawn_blocking(host::platform).await?;
         let _ = self.instrument.set(instrument);
         let _ = self.roots.set(roots);
         let _ = self.platform.set(platform);
+        let _ = self.build.set(build);
         Ok(())
     }
 
@@ -40,6 +50,24 @@ impl System {
     #[property]
     async fn version(&self) -> String {
         env!("CARGO_PKG_VERSION").to_string()
+    }
+
+    /// What it is built from: the commit, the commit's date, and where its source is kept.
+    #[property]
+    async fn build(&self) -> Result<BuildInfo, PropertyError> {
+        self.build
+            .get()
+            .map(|b| BuildInfo::from(&**b))
+            .ok_or_else(|| PropertyError::failed(anyhow::anyhow!("not started")))
+    }
+
+    /// How long the server has run, whole seconds.
+    #[property]
+    async fn uptime(&self) -> Result<u64, PropertyError> {
+        self.started
+            .get()
+            .map(|started| started.elapsed().as_secs())
+            .ok_or_else(|| PropertyError::failed(anyhow::anyhow!("not started")))
     }
 
     /// The operating system: the kernel, the distribution, and WSL's version.

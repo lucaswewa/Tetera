@@ -281,6 +281,7 @@ const heading = 'logging-chosen'
     <ul class="counts" :aria-label="t('logging.counts')">
       <li v-for="one in LEVELS" :key="one" :data-level="one">
         <span class="name">{{ levelWord(one) }}</span>
+        {{ ' ' }}
         <span class="count">{{ counts[one] }}</span>
       </li>
     </ul>

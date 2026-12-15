@@ -32,6 +32,7 @@
 //! [ADR-0004]: https://github.com/lucaswewa/Tetera/blob/main/docs/adr/0004-teta-wot-v0-2-0-extended-upstream-first.md
 //! [ADR-0017]: https://github.com/lucaswewa/Tetera/blob/main/docs/adr/0017-control-plane-and-media-plane.md
 
+pub mod about;
 pub mod autofocus;
 pub mod calibration;
 pub mod camera;

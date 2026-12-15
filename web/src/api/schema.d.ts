@@ -188,6 +188,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/build": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What it is built from: the commit, the commit's date, and where its source is kept.
+         * @description ## What it is built from: the commit, the commit's date, and where its source is kept.
+         *
+         *     What it is built from: the commit, the commit's date, and where its source is kept.
+         */
+        get: operations["get_property_system_build_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/compute": {
         parameters: {
             query?: never;
@@ -268,6 +290,28 @@ export interface paths {
          *     The operating system: the kernel, the distribution, and WSL's version.
          */
         get: operations["get_property_system_platform_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/uptime": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How long the server has run, whole seconds.
+         * @description ## How long the server has run, whole seconds.
+         *
+         *     How long the server has run, whole seconds.
+         */
+        get: operations["get_property_system_uptime_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5570,6 +5614,15 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** @description What the server says of its build, as the `system` Thing's `build`. */
+        system_build_value: {
+            /** @description The commit, its whole hash; none when the build had no history to ask. */
+            commit?: string | null;
+            /** @description The commit's date, RFC 3339. */
+            committed?: string | null;
+            /** @description Where its source is kept. */
+            repository?: string | null;
+        };
         /** @description Where the camera renders, as `system` reports it. */
         system_compute_value: {
             /** @description `cuda` or `cpu`. */
@@ -5615,6 +5668,7 @@ export interface components {
             /** @description Inside WSL, which, and WSL's own version when Windows says: `WSL2 2.6.1.0`. */
             wsl?: string | null;
         };
+        system_uptime_value: number;
         system_version_value: string;
         /**
          * @description Represent the input of an action that never takes parameters.
@@ -11905,6 +11959,26 @@ export interface operations {
             };
         };
     };
+    get_property_system_build_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Value of build */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["system_build_value"];
+                };
+            };
+        };
+    };
     get_property_system_compute_get: {
         parameters: {
             query?: never;
@@ -11981,6 +12055,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["system_platform_value"];
+                };
+            };
+        };
+    };
+    get_property_system_uptime_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Value of uptime */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["system_uptime_value"];
                 };
             };
         };

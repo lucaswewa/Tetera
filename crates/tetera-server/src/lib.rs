@@ -224,6 +224,18 @@ pub fn openapi() -> Result<String> {
     })
 }
 
+/// What this server is built from, as its build script recorded it (P4.11c′): the commit and
+/// its date, the repository, the crates built into it, and the notices they ask for.
+pub fn build() -> tetera_api::about::Build {
+    tetera_api::about::Build::recorded(
+        env!("TETERA_COMMIT"),
+        env!("TETERA_COMMITTED"),
+        env!("CARGO_PKG_REPOSITORY"),
+        include_str!(concat!(env!("OUT_DIR"), "/crates.json")),
+        include_str!("../../../THIRD_PARTY_NOTICES.md"),
+    )
+}
+
 /// A folder of `openapi`'s own, made empty, and removed when it drops.
 struct Folder(PathBuf);
 
@@ -290,6 +302,7 @@ pub async fn serve(
         extensions_vram_mib: tetera_api::EXTENSIONS_VRAM_MIB,
         python: config.python.python().map_err(Error::invalid_argument)?,
         web,
+        build: build(),
         ..tetera_api::Options::default()
     };
     let service = tetera_api::build_from(Arc::new(instrument), roots, options)?;

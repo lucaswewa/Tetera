@@ -152,7 +152,9 @@ async fn system_says_what_tetera_runs_on() {
     let td = client.get("/system/").await;
     assert_eq!(td.status, 200);
     let td = td.json();
-    for property in ["version", "platform", "compute", "memory", "disks"] {
+    for property in [
+        "version", "build", "uptime", "platform", "compute", "memory", "disks",
+    ] {
         assert!(td["properties"][property].is_object(), "{property}: {td}");
     }
     assert_eq!(

@@ -1234,6 +1234,78 @@
         }
       ],
       "properties": {
+        "version": {
+          "description": "Tetera's version.",
+          "title": "Tetera's version.",
+          "writeOnly": false,
+          "readOnly": true,
+          "forms": [
+            {
+              "href": "/system/version",
+              "op": ["readproperty"]
+            }
+          ]
+        },
+        "build": {
+          "description": "What it is built from: the commit, the commit's date, and where its source is kept.",
+          "title": "What it is built from: the commit, the commit's date, and where its source is kept.",
+          "writeOnly": false,
+          "readOnly": true,
+          "forms": [
+            {
+              "href": "/system/build",
+              "op": ["readproperty"]
+            }
+          ]
+        },
+        "uptime": {
+          "description": "How long the server has run, whole seconds.",
+          "title": "How long the server has run, whole seconds.",
+          "writeOnly": false,
+          "readOnly": true,
+          "forms": [
+            {
+              "href": "/system/uptime",
+              "op": ["readproperty"]
+            }
+          ]
+        },
+        "platform": {
+          "description": "The operating system: the kernel, the distribution, and WSL's version.",
+          "title": "The operating system: the kernel, the distribution, and WSL's version.",
+          "writeOnly": false,
+          "readOnly": true,
+          "forms": [
+            {
+              "href": "/system/platform",
+              "op": ["readproperty"]
+            }
+          ]
+        },
+        "compute": {
+          "description": "Where the camera renders: the GPU, its memory and driver, or the CPU and why.",
+          "title": "Where the camera renders: the GPU, its memory and driver, or the CPU and why.",
+          "writeOnly": false,
+          "readOnly": true,
+          "forms": [
+            {
+              "href": "/system/compute",
+              "op": ["readproperty"]
+            }
+          ]
+        },
+        "memory": {
+          "description": "The host's memory, bytes.",
+          "title": "The host's memory, bytes.",
+          "writeOnly": false,
+          "readOnly": true,
+          "forms": [
+            {
+              "href": "/system/memory",
+              "op": ["readproperty"]
+            }
+          ]
+        },
         "disks": {
           "description": "The disks of the data root and the scratch root: their size and free space, bytes.",
           "title": "The disks of the data root and the scratch root: their size and free space, bytes.",
