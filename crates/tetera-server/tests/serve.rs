@@ -162,6 +162,11 @@ fn the_listening_line_names_the_port_it_was_given_and_the_app_is_served_beside_t
     )
     .unwrap();
     std::fs::write(dist.join("assets/index-1.css"), "body{}").unwrap();
+    std::fs::write(
+        dist.join(".packages.json"),
+        r#"[{"name": "vue", "version": "3.5.13", "licence": "MIT"}]"#,
+    )
+    .unwrap();
     let config = config(&scratch.0);
     let (server, address) = start(&[
         "--config",
@@ -185,6 +190,45 @@ fn the_listening_line_names_the_port_it_was_given_and_the_app_is_served_beside_t
         "the Things answer still: {status}"
     );
     assert!(body.contains(env!("CARGO_PKG_VERSION")), "{body}");
+    // What it is built from, as its build script recorded it (P4.11c′): the commit, when the
+    // source had its history, and the crates built into it, with their licences.
+    let (_, _, body) = get(&address, "/system/build");
+    let build: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(build["repository"], env!("CARGO_PKG_REPOSITORY"));
+    let commit = &build["commit"];
+    assert!(
+        commit.is_null()
+            || commit
+                .as_str()
+                .is_some_and(|c| c.len() == 40 && c.chars().all(|d| d.is_ascii_hexdigit())),
+        "{build}"
+    );
+    let (status, headers, body) = get(&address, "/api/v1/about/licences");
+    assert!(status.ends_with("200 OK"), "{status}");
+    assert!(
+        headers.contains("content-type: application/json"),
+        "{headers}"
+    );
+    let licences: Value = serde_json::from_str(&body).unwrap();
+    let crates = licences["crates"].as_array().unwrap();
+    assert!(crates.len() > 100, "{}", crates.len());
+    assert!(
+        crates
+            .iter()
+            .any(|c| c["name"] == "teta-wot" && c["licence"] == "MIT"),
+        "{body}"
+    );
+    assert!(crates.iter().all(|c| c["licence"].is_string()), "{body}");
+    assert!(
+        !crates.iter().any(|c| c["name"] == "tetera-api"),
+        "the workspace's own crates aren't listed"
+    );
+    assert_eq!(
+        licences["packages"],
+        serde_json::json!([{"name": "vue", "version": "3.5.13", "licence": "MIT"}])
+    );
+    let notices = licences["notices"].as_str().unwrap();
+    assert!(notices.starts_with("# Third-party notices"), "{notices}");
     assert!(stop(server).success());
 }
 

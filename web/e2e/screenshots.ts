@@ -667,6 +667,38 @@ async function sliced(page: Page) {
 }
 
 const PAGES: Record<string, Record<string, Shot>> = {
+  'p4.11c2': {
+    // The About tab: what Tetera is and runs on, the commit linked and the uptime counting, the
+    // guide's link focused; the licences counted below.
+    about: {
+      route: '#/about',
+      then: async (page) => {
+        await online(page)
+        await page.locator('[data-list="packages"]').waitFor()
+        await page.locator('[data-fact="uptime"] dd').filter({ hasText: /\d/ }).waitFor()
+        await closeNotices(page)
+        await page.locator('[data-guide]').focus()
+      },
+    },
+    // Its licences: the app's packages counted by licence and each listed, opened from the
+    // keyboard; the notices open below.
+    licences: {
+      route: '#/about',
+      then: async (page) => {
+        await online(page)
+        const packages = page.locator('[data-list="packages"]')
+        await page.locator('[data-notices] summary').focus()
+        await page.keyboard.press('Enter')
+        await page.locator('[data-notices] pre').waitFor()
+        await closeNotices(page)
+        // Opened from the keyboard, its focus shown.
+        await packages.locator('summary').focus()
+        await page.keyboard.press('Enter')
+        await packages.locator('tbody tr').first().waitFor()
+        await packages.evaluate((list) => list.scrollIntoView({ block: 'start' }))
+      },
+    },
+  },
   'p4.11c': {
     // The Logging tab: the settings written forty times, a status record's fields asked for, and
     // the list scrolled up, holding, with the three records made since counted; the log's file

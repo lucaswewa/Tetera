@@ -178,6 +178,9 @@ pub struct Options {
     pub web: Option<crate::web::WebRoot>,
     /// What `POST /api/v1/uploads` takes, and how long it keeps it (P4.08c).
     pub uploads: crate::uploads::UploadOptions,
+    /// What the server is built from, which the `system` Thing and the licences' route say
+    /// (P4.11c′).
+    pub build: crate::about::Build,
 }
 
 /// The VRAM the extensions share by default, MiB (P2.03b): 1,024 since P3.06b, as a depth map
@@ -201,6 +204,7 @@ impl Default for Options {
             zoom: crate::zoom::cache::ZoomLimits::default(),
             web: None,
             uploads: crate::uploads::UploadOptions::default(),
+            build: crate::about::Build::default(),
         }
     }
 }
@@ -263,6 +267,7 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
         zoom,
         web,
         uploads,
+        build,
     } = options;
     let jobs = &jobs;
     let budget = instrument.budgets.as_ref().and_then(|b| {
@@ -329,6 +334,8 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
     let zoom = crate::zoom::routes(store.clone(), developer, &roots.scratch, zoom)?;
     let volumes = crate::volume::routes(store.clone());
     let reports = crate::reports::routes(store.clone());
+    let build = Arc::new(build);
+    let about = crate::about::routes(build.clone(), web.clone());
     let web = web.map_or_else(Router::new, crate::web::routes);
     let server = ThingServer::builder()
         .api_info(API_TITLE, API_VERSION)
@@ -336,6 +343,7 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
         .shutdown_grace(SHUTDOWN_GRACE)
         .service(instrument)
         .service(Arc::new(roots))
+        .service(build)
         .service(service.clone())
         .service(store.clone())
         .service(calibration)
@@ -378,6 +386,7 @@ pub fn build_from(instrument: Arc<Instrument>, roots: Roots, options: Options) -
         .merge(reports)
         .merge(packages)
         .merge(staging)
+        .merge(about)
         .merge(web)
         .build()
         .map_err(|e| Error::internal(format!("the server won't build: {e}")))?;

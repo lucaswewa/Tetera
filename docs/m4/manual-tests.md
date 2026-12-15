@@ -1266,3 +1266,17 @@ The owner runs this. The agent ran it once at P4.08c′, from a script driving C
 - [ ] Stop the server by its id — expect 8318 free; the page's console quiet but for the sockets while the server was away; and the log without errors.
 - [ ] `npx vitest run src/features/logging src/ui/VirtualList.test.ts` in `web/`, and `cargo test -p tetera-api --lib logs` — expect all passed.
 - [ ] **Broken on purpose:** in `web/src/features/logging/LoggingTab.vue`, take out `if (gap) void fill()` — expect `LoggingTab.test.ts`' three gap tests to fail. Put it back.
+
+## P4.11c′: About
+
+- **Prerequisites:** the server built, `cargo build -p tetera-server`, from a clone with its history; the app built, `npm run build` in `web/`; power as dry runs.
+- [ ] A server on 8318, its data root fresh, serving `web/dist`, its process's id kept.
+- [ ] `GET /system/build` — expect the commit, `git rev-parse HEAD`'s; its date, `git log -1 --format=%cI`'s; and the repository, `https://github.com/lucaswewa/Tetera`. `GET /system/uptime` twice, a few seconds apart — expect whole seconds, counting.
+- [ ] In Chromium, `#/about` — expect *Tetera* with the version, *Built from* the commit's first seven, linked to its page, and when it was committed, and *Running for*, counting each second; *The user's guide*, linked to `docs/user-guide` in the repository at that commit.
+- [ ] Expect *Platform* with the distribution, the kernel and WSL's version; *Compute* with the GPU, its memory and CUDA's versions, or *On the CPU* and why; the camera's sensor; *Memory and disks* with the memory available, and the data and scratch roots, each free of its size, with its path.
+- [ ] *Licences* — expect *The server's crates*, two hundred or more, counted by licence, none *None given*; *Each of the …* opened — expect each with its version and licence, `teta-wot` MIT, and none of Tetera's own. Expect *The app's packages*, as many as `web/dist/.packages.json` lists, `vue` MIT among them.
+- [ ] *Third-party notices* opened — expect `THIRD_PARTY_NOTICES.md`, libjpeg-turbo's notice.
+- [ ] `web/dist/.packages.json` renamed, the tab opened again — expect *They aren't listed: the app's .packages.json can't be read: …*, and the crates still. Named back — expect the packages back.
+- [ ] Stop the server by its id — expect 8318 free; the page's console quiet but for the sockets while the server was away; and the log without errors.
+- [ ] `npx vitest run src/features/about src/api/about.test.ts vite` in `web/`, and `cargo test -p tetera-api --lib about` — expect all passed.
+- [ ] **Broken on purpose:** in `crates/tetera-api/src/about.rs`, read the app's `.packages.json` from beside its folder, `web.path().parent().unwrap_or(web.path()).join(PACKAGES)` — expect `the_licences_are_the_builds_crates_and_notices_and_the_apps_packages_as_now` to fail, listing the decoy `elsewhere`. Put it back.
