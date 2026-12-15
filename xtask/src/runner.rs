@@ -5,6 +5,7 @@ use crate::e2e;
 use crate::exec::{self, human};
 use crate::gate::{self, Action, Level, Options, PackageInfo, Step};
 use crate::layering;
+use crate::links;
 use crate::metadata::Metadata;
 use crate::mutants;
 use crate::reach::{self, PackageDir, Reach};
@@ -253,6 +254,17 @@ fn execute(
         Action::Layering => match layering::check_workspace(root) {
             Ok(found) if found.is_empty() => {
                 let _ = std::fs::write(log, "The layer rules hold.\n");
+                StepResult::new(Status::Pass, start.elapsed(), "")
+            }
+            Ok(found) => {
+                let _ = std::fs::write(log, found.join("\n") + "\n");
+                StepResult::new(Status::Fail, start.elapsed(), found[0].clone())
+            }
+            Err(e) => failed(e),
+        },
+        Action::Links => match links::check_workspace(root) {
+            Ok(found) if found.is_empty() => {
+                let _ = std::fs::write(log, "The Markdown's links hold.\n");
                 StepResult::new(Status::Pass, start.elapsed(), "")
             }
             Ok(found) => {

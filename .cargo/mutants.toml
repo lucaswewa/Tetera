@@ -191,4 +191,13 @@ exclude_re = [
     # A tile that ends exactly where a band does, kept for the next: it isn't over it, and is
     # let go there before anything is read.
     "replace > with >= in blend$",
+    # `perf`'s app part builds the app and the release server, starts the server, measures and
+    # stops it, so no scratch workspace can stand in for it; `perf --app` and G3 run it for
+    # real, and a part that measured nothing fails the run, as a budget not measured doesn't
+    # pass (P4.12b).
+    "replace app_part ->",
+    "in app_part$",
+    # A gate's `layering` and `links` steps, run for real by `execute`: the `links` step was
+    # broken on purpose at G0 instead, with a link to a heading that isn't there (P4.12b).
+    "replace match guard found.is_empty\\(\\) with true in execute",
 ]

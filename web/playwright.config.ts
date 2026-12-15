@@ -31,7 +31,7 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   projects: [
-    { name: 'specs', testIgnore: ['workflows/**', 'axe/**'] },
+    { name: 'specs', testIgnore: ['workflows/**', 'axe/**', 'baselines/**'] },
     // A workflow goes through a whole checkpoint, so it takes minutes, not seconds; each of its
     // actions, though, fails in half a minute, as a control not there won't come.
     {
@@ -50,5 +50,7 @@ export default defineConfig({
     },
     // axe on every route and every dialog, in both themes.
     { name: 'axe', testDir: 'e2e/axe' },
+    // Each tab's picture in each theme, against the one kept (P4.12b).
+    { name: 'baselines', testDir: 'e2e/baselines' },
   ],
 })

@@ -1,11 +1,16 @@
-//! `cargo xtask perf` (P1.21; the extension paths, P2.08b; Milestone 3's, P3.10): Tetera against
-//! its budgets, plan §6.15.
+//! `cargo xtask perf` (P1.21; the extension paths, P2.08b; Milestone 3's, P3.10; the app's,
+//! P4.12b): Tetera against its budgets, plan §6.15.
 //!
 //! It runs the budget examples in release builds, with CUDA, each printing what it measured as
-//! `perf: <key> <value> <unit>` lines; reads the lines; judges each budget met, missed, or
-//! missed and explained; and writes the milestone's [`BASELINE`], with the machine it ran on. It passes when every budget is met or explained.
+//! `perf: <key> <value> <unit>` lines; then the app's part, the release server serving the app's
+//! build, measured from a browser by `npm run budgets` and `npm run latency`, which print the same
+//! lines; reads the lines; judges each budget met, missed, or missed and explained; and writes
+//! the milestone's [`BASELINE`], with the machine it ran on. It passes when every budget is met or
+//! explained. `--app` runs the app's part alone, and writes no baseline.
 
+use crate::app::{self, Cmd, Mode};
 use crate::exec::{self, human, run_logged};
+use crate::web;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
@@ -230,10 +235,82 @@ pub const BUDGETS: &[Budget] = &[
         "ms",
         Better::Lower,
     ),
+    // The app's (P4.12b, Q94), measured from a browser against the release server.
+    Budget {
+        explained: Some(
+            "Vue's runtime with Vue Router, vue-i18n with its message compiler, as the strings are plain objects compiled as the app runs, and the shell's Reka UI and Floating UI: 128 kB. Precompiled strings would leave the compiler out, through a build plugin, a dependency the owner hasn't seen (P4.12b's notes)",
+        ),
+        ..budget(
+            "app.entry.gzip",
+            "The app: what the page loads first, gzipped",
+            100.0,
+            "kB",
+            Better::Lower,
+        )
+    },
+    budget(
+        "app.chunk.largest.gzip",
+        "The app: its largest chunk, gzipped",
+        300.0,
+        "kB",
+        Better::Lower,
+    ),
+    budget(
+        "app.total.gzip",
+        "The app: the whole of it, gzipped",
+        1_200.0,
+        "kB",
+        Better::Lower,
+    ),
+    budget(
+        "app.control.first_frame",
+        "The app: the first frame after opening the Control tab, the median of 5",
+        2_000.0,
+        "ms",
+        Better::Lower,
+    ),
+    budget(
+        "app.deepzoom.cold",
+        "The app: a frame not seen before in deep zoom, sharp, the median of 20",
+        150.0,
+        "ms",
+        Better::Lower,
+    ),
+    budget(
+        "app.live.share",
+        "The app: the live view's rate, the share of the camera's frames it draws",
+        95.0,
+        "%",
+        Better::Higher,
+    ),
+    Budget {
+        explained: Some(
+            "after a capture the server's exposure to acknowledgement rises from about 42 ms to 65, the camera's settings as they were, and two frames unacknowledged carry about 43 a second of the camera's 53; its cause is followed in a task of its own (P4.12b's notes)",
+        ),
+        ..budget(
+            "app.live.share.after_capture",
+            "The app: the live view's rate after a burst of 20 is captured",
+            95.0,
+            "%",
+            Better::Higher,
+        )
+    },
+    budget(
+        "app.exposure_to_paint.p95",
+        "The app: exposure end to the page's paint, the 95th percentile",
+        100.0,
+        "ms",
+        Better::Lower,
+    ),
 ];
 
+/// Whether `budget` is the app's, measured by its part.
+pub fn is_apps(budget: &Budget) -> bool {
+    budget.key.starts_with("app.")
+}
+
 /// The baseline this milestone writes: an earlier one's stays as it was.
-pub const BASELINE: &str = "docs/performance/m3-baseline.md";
+pub const BASELINE: &str = "docs/performance/m4-baseline.md";
 
 /// An example that measures budgets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -465,10 +542,10 @@ pub fn render(
     all: &BTreeMap<String, Measured>,
 ) -> String {
     let mut s = String::new();
-    let _ = writeln!(s, "# Milestone 3's performance baseline\n");
+    let _ = writeln!(s, "# Milestone 4's performance baseline\n");
     let _ = writeln!(
         s,
-        "Plan §6.15's budgets, measured by `cargo xtask perf` (P3.10): each budget example in release, with CUDA. Written by the task; run it again to measure again.\n"
+        "Plan §6.15's budgets, measured by `cargo xtask perf` (P4.12b): each budget example in release, with CUDA, and the app's against the release server in Chromium. Written by the task; run it again to measure again.\n"
     );
     let _ = writeln!(s, "| Measured on | |\n|---|---|");
     for (k, v) in [
@@ -544,13 +621,149 @@ fn number(v: f64) -> String {
     }
 }
 
-/// Runs the examples, judges the budgets, and writes the baseline into `root`'s
+/// What `cargo xtask perf` was asked: whether the app's part alone.
+pub fn parse_args(args: &[String]) -> Result<bool, String> {
+    match args {
+        [] => Ok(false),
+        [one] if one == "--app" => Ok(true),
+        _ => Err(format!(
+            "usage: cargo xtask perf [--app], not {}",
+            args.join(" ")
+        )),
+    }
+}
+
+/// The app's part's configuration: `shipped`, the instrument's as `cargo xtask app` runs it, the
+/// simulator and all, but on port 0, its data in `dir`, the objectives' catalogue found from
+/// anywhere in the workspace at `root`, and power as dry runs. Each of the four must be there to
+/// change, or a change to the shipped file would go unseen.
+pub fn app_config(shipped: &str, root: &Path, dir: &Path) -> Result<String, String> {
+    let catalogue = root.join("configs/objectives.toml").display().to_string();
+    let data = dir.join("data").display().to_string();
+    let mut wanted = [
+        ("server", "port", "0".to_string(), false),
+        ("data", "root", format!("{data:?}"), false),
+        ("objectives", "catalogue", format!("{catalogue:?}"), false),
+        ("power", "dry_run", "true".to_string(), false),
+    ];
+    let mut section = "";
+    let mut out = String::new();
+    for line in shipped.lines() {
+        let trimmed = line.trim();
+        if let Some(name) = trimmed.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+            section = name;
+        }
+        let key = trimmed.split_once('=').map(|(key, _)| key.trim());
+        match wanted
+            .iter_mut()
+            .find(|(s, k, ..)| *s == section && Some(*k) == key)
+        {
+            Some((_, key, value, done)) => {
+                out.push_str(&format!("{key} = {value}\n"));
+                *done = true;
+            }
+            None => {
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+    }
+    match wanted.iter().find(|(.., done)| !done) {
+        Some((section, key, ..)) => {
+            Err(format!("the shipped configuration has no {section}.{key}"))
+        }
+        None => Ok(out),
+    }
+}
+
+/// The app's measures against the server at `address`, in the workspace at `root`: the latency's
+/// over 200 frames, and the budgets' script. Each is run against a server just started: the
+/// latency compares the page's clock with the server's mapping to UTC, which WSL's clock steps
+/// move as the minutes pass (R11), and refuses a verdict when they disagree; and after the
+/// latency's session the budgets' preview was slower, as after a capture (P4.12b's notes).
+pub fn app_measures(root: &Path, address: &str) -> Vec<Cmd> {
+    let web = root.join(web::DIR);
+    let url = format!("http://{address}");
+    vec![
+        Cmd::new(web::npm(), &["run", "latency", "--", &url, "200"], &web),
+        Cmd::new(web::npm(), &["run", "budgets", "--", &url], &web),
+    ]
+}
+
+/// The app's part (P4.12b): the app and the release server built; for each of
+/// [`app_measures`], the server started on a port of its own, its data in a scratch folder, the
+/// measure run against it and logged in `logs`, and the server stopped. What they measured.
+fn app_part(root: &Path, logs: &Path) -> Result<BTreeMap<String, Measured>, String> {
+    let install = web::ci_needed(&root.join(web::DIR))?.is_some();
+    for (n, cmd) in app::builds(root, Mode::Serve, install)
+        .into_iter()
+        .enumerate()
+    {
+        println!("perf: {cmd}");
+        let log = logs.join(format!("app-build-{n}.log"));
+        let outcome = run_logged(cmd.command(), &log, None).map_err(|e| format!("{cmd}: {e}"))?;
+        if !outcome.success {
+            return Err(format!("{cmd} failed: {}", log.display()));
+        }
+        if cmd.args == ["ci"] {
+            web::record_lock(&root.join(web::DIR))?;
+        }
+    }
+    let dir = std::env::temp_dir().join(format!("tetera-perf-app-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let config = dir.join("tetera.toml");
+    let shipped = std::fs::read_to_string(root.join("configs/tetera.toml"))
+        .map_err(|e| format!("configs/tetera.toml: {e}"))?;
+    std::fs::write(&config, app_config(&shipped, root, &dir)?).map_err(|e| e.to_string())?;
+    let opts = app::Options {
+        mode: Mode::Serve,
+        port: None,
+    };
+    let mut found = BTreeMap::new();
+    // Each script against a server of its own, just started: the latency's clocks agree only
+    // so, and one script's session can slow the next's preview (P4.12b's notes).
+    for n in 0..app_measures(root, "").len() {
+        let (mut server, address) = app::start(&app::server(root, &opts, &config), false)?;
+        let cmd = app_measures(root, &address).swap_remove(n);
+        println!("perf: {cmd}");
+        let log = logs.join(format!("app-{n}-{}.log", cmd.args[1]));
+        let outcome = run_logged(
+            cmd.command(),
+            &log,
+            Some(std::time::Duration::from_secs(900)),
+        );
+        let text = std::fs::read_to_string(&log).unwrap_or_default();
+        let measured = parse(&text);
+        println!(
+            "  {} in {}: {} measurements, {}",
+            if outcome.as_ref().is_ok_and(|o| o.success) {
+                "ran"
+            } else {
+                "FAILED"
+            },
+            outcome.map_or("—".into(), |o| human(o.elapsed)),
+            measured.len(),
+            log.display()
+        );
+        found.extend(measured);
+        if !app::stop(&mut server).is_some_and(|s| s.success()) {
+            return Err(format!("the server at {address} didn't stop cleanly"));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(found)
+}
+
+/// Runs the examples and the app's part, or the app's alone when `app_only`; judges the budgets
+/// measured; and, unless the app's part ran alone, writes the baseline into `root`'s
 /// [`BASELINE`]: whether every budget was met or explained.
-pub fn run(root: &Path) -> Result<bool, String> {
+pub fn run(root: &Path, app_only: bool) -> Result<bool, String> {
     let logs = root.join("target/perf");
     std::fs::create_dir_all(&logs).map_err(|e| format!("{}: {e}", logs.display()))?;
     let mut all = BTreeMap::new();
-    for (n, r) in RUNS.iter().enumerate() {
+    let examples = if app_only { &[][..] } else { RUNS };
+    for (n, r) in examples.iter().enumerate() {
         let log = logs.join(format!("{n}-{}.log", r.example));
         let mut cmd = Command::new("cargo");
         cmd.current_dir(root).args([
@@ -581,20 +794,24 @@ pub fn run(root: &Path) -> Result<bool, String> {
         );
         all.extend(found);
     }
+    all.extend(app_part(root, &logs)?);
     let results: Vec<_> = BUDGETS
         .iter()
+        .filter(|b| !app_only || is_apps(b))
         .map(|b| {
             let m = all.get(b.key).cloned();
             let v = judge(b, m.as_ref());
             (*b, m, v)
         })
         .collect();
-    let page = render(&Machine::here(root), &results, &all);
-    let out = root.join(BASELINE);
-    if let Some(dir) = out.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    if !app_only {
+        let page = render(&Machine::here(root), &results, &all);
+        let out = root.join(BASELINE);
+        if let Some(dir) = out.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
+        std::fs::write(&out, &page).map_err(|e| format!("{}: {e}", out.display()))?;
     }
-    std::fs::write(&out, &page).map_err(|e| format!("{}: {e}", out.display()))?;
     println!();
     for (b, m, v) in &results {
         let measured = m
@@ -608,7 +825,9 @@ pub fn run(root: &Path) -> Result<bool, String> {
         };
         println!("  {said:<11} {:<22} {measured}", b.key);
     }
-    println!("\nWrote {}", out.display());
+    if !app_only {
+        println!("\nWrote {BASELINE}");
+    }
     Ok(results.iter().all(|(_, _, v)| v.passes()))
 }
 
@@ -621,6 +840,91 @@ mod tests {
             value,
             unit: unit.into(),
         }
+    }
+
+    #[test]
+    fn the_apps_budgets_are_q94s_each_measured_by_its_part() {
+        let apps: Vec<_> = BUDGETS.iter().filter(|b| is_apps(b)).collect();
+        let limits: Vec<_> = apps.iter().map(|b| (b.key, b.limit, b.unit)).collect();
+        assert_eq!(
+            limits,
+            [
+                ("app.entry.gzip", 100.0, "kB"),
+                ("app.chunk.largest.gzip", 300.0, "kB"),
+                ("app.total.gzip", 1_200.0, "kB"),
+                ("app.control.first_frame", 2_000.0, "ms"),
+                ("app.deepzoom.cold", 150.0, "ms"),
+                ("app.live.share", 95.0, "%"),
+                ("app.live.share.after_capture", 95.0, "%"),
+                ("app.exposure_to_paint.p95", 100.0, "ms"),
+            ]
+        );
+        // A share drawn is better higher; the rest, lower.
+        let share = apps.iter().find(|b| b.key == "app.live.share").unwrap();
+        assert_eq!(judge(share, Some(&m(95.0, "%"))), Verdict::Met);
+        assert_eq!(judge(share, Some(&m(94.9, "%"))), Verdict::Missed);
+        let largest = apps
+            .iter()
+            .find(|b| b.key == "app.chunk.largest.gzip")
+            .unwrap();
+        assert_eq!(judge(largest, Some(&m(300.1, "kB"))), Verdict::Missed);
+        let explained: Vec<_> = apps
+            .iter()
+            .filter(|b| b.explained.is_some())
+            .map(|b| b.key)
+            .collect();
+        assert_eq!(
+            explained,
+            ["app.entry.gzip", "app.live.share.after_capture"]
+        );
+        assert!(!BUDGETS.iter().any(|b| !is_apps(b) && b.key.contains("app")));
+        assert_eq!(BASELINE, "docs/performance/m4-baseline.md");
+    }
+
+    #[test]
+    fn the_apps_part_runs_alone_when_asked() {
+        let given =
+            |args: &[&str]| parse_args(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        assert_eq!(given(&[]), Ok(false));
+        assert_eq!(given(&["--app"]), Ok(true));
+        assert!(given(&["--apps"]).is_err());
+        assert!(given(&["--app", "--app"]).is_err());
+    }
+
+    #[test]
+    fn the_apps_part_measures_the_release_server_on_a_port_of_its_own() {
+        let shipped = "# The instrument.\n[server]\naddress = \"127.0.0.1\"\nport = 8310\n\
+                       [data]\nroot = \".tetera\"\n[simulator]\ngpu = true\nport = 9\n\
+                       [objectives]\ncatalogue = \"objectives.toml\"\n[power]\n  dry_run = false\n";
+        let config = app_config(shipped, Path::new("/w"), Path::new("/tmp/p")).unwrap();
+        assert_eq!(
+            config,
+            "# The instrument.\n[server]\naddress = \"127.0.0.1\"\nport = 0\n[data]\n\
+             root = \"/tmp/p/data\"\n[simulator]\ngpu = true\nport = 9\n[objectives]\n\
+             catalogue = \"/w/configs/objectives.toml\"\n[power]\ndry_run = true\n"
+        );
+        // Each of the four must be there.
+        let without = shipped.replace("dry_run = false\n", "");
+        assert_eq!(
+            app_config(&without, Path::new("/w"), Path::new("/tmp/p")),
+            Err("the shipped configuration has no power.dry_run".into())
+        );
+        // The file shipped has them.
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let real = std::fs::read_to_string(root.join("configs/tetera.toml")).unwrap();
+        let made = app_config(&real, &root, Path::new("/tmp/p")).unwrap();
+        assert!(made.contains("[simulator.truths]") && made.contains("dry_run = true"));
+        let shown: Vec<String> = app_measures(Path::new("/w"), "127.0.0.1:41234")
+            .iter()
+            .map(|cmd| format!("{} in {}", cmd.args.join(" "), cmd.dir.display()))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                "run latency -- http://127.0.0.1:41234 200 in /w/web",
+                "run budgets -- http://127.0.0.1:41234 in /w/web",
+            ]
+        );
     }
 
     #[test]
@@ -665,16 +969,16 @@ mod tests {
 
     #[test]
     fn every_budget_of_plan_6_15_has_a_key_an_example_prints() {
-        assert_eq!(BUDGETS.len(), 23);
+        assert_eq!(BUDGETS.len(), 31);
         let mut keys: Vec<_> = BUDGETS.iter().map(|b| b.key).collect();
         keys.sort_unstable();
         keys.dedup();
         assert_eq!(keys.len(), BUDGETS.len(), "each its own key");
         assert!(BUDGETS.iter().all(|b| b.limit > 0.0));
-        // A time has a most, and a rate a least.
+        // A time or a size has a most, and a rate or a share a least.
         for b in BUDGETS {
-            let time = ["ms", "s"].contains(&b.unit);
-            assert_eq!(b.better == Better::Lower, time, "{}", b.key);
+            let most = ["ms", "s", "kB"].contains(&b.unit);
+            assert_eq!(b.better == Better::Lower, most, "{}", b.key);
         }
         // Explained only where the baseline found a miss it accounts for: the camera on this
         // GPU, still and jogging.
@@ -683,13 +987,22 @@ mod tests {
             .filter(|b| b.explained.is_some())
             .map(|b| b.key)
             .collect();
-        assert_eq!(explained, ["camera.gpu.mode0.8bit", "camera.gpu.jogging"]);
+        assert_eq!(
+            explained,
+            [
+                "camera.gpu.mode0.8bit",
+                "camera.gpu.jogging",
+                "app.entry.gzip",
+                "app.live.share.after_capture"
+            ]
+        );
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         for r in RUNS {
             let path = root.join(format!("crates/{}/examples/{}.rs", r.package, r.example));
             assert!(path.is_file(), "{}", path.display());
         }
-        // Each budget's family is printed by an example: `camera.`, `live.`, `isp.`, ….
+        // Each budget's family is printed by an example: `camera.`, `live.`, `isp.`, …; and each
+        // of the app's by its part's scripts, whole.
         let printed: String = RUNS
             .iter()
             .map(|r| {
@@ -699,7 +1012,19 @@ mod tests {
                 .unwrap()
             })
             .collect();
-        for b in BUDGETS {
+        let scripts: String = ["budgets", "latency"]
+            .iter()
+            .map(|s| std::fs::read_to_string(root.join(format!("web/e2e/{s}.ts"))).unwrap())
+            .collect();
+        for b in BUDGETS.iter().filter(|b| is_apps(b)) {
+            assert!(
+                scripts.contains(&format!("'{}'", b.key))
+                    || scripts.contains(&format!("perf: {} ", b.key)),
+                "{}: no script of the app's prints it",
+                b.key
+            );
+        }
+        for b in BUDGETS.iter().filter(|b| !is_apps(b)) {
             let family = b.key.split('.').next().unwrap();
             assert!(
                 printed.contains(&format!("perf: {family}.")),
@@ -721,7 +1046,7 @@ mod tests {
                     perf: volume.brick.512.server 65.0 ms\n";
         let found = parse(text);
         assert_eq!(found.len(), 11, "{found:?}");
-        let m3 = &BUDGETS[16..];
+        let m3 = &BUDGETS[16..23];
         let keys: Vec<_> = m3.iter().map(|b| b.key).collect();
         assert_eq!(
             keys,
@@ -817,7 +1142,7 @@ mod tests {
         ];
         let page = render(&machine, &results, &all);
         assert!(
-            page.starts_with("# Milestone 3's performance baseline\n"),
+            page.starts_with("# Milestone 4's performance baseline\n"),
             "{page}"
         );
         assert!(page.contains("| Commit | abc1234 |"), "{page}");

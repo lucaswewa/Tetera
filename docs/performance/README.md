@@ -7,6 +7,7 @@ Each milestone's budgets, measured, and what keeps the instrument from growing a
 | [Milestone 1's baseline](m1-baseline.md) | Plan §6.15's budgets against what `cargo xtask perf` measured, the machine it ran on, and each miss explained |
 | [Milestone 2's baseline](m2-baseline.md) | The same, with the extensions' budgets |
 | [Milestone 3's baseline](m3-baseline.md) | The same, with the stitch, deep zoom, depth from focus, nuclei and volumes |
+| [Milestone 4's baseline](m4-baseline.md) | The same, with the app's |
 
 ## `cargo xtask perf`
 
@@ -20,11 +21,18 @@ Runs the budget examples in release builds, with CUDA. Each example prints what 
 - `tetera-api`'s `mixed-recipe`, the way to Python and back, and the live view through a node of each language. It needs uv;
 - `tetera-api`'s `stitch`, the tiles stitched a second; `deep-zoom`, a tile the first time and kept; `depth` with `--gpu`, depth from focus on the GPU and the CPU; `nuclei`, a frame's nuclei in a batch, which needs uv; and `volume-routes`, a brick of 512³ voxels.
 
-The task reads the lines and judges each budget in `xtask/src/perf.rs`: met, missed, or missed with the reason it is accepted. Then it writes [the milestone's baseline](m3-baseline.md). It passes when every budget is met or explained. The examples' logs are in `target/perf/`.
+Then the app's part (P4.12b): the app and the release server built, the server started on a port of its own with its data in a scratch folder, the simulator as configured by default, and two scripts of `web/` run against it in Chromium, printing the same lines:
+
+- `npm run budgets`: the bundles gzipped, what the page loads first, the largest chunk and the whole app; the first frame after opening the Control tab, the median of five loads, nothing cached; the share of the frames sent that the live view draws; and a frame not seen before in deep zoom, sharp, the median of 20;
+- `npm run latency -- <url> 200`: exposure end to the page's paint, the 95th percentile.
+
+The task reads the lines and judges each budget in `xtask/src/perf.rs`: met, missed, or missed with the reason it is accepted. Then it writes [the milestone's baseline](m4-baseline.md). It passes when every budget is met or explained. The logs are in `target/perf/`.
 
 ```bash
 cargo xtask perf
 ```
+
+`cargo xtask perf --app` runs the app's part alone, and writes no baseline.
 
 ## `cargo xtask soak`
 

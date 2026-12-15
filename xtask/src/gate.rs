@@ -138,6 +138,8 @@ pub enum Action {
     },
     /// Checks the layer rules.
     Layering,
+    /// Checks the relative links and anchors in the Markdown (P4.12b).
+    Links,
     /// Runs the packages' test binaries several times side by side, two CPUs each.
     Stress {
         /// The packages whose test binaries run.
@@ -249,6 +251,11 @@ pub fn plan(opts: &Options, reach: &Reach, packages: &[PackageInfo]) -> Vec<Step
             "layering",
             "the layer rules hold for every crate",
             Action::Layering,
+        ),
+        Step::new(
+            "links",
+            "the Markdown's relative links and anchors hold",
+            Action::Links,
         ),
     ];
     if reached.is_empty() {
@@ -789,13 +796,20 @@ mod tests {
         );
         assert_eq!(
             names(&steps),
-            ["fmt", "layering", "clippy", "unit tests tetera-core", "web"]
+            [
+                "fmt",
+                "layering",
+                "links",
+                "clippy",
+                "unit tests tetera-core",
+                "web"
+            ]
         );
         assert_eq!(
-            steps[3].action,
+            steps[4].action,
             cargo(&["test", "--locked", "-p", "tetera-core", "--lib"])
         );
-        let Action::Cargo { args, .. } = &steps[2].action else {
+        let Action::Cargo { args, .. } = &steps[3].action else {
             panic!()
         };
         assert!(args.windows(2).any(|w| w == ["-p", "tetera-core"]));
@@ -805,8 +819,11 @@ mod tests {
     #[test]
     fn quick_with_nothing_reached_still_checks_formatting_and_layers() {
         let steps = plan(&Options::new(Level::Quick), &reach(&[]), &workspace());
-        assert_eq!(names(&steps), ["fmt", "layering", "clippy", "tests", "web"]);
-        assert!(matches!(steps[2].action, Action::Skip(_)));
+        assert_eq!(
+            names(&steps),
+            ["fmt", "layering", "links", "clippy", "tests", "web"]
+        );
+        assert!(matches!(steps[3].action, Action::Skip(_)));
     }
 
     #[test]
@@ -821,6 +838,7 @@ mod tests {
             [
                 "fmt",
                 "layering",
+                "links",
                 "clippy",
                 "tests",
                 "smoke tetera-core/hello",
@@ -835,7 +853,7 @@ mod tests {
                 "web"
             ]
         );
-        let smoke = &steps[4].action;
+        let smoke = &steps[5].action;
         assert_eq!(
             *smoke,
             Action::Cargo {
@@ -856,7 +874,7 @@ mod tests {
                 limit_secs: Some(SMOKE_LIMIT_SECS),
             }
         );
-        let Action::Cargo { env, .. } = &steps[6].action else {
+        let Action::Cargo { env, .. } = &steps[7].action else {
             panic!()
         };
         assert_eq!(
@@ -864,14 +882,14 @@ mod tests {
             &[("RUSTDOCFLAGS".to_string(), "-D warnings".to_string())]
         );
         assert_eq!(
-            steps[8].action,
+            steps[9].action,
             Action::Stress {
                 packages: vec!["tetera-core".into(), "tetera-compute".into()],
                 repeats: 3
             }
         );
-        let Action::Cargo { args, env, .. } = &steps[9].action else {
-            panic!("{:?}", steps[9])
+        let Action::Cargo { args, env, .. } = &steps[10].action else {
+            panic!("{:?}", steps[10])
         };
         assert!(
             args.windows(4)
@@ -880,8 +898,8 @@ mod tests {
         );
         assert_eq!(args.last().map(String::as_str), Some("warnings"));
         assert!(env.is_empty(), "clippy needs no GPU");
-        let Action::Cargo { args, env, .. } = &steps[10].action else {
-            panic!("{:?}", steps[10])
+        let Action::Cargo { args, env, .. } = &steps[11].action else {
+            panic!("{:?}", steps[11])
         };
         assert_eq!(args[0], "test");
         assert_eq!(env, &[("TETERA_CUDA".to_string(), "1".to_string())]);
@@ -889,9 +907,9 @@ mod tests {
             args,
             env,
             limit_secs,
-        } = &steps[11].action
+        } = &steps[12].action
         else {
-            panic!("{:?}", steps[11])
+            panic!("{:?}", steps[12])
         };
         assert_eq!(
             args,
@@ -917,12 +935,12 @@ mod tests {
         assert_eq!(
             names(&steps),
             [
-                "fmt", "layering", "clippy", "tests", "deny", "python", "web"
+                "fmt", "layering", "links", "clippy", "tests", "deny", "python", "web"
             ]
         );
-        assert!(matches!(steps[5].action, Action::Skip(_)));
+        assert!(matches!(steps[6].action, Action::Skip(_)));
         assert_eq!(
-            steps[6].action,
+            steps[7].action,
             Action::Skip("the change reaches no file of the app, in `web/`".to_string())
         );
     }
@@ -943,6 +961,7 @@ mod tests {
             [
                 "fmt",
                 "layering",
+                "links",
                 "clippy",
                 "tests",
                 "web npm ci",
@@ -951,15 +970,15 @@ mod tests {
                 "web tests"
             ]
         );
-        assert_eq!(steps[4].action, Action::NpmCi);
+        assert_eq!(steps[5].action, Action::NpmCi);
         assert_eq!(
-            steps[5].action,
+            steps[6].action,
             Action::Npm {
                 args: vec!["run".to_string(), "lint".to_string()],
                 limit_secs: NPM_LIMIT_SECS,
             }
         );
-        assert_eq!(steps[7].why, "changed: `web/src/main.ts`");
+        assert_eq!(steps[8].why, "changed: `web/src/main.ts`");
     }
 
     #[test]
@@ -1122,6 +1141,7 @@ mod tests {
             [
                 "fmt",
                 "layering",
+                "links",
                 "clippy",
                 "tests",
                 "smoke tetera-core/hello",
@@ -1146,7 +1166,7 @@ mod tests {
                 "mutants"
             ]
         );
-        let Action::Cargo { args, .. } = &steps[3].action else {
+        let Action::Cargo { args, .. } = &steps[4].action else {
             panic!()
         };
         assert_eq!(args, &["test", "--locked", "--workspace"]);
@@ -1290,13 +1310,19 @@ mod tests {
         let steps = plan(&opts, &reach(&[]), &workspace());
         assert!(names(&steps).ends_with(&["mutants", "licences", "release build", "perf", "soak"]));
         // The checkpoints' workflows, then E's and F's in Firefox, then axe on every route and
-        // dialog, after the specs, at G3 alone (P4.12a, P4.12a′).
+        // dialog, then the tabs' baselines, after the specs, at G3 alone (P4.12a, P4.12a′, P4.12b).
         let web: Vec<&str> = names(&steps)
             .into_iter()
             .filter(|name| name.starts_with("web"))
             .collect();
         assert!(
-            web.ends_with(&["web e2e", "web workflows", "web firefox", "web axe"]),
+            web.ends_with(&[
+                "web e2e",
+                "web workflows",
+                "web firefox",
+                "web axe",
+                "web baselines"
+            ]),
             "{web:?}"
         );
         assert_eq!(
@@ -1317,7 +1343,7 @@ mod tests {
             let mut opts = Options::new(level);
             opts.in_clone = level.on_fresh_clone();
             let steps = plan(&opts, &with_web(&[]), &workspace());
-            for suite in ["web workflows", "web firefox", "web axe"] {
+            for suite in ["web workflows", "web firefox", "web axe", "web baselines"] {
                 assert!(!names(&steps).contains(&suite), "{level:?}: {suite}");
             }
         }

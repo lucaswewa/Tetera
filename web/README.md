@@ -35,10 +35,12 @@ The release server on 8310, without the app, and Vite on 8380, which serves the 
 | `npm run e2e:workflows` | the checkpoints' workflows, in `e2e/workflows/`, each by pointer and by keyboard alone |
 | `npm run e2e:firefox` | Checkpoints E's and F's workflows in Firefox |
 | `npm run e2e:axe` | axe on every route and every dialog, in both themes, in `e2e/axe/` |
+| `npm run e2e:baselines` | each tab's picture in each theme, against the one kept, in `e2e/baselines/` |
 | `npm run api:generate` | the API's types, made from the debug server's document |
 | `npm run api:check` | the API's types made again in memory, and the first line that differs named |
 | `npm run screenshots -- <phase>` | the pages a phase names, light and dark, into `docs/m4/notes/img/` |
 | `npm run latency -- [url] [frames] [overlay…]` | the live view's latency, exposure end to paint, against a running server (8310 by default), in Chromium in WSL, with the overlays named switched on |
+| `npm run budgets -- [url]` | the app's budgets, against a running release server serving `dist/`, as `perf:` lines; `cargo xtask perf --app` runs it |
 
 The gates run them when a change reaches `web/` (G1w): `cargo xtask gate quick` lints, type-checks and tests it, after `npm ci` when the lock changed since `node_modules` was made; `cargo xtask gate phase` builds it too, checks the API's types against the server's document, and runs the specs the change reaches. Tools run through these scripts or `npx --no-install`, never fetched on the fly.
 
@@ -70,6 +72,20 @@ Two more projects, each with its own script (P4.12a′):
 - **`axe`:** every route and every dialog in both themes, on one server for each worker made with what each route shows: a capture, a burst developed, a volume, a depth map, a report and a template. A route is checked once it shows what it is for. A dialog is checked by itself, as it hides the page behind it, then closed by Escape.
 
 `cargo xtask web firefox` and `cargo xtask web axe` build what they need and run them; so does G3. Together they take about a minute.
+
+### Baselines
+
+One more project, `baselines` (P4.12b, Q49): each of the eight tabs in each theme, sixteen pictures, in Chromium on Linux at 1440 × 900, compared with those kept in `e2e/baselines/tabs.spec.ts-snapshots/`. Each test makes the same project and dataset on a server of its own; what changes from run to run is masked, and the notices hidden. A token's colour changed fails the tabs that use it. When a change means to alter a page, make them again and look at each before committing it:
+
+```bash
+npx --no-install playwright test --project=baselines --update-snapshots
+```
+
+`cargo xtask web baselines` builds what it needs and runs them; so does G3.
+
+## Its budgets
+
+The app's budgets are measured by `cargo xtask perf`, never by the specs, as timings under the gates' load are noise (ADR-0036's amendment for P4.12b). Its app part starts the release server with a copy of `configs/tetera.toml` on a port of its own, and runs `npm run latency`, then `npm run budgets`, against it: the bundles gzipped, the first frame after opening the Control tab, a full-screen view never seen in deep zoom, the live view's share of the camera's frames before and after a capture, and exposure to paint. `cargo xtask perf --app` runs that part alone. The figures are in [Milestone 4's baseline](../docs/performance/m4-baseline.md).
 
 ## Its layers
 

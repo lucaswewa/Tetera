@@ -593,6 +593,18 @@ fn soak(
     let flat = job(addr, "/calibration/flat", json!({ "frames": 4 }), limits);
     invoke(addr, "/simulation/load", sample, limits)?;
     flat.map_err(|e| format!("the master flat: {e}"))?;
+    // The stage put where the cycles' raster scans, so that no cycle's first tile is taken after
+    // a move of millimetres: the simulator renders a frame exposed during such a move, the field
+    // swept across it, in some 14 s, past the 10 s a scan waits for its frame (P4.12b).
+    let z = get(addr, "/stage/position")?["z"].clone();
+    let [x, y] = extensions::RASTER_AT;
+    invoke(
+        addr,
+        "/stage/move_to",
+        json!({ "x": x, "y": y, "z": z }),
+        limits,
+    )
+    .map_err(|e| format!("the stage to the raster's place: {e}"))?;
     extensions::save_recipe(addr, opts.leak_node, limits)?;
     let pid = server.id();
     let load = Load::default();
@@ -1555,6 +1567,12 @@ mod tests {
                 "200 OK",
                 &json!({ "seed": 3, "thickness": 4.0, "folds": false }),
             );
+        } else if method == "GET" && path == "/stage/position" {
+            reply(
+                &mut s,
+                "200 OK",
+                &json!({ "x": 2000.0, "y": 2000.0, "z": 1002.0 }),
+            );
         } else if method == "GET" && path == "/extensions/plan" {
             let plan = json!([
                 { "id": "org.example.a", "does": "load" },
@@ -2020,11 +2038,18 @@ mod tests {
             serde_json::from_str::<Value>(sample).unwrap(),
             json!({ "seed": 3, "thickness": 4.0, "folds": false })
         );
+        // The stage to the raster's place, at the height it was, before the cycles.
+        let (moved, to) = posted[6].split_at(posted[6].find('{').unwrap());
+        assert_eq!(moved, "POST /stage/move_to ");
+        assert_eq!(
+            serde_json::from_str::<Value>(to).unwrap(),
+            json!({ "x": 8000.0, "y": 6000.0, "z": 1002.0 })
+        );
         assert!(
-            posted[6].starts_with("POST /pipeline/save_recipe"),
+            posted[7].starts_with("POST /pipeline/save_recipe"),
             "{posted:?}"
         );
-        assert!(posted[7].starts_with("POST /capture/capture"), "{posted:?}");
+        assert!(posted[8].starts_with("POST /capture/capture"), "{posted:?}");
         // Sampled every 100 ms for 3 s, into the CSV; the report says what the load did.
         let csv = std::fs::read_to_string(dir.join("samples.csv")).unwrap();
         let rows = csv.lines().count() - 1;

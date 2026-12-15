@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { answering, response, silent, type Recorded } from '../../../test/fetch'
 import media from '../../../test/media.json'
 import type { Picture } from '../../api/media'
-import { LET_GO, openDeepZoom, type Layer, type Size, type View } from './deepZoom'
+import { LET_GO, openDeepZoom, turns, type Layer, type Size, type View } from './deepZoom'
 
 /** OpenSeadragon by hand: its viewers, each the pictures added to it, as the wrapper sees them. */
 const fake = vi.hoisted(() => {
@@ -24,8 +24,16 @@ const fake = vi.hoisted(() => {
   class Item extends Handlers {
     opacity = -1
     removed = false
+    loaded = false
     constructor(readonly source: Record<string, unknown>) {
       super()
+    }
+    override raise(name: string, event: Record<string, unknown> = {}) {
+      if (name === 'fully-loaded-change') this.loaded = event.fullyLoaded === true
+      super.raise(name, event)
+    }
+    getFullyLoaded() {
+      return this.loaded
     }
     setOpacity(opacity: number) {
       this.opacity = opacity
@@ -154,12 +162,20 @@ const tileOf = (frame: number, level: number, at = '0_0') =>
  * `refusing` names refused, those `held` names unanswered until let go, and the others had. */
 function wrapped({ still = false, refused = [] as number[] } = {}) {
   const held = new Set<string>()
+  /** Tiles answered only once their answer is given, by `answer`. */
+  const waiting = new Map<string, () => void>()
   const refusing = new Set<string>()
   const { api, asked } = answering((request): Recorded | Promise<Response> => {
     const path = new URL(request.url).pathname
     const frame = Number(/\/frames\/(\d+)\//.exec(path)?.[1])
     if (refused.includes(frame)) return media.noDataset
     if (held.has(path)) return silent(request)
+    if (waiting.has(path))
+      return new Promise((answer) =>
+        waiting.set(path, () =>
+          answer(response({ status: 200, type: 'image/jpeg', body: 'jpeg' })),
+        ),
+      )
     if (path.endsWith('.dzi')) return media.dzi
     if (refusing.has(path)) return media.pastEdge
     return Promise.resolve(response({ status: 200, type: 'image/jpeg', body: 'jpeg' }))
@@ -169,6 +185,7 @@ function wrapped({ still = false, refused = [] as number[] } = {}) {
     shown: [] as (Size | undefined)[],
     failed: [] as string[],
     picked: [] as unknown[][],
+    sharp: [] as boolean[],
   }
   const zoom = openDeepZoom(
     document.createElement('div'),
@@ -178,6 +195,7 @@ function wrapped({ still = false, refused = [] as number[] } = {}) {
       shown: (size) => told.shown.push(size),
       failed: (why) => told.failed.push(why),
       picked: (at, scale) => told.picked.push([at, scale]),
+      sharp: (now) => told.sharp.push(now),
     },
     still,
   )
@@ -208,7 +226,7 @@ function wrapped({ still = false, refused = [] as number[] } = {}) {
   const paths = () => asked.map((request) => new URL(request.url).pathname)
   const signalOf = (path: string) => asked.find((r) => new URL(r.url).pathname === path)!.signal
   return {
-    ...{ zoom, viewer, told, asked, held, refusing },
+    ...{ zoom, viewer, told, asked, held, waiting, refusing },
     ...{ source, added, full, download, paths, signalOf },
   }
 }
@@ -225,8 +243,8 @@ describe('deep zoom', () => {
       keyboardNavEnabled: false,
       showNavigationControl: false,
       animationTime: 0.4,
-      imageLoaderLimit: 4,
-      maxTilesPerFrame: 4,
+      imageLoaderLimit: 16,
+      maxTilesPerFrame: 16,
     })
     expect(wrapped({ still: true }).viewer.options.animationTime).toBe(0)
   })
@@ -262,6 +280,12 @@ describe('deep zoom', () => {
     // As the view moves, it is told.
     viewer.raise('update-viewport')
     expect(told.views).toHaveLength(2)
+    // Whether the picture shown is sharp, as the library says of it: as it is shown, then as
+    // it changes.
+    expect(told.sharp).toEqual([true])
+    item.raise('fully-loaded-change', { fullyLoaded: false })
+    item.raise('fully-loaded-change', { fullyLoaded: true })
+    expect(told.sharp).toEqual([true, false, true])
   })
 
   it('tells of a click that isn’t a drag, at the picture’s pixel', async () => {
@@ -367,6 +391,61 @@ describe('deep zoom', () => {
     await full(1)
     expect([first.removed, second.opacity]).toEqual([true, 1])
     expect(told.shown).toHaveLength(2)
+    // Sharp as each is shown; the first, let go, tells no more.
+    expect(told.sharp).toEqual([true, true])
+    first.raise('fully-loaded-change', { fullyLoaded: false })
+    expect(told.sharp).toEqual([true, true])
+    second.raise('fully-loaded-change', { fullyLoaded: false })
+    expect(told.sharp).toEqual([true, true, false])
+  })
+
+  it('asks the server for four tiles at once, however many OpenSeadragon has on their way', async () => {
+    const { zoom, waiting, added, download, paths } = wrapped()
+    zoom.show(layer(0), [], [])
+    await flushPromises()
+    added(0)
+    const at = [0, 1, 2, 3, 4, 5].map((x) => [x, 0] as [number, number])
+    for (const [x] of at) waiting.set(tileOf(0, 9, `${x}_0`), () => undefined)
+    const ended = at.map((one) => download(0, 9, one))
+    await flushPromises()
+    const tiles = () => paths().filter((path) => path.includes('image_files'))
+    expect(tiles()).toEqual([0, 1, 2, 3].map((x) => tileOf(0, 9, `${x}_0`)))
+    // One answered, the next is asked; and so on, in their order.
+    waiting.get(tileOf(0, 9, '1_0'))!()
+    await flushPromises()
+    expect(tiles()).toHaveLength(5)
+    expect(tiles().at(-1)).toBe(tileOf(0, 9, '4_0'))
+    for (const x of [0, 2, 3, 4]) waiting.get(tileOf(0, 9, `${x}_0`))!()
+    await flushPromises()
+    waiting.get(tileOf(0, 9, '5_0'))!()
+    await flushPromises()
+    expect(tiles()).toHaveLength(6)
+    expect(ended.every((one) => one.length === 1 && one[0]![0] === 'finished')).toBe(true)
+  })
+
+  it('takes turns, passing each on to the next waiting, never more out than its most', async () => {
+    const { take, give } = turns(2)
+    const order: string[] = []
+    const one = (name: string) => take().then(() => order.push(name))
+    void one('a')
+    void one('b')
+    void one('c')
+    await flushPromises()
+    expect(order).toEqual(['a', 'b'])
+    give()
+    // Passed on, not freed: one taken meanwhile waits behind it.
+    void one('d')
+    await flushPromises()
+    expect(order).toEqual(['a', 'b', 'c'])
+    give()
+    give()
+    await flushPromises()
+    expect(order).toEqual(['a', 'b', 'c', 'd'])
+    // Freed with none waiting: the next goes at once.
+    give()
+    void one('e')
+    await flushPromises()
+    expect(order).toEqual(['a', 'b', 'c', 'd', 'e'])
   })
 
   it('lets go a frame passed while it loads, and its tiles’ requests', async () => {

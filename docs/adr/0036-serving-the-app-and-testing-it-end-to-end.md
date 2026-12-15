@@ -65,6 +65,23 @@
 - **axe on every route and every dialog,** in both themes: a project `axe`, `web/e2e/axe/`, `npm run e2e:axe`. The specs still run axe where they check a page's states. This suite is the list that misses none: a route added to the router, or a dialog to a page, belongs in it. Its tests share one server a worker, made with what each route needs to show, as none changes it. A route is checked once it shows what it is for. A dialog is checked by itself, as it hides the page behind it from a screen reader, then closed by Escape. The restart banner's dialog has a server of its own, as a restart asked for shows on every page.
 - **Both run at G3,** `web firefox` and `web axe`, after `web workflows`, as `cargo xtask web firefox|axe` runs them by hand: what they need built first, as for the workflows.
 
+## Amendment, P4.12b: baselines, and the app's budgets
+
+- **Baselines (Q49):** a project `baselines`, `web/e2e/baselines/`, `npm run e2e:baselines`: each of the eight tabs in each theme, sixteen pictures, compared with those kept beside the spec, in Chromium on Linux at 1440 × 900. Each test has a server of its own, with the same project and dataset made through the API, so the data is fixed; the simulator's noise has a fixed seed. What changes from run to run is masked: the live frame and its numbers, the status indicator, the times, the folders' free space, the log's records, the commit and the computer's facts. The notices are hidden by a stylesheet, as they come and go with the server's status. A pixel changed fails the test, and `--update-snapshots` makes them again, by hand, when a change means to alter a page. It runs at G3 as `web baselines`, after `web axe`.
+- **The app's budgets (Q94)** are `cargo xtask perf`'s, in its app part, and never the end-to-end tests', as timings under the gates' load are noise (OScope's ADR-0059). The part builds the app and the release server, starts the server on port 0 with a copy of the shipped configuration, its data in a scratch folder and power as dry runs, and runs two scripts of `web/` against it in Chromium: `npm run latency` at once, as WSL's clock steps (R11) move the server's mapping to UTC as the minutes pass, then `npm run budgets`. Each prints `perf:` lines, judged with the server's budgets in one report. `cargo xtask perf --app` runs the part alone, and writes no baseline.
+
+  | Measure | Budget |
+  |---|---|
+  | What the page loads first, gzipped | ≤ 100 kB |
+  | The largest chunk, gzipped | ≤ 300 kB |
+  | The whole app, gzipped, not its source maps | ≤ 1,200 kB |
+  | The first frame after opening the Control tab, the median of five loads | ≤ 2 s |
+  | A full-screen view never seen in deep zoom, sharp, the median of 20 | ≤ 150 ms |
+  | The live view's share of the camera's frames, before and after a capture | ≥ 95% |
+  | Exposure end to the page's paint, the 95th percentile | ≤ 100 ms (§6.15) |
+
+- **The viewer says when it is sharp,** as `data-sharp`: whether the picture shown has its tiles for the view, by OpenSeadragon's own measure of that picture. The deep zoom's budget waits on it. OpenSeadragon 6.1.1's measure of the whole viewer isn't used, as it isn't weighed again when a picture is taken away.
+
 ## Alternatives considered
 
 - **A static-file crate,** such as tower-http's `ServeDir`. A new dependency for three routes, whose refusals and caching would be its own, not the ones this ADR names.

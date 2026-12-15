@@ -31,6 +31,7 @@ const element = useTemplateRef('element')
 const view = shallowRef<View>()
 const size = shallowRef<Size>()
 const busy = ref(true)
+const sharp = ref(false)
 let zoom: ReturnType<typeof openDeepZoom> | undefined
 
 function show() {
@@ -46,6 +47,7 @@ onMounted(() => {
     },
     failed: (why: string) => emit('failed', why),
     picked: (at: { x: number; y: number }, scale: number) => emit('picked', at, scale),
+    sharp: (now: boolean) => (sharp.value = now),
   }
   zoom = openDeepZoom(element.value!, api, told, still)
   show()
@@ -110,6 +112,7 @@ defineExpose({
     role="group"
     :aria-label="label"
     :aria-busy="busy"
+    :data-sharp="sharp"
     :data-scale="view?.scale"
     @keydown="key"
     @pointermove="point"

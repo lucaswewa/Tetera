@@ -118,6 +118,8 @@ try {
     process.exitCode = 2
   } else {
     say(`  §6.15, at most ${BUDGET} ms at the 95th percentile: ${p95 <= BUDGET ? 'met' : 'missed'}`)
+    // For `cargo xtask perf`, which judges it again (P4.12b).
+    say(`perf: app.exposure_to_paint.p95 ${p95.toFixed(1)} ms`)
     process.exitCode = p95 <= BUDGET ? 0 : 1
   }
 } finally {
