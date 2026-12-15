@@ -14,7 +14,8 @@ import { useConnection } from '../../api/connection'
 import { useProperty } from '../../api/live'
 import {
   askPower,
-  confirmPower,
+  confirmExpecting,
+  GONE,
   RESTARTS,
   type PowerAction,
   type PowerActions,
@@ -49,6 +50,10 @@ const ends = shallowRef<Partial<Record<PowerAction, End>>>({})
 const outcomeOf = (action: PowerAction): PowerOutcome | undefined => {
   const end = ends.value[action]
   return end !== undefined && 'outcome' in end ? end.outcome : undefined
+}
+const goneOf = (action: PowerAction) => {
+  const end = ends.value[action]
+  return end !== undefined && 'gone' in end
 }
 const refusedOf = (action: PowerAction) => {
   const end = ends.value[action]
@@ -101,9 +106,8 @@ async function confirm(): Promise<void> {
   const action = asked.request.action
   busy.value = action
   try {
-    const outcome = await confirmPower(api, asked.request)
-    ended(action, { outcome })
-    if (!outcome.dry_run && RESTARTS.includes(action)) connection.expectRestart()
+    const outcome = await confirmExpecting(api, asked.request, connection)
+    ended(action, outcome === GONE ? { gone: true } : { outcome })
   } catch (error) {
     ended(action, refusal(error))
   } finally {
@@ -160,6 +164,9 @@ const shuts = (action: PowerAction) => action === 'reboot' || action === 'shutdo
         <div v-if="outcomeOf(one.action)" class="outcome" role="status" data-outcome>
           <p>{{ done(one.action, outcomeOf(one.action)!) }}</p>
           <pre v-for="(line, at) in said(outcomeOf(one.action)!)" :key="at">{{ line }}</pre>
+        </div>
+        <div v-else-if="goneOf(one.action)" class="outcome" role="status" data-outcome>
+          <p>{{ t('power.done.gone') }}</p>
         </div>
         <div v-if="refusedOf(one.action)" class="refused" role="alert" data-refused>
           <p>{{ refusedOf(one.action)!.refused }}</p>

@@ -32,6 +32,7 @@ The release server on 8310, without the app, and Vite on 8380, which serves the 
 | `npm test` | Vitest, once |
 | `npm run build` | the app, built into `dist/` |
 | `npm run e2e` | the end-to-end specs, in `e2e/`, on Playwright's Chromium |
+| `npm run e2e:workflows` | the checkpoints' workflows, in `e2e/workflows/`, each by pointer and by keyboard alone |
 | `npm run api:generate` | the API's types, made from the debug server's document |
 | `npm run api:check` | the API's types made again in memory, and the first line that differs named |
 | `npm run screenshots -- <phase>` | the pages a phase names, light and dark, into `docs/m4/notes/img/` |
@@ -52,6 +53,12 @@ Playwright 1.64.1, on its Chromium build 1248 (`npx playwright install chromium`
 - **A spec may start its server again on its folder, on its port, or keep its log in files** (`startServer({ folder, port, log })`), and has its process's id to freeze it; the media spec installs the fixture extension `ext-fixture-artifacts` on its own ([`e2e/extension.ts`](e2e/extension.ts)), as only an extension makes a pyramid or a volume.
 - **Each run writes into its own results folder,** `test-results/<time>-<process>/`, so runs can go side by side.
 - **Each spec names what it covers** in its first lines, `// Covers: src/features/shell/, index.html`, paths in `web/`, a folder ending in `/`. The phase gate runs the specs a change reaches, and every spec when the change reaches the server or the fixture extension, the fixture, Playwright's configuration or the app's packages.
+
+### The checkpoints' workflows
+
+Playwright's second project, `workflows`, apart from the specs, which are the first, `specs` ([ADR-0036](../docs/adr/0036-serving-the-app-and-testing-it-end-to-end.md), amended in P4.12a). Each goes through a milestone's checkpoint, E, F or G, as a person does, on a server of its own from clean data: its path written once, and walked by pointer and then by keyboard alone, through the steps in [`e2e/workflows/steps.ts`](e2e/workflows/steps.ts). By keyboard a tab opens by its digit, and a control is reached by Tab, or by Tab and the arrows in a toolbar, a grid or a list. Each has one deliberate fault it was shown to catch, in [P4.12a's notes](../docs/m4/notes/P4.12a-workflows.md).
+
+`npm run e2e:workflows` runs them, the app and the debug server built first; `cargo xtask web workflows` builds both and runs them, and G3 does. They take about 35 s together, so a change to what a checkpoint goes through runs them by hand.
 
 ## Its layers
 

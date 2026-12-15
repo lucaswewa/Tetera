@@ -1416,6 +1416,7 @@ export default {
     done: {
       dryRun: 'Done as a dry run: the commands were logged, and none was run.',
       restarting: 'Confirmed: the server restarts, and the app comes back by itself.',
+      gone: 'Sent: the server went away as it restarts, and the app comes back by itself.',
       ran: 'Confirmed: the commands ran.',
     },
   },

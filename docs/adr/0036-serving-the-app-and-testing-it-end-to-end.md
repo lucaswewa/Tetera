@@ -46,6 +46,16 @@
   - **`npx` fetching another Playwright** would bring another Chromium: the specs run through `npm run e2e`, the installed one.
   - **A route added beside the app's** must not be `/`, `/index.html` or under `/assets/`.
 
+## Amendment, P4.12a: the checkpoints' workflows
+
+- **Two Playwright projects:** `specs`, every file in `web/e2e/` but `workflows/`, which `npm run e2e` runs, so the gates' specs' step is as it was; and `workflows`, `web/e2e/workflows/`, which `npm run e2e:workflows` runs. A workflow is given 5 minutes, and each of its actions 30 s. Plain `npx playwright test` runs both. `e2e/workflows.spec.ts`, the spec of the Scan tab's workflows (P4.07c′), is a spec: the names only meet.
+- **A workflow goes through a checkpoint as a person does,** on a server of its own from clean data, as a spec does: E, F and G, each one file. Its path is written once, `walk(page, way)`, and walked twice, by pointer and by keyboard alone, through `e2e/workflows/steps.ts`'s `Person`:
+  - by keyboard, a tab opens by its digit (P4.04a); a control is reached by Tab, a toolbar's or a grid's by Tab and then the arrows, and a list's option by the arrows; nothing is clicked or focused by the script;
+  - what has no key is said where it is walked: the system's file dialog, which Playwright's file chooser stands in for, and a double-click on the live view, for which the keyboard's path is the pad's arrows by the image.
+- **Each workflow has one deliberate fault,** broken by hand once and recorded in the notes of the phase that wrote it, with the workflow's failure.
+- **The workflows run whole,** at G3, `web workflows`, which is `cargo xtask web workflows`: the debug server and the fixture extensions built, the app built, then the project; not at G1 or G2. They have no `Covers:` line: a workflow crosses most of the app, so nearly any change would reach it, and the checkpoint it walks is the milestone's. Together they take about 35 s here, so a phase that changes what a checkpoint goes through runs them by hand.
+- **OScope** (its W10.1, read under ADR-0002) kept a suite a checkpoint, each from clean data with one deliberate fault, and its workflow tests found five bugs its phases' own had missed. Here, P4.12a's found one: the app showing a restart from Settings as *Lost* (its notes).
+
 ## Alternatives considered
 
 - **A static-file crate,** such as tower-http's `ServeDir`. A new dependency for three routes, whose refusals and caching would be its own, not the ones this ADR names.

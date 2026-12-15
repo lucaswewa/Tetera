@@ -1316,3 +1316,14 @@ The owner runs this. The agent ran it once at P4.11d, from a script driving Chro
 - [ ] **In both themes:** Settings, Logging, About and Power, each legible, and the Power tab's dialog, *Cancel*led.
 - [ ] Ctrl-C in the terminal — expect the server stopped, and 8310 free. The restart itself, *Restarting…* and the app back, is run against a stand-in in P4.11d's entry, and by `e2e/power.spec.ts`.
 - **Result:** see [P4.11d's notes](notes/P4.11d-power.md#checkpoint-g).
+
+## P4.12a: Workflow tests, and the keyboard's paths
+
+- **Prerequisites:** `main` after P4.12a; port 8318 free.
+- [ ] `cargo xtask web workflows` — expect the debug server, the fixture extensions and the app built, then *6 passed*, in under a minute.
+- [ ] In `web/`, `npm run e2e -- --list` — expect *Total: 278 tests in 47 files*, the specs alone; `npm run e2e:workflows -- --list` — expect *Total: 6 tests in 3 files*, E, F and G, each by pointer and by keyboard alone.
+- [ ] `npm run e2e:workflows` twice more — expect *6 passed* each time.
+- [ ] **A fault caught:** in `src/features/viewer/ViewerPage.vue`, make the frame's record's key `props.dataset`, not `` `${props.dataset}/${frame.value}` ``; `npm run build`; `npm run e2e:workflows -- checkpoint-f` — expect both of F's to fail at the stack's second plane, *Expected: "1002.00 µm"*, *Received: "1000.00 µm"*. Put it back, and `npm run build`.
+- [ ] **The restart from Settings, the server gone before it answers:** the debug server on 8318 in a folder of its own, serving `web/dist`, its power acting on the user's unit `tetera-manual.service`, with a stand-in `systemctl` first on its `PATH` that records its call, then kills the server by its parent's id, as systemd stopping the service may before the answer is sent. In Chromium, `#/settings`: a new folder as *Scratch folder*, *Apply* — expect *A restart is needed*. *Restart Tetera…*, *Restart* — expect the server gone, the stand-in's call recorded, the notice *Tetera is restarting.*, the sidebar *Restarting*, and after 2 s *Tetera is restarting…*; never *Lost*.
+- [ ] Start the server again in its folder on 8318 — expect the app back by itself, *Online*, the banner gone, and About's scratch root the new folder. Stop the server by its id.
+- **Result:** see [P4.12a's notes](notes/P4.12a-workflows.md#manual-test).

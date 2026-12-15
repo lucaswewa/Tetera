@@ -78,7 +78,7 @@ pub struct Cmd {
 }
 
 impl Cmd {
-    fn new(program: impl Into<String>, args: &[&str], dir: &Path) -> Self {
+    pub(crate) fn new(program: impl Into<String>, args: &[&str], dir: &Path) -> Self {
         Self {
             program: program.into(),
             args: args.iter().map(|a| a.to_string()).collect(),
@@ -86,7 +86,7 @@ impl Cmd {
         }
     }
 
-    fn command(&self) -> Command {
+    pub(crate) fn command(&self) -> Command {
         let mut cmd = Command::new(&self.program);
         cmd.args(&self.args).current_dir(&self.dir);
         cmd

@@ -1,7 +1,9 @@
 //! The app's side of the gates (P4.01a, ADR-0035): where it is, and whether its `node_modules`
-//! must be made again from the lock before its checks run.
+//! must be made again from the lock before its checks run; and the checkpoints' workflows, run
+//! on their own (P4.12a).
 
-use crate::{exec, stress};
+use crate::app::Cmd;
+use crate::{e2e, exec, stress};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Instant;
@@ -14,6 +16,10 @@ pub const RECORD: &str = "node_modules/.tetera-lock.json";
 
 /// The lock.
 pub const LOCK: &str = "package-lock.json";
+
+/// The npm script that runs the checkpoints' workflows, Playwright's project `workflows`
+/// (P4.12a, ADR-0036).
+pub const WORKFLOWS: &str = "e2e:workflows";
 
 /// Whether the repository at `root` holds the app: its `package.json`. A workspace without it,
 /// such as the gate's own tests' scratch workspaces, has no app to check.
@@ -114,9 +120,70 @@ pub fn stress(web: &Path, repeats: usize, log: &Path) -> Result<(bool, String), 
     Ok((failed == 0, note))
 }
 
+/// What `cargo xtask web workflows` runs in the workspace at `root` (P4.12a): `npm ci` when
+/// `install` says so; the debug server and the fixture extensions the specs install; the app's
+/// build; then npm's `script`, a suite of Playwright's on them.
+pub fn suite(root: &Path, script: &str, install: bool) -> Vec<Cmd> {
+    let web = root.join(DIR);
+    let mut server = vec!["build", "--locked", "-p", e2e::SERVER];
+    server.extend(e2e::FIXTURES.iter().flat_map(|fixture| ["-p", *fixture]));
+    let mut cmds = Vec::new();
+    if install {
+        cmds.push(Cmd::new(npm(), &["ci"], &web));
+    }
+    cmds.push(Cmd::new("cargo", &server, root));
+    cmds.push(Cmd::new(npm(), &["run", "build"], &web));
+    cmds.push(Cmd::new(npm(), &["run", script], &web));
+    cmds
+}
+
+/// `cargo xtask web workflows`: the checkpoints' workflows, after what they need is built.
+/// Whether they passed.
+pub fn workflows(root: &Path) -> Result<bool, String> {
+    let web = root.join(DIR);
+    for cmd in suite(root, WORKFLOWS, ci_needed(&web)?.is_some()) {
+        println!("web: {cmd}");
+        let status = cmd
+            .command()
+            .status()
+            .map_err(|e| format!("{} didn't start: {e}", cmd.program))?;
+        if !status.success() {
+            return Ok(false);
+        }
+        if cmd.args == ["ci"] {
+            record_lock(&web)?;
+        }
+    }
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_workflows_run_on_the_debug_server_and_the_apps_build_made_first() {
+        let root = Path::new("/w");
+        let shown = |cmds: Vec<Cmd>| {
+            cmds.iter()
+                .map(|c| format!("{} in {}", c, c.dir.display()))
+                .collect::<Vec<_>>()
+        };
+        let npm = npm();
+        assert_eq!(
+            shown(suite(root, WORKFLOWS, false)),
+            [
+                "cargo build --locked -p tetera-server -p ext-fixture-artifacts -p ext-fixture-workflow in /w".to_string(),
+                format!("{npm} run build in /w/web"),
+                format!("{npm} run e2e:workflows in /w/web"),
+            ]
+        );
+        // `node_modules` made again first, when it wasn't made from the lock.
+        assert_eq!(
+            shown(suite(root, WORKFLOWS, true))[0],
+            format!("{npm} ci in /w/web")
+        );
+    }
 
     #[test]
     fn npm_ci_runs_when_node_modules_is_missing_unrecorded_or_older_than_the_lock() {

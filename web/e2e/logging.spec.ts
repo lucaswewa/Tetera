@@ -28,6 +28,26 @@ async function make(api: Api, n = 1) {
 
 /** The info records listed, as the tab counts them. */
 const infos = (page: Page) => page.locator('.counts [data-level="info"] .count')
+
+/** The info records the server holds: all of them, and those the test made. The server makes
+ * its own beside the test's at any time, such as a status changed as WSL's clock drifts (R11). */
+async function logged(api: Api): Promise<{ all: number; made: number }> {
+  const ring = await api.read('/logs/ring')
+  const found = await act(api, '/logs/search', { level: 'info', limit: ring.capacity })
+  const all = found.filter(({ record }) => record.level === 'info')
+  return { all: all.length, made: all.filter(({ record }) => record.message === CHANGED).length }
+}
+
+/** Waits until the tab counts the info records the server holds, and `made` of them are the
+ * test's. */
+async function counted(page: Page, api: Api, made: number) {
+  await expect
+    .poll(async () => {
+      const held = await logged(api)
+      return [Number(await infos(page).textContent()) - held.all, held.made]
+    })
+    .toEqual([0, made])
+}
 /** The records the held list says arrived since. */
 async function unseen(page: Page): Promise<number> {
   const said = (await held(page).getByRole('status').textContent()) ?? ''
@@ -43,9 +63,9 @@ test('a record made arrives at the tail; scrolled up, the list holds, and follow
   const api = new Api(server.url)
   await page.goto('/#/logging')
   await expect(records(page).first()).toBeVisible()
-  const before = Number(await infos(page).textContent())
+  await counted(page, api, 0)
   await make(api)
-  await expect(infos(page)).toHaveText(String(before + 1))
+  await counted(page, api, 1)
   const last = records(page).last()
   await expect(last.locator('.message')).toHaveText(CHANGED)
   await expect(last.locator('.target')).toHaveText('tetera_api::settings')
@@ -54,7 +74,7 @@ test('a record made arrives at the tail; scrolled up, the list holds, and follow
   // notifications a subscriber holds drops some for the page, each with a warning, a record
   // itself: the tab fills the gap.
   await make(api, 40)
-  await expect(infos(page)).toHaveText(String(before + 41))
+  await counted(page, api, 41)
   await expect(records(page).last()).toBeInViewport()
   await expect(records(page).first()).not.toBeInViewport()
   await expect(held(page)).toHaveCount(0)
@@ -69,11 +89,15 @@ test('a record made arrives at the tail; scrolled up, the list holds, and follow
   await make(api, 2)
   await expect.poll(() => unseen(page)).toBeGreaterThanOrEqual(since + 2)
   await expect(records(page).first()).toBeInViewport()
+  // A warning stays until it is closed, and may cover Follow: the status Degraded, say, as WSL's
+  // clock drifts (R11). Closed, as a person would.
+  const close = page.getByRole('button', { name: 'Close the notice' })
+  while ((await close.count()) > 0) await close.first().click()
   await held(page).getByRole('button', { name: 'Follow' }).click()
   await expect(held(page)).toHaveCount(0)
   await expect(records(page).last()).toBeInViewport()
   await make(api)
-  await expect(infos(page)).toHaveText(String(before + 44))
+  await counted(page, api, 44)
   await expect(records(page).last()).toBeInViewport()
 })
 
