@@ -1,6 +1,7 @@
 //! The app's side of the gates (P4.01a, ADR-0035): where it is, and whether its `node_modules`
-//! must be made again from the lock before its checks run; and the checkpoints' workflows, run
-//! on their own (P4.12a).
+//! must be made again from the lock before its checks run; and Playwright's suites beside the
+//! specs, each run on its own: the checkpoints' workflows (P4.12a), the main ones in Firefox, and
+//! axe on every route and dialog (P4.12a′).
 
 use crate::app::Cmd;
 use crate::{e2e, exec, stress};
@@ -17,9 +18,47 @@ pub const RECORD: &str = "node_modules/.tetera-lock.json";
 /// The lock.
 pub const LOCK: &str = "package-lock.json";
 
-/// The npm script that runs the checkpoints' workflows, Playwright's project `workflows`
-/// (P4.12a, ADR-0036).
-pub const WORKFLOWS: &str = "e2e:workflows";
+/// A suite of Playwright's beside the specs, a project of its own (ADR-0036), which
+/// `cargo xtask web <name>` runs, and G3.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Suite {
+    /// Its name, to `cargo xtask web` and in G3's step, `web <name>`.
+    pub name: &'static str,
+    /// The npm script that runs it.
+    pub script: &'static str,
+    /// What it is.
+    pub about: &'static str,
+    /// How long it may take, at G3.
+    pub limit_secs: u64,
+}
+
+/// The suites, in G3's order.
+pub const SUITES: [Suite; 3] = [
+    Suite {
+        name: "workflows",
+        script: "e2e:workflows",
+        about: "the checkpoints' workflows, each from clean data, by pointer and by keyboard (P4.12a)",
+        // Three workflows, each walked twice.
+        limit_secs: 1_200,
+    },
+    Suite {
+        name: "firefox",
+        script: "e2e:firefox",
+        about: "Checkpoints E's and F's workflows in Firefox, by pointer and by keyboard (P4.12a′)",
+        limit_secs: 1_200,
+    },
+    Suite {
+        name: "axe",
+        script: "e2e:axe",
+        about: "axe on every route and every dialog, in both themes (P4.12a′)",
+        limit_secs: 900,
+    },
+];
+
+/// The suite `name`, if there is one.
+pub fn suite_named(name: &str) -> Option<Suite> {
+    SUITES.into_iter().find(|suite| suite.name == name)
+}
 
 /// Whether the repository at `root` holds the app: its `package.json`. A workspace without it,
 /// such as the gate's own tests' scratch workspaces, has no app to check.
@@ -120,7 +159,7 @@ pub fn stress(web: &Path, repeats: usize, log: &Path) -> Result<(bool, String), 
     Ok((failed == 0, note))
 }
 
-/// What `cargo xtask web workflows` runs in the workspace at `root` (P4.12a): `npm ci` when
+/// What `cargo xtask web <suite>` runs in the workspace at `root` (P4.12a): `npm ci` when
 /// `install` says so; the debug server and the fixture extensions the specs install; the app's
 /// build; then npm's `script`, a suite of Playwright's on them.
 pub fn suite(root: &Path, script: &str, install: bool) -> Vec<Cmd> {
@@ -137,21 +176,32 @@ pub fn suite(root: &Path, script: &str, install: bool) -> Vec<Cmd> {
     cmds
 }
 
-/// `cargo xtask web workflows`: the checkpoints' workflows, after what they need is built.
-/// Whether they passed.
-pub fn workflows(root: &Path) -> Result<bool, String> {
+/// `cargo xtask web <suite>`: the suite, after what it needs is built. Whether it passed.
+pub fn run_suite(root: &Path, which: Suite) -> Result<bool, String> {
     let web = root.join(DIR);
-    for cmd in suite(root, WORKFLOWS, ci_needed(&web)?.is_some()) {
+    let cmds = suite(root, which.script, ci_needed(&web)?.is_some());
+    in_turn(&cmds, &web, |cmd| {
         println!("web: {cmd}");
-        let status = cmd
-            .command()
+        cmd.command()
             .status()
-            .map_err(|e| format!("{} didn't start: {e}", cmd.program))?;
-        if !status.success() {
+            .map(|status| status.success())
+            .map_err(|e| format!("{} didn't start: {e}", cmd.program))
+    })
+}
+
+/// Runs `cmds` in turn by `run`, which says whether each passed, until one fails; after
+/// `npm ci`, the lock it was made from recorded in `web`. Whether all passed.
+fn in_turn(
+    cmds: &[Cmd],
+    web: &Path,
+    mut run: impl FnMut(&Cmd) -> Result<bool, String>,
+) -> Result<bool, String> {
+    for cmd in cmds {
+        if !run(cmd)? {
             return Ok(false);
         }
         if cmd.args == ["ci"] {
-            record_lock(&web)?;
+            record_lock(web)?;
         }
     }
     Ok(true)
@@ -171,7 +221,7 @@ mod tests {
         };
         let npm = npm();
         assert_eq!(
-            shown(suite(root, WORKFLOWS, false)),
+            shown(suite(root, "e2e:workflows", false)),
             [
                 "cargo build --locked -p tetera-server -p ext-fixture-artifacts -p ext-fixture-workflow in /w".to_string(),
                 format!("{npm} run build in /w/web"),
@@ -180,9 +230,82 @@ mod tests {
         );
         // `node_modules` made again first, when it wasn't made from the lock.
         assert_eq!(
-            shown(suite(root, WORKFLOWS, true))[0],
+            shown(suite(root, "e2e:workflows", true))[0],
             format!("{npm} ci in /w/web")
         );
+    }
+
+    #[test]
+    fn a_suite_runs_in_turn_until_a_step_fails_the_lock_recorded_after_npm_ci() {
+        let web = std::env::temp_dir().join(format!("xtask-in-turn-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&web);
+        std::fs::create_dir_all(web.join("node_modules")).unwrap();
+        std::fs::write(web.join(LOCK), "{}").unwrap();
+        let cmds = suite(Path::new("/w"), "e2e:axe", true);
+        let words = |cmd: &Cmd| format!("{} {}", cmd.program, cmd.args.join(" "));
+        // All pass: each run once, in turn; the lock recorded.
+        let mut ran = Vec::new();
+        let all = in_turn(&cmds, &web, |cmd| {
+            ran.push(words(cmd));
+            Ok(true)
+        });
+        assert_eq!(all, Ok(true));
+        assert_eq!(ran, cmds.iter().map(words).collect::<Vec<_>>());
+        assert_eq!(std::fs::read_to_string(web.join(RECORD)).unwrap(), "{}");
+        // The build fails: the suite isn't run, and it didn't pass; the lock was recorded after
+        // npm ci, before it.
+        std::fs::remove_file(web.join(RECORD)).unwrap();
+        let mut ran = Vec::new();
+        let failed = in_turn(&cmds, &web, |cmd| {
+            ran.push(words(cmd));
+            Ok(cmd.program != "cargo")
+        });
+        assert_eq!(failed, Ok(false));
+        assert_eq!(ran.len(), 2, "npm ci, then the build that failed");
+        assert!(web.join(RECORD).exists());
+        // Without npm ci, nothing is recorded.
+        std::fs::remove_file(web.join(RECORD)).unwrap();
+        let installed = suite(Path::new("/w"), "e2e:axe", false);
+        assert_eq!(in_turn(&installed, &web, |_| Ok(true)), Ok(true));
+        assert!(!web.join(RECORD).exists());
+        // npm ci fails: nothing recorded.
+        assert_eq!(in_turn(&cmds, &web, |_| Ok(false)), Ok(false));
+        assert!(!web.join(RECORD).exists());
+        // A program that won't start.
+        let refused = in_turn(&cmds, &web, |_| Err("npm didn't start".to_string()));
+        assert_eq!(refused, Err("npm didn't start".to_string()));
+        std::fs::remove_dir_all(&web).unwrap();
+    }
+
+    #[test]
+    fn each_suite_is_its_own_projects_script() {
+        let names: Vec<&str> = SUITES.iter().map(|suite| suite.name).collect();
+        assert_eq!(names, ["workflows", "firefox", "axe"]);
+        for suite in SUITES {
+            assert_eq!(suite.script, format!("e2e:{}", suite.name));
+            assert_eq!(suite_named(suite.name), Some(suite));
+        }
+        assert_eq!(
+            suite_named("specs"),
+            None,
+            "the specs are the gates' own step"
+        );
+        // The app's own scripts name each suite's project.
+        let package: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../web/package.json"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        for suite in SUITES {
+            assert_eq!(
+                package["scripts"][suite.script],
+                format!("playwright test --project={}", suite.name),
+                "{}",
+                suite.name
+            );
+        }
     }
 
     #[test]

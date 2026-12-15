@@ -33,6 +33,8 @@ The release server on 8310, without the app, and Vite on 8380, which serves the 
 | `npm run build` | the app, built into `dist/` |
 | `npm run e2e` | the end-to-end specs, in `e2e/`, on Playwright's Chromium |
 | `npm run e2e:workflows` | the checkpoints' workflows, in `e2e/workflows/`, each by pointer and by keyboard alone |
+| `npm run e2e:firefox` | Checkpoints E's and F's workflows in Firefox |
+| `npm run e2e:axe` | axe on every route and every dialog, in both themes, in `e2e/axe/` |
 | `npm run api:generate` | the API's types, made from the debug server's document |
 | `npm run api:check` | the API's types made again in memory, and the first line that differs named |
 | `npm run screenshots -- <phase>` | the pages a phase names, light and dark, into `docs/m4/notes/img/` |
@@ -59,6 +61,15 @@ Playwright 1.64.1, on its Chromium build 1248 (`npx playwright install chromium`
 Playwright's second project, `workflows`, apart from the specs, which are the first, `specs` ([ADR-0036](../docs/adr/0036-serving-the-app-and-testing-it-end-to-end.md), amended in P4.12a). Each goes through a milestone's checkpoint, E, F or G, as a person does, on a server of its own from clean data: its path written once, and walked by pointer and then by keyboard alone, through the steps in [`e2e/workflows/steps.ts`](e2e/workflows/steps.ts). By keyboard a tab opens by its digit, and a control is reached by Tab, or by Tab and the arrows in a toolbar, a grid or a list. Each has one deliberate fault it was shown to catch, in [P4.12a's notes](../docs/m4/notes/P4.12a-workflows.md).
 
 `npm run e2e:workflows` runs them, the app and the debug server built first; `cargo xtask web workflows` builds both and runs them, and G3 does. They take about 35 s together, so a change to what a checkpoint goes through runs them by hand.
+
+### Firefox, and axe everywhere
+
+Two more projects, each with its own script (P4.12a′):
+
+- **`firefox`:** E's and F's workflows, the main paths, in Playwright's own Firefox, which `cargo xtask doctor` checks is installed. Chromium is the browser of every other test, as OScope's W10.1 has it; WebKit is no browser of the owner's (Q49).
+- **`axe`:** every route and every dialog in both themes, on one server for each worker made with what each route shows: a capture, a burst developed, a volume, a depth map, a report and a template. A route is checked once it shows what it is for. A dialog is checked by itself, as it hides the page behind it, then closed by Escape.
+
+`cargo xtask web firefox` and `cargo xtask web axe` build what they need and run them; so does G3. Together they take about a minute.
 
 ## Its layers
 

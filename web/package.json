@@ -17,6 +17,8 @@
     "test": "vitest run",
     "e2e": "playwright test --project=specs",
     "e2e:workflows": "playwright test --project=workflows",
+    "e2e:firefox": "playwright test --project=firefox",
+    "e2e:axe": "playwright test --project=axe",
     "screenshots": "node e2e/screenshots.ts",
     "latency": "node e2e/latency.ts",
     "api:generate": "node scripts/api.ts generate",

@@ -167,14 +167,15 @@ fn checks(root: &Path) -> Vec<Check> {
     ));
     out.push(node_check(run("node", &["--version"])));
     out.push(tool("npm", "npm", &["--version"], Need::Now));
-    let browsers = root.join("web/node_modules/playwright-core/browsers.json");
-    out.push(chromium_check(
-        std::fs::read_to_string(browsers).ok().as_deref(),
-        &browsers_folder(
-            std::env::var_os("PLAYWRIGHT_BROWSERS_PATH"),
-            std::env::var_os("HOME"),
-        ),
-    ));
+    let browsers =
+        std::fs::read_to_string(root.join("web/node_modules/playwright-core/browsers.json")).ok();
+    let folder = browsers_folder(
+        std::env::var_os("PLAYWRIGHT_BROWSERS_PATH"),
+        std::env::var_os("HOME"),
+    );
+    for browser in [CHROMIUM, FIREFOX] {
+        out.push(browser_check(browser, browsers.as_deref(), &folder));
+    }
     out.push(tool("uv", "uv", &["--version"], Need::Now));
     out
 }
@@ -268,13 +269,41 @@ pub fn browsers_folder(
     }
 }
 
-/// The check of Playwright's Chromium for the app's specs (P4.01b): the build that the
-/// installed Playwright's `browsers.json` asks for, the browser and its headless shell, each
-/// installed whole in `folder`.
-pub fn chromium_check(browsers: Option<&str>, folder: &Path) -> Check {
+/// A browser of Playwright's that the app's tests run in: its name, the builds `browsers.json`
+/// names for it, each with its folder's prefix, and what it is for.
+#[derive(Debug, Clone, Copy)]
+pub struct Browser {
+    /// Its name, in the doctor's list and to `npx playwright install`.
+    pub name: &'static str,
+    /// Each build it needs: its name in `browsers.json`, and its folder's prefix.
+    pub builds: &'static [(&'static str, &'static str)],
+    /// What it is for.
+    pub purpose: &'static str,
+}
+
+/// Chromium, the browser and its headless shell, for the specs and the workflows (P4.01b).
+pub const CHROMIUM: Browser = Browser {
+    name: "chromium",
+    builds: &[
+        ("chromium", "chromium-"),
+        ("chromium-headless-shell", "chromium_headless_shell-"),
+    ],
+    purpose: "for the app's specs",
+};
+
+/// Firefox, for the main workflows in it, which G3 runs (P4.12a′).
+pub const FIREFOX: Browser = Browser {
+    name: "firefox",
+    builds: &[("firefox", "firefox-")],
+    purpose: "for the workflows in Firefox",
+};
+
+/// The check of one of Playwright's browsers (P4.01b, P4.12a′): each build the installed
+/// Playwright's `browsers.json` asks for, installed whole in `folder`.
+pub fn browser_check(browser: Browser, browsers: Option<&str>, folder: &Path) -> Check {
     let Some(text) = browsers else {
         return warn(
-            "chromium",
+            browser.name,
             "Playwright isn't installed yet: `npm ci` in web/".to_string(),
             Need::Now,
         );
@@ -288,23 +317,30 @@ pub fn chromium_check(browsers: Option<&str>, folder: &Path) -> Check {
             .as_str()
             .map(str::to_string)
     };
-    let (Some(browser), Some(shell)) = (revision("chromium"), revision("chromium-headless-shell"))
+    let Some(builds) = browser
+        .builds
+        .iter()
+        .map(|(name, prefix)| revision(name).map(|r| format!("{prefix}{r}")))
+        .collect::<Option<Vec<_>>>()
     else {
         return warn(
-            "chromium",
-            "Playwright's browsers.json names no Chromium".to_string(),
+            browser.name,
+            format!("Playwright's browsers.json names no {}", browser.name),
             Need::Now,
         );
     };
-    let whole = |dir: String| folder.join(dir).join("INSTALLATION_COMPLETE").is_file();
-    if whole(format!("chromium-{browser}")) && whole(format!("chromium_headless_shell-{shell}")) {
-        ok("chromium", format!("build {browser}, for the app's specs"))
+    // The browser's own build, the first, is the one named.
+    let build = &builds[0][browser.builds[0].1.len()..];
+    let whole = |dir: &String| folder.join(dir).join("INSTALLATION_COMPLETE").is_file();
+    if builds.iter().all(whole) {
+        ok(browser.name, format!("build {build}, {}", browser.purpose))
     } else {
         Check {
-            name: "chromium",
+            name: browser.name,
             status: Status::Missing,
             detail: format!(
-                "build {browser} isn't installed: `npx playwright install chromium` in web/"
+                "build {build} isn't installed: `npx playwright install {}` in web/",
+                browser.name
             ),
             need: Need::Now,
         }
@@ -488,7 +524,7 @@ mod tests {
             {"name": "chromium-headless-shell", "revision": "1247"},
             {"name": "chromium", "revision": "1248"},
             {"name": "firefox", "revision": "1555"}]}"#;
-        let missing = chromium_check(Some(browsers), &folder);
+        let missing = browser_check(CHROMIUM, Some(browsers), &folder);
         assert_eq!(missing.status, Status::Missing);
         assert!(missing.detail.contains("build 1248"), "{}", missing.detail);
         assert!(!passes(&[missing]), "needed now");
@@ -496,13 +532,13 @@ mod tests {
             std::fs::create_dir_all(folder.join(dir)).unwrap();
         }
         assert_eq!(
-            chromium_check(Some(browsers), &folder).status,
+            browser_check(CHROMIUM, Some(browsers), &folder).status,
             Status::Missing,
             "a folder without its marker is a download cut short"
         );
         std::fs::write(folder.join("chromium-1248/INSTALLATION_COMPLETE"), "").unwrap();
         assert_eq!(
-            chromium_check(Some(browsers), &folder).status,
+            browser_check(CHROMIUM, Some(browsers), &folder).status,
             Status::Missing,
             "the browser without its headless shell"
         );
@@ -511,23 +547,26 @@ mod tests {
             "",
         )
         .unwrap();
-        let found = chromium_check(Some(browsers), &folder);
+        let found = browser_check(CHROMIUM, Some(browsers), &folder);
         assert_eq!(
             (found.status, found.detail.as_str()),
             (Status::Ok, "build 1248, for the app's specs")
         );
         let other = browsers.replace("1247", "1250");
         assert_eq!(
-            chromium_check(Some(&other), &folder).status,
+            browser_check(CHROMIUM, Some(&other), &folder).status,
             Status::Missing,
             "another build"
         );
         assert_eq!(
-            chromium_check(None, &folder).status,
+            browser_check(CHROMIUM, None, &folder).status,
             Status::Warn,
             "npm ci not yet run"
         );
-        assert_eq!(chromium_check(Some("{}"), &folder).status, Status::Warn);
+        assert_eq!(
+            browser_check(CHROMIUM, Some("{}"), &folder).status,
+            Status::Warn
+        );
         assert_eq!(
             browsers_folder(Some("/opt/pw".into()), Some("/home/u".into())),
             std::path::PathBuf::from("/opt/pw")
@@ -535,6 +574,63 @@ mod tests {
         assert_eq!(
             browsers_folder(None, Some("/home/u".into())),
             std::path::PathBuf::from("/home/u/.cache/ms-playwright")
+        );
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn playwrights_firefox_is_its_build_installed_whole_beside_chromium() {
+        let folder = std::env::temp_dir().join(format!("xtask-firefox-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let browsers = r#"{"browsers": [
+            {"name": "chromium", "revision": "1248"},
+            {"name": "chromium-headless-shell", "revision": "1248"},
+            {"name": "firefox", "revision": "1555"}]}"#;
+        // Chromium installed whole says nothing of Firefox.
+        for dir in ["chromium-1248", "chromium_headless_shell-1248"] {
+            std::fs::create_dir_all(folder.join(dir)).unwrap();
+            std::fs::write(folder.join(dir).join("INSTALLATION_COMPLETE"), "").unwrap();
+        }
+        assert_eq!(
+            browser_check(CHROMIUM, Some(browsers), &folder).status,
+            Status::Ok
+        );
+        let missing = browser_check(FIREFOX, Some(browsers), &folder);
+        assert_eq!(
+            (missing.name, missing.status, missing.detail.as_str()),
+            (
+                "firefox",
+                Status::Missing,
+                "build 1555 isn't installed: `npx playwright install firefox` in web/"
+            )
+        );
+        assert!(
+            !passes(&[missing]),
+            "needed now: G3 runs the workflows in it"
+        );
+        // Renamed, as the folder of another build, it isn't the one asked for.
+        std::fs::create_dir_all(folder.join("firefox-1554")).unwrap();
+        std::fs::write(folder.join("firefox-1554/INSTALLATION_COMPLETE"), "").unwrap();
+        assert_eq!(
+            browser_check(FIREFOX, Some(browsers), &folder).status,
+            Status::Missing
+        );
+        std::fs::create_dir_all(folder.join("firefox-1555")).unwrap();
+        assert_eq!(
+            browser_check(FIREFOX, Some(browsers), &folder).status,
+            Status::Missing,
+            "a folder without its marker is a download cut short"
+        );
+        std::fs::write(folder.join("firefox-1555/INSTALLATION_COMPLETE"), "").unwrap();
+        let found = browser_check(FIREFOX, Some(browsers), &folder);
+        assert_eq!(
+            (found.status, found.detail.as_str()),
+            (Status::Ok, "build 1555, for the workflows in Firefox")
+        );
+        let none = browser_check(FIREFOX, Some(r#"{"browsers": []}"#), &folder);
+        assert_eq!(
+            (none.status, none.detail.as_str()),
+            (Status::Warn, "Playwright's browsers.json names no firefox")
         );
         std::fs::remove_dir_all(&folder).unwrap();
     }

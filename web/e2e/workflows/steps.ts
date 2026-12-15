@@ -30,31 +30,60 @@ export async function online(page: Page, timeout = 15_000) {
 const focused = (target: Locator) =>
   target.evaluate((one) => one === document.activeElement || one.contains(document.activeElement))
 
-/** Presses Tab, or Shift+Tab when `back`, until `target` has the focus, or holds it: at most
- * `most` presses. */
-export async function tabTo(page: Page, target: Locator, { back = false, most = 120 } = {}) {
+/** Whether `target` comes before the focus in the page, so a person goes back to it. */
+const behind = (target: Locator) =>
+  target.evaluate((one) => {
+    const at = document.activeElement
+    if (at === null || at === document.body || one.contains(at)) return false
+    return (at.compareDocumentPosition(one) & Node.DOCUMENT_POSITION_PRECEDING) !== 0
+  })
+
+/** Whether the focus is at the page's end: on the page itself, or the browser's, or where it was
+ * before the last Tab, as headless Firefox, which has no address bar to go to, leaves it at the
+ * last control. Each call remembers where the focus is, for the next. */
+const atEnd = (page: Page) =>
+  page.evaluate(() => {
+    const kept = window as unknown as { tabbedFrom?: Element | null }
+    const at = document.activeElement
+    const stayed = kept.tabbedFrom === at
+    kept.tabbedFrom = at
+    return stayed || !document.hasFocus() || at === null || at === document.body
+  })
+
+/** Presses Tab, or Shift+Tab when `target` comes before the focus, until `target` has the
+ * focus, or holds it: at most `most` presses. Chromium's Tab goes round the page; Firefox's
+ * stops at its end (P4.12a′), so a control behind is gone back to, as a person does. */
+export async function tabTo(page: Page, target: Locator, { most = 120 } = {}) {
   await target.waitFor()
-  const key = back ? 'Shift+Tab' : 'Tab'
+  let key = (await behind(target)) ? 'Shift+Tab' : 'Tab'
+  let turned = false
+  await atEnd(page)
   for (let n = 0; n < most; n++) {
     if (await focused(target)) return
     await page.keyboard.press(key)
+    // At the page's end, in Firefox: the control was behind a focus that had fallen to the page
+    // itself, as a button pressed changed. Back the other way, once.
+    if (!turned && (await atEnd(page))) {
+      key = key === 'Tab' ? 'Shift+Tab' : 'Tab'
+      turned = true
+    }
   }
   throw new Error(`${target.toString()} wasn't reached by ${String(most)} presses of ${key}`)
 }
 
 /** Reaches `target` by keyboard: by Tab; or, in a toolbar, which is one Tab stop, by Tab to the
  * toolbar, then along it by the arrows. */
-export async function reach(page: Page, target: Locator, back = false) {
+export async function reach(page: Page, target: Locator) {
   await target.waitFor()
   const toolbar = target.locator('xpath=ancestor::*[@role="toolbar"][1]')
-  if ((await toolbar.count()) === 0) return tabTo(page, target, { back })
-  await tabTo(page, toolbar, { back })
+  if ((await toolbar.count()) === 0) return tabTo(page, target)
+  await tabTo(page, toolbar)
   await arrowTo(page, target, ['ArrowRight', 'ArrowLeft'])
 }
 
 /** Reaches `target` by keyboard, and presses `key` on it: Enter by default. */
-export async function press(page: Page, target: Locator, key = 'Enter', back = false) {
-  await reach(page, target, back)
+export async function press(page: Page, target: Locator, key = 'Enter') {
+  await reach(page, target)
   await page.keyboard.press(key)
 }
 
@@ -115,12 +144,16 @@ export class Person {
   }
 
   /** Closes each notice open, as a person does when one covers what they want next: a warning
-   * stays until it is closed, and may cover a switch in a small window (Checkpoint E). */
-  async closeNotices() {
+   * stays until it is closed, and may cover a switch in a small window (Checkpoint E). Each is
+   * closed by itself, marked as it is pressed: a server Degraded under load can raise another
+   * as one closes (P4.12a′), so their count needn't fall. At most `most`, as more may come. */
+  async closeNotices(most = 20) {
     const close = this.page.getByRole('button', { name: 'Close the notice' })
-    for (let n = await close.count(); n > 0; n = await close.count()) {
-      await this.press(close.first())
-      await expect.poll(() => close.count()).toBeLessThan(n)
+    const pressed = this.page.locator('[data-closing]')
+    for (let n = 0; n < most && (await close.count()) > 0; n++) {
+      await close.first().evaluate((button) => button.setAttribute('data-closing', ''))
+      await this.press(pressed)
+      await expect(pressed).toHaveCount(0)
     }
   }
 

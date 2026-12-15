@@ -1327,3 +1327,15 @@ The owner runs this. The agent ran it once at P4.11d, from a script driving Chro
 - [ ] **The restart from Settings, the server gone before it answers:** the debug server on 8318 in a folder of its own, serving `web/dist`, its power acting on the user's unit `tetera-manual.service`, with a stand-in `systemctl` first on its `PATH` that records its call, then kills the server by its parent's id, as systemd stopping the service may before the answer is sent. In Chromium, `#/settings`: a new folder as *Scratch folder*, *Apply* — expect *A restart is needed*. *Restart Tetera…*, *Restart* — expect the server gone, the stand-in's call recorded, the notice *Tetera is restarting.*, the sidebar *Restarting*, and after 2 s *Tetera is restarting…*; never *Lost*.
 - [ ] Start the server again in its folder on 8318 — expect the app back by itself, *Online*, the banner gone, and About's scratch root the new folder. Stop the server by its id.
 - **Result:** see [P4.12a's notes](notes/P4.12a-workflows.md#manual-test).
+
+## P4.12a′: axe on every route and dialog, and Firefox
+
+- **Prerequisites:** `main` after P4.12a′; port 8318 free; Firefox on Windows for the last check.
+- [ ] `cargo xtask doctor` — expect *chromium* and *firefox* each *ok* with its build: *build 1248, for the app's specs* and *build 1555, for the workflows in Firefox*.
+- [ ] `cargo xtask web firefox` — expect the debug server, the fixture extensions and the app built, then *4 passed*: E and F, each by pointer and by keyboard alone, in Firefox.
+- [ ] `cargo xtask web axe` — expect *96 passed*: every route and every dialog, light and dark.
+- [ ] In `web/`, `npm run e2e -- --list` — expect *Total: 279 tests in 47 files*; `npm run e2e:firefox -- --list`, *4 tests in 2 files*; `npm run e2e:axe -- --list`, *96 tests in 2 files*.
+- [ ] **Broken on purpose, a dialog without its name:** in `src/ui/Dialog.vue`, empty the `DialogTitle`; `npm run build`; `npm run e2e:axe -- dialogs -g light` — expect the 9 dialogs built on it to fail, each with *aria-dialog-name*, and the 9 alert dialogs to pass. Put it back, and `npm run build`.
+- [ ] **Broken on purpose, the doctor:** rename `~/.cache/ms-playwright/firefox-1555` to `firefox-1555.away`; `cargo xtask doctor` — expect *MISSING firefox build 1555 isn't installed: `npx playwright install firefox` in web/*, *Something needed now is missing.*, and exit 1. Rename it back — expect *ok*.
+- [ ] **In Firefox:** the debug server on 8318 in a folder of its own, serving `web/dist`. In Firefox on Windows, `http://localhost:8318/#/control`: *Start* — expect the live view drawn. Click the heading, then press 3 — expect the Gallery, its heading focused. Tab to *New project…*, Enter — expect its dialog, the focus in *Its name*; Escape — expect the dialog gone and the focus back on *New project…*. Again in the system's dark theme — expect each legible. Stop the server by its id.
+- **Result:** see [P4.12a′'s notes](notes/P4.12a2-axe-and-firefox.md#manual-test).
