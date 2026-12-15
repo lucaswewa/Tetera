@@ -2,7 +2,7 @@
 
 use crate::gate::{Level, Options};
 use crate::metadata::Metadata;
-use crate::{advisories, app, doctor, layering, licences, mutants, perf, runner, soak};
+use crate::{advisories, app, doctor, layering, licences, mutants, perf, runner, soak, web};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -35,6 +35,8 @@ tasks:
                             BlueOak-1.0.0 and Python-2.0
   web advisories            npm audit: none in what ships; a tool's only if web/advisories.toml
                             lists it, with a reason and the owner's date
+  web workflows             the checkpoints' workflows, by pointer and by keyboard, on the debug
+                            server and the app's build, each made first (G3's step)
   app [options]             build the app and serve it from the release server, with
                             configs/tetera.toml, at http://localhost:8310/:
       --port <port>         another port
@@ -78,8 +80,9 @@ pub fn run(args: &[String]) -> Result<bool, String> {
             match args.get(1).map(String::as_str) {
                 Some("licences") => licences::run(&root),
                 Some("advisories") => advisories::run(&root),
+                Some("workflows") => web::workflows(&root),
                 _ => Err(format!(
-                    "usage: cargo xtask web <licences|advisories>\n\n{USAGE}"
+                    "usage: cargo xtask web <licences|advisories|workflows>\n\n{USAGE}"
                 )),
             }
         }

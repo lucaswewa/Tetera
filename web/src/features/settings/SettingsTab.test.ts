@@ -478,6 +478,18 @@ describe('the restart', () => {
     expect(at.restarts.expected, 'the shell told to expect it').toBe(1)
   })
 
+  it('tells a restart whose server goes before it answers as under way, and expects it', async () => {
+    const at = await tab((world) => {
+      world.view.settings.data.root = '/big/data'
+      world.dryRun = false
+      world.confirmGone = true
+    })
+    await at.press('restart…')
+    await at.press('restart')
+    expect(at.notices.open.map((one) => one.text)).toEqual(['restarting'])
+    expect(at.restarts).toEqual({ expected: 1, forgotten: 0 })
+  })
+
   it('shows a refusal of the request, or of its confirmation, in the server’s words', async () => {
     const at = await tab((world) => {
       world.view.settings.data.root = '/big/data'

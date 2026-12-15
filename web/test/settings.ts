@@ -111,6 +111,8 @@ export function settingsWorld() {
     /** Why a power request is refused, and why its confirmation is, if they are. */
     refusesRequest: undefined as string | undefined,
     refusesConfirm: undefined as string | undefined,
+    /** Whether the server goes as a confirmation is read, before it answers. */
+    confirmGone: false,
     balance: { ...STARTED_BALANCE } as Balance,
     defaults: freshDefaults(),
     speed: OWN_SPEED,
@@ -241,6 +243,7 @@ export function settingsWorld() {
       return answer(path, request, world.refusesRequest)
     }
     if (path === '/power/confirm') {
+      if (world.confirmGone) throw new TypeError('Failed to fetch')
       const outcome = {
         action: 'restart_service',
         dry_run: world.dryRun,
@@ -252,14 +255,18 @@ export function settingsWorld() {
     return response(answers.notFound as Recorded)
   })
   const state = shallowRef<ConnectionState>('online')
-  /** How many restarts the page has said it expects. */
-  const restarts = { expected: 0 }
+  /** How many restarts the page expects now, and how many it has forgotten. */
+  const restarts = { expected: 0, forgotten: 0 }
   const provide = {
     [CONNECTION as symbol]: {
       state,
       start: () => undefined,
       restarting: shallowRef(false),
       expectRestart: () => (restarts.expected += 1),
+      forgetRestart: () => {
+        restarts.expected -= 1
+        restarts.forgotten += 1
+      },
     },
     [API as symbol]: api,
     [SOCKETS as symbol]: fake.sockets,

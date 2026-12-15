@@ -49,7 +49,7 @@ const strings = () =>
             left: '{n} second left | {n} seconds left',
             expired: 'expired',
           },
-          done: { dryRun: 'done dry', restarting: 'restarting', ran: 'ran' },
+          done: { dryRun: 'done dry', restarting: 'restarting', gone: 'gone', ran: 'ran' },
         },
       },
     },
@@ -203,6 +203,16 @@ describe('an action', () => {
     expect(at.restarts.expected).toBe(2)
   })
 
+  it('that restarts the server is under way when the server goes before it answers', async () => {
+    const at = await tab((world) => (world.confirmGone = true))
+    await at.press('service…')
+    at.confirming().click()
+    await flushPromises()
+    expect(at.of('restart_service').get('[data-outcome]').text()).toBe('gone')
+    expect(at.of('restart_service').find('[data-refused]').exists()).toBe(false)
+    expect(at.restarts).toEqual({ expected: 1, forgotten: 0 })
+  })
+
   it('is asked as a dry run when the page asks for one', async () => {
     const at = await tab()
     at.shown.getComponent(Checkbox).vm.$emit('update:modelValue', true)
@@ -313,7 +323,8 @@ describe('a refusal', () => {
     await flushPromises()
     expect(at.of('restart_service').get('[data-refused] p').text()).toContain(SCAN)
     expect(at.button('force', '[data-action="restart_service"]').exists()).toBe(true)
-    expect(at.restarts.expected).toBe(0)
+    // The restart was expected as it was confirmed, and is forgotten with its refusal.
+    expect(at.restarts).toEqual({ expected: 0, forgotten: 1 })
   })
 
   it("of another kind is said in the server's words, without *Force*", async () => {

@@ -12,9 +12,10 @@ export function secondsLeft(asked: number, within: number, now: number): number 
   return Math.max(0, Math.ceil(within - (now - asked) / 1_000))
 }
 
-/** What an action came to: its outcome, or its refusal in the server's words, and whether a
- * hardware job refused it, which *Force* asks past. */
-export type End = { outcome: PowerOutcome } | { refused: string; forJob: boolean }
+/** What an action came to: its outcome; or its refusal in the server's words, and whether a
+ * hardware job refused it, which *Force* asks past; or, for a restart, the server gone before it
+ * answered, as it restarts. */
+export type End = { outcome: PowerOutcome } | { refused: string; forJob: boolean } | { gone: true }
 
 /** `error` as an action's refusal. */
 export function refusal(error: unknown): End {

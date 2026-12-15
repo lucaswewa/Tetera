@@ -9,7 +9,7 @@ import { ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useApi } from '../../api/client'
 import { useConnection } from '../../api/connection'
-import { askPower, confirmPower, type PowerRequest } from '../../api/power'
+import { askPower, confirmExpecting, GONE, type PowerRequest } from '../../api/power'
 import AlertDialog from '../../ui/AlertDialog.vue'
 import Button from '../../ui/Button.vue'
 import { useNotices } from '../../ui/notices'
@@ -48,12 +48,10 @@ async function confirm(): Promise<void> {
   if (asked === undefined) return
   busy.value = true
   try {
-    const outcome = await confirmPower(api, asked)
-    if (!outcome.dry_run) connection.expectRestart()
-    notices.raise(
-      'info',
-      t(outcome.dry_run ? 'settings.restart.dryRunDone' : 'settings.restart.done'),
-    )
+    // The server may stop before it answers, as it restarts: the restart under way.
+    const outcome = await confirmExpecting(api, asked, connection)
+    const dry = outcome !== GONE && outcome.dry_run
+    notices.raise('info', t(dry ? 'settings.restart.dryRunDone' : 'settings.restart.done'))
   } catch (error) {
     refused.value = said(error)
   } finally {

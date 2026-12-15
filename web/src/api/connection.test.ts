@@ -158,6 +158,23 @@ describe('the connection', () => {
     expect(connection.restarting.value).toBe(true)
   })
 
+  it('forgets a restart its confirmation refused: a loss after it is Lost alone', async () => {
+    const { connection, fake, opens, says } = connecting(document(API_VERSION))
+    connection.start()
+    await opens()
+    says()
+    connection.expectRestart()
+    connection.forgetRestart()
+    fake.last('status').drop(1001)
+    expect(connection.state.value).toBe('lost')
+    expect(connection.restarting.value).toBe(false)
+    // Forgotten while the server is away: no longer Restarting, and its lapse gone.
+    connection.expectRestart()
+    expect(connection.restarting.value).toBe(true)
+    connection.forgetRestart()
+    expect(connection.restarting.value).toBe(false)
+  })
+
   it('is Lost when no server answers at all, after 3 s', () => {
     const { connection, fake } = connecting(document(API_VERSION))
     connection.start()

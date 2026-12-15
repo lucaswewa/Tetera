@@ -44,6 +44,8 @@ export function powerWorld() {
     requestAfter: undefined as Promise<void> | undefined,
     /** What a confirmation's answer waits for, if anything. */
     confirmAfter: undefined as Promise<void> | undefined,
+    /** Whether the server goes as a confirmation is read, before it answers, as a restart may. */
+    confirmGone: false,
     /** Why the next confirmation is refused, if it is, beyond a job. */
     refusesConfirm: undefined as string | undefined,
     /** How long a request waits for its confirmation, s. */
@@ -106,6 +108,7 @@ export function powerWorld() {
       const { token } = body as { token: string }
       const asked = requests.get(token)
       requests.delete(token)
+      if (world.confirmGone) throw new TypeError('Failed to fetch')
       const refusal = world.refusesConfirm
       world.refusesConfirm = undefined
       if (asked === undefined)
@@ -124,14 +127,18 @@ export function powerWorld() {
   })
   const fake = fakeSockets()
   const state = shallowRef<ConnectionState>('online')
-  /** How many restarts the page has said it expects. */
-  const restarts = { expected: 0 }
+  /** How many restarts the page expects now, and how many it has forgotten. */
+  const restarts = { expected: 0, forgotten: 0 }
   const provide = {
     [CONNECTION as symbol]: {
       state,
       start: () => undefined,
       restarting: shallowRef(false),
       expectRestart: () => (restarts.expected += 1),
+      forgetRestart: () => {
+        restarts.expected -= 1
+        restarts.forgotten += 1
+      },
     },
     [API as symbol]: api,
     [SOCKETS as symbol]: fake.sockets,

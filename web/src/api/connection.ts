@@ -95,6 +95,12 @@ export class Connection {
     this.#lapse = setTimeout(() => this.#expected(), RESTART_WITHIN)
   }
 
+  /** Forgets the restart expected: its confirmation was refused, so it won't come. */
+  forgetRestart(): void {
+    clearTimeout(this.#lapse)
+    this.#expected()
+  }
+
   /** No restart is expected now: one that has come back, or lapsed. A lapse still to come
    * then changes nothing. */
   #expected(): void {
