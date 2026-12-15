@@ -4,11 +4,14 @@
 // browser's line for a call the server refused (P4.03a′), unless it was for one of the app's own
 // files; nor its line for a socket that couldn't connect (P4.03b), nor for a call a server that
 // is gone refused, a read (P4.03b′) or a tab's page (P4.04a); nor headless Chromium's warning as
-// it reads a WebGL canvas back to show it (P4.05a′).
+// it reads a WebGL canvas back to show it (P4.05a′); nor Firefox's own lines for a socket that
+// couldn't connect, or that its server cut off (P4.12a′).
 
+import { createHash } from 'node:crypto'
+import { createServer as createWebServer } from 'node:http'
 import { createServer, type AddressInfo } from 'node:net'
 import type { ConsoleMessage } from '@playwright/test'
-import { expect, PROBED, READ_BACK, test } from './fixtures.ts'
+import { expect, FIREFOX_SOCKET_FAILED, PROBED, READ_BACK, test } from './fixtures.ts'
 
 /** Any line but the browser's as it shows the live view's WebGL canvas, which comes first on the
  * Control tab, where the app opens (P4.05a′). */
@@ -155,6 +158,63 @@ test("knows the browser's line as Playwright looks into a report's sandboxed fra
     expect(elsewhere).not.toMatch(PROBED)
   } finally {
     await browser.close()
+  }
+})
+
+// Firefox's lines for a socket are its own: that they don't fail a test, the workflows in
+// Firefox say (P4.12a′). One that can't connect; and one opened, then reset by its server, as a
+// stream that ends may be.
+test("knows Firefox's lines for a socket that couldn't connect, or that its server cut off", async ({
+  playwright,
+}) => {
+  const web = createWebServer((_, answer) => answer.end('<!doctype html><title>here</title>'))
+  // The handshake answered; the connection then reset, with no closing frame, once it is open.
+  const held: { resetAndDestroy(): void }[] = []
+  web.on('upgrade', (asked, socket) => {
+    const key = `${String(asked.headers['sec-websocket-key'])}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`
+    const accept = createHash('sha1').update(key).digest('base64')
+    socket.on('error', () => undefined)
+    socket.write(
+      `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
+    )
+    held.push(socket as unknown as { resetAndDestroy(): void })
+  })
+  await new Promise<void>((up) => web.listen(0, '127.0.0.1', up))
+  const { port } = web.address() as AddressInfo
+  const browser = await playwright.firefox.launch()
+  try {
+    const page = await browser.newPage()
+    const lines: string[] = []
+    page.on('console', (line) => void (line.type() === 'error' && lines.push(line.text())))
+    await page.goto(`http://127.0.0.1:${port}/`)
+    type Held = Window & { socketClosed?: Promise<unknown> }
+    /** A socket to `url`, once it is open or has closed; `socketClosed` once it has closed. */
+    const opened = (url: string) =>
+      page.evaluate(
+        (url) =>
+          new Promise((settled) => {
+            const socket = new WebSocket(url)
+            socket.onopen = settled
+            ;(window as Held).socketClosed = new Promise((done) => (socket.onclose = done)).then(
+              settled,
+            )
+          }),
+        url,
+      )
+    await opened(`ws://127.0.0.1:${await freed()}/preview/ws`)
+    await opened(`ws://127.0.0.1:${port}/preview/ws`)
+    held[0]!.resetAndDestroy()
+    await page.evaluate(() => (window as Held).socketClosed)
+    await expect.poll(() => lines.length).toBe(2)
+    expect(lines[0]).toMatch(/^\[JavaScript Error: "Firefox can’t establish a connection to the /)
+    expect(lines[1]).toMatch(/^\[JavaScript Error: "The connection to ws:.+ was interrupted /)
+    for (const line of lines) expect(line).toMatch(FIREFOX_SOCKET_FAILED)
+    // Another error of Firefox's is the page's.
+    expect(lines[1]!.replace('was interrupted', 'was refused')).not.toMatch(FIREFOX_SOCKET_FAILED)
+  } finally {
+    await browser.close()
+    web.closeAllConnections()
+    web.close()
   }
 })
 

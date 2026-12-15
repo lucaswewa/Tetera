@@ -37,6 +37,8 @@ tasks:
                             lists it, with a reason and the owner's date
   web workflows             the checkpoints' workflows, by pointer and by keyboard, on the debug
                             server and the app's build, each made first (G3's step)
+  web firefox               Checkpoints E's and F's workflows in Firefox, the same way (G3's)
+  web axe                   axe on every route and every dialog, in both themes (G3's)
   app [options]             build the app and serve it from the release server, with
                             configs/tetera.toml, at http://localhost:8310/:
       --port <port>         another port
@@ -77,12 +79,12 @@ pub fn run(args: &[String]) -> Result<bool, String> {
         Some("ext") => ext("cargo", &cwd, &args[1..]),
         Some("web") => {
             let root = Metadata::load(&cwd)?.workspace_root;
-            match args.get(1).map(String::as_str) {
-                Some("licences") => licences::run(&root),
-                Some("advisories") => advisories::run(&root),
-                Some("workflows") => web::workflows(&root),
-                _ => Err(format!(
-                    "usage: cargo xtask web <licences|advisories|workflows>\n\n{USAGE}"
+            match web_task(args.get(1).map(String::as_str)) {
+                Some(Web::Licences) => licences::run(&root),
+                Some(Web::Advisories) => advisories::run(&root),
+                Some(Web::Suite(suite)) => web::run_suite(&root, suite),
+                None => Err(format!(
+                    "usage: cargo xtask web <licences|advisories|workflows|firefox|axe>\n\n{USAGE}"
                 )),
             }
         }
@@ -153,9 +155,38 @@ pub fn parse_gate(args: &[String]) -> Result<Options, String> {
     Ok(opts)
 }
 
+/// What `cargo xtask web <what>` runs.
+#[derive(Debug, PartialEq, Eq)]
+enum Web {
+    Licences,
+    Advisories,
+    /// One of Playwright's suites beside the specs (P4.12a, P4.12a′).
+    Suite(web::Suite),
+}
+
+/// The task `cargo xtask web <what>` names, if it names one.
+fn web_task(what: Option<&str>) -> Option<Web> {
+    match what? {
+        "licences" => Some(Web::Licences),
+        "advisories" => Some(Web::Advisories),
+        name => web::suite_named(name).map(Web::Suite),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn web_names_its_checks_and_each_suite() {
+        assert_eq!(web_task(Some("licences")), Some(Web::Licences));
+        assert_eq!(web_task(Some("advisories")), Some(Web::Advisories));
+        for suite in web::SUITES {
+            assert_eq!(web_task(Some(suite.name)), Some(Web::Suite(suite)));
+        }
+        assert_eq!(web_task(Some("specs")), None);
+        assert_eq!(web_task(None), None);
+    }
 
     fn parse(args: &[&str]) -> Result<Options, String> {
         parse_gate(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>())

@@ -41,7 +41,7 @@ The [plan's §10](../implementation-plan.md#10-planned-adrs) lists the ADRs stil
 | [0033](0033-volumes-on-the-media-plane.md) | Volumes on the media plane | Accepted | P3.07a; amended in P3.07a′ |
 | [0034](0034-code-that-extensions-share.md) | Code that extensions share | Accepted | P3.09b |
 | [0035](0035-the-web-app.md) | The web app: its layers, state, routing and checks | Accepted | P4.01a; amended in P4.01a′ |
-| [0036](0036-serving-the-app-and-testing-it-end-to-end.md) | Serving the app, and testing it end to end | Accepted | P4.01b; amended in P4.12a, the checkpoints' workflows |
+| [0036](0036-serving-the-app-and-testing-it-end-to-end.md) | Serving the app, and testing it end to end | Accepted | P4.01b; amended in P4.12a, the checkpoints' workflows, and P4.12a′, Firefox and axe everywhere |
 | [0037](0037-design-tokens-and-themes.md) | Design tokens and themes | Accepted | P4.02a, amended in P4.02a′ |
 | [0038](0038-components-on-reka-ui.md) | Components on reka-ui | Accepted | P4.02b, amended in P4.02b′, P4.02c, P4.02c′ and P4.07c |
 | [0039](0039-the-typed-client-and-live-properties.md) | The typed client and live properties | Accepted | P4.03a, amended in P4.03a′, P4.03b and P4.03b′ |

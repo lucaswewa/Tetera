@@ -56,6 +56,15 @@
 - **The workflows run whole,** at G3, `web workflows`, which is `cargo xtask web workflows`: the debug server and the fixture extensions built, the app built, then the project; not at G1 or G2. They have no `Covers:` line: a workflow crosses most of the app, so nearly any change would reach it, and the checkpoint it walks is the milestone's. Together they take about 35 s here, so a phase that changes what a checkpoint goes through runs them by hand.
 - **OScope** (its W10.1, read under ADR-0002) kept a suite a checkpoint, each from clean data with one deliberate fault, and its workflow tests found five bugs its phases' own had missed. Here, P4.12a's found one: the app showing a restart from Settings as *Lost* (its notes).
 
+## Amendment, P4.12a′: Firefox, and axe everywhere
+
+- **Firefox for the main paths:** a project `firefox`, `npm run e2e:firefox`, runs E's and F's workflows, both ways, in Playwright's own Firefox, build 1555 for Playwright 1.64.1 (Q93, approved by the owner on 2026-12-11). Every other test stays on Chromium, as OScope's W10.1 has it. WebKit is out: the owner's browsers are Chromium's and Firefox's (Q49). G's workflow stays on Chromium: it is the gates' and Power's, not a browser's.
+- **The doctor** checks each of Playwright's browsers the same way: every build `browsers.json` names for it, installed whole. Firefox is needed now, as G3 runs it and the fixture's own spec launches it.
+- **The fixture** lets pass Firefox's own two lines for a socket, as it does Chromium's one: one that couldn't connect, and one open that its server cut off with no closing frame, which Firefox says was interrupted "while the page was loading", whenever it was. Its spec makes each.
+- **The keyboard's steps** go back with Shift+Tab to a control before the focus. Firefox's Tab stops at the page's last control, where Chromium's goes round, so a control behind is reached as a person reaches it.
+- **axe on every route and every dialog,** in both themes: a project `axe`, `web/e2e/axe/`, `npm run e2e:axe`. The specs still run axe where they check a page's states. This suite is the list that misses none: a route added to the router, or a dialog to a page, belongs in it. Its tests share one server a worker, made with what each route needs to show, as none changes it. A route is checked once it shows what it is for. A dialog is checked by itself, as it hides the page behind it from a screen reader, then closed by Escape. The restart banner's dialog has a server of its own, as a restart asked for shows on every page.
+- **Both run at G3,** `web firefox` and `web axe`, after `web workflows`, as `cargo xtask web firefox|axe` runs them by hand: what they need built first, as for the workflows.
+
 ## Alternatives considered
 
 - **A static-file crate,** such as tower-http's `ServeDir`. A new dependency for three routes, whose refusals and caching would be its own, not the ones this ADR names.

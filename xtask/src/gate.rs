@@ -214,8 +214,6 @@ pub const NPM_LIMIT_SECS: u64 = 300;
 
 /// How long the app's end-to-end specs may take, in seconds: each test starts a server.
 pub const E2E_LIMIT_SECS: u64 = 900;
-/// How long the checkpoints' workflows may take (P4.12a): three, each walked twice.
-pub const WORKFLOWS_LIMIT_SECS: u64 = 1_200;
 
 /// The steps a gate with `opts` runs, for a change that reaches `reach`.
 pub fn plan(opts: &Options, reach: &Reach, packages: &[PackageInfo]) -> Vec<Step> {
@@ -550,14 +548,16 @@ fn web_steps(opts: &Options, reach: &Reach) -> Vec<Step> {
         steps.push(e2e_step(&reach.specs));
     }
     if opts.level == Level::Milestone {
-        steps.push(Step::new(
-            "web workflows",
-            "the checkpoints' workflows, each from clean data, by pointer and by keyboard (P4.12a)",
-            Action::Npm {
-                args: ["run", crate::web::WORKFLOWS].map(str::to_string).to_vec(),
-                limit_secs: WORKFLOWS_LIMIT_SECS,
-            },
-        ));
+        for suite in crate::web::SUITES {
+            steps.push(Step::new(
+                format!("web {}", suite.name),
+                suite.about,
+                Action::Npm {
+                    args: vec!["run".to_string(), suite.script.to_string()],
+                    limit_secs: suite.limit_secs,
+                },
+            ));
+        }
     }
     if opts.level == Level::Phase {
         steps.push(Step::new(
@@ -1289,24 +1289,37 @@ mod tests {
         opts.in_clone = true;
         let steps = plan(&opts, &reach(&[]), &workspace());
         assert!(names(&steps).ends_with(&["mutants", "licences", "release build", "perf", "soak"]));
-        // The checkpoints' workflows, after the specs, at G3 alone (P4.12a).
+        // The checkpoints' workflows, then E's and F's in Firefox, then axe on every route and
+        // dialog, after the specs, at G3 alone (P4.12a, P4.12a′).
         let web: Vec<&str> = names(&steps)
             .into_iter()
             .filter(|name| name.starts_with("web"))
             .collect();
-        assert!(web.ends_with(&["web e2e", "web workflows"]), "{web:?}");
+        assert!(
+            web.ends_with(&["web e2e", "web workflows", "web firefox", "web axe"]),
+            "{web:?}"
+        );
         assert_eq!(
-            action(&steps, "web workflows"),
+            action(&steps, "web firefox"),
             &Action::Npm {
-                args: vec!["run".to_string(), "e2e:workflows".to_string()],
-                limit_secs: WORKFLOWS_LIMIT_SECS,
+                args: vec!["run".to_string(), "e2e:firefox".to_string()],
+                limit_secs: 1_200,
+            }
+        );
+        assert_eq!(
+            action(&steps, "web axe"),
+            &Action::Npm {
+                args: vec!["run".to_string(), "e2e:axe".to_string()],
+                limit_secs: 900,
             }
         );
         for level in [Level::Phase, Level::Checkpoint] {
             let mut opts = Options::new(level);
             opts.in_clone = level.on_fresh_clone();
             let steps = plan(&opts, &with_web(&[]), &workspace());
-            assert!(!names(&steps).contains(&"web workflows"), "{level:?}");
+            for suite in ["web workflows", "web firefox", "web axe"] {
+                assert!(!names(&steps).contains(&suite), "{level:?}: {suite}");
+            }
         }
         // The budgets, and an hour's soak, each run for real (P1.21).
         let args = |name: &str| match &steps.iter().find(|s| s.name == name).unwrap().action {

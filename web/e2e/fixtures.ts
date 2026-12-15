@@ -7,7 +7,8 @@
 // that is gone refused: a read, whose value the page marks stale (P4.03b′), or a tab's page,
 // which the shell loads again when the server is back (P4.04a); and headless Chromium's own
 // line as it reads a WebGL canvas back to show it (P4.05a′); and the browser's line as Playwright
-// itself looks into a report's sandboxed frame (P4.10d).
+// itself looks into a report's sandboxed frame (P4.10d); and Firefox's own lines for a socket that
+// couldn't connect, or that its server cut off (P4.12a′).
 
 import { test as base, expect } from '@playwright/test'
 import { removeServer, startServer, type Server } from './server.ts'
@@ -26,6 +27,11 @@ const UNREACHED = /^Failed to load resource: net::ERR_CONNECTION_REFUSED$/
 
 /** The browser's line for a socket that couldn't connect, or whose handshake failed. */
 const SOCKET_FAILED = /^WebSocket connection to 'wss?:\/\/[^']+' failed: /
+/** Firefox's lines for the same (P4.12a′): a socket that couldn't connect; or one open, that its
+ * server cut off with no closing frame, which Firefox says was interrupted "while the page was
+ * loading", whenever it was. */
+export const FIREFOX_SOCKET_FAILED =
+  /^\[JavaScript Error: "(Firefox can’t establish a connection to the server at wss?:\/\/\S+\.|The connection to wss?:\/\/\S+ was interrupted while the page was loading\.)" \{file: "[^"]*" line: \d+\}\]$/
 
 /** Headless Chromium's line as its software compositor reads a WebGL canvas back to show it,
  * four times a page: any WebGL canvas shown, one only cleared too. */
@@ -71,7 +77,7 @@ export const test = base.extend<{ server: Server }>({
       // again once the server is back.
       if (UNREACHED.test(message.text())) return
       // A socket that can't connect is the connection's to show, and its to try again.
-      if (SOCKET_FAILED.test(message.text())) return
+      if (SOCKET_FAILED.test(message.text()) || FIREFOX_SOCKET_FAILED.test(message.text())) return
       // The browser's, about how it shows a WebGL canvas without a GPU: not the page's.
       if (READ_BACK.test(message.text())) return
       // Playwright's, looking into a report's page: not the page's.
