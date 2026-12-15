@@ -74,8 +74,8 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P4.11b′ | The simulator | Done | [P4.11b′](P4.11b2-simulator.md) |
 | P4.11b″ | Extensions, and a package uploaded | Done | [P4.11b″](P4.11b3-extensions.md) |
 | P4.11c | The log, read and followed | Done | [P4.11c](P4.11c-logging.md) |
-| P4.11c′ | About | In review | [P4.11c′](P4.11c2-about.md) |
-| P4.11d | Power, and Checkpoint G | Not started | |
+| P4.11c′ | About | Done | [P4.11c′](P4.11c2-about.md) |
+| P4.11d | Power, and Checkpoint G | In review | [P4.11d](P4.11d-power.md) |
 | P4.12a | Workflow tests, keyboard paths and Firefox | Not started | |
 | P4.12b | Baselines, budgets, the user's guide, and the close | Not started | |
 

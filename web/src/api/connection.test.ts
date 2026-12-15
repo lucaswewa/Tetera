@@ -1,10 +1,12 @@
 // The connection's state (P4.03b) on a hand-turned clock, from a fake status socket and a fake
-// server's document: Waiting, Online, Lost by silence and by a close, Online again, Mismatch.
+// server's document: Waiting, Online, Lost by silence and by a close, Online again, Mismatch; and
+// a restart the app asked for, Restarting while the server is away, until it is back or lapses
+// (P4.11d).
 import { createApp, defineComponent, h } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { answering, type Recorded } from '../../test/fetch'
 import { fakeSockets, observing, valueOf } from '../../test/sockets'
-import { CONNECTION, Connection, useConnection } from './connection'
+import { CONNECTION, Connection, RESTART_WITHIN, useConnection } from './connection'
 import { API_VERSION } from './version'
 
 beforeEach(() => {
@@ -92,6 +94,68 @@ describe('the connection', () => {
     says()
     expect(connection.state.value).toBe('online')
     expect(asked).toHaveLength(2)
+  })
+
+  it('is Restarting while the server is away for a restart the app asked for, until it is back', async () => {
+    const { connection, fake, opens, says } = connecting(document(API_VERSION))
+    connection.start()
+    await opens()
+    says()
+    connection.expectRestart()
+    // Not yet gone: Online, and its messages don't end the expectation.
+    expect(connection.restarting.value).toBe(false)
+    await vi.advanceTimersByTimeAsync(1_000)
+    says()
+    expect(connection.state.value).toBe('online')
+    fake.last('status').drop(1001)
+    expect(connection.state.value).toBe('lost')
+    expect(connection.restarting.value).toBe(true)
+    // Back: Online, and expecting no more.
+    await vi.advanceTimersByTimeAsync(250)
+    await opens()
+    expect(connection.restarting.value).toBe(true)
+    says()
+    expect(connection.state.value).toBe('online')
+    expect(connection.restarting.value).toBe(false)
+    fake.last('status').drop(1001)
+    expect(connection.restarting.value, 'a later loss is a loss').toBe(false)
+  })
+
+  it('is Restarting from a loss already under way, and is Lost alone once the restart lapses', async () => {
+    const { connection, fake, opens, says } = connecting(document(API_VERSION))
+    connection.start()
+    await opens()
+    says()
+    fake.last('status').drop(1001)
+    connection.expectRestart()
+    expect(connection.restarting.value).toBe(true)
+    await vi.advanceTimersByTimeAsync(RESTART_WITHIN - 1)
+    expect(connection.restarting.value).toBe(true)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(connection.restarting.value).toBe(false)
+    expect(connection.state.value).toBe('lost')
+  })
+
+  it("expects no restart past its time when the server didn't go away", async () => {
+    const { connection, fake, opens, says } = connecting(document(API_VERSION))
+    connection.start()
+    await opens()
+    says()
+    connection.expectRestart()
+    for (let s = 0; s < RESTART_WITHIN; s += 1_000) {
+      await vi.advanceTimersByTimeAsync(1_000)
+      says()
+    }
+    fake.last('status').drop(1001)
+    expect(connection.state.value).toBe('lost')
+    expect(connection.restarting.value).toBe(false)
+    // Expected again, its time starts again.
+    connection.expectRestart()
+    expect(connection.restarting.value).toBe(true)
+    await vi.advanceTimersByTimeAsync(RESTART_WITHIN / 2)
+    connection.expectRestart()
+    await vi.advanceTimersByTimeAsync(RESTART_WITHIN / 2)
+    expect(connection.restarting.value).toBe(true)
   })
 
   it('is Lost when no server answers at all, after 3 s', () => {

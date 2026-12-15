@@ -9,6 +9,9 @@
 //!   back within [`CONFIRM_WITHIN`], once; only then do the commands run.
 //! - **A dry run** goes through both steps and logs each command instead of running it. A
 //!   request asks for one, or the server makes every request one (`[power] dry_run`).
+//! - **A hardware job** queued or running refuses a request, and its confirmation, naming the
+//!   job, unless the request is forced (P4.11d): an action would cut it short. A dry run is
+//!   refused too, so that it shows what the action would meet.
 //! - **The runner** runs a command: [`Spawn`], in the server binary; [`Refuse`], which refuses
 //!   every one, in the servers tests and examples build.
 //!
@@ -26,6 +29,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 use teta_wot::prelude::*;
 use tetera_core::{Error, Result, UtcTime};
+use tetera_jobs::{Job, JobKind, JobService};
 
 /// How long a request waits for its confirmation.
 pub const CONFIRM_WITHIN: Duration = Duration::from_secs(30);
@@ -315,6 +319,7 @@ struct Pending {
     token: String,
     action: PowerAction,
     dry_run: bool,
+    force: bool,
     made: Instant,
 }
 
@@ -380,7 +385,21 @@ impl Power {
 
     /// The same, made at `now`.
     pub fn request_at(&self, action: PowerAction, dry_run: bool, now: Instant) -> Result<Request> {
+        self.request_during(action, dry_run, false, &[], now)
+    }
+
+    /// The same, made at `now` while the jobs `hardware` are queued or running: refused, naming
+    /// them, unless `force`.
+    pub fn request_during(
+        &self,
+        action: PowerAction,
+        dry_run: bool,
+        force: bool,
+        hardware: &[Job],
+        now: Instant,
+    ) -> Result<Request> {
         let dry_run = dry_run || self.options.dry_run;
+        guard(action, force, hardware)?;
         let token = token()?;
         {
             let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
@@ -389,6 +408,7 @@ impl Power {
                 token: token.clone(),
                 action,
                 dry_run,
+                force,
                 made: now,
             });
         }
@@ -415,6 +435,13 @@ impl Power {
 
     /// The same, confirmed at `now`.
     pub fn confirm_at(&self, token: &str, now: Instant) -> Result<Outcome> {
+        self.confirm_during(token, &[], now)
+    }
+
+    /// The same, confirmed at `now` while the jobs `hardware` are queued or running: refused,
+    /// naming them, unless its request was forced. A job may have started since the request.
+    /// The request is taken all the same, so it must be asked for again.
+    pub fn confirm_during(&self, token: &str, hardware: &[Job], now: Instant) -> Result<Outcome> {
         let found = {
             let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
             pending.retain(|p| waiting(p, now));
@@ -428,6 +455,7 @@ impl Power {
                 CONFIRM_WITHIN.as_secs()
             )));
         };
+        guard(request.action, request.force, hardware)?;
         let action = request.action.name();
         let commands = self.options.commands(request.action);
         let mut output = Vec::new();
@@ -454,6 +482,38 @@ impl Power {
     }
 }
 
+/// Refuses `action` while the jobs `hardware` are queued or running, naming each, unless
+/// `force`, when it warns that it goes on regardless.
+fn guard(action: PowerAction, force: bool, hardware: &[Job]) -> Result<()> {
+    if hardware.is_empty() {
+        return Ok(());
+    }
+    let named = hardware
+        .iter()
+        .map(|job| format!("{} ({}, job {})", job.name, job.state.name(), job.id))
+        .collect::<Vec<_>>()
+        .join(", ");
+    if force {
+        tracing::warn!(
+            action = action.name(),
+            "power: {action} forced while hardware jobs are queued or running: {named}"
+        );
+        return Ok(());
+    }
+    tracing::info!(
+        action = action.name(),
+        "power: {action} refused while hardware jobs are queued or running: {named}"
+    );
+    let (jobs, them) = if hardware.len() == 1 {
+        ("a hardware job is", "it")
+    } else {
+        ("hardware jobs are", "them")
+    };
+    Err(Error::busy(format!(
+        "{action} is refused while {jobs} queued or running: {named}. Wait for {them} to end, cancel {them}, or force the action"
+    )))
+}
+
 /// Whether `p`, made when it was, still waits at `now`.
 fn waiting(p: &Pending, now: Instant) -> bool {
     now.saturating_duration_since(p.made) < CONFIRM_WITHIN
@@ -472,6 +532,7 @@ fn token() -> Result<String> {
 #[derive(Thing)]
 pub struct PowerThing {
     power: OnceLock<Arc<Power>>,
+    jobs: OnceLock<Arc<JobService>>,
 }
 
 impl PowerThing {
@@ -480,6 +541,13 @@ impl PowerThing {
             .get()
             .cloned()
             .ok_or_else(|| Error::busy("the power actions haven't started"))
+    }
+
+    /// The hardware jobs queued and running now, oldest first.
+    fn hardware(&self) -> Vec<Job> {
+        let mut jobs = self.jobs.get().map(|j| j.active()).unwrap_or_default();
+        jobs.retain(|job| job.kind == JobKind::Hardware);
+        jobs
     }
 }
 
@@ -492,7 +560,12 @@ impl PowerThing {
             .server()
             .service::<Power>()
             .context("the server has no power actions")?;
+        let jobs = ctx
+            .server()
+            .service::<JobService>()
+            .context("the server has no job service")?;
         let _ = self.power.set(power);
+        let _ = self.jobs.set(jobs);
         Ok(())
     }
 
@@ -507,24 +580,29 @@ impl PowerThing {
 
     /// Asks for `action`, `restart_service`, `restart_wsl`, `reboot` or `shutdown`, a dry run
     /// if `dry_run`: the request, its token, the commands it would run, and when it expires.
-    /// Nothing runs until `confirm` gives the token back, within 30 s.
+    /// Nothing runs until `confirm` gives the token back, within 30 s. Refused while a hardware
+    /// job is queued or running, naming it, unless `force`.
     #[action(global_lock = false)]
     async fn request(
         &self,
         action: PowerAction,
         #[param(default)] dry_run: bool,
+        #[param(default)] force: bool,
     ) -> Result<Request, ActionError> {
+        let hardware = self.hardware();
         self.power()
-            .and_then(|p| p.request(action, dry_run))
+            .and_then(|p| p.request_during(action, dry_run, force, &hardware, Instant::now()))
             .map_err(error::action)
     }
 
     /// Confirms the request `token` names, within 30 s of it, once: runs its commands, or for
-    /// a dry run logs them. Its outcome: the commands, and each one's output.
+    /// a dry run logs them. Its outcome: the commands, and each one's output. Refused, the
+    /// request taken, if a hardware job is queued or running now, unless the request was forced.
     #[action(global_lock = false)]
     async fn confirm(&self, token: String) -> Result<Outcome, ActionError> {
         let power = self.power().map_err(error::action)?;
-        tokio::task::spawn_blocking(move || power.confirm(&token))
+        let hardware = self.hardware();
+        tokio::task::spawn_blocking(move || power.confirm_during(&token, &hardware, Instant::now()))
             .await
             .map_err(|e| ActionError::from(anyhow::Error::new(e)))?
             .map_err(error::action)

@@ -12,7 +12,7 @@ describe("power's two steps", () => {
     expect(request).toMatchObject({ token: 'token-1', dry_run: true })
     expect(await confirmPower(api, request)).toMatchObject({ dry_run: true, output: [] })
     expect(sent()).toEqual([
-      ['/power/request', { action: 'restart_service', dry_run: false }],
+      ['/power/request', { action: 'restart_service', dry_run: false, force: false }],
       ['/power/confirm', { token: 'token-1' }],
     ])
     world.refusesConfirm = 'not_found: the request has expired'

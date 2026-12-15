@@ -3204,6 +3204,82 @@
           "synchronous": false
         }
       }
+    },
+    "power": {
+      "id": "urn:uuid:49fb1c59-3818-53c4-8c95-4cf56dd2dce4",
+      "title": "PowerThing",
+      "description": "The power actions.",
+      "forms": [
+        {
+          "href": "/power/properties",
+          "op": ["readallproperties"]
+        },
+        {
+          "href": "/power/actions",
+          "op": ["queryallactions"]
+        }
+      ],
+      "properties": {
+        "actions": {
+          "description": "Each action, what it does and the commands it runs; whether the server makes every\nrequest a dry run; and how long a request waits for its confirmation.",
+          "title": "Each action, what it does and the commands it runs; whether the server makes every",
+          "writeOnly": false,
+          "readOnly": true,
+          "type": "object",
+          "forms": [
+            {
+              "href": "/power/actions",
+              "op": ["readproperty"]
+            }
+          ]
+        }
+      },
+      "actions": {
+        "confirm": {
+          "description": "Confirms the request `token` names, within 30 s of it, once: runs its commands, or for\na dry run logs them. Its outcome: the commands, and each one's output. Refused, the\nrequest taken, if a hardware job is queued or running now, unless the request was forced.",
+          "title": "Confirms the request `token` names, within 30 s of it, once: runs its commands, or for",
+          "forms": [
+            {
+              "href": "/power/confirm",
+              "op": ["invokeaction"]
+            },
+            {
+              "href": "/action_invocations/{id}",
+              "op": ["queryaction", "cancelaction"]
+            }
+          ],
+          "uriVariables": {
+            "id": {
+              "title": "Invocation ID",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "synchronous": false
+        },
+        "request": {
+          "description": "Asks for `action`, `restart_service`, `restart_wsl`, `reboot` or `shutdown`, a dry run\nif `dry_run`: the request, its token, the commands it would run, and when it expires.\nNothing runs until `confirm` gives the token back, within 30 s. Refused while a hardware\njob is queued or running, naming it, unless `force`.",
+          "title": "Asks for `action`, `restart_service`, `restart_wsl`, `reboot` or `shutdown`, a dry run",
+          "forms": [
+            {
+              "href": "/power/request",
+              "op": ["invokeaction"]
+            },
+            {
+              "href": "/action_invocations/{id}",
+              "op": ["queryaction", "cancelaction"]
+            }
+          ],
+          "uriVariables": {
+            "id": {
+              "title": "Invocation ID",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "synchronous": false
+        }
+      }
     }
   }
 }

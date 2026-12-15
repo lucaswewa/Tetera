@@ -107,7 +107,7 @@ describe('a dialog', () => {
 })
 
 describe('an alert dialog', () => {
-  const remove = (danger: boolean) =>
+  const remove = (danger: boolean, disabled?: boolean) =>
     page((open, told) =>
       h(AlertDialog, {
         open: open.value,
@@ -116,6 +116,7 @@ describe('an alert dialog', () => {
         description: 'It cannot be undone.',
         confirm: 'Delete',
         danger,
+        disabled,
         onConfirm: () => told.push('confirm'),
       }),
     )
@@ -155,5 +156,16 @@ describe('an alert dialog', () => {
     expect(it.open.value).toBe(false)
     expect(it.told).toEqual([])
     expect(document.activeElement).toBe(it.opener)
+  })
+
+  it("can't be confirmed while disabled, and stays open", async () => {
+    const it = remove(true, true)
+    await it.press()
+    expect(buttons(it)[1]?.disabled).toBe(true)
+    buttons(it)[1]?.click()
+    await flushPromises()
+    expect(it.told).toEqual([])
+    expect(it.open.value).toBe(true)
+    expect(buttons(it)[0]?.disabled).toBe(false)
   })
 })

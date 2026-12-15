@@ -25,7 +25,8 @@ import { TABS, tabNamed, type TabName } from './tabs'
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
-const state = useConnection().state
+const connection = useConnection()
+const state = connection.state
 const away = useAway(() => state.value)
 
 const tab = computed(() => tabNamed(route.meta.tab ?? route.name))
@@ -128,7 +129,7 @@ onBeforeUnmount(() => {
     </nav>
     <StatusPanel v-if="panelOpen" :id="PANEL" @close="closePanel" />
     <main ref="main" class="content" tabindex="-1">
-      <ServerAway v-if="away" :lost="state === 'lost'" />
+      <ServerAway v-if="away" :lost="state === 'lost'" :restarting="connection.restarting.value" />
       <div v-show="!away" ref="area" class="area">
         <TabBoundary
           :key="String(route.name)"

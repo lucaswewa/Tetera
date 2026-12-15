@@ -4607,7 +4607,8 @@ export interface paths {
          * @description ## Confirms the request `token` names, within 30 s of it, once: runs its commands, or for
          *
          *     Confirms the request `token` names, within 30 s of it, once: runs its commands, or for
-         *     a dry run logs them. Its outcome: the commands, and each one's output.
+         *     a dry run logs them. Its outcome: the commands, and each one's output. Refused, the
+         *     request taken, if a hardware job is queued or running now, unless the request was forced.
          *
          *     ## Important note
          *
@@ -4639,7 +4640,8 @@ export interface paths {
          *
          *     Asks for `action`, `restart_service`, `restart_wsl`, `reboot` or `shutdown`, a dry run
          *     if `dry_run`: the request, its token, the commands it would run, and when it expires.
-         *     Nothing runs until `confirm` gives the token back, within 30 s.
+         *     Nothing runs until `confirm` gives the token back, within 30 s. Refused while a hardware
+         *     job is queued or running, naming it, unless `force`.
          *
          *     ## Important note
          *
@@ -10526,6 +10528,8 @@ export interface components {
             action: "restart_service" | "restart_wsl" | "reboot" | "shutdown";
             /** @default false */
             dry_run: boolean;
+            /** @default false */
+            force: boolean;
         };
         /** @description A request, waiting for its confirmation. */
         power_request_output: {

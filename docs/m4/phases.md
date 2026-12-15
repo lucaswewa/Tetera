@@ -3712,6 +3712,7 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 | ADRs | — |
 | Gates | G1, G1w |
 | First estimate | code 300 (the server's part 50: refused during a hardware job, unless forced; the tab 250) · tests 350 (the server's 50; units 100; specs 200) · examples 0 · docs-as-code 0 · glue 0 = **650** (845 at ×1.3) |
+| Second estimate | code 495 (the server's guard 50: refused while a hardware job is queued or running, named, at the request and again at the confirmation, unless forced; `api/power.ts` 25; the connection expecting a restart, and the shell's words for it, 55; the Power tab 280; its model 40; the restart banner expecting its restart 5; strings 40) · tests 795 (the server's 80; units 330; the units' server for power 70; the power Thing's description recorded 60; specs 230, with the fixture's stand-in `systemctl`; pictures 25) · examples 0 · docs-as-code 0 · glue 0 = **1,290** (1,677 at ×1.3) |
 
 **Goal.** The service, WSL and the PC restarted or shut down from the app, each confirmed, and the app back by itself after a restart: Checkpoint G.
 

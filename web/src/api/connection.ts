@@ -4,6 +4,11 @@
  * socket closes, and Online again at the next; Waiting before the first. Each time the socket
  * opens, the server's API version is read from its document: Mismatch when it isn't the one
  * the app's types were made from.
+ *
+ * A restart the app asked for (P4.11d) is expected: once the server goes away, the connection is
+ * Restarting as well as Lost, until it is heard again. Its state stays as it was, so whatever
+ * reads Lost reads it still; only what the shell says changes. An expectation lapses
+ * `RESTART_WITHIN` after it is made: a server not back by then is Lost alone.
  */
 import { inject, readonly, shallowRef, type InjectionKey, type Ref } from 'vue'
 import type { Api } from './client'
@@ -12,6 +17,9 @@ import { API_VERSION } from './version'
 
 /** How long the connection may go without a message before it is Lost, ms. */
 export const SILENCE = 3_000
+
+/** How long a restart the app asked for is expected, ms: the server away and back within it. */
+export const RESTART_WITHIN = 120_000
 
 /** The Thing, and its property, whose messages say the server is there. */
 export const HEARD = { thing: 'status', property: 'status' } as const
@@ -32,12 +40,18 @@ export class Connection {
   readonly wanted: string
   readonly #state = shallowRef<ConnectionState>('waiting')
   readonly #version = shallowRef<string | undefined>(undefined)
+  readonly #restarting = shallowRef(false)
   /** Where it stands. */
   readonly state: Readonly<Ref<ConnectionState>> = readonly(this.#state)
   /** The server's API version, once read. */
   readonly version: Readonly<Ref<string | undefined>> = readonly(this.#version)
+  /** Whether the server is away for a restart the app asked for. */
+  readonly restarting: Readonly<Ref<boolean>> = readonly(this.#restarting)
   #heard = false
   #lost = false
+  /** Whether a restart is expected, until the server is heard again after going away. */
+  #expecting = false
+  #lapse: ReturnType<typeof setTimeout> | undefined
   #silence: ReturnType<typeof setTimeout> | undefined
   #reading: AbortController | undefined
   #leave: (() => void) | undefined
@@ -68,7 +82,24 @@ export class Connection {
     this.#leave?.()
     this.#leave = undefined
     clearTimeout(this.#silence)
+    clearTimeout(this.#lapse)
     this.#reading?.abort()
+  }
+
+  /** Expects the server to go away and come back, as a restart the app asked for does: it is
+   * Restarting while it is away, for no longer than `RESTART_WITHIN`. */
+  expectRestart(): void {
+    this.#expecting = true
+    this.#restarting.value = this.#lost
+    clearTimeout(this.#lapse)
+    this.#lapse = setTimeout(() => this.#expected(), RESTART_WITHIN)
+  }
+
+  /** No restart is expected now: one that has come back, or lapsed. A lapse still to come
+   * then changes nothing. */
+  #expected(): void {
+    this.#expecting = false
+    this.#restarting.value = false
   }
 
   /** Waits for the next message, for no longer than `SILENCE`. */
@@ -78,6 +109,7 @@ export class Connection {
   }
 
   #heardFrom(): void {
+    if (this.#restarting.value) this.#expected()
     this.#heard = true
     this.#lost = false
     this.#listen()
@@ -87,6 +119,7 @@ export class Connection {
   #lose(): void {
     clearTimeout(this.#silence)
     this.#lost = true
+    if (this.#expecting) this.#restarting.value = true
     this.#show()
   }
 

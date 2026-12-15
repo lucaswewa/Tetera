@@ -82,6 +82,7 @@ async function shell(
   listed: Job[] = [],
 ) {
   const state = shallowRef<ConnectionState>(first)
+  const restarting = shallowRef(false)
   const fake = fakeSockets()
   const router = createAppRouter(createMemoryHistory())
   const pinia = createPinia()
@@ -90,7 +91,7 @@ async function shell(
     global: {
       plugins: [router, createStrings(), pinia],
       provide: {
-        [CONNECTION as symbol]: { state, start: () => undefined },
+        [CONNECTION as symbol]: { state, start: () => undefined, restarting },
         [API as symbol]: server(listed),
         [SOCKETS as symbol]: fake.sockets,
         [PREVIEWS as symbol]: fakePreviews().previews,
@@ -105,7 +106,7 @@ async function shell(
   })
   const heading = () => wrapper.find('main h1')
   const alert = () => wrapper.find('[role="alert"]')
-  return { wrapper, router, pinia, state, fake, heading, alert }
+  return { wrapper, router, pinia, state, restarting, fake, heading, alert }
 }
 
 /** Presses a key where `on` is, as the keyboard would. */
@@ -234,6 +235,24 @@ describe('the shell', () => {
     expect(wrapper.get('main input').isVisible()).toBe(true)
     expect((wrapper.get('main input').element as HTMLInputElement).value).toBe('typed')
     expect(control.mounts()).toBe(1)
+  })
+
+  it('says the server is restarting while it is away for a restart the app asked for', async () => {
+    const { state, restarting, heading, wrapper } = await shell('/control')
+    vi.useFakeTimers()
+    state.value = 'lost'
+    restarting.value = true
+    await nextTick()
+    vi.advanceTimersByTime(AWAY_AFTER)
+    await nextTick()
+    expect(heading().text()).toBe(en.shell.away.restartingTitle)
+    expect(wrapper.get('main').text()).toContain(en.shell.away.restarting)
+    expect(wrapper.get('main').text()).not.toContain(en.shell.away.lost)
+    expect(wrapper.get('[role="status"]').text()).toBe('The server: Restarting')
+    restarting.value = false
+    await nextTick()
+    expect(heading().text()).toBe(en.shell.away.title)
+    expect(wrapper.get('main').text()).toContain(en.shell.away.lost)
   })
 
   it("puts the focus on the page's heading, not the hidden tab's, while the server is away", async () => {
