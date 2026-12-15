@@ -1,7 +1,7 @@
 //! The app's side of the gates (P4.01a, ADR-0035): where it is, and whether its `node_modules`
 //! must be made again from the lock before its checks run; and Playwright's suites beside the
 //! specs, each run on its own: the checkpoints' workflows (P4.12a), the main ones in Firefox, and
-//! axe on every route and dialog (P4.12a′).
+//! axe on every route and dialog (P4.12a′), and the tabs' baselines (P4.12b).
 
 use crate::app::Cmd;
 use crate::{e2e, exec, stress};
@@ -33,7 +33,7 @@ pub struct Suite {
 }
 
 /// The suites, in G3's order.
-pub const SUITES: [Suite; 3] = [
+pub const SUITES: [Suite; 4] = [
     Suite {
         name: "workflows",
         script: "e2e:workflows",
@@ -52,6 +52,12 @@ pub const SUITES: [Suite; 3] = [
         script: "e2e:axe",
         about: "axe on every route and every dialog, in both themes (P4.12a′)",
         limit_secs: 900,
+    },
+    Suite {
+        name: "baselines",
+        script: "e2e:baselines",
+        about: "each tab's picture in each theme, against the one kept (P4.12b)",
+        limit_secs: 600,
     },
 ];
 
@@ -280,7 +286,7 @@ mod tests {
     #[test]
     fn each_suite_is_its_own_projects_script() {
         let names: Vec<&str> = SUITES.iter().map(|suite| suite.name).collect();
-        assert_eq!(names, ["workflows", "firefox", "axe"]);
+        assert_eq!(names, ["workflows", "firefox", "axe", "baselines"]);
         for suite in SUITES {
             assert_eq!(suite.script, format!("e2e:{}", suite.name));
             assert_eq!(suite_named(suite.name), Some(suite));

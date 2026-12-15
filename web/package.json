@@ -19,8 +19,10 @@
     "e2e:workflows": "playwright test --project=workflows",
     "e2e:firefox": "playwright test --project=firefox",
     "e2e:axe": "playwright test --project=axe",
+    "e2e:baselines": "playwright test --project=baselines",
     "screenshots": "node e2e/screenshots.ts",
     "latency": "node e2e/latency.ts",
+    "budgets": "node e2e/budgets.ts",
     "api:generate": "node scripts/api.ts generate",
     "api:check": "node scripts/api.ts check"
   },

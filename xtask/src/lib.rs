@@ -1,6 +1,7 @@
 //! Tetera's workspace tasks, run as `cargo xtask <task>`:
 //!
 //! - `layering` checks the layer rules of ADR-0005;
+//! - `links` checks the relative links and anchors in the repository's Markdown (P4.12b);
 //! - `gate <quick|phase|checkpoint|milestone>` runs a local gate of plan §8;
 //! - `mutants` runs cargo-mutants with each mutant built from clean, safe from WSL's clock;
 //! - `ext` runs the extension kit, `tetera-kit` (P2.08a);
@@ -26,6 +27,7 @@ pub mod exec;
 pub mod gate;
 pub mod layering;
 pub mod licences;
+pub mod links;
 pub mod metadata;
 pub mod mutants;
 pub mod perf;

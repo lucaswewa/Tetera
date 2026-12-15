@@ -2,7 +2,7 @@
 
 use crate::gate::{Level, Options};
 use crate::metadata::Metadata;
-use crate::{advisories, app, doctor, layering, licences, mutants, perf, runner, soak, web};
+use crate::{advisories, app, doctor, layering, licences, links, mutants, perf, runner, soak, web};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -12,6 +12,7 @@ usage: cargo xtask <task>
 
 tasks:
   layering                  check the layer rules (ADR-0005)
+  links                     check the relative links and anchors in the Markdown (P4.12b)
   gate <level> [options]    run a local gate (plan §8):
                               quick (G0)       the changed packages: fmt, layering, clippy, unit tests;
                                                the app in web/: its lint, types and tests
@@ -39,6 +40,7 @@ tasks:
                             server and the app's build, each made first (G3's step)
   web firefox               Checkpoints E's and F's workflows in Firefox, the same way (G3's)
   web axe                   axe on every route and every dialog, in both themes (G3's)
+  web baselines             each tab's picture in each theme, against the one kept (G3's)
   app [options]             build the app and serve it from the release server, with
                             configs/tetera.toml, at http://localhost:8310/:
       --port <port>         another port
@@ -46,7 +48,9 @@ tasks:
       --smoke               the debug server on a port of its own: the page and each file
                             it names loaded, their types checked, then stopped
   doctor                    check this machine's tools, disk and memory
-  perf                      run the budget examples, and write docs/performance/m2-baseline.md
+  perf [--app]              run the budget examples and the app's measures against the release
+                            server, and write docs/performance/m4-baseline.md; with --app, the
+                            app's alone, and no baseline written
   soak [options]            the release server under load, watched for growth:
       --hours <h>           how long (default 1); or --minutes <m>
       --every <s>           seconds between samples (default 10)
@@ -69,6 +73,16 @@ pub fn run(args: &[String]) -> Result<bool, String> {
             }
             Ok(found.is_empty())
         }
+        Some("links") => {
+            let found = links::check_workspace(&cwd)?;
+            if found.is_empty() {
+                println!("The Markdown's links hold.");
+            }
+            for line in &found {
+                println!("{line}");
+            }
+            Ok(found.is_empty())
+        }
         Some("gate") => runner::run(&parse_gate(&args[1..])?),
         Some("mutants") => mutants::run(&cwd, &args[1..]),
         Some("doctor") => doctor::run(&cwd),
@@ -84,11 +98,11 @@ pub fn run(args: &[String]) -> Result<bool, String> {
                 Some(Web::Advisories) => advisories::run(&root),
                 Some(Web::Suite(suite)) => web::run_suite(&root, suite),
                 None => Err(format!(
-                    "usage: cargo xtask web <licences|advisories|workflows|firefox|axe>\n\n{USAGE}"
+                    "usage: cargo xtask web <licences|advisories|workflows|firefox|axe|baselines>\n\n{USAGE}"
                 )),
             }
         }
-        Some("perf") => perf::run(&cwd),
+        Some("perf") => perf::run(&cwd, perf::parse_args(&args[1..])?),
         Some("soak") => soak::run(&cwd, &soak::parse(&args[1..])?),
         Some("help" | "--help" | "-h") => {
             print!("{USAGE}");

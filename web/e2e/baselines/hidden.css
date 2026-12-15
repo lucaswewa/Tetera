@@ -1,0 +1,4 @@
+/* Hidden in every baseline (P4.12b): the notices, which come and go with the server's status. */
+.notice {
+  visibility: hidden !important;
+}

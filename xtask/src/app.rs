@@ -266,7 +266,7 @@ const STOP: Duration = Duration::from_secs(30);
 
 /// Starts `cmd` and waits for its listening line: the server and its address. Its standard
 /// output goes on to the terminal when `echo` says so, the line included.
-fn start(cmd: &Cmd, echo: bool) -> Result<(Child, String), String> {
+pub(crate) fn start(cmd: &Cmd, echo: bool) -> Result<(Child, String), String> {
     let mut child = cmd
         .command()
         .stdin(Stdio::null())
@@ -307,7 +307,7 @@ pub fn listening(line: &str) -> Option<&str> {
 
 /// Stops `child` by its id, as a service manager does, then kills it if it hasn't stopped
 /// within [`STOP`]: how it ended, if it could be waited for.
-fn stop(child: &mut Child) -> Option<ExitStatus> {
+pub(crate) fn stop(child: &mut Child) -> Option<ExitStatus> {
     let _ = Command::new("kill")
         .args(["-TERM", &child.id().to_string()])
         .status();

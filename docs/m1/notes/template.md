@@ -2,7 +2,7 @@
 
 - **Status:** In review | Done
 - **Branch / pull request:** `m1/pN.NN-short-name`
-- **Spec:** [phases.md](../phases.md#…)
+- **Spec:** [phases.md](../phases.md), at the phase's heading: `../phases.md#p1xx-…`
 - **Size:** estimated (code / tests / examples / docs-as-code / glue) → measured
 
 ## Summary
