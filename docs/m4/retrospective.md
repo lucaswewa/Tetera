@@ -147,7 +147,7 @@ Each phase's second estimate, made before its code, against the lines that it ad
 - **Estimates,** at ×1.37; see above.
 - **Tests that fail by chance** stopped gates again, most under the stress runs' load: WSL's clock steps (R11) made the status *Degraded* mid-test, and its notice covered a control; a notice closed as another came; two latency tests and a clock test. Each was mended where found, or offered to the owner as a task.
 - **The live view slows after a capture,** found at the close: after one burst, or after a page's Start and Stop, the server takes some 20 ms more for each preview frame, and the view draws 80% of the camera's frames, until the server is started again (P4.12b's notes). Offered as a task.
-- **The soak's first raster failed** in both of the close's G3 runs: the simulated camera took 13.8 s to render the frame exposed during the stage's long move to it, past the scan's 10 s. M3's code does the same on this PC today. The soak now moves the stage there first; the simulator's cost is offered as a task.
+- **The soak's first raster failed** in two of the close's G3 runs: the simulated camera took 13.8 s to render the frame exposed during the stage's long move to it, past the scan's 10 s. M3's code does the same on this PC today, its GPU slower than a week ago. The soak now moves the stage there first; the simulator's cost is offered as a task.
 - **What the page loads first is 128 kB,** over its budget of 100, as vue-i18n compiles the strings as the app runs. Precompiling them needs a build plugin, not yet put to the owner.
 - **Advisories:** two on `glob` 7.2.3, under VTK.js's `shelljs`, are ignored until 2026-12-21 with the owner's word; it can't move with VTK.js as it is. Three on `serde_json` are ignored until the same day, when 1.0.157 is two weeks old.
 - **The disk filled again:** a G2's fresh clone takes some 100 GB; each is removed after it.
@@ -161,20 +161,21 @@ Each phase's second estimate, made before its code, against the lines that it ad
 | What the page loads first, gzipped | ≤ 100 kB | 128 kB, explained |
 | Its largest chunk, gzipped | ≤ 300 kB | 244 kB, VTK.js's |
 | All of it, gzipped | ≤ 1,200 kB | 728 kB |
-| The first frame after opening the Control tab | ≤ 2 s | 238 ms |
+| The first frame after opening the Control tab | ≤ 2 s | 231 ms |
 | A full-screen view never seen in deep zoom, sharp | ≤ 150 ms | 54 ms |
-| The live view's share of the camera's frames | ≥ 95% | 97%; 80% after a capture, explained |
-| Exposure end to the page's paint, the 95th percentile | ≤ 100 ms | 78 ms |
+| The live view's share of the camera's frames | ≥ 95% | 98%; 84% after a capture, explained |
+| Exposure end to the page's paint, the 95th percentile | ≤ 100 ms | 50.5 ms |
 
-MILESTONES
+The earlier milestones' 23 budgets still hold: 21 are met, and two missed and explained, the simulated camera's full frame on the GPU, still and while jogging. The still frame took 49 ms, against its 40, where M2 and M3 measured 32.9 and 26.9: M3's own example, built from its close, takes 48 ms on this PC today, so the GPU is slower, not the code; under load it held mostly at 780 MHz of its 2,100 ([P4.12b's notes](notes/P4.12b-the-close.md#design-notes-and-deviations-from-the-plan)). The camera keeps its rate. Nuclei at 20× took 16.9 s of its 20, against M3's 13.1.
 
-**A long run:** SOAK
+**A long run:** in an hour, 122 cycles of a capture, a batch, a z-scan, an extension's workflow, and a raster scan of 2 × 2 tiles stitched ran, and none failed. 10,911 frames came through a Rust and a Python node; the Python worker was killed 29 times, and served again each time. The preview's client got 13,433 frames. Nothing grew, and the status, read 3,589 times, never reached Fault. Two runs before it failed their first cycle alone, on the simulated camera's slow frame across a long move ([P4.12b's notes](notes/P4.12b-the-close.md#gate)).
 
 ## What later milestones inherit
 
 - **Before or with M5:**
   - the live view after a capture, or after the camera is stopped and started from a page, back to its rate;
   - the simulated camera's frame across a long move, some 14 s to render the first time; the soak moves its stage to its raster's place before its cycles meanwhile;
+  - the GPU of this PC, slower than at M3's close, its clock mostly at 780 MHz of its 2,100 under load: Windows' power settings, the owner's to look at;
   - a frame's default look by its bits, so that a 12-bit frame kept in 16 bits isn't dark in the viewer or a report;
   - a halt during homing, which reports itself failed;
   - the crop's schema, whose minimum says 0 where it means 1;
