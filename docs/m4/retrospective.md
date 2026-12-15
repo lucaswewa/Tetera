@@ -27,8 +27,8 @@ The server grew with it: an OpenAPI document the app's client is generated from,
 | Crates | 17 | 18 |
 | Tests in Rust | 1,679 | 1,909 |
 | Tests in Python | 130 | 130 |
-| The app's unit tests | — | VITEST |
-| The app's end-to-end tests | — | E2E |
+| The app's unit tests | — | 1,777 |
+| The app's end-to-end tests | — | 401: 279 specs, 6 workflows, 4 in Firefox, 96 of axe, 16 baselines |
 | Examples | 64 | 66 |
 | Decision records (ADRs) | 34 | 44 |
 
