@@ -370,7 +370,7 @@ mod tests {
             (fake.camera, fake.stage),
             (CameraDriver::Fake, StageDriver::Virtual)
         );
-        assert!(!fake.all_virtual() && fake.any_virtual());
+        assert!(!fake.all_virtual());
         // The driver not in this build is refused at start, by the instrument, not here.
         assert_eq!(
             devices("[camera]\ndriver = \"tucsen\"").camera,

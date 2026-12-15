@@ -540,11 +540,6 @@ impl Devices {
         self.camera == CameraDriver::Virtual && self.stage == StageDriver::Virtual
     }
 
-    /// Whether any device is the simulator's.
-    pub fn any_virtual(&self) -> bool {
-        self.camera == CameraDriver::Virtual || self.stage == StageDriver::Virtual
-    }
-
     /// The devices that aren't the simulator's, each named with its driver, for what they
     /// rule out.
     fn not_virtual(&self) -> Vec<String> {
@@ -1353,6 +1348,12 @@ pub(crate) mod tests {
         )
         .unwrap();
         assert_eq!(i.camera.capabilities().model, "Tetera fake camera");
+        assert_eq!(i.devices().camera, CameraDriver::Fake);
+        assert_eq!(
+            i.previews.kind(),
+            tetera_compute::BackendKind::Cpu,
+            "as asked"
+        );
         assert!(i.virtual_camera().is_none() && i.virtual_light().is_none());
         let stage = i.virtual_stage().expect("the virtual stage");
         assert!(Arc::ptr_eq(stage.clock(), &i.clock), "one clock");
@@ -1379,6 +1380,11 @@ pub(crate) mod tests {
         );
         let all = instrument();
         assert_eq!(all.devices(), Devices::default());
+        assert_eq!(
+            all.previews.kind(),
+            tetera_compute::BackendKind::Cpu,
+            "the previews where the camera renders"
+        );
         assert!(all.virtual_camera().is_some() && all.virtual_light().is_some());
         assert_eq!(all.describe()["simulated"], true);
     }
@@ -1408,6 +1414,24 @@ pub(crate) mod tests {
             "a ground truth",
         );
         assert_eq!((i.sample(), i.target()), (None, None));
+    }
+
+    #[test]
+    fn the_devices_are_the_drivers_their_tables_name() {
+        let named = Devices::from_tables(
+            &CameraTable {
+                driver: CameraDriver::Fake,
+            },
+            &StageTable::default(),
+        );
+        assert_eq!(
+            (named.camera, named.stage),
+            (CameraDriver::Fake, StageDriver::Virtual)
+        );
+        assert!(!named.all_virtual());
+        let none = Devices::from_tables(&CameraTable::default(), &StageTable::default());
+        assert!(none.all_virtual());
+        assert_eq!(name(CameraDriver::Tucsen), "tucsen");
     }
 
     #[test]
