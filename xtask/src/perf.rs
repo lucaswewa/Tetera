@@ -676,14 +676,16 @@ pub fn app_config(shipped: &str, root: &Path, dir: &Path) -> Result<String, Stri
     }
 }
 
-/// The app's measures against the server at `address`, in the workspace at `root`: the budgets'
-/// script, then the latency's over 200 frames.
+/// The app's measures against the server at `address`, in the workspace at `root`: the latency's
+/// over 200 frames, then the budgets' script. The latency's first, as the server has just started:
+/// it compares the page's clock with the server's mapping to UTC, which WSL's clock steps move
+/// as the minutes pass (R11), and refuses a verdict when they disagree.
 pub fn app_measures(root: &Path, address: &str) -> Vec<Cmd> {
     let web = root.join(web::DIR);
     let url = format!("http://{address}");
     vec![
-        Cmd::new(web::npm(), &["run", "budgets", "--", &url], &web),
         Cmd::new(web::npm(), &["run", "latency", "--", &url, "200"], &web),
+        Cmd::new(web::npm(), &["run", "budgets", "--", &url], &web),
     ]
 }
 
@@ -916,8 +918,8 @@ mod tests {
         assert_eq!(
             shown,
             [
-                "run budgets -- http://127.0.0.1:41234 in /w/web",
                 "run latency -- http://127.0.0.1:41234 200 in /w/web",
+                "run budgets -- http://127.0.0.1:41234 in /w/web",
             ]
         );
     }

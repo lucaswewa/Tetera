@@ -72,9 +72,9 @@ pub fn links(text: &str) -> Vec<(usize, String)> {
         while let Some(at) = rest.find("](") {
             let after = &rest[at + 2..];
             match inline_target(after) {
-                Some((target, used)) => {
+                Some((target, then)) => {
                     found.push((n + 1, target));
-                    rest = &after[used..];
+                    rest = then;
                 }
                 None => rest = after,
             }
@@ -133,20 +133,22 @@ fn definition(line: &str) -> Option<String> {
     )
 }
 
-/// An inline link's target, from just after its `](`, and how much of `after` it took: up to the
-/// `)` that closes it, parentheses inside balanced, a title after a space dropped.
-fn inline_target(after: &str) -> Option<(String, usize)> {
+/// An inline link's target, from just after its `](`, and the text after it: up to the `)` that
+/// closes it, parentheses inside balanced, a title after a space dropped. Sliced, not counted,
+/// so no offset can be one out unseen: a `)` or `>` left behind can't begin a `](`.
+fn inline_target(after: &str) -> Option<(String, &str)> {
     if let Some(inner) = after.strip_prefix('<') {
-        let end = inner.find('>')?;
-        return Some((inner[..end].to_string(), end + 2));
+        let (target, then) = inner.split_once('>')?;
+        return Some((target.to_string(), then));
     }
     let mut depth = 0usize;
     for (i, c) in after.char_indices() {
         match c {
             '(' => depth += 1,
             ')' if depth == 0 => {
-                let target = after[..i].split_whitespace().next().unwrap_or("");
-                return Some((target.to_string(), i + 1));
+                let (inside, then) = after.split_at(i);
+                let target = inside.split_whitespace().next().unwrap_or("");
+                return Some((target.to_string(), &then[1..]));
             }
             ')' => depth -= 1,
             _ => {}
@@ -180,21 +182,24 @@ fn plain(source: &str) -> String {
         let here = &rest[at..];
         let after = &here[1..];
         match here.as_bytes()[0] {
-            b'[' => match after.find("](").and_then(|close| {
-                inline_target(&after[close + 2..]).map(|(_, used)| (close, close + 2 + used))
-            }) {
-                Some((close, end)) => {
-                    out.push_str(&plain(&after[..close]));
-                    rest = &after[end..];
+            b'[' => match after
+                .split_once("](")
+                .and_then(|(text, link)| inline_target(link).map(|(_, then)| (text, then)))
+            {
+                Some((text, then)) => {
+                    out.push_str(&plain(text));
+                    rest = then;
                 }
                 None => {
                     out.push('[');
                     rest = after;
                 }
             },
-            b'<' => match after.find('>') {
-                Some(end) if after.starts_with(|c: char| c.is_ascii_alphabetic() || c == '/') => {
-                    rest = &after[end + 1..];
+            b'<' => match after.split_once('>') {
+                Some((_, then))
+                    if after.starts_with(|c: char| c.is_ascii_alphabetic() || c == '/') =>
+                {
+                    rest = then;
                 }
                 _ => {
                     out.push('<');
@@ -453,7 +458,8 @@ mod tests {
     fn anchors_are_the_headings_numbered_again_and_those_named() {
         let text = "# Top\n\n## Steps\n\ntext\n\n## Steps\n\nA setext one\n---\n\n\
                     - a list\n---\n\n| a |\n|---|\n\n```\n# not a heading\n```\n\
-                    <a id=\"here\"></a> and <a name=\"there\">\n#nospace\n###### Six ###\n";
+                    <a id=\"here\"></a> and <a name=\"there\">\n#nospace\n###### Six ###\n\
+                    ~~~\n```\n# not one either\n~~~\n   ### Three in\n    # Four in, code\n";
         let found: Vec<_> = anchors(text).into_iter().collect();
         assert_eq!(
             found,
@@ -464,6 +470,7 @@ mod tests {
                 "steps",
                 "steps-1",
                 "there",
+                "three-in",
                 "top"
             ]
         );

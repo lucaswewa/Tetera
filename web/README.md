@@ -85,7 +85,7 @@ npx --no-install playwright test --project=baselines --update-snapshots
 
 ## Its budgets
 
-The app's budgets are measured by `cargo xtask perf`, never by the specs, as timings under the gates' load are noise (ADR-0036's amendment for P4.12b). Its app part starts the release server with a copy of `configs/tetera.toml` on a port of its own, and runs `npm run budgets` and `npm run latency` against it: the bundles gzipped, the first frame after opening the Control tab, a full-screen view never seen in deep zoom, the live view's share of the camera's frames before and after a capture, and exposure to paint. `cargo xtask perf --app` runs that part alone. The figures are in [Milestone 4's baseline](../docs/performance/m4-baseline.md).
+The app's budgets are measured by `cargo xtask perf`, never by the specs, as timings under the gates' load are noise (ADR-0036's amendment for P4.12b). Its app part starts the release server with a copy of `configs/tetera.toml` on a port of its own, and runs `npm run latency`, then `npm run budgets`, against it: the bundles gzipped, the first frame after opening the Control tab, a full-screen view never seen in deep zoom, the live view's share of the camera's frames before and after a capture, and exposure to paint. `cargo xtask perf --app` runs that part alone. The figures are in [Milestone 4's baseline](../docs/performance/m4-baseline.md).
 
 ## Its layers
 
