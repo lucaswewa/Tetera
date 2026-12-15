@@ -44,6 +44,9 @@ export interface Told {
   /** The picture was clicked, not dragged, at this pixel of it, drawn `scale` CSS pixels to one
    * (P4.10b). */
   picked: (at: { x: number; y: number }, scale: number) => void
+  /** Whether the picture shown has its tiles for the view as it is: sharp, by the library's
+   * measure; as it changes, and as a picture is shown (P4.12b, for the app's budgets). */
+  sharp: (now: boolean) => void
 }
 
 /** A layer as it is had: its tiles' requests end with `stop`. */
@@ -69,9 +72,37 @@ type Context = CanvasRenderingContext2D
 /** Deep Zoom's level at which any picture fits a tile: those under it are the same, smaller. */
 const COARSEST = 8
 
-/** How many tiles are asked for at once: fewer than the six calls a browser makes of a server, so
- * that a Halt never waits behind them. */
-const AT_ONCE = 4
+/** How many tiles are asked of the server at once: fewer than the six calls a browser makes of a
+ * server, so that a Halt never waits behind them. */
+export const AT_ONCE = 4
+
+/** How many tiles OpenSeadragon has on their way at once, and starts a frame drawn. In 6.1.1 a
+ * tile is on its way until it is drawn, a frame after it came, so its own limit at `AT_ONCE` asked
+ * four tiles a frame: a view never seen came sharp in 160 to 190 ms, though the server made each
+ * tile in 2 or 3 ms. At sixteen, 38 to 81 ms (P4.12b); the server is still asked `AT_ONCE` at a
+ * time, by the wrapper's turns. */
+export const ON_THEIR_WAY = 16
+
+/** Turns at something, `most` at once: `take` waits for one, and `give` passes it on to the next
+ * waiting, else frees it. Passed on, not freed and taken again, so that none is taken between. */
+export function turns(most: number) {
+  let out = 0
+  const waiting: (() => void)[] = []
+  return {
+    take: (): Promise<void> => {
+      if (out < most) {
+        out++
+        return Promise.resolve()
+      }
+      return new Promise((go) => waiting.push(go))
+    },
+    give: (): void => {
+      const next = waiting.shift()
+      if (next === undefined) out--
+      else next()
+    },
+  }
+}
 
 /** The least side, CSS pixels, a box looked at is drawn at: one smaller is brought nearer. */
 export const SEEN = 64
@@ -106,15 +137,17 @@ export function openDeepZoom(element: HTMLElement, api: Api, told: Told, still: 
     navigatorPosition: 'TOP_RIGHT',
     navigatorAutoFade: false,
     animationTime: still ? 0 : 0.4,
-    imageLoaderLimit: AT_ONCE,
+    imageLoaderLimit: ON_THEIR_WAY,
     // Its default, one tile asked for a frame drawn, takes 0.8 s over the 37 tiles of a view
-    // whose frame is developed already; four take 0.2 to 0.3 s (P4.08b′'s notes).
-    maxTilesPerFrame: AT_ONCE,
+    // whose frame is developed already; four take 0.2 to 0.3 s (P4.08b′'s notes); as many as
+    // are on their way, less again (P4.12b).
+    maxTilesPerFrame: ON_THEIR_WAY,
     maxZoomPixelRatio: 16,
     minZoomImageRatio: 0.5,
     visibilityRatio: 0.5,
     gestureSettingsMouse: { clickToZoom: false, dblClickToZoom: true, flickEnabled: false },
   })
+  const asking = turns(AT_ONCE)
   let shown: Scene | undefined
   let coming: Scene | undefined
   let ahead: AbortController | undefined
@@ -184,7 +217,10 @@ export function openDeepZoom(element: HTMLElement, api: Api, told: Told, still: 
         source.getTileUrl = (level, x, y) => tilePath(picture, level, [x, y])
         // Through the app's own client: a refusal is in the server's words, and one let go ends.
         source.downloadTileStart = (job) => {
-          const had = api.get(job.src, (response) => response.blob(), { signal })
+          const had = asking
+            .take()
+            .then(() => api.get(job.src, (response) => response.blob(), { signal }))
+            .finally(asking.give)
           had.then(
             (blob) => job.finish(blob, null, 'rasterBlob'),
             (e: unknown) => {
@@ -279,6 +315,13 @@ export function openDeepZoom(element: HTMLElement, api: Api, told: Told, still: 
           return
         }
         tell()
+        // The picture's own, not the viewer's: OpenSeadragon 6.1.1 doesn't weigh its pictures
+        // again as one is taken away, and a frame left half drawn would keep it unsharp.
+        const item = first.item!
+        item.addHandler('fully-loaded-change', ({ fullyLoaded }) => {
+          if (scene === shown) told.sharp(fullyLoaded)
+        })
+        told.sharp(item.getFullyLoaded())
         const stop = new AbortController()
         ahead = stop
         const level = first.item!.source.minLevel
