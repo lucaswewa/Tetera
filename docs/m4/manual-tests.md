@@ -460,7 +460,7 @@ Every entry runs in WSL, in `~/repos/Tetera`, on the phase's branch or on `main`
 - [ ] Type 6000 in *Colour temperature, K* — expect the frames bluer. Type 9000 — expect *At most 6500* at the field, and nothing sent.
 - [ ] Switch the light off — expect the frames dark, at the black level; and on again.
 - [ ] `PUT /illumination/on` with `false` — expect both tabs' switches off at once. Turn it on again, at 100 %.
-- [ ] Start a scan (`POST /scan/scan` with a project made first, a z range of 31 planes) — expect, under the title, *The scan job is using the instrument: its controls wait until it ends. Halt still stops the stage.*; the camera's fields, the pad, *Move*, the speed, *Reset*, the objective's chooser and the light's controls disabled; *Halt* not. `PUT /illumination/intensity` with `0.5` — expect a refusal, *busy: scan is using the light, as job …*, and the light unchanged. Cancel the scan — expect the line gone, and the controls back.
+- [ ] Start a scan (`POST /scan/scan` with a project made first, a z range of 31 planes) — expect, under the title, *The scan job is using the instrument: its controls wait until it ends. Halt stops the stage, and cancels this job and any waiting.* (so since P4.07b″); the camera's fields, the pad, *Move*, the speed, *Reset*, the objective's chooser and the light's controls disabled; *Halt* not. `PUT /illumination/intensity` with `0.5` — expect a refusal, *busy: scan is using the light, as job …*, and the light unchanged. Cancel the scan — expect the line gone, and the controls back.
 - [ ] On a fresh page, Tab from the tab's heading — expect, after the stage's *Reset*, the objective's chooser, the light's switch, its intensity and its colour temperature, then *Halt*.
 - [ ] The accessibility tree — expect regions *Objective* and *Light*, the chooser *Fitted* described by its hint, a switch *On*, and two spinbuttons with their ranges.
 - [ ] The browser's console — expect no failed request but the refusal asked for, and only headless Chromium's warnings of a GPU stall due to ReadPixels.
@@ -1339,3 +1339,69 @@ The owner runs this. The agent ran it once at P4.11d, from a script driving Chro
 - [ ] **Broken on purpose, the doctor:** rename `~/.cache/ms-playwright/firefox-1555` to `firefox-1555.away`; `cargo xtask doctor` — expect *MISSING firefox build 1555 isn't installed: `npx playwright install firefox` in web/*, *Something needed now is missing.*, and exit 1. Rename it back — expect *ok*.
 - [ ] **In Firefox:** the debug server on 8318 in a folder of its own, serving `web/dist`. In Firefox on Windows, `http://localhost:8318/#/control`: *Start* — expect the live view drawn. Click the heading, then press 3 — expect the Gallery, its heading focused. Tab to *New project…*, Enter — expect its dialog, the focus in *Its name*; Escape — expect the dialog gone and the focus back on *New project…*. Again in the system's dark theme — expect each legible. Stop the server by its id.
 - **Result:** see [P4.12a′'s notes](notes/P4.12a2-axe-and-firefox.md#manual-test).
+
+## P4.12b: Baselines, budgets, the user's guide, and the close
+
+- **Prerequisites:** `main` after P4.12b; the GPU; port 8318 free.
+- [ ] `cargo xtask web baselines` — expect the debug server, the fixture extensions and the app built, then *16 passed*: each tab in each theme.
+- [ ] Run it twice more — expect *16 passed* each time.
+- [ ] **Broken on purpose, a token's colour:** in `web/src/ui/tokens.css`, make `--danger` `light-dark(#2b6cc4, #7aa7ff)`; `npm run build` in `web/`; `npx --no-install playwright test --project=baselines` — expect the tabs that use it to fail with their pictures' differences, Control, Gallery and Power in each theme, and the rest to pass. Put it back, and `npm run build`.
+- [ ] `cargo xtask perf --app` — expect the app and the release server built, the server started on a port of its own, then the table: six budgets *met*, and two *explained*, the entry's size and the live view's rate after a capture, each with its reason; and exit 0.
+- [ ] `cargo xtask links` — expect *The Markdown's links hold.*
+- [ ] **Broken on purpose, a link:** in `docs/user-guide/README.md`, change a link's anchor to `#nowhere`; `cargo xtask links` — expect the file, its line, and *no heading #nowhere in …*, and exit 1. Put it back.
+- [ ] **The viewer, sharp:** the release server on 8318 in a folder of its own, serving `web/dist`. In a browser on Windows, `http://localhost:8318/#/control`: *Start*. On `#/dev/things/capture`, run `capture` with `{"project": "Demo", "name": "a burst", "kind": {"kind": "burst", "count": 5}}`, the project made first in the Gallery. Open the burst and *View* it. Press + four times — expect the view five times as near, sharp at once to the eye. Press 0, then Page Down — expect *Frame 2 of 5*, whole. Stop the server by its id.
+- [ ] **The guide:** open `docs/user-guide/README.md` — expect a page for each of the eight tabs and one for the keys; follow each link from it.
+- **Result:** see [P4.12b's notes](notes/P4.12b-the-close.md#manual-test).
+
+## Milestone 4's demo
+
+The owner runs this after G3, with Checkpoints [E](#checkpoint-e-the-instrument-controlled-from-the-app), [F](#checkpoint-f-the-gallery-from-capture-to-deletion) and [G](#checkpoint-g-settings-logging-about-and-power) if they haven't been run. It is a session at the instrument, from the live view to a report, on the simulator, in the browser alone but for two extensions packed first. The [user's guide](../user-guide/README.md) says how to do each step; each step links its page. Altogether some 45 minutes.
+
+**You need:** `main` after P4.12b; the CUDA toolkit in WSL, and the GPU; a browser on Windows. Run everything in Tetera's folder.
+
+### 1. The app
+
+```bash
+cargo xtask perf --app
+cargo xtask web baselines
+cargo xtask ext pack extensions/rust/ext-volume extensions/rust/ext-depth
+cargo xtask app
+```
+
+- [ ] `perf --app` — expect its table: six budgets *met* and two *explained*, with their reasons.
+- [ ] `web baselines` — expect *16 passed*.
+- [ ] `app` — expect *tetera-server: listening on http://127.0.0.1:8310*. Open `http://localhost:8310/` — expect the Control tab, the status *OK* and the connection *Online*.
+- [ ] **Power acts for real under `cargo xtask app`:** on [Power](../user-guide/power.md#ask-for-a-dry-run), expect *As a dry run* unticked each time the tab opens. Tick it before asking for anything there.
+
+### 2. The live view and the instrument
+
+- [ ] [Start the live view](../user-guide/control.md#start-and-stop-the-live-view), and [look closer](../user-guide/control.md#look-closer) — expect the slide at the camera's rate, square pixels when near, and µm.
+- [ ] Switch on the [overlays](../user-guide/control.md#the-overlays): the histogram, saturation and the profiles — expect each to follow the frame.
+- [ ] [Move the stage](../user-guide/control.md#move-the-stage) by the pad, by the arrows held, and by **Move to** 2000, 2000; press Escape mid-jog — expect the stage still at once.
+- [ ] [Choose 20x and set the light](../user-guide/control.md#choose-the-objective-and-set-the-light), then [autofocus](../user-guide/control.md#autofocus) — expect its curve, and the section sharp.
+
+### 3. A scan, a stack, and what they hold
+
+- [ ] Run [a first scan](../user-guide/scan.md#a-first-scan) into a project *Demo*: the four tiles, then a z range from 1000 to 1010 µm by 0.5 µm, 21 planes — expect the map filled tile by tile, and each in the Gallery as it ends.
+- [ ] Capture a burst of 20 [from the page of Things](../user-guide/gallery.md#where-datasets-come-from), into *Demo*.
+- [ ] In the [Gallery](../user-guide/gallery.md#the-viewer), view the burst: zoom in with + four times — expect it sharp at once; Page Down through its frames. [Draw a box and a line](../user-guide/gallery.md#draw-and-measure) — expect their measures in µm, kept as *Saved.*, and the measurements' table.
+- [ ] [Export](../user-guide/gallery.md#export) the burst as OME-TIFF, and [import](../user-guide/gallery.md#import-pictures) a PNG from Windows — expect each.
+
+### 4. Volumes and depth
+
+- [ ] In [Settings, Extensions](../user-guide/settings.md#extensions), install `extensions/rust/ext-volume/dist/org.tetera.volume-0.1.0.tetx` and `extensions/rust/ext-depth/dist/org.tetera.depth-0.1.0.tetx`; restart from Settings with Power's dry run off — expect *Tetera is restarting…*, then both *Loaded*.
+- [ ] On Scan, run [each extension's workflow](../user-guide/scan.md#the-extensions-workflows) on the z range — expect *Done in …* and what each made.
+- [ ] Open the volume [in 3D](../user-guide/gallery.md#a-volume-in-3d), turn it, and show its slices; open the depth map [as a surface](../user-guide/gallery.md#a-depth-map-as-a-surface), and draw its profile — expect the section's tilt in both.
+
+### 5. A recipe and a report
+
+- [ ] In the [Workspace](../user-guide/workspace.md#run-a-recipe-on-datasets), run a recipe of Tetera's own on the burst — expect *Done in … s*, and [its results](../user-guide/workspace.md#a-datasets-results) with their provenance.
+- [ ] [Make a report](../user-guide/workspace.md#make-a-report) of the burst and its results from a stock template, [see and print it](../user-guide/workspace.md#see-and-print-a-report) — expect its page light as paper in either theme, and a PDF from the browser.
+
+### 6. The rest of the instrument
+
+- [ ] [Logging](../user-guide/logging.md#read-the-log): follow the log through a capture — expect its records as they come. [About](../user-guide/about.md): expect the build's commit, and *The user's guide* opening this guide on GitHub.
+- [ ] In [Settings, Display](../user-guide/settings.md#display), switch the theme and an accent — expect every tab legible in each.
+- [ ] Ctrl-C in the terminal — expect the server stopped, and 8310 free.
+
+- **Result:** the owner's, recorded in [P4.12b's notes](notes/P4.12b-the-close.md#follow-ups-and-known-gaps) when it is told.
