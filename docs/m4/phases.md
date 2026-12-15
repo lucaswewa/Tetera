@@ -192,8 +192,9 @@ Built in P4.01a and P4.01b, from plan §8:
 | [P4.11c](#p411c-the-log-read-and-followed) | The log, read and followed | P4.11b″ | 1,450 | 1,885 | G1, G1w |
 | [P4.11c′](#p411c-about) | About | P4.11c | 940 | 1,220 | G1, G1w |
 | [P4.11d](#p411d-power-and-checkpoint-g) | Power, and Checkpoint G | P4.11c′ | 650 | 845 | G1, G1w |
-| [P4.12a](#p412a-workflow-tests-keyboard-paths-and-firefox) | Workflow tests, keyboard paths and Firefox | P4.11d | 1,180 | 1,535 | G1, G1w, G2 (the gates' code) |
-| [P4.12b](#p412b-baselines-budgets-the-users-guide-and-the-close) | Baselines, budgets, the user's guide, and the close | P4.12a | 670 | 870 | G1, G1w, G2, **G3** |
+| [P4.12a](#p412a-workflow-tests-and-the-keyboards-paths) | Workflow tests, and the keyboard's paths | P4.11d | 1,190 | 1,547 | G1, G1w, G2 (the gates' code) |
+| [P4.12a′](#p412a-axe-on-every-route-and-dialog-and-firefox) | axe on every route and dialog, and Firefox | P4.12a | 565 | 735 | G1, G1w, G2 (the gates' code) |
+| [P4.12b](#p412b-baselines-budgets-the-users-guide-and-the-close) | Baselines, budgets, the user's guide, and the close | P4.12a′ | 670 | 870 | G1, G1w, G2, **G3** |
 | | **P4.06 to P4.12** | | **32,605** | **42,400** | |
 | | **In all** | | **47,125** | **61,290** | |
 
@@ -202,7 +203,7 @@ Built in P4.01a and P4.01b, from plan §8:
 | ADR | Title | Phase |
 |---|---|---|
 | 0035 | The web app: its layers, state, routing and checks | P4.01a, amended in P4.01a′ |
-| 0036 | Serving the app, and testing it end to end | P4.01b, amended in P4.12a and P4.12b |
+| 0036 | Serving the app, and testing it end to end | P4.01b, amended in P4.12a, P4.12a′ and P4.12b |
 | 0037 | Design tokens and themes | P4.02a, amended in P4.02a′ |
 | 0038 | Components on reka-ui | P4.02b, amended in P4.02b′, P4.02c, P4.02c′ and P4.07c |
 | 0039 | The typed client and live properties | P4.03a, amended in P4.03a′, P4.03b and P4.03b′ |
@@ -3373,7 +3374,7 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 | ADRs | — |
 | Gates | G1, G1w |
 | First estimate | code 650 (the server's part 250: one restart needed with its reasons, the log filter back to the configuration's, a root changed alone, the instrument's state kept; the tab and its sections 400) · tests 650 (the server's 250; units 200; specs 200) · examples 0 · docs-as-code 0 · glue 0 = **1,300** (1,690 at ×1.3), for the whole |
-| Second estimate | code 590 (the server's part 290: the reasons a restart is needed, the roots' and each extension's pending change, 60; the log filter back to the configuration's, the configuration's kept through the start, 45; a root changed alone 25; a `changed` event 20; a Thing's state kept in its folder, `kept.rs`, 60; the camera's, the objective's and the light's kept and put back at the start 80; the tab, its list of sections, 60; the System section, the folders, the log filter and the restart with its reasons, through Power's confirmation, 160; strings 50; glue 30) · tests 600 (the server's 300: the reasons, the filter's reset, a root alone, the event, `kept.rs`, the instrument's state across a restart in the same folder; units 160; specs 110; pictures 30) · examples 0 · docs-as-code 0 · glue 0 = **1,190** (1,545 at ×1.3) |
+| Second estimate | code 590 (the server's part 290: the reasons a restart is needed, the roots' and each extension's pending change, 60; the log filter back to the configuration's, the configuration's kept through the start, 45; a root changed alone 25; a `changed` event 20; a Thing's state kept in its folder, `kept.rs`, 60; the camera's, the objective's and the light's kept and put back at the start 80; the tab, its list of sections, 60; the System section, the folders, the log filter and the restart with its reasons, through Power's confirmation, 160; strings 50; glue 30) · tests 600 (the server's 300: the reasons, the filter's reset, a root alone, the event, `kept.rs`, the instrument's state across a restart in the same folder; units 160; specs 110; pictures 30) · examples 0 · docs-as-code 0 · glue 0 = **1,190** (1,547 at ×1.3) |
 
 **Goal.** Tetera's settings that the server keeps changed in the Settings tab, a change that waits for a restart said so with its reasons and the restart offered, and the instrument's state kept across a restart.
 
@@ -3756,17 +3757,18 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 
 ---
 
-## P4.12a: Workflow tests, keyboard paths and Firefox
+## P4.12a: Workflow tests, and the keyboard's paths
 
 | | |
 |---|---|
-| Changes | `web/` (`e2e/workflows/`, Playwright's configuration), `xtask` (G3's steps, `doctor`) |
+| Changes | `web/` (`e2e/workflows/`, Playwright's configuration), `xtask` (`web workflows`, G3's step) |
 | Depends on | P4.11d |
-| ADRs | 0036, amended: workflows and Firefox |
+| ADRs | 0036, amended: the workflows |
 | Gates | G1, G1w, G2 (the gates' code) |
-| First estimate | code 200 (G3's steps and the doctor's check 150; Playwright's projects 50) · tests 950 (three checkpoints' workflows 600; the keyboard's paths 200; axe on every route and dialog 150) · examples 0 · docs-as-code 0 · glue 30 = **1,180** (1,535 at ×1.3) |
+| First estimate | code 200 (G3's steps and the doctor's check 150; Playwright's projects 50) · tests 950 (three checkpoints' workflows 600; the keyboard's paths 200; axe on every route and dialog 150) · examples 0 · docs-as-code 0 · glue 30 = **1,180** (1,535 at ×1.3), with P4.12a′ |
+| Second estimate | code 80 (Playwright's projects, the specs and the workflows, 40; `cargo xtask web workflows` and G3's step 40) · tests 1,100 (Checkpoint E's workflow 320, by pointer 200 and by keyboard 120; F's 320; G's 280, its restart on stand-ins; the workflows' shared helpers 100; xtask's tests 80) · examples 0 · docs-as-code 0 · glue 10 (the npm scripts) = **1,190** (1,547 at ×1.3) |
 
-**Goal.** Each checkpoint tested as a user would go through it, by keyboard too, in Chromium and Firefox.
+**Goal.** Each checkpoint tested as a user would go through it, by keyboard too.
 
 **Scope.**
 
@@ -3777,29 +3779,61 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 
   Each workflow has one deliberate fault that it is shown to catch.
 - **The keyboard:** each workflow's main path walked by keyboard alone.
-- **axe** on every route and every dialog, in both themes, as a step of its own.
-- **Firefox (Q93):** build 1555, which Playwright 1.64.1 wants and which is already in its cache, for workflows E and F. `cargo xtask doctor` checks it.
-- **G3's web steps** gain `web workflows`, `web firefox` and `web axe`.
+- **Playwright's projects:** `specs`, the specs as before, which `npm run e2e` runs; `workflows`, the three workflows, which `npm run e2e:workflows` runs.
+- **G3's web steps** gain `web workflows`: `cargo xtask web workflows`.
 
 **Ideas from OScope.** Its W10.1:
 
 - each checkpoint a suite, from clean data;
-- Chromium for all of them, other browsers for the main paths;
 - one deliberate fault each;
 - its workflow tests found five bugs the phases' own had missed.
 
-**Out of scope.** WebKit: the owner's browsers are Chromium's and Firefox's (Q49).
+**Out of scope.** axe on every route and dialog, and Firefox: P4.12a′.
 
-**Try it.** `cargo xtask gate milestone`'s web steps alone: `cargo xtask web workflows`, then `cargo xtask web firefox`.
+**Try it.** `cargo xtask web workflows`.
 
 **Done when.**
 
 - The three workflows pass three times in a row in Chromium.
-- E and F pass in Firefox.
 - Each workflow fails on its deliberate fault.
-- axe passes on every route and dialog.
 
 **Tests.** These are the tests. **Broken on purpose:** each workflow's fault, recorded in the notes.
+
+**Open questions.** None.
+
+---
+
+## P4.12a′: axe on every route and dialog, and Firefox
+
+| | |
+|---|---|
+| Changes | `web/` (`e2e/workflows/`, Playwright's configuration, the fixture), `xtask` (`web firefox`, `web axe`, G3's steps, `doctor`) |
+| Depends on | P4.12a |
+| ADRs | 0036, amended: Firefox |
+| Gates | G1, G1w, G2 (the gates' code) |
+| First estimate | with P4.12a |
+| Second estimate | code 90 (Playwright's projects, Firefox and axe, 20; `cargo xtask web firefox` and `web axe`, and G3's steps, 30; the doctor's check of Firefox 40) · tests 470 (axe on every route and every dialog in both themes, the data each route needs made first, 350; the fixture's lines of Firefox's own 40; xtask's tests 80) · examples 0 · docs-as-code 0 · glue 5 = **565** (735 at ×1.3) |
+
+**Goal.** Every route and dialog checked by axe, and the main paths in Firefox.
+
+**Scope.**
+
+- **axe** on every route and every dialog, in both themes, as a step of its own: `npm run e2e:axe`.
+- **Firefox (Q93):** build 1555, which Playwright 1.64.1 wants and which is already in its cache, for workflows E and F: `npm run e2e:firefox`. `cargo xtask doctor` checks it.
+- **G3's web steps** gain `web firefox` and `web axe`.
+
+**Ideas from OScope.** Its W10.1: Chromium for every test, other browsers for the main paths.
+
+**Out of scope.** WebKit: the owner's browsers are Chromium's and Firefox's (Q49).
+
+**Try it.** `cargo xtask web firefox`, then `cargo xtask web axe`.
+
+**Done when.**
+
+- E and F pass in Firefox.
+- axe passes on every route and dialog.
+
+**Tests.** These are the tests. **Broken on purpose:** a dialog without its name, which the axe step fails; and the doctor's check, with Firefox's folder renamed.
 
 **Open questions.** None.
 
@@ -3810,7 +3844,7 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 | | |
 |---|---|
 | Changes | `web/` (`e2e/baselines/`, the budgets' measures), `xtask` (`perf` for the app); `docs/user-guide/`, `docs/m4/retrospective.md`, `docs/m4/manual-tests.md` |
-| Depends on | P4.12a |
+| Depends on | P4.12a′ |
 | ADRs | 0036, amended: baselines and the app's budgets |
 | Gates | G1, G1w, G2, **G3** |
 | First estimate | code 350 (the budgets' measures 300; the baselines' fixtures 50) · tests 300 (sixteen baselines and their fixtures) · examples 0 · docs-as-code 0 · glue 20 = **670** (870 at ×1.3) |
@@ -3896,5 +3930,5 @@ P4.06 to P4.12's, answered by the agent under the owner's standing approval of 2
 - **Q90. Deleting.** **At once, after a dialog that lists what goes;** no trash. A trash would need its own quota and clean-up; it can come later.
 - **Q91. Where annotations and measurements live.** **On the server, in a `workspace` Thing:** annotations as artifacts whose maker is the user, kept with their dataset and seen by every page; measurements made by the server on the developed frame.
 - **Q92. A report's PDF.** **Printed from the report's HTML by the browser,** with a print stylesheet, so Q38's two forms come from one template. A PDF made on the server, by Typst, is a new class of dependency, for the owner.
-- **Q93. Firefox.** **Playwright's own build,** 1555 for Playwright 1.64.1, approved by the owner on 2026-12-11, for the workflows of Checkpoints E and F (P4.12a).
+- **Q93. Firefox.** **Playwright's own build,** 1555 for Playwright 1.64.1, approved by the owner on 2026-12-11, for the workflows of Checkpoints E and F (P4.12a′).
 - **Q94. The app's budgets.** **OScope's figures,** measured by `cargo xtask perf` outside the end-to-end tests (P4.12b). A budget missed is explained, not hidden.
