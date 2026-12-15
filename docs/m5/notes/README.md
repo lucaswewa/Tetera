@@ -1,0 +1,18 @@
+# Milestone 5: implementation notes
+
+One file per phase, from [M1's template](../../m1/notes/template.md): what was built, how to try it, deviations, tests and mutants, the gate, and the measured size against the estimate. A driver phase's notes record the manual test the agent ran on the instrument, and later the owner's. This index carries each phase's status: *Not started*, *In review* when its pull request opens, *Done* when it is merged. The phases are specified in [`phases.md`](../phases.md).
+
+| Phase | Title | Status | Notes |
+|---|---|---|---|
+| P5.01a | The instrument from its parts | Not started | |
+| P5.01b | The camera in WSL: the spike | Not started | |
+| P5.01c | Devices in WSL2 | Not started | |
+| P5.03a | The TUCam SDK, and the camera opened | Not started | |
+| P5.03b | Frames from the MIChrome 20 | Not started | |
+| P5.03c | The real camera in the server, and Checkpoint H | Not started | |
+| P5.04a | Darks and flats on the real camera | Not started | |
+| P5.04b | The pixel size from a checkerboard | Not started | |
+| P5.06a | The raw path and the preview at the camera's rate | Not started | |
+| P5.06b | The GPU, memory and several clients | Not started | |
+
+**Waiting for the stage:** P5.02, the grblHAL driver; P5.04's measures that move it; P5.05, the workflows on the instrument. **The owner's:** P5.07, packaging and release 1.0.
