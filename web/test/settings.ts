@@ -252,8 +252,15 @@ export function settingsWorld() {
     return response(answers.notFound as Recorded)
   })
   const state = shallowRef<ConnectionState>('online')
+  /** How many restarts the page has said it expects. */
+  const restarts = { expected: 0 }
   const provide = {
-    [CONNECTION as symbol]: { state, start: () => undefined },
+    [CONNECTION as symbol]: {
+      state,
+      start: () => undefined,
+      restarting: shallowRef(false),
+      expectRestart: () => (restarts.expected += 1),
+    },
     [API as symbol]: api,
     [SOCKETS as symbol]: fake.sockets,
   }
@@ -286,5 +293,6 @@ export function settingsWorld() {
     tellChanged,
     tellProperty,
     viewed,
+    restarts,
   }
 }

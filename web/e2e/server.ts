@@ -4,9 +4,9 @@
 
 import { spawn } from 'node:child_process'
 import { createWriteStream } from 'node:fs'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 
 const web = resolve(import.meta.dirname, '..')
@@ -51,11 +51,24 @@ export interface Options {
   /** Its port, rather than one the system picks: the port of the server before it, for what
    * was connected to that one to find this one. */
   port?: number
+  /** Its power actions acting, not as dry runs (P4.11d), on stand-ins in its folder, each of
+   * which records its call in `ran.txt`: `bin/systemctl`, first on its `PATH`, and Windows's
+   * `schtasks.exe` and `shutdown.exe` in `windows/`. Never the system's own: the service is the
+   * user's `tetera-e2e.service`, and Windows is the stand-ins' folder. */
+  acting?: boolean
 }
 
+/** The stand-ins an acting server's power runs, by where they are in its folder. */
+const STAND_INS = ['bin/systemctl', 'windows/schtasks.exe', 'windows/shutdown.exe']
+
 /** Its configuration: port 0 unless told, the data in `data`, the simulator on the CPU with the
- * small sensor, the shipped objectives, power as dry runs; and the log in files when asked. */
-export function configuration(data: string, { log = false, port = 0 }: Options = {}): string {
+ * small sensor, the shipped objectives, power as dry runs or on the stand-ins in `folder` when
+ * acting; and the log in files when asked. */
+export function configuration(
+  data: string,
+  { log = false, port = 0, acting = false }: Options = {},
+  folder = dirname(data),
+): string {
   const catalogue = join(repository, 'configs/objectives.toml')
   return [
     '[server]',
@@ -68,7 +81,14 @@ export function configuration(data: string, { log = false, port = 0 }: Options =
     '[objectives]',
     `catalogue = ${JSON.stringify(catalogue)}`,
     '[power]',
-    'dry_run = true',
+    ...(acting
+      ? [
+          'dry_run = false',
+          'unit = "tetera-e2e.service"',
+          'user_unit = true',
+          `windows = ${JSON.stringify(join(folder, 'windows'))}`,
+        ]
+      : ['dry_run = true']),
     ...(log ? ['[log]', 'file = { dir = "logs", name = "tetera.log" }'] : []),
     '',
   ].join('\n')
@@ -79,7 +99,8 @@ export async function startServer(options: Options = {}): Promise<Server> {
   const folder = options.folder ?? (await mkdtemp(join(tmpdir(), 'tetera-e2e-')))
   const config = join(folder, 'tetera.toml')
   if (options.folder === undefined) {
-    await writeFile(config, configuration(join(folder, 'data'), options))
+    await writeFile(config, configuration(join(folder, 'data'), options, folder))
+    if (options.acting === true) await standIns(folder)
   } else if (options.port !== undefined) {
     const before = await readFile(config, 'utf8')
     await writeFile(config, before.replace(/^port = \d+$/m, `port = ${options.port}`))
@@ -87,8 +108,10 @@ export async function startServer(options: Options = {}): Promise<Server> {
   const log = join(folder, 'server.log')
   // A server started again adds to the log of the one before it.
   const written = createWriteStream(log, { flags: 'a' })
+  // The stand-in `systemctl` of an acting server, if it has one, found before the system's.
   const child = spawn(binary, ['--config', config, '--web', dist], {
     stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, PATH: `${join(folder, 'bin')}:${process.env.PATH ?? ''}` },
   })
   child.stderr.pipe(written)
   const ended = new Promise<number | string | null>((resolve) =>
@@ -128,6 +151,31 @@ export async function startServer(options: Options = {}): Promise<Server> {
     return ended
   }
   return { url, port: Number(new URL(url).port), pid: child.pid ?? 0, folder, log, stop }
+}
+
+/** Writes an acting server's stand-ins in `folder`. */
+async function standIns(folder: string): Promise<void> {
+  const record = join(folder, 'ran.txt')
+  for (const path of STAND_INS) {
+    const file = join(folder, path)
+    await mkdir(dirname(file), { recursive: true })
+    await writeFile(
+      file,
+      [
+        '#!/bin/sh',
+        `printf '%s %s\\n' "$(basename "$0")" "$*" >> ${JSON.stringify(record)}`,
+        'echo "the stand-in for $(basename "$0") ran"',
+        '',
+      ].join('\n'),
+    )
+    await chmod(file, 0o755)
+  }
+}
+
+/** What an acting server's stand-ins were run with, in order: each its name and arguments. */
+export async function ran(server: Server): Promise<string[]> {
+  const said = await readFile(join(server.folder, 'ran.txt'), 'utf8').catch(() => '')
+  return said.split('\n').filter((line) => line !== '')
 }
 
 /** Removes a stopped server's folder. */

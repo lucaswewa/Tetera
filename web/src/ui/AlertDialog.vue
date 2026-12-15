@@ -3,7 +3,8 @@
 // `v-model:open`, what it is about listed in its slot, if there is more to say. It opens on the
 // answer that changes nothing, *Cancel*; Escape is *Cancel* too, and a press beside it does
 // nothing. Its confirming button is last, primary or, for what deletes or shuts down, dangerous;
-// it tells `confirm`. The focus goes back to what had it, as a dialog's does.
+// it tells `confirm`, unless `disabled`, as for a question whose time is up. The focus goes back
+// to what had it, as a dialog's does.
 import {
   AlertDialogAction,
   AlertDialogCancel,
@@ -25,8 +26,9 @@ withDefaults(
     confirm: string
     cancel?: string
     danger?: boolean
+    disabled?: boolean
   }>(),
-  { cancel: undefined, danger: false },
+  { cancel: undefined, danger: false, disabled: false },
 )
 const emit = defineEmits<{ confirm: [] }>()
 const open = defineModel<boolean>('open', { required: true })
@@ -50,6 +52,7 @@ const { t } = useI18n()
             <Button
               :label="confirm"
               :kind="danger ? 'danger' : 'primary'"
+              :disabled="disabled"
               @click="emit('confirm')"
             />
           </AlertDialogAction>

@@ -667,6 +667,48 @@ async function sliced(page: Page) {
 }
 
 const PAGES: Record<string, Record<string, Shot>> = {
+  'p4.11d': {
+    // Its dialog, first, before the next picture's scan would refuse it: the service's restart
+    // asked, its command, the dry run, and the seconds left.
+    dialog: {
+      route: '#/power',
+      then: async (page) => {
+        await online(page)
+        await page.getByRole('button', { name: 'Restart the service…' }).click()
+        await page.locator('[data-left]').waitFor()
+        await closeNotices(page)
+      },
+    },
+    // The Power tab: the service's restart done as a dry run, and a reboot refused while a scan
+    // runs, naming it, *Force it* focused.
+    power: {
+      route: '#/power',
+      then: async (page) => {
+        await online(page)
+        await page.getByRole('button', { name: 'Restart the service…' }).click()
+        await page
+          .getByRole('alertdialog')
+          .getByRole('button', { name: 'Restart the service' })
+          .click()
+        await page.locator('[data-action="restart_service"] [data-outcome]').waitFor()
+        // A scan started after: the restart asked first, as a scan would refuse it.
+        await act(page, '/datasets/create_project', { name: 'Liver' })
+        await act(page, '/scan/scan', {
+          project: 'Liver',
+          name: 'held',
+          pattern: { kind: 'z_range', from: 100, to: 400, step: 10 },
+        })
+        await page.getByRole('button', { name: 'Reboot the PC…' }).click()
+        const force = page.getByRole('button', { name: 'Force it' })
+        await force.waitFor()
+        await closeNotices(page)
+        await force.focus()
+        await page
+          .locator('[data-action="reboot"]')
+          .evaluate((one) => one.scrollIntoView({ block: 'center' }))
+      },
+    },
+  },
   'p4.11c2': {
     // The About tab: what Tetera is and runs on, the commit linked and the uptime counting, the
     // guide's link focused; the licences counted below.

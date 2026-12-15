@@ -3,10 +3,12 @@
 // the server's words; and *Restart Tetera…*, asked of Power, then confirmed in a dialog that says
 // what would run, and whether it is a dry run, before anything does (ADR-0024). Cancelled, the
 // request lapses unconfirmed. A refusal, of the request or of its confirmation, shows below the
-// button in the server's words; a confirmation is told as a notice.
+// button in the server's words; a confirmation is told as a notice, and a restart that runs is
+// expected, so the shell says *Restarting* while the server is away (P4.11d).
 import { ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useApi } from '../../api/client'
+import { useConnection } from '../../api/connection'
 import { askPower, confirmPower, type PowerRequest } from '../../api/power'
 import AlertDialog from '../../ui/AlertDialog.vue'
 import Button from '../../ui/Button.vue'
@@ -17,6 +19,7 @@ defineProps<{ reasons: readonly RestartReason[] }>()
 
 const { t } = useI18n()
 const api = useApi()
+const connection = useConnection()
 const notices = useNotices()
 /** The request waiting for its confirmation, while the dialog asks. */
 const request = ref<PowerRequest>()
@@ -46,6 +49,7 @@ async function confirm(): Promise<void> {
   busy.value = true
   try {
     const outcome = await confirmPower(api, asked)
+    if (!outcome.dry_run) connection.expectRestart()
     notices.raise(
       'info',
       t(outcome.dry_run ? 'settings.restart.dryRunDone' : 'settings.restart.done'),

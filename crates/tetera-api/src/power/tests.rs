@@ -1,15 +1,17 @@
 //! Power: the commands each action runs; the two steps, at times given, a token taken once
 //! and only within 30 s; a dry run that runs nothing and logs what it would have; the
-//! runners; and the `power` Thing over HTTP, a recording runner in place of the real one.
+//! runners; a hardware job refusing an action, unless forced (P4.11d); and the `power` Thing
+//! over HTTP, a recording runner in place of the real one.
 
 use super::*;
 use crate::instrument::tests::instrument;
 use crate::server::{Options, Roots, build_from};
-use crate::tests::{Scratch, invoke};
+use crate::tests::{Scratch, ended, holding, invoke};
 use serde_json::json;
 use std::path::Path;
 use teta_wot::testing::TestClient;
 use tetera_core::ErrorKind;
+use tetera_jobs::JobState;
 
 /// Records each command it is given, and runs none.
 #[derive(Default)]
@@ -286,6 +288,76 @@ fn spawn_runs_a_command_and_says_why_one_failed() {
     assert!(e.to_string().contains("acts on no power"), "{e}");
 }
 
+/// A hardware job `name`, in `state`.
+fn hardware(name: &str, state: JobState) -> Job {
+    let mut job: Job = serde_json::from_value(json!({
+        "id": format!("id-{name}"), "kind": "hardware", "name": name, "state": "running",
+        "progress": 0.0, "message": "", "log": [], "result": null, "error": null,
+        "cancel_requested": false, "vram": 0, "created": UtcTime::now(), "started": null,
+        "finished": null
+    }))
+    .unwrap();
+    job.state = state;
+    job
+}
+
+#[test]
+fn a_hardware_job_refuses_an_action_naming_it_unless_it_is_forced() {
+    // Broken on purpose: a guard that let every request by failed this.
+    let (power, recorder) = recorded(PowerOptions::default());
+    let t0 = Instant::now();
+    let scan = [hardware("scan", JobState::Running)];
+    for dry_run in [false, true] {
+        let e = power
+            .request_during(PowerAction::Reboot, dry_run, false, &scan, t0)
+            .unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::Busy, "{e}");
+        assert_eq!(
+            e.message(),
+            "reboot is refused while a hardware job is queued or running: scan (running, job id-scan). Wait for it to end, cancel it, or force the action"
+        );
+    }
+    // Two, each named, the one waiting too.
+    let two = [
+        hardware("scan", JobState::Running),
+        hardware("autofocus", JobState::Queued),
+    ];
+    let e = power
+        .request_during(PowerAction::Shutdown, false, false, &two, t0)
+        .unwrap_err();
+    assert_eq!(
+        e.message(),
+        "shutdown is refused while hardware jobs are queued or running: scan (running, job id-scan), autofocus (queued, job id-autofocus). Wait for them to end, cancel them, or force the action"
+    );
+    // Forced, it is asked, and confirmed while the job still runs.
+    let forced = power
+        .request_during(PowerAction::Reboot, false, true, &scan, t0)
+        .unwrap();
+    let outcome = power.confirm_during(&forced.token, &scan, t0).unwrap();
+    assert_eq!(outcome.action, PowerAction::Reboot);
+    assert_eq!(recorder.ran().len(), 1);
+    // Asked with none running, then a job started before the confirmation: refused, and the
+    // request taken.
+    let asked = power
+        .request_during(PowerAction::RestartService, false, false, &[], t0)
+        .unwrap();
+    let e = power.confirm_during(&asked.token, &scan, t0).unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::Busy, "{e}");
+    assert!(
+        e.message().starts_with("restart_service is refused while"),
+        "{e}"
+    );
+    let taken = power.confirm_during(&asked.token, &[], t0).unwrap_err();
+    assert_eq!(taken.kind(), ErrorKind::NotFound, "{taken}");
+    assert_eq!(recorder.ran().len(), 1, "the refused ran nothing");
+    // None running: asked and confirmed, as ever.
+    let asked = power
+        .request_during(PowerAction::RestartService, false, false, &[], t0)
+        .unwrap();
+    power.confirm_during(&asked.token, &[], t0).unwrap();
+    assert_eq!(recorder.ran().len(), 2);
+}
+
 async fn served(scratch: &Scratch, power: Power) -> TestClient {
     let roots = Roots::make(scratch.0.join("data"), scratch.0.join("scratch")).unwrap();
     let options = Options {
@@ -355,4 +427,49 @@ async fn the_librarys_server_refuses_to_act() {
         refused["error"].to_string().contains("acts on no power"),
         "{refused}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_power_thing_refuses_while_a_hardware_job_runs_naming_it_unless_forced() {
+    let scratch = Scratch::new();
+    let (client, _instrument, id, go) = holding(&scratch, "scan").await;
+    let asked = invoke(
+        &client,
+        "/power/request",
+        json!({ "action": "restart_service", "dry_run": true }),
+    )
+    .await;
+    assert_eq!(asked["status"], "error", "{asked}");
+    let said = asked["error"].to_string();
+    assert!(
+        said.contains("busy: restart_service is refused while a hardware job is queued or running")
+            && said.contains(&format!("scan (running, job {id})")),
+        "{said}"
+    );
+    // Forced: asked, and confirmed while the job runs.
+    let forced = invoke(
+        &client,
+        "/power/request",
+        json!({ "action": "restart_service", "dry_run": true, "force": true }),
+    )
+    .await;
+    assert_eq!(forced["status"], "completed", "{forced}");
+    let token = forced["output"]["token"].as_str().unwrap();
+    let done = invoke(&client, "/power/confirm", json!({ "token": token })).await;
+    assert_eq!(done["status"], "completed", "{done}");
+    assert_eq!(done["output"]["dry_run"], true);
+    // The job ended: asked and confirmed, unforced.
+    drop(go);
+    assert_eq!(ended(&client, &id).await["state"], "succeeded");
+    let asked = invoke(
+        &client,
+        "/power/request",
+        json!({ "action": "reboot", "dry_run": true }),
+    )
+    .await;
+    assert_eq!(asked["status"], "completed", "{asked}");
+    let token = asked["output"]["token"].as_str().unwrap();
+    let done = invoke(&client, "/power/confirm", json!({ "token": token })).await;
+    assert_eq!(done["status"], "completed", "{done}");
+    client.stop().await;
 }

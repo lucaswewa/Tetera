@@ -1280,3 +1280,39 @@ The owner runs this. The agent ran it once at P4.08c′, from a script driving C
 - [ ] Stop the server by its id — expect 8318 free; the page's console quiet but for the sockets while the server was away; and the log without errors.
 - [ ] `npx vitest run src/features/about src/api/about.test.ts vite` in `web/`, and `cargo test -p tetera-api --lib about` — expect all passed.
 - [ ] **Broken on purpose:** in `crates/tetera-api/src/about.rs`, read the app's `.packages.json` from beside its folder, `web.path().parent().unwrap_or(web.path()).join(PACKAGES)` — expect `the_licences_are_the_builds_crates_and_notices_and_the_apps_packages_as_now` to fail, listing the decoy `elsewhere`. Put it back.
+
+## P4.11d: Power
+
+- **Prerequisites:** the server built, `cargo build -p tetera-server`; the app built, `npm run build` in `web/`; power as dry runs.
+- [ ] A server on 8318, its data root fresh, serving `web/dist`, its process's id kept.
+- [ ] In Chromium, `#/power` — expect *Power*, *The server makes every action a dry run…*, and four actions, each with what it does and the commands it runs: *Restart the service*, `systemctl restart --no-block tetera.service`; *Restart WSL*, `schtasks.exe /Run /TN 'Tetera restart WSL'`; *Reboot the PC*, `shutdown.exe /r /t 5 …`; *Shut the PC down*, `shutdown.exe /s /t 5 …`.
+- [ ] *Restart the service…* — expect *Restart Tetera's service?*, *A dry run…*, its command, and *Confirm within 30 seconds.*, counting down each second. *Restart the service* — expect the dialog closed, *Done as a dry run…* under the action, the sidebar still *Online*, and the command in the server's log, not run.
+- [ ] *Reboot the PC…*, and wait 30 s — expect *The time to confirm is up: cancel, and ask again.*, and *Reboot* disabled. *Cancel*.
+- [ ] Start a scan of 31 planes, a project made first (`/datasets/create_project`, then `/scan/scan` with a z range from 100 to 400 by 10). *Reboot the PC…* — expect no dialog, and under the action *busy: reboot is refused while a hardware job is queued or running: scan (running, job …)*, with *Force it*. *Force it* — expect the dialog, *Forced: a hardware job queued or running is cut short.*; *Reboot* — expect *Done as a dry run…*, and the server's log warning that the reboot was forced past the scan. Cancel the scan.
+- [ ] *Restart the service…*, then the scan started again, then *Restart the service* — expect the confirmation refused, naming the scan, with *Force it*. Cancel the scan.
+- [ ] Stop the server by its id. Start it again in the same folder, its power acting, `dry_run = false`, on the user's unit `tetera-manual.service`, with a stand-in `systemctl` first on its `PATH` that records its call and says it ran. *Restart the service…* — expect no dry run in the dialog, and `systemctl --user restart --no-block tetera-manual.service`; confirm — expect *Confirmed: the server restarts, and the app comes back by itself.*, the stand-in's words, and its call recorded.
+- [ ] Stop the server by its id — expect the sidebar *Restarting* at once, and *Tetera is restarting…* in the tab's place 2 s after. Start it again on the same port — expect *Online*, and the Power tab back by itself, its outcome kept. Stop it again — expect *Lost*, and *The server isn't answering*, the restart having come back.
+- [ ] Stop the server by its id — expect 8318 free; the page's console quiet but for the sockets while the server was away; and the log without errors but the two refusals, which teta-wot logs as an action's error, and two warnings for the forced reboot, at its request and at its confirmation.
+- [ ] `npx vitest run src/features/power src/api/connection.test.ts src/features/shell` in `web/`, and `cargo test -p tetera-api --lib power::` — expect all passed.
+- [ ] **Broken on purpose:** in `crates/tetera-api/src/power.rs`, take `guard(action, force, hardware)?;` out of `request_during` — expect `a_hardware_job_refuses_an_action_naming_it_unless_it_is_forced` and `the_power_thing_refuses_while_a_hardware_job_runs_naming_it_unless_forced` to fail. Put it back.
+
+## Checkpoint G: Settings, Logging, About and Power
+
+The owner runs this. The agent ran it once at P4.11d, from a script driving Chromium, under the owner's standing approval.
+
+- **Prerequisites:** `main` after P4.11d; port 8310 free; a browser on Windows. `cargo xtask app` runs `configs/tetera.toml`, whose power acts: tick *As a dry run* on the Power tab before asking for anything there, or a reboot confirmed is a real one. The tick lasts while the tab is open: tick it again each time you come back, and confirm nothing whose dialog doesn't say *A dry run*.
+- [ ] `cargo xtask app` — expect *tetera-server: listening on http://127.0.0.1:8310*. Open `http://localhost:8310/#/settings` on Windows — expect *Settings*, its sections listed beside it, *System* current.
+- [ ] **Settings, the system:** type `debug` in *Log filter*, and Enter — expect *In force now: debug*. *Reset* — expect *In force now: info*.
+- [ ] **Settings, the display:** *Display*, *Dark* and *Harbor blue* — expect them drawn at once, and kept after a reload. *Reset* — expect the computer's theme and *Magenta*.
+- [ ] **Settings, the camera and the stage:** *Camera*, *JPEG quality* 40 by Enter — expect the live view's line on `#/control` to say *quality 40*; *Reset* the defaults. *Stage*, speed 12000 — expect it in the Control tab's pane; *Reset*.
+- [ ] **Calibration:** *Calibration* — expect the four steps for the objective fitted; *Run* the dark — expect its progress, then *Done*.
+- [ ] **The simulator:** *Simulator*, *Inject: The stage in alarm* — expect *The stage* at *Fault*, and the stage panel's alarm on `#/control` with *Home*; *Home* — expect it cleared.
+- [ ] **Extensions:** *Extensions* — expect those installed, or *No extension is installed.*, and *Choose a package…*.
+- [ ] **Logging:** `#/logging` — expect the ring's records, the newest at the bottom, and the counts by level. Change the log filter in Settings, and come back — expect *the settings changed* at the tail. *Level* *Warning* — expect only warnings and errors; *Every level*. Click a record — expect its fields beside the list.
+- [ ] **About:** `#/about` — expect the version, *Built from* the commit linked to its page, *Running for* counting each second, and *The user's guide*; the platform, the compute, the sensor, the memory and the disks; *Licences*, the server's crates and the app's packages counted by licence, and the third-party notices.
+- [ ] **Power:** `#/power` — tick *As a dry run*. *Restart the service…* — expect *A dry run…*, the command, and *Confirm within 30 seconds.* counting down; confirm — expect *Done as a dry run…*.
+- [ ] **Power, a job running:** start a scan of a z range on the Scan tab, some thirty planes. *Reboot the PC…*, the dry run still ticked — expect it refused, naming the scan, with *Force it*; *Force it*, then *Reboot* — expect *Done as a dry run…*. Cancel the scan.
+- [ ] **Power, the time up:** *Shut the PC down…*, and wait 30 s — expect *The time to confirm is up…*, and *Shut down* disabled. *Cancel*.
+- [ ] **In both themes:** Settings, Logging, About and Power, each legible, and the Power tab's dialog, *Cancel*led.
+- [ ] Ctrl-C in the terminal — expect the server stopped, and 8310 free. The restart itself, *Restarting…* and the app back, is run against a stand-in in P4.11d's entry, and by `e2e/power.spec.ts`.
+- **Result:** see [P4.11d's notes](notes/P4.11d-power.md#checkpoint-g).

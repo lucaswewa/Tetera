@@ -13,12 +13,15 @@ export default {
       online: 'Online',
       lost: 'Lost',
       mismatch: 'Mismatch',
+      restarting: 'Restarting',
     },
     away: {
       title: "The server isn't answering",
       waiting: 'The app has had no answer from the server since it opened.',
       lost: 'The app has lost the server.',
       trying: 'It keeps trying, and the tab comes back as it was once the server answers.',
+      restartingTitle: 'Tetera is restarting…',
+      restarting: 'The server is away for the restart you asked for.',
     },
     failed: {
       broke: 'Something went wrong in {tab}: {message}',
@@ -1366,6 +1369,57 @@ export default {
       cleared: "The camera's stall is cleared.",
     },
   },
+  // The Power tab (P4.11d).
+  power: {
+    about:
+      'Each action is asked for, then confirmed within its time, as the commands it runs are shown.',
+    dryRun: 'As a dry run: the server logs the commands, and runs nothing',
+    serverDry: 'The server makes every action a dry run: it logs the commands, and runs nothing.',
+    reading: 'Reading the actions.',
+    unread: "The actions can't be read: {why}",
+    runs: 'It runs:',
+    force: 'Force it',
+    actions: {
+      restart_service: {
+        name: 'Restart the service',
+        ask: 'Restart the service…',
+        confirmTitle: "Restart Tetera's service?",
+        confirm: 'Restart the service',
+      },
+      restart_wsl: {
+        name: 'Restart WSL',
+        ask: 'Restart WSL…',
+        confirmTitle: 'Restart WSL, and the service with it?',
+        confirm: 'Restart WSL',
+      },
+      reboot: {
+        name: 'Reboot the PC',
+        ask: 'Reboot the PC…',
+        confirmTitle: 'Reboot the Windows PC?',
+        confirm: 'Reboot',
+      },
+      shutdown: {
+        name: 'Shut the PC down',
+        ask: 'Shut the PC down…',
+        confirmTitle: 'Shut the Windows PC down?',
+        confirm: 'Shut down',
+      },
+    },
+    dialog: {
+      about: 'Nothing runs until you confirm.',
+      dryRun: 'A dry run: the commands are logged, and none is run.',
+      forced: 'Forced: a hardware job queued or running is cut short.',
+      runs: 'It runs:',
+      left: 'Confirm within {n} second. | Confirm within {n} seconds.',
+      expired: 'The time to confirm is up: cancel, and ask again.',
+    },
+    done: {
+      dryRun: 'Done as a dry run: the commands were logged, and none was run.',
+      restarting: 'Confirmed: the server restarts, and the app comes back by itself.',
+      ran: 'Confirmed: the commands ran.',
+    },
+  },
+
   // The About tab (P4.11c′).
   about: {
     tetera: 'Tetera',

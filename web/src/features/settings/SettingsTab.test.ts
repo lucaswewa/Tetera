@@ -434,7 +434,9 @@ describe('the restart', () => {
       world.view.settings.data.root = '/big/data'
     })
     await at.press('restart…')
-    expect(at.sent()).toEqual([['/power/request', { action: 'restart_service', dry_run: false }]])
+    expect(at.sent()).toEqual([
+      ['/power/request', { action: 'restart_service', dry_run: false, force: false }],
+    ])
     const said = at.dialog()!
     expect(said).toContain('restart?')
     expect(said).toContain('a dry run')
@@ -442,6 +444,7 @@ describe('the restart', () => {
     await at.press('restart', '')
     expect(at.sent().at(-1)).toEqual(['/power/confirm', { token: 'token-1' }])
     expect(at.notices.open.map((one) => one.text)).toEqual(['dry run done'])
+    expect(at.restarts.expected, 'a dry run restarts nothing').toBe(0)
   })
 
   it('waits while Power is asked: one request for one press', async () => {
@@ -472,6 +475,7 @@ describe('the restart', () => {
     await at.press('restart…')
     await at.press('restart')
     expect(at.notices.open.map((one) => one.text)).toEqual(['restarting'])
+    expect(at.restarts.expected, 'the shell told to expect it').toBe(1)
   })
 
   it('shows a refusal of the request, or of its confirmation, in the server’s words', async () => {
