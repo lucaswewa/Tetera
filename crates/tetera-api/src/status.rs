@@ -237,13 +237,19 @@ fn nvidia_smi() -> Option<GpuNow> {
     parse_nvidia_smi(&String::from_utf8_lossy(&out.stdout))
 }
 
-/// The GPU's health: where the camera renders, whether the configuration asked for the GPU,
-/// and what `nvidia-smi` says.
-pub fn gpu(compute: &Compute, wanted: bool, now: Option<GpuNow>) -> Subsystem {
+/// The GPU's health: where the camera renders, or, when it `renders` nothing as a camera that
+/// isn't virtual doesn't, where the previews are made (P5.01a); whether the configuration
+/// asked for the GPU, and what `nvidia-smi` says.
+pub fn gpu(compute: &Compute, renders: bool, wanted: bool, now: Option<GpuNow>) -> Subsystem {
     let mut s = Subsystem::new("gpu");
     if compute.backend == "cuda" {
+        let what = if renders {
+            "the camera renders"
+        } else {
+            "the previews are made"
+        };
         s.reasons.push(format!(
-            "the camera renders on {}",
+            "{what} on {}",
             compute.device.as_deref().unwrap_or("the GPU")
         ));
     } else {
@@ -529,7 +535,12 @@ fn read(parts: &Parts, watch: &mut Watch, clock: &SystemClock, gpu_now: Option<G
         vec![
             camera(streaming, seen, held),
             stage(tetera_hal::Stage::reading(instrument.stage.as_ref())),
-            gpu(instrument.compute(), instrument.gpu_wanted(), gpu_now),
+            gpu(
+                instrument.compute(),
+                instrument.virtual_camera().is_some(),
+                instrument.gpu_wanted(),
+                gpu_now,
+            ),
             disks(&found),
             jobs(active.len(), &failed, &stuck),
             wsl(host::memory(), clock.drift()),

@@ -11,8 +11,6 @@ use serde_json::{Value, json};
 use std::time::Instant;
 use teta_wot::testing::TestClient;
 use tetera_ext::Writer;
-use tetera_hal::camera::Camera;
-use tetera_hal::stage::Stage;
 
 /// `ext-fixture-workflow`'s manifest.
 const FIXTURE: &str = r#"id = "org.example.workflow"

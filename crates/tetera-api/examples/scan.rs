@@ -22,7 +22,6 @@ use std::time::{Duration, Instant};
 use tetera_api::instrument::{Instrument, ObjectivesConfig, SensorSize, SimulatorConfig};
 use tetera_api::server::{Roots, build};
 use tetera_api::status::STALL;
-use tetera_hal::Stage;
 use tetera_hal::objective::ObjectiveMount;
 use tetera_workflows::scan::{
     AutofocusAt, Pattern, ScanControl, ScanRequest, ScanRig, Tile, preview, scan,

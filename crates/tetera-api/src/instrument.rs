@@ -1,7 +1,9 @@
-//! The virtual instrument, assembled from configuration: the simulated clock, the virtual
-//! stage, camera, objective mount and light, and the sample on the stage, rendered on the
-//! GPU when there is one. The server registers it as a service, and the Things reach it
-//! through the server.
+//! The instrument, assembled from configuration: the simulated clock, the stage, the camera,
+//! the objective mount and the light, each through its trait (P5.01a), and the sample on the
+//! stage, rendered on the GPU when there is one. Each device is virtual unless the
+//! configuration names another driver; what only the simulator has, the sample, the targets,
+//! the truths and the faults on demand, is there while its device is virtual. The server
+//! registers it as a service, and the Things reach it through the server.
 
 use crate::ground_truth::{GroundTruth, SlideRegion, ground_truth};
 use schemars::JsonSchema;
@@ -14,7 +16,9 @@ use tetera_core::frame::meta::LightState;
 use tetera_core::{Error, Result, StagePos, Um};
 use tetera_hal::Stage;
 use tetera_hal::camera::{Camera, CameraConfig};
+use tetera_hal::fake::FakeCamera;
 use tetera_hal::illumination::Illumination;
+use tetera_hal::illumination::ManualIllumination;
 use tetera_hal::objective::{ManualObjectiveMount, ObjectiveCatalogue, ObjectiveMount};
 use tetera_sim::camera::{Backend, Scene, VirtualCamera, VirtualCameraConfig};
 use tetera_sim::light::{CHANNEL, DEFAULT_KELVIN};
@@ -474,6 +478,92 @@ impl Default for ObjectivesConfig {
     }
 }
 
+/// Which camera the instrument has: `[camera]`'s `driver` (P5.01a).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CameraDriver {
+    /// The virtual camera, which draws the simulator's sample under the virtual stage.
+    #[default]
+    Virtual,
+    /// `tetera-hal`'s fake camera: a moving test pattern, whatever the stage does. A camera
+    /// that isn't the simulator's, for tests and trials.
+    Fake,
+    /// The Tucsen MIChrome 20, through Tucsen's SDK: not in this build yet.
+    Tucsen,
+}
+
+/// Which stage the instrument has: `[stage]`'s `driver` (P5.01a).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StageDriver {
+    /// The virtual stage, which moves as a grblHAL one does.
+    #[default]
+    Virtual,
+}
+
+/// `configs/tetera.toml`'s `[camera]` table: which camera.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CameraTable {
+    /// Its driver.
+    pub driver: CameraDriver,
+}
+
+/// `configs/tetera.toml`'s `[stage]` table: which stage.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct StageTable {
+    /// Its driver.
+    pub driver: StageDriver,
+}
+
+/// The instrument's devices, each by its driver: all virtual unless asked otherwise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct Devices {
+    /// The camera's driver.
+    pub camera: CameraDriver,
+    /// The stage's driver.
+    pub stage: StageDriver,
+}
+
+impl Devices {
+    /// The devices the configuration's `[camera]` and `[stage]` tables name.
+    pub fn from_tables(camera: &CameraTable, stage: &StageTable) -> Self {
+        Self {
+            camera: camera.driver,
+            stage: stage.driver,
+        }
+    }
+
+    /// Whether every device is the simulator's.
+    pub fn all_virtual(&self) -> bool {
+        self.camera == CameraDriver::Virtual && self.stage == StageDriver::Virtual
+    }
+
+    /// Whether any device is the simulator's.
+    pub fn any_virtual(&self) -> bool {
+        self.camera == CameraDriver::Virtual || self.stage == StageDriver::Virtual
+    }
+
+    /// The devices that aren't the simulator's, each named with its driver, for what they
+    /// rule out.
+    fn not_virtual(&self) -> Vec<String> {
+        let mut found = Vec::new();
+        if self.camera != CameraDriver::Virtual {
+            found.push(format!("camera (`{}`)", name(self.camera)));
+        }
+        found
+    }
+}
+
+/// A driver's name, as the configuration writes it.
+fn name(driver: impl Serialize) -> String {
+    serde_json::to_value(driver)
+        .ok()
+        .and_then(|v| v.as_str().map(String::from))
+        .unwrap_or_default()
+}
+
 /// Where the camera renders, as `system` reports it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Compute {
@@ -493,18 +583,29 @@ pub struct Compute {
     pub sensor: [u32; 2],
 }
 
-/// The virtual instrument.
+/// The simulator's own devices, each there while that device is virtual (P5.01a).
+struct Simulated {
+    camera: Option<Arc<VirtualCamera>>,
+    stage: Option<Arc<VirtualStage>>,
+    light: Option<Arc<VirtualIllumination>>,
+}
+
+/// The instrument: its devices, virtual or not, and what the server attaches to it.
 pub struct Instrument {
-    /// The simulated clock everything runs on.
+    /// The simulated clock everything runs on: at real time when a device isn't virtual.
     pub clock: Arc<SimClock>,
     /// The stage.
-    pub stage: Arc<VirtualStage>,
+    pub stage: Arc<dyn Stage>,
     /// The camera.
-    pub camera: Arc<VirtualCamera>,
+    pub camera: Arc<dyn Camera>,
     /// The objective mount.
     pub objectives: Arc<ManualObjectiveMount>,
     /// The light.
-    pub light: Arc<VirtualIllumination>,
+    pub light: Arc<dyn Illumination>,
+    /// Which driver each device is.
+    devices: Devices,
+    /// The simulator's own devices, while they are virtual.
+    simulated: Simulated,
     /// The frame bus the camera's stream goes into, for the previews and the recorder.
     pub bus: Arc<FrameBus>,
     /// Where previews are made: on the GPU when the camera renders there.
@@ -544,6 +645,7 @@ pub struct Instrument {
 impl std::fmt::Debug for Instrument {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Instrument")
+            .field("devices", &self.devices)
             .field("compute", &self.compute)
             .field("sample", &self.sample())
             .finish_non_exhaustive()
@@ -551,9 +653,33 @@ impl std::fmt::Debug for Instrument {
 }
 
 impl Instrument {
-    /// The instrument `simulator` and `objectives` describe, its light on.
+    /// The virtual instrument `simulator` and `objectives` describe, its light on: every
+    /// device the simulator's.
     pub fn new(simulator: &SimulatorConfig, objectives: &ObjectivesConfig) -> Result<Self> {
+        Self::build(Devices::default(), simulator, objectives)
+    }
+
+    /// The instrument of `devices`, as `simulator` and `objectives` describe it, its light on
+    /// (P5.01a). With a device that isn't virtual, the clock runs at real time; a camera that
+    /// isn't virtual has a light set by hand, and the GPU only for its previews.
+    pub fn build(
+        devices: Devices,
+        simulator: &SimulatorConfig,
+        objectives: &ObjectivesConfig,
+    ) -> Result<Self> {
         simulator.truths.check()?;
+        let real = devices.not_virtual();
+        if !real.is_empty() && (simulator.stepped || simulator.clock_rate != 1.0) {
+            return Err(Error::invalid_argument(format!(
+                "the {} isn't the simulator's, so the clock runs at real time: the simulator's `clock_rate` 1, and not `stepped`",
+                real.join(" and ")
+            )));
+        }
+        if devices.camera == CameraDriver::Tucsen {
+            return Err(Error::invalid_argument(
+                "the camera's driver `tucsen` isn't in this build yet: `virtual` or `fake`",
+            ));
+        }
         let rate = if simulator.stepped {
             Rate::Stepped
         } else if simulator.clock_rate == 1.0 {
@@ -564,7 +690,7 @@ impl Instrument {
         let clock = Arc::new(SimClock::new(rate)?);
         let [x, y, z] = simulator.start;
         let stage = Arc::new(VirtualStage::new(
-            clock,
+            clock.clone(),
             VirtualStageConfig {
                 start: StagePos::new(Um(x), Um(y), Um(z)),
                 errors: StageErrors {
@@ -581,72 +707,76 @@ impl Instrument {
         };
         let mount = Arc::new(ManualObjectiveMount::new(catalogue));
         mount.fit(objectives.fitted.as_deref())?;
-        let light = Arc::new(VirtualIllumination::new(
+        let on = LightState {
+            on: true,
+            intensity: 1.0,
+            colour_temperature_k: Some(tetera_sim::light::DEFAULT_KELVIN),
+        };
+        let virtual_light = Arc::new(VirtualIllumination::new(
             simulator.light,
             simulator.unevenness,
         ));
-        light.set(
-            CHANNEL,
-            LightState {
-                on: true,
-                intensity: 1.0,
-                colour_temperature_k: Some(tetera_sim::light::DEFAULT_KELVIN),
-            },
-        )?;
-        let first = simulator.sample.clone().unwrap_or_default();
-        let (backend, compute, budgets) = backend(simulator)?;
-        let sensor = simulator.sensor.sensor(compute.backend == "cuda");
-        let scene = Scene {
-            stage: stage.clone(),
-            objectives: mount.clone(),
-            light: light.clone(),
-            sample: first.he(first
-                .surface
-                .unwrap_or(simulator.truths.surface)
-                .surface([x, y]))?,
-        };
-        let camera = Arc::new(VirtualCamera::new(
-            scene,
-            VirtualCameraConfig {
-                sensor,
-                model: simulator.truths.sensor(),
-                mounting_angle: simulator.truths.mounting_angle_deg.to_radians(),
-                true_magnification: simulator
-                    .truths
-                    .magnification
+        virtual_light.set(CHANNEL, on)?;
+        let parts = match devices.camera {
+            CameraDriver::Virtual => {
+                virtual_camera(simulator, &stage, &mount, &virtual_light, [x, y])?
+            }
+            CameraDriver::Fake | CameraDriver::Tucsen => {
+                // A light set by hand, as the instrument's is: taken to be on until the user
+                // says otherwise.
+                let mut capabilities = virtual_light.capabilities();
+                capabilities.model = "A light set by hand".into();
+                let light = Arc::new(ManualIllumination::new(capabilities));
+                light.set(CHANNEL, on)?;
+                let camera: Arc<dyn Camera> = Arc::new(FakeCamera::new(clock.clone(), FAKE_FPS));
+                let pixel_um = camera
+                    .capabilities()
+                    .modes
+                    .first()
+                    .and_then(|m| m.pixel_um)
+                    .unwrap_or(MICHROME_20.pixel);
+                let (compute, budgets) = previews_gpu(simulator)?;
+                let sensor = camera
+                    .capabilities()
+                    .modes
                     .iter()
-                    .map(|(n, m)| (n.clone(), *m))
-                    .collect(),
-                seed: simulator.noise_seed,
-                section_z: simulator.section_z,
-                ..VirtualCameraConfig::default()
-            },
-            backend,
-        )?);
-        if simulator.sample.is_none() {
-            camera.set_sample(None)?;
-        }
-        // The live view's mode (D5): binned 2 × 2, in 8 bits, at 53 frames a second.
-        camera.configure(&CameraConfig {
-            mode: LIVE_MODE,
-            bit_depth: 8,
-            ..camera.config()
-        })?;
-        let previews = Arc::new(if compute.backend == "cuda" {
+                    .map(|m| [m.width, m.height])
+                    .max_by_key(|[w, h]| u64::from(*w) * u64::from(*h))
+                    .unwrap_or([0, 0]);
+                Parts {
+                    camera,
+                    sensor,
+                    light,
+                    simulated_camera: None,
+                    simulated_light: None,
+                    compute,
+                    budgets,
+                    pixel_um,
+                }
+            }
+        };
+        let previews = Arc::new(if parts.compute.backend == "cuda" {
             tetera_compute::Compute::detect()?
         } else {
             tetera_compute::Compute::cpu_only()?
         });
+        let simulated_camera = parts.simulated_camera.is_some();
         Ok(Self {
-            clock: stage.clock().clone(),
-            stage,
-            camera,
+            clock,
+            stage: stage.clone(),
+            camera: parts.camera,
             objectives: mount,
-            light,
+            light: parts.light,
+            devices,
+            simulated: Simulated {
+                camera: parts.simulated_camera,
+                stage: Some(stage),
+                light: parts.simulated_light,
+            },
             bus: FrameBus::new(),
             previews,
-            budgets,
-            sample: Mutex::new(simulator.sample.clone()),
+            budgets: parts.budgets,
+            sample: Mutex::new(simulator.sample.clone().filter(|_| simulated_camera)),
             target: Mutex::new(None),
             truths: simulator.truths.clone(),
             pivot: [x, y],
@@ -655,12 +785,44 @@ impl Instrument {
             registry: std::sync::RwLock::new(None),
             recipes: std::sync::RwLock::new(None),
             extensions_gpu: Mutex::new(None),
-            pixel_um: sensor.pixel,
+            pixel_um: parts.pixel_um,
             gpu_wanted: simulator.gpu,
             compute: Compute {
-                sensor: [sensor.width, sensor.height],
-                ..compute
+                sensor: parts.sensor,
+                ..parts.compute
             },
+        })
+    }
+
+    /// Which driver each device is.
+    pub fn devices(&self) -> Devices {
+        self.devices
+    }
+
+    /// The virtual camera, while the camera is the simulator's.
+    pub fn virtual_camera(&self) -> Option<&Arc<VirtualCamera>> {
+        self.simulated.camera.as_ref()
+    }
+
+    /// The virtual stage, while the stage is the simulator's.
+    pub fn virtual_stage(&self) -> Option<&Arc<VirtualStage>> {
+        self.simulated.stage.as_ref()
+    }
+
+    /// The virtual light, while the camera is the simulator's: it lights what that camera
+    /// draws.
+    pub fn virtual_light(&self) -> Option<&Arc<VirtualIllumination>> {
+        self.simulated.light.as_ref()
+    }
+
+    /// The virtual camera, for `what`; refused, saying why, when the camera isn't the
+    /// simulator's.
+    fn simulated_camera(&self, what: &str) -> Result<&Arc<VirtualCamera>> {
+        self.virtual_camera().ok_or_else(|| {
+            Error::invalid_argument(format!(
+                "{what} needs the simulator's camera, and this camera is `{}`",
+                name(self.devices.camera)
+            ))
         })
     }
 
@@ -744,9 +906,10 @@ impl Instrument {
         step: f64,
         nuclei: bool,
     ) -> Result<GroundTruth> {
+        let camera = self.simulated_camera("a ground truth")?;
         let sample = self
             .sample()
-            .and(self.camera.sample())
+            .and(camera.sample())
             .ok_or_else(|| Error::not_found("no sample on the stage, so no ground truth"))?;
         ground_truth(&sample, self.section_z, region, step, nuclei)
     }
@@ -885,7 +1048,8 @@ impl Instrument {
     pub fn describe(&self) -> serde_json::Value {
         let calibrated = self.calibrated();
         serde_json::json!({
-            "simulated": true,
+            "simulated": self.devices.all_virtual(),
+            "devices": self.devices,
             "objective": self.objectives.fitted(),
             "stage": self.stage.reading().ok(),
             "light": self.light.state(CHANNEL).ok(),
@@ -910,7 +1074,7 @@ impl Instrument {
 
     /// Puts `sample` on the stage in place of what was there.
     pub fn load(&self, sample: Sample) -> Result<()> {
-        self.camera
+        self.simulated_camera("a sample")?
             .set_sample(Some(sample.he(self.surface_of(&sample))?))?;
         *self.target.lock().unwrap_or_else(PoisonError::into_inner) = None;
         *self.sample.lock().unwrap_or_else(PoisonError::into_inner) = Some(sample);
@@ -919,8 +1083,9 @@ impl Instrument {
 
     /// Takes the slide off the stage: the camera sees the light alone.
     pub fn unload(&self) -> Result<()> {
-        self.camera.set_target(None)?;
-        self.camera.set_sample(None)?;
+        let camera = self.simulated_camera("taking the simulated slide away")?;
+        camera.set_target(None)?;
+        camera.set_sample(None)?;
         *self.target.lock().unwrap_or_else(PoisonError::into_inner) = None;
         *self.sample.lock().unwrap_or_else(PoisonError::into_inner) = None;
         Ok(())
@@ -934,6 +1099,7 @@ impl Instrument {
     /// Puts a calibration target of `kind` on the stage in place of what was there, centred
     /// at `centre` on the slide, µm, or under the objective (P1.18a).
     pub fn load_target(&self, kind: TargetKind, centre: Option<[f64; 2]>) -> Result<LoadedTarget> {
+        let camera = self.simulated_camera("a calibration target")?;
         let centre = match centre {
             Some(c) if c.iter().all(|v| v.is_finite()) => c,
             Some(c) => {
@@ -947,7 +1113,7 @@ impl Instrument {
             }
         };
         let loaded = LoadedTarget { kind, centre };
-        self.camera.set_target(Some(loaded.target()))?;
+        camera.set_target(Some(loaded.target()))?;
         *self.sample.lock().unwrap_or_else(PoisonError::into_inner) = None;
         *self.target.lock().unwrap_or_else(PoisonError::into_inner) = Some(loaded);
         Ok(loaded)
@@ -957,14 +1123,86 @@ impl Instrument {
 /// The GPU's memory kept out of every budget, for the driver and the desktop.
 pub const KEEP_FREE: f64 = 0.25;
 
-/// The camera's backend, what `system` says of it, and the GPU's budgets.
-fn backend(
+/// How fast the fake camera streams, at most, frames a second: about the live view's.
+const FAKE_FPS: f64 = 30.0;
+
+/// The camera's part of the instrument, and what it brings: its light, the GPU it renders
+/// or previews on, and its sensor's pitch.
+struct Parts {
+    camera: Arc<dyn Camera>,
+    /// The sensor's whole size, pixels.
+    sensor: [u32; 2],
+    light: Arc<dyn Illumination>,
+    simulated_camera: Option<Arc<VirtualCamera>>,
+    simulated_light: Option<Arc<VirtualIllumination>>,
+    compute: Compute,
+    budgets: Option<tetera_compute::budget::VramBudgets>,
+    pixel_um: f64,
+}
+
+/// The virtual camera, drawing the simulator's sample under `stage`, through `mount`, by
+/// `light`; in the live view's mode.
+fn virtual_camera(
     simulator: &SimulatorConfig,
-) -> Result<(
-    Backend,
-    Compute,
-    Option<tetera_compute::budget::VramBudgets>,
-)> {
+    stage: &Arc<VirtualStage>,
+    mount: &Arc<ManualObjectiveMount>,
+    light: &Arc<VirtualIllumination>,
+    pivot: [f64; 2],
+) -> Result<Parts> {
+    let first = simulator.sample.clone().unwrap_or_default();
+    let (backend, compute, budgets) = backend(simulator)?;
+    let sensor = simulator.sensor.sensor(compute.backend == "cuda");
+    let scene = Scene {
+        stage: stage.clone(),
+        objectives: mount.clone(),
+        light: light.clone(),
+        sample: first.he(first
+            .surface
+            .unwrap_or(simulator.truths.surface)
+            .surface(pivot))?,
+    };
+    let camera = Arc::new(VirtualCamera::new(
+        scene,
+        VirtualCameraConfig {
+            sensor,
+            model: simulator.truths.sensor(),
+            mounting_angle: simulator.truths.mounting_angle_deg.to_radians(),
+            true_magnification: simulator
+                .truths
+                .magnification
+                .iter()
+                .map(|(n, m)| (n.clone(), *m))
+                .collect(),
+            seed: simulator.noise_seed,
+            section_z: simulator.section_z,
+            ..VirtualCameraConfig::default()
+        },
+        backend,
+    )?);
+    if simulator.sample.is_none() {
+        camera.set_sample(None)?;
+    }
+    // The live view's mode (D5): binned 2 × 2, in 8 bits, at 53 frames a second.
+    camera.configure(&CameraConfig {
+        mode: LIVE_MODE,
+        bit_depth: 8,
+        ..camera.config()
+    })?;
+    Ok(Parts {
+        camera: camera.clone(),
+        sensor: [sensor.width, sensor.height],
+        light: light.clone(),
+        simulated_camera: Some(camera),
+        simulated_light: Some(light.clone()),
+        compute,
+        budgets,
+        pixel_um: sensor.pixel,
+    })
+}
+
+/// The GPU the configuration and this computer give: what `system` says of it, and its memory
+/// shared out; or, on the CPU, why. The device, too, for the virtual camera to render on.
+fn gpu(simulator: &SimulatorConfig) -> Result<Found> {
     let cpu = |reason: String| Compute {
         backend: "cpu".into(),
         device: None,
@@ -975,22 +1213,15 @@ fn backend(
         sensor: [0, 0],
     };
     if !simulator.gpu {
-        return Ok((
-            Backend::Cpu,
-            cpu("the configuration asks for the CPU".into()),
-            None,
-        ));
+        return Ok(Found::Cpu(cpu("the configuration asks for the CPU".into())));
     }
     #[cfg(feature = "cuda")]
     {
         use tetera_compute::select::{Selection, SystemProbe, select};
         match select(&SystemProbe) {
             Selection::Cuda(device) => {
-                let gpu = Arc::new(tetera_compute::CudaBackend::new(device.ordinal)?);
-                let mib = simulator.vram_mib << 20;
                 let budgets =
                     tetera_compute::budget::VramBudgets::from_free(device.total_memory, KEEP_FREE);
-                let budget = budgets.reserve("camera", mib)?;
                 let compute = Compute {
                     backend: "cuda".into(),
                     device: Some(device.name.clone()),
@@ -1003,17 +1234,72 @@ fn backend(
                     reason: None,
                     sensor: [0, 0],
                 };
-                Ok((Backend::Gpu { gpu, budget }, compute, Some(budgets)))
+                Ok(Found::Gpu {
+                    ordinal: device.ordinal,
+                    compute,
+                    budgets,
+                })
             }
-            Selection::Cpu { reason } => Ok((Backend::Cpu, cpu(reason), None)),
+            Selection::Cpu { reason } => Ok(Found::Cpu(cpu(reason))),
         }
     }
     #[cfg(not(feature = "cuda"))]
-    Ok((
-        Backend::Cpu,
-        cpu("this build has no `cuda` feature".into()),
-        None,
-    ))
+    Ok(Found::Cpu(cpu("this build has no `cuda` feature".into())))
+}
+
+/// What [`gpu`] found.
+enum Found {
+    /// A GPU: its number, what `system` says of it, and its memory shared out.
+    #[cfg_attr(
+        not(feature = "cuda"),
+        expect(dead_code, reason = "a build without CUDA finds no GPU")
+    )]
+    Gpu {
+        ordinal: usize,
+        compute: Compute,
+        budgets: tetera_compute::budget::VramBudgets,
+    },
+    /// The CPU, and why, as `system` says it.
+    Cpu(Compute),
+}
+
+/// The virtual camera's backend, what `system` says of it, and the GPU's budgets, the
+/// camera's share reserved.
+fn backend(
+    simulator: &SimulatorConfig,
+) -> Result<(
+    Backend,
+    Compute,
+    Option<tetera_compute::budget::VramBudgets>,
+)> {
+    match gpu(simulator)? {
+        Found::Cpu(compute) => Ok((Backend::Cpu, compute, None)),
+        #[cfg(feature = "cuda")]
+        Found::Gpu {
+            ordinal,
+            compute,
+            budgets,
+        } => {
+            let gpu = Arc::new(tetera_compute::CudaBackend::new(ordinal)?);
+            let budget = budgets.reserve("camera", simulator.vram_mib << 20)?;
+            Ok((Backend::Gpu { gpu, budget }, compute, Some(budgets)))
+        }
+        #[cfg(not(feature = "cuda"))]
+        Found::Gpu { .. } => unreachable!("a build without CUDA finds no GPU"),
+    }
+}
+
+/// For a camera that isn't virtual: the GPU for its previews, what `system` says of it, and
+/// its memory shared out, no camera's share reserved.
+fn previews_gpu(
+    simulator: &SimulatorConfig,
+) -> Result<(Compute, Option<tetera_compute::budget::VramBudgets>)> {
+    Ok(match gpu(simulator)? {
+        Found::Cpu(compute) => (compute, None),
+        Found::Gpu {
+            compute, budgets, ..
+        } => (compute, Some(budgets)),
+    })
 }
 
 #[cfg(test)]
@@ -1032,6 +1318,163 @@ pub(crate) mod tests {
             &ObjectivesConfig::default(),
         )
         .unwrap()
+    }
+
+    /// An instrument whose camera isn't the simulator's (P5.01a): the fake camera beside the
+    /// virtual stage, on the CPU, at real time.
+    pub(crate) fn fake() -> Instrument {
+        Instrument::build(
+            Devices {
+                camera: CameraDriver::Fake,
+                ..Devices::default()
+            },
+            &SimulatorConfig {
+                gpu: false,
+                ..SimulatorConfig::default()
+            },
+            &ObjectivesConfig::default(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_camera_that_isnt_the_simulators_sits_beside_the_virtual_stage() {
+        let i = Instrument::build(
+            Devices {
+                camera: CameraDriver::Fake,
+                ..Devices::default()
+            },
+            &SimulatorConfig {
+                gpu: false,
+                sample: Some(Sample::default()),
+                ..SimulatorConfig::default()
+            },
+            &ObjectivesConfig::default(),
+        )
+        .unwrap();
+        assert_eq!(i.camera.capabilities().model, "Tetera fake camera");
+        assert!(i.virtual_camera().is_none() && i.virtual_light().is_none());
+        let stage = i.virtual_stage().expect("the virtual stage");
+        assert!(Arc::ptr_eq(stage.clock(), &i.clock), "one clock");
+        assert_eq!(i.clock.rate(), Rate::RealTime);
+        assert_eq!(
+            i.sample(),
+            None,
+            "no sample for a camera that can't see one"
+        );
+        assert_eq!(
+            i.compute().sensor,
+            [640, 480],
+            "the fake camera's whole sensor"
+        );
+        assert_eq!(i.pixel_um, 2.4);
+        let light = i.light.capabilities();
+        assert_eq!(light.model, "A light set by hand");
+        assert!(i.light.state(CHANNEL).unwrap().on, "taken to be on");
+        let described = i.describe();
+        assert_eq!(described["simulated"], false);
+        assert_eq!(
+            described["devices"],
+            serde_json::json!({"camera": "fake", "stage": "virtual"})
+        );
+        let all = instrument();
+        assert_eq!(all.devices(), Devices::default());
+        assert!(all.virtual_camera().is_some() && all.virtual_light().is_some());
+        assert_eq!(all.describe()["simulated"], true);
+    }
+
+    #[test]
+    fn the_simulators_parts_are_refused_on_a_camera_that_isnt_its_saying_why() {
+        let i = fake();
+        let says = |e: Error, what: &str| {
+            assert_eq!(e.kind(), tetera_core::ErrorKind::InvalidArgument, "{e}");
+            assert_eq!(
+                e.to_string(),
+                format!("{what} needs the simulator's camera, and this camera is `fake`")
+            );
+        };
+        says(i.load(Sample::default()).unwrap_err(), "a sample");
+        says(
+            i.load_target(TargetKind::Micrometer, None).unwrap_err(),
+            "a calibration target",
+        );
+        says(i.unload().unwrap_err(), "taking the simulated slide away");
+        let region = SlideRegion {
+            x: [0.0, 10.0],
+            y: [0.0, 10.0],
+        };
+        says(
+            i.ground_truth(region, 5.0, false).unwrap_err(),
+            "a ground truth",
+        );
+        assert_eq!((i.sample(), i.target()), (None, None));
+    }
+
+    #[test]
+    fn a_driver_not_in_this_build_is_refused_saying_which() {
+        let e = Instrument::build(
+            Devices {
+                camera: CameraDriver::Tucsen,
+                ..Devices::default()
+            },
+            &SimulatorConfig {
+                gpu: false,
+                ..SimulatorConfig::default()
+            },
+            &ObjectivesConfig::default(),
+        )
+        .unwrap_err();
+        assert_eq!(e.kind(), tetera_core::ErrorKind::InvalidArgument);
+        assert_eq!(
+            e.to_string(),
+            "the camera's driver `tucsen` isn't in this build yet: `virtual` or `fake`"
+        );
+    }
+
+    #[test]
+    fn with_a_device_that_isnt_virtual_the_clock_runs_at_real_time() {
+        let with = |camera, simulator: SimulatorConfig| {
+            Instrument::build(
+                Devices {
+                    camera,
+                    ..Devices::default()
+                },
+                &SimulatorConfig {
+                    gpu: false,
+                    sensor: SensorSize::Tiny,
+                    ..simulator
+                },
+                &ObjectivesConfig::default(),
+            )
+        };
+        let rule = "the camera (`fake`) isn't the simulator's, so the clock runs at real time: \
+                    the simulator's `clock_rate` 1, and not `stepped`";
+        for simulator in [
+            SimulatorConfig {
+                clock_rate: 10.0,
+                ..SimulatorConfig::default()
+            },
+            SimulatorConfig {
+                clock_rate: 1.5,
+                ..SimulatorConfig::default()
+            },
+            SimulatorConfig {
+                stepped: true,
+                ..SimulatorConfig::default()
+            },
+        ] {
+            let e = with(CameraDriver::Fake, simulator.clone()).unwrap_err();
+            assert_eq!(e.kind(), tetera_core::ErrorKind::InvalidArgument);
+            assert_eq!(e.to_string(), rule);
+            let all = with(CameraDriver::Virtual, simulator).unwrap();
+            assert_ne!(
+                all.clock.rate(),
+                Rate::RealTime,
+                "all virtual: as configured"
+            );
+        }
+        let real = with(CameraDriver::Fake, SimulatorConfig::default()).unwrap();
+        assert_eq!(real.clock.rate(), Rate::RealTime);
     }
 
     /// The same, on a clock that moves only when the test steps it.
@@ -1064,8 +1507,11 @@ pub(crate) mod tests {
             i.objectives.fitted().map(|o| o.name).as_deref(),
             Some("20x")
         );
-        assert!(i.light.light().intensity > 0.0, "the light on");
-        let p = i.stage.position();
+        assert!(
+            i.virtual_light().unwrap().light().intensity > 0.0,
+            "the light on"
+        );
+        let p = i.virtual_stage().unwrap().position();
         assert_eq!((p.x.um(), p.y.um(), p.z.um()), (2_000.0, 2_000.0, 1_002.0));
         assert!(format!("{i:?}").contains("cpu"));
     }
@@ -1078,7 +1524,12 @@ pub(crate) mod tests {
         assert_eq!(i.surface(), Some(truths.surface([2_000.0, 2_000.0])));
         assert_eq!(i.truths().pivot_um, [2_000.0, 2_000.0]);
         assert_eq!(
-            i.camera.sample().unwrap().section().surface,
+            i.virtual_camera()
+                .unwrap()
+                .sample()
+                .unwrap()
+                .section()
+                .surface,
             i.surface().unwrap()
         );
         let other = Sample {
@@ -1090,10 +1541,10 @@ pub(crate) mod tests {
         };
         i.load(other.clone()).unwrap();
         assert_eq!(i.sample(), Some(other.clone()));
-        assert!(i.camera.sample().is_some());
+        assert!(i.virtual_camera().unwrap().sample().is_some());
         i.unload().unwrap();
         assert_eq!(i.sample(), None);
-        assert_eq!(i.camera.sample(), None);
+        assert_eq!(i.virtual_camera().unwrap().sample(), None);
         assert_eq!(i.surface(), None);
         let thick = Sample {
             thickness: 9.0,
@@ -1114,7 +1565,12 @@ pub(crate) mod tests {
         i.load(tilted.clone()).unwrap();
         assert_eq!(i.surface(), Some(own.surface([2_000.0, 2_000.0])));
         assert_eq!(
-            i.camera.sample().unwrap().section().surface,
+            i.virtual_camera()
+                .unwrap()
+                .sample()
+                .unwrap()
+                .section()
+                .surface,
             i.surface().unwrap()
         );
         let steep = Sample {
@@ -1138,7 +1594,7 @@ pub(crate) mod tests {
         };
         i.load(cut.clone()).unwrap();
         assert_eq!(i.sample(), Some(cut));
-        let seen = i.camera.sample().unwrap();
+        let seen = i.virtual_camera().unwrap().sample().unwrap();
         let centres: Vec<[f64; 2]> = seen
             .section()
             .pieces
@@ -1198,7 +1654,7 @@ pub(crate) mod tests {
             ..Sample::default()
         })
         .unwrap();
-        let seen = i.camera.sample().unwrap();
+        let seen = i.virtual_camera().unwrap().sample().unwrap();
         assert_eq!(seen.section().surface, own.surface([2_000.0, 2_000.0]));
         let found = truth(&i).unwrap();
         assert_eq!(
@@ -1231,7 +1687,6 @@ pub(crate) mod tests {
     #[test]
     #[cfg(feature = "cuda")]
     fn on_the_gpu_the_camera_takes_the_whole_sensor_within_its_budget() {
-        use tetera_hal::camera::Camera;
         if !tetera_compute::select::cuda_tests_enabled() {
             eprintln!("skipped: set TETERA_CUDA=1 to run CUDA tests");
             return;
@@ -1332,7 +1787,7 @@ pub(crate) mod tests {
         )
         .unwrap();
         assert_eq!(none_fitted.sample(), None);
-        assert_eq!(none_fitted.camera.sample(), None);
+        assert_eq!(none_fitted.virtual_camera().unwrap().sample(), None);
         assert!(none_fitted.objectives.fitted().is_none());
         for (simulator, objectives) in [
             (
@@ -1483,12 +1938,16 @@ pub(crate) mod tests {
                 &ObjectivesConfig::default(),
             )
             .unwrap();
-            let start = i.stage.position();
+            let start = i.virtual_stage().unwrap().position();
             let to = StagePos::new(Um(start.x.um() + 50.0), start.y, start.z);
             i.stage.move_to(to, None).unwrap();
-            let later = tetera_core::Clock::now(i.stage.clock().as_ref())
+            let later = tetera_core::Clock::now(i.virtual_stage().unwrap().clock().as_ref())
                 .saturating_add(std::time::Duration::from_secs(60));
-            (i.stage.config().errors, to, i.stage.truth_at(later))
+            (
+                i.virtual_stage().unwrap().config().errors,
+                to,
+                i.virtual_stage().unwrap().truth_at(later),
+            )
         };
         let (errors, to, truth) = stage(Truths::default());
         assert_eq!(
@@ -1546,6 +2005,6 @@ pub(crate) mod tests {
             );
         }
         assert_eq!(i.target(), Some(at), "the chart still there");
-        assert_eq!(i.camera.target(), Some(at.target()));
+        assert_eq!(i.virtual_camera().unwrap().target(), Some(at.target()));
     }
 }

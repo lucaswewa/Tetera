@@ -578,7 +578,6 @@ async fn statistics_after(served: &Served, seq: u64) -> Value {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_statistics_region_is_checked_against_the_frame_and_applies_from_the_next_frame() {
-    use tetera_hal::Camera;
     let served = Served::start().await;
     // The camera's frames, as its mode makes them, their left half dark, their right bright.
     let camera = &served.instrument.camera;

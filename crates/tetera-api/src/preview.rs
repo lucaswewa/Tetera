@@ -170,7 +170,7 @@ impl PreviewThing {
         session.set_calibration(Some(instrument.calibration_source()));
         session.set_recipes(Some(instrument.recipe_source()));
         let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
-        let clock = instrument.camera.clock().clone();
+        let clock = instrument.clock.clone();
         let mut window = AckWindow::default();
         let mut link = LinkControl::new(Instant::now());
         let mut held = 0;

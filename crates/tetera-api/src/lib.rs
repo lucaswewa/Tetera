@@ -68,7 +68,10 @@ pub mod workflows;
 pub mod workspace;
 pub mod zoom;
 
-pub use instrument::{Instrument, ObjectivesConfig, Sample, SensorSize, SimulatorConfig};
+pub use instrument::{
+    CameraDriver, Devices, Instrument, ObjectivesConfig, Sample, SensorSize, SimulatorConfig,
+    StageDriver,
+};
 pub use jobs::JobsOptions;
 pub use power::PowerOptions;
 pub use server::{

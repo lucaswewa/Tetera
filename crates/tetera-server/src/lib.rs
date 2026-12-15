@@ -274,10 +274,15 @@ pub async fn serve(
         .clone()
         .unwrap_or_else(|| settings_folder(&config));
     let roots = Roots::make(config.data.root.clone(), config.data.scratch())?.with_settings(folder);
-    let (simulator, objectives) = (config.simulator.clone(), config.objectives.clone());
-    let instrument = tokio::task::spawn_blocking(move || Instrument::new(&simulator, &objectives))
-        .await
-        .map_err(|e| Error::internal(format!("the instrument's assembly failed: {e}")))??;
+    let (devices, simulator, objectives) = (
+        config.devices(),
+        config.simulator.clone(),
+        config.objectives.clone(),
+    );
+    let instrument =
+        tokio::task::spawn_blocking(move || Instrument::build(devices, &simulator, &objectives))
+            .await
+            .map_err(|e| Error::internal(format!("the instrument's assembly failed: {e}")))??;
     let compute = instrument.compute();
     let local = listener
         .local_addr()
@@ -287,6 +292,7 @@ pub async fn serve(
         app = %web.as_ref().map_or("none".into(), |w| w.path().display().to_string()),
         backend = %compute.backend,
         sensor = ?compute.sensor,
+        devices = ?instrument.devices(),
         data = %roots.data.display(),
         "serving"
     );

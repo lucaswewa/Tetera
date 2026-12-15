@@ -10,8 +10,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tetera_api::instrument::{Instrument, ObjectivesConfig, SensorSize, SimulatorConfig};
 use tetera_ext::Writer;
-use tetera_hal::Stage;
-use tetera_hal::camera::Camera;
 use tetera_hal::objective::ObjectiveMount;
 use tetera_workflows::scan::Pattern;
 
