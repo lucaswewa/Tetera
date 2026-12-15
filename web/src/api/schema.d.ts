@@ -601,7 +601,8 @@ export interface paths {
          *
          *     What the simulator truly does, for calibration to be checked against: the camera's
          *     rotation, each objective's true magnification and pixel, the sensor's fixed pattern
-         *     and crosstalk, and the targets' layouts and values (P1.18a).
+         *     and crosstalk, and the targets' layouts and values (P1.18a). Refused, saying why, when
+         *     the camera isn't the simulator's (P5.01a): they are its truths.
          */
         get: operations["get_property_simulation_truths_get"];
         put?: never;
