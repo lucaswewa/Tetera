@@ -3848,6 +3848,7 @@ Its W6.4: a navigator, the µm readout, and a stack's slider.
 | ADRs | 0036, amended: baselines and the app's budgets |
 | Gates | G1, G1w, G2, **G3** |
 | First estimate | code 350 (the budgets' measures 300; the baselines' fixtures 50) · tests 300 (sixteen baselines and their fixtures) · examples 0 · docs-as-code 0 · glue 20 = **670** (870 at ×1.3) |
+| Second estimate | code 300 (the app's budgets in `cargo xtask perf` 130, seven budgets and the app's run; `--app` 20; the docs' links checked 110, with its gate step; latency's `perf:` line 5) · tests 570 (the sixteen baselines and their world 220; the budgets' measures in the browser 220; `perf`'s units 60; the links check's 70) · examples 0 · docs-as-code 0 · glue 20 (the `baselines` project and the scripts) = **890** (1,157 at ×1.3) |
 
 **Goal.** Milestone 4 closed: its pictures fixed, its budgets measured, its user's guide written, G3 passed, and its retrospective.
 
