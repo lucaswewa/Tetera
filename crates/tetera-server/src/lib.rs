@@ -16,6 +16,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::task::Poll;
 use tetera_api::{Instrument, ObjectivesConfig, Roots, SensorSize, SimulatorConfig};
 use tetera_core::{Error, Result};
 use tokio::net::TcpListener;
@@ -312,7 +313,17 @@ pub async fn serve(
         ..tetera_api::Options::default()
     };
     let service = tetera_api::build_from(Arc::new(instrument), roots, options)?;
-    // Its port bound, its Things built: a connection made from now waits to be answered.
+    // The signals' handlers are installed when `shutdown` is first polled: polled once here,
+    // a SIGTERM sent as soon as the listening line is read stops the server as asked, not by
+    // the signal's default (P5.03a).
+    let mut shutdown = Box::pin(shutdown);
+    let asked = std::future::poll_fn(|cx| Poll::Ready(shutdown.as_mut().poll(cx).is_ready())).await;
+    if asked {
+        tracing::info!("asked to stop before serving");
+        return Ok(());
+    }
+    // Its port bound, its Things built, its signals heard: a connection made from now waits
+    // to be answered.
     println!("tetera-server: listening on http://{local}");
     service.serve(listener, shutdown).await
 }

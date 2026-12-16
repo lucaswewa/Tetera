@@ -1,7 +1,8 @@
 //! The binary serving, as a user and the app's end-to-end tests run it: on port 0, read from
 //! its listening line; the built app at `/` beside the Things; an app's folder without its
-//! page refused at start; and a scan far below focus given its frame, as a debug server's
-//! simulator renders it. Each server is stopped by its process's id.
+//! page refused at start; a SIGTERM as soon as it listens; and a scan far below focus given
+//! its frame, as a debug server's simulator renders it. Each server is stopped by its
+//! process's id.
 
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -235,7 +236,19 @@ fn the_listening_line_names_the_port_it_was_given_and_the_app_is_served_beside_t
     );
     let notices = licences["notices"].as_str().unwrap();
     assert!(notices.starts_with("# Third-party notices"), "{notices}");
-    assert!(stop(server).success());
+    let status = stop(server);
+    assert!(status.success(), "{status:?}");
+}
+
+#[test]
+fn a_sigterm_as_soon_as_it_listens_stops_it_as_asked() {
+    // The listening line says the server is ready, its signals' handlers too: a service
+    // manager may stop it at once, and it stops as asked, not by the signal (P5.03a).
+    let scratch = Scratch::new("term");
+    let config = config(&scratch.0);
+    let (server, _) = start(&["--config", config.to_str().unwrap()]).expect("it serves");
+    let status = stop(server);
+    assert!(status.success(), "{status:?}");
 }
 
 #[test]
@@ -274,7 +287,8 @@ fn a_server_serves_a_camera_that_isnt_the_simulators_beside_the_virtual_stage() 
         ),
         "{loaded}"
     );
-    assert!(stop(server.0.take().unwrap()).success());
+    let status = stop(server.0.take().unwrap());
+    assert!(status.success(), "{status:?}");
 }
 
 /// A driver not in this build, and a clock faster than real time beside a device that isn't
@@ -368,5 +382,6 @@ fn a_plane_far_below_focus_is_scanned_from_the_small_sensor_on_the_cpu() {
     assert_eq!(tiles.len(), 1, "{job}");
     let z = tiles[0]["recorded"]["z"].as_f64().unwrap();
     assert!((z - 100.0).abs() < 1.0, "{job}");
-    assert!(stop(server.0.take().unwrap()).success());
+    let status = stop(server.0.take().unwrap());
+    assert!(status.success(), "{status:?}");
 }

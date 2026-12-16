@@ -1,31 +1,5 @@
 use super::*;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-/// A folder of the test's own, removed when it drops.
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let dir =
-            std::env::temp_dir().join(format!("tetera-tucsen-test-{}-{n}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-
-    fn file(&self, name: &str, text: &str) -> PathBuf {
-        let path = self.0.join(name);
-        std::fs::write(&path, text).unwrap();
-        path
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+use crate::testing::Scratch;
 
 const KIT_CONFIG: &str = "# Vital Product Data\n\n<VPD>\n\n5453  E422\t    FL 9BW\n\
                           0547  A008          ISH130\n# 5453 EC0B commented out\n</VPD>\n\

@@ -10,6 +10,8 @@ publish.workspace = true
 
 [dependencies]
 libloading.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 tetera-core.workspace = true
 
 # Allowed unsafe code for the SDK's calls (plan §5.3), so it sets its own lints (ADR-0005).

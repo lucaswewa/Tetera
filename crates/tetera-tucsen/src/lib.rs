@@ -8,13 +8,21 @@
 //!
 //! - **The camera in WSL** (P5.01c): found by its USB ids, and whether its node opens, [`device`];
 //!   the SDK's place and version, [`sdk::locate`] and [`sdk::version`], for `cargo xtask doctor`.
+//! - **The SDK behind a trait** (P5.03a, ADR-0046): [`sdk::Sdk`], the calls the driver makes;
+//!   the loaded kit behind it, once a process and one camera at a time, [`kit`]; and sessions,
+//!   recorded on the camera and played back without it, [`session`].
 //!
-//! The camera driver, `Camera` for `tetera-hal`, comes in P5.03.
+//! The camera driver, `Camera` for `tetera-hal`, comes in P5.03a′ and P5.03b.
 
 pub mod device;
+pub mod kit;
 pub mod measure;
 pub mod probe;
 pub mod sdk;
+pub mod session;
+
+#[cfg(test)]
+mod testing;
 
 /// Whether tests and smoke runs that need the camera should run: `TETERA_TUCSEN=1`.
 pub fn tests_enabled() -> bool {

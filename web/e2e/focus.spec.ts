@@ -111,7 +111,10 @@ test('Escape in a sweep stops the stage and the autofocus, and the stage stays w
   await expect(page.locator('[data-held]')).toContainText('Halt stops the stage, and cancels')
   await page.keyboard.press('Escape')
   await expect(panel(page).locator('[data-running]')).toHaveCount(0, { timeout: 20_000 })
-  await expect(page.locator('.notice')).toContainText('The job autofocus was cancelled.')
+  // Its own notice, found by its words: the status may say something too (the clock, the disk).
+  await expect(
+    page.locator('.notice', { hasText: 'The job autofocus was cancelled.' }),
+  ).toBeVisible()
   expect(await last(server.url)).toBe(null)
   // In the sweep, short of the focus it would have ended at, and no job left to move it.
   expect(await (await fetch(`${server.url}/jobs/active`)).json()).toEqual([])
