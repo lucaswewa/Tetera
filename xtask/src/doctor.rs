@@ -2,7 +2,10 @@
 //! Required tools fail the check when missing; tools a later phase needs are reported only.
 
 use crate::exec;
-use std::path::Path;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use tetera_tucsen::device::{self, Access};
+use tetera_tucsen::sdk;
 
 /// Whether a check's subject is needed now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -177,6 +180,116 @@ fn checks(root: &Path) -> Vec<Check> {
         out.push(browser_check(browser, browsers.as_deref(), &folder));
     }
     out.push(tool("uv", "uv", &["--version"], Need::Now));
+    out.extend(camera_checks(&Places {
+        sys: Path::new(device::SYS),
+        dev: Path::new(device::DEV),
+        sdk_var: std::env::var_os(sdk::SDK_VAR),
+        home: std::env::var_os("HOME").map(PathBuf::from),
+        config: Path::new(sdk::CONFIG),
+        ids: (sdk::VENDOR, sdk::MICHROME_20),
+    }));
+    out
+}
+
+/// When the camera's checks are needed: on the instrument, not to build.
+const INSTRUMENT: Need = Need::From("on the instrument");
+
+/// Where the camera's checks look, so tests can make up their own.
+pub struct Places<'a> {
+    /// `/sys/bus/usb/devices`.
+    pub sys: &'a Path,
+    /// `/dev/bus/usb`.
+    pub dev: &'a Path,
+    /// `TETERA_TUCSEN_SDK`'s value.
+    pub sdk_var: Option<OsString>,
+    /// The user's home.
+    pub home: Option<PathBuf>,
+    /// The SDK's configuration, `/etc/tucam/tuusb.conf`.
+    pub config: &'a Path,
+    /// The camera's USB ids.
+    pub ids: (u16, u16),
+}
+
+/// The camera attached to WSL, its device open to this user, Tucsen's SDK and its configuration
+/// (P5.01c, ADR-0045): each needed on the instrument only, and each saying what to do.
+pub fn camera_checks(places: &Places<'_>) -> Vec<Check> {
+    let (vendor, product) = places.ids;
+    let mut out = Vec::new();
+    let found = device::find(places.sys, places.dev, vendor, product);
+    match found.first() {
+        None => out.push(missing(
+            "camera",
+            &format!(
+                "no {vendor:04x}:{product:04x} in WSL: attach it from Windows, `usbipd attach --wsl \
+                 --hardware-id {vendor:04x}:{product:04x}`, as the logon task in packaging/windows \
+                 does by itself"
+            ),
+            INSTRUMENT,
+        )),
+        Some(camera) => {
+            let what = format!(
+                "{} ({vendor:04x}:{product:04x}) on bus {}, device {}",
+                camera.product.as_deref().unwrap_or("the camera"),
+                camera.bus,
+                camera.address
+            );
+            out.push(match camera.speed_mbps {
+                Some(speed) if speed < 5000 => warn(
+                    "camera",
+                    format!("{what}, at {speed} Mb/s: plug it into a USB 3 socket"),
+                    INSTRUMENT,
+                ),
+                speed => ok(
+                    "camera",
+                    format!("{what}, at {} Mb/s", speed.map_or("?".into(), |s| s.to_string())),
+                ),
+            });
+            let node = camera.node.display();
+            let rule = "install packaging/wsl/99-tetera-tucsen.rules with sudo, and be in \
+                        `plugdev` (packaging/wsl/README.md)";
+            out.push(match device::access(&camera.node) {
+                Access::Open => ok("camera device", format!("{node}, open to this user")),
+                Access::Denied => missing(
+                    "camera device",
+                    &format!("{node} isn't open to this user: {rule}"),
+                    INSTRUMENT,
+                ),
+                Access::Missing => missing(
+                    "camera device",
+                    &format!("{node} isn't there: {rule}"),
+                    INSTRUMENT,
+                ),
+                Access::Failed(why) => missing(
+                    "camera device",
+                    &format!("{node} doesn't open ({why}): {rule}"),
+                    INSTRUMENT,
+                ),
+            });
+        }
+    }
+    out.push(
+        match sdk::locate(places.sdk_var.clone(), places.home.as_deref()) {
+            Ok(dir) => ok(
+                "tucsen sdk",
+                format!(
+                    "{}, version {}",
+                    dir.display(),
+                    sdk::version(&dir).as_deref().unwrap_or("unread")
+                ),
+            ),
+            Err(e) => missing("tucsen sdk", e.message(), INSTRUMENT),
+        },
+    );
+    out.push(match sdk::check_config(places.config, vendor, product) {
+        Ok(()) => ok(
+            "tuusb.conf",
+            format!(
+                "{} lists {vendor:04x}:{product:04x}",
+                places.config.display()
+            ),
+        ),
+        Err(e) => missing("tuusb.conf", e.message(), INSTRUMENT),
+    });
     out
 }
 
@@ -671,5 +784,184 @@ mod tests {
             need: Need::Now,
         };
         assert!(!passes(&[later, now]));
+    }
+
+    /// A made-up instrument of the test's own: `/sys` and `/dev` trees, a home with a kit, and
+    /// the SDK's configuration; removed when it drops.
+    struct Rig(PathBuf);
+
+    impl Rig {
+        fn new(name: &str) -> Self {
+            let root =
+                std::env::temp_dir().join(format!("xtask-camera-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            for dir in ["sys", "dev", "home/sdk/tucam/kit/sdk"] {
+                std::fs::create_dir_all(root.join(dir)).unwrap();
+            }
+            for library in ["libTUCam.so.1", "libphxapi-x86_64.so"] {
+                std::fs::write(
+                    root.join("home/sdk/tucam/kit/sdk").join(library),
+                    b"2.0.7.0\0",
+                )
+                .unwrap();
+            }
+            std::fs::write(
+                root.join("tuusb.conf"),
+                "<VPD>\n5453  EC0B  MIchrome 20\n</VPD>\n",
+            )
+            .unwrap();
+            Self(root)
+        }
+
+        /// The camera attached at `speed`, its node made if `node`.
+        fn camera(&self, speed: &str, node: bool) {
+            let dir = self.0.join("sys/2-1");
+            std::fs::create_dir_all(&dir).unwrap();
+            for (file, text) in [
+                ("idVendor", "5453"),
+                ("idProduct", "ec0b"),
+                ("busnum", "2"),
+                ("devnum", "7"),
+                ("speed", speed),
+                ("product", "20MP USB3.0 camera"),
+            ] {
+                std::fs::write(dir.join(file), format!("{text}\n")).unwrap();
+            }
+            if node {
+                std::fs::create_dir_all(self.0.join("dev/002")).unwrap();
+                std::fs::write(self.0.join("dev/002/007"), "").unwrap();
+            }
+        }
+
+        fn checks(&self) -> Vec<Check> {
+            camera_checks(&Places {
+                sys: &self.0.join("sys"),
+                dev: &self.0.join("dev"),
+                sdk_var: None,
+                home: Some(self.0.join("home")),
+                config: &self.0.join("tuusb.conf"),
+                ids: (sdk::VENDOR, sdk::MICHROME_20),
+            })
+        }
+    }
+
+    impl Drop for Rig {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn line<'a>(checks: &'a [Check], name: &str) -> &'a Check {
+        checks
+            .iter()
+            .find(|c| c.name == name)
+            .unwrap_or_else(|| panic!("no {name}: {checks:?}"))
+    }
+
+    #[test]
+    fn the_camera_attached_and_open_with_its_sdk_is_all_well() {
+        let rig = Rig::new("well");
+        rig.camera("5000", true);
+        let checks = rig.checks();
+        let names: Vec<&str> = checks.iter().map(|c| c.name).collect();
+        assert_eq!(
+            names,
+            ["camera", "camera device", "tucsen sdk", "tuusb.conf"]
+        );
+        assert!(checks.iter().all(|c| c.status == Status::Ok), "{checks:#?}");
+        assert_eq!(
+            line(&checks, "camera").detail,
+            "20MP USB3.0 camera (5453:ec0b) on bus 2, device 7, at 5000 Mb/s"
+        );
+        assert!(
+            line(&checks, "camera device")
+                .detail
+                .ends_with("dev/002/007, open to this user")
+        );
+        assert!(
+            line(&checks, "tucsen sdk")
+                .detail
+                .ends_with("kit/sdk, version 2.0.7.0")
+        );
+    }
+
+    #[test]
+    fn no_camera_in_wsl_says_to_attach_it_and_fails_only_on_the_instrument() {
+        let rig = Rig::new("absent");
+        let checks = rig.checks();
+        let camera = line(&checks, "camera");
+        assert_eq!((camera.status, camera.need), (Status::Missing, INSTRUMENT));
+        assert!(
+            camera
+                .detail
+                .contains("`usbipd attach --wsl --hardware-id 5453:ec0b`"),
+            "{camera:?}"
+        );
+        assert!(
+            !checks.iter().any(|c| c.name == "camera device"),
+            "no device to open"
+        );
+        assert!(passes(&checks), "a machine without the camera still builds");
+    }
+
+    #[test]
+    fn a_device_that_isnt_the_users_says_how_to_give_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let rig = Rig::new("denied");
+        rig.camera("5000", true);
+        let node = rig.0.join("dev/002/007");
+        std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o444)).unwrap();
+        let checks = rig.checks();
+        let device = line(&checks, "camera device");
+        assert_eq!(device.status, Status::Missing);
+        assert!(
+            device.detail.contains("isn't open to this user"),
+            "{device:?}"
+        );
+        assert!(
+            device
+                .detail
+                .contains("packaging/wsl/99-tetera-tucsen.rules"),
+            "{device:?}"
+        );
+        assert!(device.detail.contains("`plugdev`"), "{device:?}");
+    }
+
+    #[test]
+    fn a_device_without_its_node_or_on_usb_2_is_said_so() {
+        let rig = Rig::new("slow");
+        rig.camera("480", false);
+        let checks = rig.checks();
+        let camera = line(&checks, "camera");
+        assert_eq!(camera.status, Status::Warn);
+        assert!(
+            camera
+                .detail
+                .ends_with("at 480 Mb/s: plug it into a USB 3 socket"),
+            "{camera:?}"
+        );
+        let device = line(&checks, "camera device");
+        assert!(device.detail.contains("isn't there"), "{device:?}");
+    }
+
+    #[test]
+    fn no_sdk_and_no_camera_in_its_list_each_say_what_to_do() {
+        let rig = Rig::new("bare");
+        std::fs::remove_dir_all(rig.0.join("home/sdk")).unwrap();
+        std::fs::write(
+            rig.0.join("tuusb.conf"),
+            "<VPD>\n5453  E422  FL 9BW\n</VPD>\n",
+        )
+        .unwrap();
+        let checks = rig.checks();
+        let found = line(&checks, "tucsen sdk");
+        assert_eq!(found.status, Status::Missing);
+        assert!(
+            found.detail.contains("no kit is under `~/sdk/tucam`"),
+            "{found:?}"
+        );
+        let conf = line(&checks, "tuusb.conf");
+        assert_eq!(conf.status, Status::Missing);
+        assert!(conf.detail.contains("add the line `5453  EC0B"), "{conf:?}");
     }
 }

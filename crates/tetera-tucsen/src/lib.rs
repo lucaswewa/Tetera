@@ -6,8 +6,12 @@
 //!   USB/IP and the SDK: its rate, the gaps between its frames, and the frames that come
 //!   broken, [`probe`], from the measures in [`measure`].
 //!
+//! - **The camera in WSL** (P5.01c): found by its USB ids, and whether its node opens, [`device`];
+//!   the SDK's place and version, [`sdk::locate`] and [`sdk::version`], for `cargo xtask doctor`.
+//!
 //! The camera driver, `Camera` for `tetera-hal`, comes in P5.03.
 
+pub mod device;
 pub mod measure;
 pub mod probe;
 pub mod sdk;

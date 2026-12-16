@@ -27,4 +27,5 @@
 | [Architecture decision records](adr/README.md) | One record per significant decision, numbered across the project |
 | [Write an extension](extensions/guide.md) | The extension guide: a first extension in ten minutes, then what else one can do |
 | [Toolchain set-up](setup/toolchain.md) | Installing everything on Windows and in WSL2, step by step |
+| [Camera set-up](setup/camera.md) | The camera in WSL2: usbipd, the logon task, Tucsen's kit, the udev rule, step by step |
 | [Working rules](../CLAUDE.md) | How phases are delivered, and the rules every change follows |

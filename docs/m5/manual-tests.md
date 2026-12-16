@@ -66,5 +66,28 @@ cargo run --release -p tetera-acquire --features cuda --example recorder
 - [ ] The 10 minutes: mode 0 at 16 bits, about 7.7 fps throughout, no gaps.
 - [ ] The field: modes 1 and 2 see mode 0's field, their edges within 1% of mode 0's.
 - [ ] The recorder writes the virtual camera's frames to the scratch disk with none dropped, at the rate `docs/hardware.md` gives.
-- [ ] Without `TETERA_TUCSEN_SDK`, the probe refuses, saying to set it to the kit's `sdk` folder; set to the kit's top folder instead, it says `libTUCam.so.1` isn't there.
+- [ ] Without `TETERA_TUCSEN_SDK`, the probe finds the kit under `~/sdk/tucam` (from P5.01c), and with no kit there, refuses, saying to put one there or set the variable; set to the kit's top folder instead, it says `libTUCam.so.1` isn't there.
 - [ ] Without `TETERA_TUCSEN=1`, `--smoke` says it skipped.
+
+## P5.01c: Devices in WSL2
+
+The camera set up as [`docs/setup/camera.md`](../setup/camera.md) has it, in order: shared once on Windows; the udev rule installed in WSL; the task `Tetera attach camera` registered from `packaging\windows`. Then, in WSL:
+
+```bash
+cargo xtask doctor
+```
+
+```bash
+sudo systemd-run --wait --pipe -p DynamicUser=yes -p SupplementaryGroups=plugdev sh -c 'test -r /dev/bus/usb/002/002 && test -w /dev/bus/usb/002/002 && echo "opens"'
+```
+
+with the bus and address that the doctor names, and again without `-p SupplementaryGroups=plugdev`.
+
+- [ ] The doctor's four camera lines are `ok`: the camera at 5000 Mb/s, its device open to this user, the SDK's folder and version `2.0.7.0`, `tuusb.conf` listing `5453:ec0b`.
+- [ ] The device is `plugdev`'s, mode 0660 (`ls -l /dev/bus/usb/*/`); the service's user, in `plugdev`, may open it ("opens"); without the group, it may not.
+- [ ] Detached from Windows (`usbipd detach --hardware-id 5453:ec0b`), the camera is back in WSL within 10 s, at a new address, five times; the doctor says so.
+- [ ] Unplugged and plugged back into its socket, it is back in WSL within 10 s; the doctor says so.
+- [ ] After `wsl --shutdown` on Windows, and WSL started again (a terminal opened), the camera is in WSL without a hand on it, and the doctor says so; the task's log (`%LOCALAPPDATA%\Tetera\attach-camera.log`) shows the loop ending, the wait, and the attach.
+- [ ] After all of it, `TETERA_TUCSEN=1 cargo run --release -p tetera-tucsen --example probe -- --smoke`: no gaps, no broken frames.
+- [ ] Without the camera attached, the doctor's `camera` line says to attach it, `needed on the instrument`, and the doctor still passes.
+

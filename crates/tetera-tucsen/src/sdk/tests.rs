@@ -121,3 +121,74 @@ fn a_code_with_its_top_bit_set_is_an_error_naming_it_and_its_kind() {
     assert_eq!(Code::TIMEOUT.name(), "TIMEOUT");
     assert_eq!(Code::SUCCESS.name(), "SUCCESS");
 }
+
+/// A kit `name` under `home`'s `sdk/tucam`, with these of its two libraries.
+fn kit(home: &Path, name: &str, libraries: &[&str]) -> PathBuf {
+    let dir = home.join(KITS).join(name).join("sdk");
+    std::fs::create_dir_all(&dir).unwrap();
+    for library in libraries {
+        std::fs::write(dir.join(library), "").unwrap();
+    }
+    dir
+}
+
+#[test]
+fn the_sdk_is_where_its_variable_says_before_the_home() {
+    let home = Scratch::new();
+    let named = Scratch::new();
+    kit(&home.0, "ubuntu18.04_20240628", &[LIBRARY, GRABBER]);
+    named.file(LIBRARY, "");
+    named.file(GRABBER, "");
+    assert_eq!(
+        locate(Some(named.0.clone().into()), Some(&home.0)).unwrap(),
+        named.0
+    );
+    let e = locate(Some(home.0.clone().into()), Some(&home.0)).unwrap_err();
+    assert!(
+        e.message().contains("has no `libTUCam.so.1`"),
+        "a wrong variable isn't passed over: {e}"
+    );
+}
+
+#[test]
+fn unset_the_sdk_is_the_last_whole_kit_under_the_home() {
+    let home = Scratch::new();
+    kit(&home.0, "ubuntu16.04_20200101", &[LIBRARY, GRABBER]);
+    let newer = kit(&home.0, "ubuntu18.04_20240628", &[LIBRARY, GRABBER]);
+    kit(&home.0, "ubuntu20.04_20250101", &[LIBRARY]);
+    std::fs::write(home.0.join(KITS).join("readme"), "").unwrap();
+    assert_eq!(locate(None, Some(&home.0)).unwrap(), newer);
+    assert_eq!(
+        locate(Some(OsString::new()), Some(&home.0)).unwrap(),
+        newer,
+        "empty is unset"
+    );
+}
+
+#[test]
+fn no_kit_anywhere_is_refused_saying_where_to_put_one() {
+    let home = Scratch::new();
+    kit(&home.0, "half", &[GRABBER]);
+    for home in [Some(home.0.as_path()), None] {
+        let e = locate(None, home).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::NotFound);
+        assert!(e.message().contains("no kit is under `~/sdk/tucam`"), "{e}");
+        assert!(e.message().contains("or set `TETERA_TUCSEN_SDK`"), "{e}");
+    }
+}
+
+#[test]
+fn the_sdks_version_is_the_first_four_numbers_its_library_carries() {
+    let dir = Scratch::new();
+    let mut bytes = b"\x7fELF\0libpng version 1.6.34\x001.6.34\0v2.0.7.0\0".to_vec();
+    bytes.extend_from_slice(b"1.2.3\0\xff\xfe2.0.7.0\0\0 2.0.8.0\x002.0.7.0\0LIBTIFF 4.0.2\0");
+    std::fs::write(dir.0.join(LIBRARY), &bytes).unwrap();
+    assert_eq!(version(&dir.0).as_deref(), Some("2.0.7.0"));
+    std::fs::write(dir.0.join(LIBRARY), b"1.2.3.4.5\0..1.2\x0012345.1.1.1\0").unwrap();
+    assert_eq!(
+        version(&dir.0),
+        None,
+        "five parts, empty parts, a part too long"
+    );
+    assert_eq!(version(&dir.0.join("nowhere")), None);
+}

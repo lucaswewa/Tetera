@@ -6,7 +6,7 @@ Everything Tetera's build needs, on the Windows host and in WSL2. Each step was 
 |---|---|
 | Now | WSL2 with Ubuntu 24.04, `.wslconfig`, the system packages, Rust through rustup, cargo-deny, cargo-mutants, the repository in WSL, VS Code over Remote-WSL |
 | From P1.04a | The CUDA toolkit 13.3 for WSL-Ubuntu |
-| From P1.S0 or M5 | usbipd-win, to forward the camera and the stage controller into WSL |
+| From P1.S0 or M5 | usbipd-win, to forward the camera and the stage controller into WSL; the camera's own steps are [its set-up](camera.md) |
 | From M2 | uv, for Python extensions |
 | From M4 | Node.js 24 LTS, and Playwright's Chromium |
 

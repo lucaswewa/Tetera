@@ -50,3 +50,4 @@ The [plan's §10](../implementation-plan.md#10-planned-adrs) lists the ADRs stil
 | [0042](0042-the-viewers.md) | The viewers | Accepted | P4.08b, amended in P4.08b′, P4.08b″, P4.10c, P4.10c′, P4.10c″ and P4.10c‴ |
 | [0043](0043-uploads-and-import.md) | Uploads and import | Accepted | P4.08c |
 | [0044](0044-the-workspace-and-reports.md) | The workspace and reports | Accepted | P4.10a, amended in P4.10d, P4.10d′, P4.10d″, P4.10d‴ and P4.10d⁗ |
+| [0045](0045-devices-in-wsl2.md) | Devices in WSL2 | Accepted | P5.01c |
