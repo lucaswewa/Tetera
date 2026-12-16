@@ -15,12 +15,22 @@ impl Drop for Scratch {
     }
 }
 
+/// The camera, held: it opens in one process at a time, so a run of this test waits for
+/// another's to let it go (the gate's stress runs each test binary three at once).
+fn camera() -> std::fs::File {
+    let path = std::env::temp_dir().join("tetera-tucsen-camera.lock");
+    let file = std::fs::File::create(&path).unwrap();
+    file.lock().unwrap();
+    file
+}
+
 #[test]
 fn the_probe_runs_on_the_camera_and_the_sdk_opens_it_again() {
     if !tetera_tucsen::tests_enabled() {
         eprintln!("skipped: set TETERA_TUCSEN=1, with the camera attached, to run it");
         return;
     }
+    let _camera = camera();
     let scratch =
         Scratch(std::env::temp_dir().join(format!("tetera-tucsen-probe-{}", std::process::id())));
     std::fs::create_dir_all(&scratch.0).unwrap();
