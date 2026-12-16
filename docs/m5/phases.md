@@ -71,7 +71,9 @@ What only the owner can do, by phase. The agent asks when it is needed, and says
 | [P5.01c](#p501c-devices-in-wsl2) | Devices in WSL2 | P5.01b | 700 | 910 | G1 |
 | [P5.03a](#p503a-the-tucam-sdk-behind-a-trait-and-sessions) | The TUCam SDK behind a trait, and sessions | P5.01c | 1,350 | 1,755 | G1 |
 | [P5.03a′](#p503a-the-camera-opened) | The camera opened | P5.03a | with P5.03a | | G1 |
-| [P5.03b](#p503b-frames-from-the-michrome-20) | Frames from the MIChrome 20 | P5.03a′ | 1,400 | 1,820 | G1 |
+| [P5.03a″](#p503a-the-cameras-capabilities) | The camera's capabilities | P5.03a′ | with P5.03a | | G1 |
+| [P5.03a‴](#p503a-the-camera-configured) | The camera configured | P5.03a″ | with P5.03a | | G1 |
+| [P5.03b](#p503b-frames-from-the-michrome-20) | Frames from the MIChrome 20 | P5.03a‴ | 1,400 | 1,820 | G1 |
 | [P5.03c](#p503c-the-real-camera-in-the-server-and-checkpoint-h) | The real camera in the server. **Checkpoint H** | P5.03b | 1,250 | 1,625 | G1, **G2** |
 | [P5.04a](#p504a-darks-and-flats-on-the-real-camera) | Darks and flats on the real camera | P5.03c | 900 | 1,170 | G1 |
 | [P5.04b](#p504b-the-pixel-size-from-a-checkerboard) | The pixel size from a checkerboard *(spec-first)* | P5.04a | 1,150 | 1,495 | G1 |
@@ -198,7 +200,7 @@ What only the owner can do, by phase. The agent asks when it is needed, and says
 - **The probe on the trait,** so it runs on a session too.
 - **ADR-0046:** the SDK loaded at run time, the trait, the sessions, and the one SDK.
 
-**Out of scope.** The camera's capabilities and settings (P5.03a′). Frames for the HAL (P5.03b).
+**Out of scope.** The camera opened, its capabilities and its settings (P5.03a′ to P5.03a‴). Frames for the HAL (P5.03b).
 
 **Try it.** `record-session` (`tetera-tucsen`): records the probe's calls on the camera to a file; `probe --replay <session>` runs the probe on it.
 
@@ -220,24 +222,80 @@ What only the owner can do, by phase. The agent asks when it is needed, and says
 | Gates | G1 |
 | First estimate | with P5.03a |
 
-**Goal.** The camera opened by Tetera's own driver, its capabilities read, and set exactly as asked, nothing left to what the SDK remembers.
+**Goal.** The camera opened by Tetera's own driver, and set as Tetera says, nothing left to what the SDK remembers.
 
 **Scope.**
 
-- **Capabilities:** the modes from the SDK's list, with their measured rates (the SDK gives none); bit depths 8 and 16; the exposure and gain ranges by mode; the ROI's step; no trigger but free-running; the pixel size, 2.4 µm.
-- **Every processing setting set at open** (Q97): auto exposure and auto white balance off; gamma and contrast at their linear values; the colour gains neutral; flips and rotation off; the SDK's flat-field and defect correction off; raw output. Read back, and the open refused if one doesn't hold.
-- **`configure`:** mode, bit depth, ROI, exposure and gain, checked against the capabilities first, then set and read back.
-- **ADR-0046, amended:** the settings set, and what the driver refuses.
+- **The driver, `Tucsen`:** opens the one camera through the `Sdk` trait, and closes it when it drops.
+- **Every processing setting set at open** (Q97): auto exposure and auto white balance off; gamma and contrast at their linear values; the colour gains neutral; the flips off; the SDK's flat-field and defect correction off, and its enhancement and denoising where offered; and, as the SDK remembers them too, the ROI off and the first mode. Each read back: one that doesn't hold refuses the open, naming it, what was set and what was read, and the camera is closed. A setting the camera doesn't offer is passed over, and said.
+- **ADR-0046, amended:** the settings set at open, and why.
 
-**Out of scope.** Frames (P5.03b). Reconnecting (P5.03c). Binning in the SDK, which sums on the CPU (Q101).
+**Out of scope.** The capabilities (P5.03a″). `configure` (P5.03a‴). Frames (P5.03b).
 
-**Try it.** `cameras` (`tetera-tucsen`): opens the camera and prints its capabilities and each setting read back; `--replay <session>` does the same from a session.
+**Try it.** `cameras` (`tetera-tucsen`): opens the camera and prints each setting read back; `--record <session>`, and `--replay <session>` from a session.
 
-**Done when.** On the camera, and on a session recorded from it, the capabilities match the measured rates, every setting reads back as set, and a configuration out of range is refused before the SDK is called.
+**Done when.** On the camera, and on a session recorded from it, every setting reads back as set, whatever the camera was left in; a setting that doesn't read back refuses the open, naming it.
 
-**Tests.** On sessions: open, capabilities, each setting, each refusal; a setting that doesn't read back. With `TETERA_TUCSEN=1`, the same on the camera. **Broken on purpose:** the read-back check.
+**Tests.** On a made-up SDK: each setting set and read back; each one that doesn't hold, refused by name and the camera closed; one not offered, passed over. A session recorded on the camera, replayed. With `TETERA_TUCSEN=1`: the camera left with auto exposure on, flipped and in mode 2, then opened as Tetera sets it. **Broken on purpose:** the read-back check.
 
-**Open questions.** Q97, Q101.
+**Open questions.** Q97.
+
+---
+
+## P5.03a″: The camera's capabilities
+
+| | |
+|---|---|
+| Crates | `tetera-tucsen` |
+| Depends on | P5.03a′ |
+| ADRs | 0046, amended |
+| Gates | G1 |
+| First estimate | with P5.03a |
+
+**Goal.** What the camera can do, as the HAL says it, read from the camera.
+
+**Scope.**
+
+- **The modes** from the SDK's list, their sizes from its texts, with their measured rates (the SDK gives none), at the pace the camera keeps after a detach, the slower of the two P5.01b and P5.03a saw.
+- **Bit depths** 8 and 16; **the exposure and gain ranges by mode,** read in each mode with the mode put back, and the HAL's one span, the part every mode takes; **the ROI's step,** the mosaic's 2; **the pixel size,** 2.4 µm, a binned mode's sites together; RGGB; free-running only; no binning but the modes' (Q101).
+- **ADR-0046, amended:** the rates, and the span.
+
+**Out of scope.** `configure` (P5.03a‴). Binning in the SDK, which sums on the CPU (Q101).
+
+**Try it.** `cameras` prints the capabilities too.
+
+**Done when.** On the camera, and on a session recorded from it, the capabilities are the camera's: its modes' sizes, its ranges by mode, and each mode's rate at 8 and 16 bits within a tenth of the capability's.
+
+**Tests.** On a made-up SDK: the modes and their sizes, a text that isn't a size refused; the ranges by mode, and the mode put back; the span. On a session. With `TETERA_TUCSEN=1`: the capabilities, and each mode's rate. **Broken on purpose:** the mode put back.
+
+**Open questions.** Q101.
+
+---
+
+## P5.03a‴: The camera configured
+
+| | |
+|---|---|
+| Crates | `tetera-tucsen` |
+| Depends on | P5.03a″ |
+| ADRs | 0046, amended |
+| Gates | G1 |
+| First estimate | with P5.03a |
+
+**Goal.** `configure` as the HAL promises it: checked, set exactly as asked, and read back.
+
+**Scope.**
+
+- **`configure`:** mode, bit depth, ROI, exposure and gain, checked against the capabilities and the mode's own ranges, so a configuration out of range is refused before the SDK is called; then set, the mode before what it bounds, and each read back. A value that doesn't hold refuses it, naming it, and the camera is set back as it was. `config` gives what was set.
+- **ADR-0046, amended:** what the driver refuses.
+
+**Out of scope.** Frames (P5.03b). Reconnecting (P5.03c).
+
+**Try it.** `cameras --mode 2 --bits 8 --exposure 5 --gain 10 --roi 0,0,912,608`: configures the camera, and prints each setting read back.
+
+**Done when.** On the camera, and on a session recorded from it, every setting reads back as configured, and a configuration out of range is refused before the SDK is called.
+
+**Tests.** On a made-up SDK: each setting, in its order; each refusal; a setting that doesn't read back, and the camera set back. On a session, the refusals calling nothing. With `TETERA_TUCSEN=1`: each mode and depth configured and read back. **Broken on purpose:** the read-back check, and the check before the SDK.
 
 ---
 
@@ -246,7 +304,7 @@ What only the owner can do, by phase. The agent asks when it is needed, and says
 | | |
 |---|---|
 | Crates | `tetera-tucsen`, `tetera-hal` (the contract, if it needs to say more) |
-| Depends on | P5.03a′ |
+| Depends on | P5.03a‴ |
 | ADRs | 0046, amended |
 | Gates | G1 |
 | First estimate | code 620 (the stream's thread and its stop 180; frames copied into the pool and laid out 140; their times 80; gaps and broken frames 120; snap 60; events 40) · tests 640 · examples 80 · docs-as-code 30 · glue 30 = **1,400** (1,820 at ×1.3) |
