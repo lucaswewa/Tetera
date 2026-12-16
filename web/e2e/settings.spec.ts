@@ -83,9 +83,11 @@ test('a folder kept for the next start asks for a restart, which is confirmed as
   await expect(dialog.locator('code')).toContainText(['tetera.service'])
   await dialog.getByRole('button', { name: 'Restart', exact: true }).click()
   await expect(dialog).toBeHidden()
-  await expect(page.locator('.notice')).toContainText(
-    'A dry run: nothing restarted. The server logged what it would run.',
-  )
+  await expect(
+    page.locator('.notice', {
+      hasText: 'A dry run: nothing restarted. The server logged what it would run.',
+    }),
+  ).toBeVisible()
   // The server still up, and the change still waiting; reset, nothing waits.
   expect(await api.read('/settings/settings')).toMatchObject({
     restart_needed: [{ what: 'scratch_root' }],
