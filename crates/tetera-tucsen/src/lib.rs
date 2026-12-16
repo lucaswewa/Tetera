@@ -12,14 +12,20 @@
 //!   the loaded kit behind it, once a process and one camera at a time, [`kit`]; and sessions,
 //!   recorded on the camera and played back without it, [`session`].
 //!
-//! The camera driver, `Camera` for `tetera-hal`, comes in P5.03a′ and P5.03b.
+//! - **The camera opened** (P5.03a′): by Tetera's own driver, [`driver::Tucsen`], each
+//!   setting the camera offers set as Tetera says and read back, nothing left to what the SDK
+//!   remembers, [`settings`].
+//!
+//! The rest of the camera driver, `Camera` for `tetera-hal`, comes in P5.03a″ to P5.03b.
 
 pub mod device;
+pub mod driver;
 pub mod kit;
 pub mod measure;
 pub mod probe;
 pub mod sdk;
 pub mod session;
+pub mod settings;
 
 #[cfg(test)]
 mod testing;
