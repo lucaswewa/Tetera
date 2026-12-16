@@ -1,0 +1,40 @@
+//! Tetera's driver for Tucsen's cameras, the MIChrome 20 first (M5).
+//!
+//! - **The SDK is the owner's,** Tucsen's Linux kit, outside the repository (ADR-0002): found
+//!   at the folder `TETERA_TUCSEN_SDK` names, and loaded at run time, [`sdk`].
+//! - **The probe** (P5.01b, M1's deferred spike) measures what the camera gives through
+//!   USB/IP and the SDK: its rate, the gaps between its frames, and the frames that come
+//!   broken, [`probe`], from the measures in [`measure`].
+//!
+//! The camera driver, `Camera` for `tetera-hal`, comes in P5.03.
+
+pub mod measure;
+pub mod probe;
+pub mod sdk;
+
+/// Whether tests and smoke runs that need the camera should run: `TETERA_TUCSEN=1`.
+pub fn tests_enabled() -> bool {
+    enabled(std::env::var("TETERA_TUCSEN").ok().as_deref())
+}
+
+/// Whether a switch's `value` turns it on: 1, true, yes or on.
+fn enabled(value: Option<&str>) -> bool {
+    value.is_some_and(|v| {
+        ["1", "true", "yes", "on"]
+            .iter()
+            .any(|on| v.trim().eq_ignore_ascii_case(on))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_switch_is_on_only_when_said_so() {
+        for on in ["1", "true", "YES", " on "] {
+            assert!(super::enabled(Some(on)), "{on}");
+        }
+        for off in [None, Some(""), Some("0"), Some("no"), Some("off")] {
+            assert!(!super::enabled(off), "{off:?}");
+        }
+    }
+}

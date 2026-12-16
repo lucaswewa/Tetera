@@ -32,6 +32,7 @@ tetera-report = { path = "crates/tetera-report" }
 tetera-shm = { path = "crates/tetera-shm" }
 tetera-sim = { path = "crates/tetera-sim" }
 tetera-store = { path = "crates/tetera-store" }
+tetera-tucsen = { path = "crates/tetera-tucsen" }
 tetera-workflows = { path = "crates/tetera-workflows" }
 # Code that first-party extensions share, linked into each (ADR-0034).
 stitching = { path = "extensions/rust/stitching" }
