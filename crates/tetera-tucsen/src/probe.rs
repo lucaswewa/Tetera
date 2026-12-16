@@ -14,6 +14,9 @@ use tetera_core::{Error, ErrorKind, Result};
 pub const MODES: [i32; 3] = [0, 1, 2];
 /// How long a probe waits for a frame before counting a timeout.
 const WAIT_MS: i32 = 1_000;
+/// A run by frames gives up after this many waits in a row without one: the camera has stopped
+/// sending, and a run by frames has no time to end at.
+pub const GIVE_UP: usize = 5;
 /// Where the field's rows and columns are profiled, as fractions of the frame's height and
 /// width: three, so a board of large squares still crosses a few.
 pub const LINES: [f64; 3] = [0.25, 0.5, 0.75];
@@ -324,6 +327,7 @@ pub fn run(sdk: &dyn Sdk, camera: Handle, settings: &Settings) -> Result<Report>
         Some(wanted) => frames < wanted,
         None => start.elapsed() < settings.duration,
     };
+    let mut missed = 0;
     capturing(sdk, camera, settings.format, || {
         while more(arrivals.len()) {
             let mut info: Option<FrameInfo> = None;
@@ -333,9 +337,17 @@ pub fn run(sdk: &dyn Sdk, camera: Handle, settings: &Settings) -> Result<Report>
                 copy.extend_from_slice(data);
             });
             match waited {
-                Ok(()) => {}
+                Ok(()) => missed = 0,
                 Err(e) if e.kind() == ErrorKind::Timeout => {
                     report.timeouts += 1;
+                    missed += 1;
+                    if settings.frames.is_some() && missed >= GIVE_UP {
+                        return Err(Error::timeout(format!(
+                            "no frame came in {GIVE_UP} waits of {WAIT_MS} ms in a row, after {} \
+                             frames: the camera has stopped sending",
+                            arrivals.len()
+                        )));
+                    }
                     continue;
                 }
                 Err(e) => return Err(e),

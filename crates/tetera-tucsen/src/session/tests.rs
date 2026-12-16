@@ -8,6 +8,8 @@ use std::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 /// unless said) times out, and setting capability `0x99` fails.
 struct Fake {
     timeout: u32,
+    /// Every wait from this one on times out, as when the camera stops sending.
+    silent: u32,
     /// Frames of this width and height instead, at 16 bits, lent this many bytes short.
     malformed: Option<(u16, u16, usize)>,
     waits: AtomicU32,
@@ -21,6 +23,7 @@ impl Default for Fake {
     fn default() -> Self {
         Fake {
             timeout: 2,
+            silent: u32::MAX,
             malformed: None,
             waits: AtomicU32::new(0),
             waited: AtomicI32::new(i32::MAX),
@@ -116,7 +119,7 @@ impl Sdk for Fake {
     ) -> Result<()> {
         self.waited.fetch_min(timeout_ms, Ordering::Relaxed);
         let n = self.waits.fetch_add(1, Ordering::Relaxed);
-        if n == self.timeout {
+        if n == self.timeout || n >= self.silent {
             return Err(Error::timeout("TIMEOUT"));
         }
         let (mut width, mut height) = SIZES[self.mode.load(Ordering::Relaxed) as usize];
@@ -505,4 +508,40 @@ fn the_field_refuses_a_frame_short_of_its_size_or_of_odd_sides() {
         let said = format!("a raw frame of {w} × {h} at 2 bytes came with");
         assert!(e.message().contains(&said), "{e}");
     }
+}
+
+#[test]
+fn a_run_by_frames_gives_up_when_the_camera_stops_sending() {
+    let fake = Fake {
+        silent: 4,
+        ..Fake::default()
+    };
+    let settings = Settings {
+        frames: Some(10),
+        ..Settings::default()
+    };
+    // Frames 0, 1 and 3 came, 2 timed out alone; from 4 on, nothing.
+    let e = probe::run(&fake, Handle(77), &settings).unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::Timeout);
+    let m = e.message();
+    assert!(
+        m.contains("no frame came in 5 waits of 1000 ms in a row, after 3 frames"),
+        "{m}"
+    );
+    assert_eq!(
+        fake.waits.load(Ordering::Relaxed),
+        4 + probe::GIVE_UP as u32
+    );
+    // By time, the run ends at its time, counting its timeouts.
+    let fake = Fake {
+        silent: 0,
+        ..Fake::default()
+    };
+    let by_time = Settings {
+        duration: Duration::from_millis(20),
+        ..Settings::default()
+    };
+    let report = probe::run(&fake, Handle(77), &by_time).unwrap();
+    assert_eq!(report.intervals, None);
+    assert!(report.timeouts > probe::GIVE_UP, "{report}");
 }
