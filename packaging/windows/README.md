@@ -62,7 +62,7 @@ The camera is Windows' until usbipd attaches it to WSL, and then Windows' progra
    powershell -ExecutionPolicy Bypass -File register-camera-attach-task.ps1
    ```
 
-   It refuses while the camera isn't shared, saying so. `-Distribution` names another distribution than `Ubuntu-24.04`; `-HardwareId` another camera. `Unregister-ScheduledTask -TaskName "Tetera attach camera"` removes it.
+   It refuses while the camera isn't shared, saying so. Run again, it stops the task, replaces its script and starts it again; usbipd's loop from before lasts in WSL until WSL stops, beside the new one, which does no harm. `-Distribution` names another distribution than `Ubuntu-24.04`; `-HardwareId` another camera. `Unregister-ScheduledTask -TaskName "Tetera attach camera"` removes it.
 
 **What the task does.** At logon it runs [`attach-camera.ps1`](attach-camera.ps1), from its copy in `%LOCALAPPDATA%\Tetera`, as the repository is inside WSL and not there while WSL is down. That waits until the distribution runs, without starting it (the `Tetera WSL` task above starts it), then runs `usbipd attach --wsl --hardware-id 5453:ec0b --auto-attach`. usbipd's loop runs inside WSL: it attaches the camera again within seconds when it is unplugged and plugged back into the same socket, and ends when WSL stops, when the script waits for the distribution again. Its log is `%LOCALAPPDATA%\Tetera\attach-camera.log`.
 

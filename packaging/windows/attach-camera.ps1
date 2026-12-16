@@ -19,7 +19,7 @@ function Write-Log([string]$Line) {
     if ((Test-Path $log) -and (Get-Item $log).Length -gt 1MB) {
         Move-Item $log "$log.old" -Force
     }
-    "$(Get-Date -Format s) $Line" | Add-Content $log
+    "$(Get-Date -Format s) $Line" | Add-Content $log -Encoding UTF8
 }
 
 while ($true) {
@@ -27,8 +27,12 @@ while ($true) {
         Start-Sleep -Seconds 2
     }
     Write-Log "$Distribution is running: attaching $HardwareId"
-    # Without the camera plugged in, this ends at once, and the next try is 5 s later.
-    & $usbipd attach --wsl $Distribution --hardware-id $HardwareId --auto-attach *>> $log
+    # Without the camera plugged in, this ends at once, and the next try is 5 s later. usbipd
+    # attaches to every WSL 2 distribution, and asks not to be given one. It writes its news to
+    # stderr, which Windows PowerShell would wrap as errors, and in UTF-16: each line is logged
+    # as text instead.
+    & $usbipd attach --wsl --hardware-id $HardwareId --auto-attach 2>&1 |
+        ForEach-Object { Write-Log "$_" }
     Write-Log "usbipd's loop ended ($LASTEXITCODE)"
     Start-Sleep -Seconds 5
 }

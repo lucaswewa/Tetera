@@ -28,6 +28,12 @@ if (-not $listed) {
     Write-Warning "The camera ($HardwareId) isn't plugged in: the task attaches it once it is."
 }
 
+# Registered before, its script is replaced: stop it first. usbipd's loop inside WSL outlives
+# it, until WSL stops; the README says how to end it sooner.
+if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
+    Stop-ScheduledTask -TaskName $TaskName
+}
+
 $folder = Join-Path $env:LOCALAPPDATA "Tetera"
 New-Item -ItemType Directory -Force -Path $folder | Out-Null
 $script = Join-Path $folder "attach-camera.ps1"
