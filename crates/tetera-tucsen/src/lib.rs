@@ -15,9 +15,13 @@
 //! - **The camera opened** (P5.03a′): by Tetera's own driver, [`driver::Tucsen`], each
 //!   setting the camera offers set as Tetera says and read back, nothing left to what the SDK
 //!   remembers, [`settings`].
+//! - **What the camera can do** (P5.03a″), read at open: its modes by their sizes, with the
+//!   rates Tetera measured, and the exposure's and gain's ranges in each mode at each depth, as
+//!   `tetera-hal`'s capabilities, [`capabilities`].
 //!
-//! The rest of the camera driver, `Camera` for `tetera-hal`, comes in P5.03a″ to P5.03b.
+//! The rest of the camera driver, `Camera` for `tetera-hal`, comes in P5.03a‴ and P5.03b.
 
+pub mod capabilities;
 pub mod device;
 pub mod driver;
 pub mod kit;

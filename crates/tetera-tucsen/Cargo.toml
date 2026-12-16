@@ -13,6 +13,7 @@ libloading.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tetera-core.workspace = true
+tetera-hal.workspace = true
 
 # Allowed unsafe code for the SDK's calls (plan §5.3), so it sets its own lints (ADR-0005).
 [lints.rust]

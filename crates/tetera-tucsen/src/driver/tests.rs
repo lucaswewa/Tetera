@@ -10,6 +10,10 @@ fn the_camera_opens_set_as_tetera_says_and_closes_when_it_drops() {
     let made = Arc::new(Made::left());
     let camera = Tucsen::open(made.clone(), 0).unwrap();
     assert_eq!(camera.model(), "Tucsen MIChrome 20");
+    let hal = &camera.capabilities().hal;
+    assert_eq!(hal.model, "Tucsen MIChrome 20");
+    assert_eq!(hal.modes.len(), 3);
+    assert_eq!(camera.capabilities().ranges.len(), 6);
     assert_eq!(camera.settings().len(), AT_OPEN.len());
     assert!(camera.settings().iter().any(|r| r.changed()));
     assert_eq!(made.value(Knob::Property(property::GAMMA, 0)), Some(128.0));
@@ -56,12 +60,14 @@ fn an_open_recorded_replays_the_same_settings() {
     ));
     let recorded = Tucsen::open(recorder.clone(), 0).unwrap();
     let settings = recorded.settings().to_vec();
+    let capabilities = recorded.capabilities().clone();
     drop(recorded);
     let text = recorder.text();
 
     let replay = Arc::new(Replay::parse(&text).unwrap());
     let replayed = Tucsen::open(replay.clone(), 0).unwrap();
     assert_eq!(replayed.settings(), settings);
+    assert_eq!(replayed.capabilities(), &capabilities);
     assert_eq!(replayed.model(), "Tucsen MIChrome 20");
     drop(replayed);
     assert!(replay.finished(), "every call made, the close too");
@@ -87,4 +93,19 @@ fn a_camera_is_named_by_its_usb_ids() {
     assert_eq!(model(0x5453, 0xec0b), "Tucsen MIChrome 20");
     assert_eq!(model(0x5453, 0xec0c), "a Tucsen camera, 5453:ec0c");
     assert_eq!(model(0x5454, 0xec0b), "a Tucsen camera, 5454:ec0b");
+}
+
+#[test]
+fn a_camera_whose_capabilities_cant_be_read_is_closed_again() {
+    let mut made = Made::michrome();
+    made.named = Some((0, "full"));
+    let made = Arc::new(made);
+    let e = Tucsen::open(made.clone(), 0).err().unwrap();
+    assert!(
+        e.message().starts_with("the camera names its mode 0"),
+        "{}",
+        e.message()
+    );
+    assert_eq!(made.closes(), 1);
+    assert_eq!(made.sets(), [], "nothing set before the capabilities");
 }

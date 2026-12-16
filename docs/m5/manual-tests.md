@@ -142,3 +142,31 @@ TETERA_TUCSEN=1 cargo test -p tetera-tucsen
 - [ ] The probe, given the profile Tetera's open left, streams mode 2 at 8 bits at the camera's rate, without a gap or a broken frame.
 - [ ] The crate's tests on the camera pass: the camera left as another program might leave it, opened as Tetera sets it; an open recorded and replayed.
 - [ ] Without `TETERA_TUCSEN`, `cargo run -p tetera-tucsen --example cameras -- --smoke` plays back the crate's session, `tests/sessions/opened.jsonl`.
+
+## P5.03a″: The camera's capabilities
+
+The camera attached, as for P5.01c. In WSL, the camera opened, its capabilities printed, then from a session:
+
+```bash
+cargo run --release -p tetera-tucsen --example cameras
+```
+
+```bash
+cargo run --release -p tetera-tucsen --example cameras -- --record target/tucsen-cameras/opened.jsonl
+```
+
+```bash
+cargo run -p tetera-tucsen --example cameras -- --replay target/tucsen-cameras/opened.jsonl
+```
+
+```bash
+TETERA_TUCSEN=1 cargo test -p tetera-tucsen --test driver -- --nocapture
+```
+
+- [ ] The camera's three modes, 5472 × 3648 full, 2736 × 1824 binned 2 × 2 and 1824 × 1216 binned 3 × 3, at 2.4, 4.8 and 7.2 µm a pixel, with Windows' rates; at 8 bits and at 16 in each, the exposure's range as `docs/hardware.md` has it, and the gain 0 to 240.
+- [ ] Every mode takes 0.0369 to 4,136 ms and a gain of 0 to 240; RGGB; an ROI in steps of 2 × 2; free-running.
+- [ ] Opened again, the settings are as Tetera left them: the capabilities' read put the mode and depth back.
+- [ ] The session played back prints the same capabilities, without the camera.
+- [ ] The session with mode 1's text changed by hand to `2736 by 1824` is refused, naming mode 1 and its text.
+- [ ] The tests on the camera pass, each mode's rate at both depths printed, each within a tenth below and 15% above its capability.
+- [ ] Without `TETERA_TUCSEN`, `cargo run -p tetera-tucsen --example cameras -- --smoke` plays back the crate's session.

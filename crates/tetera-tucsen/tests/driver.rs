@@ -1,14 +1,18 @@
 //! The driver on the camera, with `TETERA_TUCSEN=1`: the camera left as another program might
-//! leave it, then opened as Tetera sets it; an open recorded and played back. And the crate's
-//! session of an open, played back without it.
+//! leave it, then opened as Tetera sets it, its capabilities read; each mode's rate at both
+//! depths against its capability; an open recorded and played back. And the crate's session of
+//! an open, played back without it.
 
 mod common;
 
 use common::{Scratch, camera, enabled, within};
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
+use tetera_tucsen::capabilities::Capabilities;
 use tetera_tucsen::driver::Tucsen;
 use tetera_tucsen::kit::Kit;
+use tetera_tucsen::probe::{self, Settings};
 use tetera_tucsen::sdk::{self, Roi, Sdk, capability, property};
 use tetera_tucsen::session::{Recorder, Replay};
 use tetera_tucsen::settings::{AT_OPEN, Read, Want};
@@ -56,6 +60,50 @@ fn as_tetera_says(settings: &[Read]) {
     );
 }
 
+/// The exposure's range in each mode at 8 bits, then 16, as the survey read it (P5.03a′): its
+/// least and its most, in ms.
+const EXPOSURES: [[(f64, f64); 3]; 2] = [
+    [
+        (0.018444444649503566, 19340.106903076172),
+        (0.005027777833674918, 5271.926731109619),
+        (0.003944444488297449, 4135.986717224121),
+    ],
+    [
+        (0.03688888929900713, 38680.213806152344),
+        (0.010055555667349836, 10543.853462219238),
+        (0.007888888976594899, 8271.973434448242),
+    ],
+];
+
+/// Checks the capabilities are the MIChrome 20's: its modes' sizes, its ranges in each mode at
+/// each depth, and the span every mode takes.
+fn the_michrome_20s(capabilities: &Capabilities) {
+    let hal = &capabilities.hal;
+    assert_eq!(hal.model, "Tucsen MIChrome 20");
+    let sizes: Vec<_> = hal
+        .modes
+        .iter()
+        .map(|m| (m.id, m.width, m.height))
+        .collect();
+    assert_eq!(sizes, [(0, 5472, 3648), (1, 2736, 1824), (2, 1824, 1216)]);
+    for (depth, bits) in [8, 16].into_iter().enumerate() {
+        for mode in 0..3 {
+            let ranges = capabilities.ranges(mode, bits).unwrap();
+            let exposure = ranges.exposure_ms;
+            assert_eq!(
+                (exposure.min, exposure.max),
+                EXPOSURES[depth][mode as usize],
+                "mode {mode} at {bits} bits"
+            );
+            assert_eq!((ranges.gain.min, ranges.gain.max), (0.0, 240.0));
+        }
+    }
+    assert_eq!(
+        (hal.exposure_ms.min, hal.exposure_ms.max),
+        (EXPOSURES[1][0].0, EXPOSURES[0][2].1)
+    );
+}
+
 #[test]
 fn a_camera_left_as_another_program_left_it_opens_as_tetera_sets_it() {
     if !enabled() {
@@ -98,6 +146,7 @@ fn a_camera_left_as_another_program_left_it_opens_as_tetera_sets_it() {
         let kit = Kit::shared(&dir, &scratch.0).unwrap();
         let camera = Tucsen::open(kit.clone(), 0).unwrap();
         assert_eq!(camera.model(), "Tucsen MIChrome 20");
+        the_michrome_20s(camera.capabilities());
         as_tetera_says(camera.settings());
         // What the SDK kept, put right.
         let was = |name: &str| {
@@ -151,11 +200,13 @@ fn an_open_recorded_on_the_camera_replays_its_calls_and_answers() {
         ));
         let recorded = Tucsen::open(recorder.clone(), 0).unwrap();
         let settings = recorded.settings().to_vec();
+        let capabilities = recorded.capabilities().clone();
         drop(recorded);
 
         let replay = Arc::new(Replay::parse(&recorder.text()).unwrap());
         let replayed = Tucsen::open(replay.clone(), 0).unwrap();
         assert_eq!(replayed.settings(), settings);
+        assert_eq!(replayed.capabilities(), &capabilities);
         drop(replayed);
         assert!(replay.finished());
     });
@@ -167,9 +218,66 @@ fn the_crates_session_opens_through_the_driver() {
     let replay = Arc::new(Replay::load(&path).unwrap());
     let camera = Tucsen::open(replay.clone(), 0).unwrap();
     assert_eq!(camera.model(), "Tucsen MIChrome 20");
+    the_michrome_20s(camera.capabilities());
     as_tetera_says(camera.settings());
     // Recorded from a new profile: the camera's defaults put right.
     assert!(camera.settings().iter().filter(|r| r.changed()).count() >= 9);
     drop(camera);
     assert!(replay.finished());
+}
+
+#[test]
+fn each_modes_rate_at_both_depths_is_within_a_tenth_of_its_capability() {
+    if !enabled() {
+        return;
+    }
+    let _camera = camera();
+    within(|| {
+        let scratch = Scratch::new("rates");
+        let dir = sdk::locate_from_env().unwrap();
+        let kit = Kit::shared(&dir, &scratch.0).unwrap();
+        let modes = Tucsen::open(kit.clone(), 0)
+            .unwrap()
+            .capabilities()
+            .hal
+            .modes
+            .clone();
+        let camera = kit.open(0).unwrap();
+        // The first run of a session in mode 0 at 8 bits misses frames, on Windows too
+        // (P5.01b): a second of it first.
+        let warm = Settings {
+            mode: 0,
+            duration: Duration::from_secs(1),
+            ..Settings::default()
+        };
+        probe::run(kit.as_ref(), camera, &warm).unwrap();
+        let mut rates = Vec::new();
+        for mode in &modes {
+            for &bits in &mode.bit_depths {
+                let settings = Settings {
+                    mode: mode.id as i32,
+                    bits,
+                    duration: Duration::from_secs(3),
+                    ..Settings::default()
+                };
+                let report = probe::run(kit.as_ref(), camera, &settings).unwrap();
+                // The camera's pace, by the median interval: a short run's first frames may
+                // come from the SDK's queue at once, and count as a faster rate.
+                let rate = 1e3 / report.intervals.as_ref().expect("frames came").median_ms;
+                rates.push((mode.id, bits, rate, rate / mode.fps(bits)));
+            }
+        }
+        kit.close(camera).unwrap();
+        eprintln!("each mode's rate, and its share of the capability's: {rates:?}");
+        // The capabilities are the slower pace the camera keeps, after a detach; after a power
+        // cycle it has run up to 109% of it (P5.01b, P5.03a″). So a tenth below, and 15% above:
+        // still far from another mode's rate, or the other depth's.
+        for (mode, bits, rate, share) in rates {
+            assert!(
+                (0.9..=1.15).contains(&share),
+                "mode {mode} at {bits} bits: {rate:.2} fps, {:.0}% of its capability",
+                share * 100.0
+            );
+        }
+    });
 }
