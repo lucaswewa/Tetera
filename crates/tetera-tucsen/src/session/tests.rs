@@ -216,7 +216,19 @@ fn a_session_replays_the_same_calls_with_the_same_answers() {
 fn a_session_numbers_its_cameras_and_keeps_no_pixels() {
     let text = recorded();
     assert!(text.contains(r#""answer":{"handle":1}"#), "{text}");
-    assert!(!text.contains("77"), "the SDK's own number isn't kept");
+    // The SDK's own number, 77, is kept nowhere a camera is named: not in a call's `camera`,
+    // nor in `open`'s answer. (Not "nowhere in the text": a frame's time may hold "77".)
+    let mut named = 0;
+    for line in text.lines().skip(1) {
+        let entry: serde_json::Value = serde_json::from_str(line).unwrap();
+        for number in [&entry["camera"], &entry["answer"]["handle"]] {
+            if !number.is_null() {
+                assert_eq!(number, 1, "the SDK's own number isn't kept: {line}");
+                named += 1;
+            }
+        }
+    }
+    assert!(named > 10, "{named}");
     let first = text.lines().next().unwrap();
     assert!(
         first.starts_with(r#"{"session":1,"kit":"2.0.7.0","cameras":2,"#),
