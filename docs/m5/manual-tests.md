@@ -32,3 +32,39 @@ target/release/tetera-server --config ~/rig.toml --web web/dist
 - [ ] With `driver = "tucsen"`, it refuses to start: "the camera's driver `tucsen` isn't in this build yet".
 - [ ] `cargo xtask app`, the shipped configuration: the virtual instrument as before, a sample loaded and the H&E live.
 - [ ] `cargo run --release -p tetera-api --example rig` prints the refusals, a snapped frame 640 × 480 and a burst of three.
+
+## P5.01b: The camera in WSL: the spike
+
+The camera attached to WSL from an administrator PowerShell on Windows, `usbipd attach --wsl --busid 1-17` (it stays attached until it is unplugged, or WSL or Windows restarts), on the microscope under its brightfield light, the checkerboard on the stage. Tucsen's Linux kit unpacked outside the repository, its `install.sh` run once with sudo, and `5453  EC0B          MIchrome 20` added to `/etc/tucam/tuusb.conf`'s `<VPD>` list. Then, in WSL:
+
+```bash
+export TETERA_TUCSEN=1 TETERA_TUCSEN_SDK=~/sdk/tucam/ubuntu18.04_20240628/sdk
+```
+
+```bash
+cargo run --release -p tetera-tucsen --example probe -- --smoke
+```
+
+```bash
+cargo run --release -p tetera-tucsen --example probe -- --table --seconds 30
+```
+
+```bash
+cargo run --release -p tetera-tucsen --example probe -- --mode 0 --bits 16 --seconds 600
+```
+
+```bash
+cargo run --release -p tetera-tucsen --example probe -- --field
+```
+
+```bash
+cargo run --release -p tetera-acquire --features cuda --example recorder
+```
+
+- [ ] The smoke run names the camera, `5453:ec0b` on a bus of `0x310`, and gives about 72 fps in mode 2 at 8 bits, with no gaps and no broken frames.
+- [ ] The table: every mode, at 8 bits and at 16, at least 95% of Windows' rate in [`docs/hardware.md`](../hardware.md); mode 1 at 8 bits may count broken frames, and no other.
+- [ ] The 10 minutes: mode 0 at 16 bits, about 7.7 fps throughout, no gaps.
+- [ ] The field: modes 1 and 2 see mode 0's field, their edges within 1% of mode 0's.
+- [ ] The recorder writes the virtual camera's frames to the scratch disk with none dropped, at the rate `docs/hardware.md` gives.
+- [ ] Without `TETERA_TUCSEN_SDK`, the probe refuses, saying to set it to the kit's `sdk` folder; set to the kit's top folder instead, it says `libTUCam.so.1` isn't there.
+- [ ] Without `TETERA_TUCSEN=1`, `--smoke` says it skipped.

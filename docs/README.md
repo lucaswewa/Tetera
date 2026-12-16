@@ -22,6 +22,7 @@
 | [Milestone 5 phase specs](m5/phases.md) | Milestone 5's camera half, P5.01 to P5.06 on the Tucsen MIChrome 20 while the stage waits: scope, how to try each, criteria for done, tests, estimate. Written on 2026-12-15, under the owner's standing approval |
 | [Milestone 5 notes](m5/notes/README.md) | One file per phase; a driver phase's records its run on the instrument. The index shows each phase's status |
 | [Milestone 5 manual tests](m5/manual-tests.md) | How to try each phase by hand, on the instrument |
+| [The instrument's hardware](hardware.md) | The camera, its Linux SDK, the stage and the host, as measured, with the verdict that USB/IP carries the camera (P5.01b) |
 | [Performance](performance/README.md) | Each milestone's budgets, measured by `cargo xtask perf`, and the soak, `cargo xtask soak` |
 | [Architecture decision records](adr/README.md) | One record per significant decision, numbered across the project |
 | [Write an extension](extensions/guide.md) | The extension guide: a first extension in ten minutes, then what else one can do |
