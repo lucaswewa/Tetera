@@ -155,7 +155,9 @@ impl Code {
     pub const SUCCESS: Code = Code(0x0000_0001);
     /// `TUCAMRET_TIMEOUT`: no frame came in the time given.
     pub const TIMEOUT: Code = Code(0x8000_0208);
-    /// `TUCAMRET_NOT_SUPPORT`: not with this camera, or not in its present settings.
+    /// `TUCAMRET_NOT_SUPPORT`: not with this camera, or not in its present settings. A
+    /// capability or property the camera doesn't offer is `NotFound`, so a driver can tell it
+    /// from a value refused.
     pub const NOT_SUPPORT: Code = Code(0x8000_0312);
 
     /// Whether it says the call succeeded.
@@ -177,6 +179,8 @@ impl Code {
             0x8000_0202 | 0x8000_0204 => ErrorKind::Busy,
             0x8000_0208 => ErrorKind::Timeout,
             0x8000_0207 => ErrorKind::Cancelled,
+            // Not offered: an id this kit doesn't know, or this camera doesn't have.
+            0x8000_0304 | 0x8000_0305 | 0x8000_0312 => ErrorKind::NotFound,
             0x8000_0301..=0x8000_0313 => ErrorKind::InvalidArgument,
             _ => ErrorKind::Hardware,
         }
@@ -203,6 +207,7 @@ const NAMES: &[(u32, &str)] = &[
     (0x0000_0001, "SUCCESS"),
     (0x8000_0000, "FAILURE"),
     (0x8000_0101, "NO_MEMORY"),
+    (0x8000_0102, "NO_RESOURCE"),
     (0x8000_0105, "NO_CAMERA"),
     (0x8000_0110, "FAILOPEN_CAMERA"),
     (0x8000_0201, "INIT"),
@@ -346,27 +351,116 @@ pub mod info {
     pub const MODEL: i32 = 0x09;
 }
 
-/// The `TUCAM_IDCAPA` ids used here.
+/// The `TUCAM_IDCAPA` ids used here, by their names in Tucsen's header.
 pub mod capability {
     /// `TUIDC_RESOLUTION`: the mode, 0 to 2 on the MIChrome 20.
     pub const RESOLUTION: i32 = 0x00;
+    /// `TUIDC_PIXELCLOCK`: one value on the MIChrome 20.
+    pub const PIXEL_CLOCK: i32 = 0x01;
     /// `TUIDC_BITOFDEPTH`: 8 or 16.
     pub const BIT_DEPTH: i32 = 0x02;
     /// `TUIDC_ATEXPOSURE`: automatic exposure, 0 off.
     pub const AUTO_EXPOSURE: i32 = 0x03;
+    /// `TUIDC_HORIZONTAL`: the image mirrored left to right, 0 off.
+    pub const FLIP_HORIZONTAL: i32 = 0x04;
+    /// `TUIDC_VERTICAL`: the image flipped top to bottom, 0 off.
+    pub const FLIP_VERTICAL: i32 = 0x05;
     /// `TUIDC_ATWBALANCE`: automatic white balance, 0 off, 1 once, 2 always.
     pub const AUTO_WHITE_BALANCE: i32 = 0x06;
+    /// `TUIDC_ATLEVELS`: automatic levels, 0 off.
+    pub const AUTO_LEVELS: i32 = 0x08;
+    /// `TUIDC_HISTC`: the histogram's statistics.
+    pub const HISTOGRAM: i32 = 0x0A;
+    /// `TUIDC_CHANNELS`: the channels of a colour frame.
+    pub const CHANNELS: i32 = 0x0B;
+    /// `TUIDC_ENHANCE`: image enhancement, 0 off.
+    pub const ENHANCE: i32 = 0x0C;
+    /// `TUIDC_DFTCORRECTION`: defect correction, 0 off.
+    pub const DEFECT_CORRECTION: i32 = 0x0D;
+    /// `TUIDC_ENABLEDENOISE`: denoising, 0 off.
+    pub const DENOISE: i32 = 0x0E;
+    /// `TUIDC_FLTCORRECTION`: flat-field correction, 0 off. Without a flat taken, the
+    /// MIChrome 20 refuses to be set even to 0 (`NO_RESOURCE`), and reads 0.
+    pub const FLAT_FIELD: i32 = 0x0F;
+    /// `TUIDC_VERCORRECTION`: vertical correction, 0 off.
+    pub const VERTICAL_CORRECTION: i32 = 0x13;
+    /// `TUIDC_MONOCHROME`: a colour camera's frames made grey, 0 off.
+    pub const MONOCHROME: i32 = 0x14;
+    /// `TUIDC_BLACKBALANCE`: black balance, 0 off.
+    pub const BLACK_BALANCE: i32 = 0x15;
+    /// `TUIDC_CAM_MULTIPLE`: how many cameras work at once.
+    pub const CAMERAS_AT_ONCE: i32 = 0x17;
+    /// `TUIDC_ENABLEPOWEEFREQUENCY`: the mains' flicker allowed for, 0 off.
+    pub const POWER_FREQUENCY: i32 = 0x18;
+    /// `TUIDC_ROTATE_R90`: turned a quarter right, 0 off.
+    pub const ROTATE_RIGHT: i32 = 0x19;
+    /// `TUIDC_ROTATE_L90`: turned a quarter left, 0 off.
+    pub const ROTATE_LEFT: i32 = 0x1A;
+    /// `TUIDC_NEGATIVE`: a negative, 0 off.
+    pub const NEGATIVE: i32 = 0x1B;
+    /// `TUIDC_HDR`: high dynamic range, 0 off.
+    pub const HDR: i32 = 0x1C;
+    /// `TUIDC_ENABLEIMGPRO`: the SDK's image processing.
+    pub const IMAGE_PROCESSING: i32 = 0x1D;
+    /// `TUIDC_ENABLELED`: the camera's light.
+    pub const LED: i32 = 0x1E;
+    /// `TUIDC_ENABLEBLACKLEVEL`: the black level's offset.
+    pub const BLACK_LEVEL_OFFSET: i32 = 0x20;
+    /// `TUIDC_ATEXPOSURE_MODE`: how automatic exposure works.
+    pub const AUTO_EXPOSURE_MODE: i32 = 0x24;
+    /// `TUIDC_BINNING_SUM`: the SDK's binning, summed; 1 none.
+    pub const BINNING_SUM: i32 = 0x25;
+    /// `TUIDC_BINNING_AVG`: the SDK's binning, averaged; 1 none.
+    pub const BINNING_AVERAGE: i32 = 0x26;
+    /// `TUIDC_ENABLETRIOUT`: the trigger's output.
+    pub const TRIGGER_OUT: i32 = 0x35;
+    /// `TUIDC_ATEXPOSURE_TYPE`: what automatic exposure moves, the exposure or the gain.
+    pub const AUTO_EXPOSURE_TYPE: i32 = 0x48;
 }
 
-/// The `TUCAM_IDPROP` ids used here.
+/// The `TUCAM_IDPROP` ids used here, by their names in Tucsen's header.
 pub mod property {
     /// `TUIDP_GLOBALGAIN`.
     pub const GAIN: i32 = 0x00;
-    /// `TUIDP_EXPOSURETM`, in milliseconds.
+    /// `TUIDP_EXPOSURETM`, in milliseconds: its range and step by mode and depth.
     pub const EXPOSURE_MS: i32 = 0x01;
+    /// `TUIDP_BRIGHTNESS`: automatic exposure's target.
+    pub const BRIGHTNESS: i32 = 0x02;
+    /// `TUIDP_BLACKLEVEL`.
+    pub const BLACK_LEVEL: i32 = 0x03;
+    /// `TUIDP_SHARPNESS`: 0 none.
+    pub const SHARPNESS: i32 = 0x05;
+    /// `TUIDP_NOISELEVEL`: denoising's strength, 0 none.
+    pub const NOISE_LEVEL: i32 = 0x06;
+    /// `TUIDP_GAMMA`: 128 linear (OScope's documents).
+    pub const GAMMA: i32 = 0x08;
+    /// `TUIDP_CONTRAST`: 32 linear (OScope's documents).
+    pub const CONTRAST: i32 = 0x09;
+    /// `TUIDP_LFTLEVELS`: the levels' black end, 0 none.
+    pub const LEFT_LEVELS: i32 = 0x0A;
+    /// `TUIDP_RGTLEVELS`: the levels' white end, 255 none.
+    pub const RIGHT_LEVELS: i32 = 0x0B;
     /// `TUIDP_CHNLGAIN`: a channel's gain, 256 neutral; on channel 1, 2 or 3 for red, green
     /// or blue.
     pub const CHANNEL_GAIN: i32 = 0x0C;
+    /// `TUIDP_SATURATION`: a colour frame's.
+    pub const SATURATION: i32 = 0x0D;
+    /// `TUIDP_CLRTEMPERATURE`: a colour frame's.
+    pub const COLOUR_TEMPERATURE: i32 = 0x0E;
+    /// `TUIDP_DPCLEVEL`: the defect points' correction, 0 none.
+    pub const DEFECT_LEVEL: i32 = 0x10;
+    /// `TUIDP_POWEEFREQUENCY`: the mains', 50 or 60 Hz.
+    pub const POWER_FREQUENCY: i32 = 0x13;
+    /// `TUIDP_HUE`: a colour frame's.
+    pub const HUE: i32 = 0x14;
+    /// `TUIDP_LIGHT`.
+    pub const LIGHT: i32 = 0x15;
+    /// `TUIDP_EXPOSUREMAX`: automatic exposure's longest.
+    pub const EXPOSURE_MAX: i32 = 0x25;
+    /// `TUIDP_GAINMAX`: automatic exposure's highest gain.
+    pub const GAIN_MAX: i32 = 0x27;
+    /// `TUIDP_ATLEVEL_PERCENTAGE`: automatic levels' share ignored.
+    pub const AUTO_LEVELS_IGNORED: i32 = 0x2A;
 }
 
 /// The frame formats a capture may ask for (`TUFRM_FORMATS`).

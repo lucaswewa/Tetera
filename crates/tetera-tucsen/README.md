@@ -18,6 +18,7 @@ let replay = tetera_tucsen::session::Replay::load(Path::new("tests/sessions/prob
 - **Its calls are C++'s,** by their mangled names, declared by hand from Tucsen's header, all in `kit`; each `unsafe` block says why it is sound.
 - **Its calls are on a trait,** `sdk::Sdk`, by a camera's number, never the SDK's pointer: the loaded kit, `kit::Kit`, answers them, or a session played back, `session::Replay`. The kit is one a process, `Kit::shared`: the SDK initialised by its first user and closed by its last; one camera open at a time; a kit older than `2.0.7.0` refused before it loads.
 - **Sessions** (`session`): a `Recorder` passes each call on and records it with its answer, as JSON lines; frames as their sizes, a seed and when they came, never their samples. A `Replay` answers only the session's calls in its order, refusing any other by naming both, and lends each frame no sooner than it came, as a checkerboard of its size. The probe's session, recorded on the camera, is in `tests/sessions/probe.jsonl`.
+- **The camera opened by Tetera's driver,** `driver::Tucsen::open` (P5.03a′): each setting the camera offers set as Tetera says and read back, its processing off and linear and the rest at the camera's own defaults, so nothing is left to the profile the SDK keeps of the camera's last settings; one that doesn't hold refuses the open, by name, and one the camera doesn't offer is passed over (`settings`, [ADR-0046](../../docs/adr/0046-the-tucsen-driver.md)). The camera is named by its USB ids: the Linux SDK gives no text for its model.
 - **The camera in WSL,** in `device`: found in `/sys/bus/usb/devices` by its ids, `5453:ec0b`, with its bus, address and speed; its node in `/dev/bus/usb`, and whether it opens for this user. `cargo xtask doctor` reports both, the SDK and its configuration, each with what to do.
 - **The probe's measures** are apart from the SDK, in `measure`: the intervals' median, 99th percentile and most; gaps, an interval over 1.5 medians, and the frames they stand for; broken frames, their green sites under a quarter of their red and blue sites'; and the checkerboard's edges, for each mode's field.
 
@@ -36,6 +37,12 @@ Sessions: `--record PATH` writes the run's calls and answers to `PATH` (with `--
 ```bash
 cargo run --release -p tetera-tucsen --example probe -- --frames 60 --record crates/tetera-tucsen/tests/sessions/probe.jsonl
 cargo run -p tetera-tucsen --example probe -- --replay crates/tetera-tucsen/tests/sessions/probe.jsonl
+```
+
+The camera opened by Tetera's driver, each setting printed as the open found and left it (the SDK's profile kept in `target/tucsen-cameras`); `--record PATH` and `--replay PATH` as the probe's, and `--smoke` replays the crate's `tests/sessions/opened.jsonl` without the camera:
+
+```bash
+cargo run --release -p tetera-tucsen --example cameras
 ```
 
 ```bash

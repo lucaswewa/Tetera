@@ -83,7 +83,11 @@ fn a_code_with_its_top_bit_set_is_an_error_naming_it_and_its_kind() {
     );
     for (code, kind) in [
         (Code::TIMEOUT, ErrorKind::Timeout),
-        (Code::NOT_SUPPORT, ErrorKind::InvalidArgument),
+        (Code::NOT_SUPPORT, ErrorKind::NotFound),
+        (Code(0x8000_0304), ErrorKind::NotFound),
+        (Code(0x8000_0305), ErrorKind::NotFound),
+        (Code(0x8000_0309), ErrorKind::InvalidArgument),
+        (Code(0x8000_0313), ErrorKind::InvalidArgument),
         (Code(0x8000_0202), ErrorKind::Busy),
         (Code(0x8000_0207), ErrorKind::Cancelled),
         (Code(0x8000_020B), ErrorKind::Hardware),

@@ -113,3 +113,32 @@ TETERA_TUCSEN=1 cargo test -p tetera-tucsen
 - [ ] The session with one call's value changed by hand (the exposure set, say) is refused at that call, naming the call the session holds and the one the probe made.
 - [ ] The crate's tests on the camera pass: the probe; one SDK a process and one camera at a time; and a session recorded on the camera and replayed.
 - [ ] Without `TETERA_TUCSEN`, `cargo run -p tetera-tucsen --example probe -- --smoke` plays back the crate's session, `tests/sessions/probe.jsonl`.
+
+## P5.03a′: The camera opened
+
+The camera attached, as for P5.01c. In WSL, the camera opened by Tetera's driver from a new profile, then again, then from a session:
+
+```bash
+rm -rf target/tucsen-cameras
+cargo run --release -p tetera-tucsen --example cameras
+```
+
+```bash
+cargo run --release -p tetera-tucsen --example cameras -- --record target/tucsen-cameras/opened.jsonl
+```
+
+```bash
+cargo run -p tetera-tucsen --example cameras -- --replay target/tucsen-cameras/opened.jsonl
+```
+
+```bash
+TETERA_TUCSEN=1 cargo test -p tetera-tucsen
+```
+
+- [ ] From a new profile, the camera opens as the `Tucsen MIChrome 20`, with 48 settings read back as Tetera set them and 7 not offered; automatic exposure and white balance were on, gamma 210, contrast 33, sharpness 25, the red and blue gains 516 and 465, and each line says what it was.
+- [ ] Opened again, nothing is changed: the SDK's profile now holds Tetera's settings.
+- [ ] The session played back prints the same lines, without the camera.
+- [ ] The session with gamma's reading after it was set changed by hand, to 129, is refused, naming gamma, the 128 set and the 129 read.
+- [ ] The probe, given the profile Tetera's open left, streams mode 2 at 8 bits at the camera's rate, without a gap or a broken frame.
+- [ ] The crate's tests on the camera pass: the camera left as another program might leave it, opened as Tetera sets it; an open recorded and replayed.
+- [ ] Without `TETERA_TUCSEN`, `cargo run -p tetera-tucsen --example cameras -- --smoke` plays back the crate's session, `tests/sessions/opened.jsonl`.
