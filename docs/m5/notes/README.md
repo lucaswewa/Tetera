@@ -5,8 +5,8 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | Phase | Title | Status | Notes |
 |---|---|---|---|
 | P5.01a | The instrument from its parts | Done | [P5.01a](P5.01a-the-instrument-from-its-parts.md) |
-| P5.01b | The camera in WSL: the spike | In review | [P5.01b](P5.01b-the-camera-in-wsl.md) |
-| P5.01c | Devices in WSL2 | Not started | |
+| P5.01b | The camera in WSL: the spike | Done | [P5.01b](P5.01b-the-camera-in-wsl.md) |
+| P5.01c | Devices in WSL2 | In review | [P5.01c](P5.01c-devices-in-wsl2.md) |
 | P5.03a | The TUCam SDK, and the camera opened | Not started | |
 | P5.03b | Frames from the MIChrome 20 | Not started | |
 | P5.03c | The real camera in the server, and Checkpoint H | Not started | |

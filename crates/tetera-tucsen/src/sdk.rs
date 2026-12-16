@@ -53,6 +53,62 @@ pub fn sdk_dir(value: Option<OsString>) -> Result<PathBuf> {
     Ok(dir)
 }
 
+/// Where kits are unpacked when `TETERA_TUCSEN_SDK` doesn't say, under the user's home.
+pub const KITS: &str = "sdk/tucam";
+
+/// The kit's folder of libraries: the one `TETERA_TUCSEN_SDK` names, its value given as `var`;
+/// or, unset, the last by name of `<home>/sdk/tucam/*/sdk` that holds both libraries; or what
+/// to do.
+pub fn locate(var: Option<OsString>, home: Option<&Path>) -> Result<PathBuf> {
+    if let Some(value) = var.filter(|v| !v.is_empty()) {
+        return sdk_dir(Some(value));
+    }
+    let kits = home.map(|home| home.join(KITS));
+    let mut found: Vec<PathBuf> = kits
+        .as_deref()
+        .and_then(|kits| std::fs::read_dir(kits).ok())
+        .into_iter()
+        .flatten()
+        .filter_map(|kit| Some(kit.ok()?.path().join("sdk")))
+        .filter(|dir| {
+            [LIBRARY, GRABBER]
+                .iter()
+                .all(|name| dir.join(name).is_file())
+        })
+        .collect();
+    found.sort();
+    found.pop().ok_or_else(|| {
+        Error::not_found(format!(
+            "`{SDK_VAR}` isn't set, and no kit is under `~/{KITS}`: unpack Tucsen's Linux kit \
+             there, so that `~/{KITS}/<kit>/sdk` holds `{LIBRARY}` and `{GRABBER}`, or set \
+             `{SDK_VAR}` to its `sdk` folder"
+        ))
+    })
+}
+
+/// [`locate`] with this process's `TETERA_TUCSEN_SDK` and home.
+pub fn locate_from_env() -> Result<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    locate(std::env::var_os(SDK_VAR), home.as_deref())
+}
+
+/// The SDK's version, as its library carries it: the first string of four numbers between
+/// dots, `2.0.7.0` in the kit of 2024-06-28. The SDK itself reports none on Linux.
+pub fn version(dir: &Path) -> Option<String> {
+    let bytes = std::fs::read(dir.join(LIBRARY)).ok()?;
+    bytes
+        .split(|&b| b == 0)
+        .filter_map(|run| std::str::from_utf8(run).ok())
+        .find(|text| {
+            let parts: Vec<&str> = text.split('.').collect();
+            parts.len() == 4
+                && parts.iter().all(|part| {
+                    !part.is_empty() && part.len() <= 4 && part.bytes().all(|b| b.is_ascii_digit())
+                })
+        })
+        .map(str::to_string)
+}
+
 /// Whether the SDK's configuration at `path` lists the camera `vendor:product`, or what to do.
 pub fn check_config(path: &Path, vendor: u16, product: u16) -> Result<()> {
     let text = std::fs::read_to_string(path).map_err(|e| {

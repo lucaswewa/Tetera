@@ -11,6 +11,8 @@ publish.workspace = true
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+# The camera, its device and its SDK, for the doctor (P5.01c).
+tetera-tucsen.workspace = true
 
 [lints]
 workspace = true

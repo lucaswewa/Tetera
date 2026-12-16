@@ -3,6 +3,7 @@
 [`tetera.service`](tetera.service) runs Tetera's server under systemd in Ubuntu 24.04 in WSL2 ([ADR-0018](../../docs/adr/0018-the-service-in-wsl2-systemd-start-up-networking-and-devices.md)). It is the development install; P5.07 packages it as a `.deb`.
 
 - **It runs** `/usr/local/bin/tetera-server` as a user of its own (`DynamicUser`), with its data in `/var/lib/tetera` and its configuration in `/etc/tetera/`.
+- **That user is in `plugdev`** (`SupplementaryGroups`), so it opens the camera, whose device [the rule in `packaging/wsl`](../wsl/README.md) gives to that group ([ADR-0045](../../docs/adr/0045-devices-in-wsl2.md)).
 - **It restarts on failure:** killed, crashed, or stopped on an error, it is started again 2 s later. A clean stop shuts it down gracefully, and it stays down.
 - **A stop's SIGTERM goes to the server alone** (`KillMode=mixed`), which stops gracefully; what is left is killed after it. So the `systemctl` the `power` Thing runs to restart the service finishes, rather than being killed by the stop it asked for ([ADR-0024](../../docs/adr/0024-power-actions-under-wsl2.md)).
 - **Its logs go to journald** (`journalctl -u tetera`), which the server detects.

@@ -43,3 +43,46 @@ To try it, `schtasks.exe /Run /TN "Tetera restart WSL"` from Windows: every WSL 
 ## Rebooting and shutting down Windows
 
 The `power` Thing's `reboot` and `shutdown` run `shutdown.exe /r` or `/s` through interop, waiting 5 s, `[power] delay_s`, so the answer reaches the client first. Nothing needs installing. In those seconds, `shutdown.exe /a` on Windows cancels it.
+
+## Attaching the camera
+
+The camera is Windows' until usbipd attaches it to WSL, and then Windows' programs can't see it ([ADR-0045](../../docs/adr/0045-devices-in-wsl2.md)). It is shared once, then attached whenever WSL runs, by a task at logon.
+
+1. **Share it,** once, in PowerShell as an administrator:
+
+   ```powershell
+   usbipd bind --hardware-id 5453:ec0b
+   ```
+
+   `usbipd list` then shows it *Shared*, or *Attached* while WSL has it. It stays shared across restarts, in the socket it was shared in.
+
+2. **The task.** [`register-camera-attach-task.ps1`](register-camera-attach-task.ps1) registers `Tetera attach camera` and starts it. The owner runs it in PowerShell, as the Windows user who runs WSL, from the repository's `packaging\windows` folder:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File register-camera-attach-task.ps1
+   ```
+
+   It refuses while the camera isn't shared, saying so. `-Distribution` names another distribution than `Ubuntu-24.04`; `-HardwareId` another camera. `Unregister-ScheduledTask -TaskName "Tetera attach camera"` removes it.
+
+**What the task does.** At logon it runs [`attach-camera.ps1`](attach-camera.ps1), from its copy in `%LOCALAPPDATA%\Tetera`, as the repository is inside WSL and not there while WSL is down. That waits until the distribution runs, without starting it (the `Tetera WSL` task above starts it), then runs `usbipd attach --wsl --hardware-id 5453:ec0b --auto-attach`. usbipd's loop runs inside WSL: it attaches the camera again within seconds when it is unplugged and plugged back into the same socket, and ends when WSL stops, when the script waits for the distribution again. Its log is `%LOCALAPPDATA%\Tetera\attach-camera.log`.
+
+**Plugged into another socket,** the camera has another bus id, which the running loop doesn't watch: unplug it and plug it back where it was, or share it in the new socket (step 1), then end the task and start it again (`Stop-ScheduledTask` and `Start-ScheduledTask -TaskName "Tetera attach camera"`).
+
+**Lending the camera to Windows,** for OScope or Tucsen's own programs: a detach alone doesn't, as usbipd's loop in WSL attaches it again within seconds. Stop the task, end the loop in WSL, then detach it:
+
+```powershell
+Stop-ScheduledTask -TaskName "Tetera attach camera"
+```
+
+```bash
+sudo pkill -f usbip-auto-attach
+```
+
+```powershell
+usbipd detach --hardware-id 5453:ec0b
+```
+
+`Start-ScheduledTask -TaskName "Tetera attach camera"` takes it back; so does the next logon.
+
+`cargo xtask doctor`, in WSL, says whether the camera is there.
+

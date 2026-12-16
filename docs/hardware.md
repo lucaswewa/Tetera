@@ -53,6 +53,7 @@ P5.01b's probe (`cargo run --release -p tetera-tucsen --example probe`), on 2026
 - **The rates are Windows' and a little more,** in every mode at both depths: about 310 MB/s at full resolution, against Windows' 289. USB/IP carries the camera's whole rate; the probe's own work was at most 14 ms a frame, and the probe's thread about 30% of a core.
 - **The first run of a session** gave mode 0 at 8 bits 11.53 fps, with 94 gaps (115 frames missed); four runs after it, none. OScope saw the same on Windows: its first run of the day, 10.89 fps with 108 gaps, and none when repeated.
 - **Mode 1's broken frames** came again at 8 bits: 83 of 1,680 in that first session's run, 4 of 1,698 in the table's; Windows' 281 of 1,595 counted partly-missing green too, by a looser test.
+- **After the camera was detached and attached again,** on 2026-12-16 (P5.01c), every mode ran at Windows' rate, not above it: mode 0 at 16 bits 7.26 fps, mode 1 26.60, mode 2 at 8 bits 67.29, against Windows' 7.24, 26.57 and 67.26, each steady and without a gap. The camera paced its frames 7% to 8% more slowly in every mode, so something in its own state changed while Windows had it; what, and how to choose it, is P5.03's, which reads the camera's properties. Either way WSL has Windows' rate, and the verdict stands.
 - **The SDK's buffer** is asked for one frame at a time, as Tucsen's samples do. Asked for two, every mode ran at about 53% of these rates, the frames' intervals steady: each wait seems to have returned a pair; asked for eight, the SDK crashed. The SDK queues two frames of its own whatever is asked ("Can get 2 frames").
 
 **Each mode's field** against mode 0's (`--field`): one raw 16-bit frame of each mode, its 2 × 2 cells summed, profiled along the rows and columns at a quarter, a half and three quarters of the frame; the checkerboard's edges found where each profile crosses halfway between its darkest and brightest tenths; and each edge matched with the nearest of mode 0's on the same line. **Modes 1 and 2 see mode 0's whole field: they bin it, and don't crop it.** In three runs, the median distance of their edges from mode 0's was 0.09%, 0.10% and 0.15% for mode 1, and 0.20%, 0.24% and 0.07% for mode 2, of the frame; a crop of a twentieth would move an edge a fifth of the frame from its centre by 1%. The board's squares fill most of the field at this magnification, so each line crosses one or two edges; the one on the column at three quarters, which runs along a tilted edge, wanders by 3%.
@@ -68,7 +69,7 @@ P5.01b's probe (`cargo run --release -p tetera-tucsen --example probe`), on 2026
 | Item | Value | Source |
 |---|---|---|
 | The kit | The owner's, outside the repository (ADR-0002): Tucsen's Ubuntu 18.04 kit of 2024-06-28, `libTUCam.so.1.0.0` (the string `2.0.7.0` inside it; Windows' is 2.0.8.0). Its `bin` folder has a sample with its own C library, not used | WSL |
-| Its version | **The SDK gives none:** `TUIDI_VERSION_API` and `TUIDI_VERSION_FRMW` read 0 with no text, and `TUIDI_VERSION_FPGA` isn't supported | WSL |
+| Its version | **The SDK gives none:** `TUIDI_VERSION_API` and `TUIDI_VERSION_FRMW` read 0 with no text, and `TUIDI_VERSION_FPGA` isn't supported. So Tetera reads it from the library, the first string of four numbers, `2.0.7.0`, for `cargo xtask doctor` | WSL |
 | What it needs | `libudev.so.1` (Ubuntu's); the CameraLink grabber's `libphxapi-x86_64.so`, beside it in the kit, which it has no path to, so it is loaded first, global; and it carries its own libusb, which opens `/dev/bus/usb` itself | WSL |
 | Its configuration | **`/etc/tucam/tuusb.conf`,** at that fixed path: without it, the SDK exits the process. The kit's `install.sh`, run with sudo, writes it and copies the library to `/usr/lib` (not the grabber's, and without `ldconfig`) | WSL |
 | The cameras it sees | Only those in that file's `<VPD>` list, by vendor and product. **The kit's list lacks the MIChrome 20,** so the SDK found no camera until the owner added `5453  EC0B          MIchrome 20` | WSL |
@@ -79,8 +80,13 @@ P5.01b's probe (`cargo run --release -p tetera-tucsen --example probe`), on 2026
 
 ## What WSL changes
 
-- **The camera is Windows' until it is attached.** `usbipd bind --busid 1-17` once, as administrator (done 2026-12-15), then `usbipd attach --wsl --busid 1-17` after each start of WSL or Windows; while attached, Windows' programs can't see it. P5.01c attaches it at boot.
-- **Its device** is `/dev/bus/usb/002/…`, root's and `plugdev`'s by the owner's udev rule (`ATTR{idVendor}=="5453"`, mode 0660); the service's user is in `plugdev`. P5.01c puts the rule in `packaging/`.
+Set up as [`docs/setup/camera.md`](setup/camera.md) has it, in order; [ADR-0045](adr/0045-devices-in-wsl2.md) has why.
+
+- **The camera is Windows' until it is attached.** It is shared once, as administrator (`usbipd bind`, done 2026-12-15, on bus id 1-17), and then attached to WSL whenever WSL runs, by the logon task `Tetera attach camera` ([`packaging/windows`](../packaging/windows/README.md#attaching-the-camera)); while attached, Windows' programs can't see it.
+- **usbipd's attach loop runs inside WSL,** as root (`usbip-auto-attach <host> --busid 1-17`), started by `usbipd attach --auto-attach` on Windows; it ends with WSL, and outlives the Windows command that started it. It watches the bus id, not the camera's ids, so it follows the socket.
+- **Detached** (`usbipd detach`, which the camera sees as an unplugging), the camera was back in WSL 2.3 to 5.4 s later, five times of five, as a new device at a new address.
+- **Its device** is `/dev/bus/usb/<bus>/<address>`, root's alone unless a rule says otherwise. `packaging/wsl/99-tetera-tucsen.rules` gives it to `plugdev`, read and write, by the camera's ids; the service's user is in `plugdev` by its unit's `SupplementaryGroups`, as `DynamicUser` gives it no groups.
+- **`cargo xtask doctor`** reads `/sys/bus/usb/devices` for the camera and its speed, opens its device, finds the SDK and its version, and reads `tuusb.conf`: each line says what to do when it isn't so.
 - **No rate is lost** (the table). WSL's kernel has `vhci_hcd` and `usbip` as modules.
 
 ## Stage controller: grblHAL

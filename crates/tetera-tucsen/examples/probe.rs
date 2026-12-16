@@ -55,7 +55,7 @@ fn main() -> Result<()> {
     let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tucsen-probe");
     std::fs::create_dir_all(&out)
         .map_err(|e| Error::internal(format!("{}: {e}", out.display())))?;
-    let dir = sdk::sdk_dir(std::env::var_os(sdk::SDK_VAR))?;
+    let dir = sdk::locate_from_env()?;
     let sdk = Sdk::load(&dir, &out)?;
     println!(
         "The SDK, from {}, found {} camera(s).",

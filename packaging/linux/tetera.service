@@ -1,8 +1,8 @@
 # Tetera's server as a systemd service in WSL (ADR-0018). Installed as
 # /etc/systemd/system/tetera.service: see README.md beside this file.
 #
-# It runs as a user of its own, keeps its data in /var/lib/tetera, reads /etc/tetera/tetera.toml,
-# and is restarted when it fails: killed, crashed, or stopped on an error. A clean stop
+# It runs as a user of its own, in the group plugdev for the camera, keeps its data in
+# /var/lib/tetera, reads /etc/tetera/tetera.toml, and is restarted when it fails: killed, crashed, or stopped on an error. A clean stop
 # (`systemctl stop`, SIGTERM) shuts it down gracefully, and it stays down.
 
 [Unit]
@@ -15,6 +15,8 @@ Wants=network-online.target
 Type=exec
 ExecStart=/usr/local/bin/tetera-server --config /etc/tetera/tetera.toml --data-root /var/lib/tetera
 DynamicUser=yes
+# The camera's device is plugdev's, by packaging/wsl/99-tetera-tucsen.rules (ADR-0045).
+SupplementaryGroups=plugdev
 StateDirectory=tetera
 CacheDirectory=tetera
 WorkingDirectory=/var/lib/tetera

@@ -34,7 +34,7 @@ fn the_probe_runs_on_the_camera_and_the_sdk_opens_it_again() {
     let scratch =
         Scratch(std::env::temp_dir().join(format!("tetera-tucsen-probe-{}", std::process::id())));
     std::fs::create_dir_all(&scratch.0).unwrap();
-    let dir = sdk::sdk_dir(std::env::var_os(sdk::SDK_VAR)).unwrap();
+    let dir = sdk::locate_from_env().unwrap();
     let sdk = Sdk::load(&dir, &scratch.0).unwrap();
     assert_eq!(sdk.cameras(), 1);
     assert!(sdk.open(1).is_err(), "one camera, so no second");

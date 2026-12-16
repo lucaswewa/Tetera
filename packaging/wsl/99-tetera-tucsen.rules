@@ -1,0 +1,4 @@
+# Gives Tucsen's MIChrome 20 to the group plugdev once usbipd has attached it to WSL
+# (ADR-0045), so that Tetera's service (SupplementaryGroups=plugdev) and its developers open it
+# without root. Installed as /etc/udev/rules.d/99-tetera-tucsen.rules: see README.md beside it.
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="5453", ATTR{idProduct}=="ec0b", MODE="0660", GROUP="plugdev"
