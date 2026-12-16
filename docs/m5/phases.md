@@ -69,8 +69,9 @@ What only the owner can do, by phase. The agent asks when it is needed, and says
 | [P5.01a](#p501a-the-instrument-from-its-parts) | The instrument from its parts | P4.12b | 1,240 | 1,610 | G1 |
 | [P5.01b](#p501b-the-camera-in-wsl-the-spike) | The camera in WSL: the spike | P5.01a | 900 | 1,170 | G1, G2 |
 | [P5.01c](#p501c-devices-in-wsl2) | Devices in WSL2 | P5.01b | 700 | 910 | G1 |
-| [P5.03a](#p503a-the-tucam-sdk-and-the-camera-opened) | The TUCam SDK, and the camera opened | P5.01c | 1,350 | 1,755 | G1 |
-| [P5.03b](#p503b-frames-from-the-michrome-20) | Frames from the MIChrome 20 | P5.03a | 1,400 | 1,820 | G1 |
+| [P5.03a](#p503a-the-tucam-sdk-behind-a-trait-and-sessions) | The TUCam SDK behind a trait, and sessions | P5.01c | 1,350 | 1,755 | G1 |
+| [P5.03a′](#p503a-the-camera-opened) | The camera opened | P5.03a | with P5.03a | | G1 |
+| [P5.03b](#p503b-frames-from-the-michrome-20) | Frames from the MIChrome 20 | P5.03a′ | 1,400 | 1,820 | G1 |
 | [P5.03c](#p503c-the-real-camera-in-the-server-and-checkpoint-h) | The real camera in the server. **Checkpoint H** | P5.03b | 1,250 | 1,625 | G1, **G2** |
 | [P5.04a](#p504a-darks-and-flats-on-the-real-camera) | Darks and flats on the real camera | P5.03c | 900 | 1,170 | G1 |
 | [P5.04b](#p504b-the-pixel-size-from-a-checkerboard) | The pixel size from a checkerboard *(spec-first)* | P5.04a | 1,150 | 1,495 | G1 |
@@ -177,7 +178,7 @@ What only the owner can do, by phase. The agent asks when it is needed, and says
 
 ---
 
-## P5.03a: The TUCam SDK, and the camera opened
+## P5.03a: The TUCam SDK behind a trait, and sessions
 
 | | |
 |---|---|
@@ -185,28 +186,58 @@ What only the owner can do, by phase. The agent asks when it is needed, and says
 | Depends on | P5.01c |
 | ADRs | **0046, The Tucsen driver** (new) |
 | Gates | G1 |
-| First estimate | code 600 (the SDK's calls behind a trait 200; opening, closing and the one SDK per process 120; the capabilities read 120; every processing setting set 100; configuring 60) · tests 620 · examples 80 · docs-as-code 30 · glue 20 = **1,350** (1,755 at ×1.3) |
+| First estimate | code 600 (the SDK's calls behind a trait 200; opening, closing and the one SDK per process 120; the capabilities read 120; every processing setting set 100; configuring 60) · tests 620 · examples 80 · docs-as-code 30 · glue 20 = **1,350** (1,755 at ×1.3), with P5.03a′ |
+
+**Goal.** Everything the driver asks of Tucsen's SDK goes through one trait, which a recorded session can stand in for, so the driver is tested without the camera.
+
+**Scope.**
+
+- **The SDK behind a trait,** `Sdk`: its calls by a camera's handle, as the driver needs them, and the kit, loaded at run time, behind it. The calls P5.01b's probe lacked are added: the ROI, a value's text, and a property on a channel.
+- **A recorded session played back** (Q102): a session records each call and its answer in order, frames as their sizes and a seed, never their pixels; the replay answers the same calls the same way, refuses a call out of its order, naming both, and draws a test pattern for each frame. Sessions are recorded on the camera by an example, `record-session`, and kept in the crate's tests.
+- **One SDK a process:** initialised once, shared, and closed when the last user goes; a second camera refused (one is connected); a kit older than P5.01b's refused.
+- **The probe on the trait,** so it runs on a session too.
+- **ADR-0046:** the SDK loaded at run time, the trait, the sessions, and the one SDK.
+
+**Out of scope.** The camera's capabilities and settings (P5.03a′). Frames for the HAL (P5.03b).
+
+**Try it.** `record-session` (`tetera-tucsen`): records the probe's calls on the camera to a file; `probe --replay <session>` runs the probe on it.
+
+**Done when.** A session recorded on the camera replays the same calls with the same answers, and the probe runs on it; a call out of order is refused, naming both; a second camera is refused, and the SDK is initialised once a process.
+
+**Tests.** Sessions recorded from a made-up SDK and played back; a call out of order; frames' sizes; one SDK and one camera; the kit too old or without a camera. With `TETERA_TUCSEN=1`, a session recorded on the camera and played back. **Broken on purpose:** the replay's check of each call, and the one-SDK rule.
+
+**Open questions.** Q102.
+
+---
+
+## P5.03a′: The camera opened
+
+| | |
+|---|---|
+| Crates | `tetera-tucsen` |
+| Depends on | P5.03a |
+| ADRs | 0046, amended |
+| Gates | G1 |
+| First estimate | with P5.03a |
 
 **Goal.** The camera opened by Tetera's own driver, its capabilities read, and set exactly as asked, nothing left to what the SDK remembers.
 
 **Scope.**
 
-- **The SDK behind a trait,** `Sdk`: the loaded kit, and a **recorded session** played back (Q102). A session records each call and its answer in order, frames as their sizes and a seed, never their pixels; the replay draws a test pattern. Sessions are recorded on the camera by an example, `record-session`, and kept in the crate's tests.
-- **One SDK a process:** initialised once, closed when the last camera goes; a second camera refused (one is connected).
-- **Capabilities:** the modes from the SDK's list, with P5.01b's measured rates (the SDK gives none); bit depths 8 and 16; the exposure and gain ranges by mode; the ROI's step; no trigger but free-running; the pixel size, 2.4 µm.
+- **Capabilities:** the modes from the SDK's list, with their measured rates (the SDK gives none); bit depths 8 and 16; the exposure and gain ranges by mode; the ROI's step; no trigger but free-running; the pixel size, 2.4 µm.
 - **Every processing setting set at open** (Q97): auto exposure and auto white balance off; gamma and contrast at their linear values; the colour gains neutral; flips and rotation off; the SDK's flat-field and defect correction off; raw output. Read back, and the open refused if one doesn't hold.
 - **`configure`:** mode, bit depth, ROI, exposure and gain, checked against the capabilities first, then set and read back.
-- **ADR-0046:** the SDK loaded at run time, the trait and the sessions, the settings set, and what the driver refuses.
+- **ADR-0046, amended:** the settings set, and what the driver refuses.
 
 **Out of scope.** Frames (P5.03b). Reconnecting (P5.03c). Binning in the SDK, which sums on the CPU (Q101).
 
 **Try it.** `cameras` (`tetera-tucsen`): opens the camera and prints its capabilities and each setting read back; `--replay <session>` does the same from a session.
 
-**Done when.** On the camera, and on a session recorded from it, the capabilities match P5.01b's table, every setting reads back as set, and a configuration out of range is refused before the SDK is called.
+**Done when.** On the camera, and on a session recorded from it, the capabilities match the measured rates, every setting reads back as set, and a configuration out of range is refused before the SDK is called.
 
-**Tests.** On sessions: open, capabilities, each setting, each refusal; a setting that doesn't read back; the SDK missing, too old, or with no camera. With `TETERA_TUCSEN=1`, the same on the camera. **Broken on purpose:** the read-back check, and the one-SDK rule.
+**Tests.** On sessions: open, capabilities, each setting, each refusal; a setting that doesn't read back. With `TETERA_TUCSEN=1`, the same on the camera. **Broken on purpose:** the read-back check.
 
-**Open questions.** Q97, Q101, Q102.
+**Open questions.** Q97, Q101.
 
 ---
 
@@ -215,7 +246,7 @@ What only the owner can do, by phase. The agent asks when it is needed, and says
 | | |
 |---|---|
 | Crates | `tetera-tucsen`, `tetera-hal` (the contract, if it needs to say more) |
-| Depends on | P5.03a |
+| Depends on | P5.03a′ |
 | ADRs | 0046, amended |
 | Gates | G1 |
 | First estimate | code 620 (the stream's thread and its stop 180; frames copied into the pool and laid out 140; their times 80; gaps and broken frames 120; snap 60; events 40) · tests 640 · examples 80 · docs-as-code 30 · glue 30 = **1,400** (1,820 at ×1.3) |
