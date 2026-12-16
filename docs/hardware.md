@@ -31,8 +31,9 @@ Each fact gives its source:
 | Gain | Global gain 0 to 240, default 30; each colour's gain 0 to 1,366, 256 neutral, on channels 1 to 3 of `TUIDP_CHNLGAIN`. **Auto white balance on by default:** at open, under the halogen, it read red 516, green 256, blue 465 | WSL |
 | Other processing | Brightness, sharpness, gamma (64 to 255, default 210), contrast (0 to 63, default 33), levels, saturation, colour temperature; mirroring and a vertical flip, which Windows' SDK turns on by default. The SDK remembers the last settings used, per camera, so a driver sets each one | WSL, OScope |
 | Not supported | Black level, temperature, noise level, HDR, image enhancement, denoise, the data format and the image mode: `TUCAMRET_NOT_SUPPORT` | WSL |
+| A frame's numbers | `TUCAM_FRAME`'s `ucDepth` is a code, not bits: 0 at 8 bits, 2 at 16. `ucElemBytes` is the bytes a sample, 1 or 2 | WSL |
 | Timestamps | **None.** The SDK's frame index stays 0, so a dropped frame is found by its interval | OScope, WSL |
-| ROI | Accepted, but doesn't raise the rate: only the data shrinks. x offset and width rounded down to even; an odd y offset turns the mosaic to GBRG. Read at open (`TUCAM_Cap_GetROI`): off, the whole sensor, 5472 × 3648 at (0, 0) | OScope, WSL |
+| ROI | Accepted, but doesn't raise the rate: only the data shrinks. x offset and width rounded down to even; an odd y offset turns the mosaic to GBRG. Off, it reads as the mode's whole frame (`TUCAM_Cap_GetROI`); set (`TUCAM_Cap_SetROI`, before a capture), it reads back as set, and its frames are its size: 912 × 608 in mode 2 | OScope, WSL |
 | Rolling shutter | Readout about 60 ms at full resolution, about 15 ms in mode 2 | OScope |
 | A fault | **In mode 1 at 8 bits, some frames come with their green sites missing,** wholly or in part, raw as well as colour; never at 16 bits, nor in modes 0 and 2 | OScope, WSL |
 

@@ -128,7 +128,7 @@ impl Sdk for Fake {
         let info = FrameInfo {
             width,
             height,
-            depth: bytes * 8,
+            depth: if bytes == 2 { 2 } else { 0 },
             channels: 1,
             element_bytes: bytes,
             index: 0,
@@ -310,7 +310,7 @@ fn a_frame_comes_no_sooner_than_it_did() {
         r#"{"session":1,"kit":null,"cameras":1,"about":"one frame, late"}"#,
         r#"{"call":"open","index":0,"answer":{"handle":1}}"#,
         r#"{"call":"start","camera":1,"format":"raw","answer":"done"}"#,
-        r#"{"call":"wait","camera":1,"timeout_ms":1000,"answer":{"frame":{"info":{"width":4,"height":2,"depth":16,"channels":1,"element_bytes":2,"index":0,"size":16},"seed":1,"at_us":40000}}}"#,
+        r#"{"call":"wait","camera":1,"timeout_ms":1000,"answer":{"frame":{"info":{"width":4,"height":2,"depth":2,"channels":1,"element_bytes":2,"index":0,"size":16},"seed":1,"at_us":40000}}}"#,
     ]
     .join("\n");
     let replay = Replay::parse(&text).unwrap();
@@ -336,7 +336,7 @@ fn a_frames_pattern_has_its_size_and_depth_and_swaps_with_its_seed() {
     let info = FrameInfo {
         width: 40,
         height: 20,
-        depth: 8,
+        depth: 0,
         channels: 3,
         element_bytes: 1,
         index: 0,

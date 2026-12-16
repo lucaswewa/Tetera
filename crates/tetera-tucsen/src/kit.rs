@@ -277,6 +277,12 @@ static PROCESS: Mutex<Process> = Mutex::new(Process {
     kit: Weak::new(),
 });
 
+/// Whether the SDK is initialised in this process: while a kit lives, or a kit going is closing
+/// it.
+pub fn initialised() -> bool {
+    lock(&PROCESS).inits.users() > 0
+}
+
 /// A lock that a panic elsewhere doesn't make useless: what it guards stays consistent.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -453,16 +459,16 @@ impl Drop for Kit {
             let _ = unsafe { (self.loaded.calls.close)(camera.pointer.0) };
         }
         let mut process = lock(&PROCESS);
+        let Process { inits, config, .. } = &mut *process;
         let uninit = self.loaded.calls.uninit;
-        process.inits.release(|| {
+        inits.release(|| {
             // SAFETY: no kit uses the SDK now: this was the last user, and its cameras are
             // closed. A kit made since, while this one was going, counts as a user, so the
             // SDK isn't closed under it.
             let _ = unsafe { uninit() };
+            // The path the SDK was given lives as long as it is initialised.
+            *config = None;
         });
-        if process.inits.users() == 0 {
-            process.config = None;
-        }
     }
 }
 

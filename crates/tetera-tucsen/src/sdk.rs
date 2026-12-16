@@ -270,6 +270,25 @@ pub struct PropertyRange {
     pub step: f64,
 }
 
+impl CapabilityRange {
+    /// The capability it is the range of.
+    pub fn id(&self) -> i32 {
+        self.id
+    }
+}
+
+impl PropertyRange {
+    /// The property it is the range of.
+    pub fn id(&self) -> i32 {
+        self.id
+    }
+
+    /// The channel it is the range on: 0 for all.
+    pub fn channel(&self) -> i32 {
+        self.channel
+    }
+}
+
 /// `TUCAM_ROI_ATTR`: the region of the sensor read out.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -298,7 +317,8 @@ pub struct FrameInfo {
     pub width: u16,
     /// Its height.
     pub height: u16,
-    /// Its bits a sample, as the SDK says: 8 or 16.
+    /// The SDK's code for its depth, `ucDepth`: not bits, but 0 at 8 bits and 2 at 16 on the
+    /// MIChrome 20. [`FrameInfo::element_bytes`] says how wide a sample is.
     pub depth: u8,
     /// Its channels: 1 for raw, 3 for RGB.
     pub channels: u8,

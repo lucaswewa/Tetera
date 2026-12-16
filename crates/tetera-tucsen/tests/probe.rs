@@ -7,7 +7,7 @@ use std::time::Duration;
 use tetera_core::ErrorKind;
 use tetera_tucsen::kit::Kit;
 use tetera_tucsen::probe::{self, Options, Settings};
-use tetera_tucsen::sdk::{self, Format, Sdk, capability, info, property};
+use tetera_tucsen::sdk::{self, Format, Roi, Sdk, capability, info, property};
 use tetera_tucsen::session::{self, Recorder, Replay};
 
 /// A folder of the test's own for the SDK's files, removed when it drops.
@@ -90,6 +90,17 @@ fn the_probe_runs_on_the_camera_and_the_sdk_opens_it_again() {
     assert!((set - 2.0).abs() <= exposure.step, "{set}");
     let red = kit.property(camera, property::CHANNEL_GAIN, 1).unwrap();
     assert!((0.0..=1366.0).contains(&red), "{red}");
+    let blue = kit
+        .property_range(camera, property::CHANNEL_GAIN, 3)
+        .unwrap();
+    assert_eq!((blue.id(), blue.channel(), blue.max), (0x0C, 3, 1366.0));
+    let text = kit
+        .capability_text(camera, capability::RESOLUTION, 2)
+        .unwrap();
+    assert_eq!(text, "1824x1216");
+    // Off, the region is the mode's whole frame: mode 2's, set above.
+    let whole = kit.roi(camera).unwrap();
+    assert_eq!((whole.enabled, whole.width, whole.height), (0, 1824, 1216));
 
     // Mode 1 at 16 bits, then mode 2 at 8: each capture stopped before the next starts.
     let wide = Settings {
@@ -133,6 +144,30 @@ fn the_probe_runs_on_the_camera_and_the_sdk_opens_it_again() {
     let e = kit.wait(camera, 100, &mut |_, _| {}).unwrap_err();
     assert_eq!(e.kind(), ErrorKind::InvalidArgument, "stopped, no frame");
 
+    // A region read out, set before a capture: read back, and its frames its size. Then the
+    // whole sensor again, as the SDK may remember it for the next open.
+    let region = Roi {
+        enabled: 1,
+        x: 0,
+        y: 0,
+        width: 912,
+        height: 608,
+    };
+    kit.set_roi(camera, region).unwrap();
+    let read = kit.roi(camera);
+    kit.start(camera, Format::Raw).unwrap();
+    let mut size = (0, 0);
+    let waited = kit.wait(camera, 3_000, &mut |frame, _| {
+        size = (frame.width, frame.height)
+    });
+    kit.stop(camera).unwrap();
+    kit.set_roi(camera, whole).unwrap();
+    eprintln!("the region set {region:?}, read {read:?}, its frames {size:?}");
+    waited.unwrap();
+    assert_eq!(read.unwrap(), region);
+    assert_eq!(size, (912, 608));
+    assert_eq!(kit.roi(camera).unwrap(), whole);
+
     // Closed, the camera opens again, by a new number; the SDK closed, it opens again.
     kit.close(camera).unwrap();
     assert_eq!(
@@ -141,7 +176,12 @@ fn the_probe_runs_on_the_camera_and_the_sdk_opens_it_again() {
     );
     let again = kit.open(0).unwrap();
     assert_ne!(again, camera);
+    assert!(tetera_tucsen::kit::initialised());
     drop(kit);
+    assert!(
+        !tetera_tucsen::kit::initialised(),
+        "the last user closed it"
+    );
     let kit = Kit::shared(&dir, &scratch.0).unwrap();
     let camera = kit.open(0).unwrap();
     assert_eq!(kit.info(camera, info::VENDOR).unwrap().0, 0x5453);
