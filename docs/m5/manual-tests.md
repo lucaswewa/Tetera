@@ -91,3 +91,25 @@ with the bus and address that the doctor names, and again without `-p Supplement
 - [ ] After all of it, `TETERA_TUCSEN=1 cargo run --release -p tetera-tucsen --example probe -- --smoke`: no gaps, no broken frames.
 - [ ] Without the camera attached, the doctor's `camera` line says to attach it, `needed on the instrument`, and the doctor still passes.
 
+
+## P5.03a: The TUCam SDK behind a trait, and sessions
+
+The camera attached, as for P5.01c. In WSL, a session recorded on the camera, then played back:
+
+```bash
+cargo run --release -p tetera-tucsen --example probe -- --frames 60 --record target/tucsen-probe/session.jsonl
+```
+
+```bash
+cargo run -p tetera-tucsen --example probe -- --replay target/tucsen-probe/session.jsonl
+```
+
+```bash
+TETERA_TUCSEN=1 cargo test -p tetera-tucsen
+```
+
+- [ ] The recording prints the camera, `5453:ec0b` on a bus of `0x310`; its three modes by their sizes; its region and its colours' gains; and a run of 60 frames without a gap or a broken frame. The session is a few tens of kB, each frame's line its sizes, seed and time, with no samples.
+- [ ] The replay prints the same three lines, and a run of 60 frames at the recorded rate, within a few per cent; it doesn't touch the camera.
+- [ ] The session with one call's value changed by hand (the exposure set, say) is refused at that call, naming the call the session holds and the one the probe made.
+- [ ] The crate's tests on the camera pass: the probe; one SDK a process and one camera at a time; and a session recorded on the camera and replayed.
+- [ ] Without `TETERA_TUCSEN`, `cargo run -p tetera-tucsen --example probe -- --smoke` plays back the crate's session, `tests/sessions/probe.jsonl`.

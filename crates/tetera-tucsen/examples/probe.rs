@@ -4,109 +4,118 @@
 //! `target/tucsen-probe/probe.log`.
 //!
 //! Run it with `cargo run --release -p tetera-tucsen --example probe -- [options]`, the camera
-//! attached to WSL and `TETERA_TUCSEN_SDK` naming the kit's `sdk` folder:
+//! attached to WSL and the kit under `~/sdk/tucam`, or where `TETERA_TUCSEN_SDK` says:
 //!
-//! - `--mode 0|1|2`, `--bits 8|16`, `--rgb`, `--seconds S`, `--exposure MS`: one run; mode 2,
-//!   8 bits, raw, 5 s and 1 ms unless said.
+//! - `--mode 0|1|2`, `--bits 8|16`, `--rgb`, `--seconds S`, `--exposure MS`, `--frames N`: one
+//!   run; mode 2, 8 bits, raw, 5 s and 1 ms unless said; `--frames` counts frames, not time.
 //! - `--table`: each mode at 8 bits and then 16, raw, for `--seconds` each.
 //! - `--field`: the checkerboard's edges in each mode, so a mode that crops is known.
-//! - `--smoke`: one run of 5 s in mode 2, only with `TETERA_TUCSEN=1`; skipped otherwise.
+//! - `--record PATH`: the run's session, its calls and answers, written to `PATH`
+//!   (P5.03a); with `--frames`, as a replay waits for as many as were recorded.
+//! - `--replay PATH`: the session at `PATH` played back, without the camera, with the options
+//!   it was recorded with.
+//! - `--smoke`: on the camera with `TETERA_TUCSEN=1`, one run of 5 s in mode 2; without it,
+//!   the crate's session, `tests/sessions/probe.jsonl`, played back.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::Arc;
 use tetera_core::{Error, Result};
-use tetera_tucsen::probe::{self, Field, MODES, Report, SAME_FIELD, Settings};
-use tetera_tucsen::sdk::{self, Device, Format, Sdk, info};
+use tetera_tucsen::kit::Kit;
+use tetera_tucsen::probe::{self, Field, MODES, Options, Report, SAME_FIELD, Settings};
+use tetera_tucsen::sdk::{self, Sdk};
+use tetera_tucsen::session::{Recorder, Replay};
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let has = |flag: &str| args.iter().any(|a| a == flag);
-    let value = |flag: &str| -> Result<Option<f64>> {
-        let Some(at) = args.iter().position(|a| a == flag) else {
-            return Ok(None);
-        };
-        let text = args.get(at + 1).map(String::as_str).unwrap_or("");
-        text.parse()
-            .map(Some)
-            .map_err(|_| Error::invalid_argument(format!("`{flag}` wants a number, not `{text}`")))
-    };
-    if has("--smoke") && !tetera_tucsen::tests_enabled() {
-        println!("The probe needs the camera: skipped. Set TETERA_TUCSEN=1 to run it.");
-        return Ok(());
+    let mut options = Options::parse(&args)?;
+    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    if options.smoke && options.replay.is_none() && !tetera_tucsen::tests_enabled() {
+        println!("No camera asked for (TETERA_TUCSEN=1 asks): the crate's session played back.");
+        options.replay = Some(crate_dir.join("tests/sessions/probe.jsonl"));
     }
-    let mut settings = Settings::default();
-    if let Some(mode) = value("--mode")? {
-        settings.mode = mode as i32;
-    }
-    if let Some(bits) = value("--bits")? {
-        settings.bits = bits as u8;
-    }
-    if has("--rgb") {
-        settings.format = Format::Rgb888;
-    }
-    if let Some(seconds) = value("--seconds")? {
-        settings.duration = Duration::from_secs_f64(seconds);
-    }
-    if let Some(ms) = value("--exposure")? {
-        settings.exposure_ms = ms;
-    }
-
-    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tucsen-probe");
+    let out = crate_dir.join("../../target/tucsen-probe");
     std::fs::create_dir_all(&out)
         .map_err(|e| Error::internal(format!("{}: {e}", out.display())))?;
-    let dir = sdk::locate_from_env()?;
-    let sdk = Sdk::load(&dir, &out)?;
-    println!(
-        "The SDK, from {}, found {} camera(s).",
-        dir.display(),
-        sdk.cameras()
-    );
-    let mut device = sdk.open(0)?;
-    describe(&mut device)?;
+
+    let mut recorder = None;
+    let sdk: Arc<dyn Sdk> = if let Some(path) = &options.replay {
+        let replay = Replay::load(path)?;
+        let header = replay.header().clone();
+        println!(
+            "Playing back `{}`: {}, recorded with kit {} and `{}`.",
+            path.display(),
+            header.about,
+            header.kit.as_deref().unwrap_or("unknown"),
+            header.args.join(" ")
+        );
+        // The session's own options: its calls are theirs.
+        let recorded = Options::parse(&header.args)?;
+        options = Options {
+            replay: options.replay.clone(),
+            smoke: options.smoke,
+            ..recorded
+        };
+        Arc::new(replay)
+    } else {
+        let dir = sdk::locate_from_env()?;
+        let kit = Kit::shared(&dir, &out)?;
+        println!(
+            "The SDK, {}, from {}, found {} camera(s).",
+            sdk::version(&dir).unwrap_or_default(),
+            dir.display(),
+            kit.cameras()
+        );
+        match &options.record {
+            Some(_) => {
+                let r = Arc::new(Recorder::new(
+                    kit,
+                    sdk::version(&dir),
+                    "the probe",
+                    Options::recorded(&args),
+                ));
+                recorder = Some(r.clone());
+                r
+            }
+            None => kit,
+        }
+    };
+    let camera = sdk.open(0)?;
+    for line in probe::describe(sdk.as_ref(), camera)? {
+        println!("{line}");
+    }
 
     let mut log = Log(out.join("probe.log"));
-    if has("--field") {
-        let fields = probe::field(&mut device, settings.exposure_ms)?;
+    if options.field {
+        let fields = probe::field(sdk.as_ref(), camera, options.settings.exposure_ms)?;
         for line in compare(&fields) {
             log.line(&line)?;
         }
-        return Ok(());
-    }
-    let runs: Vec<Settings> = if has("--table") {
-        MODES
-            .iter()
-            .flat_map(|&mode| {
-                [8, 16].map(|bits| Settings {
-                    mode,
-                    bits,
-                    ..settings
-                })
-            })
-            .collect()
     } else {
-        vec![settings]
-    };
-    for run in runs {
-        let report: Report = probe::run(&mut device, &run)?;
-        log.line(&report.to_string())?;
+        let runs: Vec<Settings> = if options.table {
+            MODES
+                .iter()
+                .flat_map(|&mode| {
+                    [8, 16].map(|bits| Settings {
+                        mode,
+                        bits,
+                        ..options.settings
+                    })
+                })
+                .collect()
+        } else {
+            vec![options.settings]
+        };
+        for run in runs {
+            let report: Report = probe::run(sdk.as_ref(), camera, &run)?;
+            log.line(&report.to_string())?;
+        }
     }
-    Ok(())
-}
-
-/// Prints what the SDK says of the camera.
-fn describe(device: &mut Device<'_>) -> Result<()> {
-    let (bus, _) = device.info(info::BUS)?;
-    let (vendor, _) = device.info(info::VENDOR)?;
-    let (product, _) = device.info(info::PRODUCT)?;
-    let (api, api_text) = device.info(info::VERSION_API)?;
-    let modes = device.capability_range(sdk::capability::RESOLUTION)?;
-    let exposure = device.property_range(sdk::property::EXPOSURE_MS)?;
-    println!(
-        "The camera: {vendor:04x}:{product:04x} on a bus of {bus:#x}; the SDK's version {api} \
-         `{api_text}`; modes {} to {}; exposure {:.4} to {:.0} ms.",
-        modes.min, modes.max, exposure.min, exposure.max
-    );
+    sdk.close(camera)?;
+    if let (Some(recorder), Some(path)) = (recorder, &options.record) {
+        recorder.save(path)?;
+        println!("The session is in `{}`.", path.display());
+    }
     Ok(())
 }
 

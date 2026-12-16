@@ -1,18 +1,23 @@
 # tetera-tucsen
 
-Tetera's driver for Tucsen's cameras: the MIChrome 20, through Tucsen's Linux SDK, in WSL over USB/IP ([`docs/hardware.md`](../../docs/hardware.md)). It begins in P5.01b with the SDK's first calls and a probe; P5.01c finds the camera in WSL for `cargo xtask doctor` ([ADR-0045](../../docs/adr/0045-devices-in-wsl2.md)); the `Camera` driver comes in P5.03.
+Tetera's driver for Tucsen's cameras: the MIChrome 20, through Tucsen's Linux SDK, in WSL over USB/IP ([`docs/hardware.md`](../../docs/hardware.md)). It begins in P5.01b with the SDK's first calls and a probe; P5.01c finds the camera in WSL for `cargo xtask doctor` ([ADR-0045](../../docs/adr/0045-devices-in-wsl2.md)); P5.03a puts the SDK behind a trait, which a session recorded on the camera can stand in for ([ADR-0046](../../docs/adr/0046-the-tucsen-driver.md)); the `Camera` driver comes in P5.03a′ and P5.03b.
 
 ```rust
 let dir = tetera_tucsen::sdk::locate_from_env()?;   // `TETERA_TUCSEN_SDK`, or the kit in ~/sdk/tucam
-let sdk = tetera_tucsen::sdk::Sdk::load(&dir, &scratch)?;   // `/etc/tucam/tuusb.conf` checked first
-let mut device = sdk.open(0)?;
-let report = tetera_tucsen::probe::run(&mut device, &Settings::default())?;
+let kit = tetera_tucsen::kit::Kit::shared(&dir, &scratch)?;   // the process's one SDK
+let camera = kit.open(0)?;   // a second open is refused while this one is
+let report = tetera_tucsen::probe::run(kit.as_ref(), camera, &Settings::default())?;
 println!("{report}");   // frames, fps, MB/s, the intervals, gaps, broken frames
+
+// The same calls, answered by a session recorded on the camera: no camera needed.
+let replay = tetera_tucsen::session::Replay::load(Path::new("tests/sessions/probe.jsonl"))?;
 ```
 
 - **The SDK is the owner's,** never in the repository ([ADR-0002](../../docs/adr/0002-clean-room-and-dependency-licences.md)): Tucsen's Linux kit, unpacked under `~/sdk/tucam` (the last kit by name whose `sdk` folder holds both libraries), or anywhere with `TETERA_TUCSEN_SDK` naming its `sdk` folder. Its version is read from its library, `2.0.7.0` in the kit of 2024-06-28, as the SDK reports none. Its library is loaded at run time, after the CameraLink grabber's library beside it, and stays loaded until the process ends.
 - **Its configuration** is `/etc/tucam/tuusb.conf`, which the kit's `install.sh` writes. The SDK sees only the cameras its `<VPD>` list names, and the kit's list lacks the MIChrome 20: add `5453  EC0B          MIchrome 20` to it, with sudo. Loading checks both, and says what to do.
-- **Its calls are C++'s,** by their mangled names, declared by hand from Tucsen's header; each `unsafe` block says why it is sound.
+- **Its calls are C++'s,** by their mangled names, declared by hand from Tucsen's header, all in `kit`; each `unsafe` block says why it is sound.
+- **Its calls are on a trait,** `sdk::Sdk`, by a camera's number, never the SDK's pointer: the loaded kit, `kit::Kit`, answers them, or a session played back, `session::Replay`. The kit is one a process, `Kit::shared`: the SDK initialised by its first user and closed by its last; one camera open at a time; a kit older than `2.0.7.0` refused before it loads.
+- **Sessions** (`session`): a `Recorder` passes each call on and records it with its answer, as JSON lines; frames as their sizes, a seed and when they came, never their samples. A `Replay` answers only the session's calls in its order, refusing any other by naming both, and lends each frame no sooner than it came, as a checkerboard of its size. The probe's session, recorded on the camera, is in `tests/sessions/probe.jsonl`.
 - **The camera in WSL,** in `device`: found in `/sys/bus/usb/devices` by its ids, `5453:ec0b`, with its bus, address and speed; its node in `/dev/bus/usb`, and whether it opens for this user. `cargo xtask doctor` reports both, the SDK and its configuration, each with what to do.
 - **The probe's measures** are apart from the SDK, in `measure`: the intervals' median, 99th percentile and most; gaps, an interval over 1.5 medians, and the frames they stand for; broken frames, their green sites under a quarter of their red and blue sites'; and the checkerboard's edges, for each mode's field.
 
@@ -24,10 +29,17 @@ The camera attached to WSL, by the logon task in [`packaging/windows`](../../pac
 cargo run --release -p tetera-tucsen --example probe -- --mode 0 --bits 16 --seconds 30
 ```
 
-It prints the camera, then one line for the run, also appended to `target/tucsen-probe/probe.log`. `--rgb` asks for the SDK's colour instead of raw; `--exposure MS` changes the 1 ms exposure; `--table` runs each mode at 8 and 16 bits; `--field` finds a checkerboard's edges in each mode, to see whether a mode crops. `-- --smoke` runs 5 s in mode 2, and only with `TETERA_TUCSEN=1`; without it, it says it skipped.
+It prints the camera, its modes, region and colours' gains, then one line for the run, also appended to `target/tucsen-probe/probe.log`. `--rgb` asks for the SDK's colour instead of raw; `--exposure MS` changes the 1 ms exposure; `--frames N` counts frames instead of time; `--table` runs each mode at 8 and 16 bits; `--field` finds a checkerboard's edges in each mode, to see whether a mode crops. `-- --smoke` runs 5 s in mode 2 with `TETERA_TUCSEN=1`; without it, the crate's session played back.
+
+Sessions: `--record PATH` writes the run's calls and answers to `PATH` (with `--frames`, as a replay waits for as many frames as were recorded); `--replay PATH` plays one back, with the options it was recorded with, and needs no camera:
+
+```bash
+cargo run --release -p tetera-tucsen --example probe -- --frames 60 --record crates/tetera-tucsen/tests/sessions/probe.jsonl
+cargo run -p tetera-tucsen --example probe -- --replay crates/tetera-tucsen/tests/sessions/probe.jsonl
+```
 
 ```bash
 TETERA_TUCSEN=1 cargo test -p tetera-tucsen
 ```
 
-Without the switch, the test that runs the probe on the camera is skipped, and says so.
+Without the switch, the tests that need the camera are skipped, and say so; the crate's session is replayed either way.
