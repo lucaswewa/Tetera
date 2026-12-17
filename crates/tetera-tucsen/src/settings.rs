@@ -173,7 +173,8 @@ pub fn apply(sdk: &dyn Sdk, camera: Handle) -> Result<Vec<Read>> {
 
 /// One setting, as [`apply`] says.
 pub fn set(sdk: &dyn Sdk, camera: Handle, setting: Setting) -> Result<Read> {
-    let name = setting.name;
+    // The camera's mode, the camera's gamma: a name's own "the" dropped.
+    let name = setting.name.strip_prefix("the ").unwrap_or(setting.name);
     let Range {
         default,
         most,

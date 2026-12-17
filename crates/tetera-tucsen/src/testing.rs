@@ -39,7 +39,10 @@ impl Drop for Scratch {
 
 /// A made-up MIChrome 20, as P5.03a′'s survey read the real one: the capabilities and
 /// properties it offers, their ranges and defaults, the exposure's by mode and depth, and
-/// values that change as they are set. It has no frames.
+/// values that change as they are set. As P5.03a‴'s survey read it: the exposure rounded to
+/// the nearest row's time, and kept in ms, so rounded, when the mode or depth changes; the gain
+/// cut to its step; the ROI turned off by a change of mode, read as the whole frame when off,
+/// and its left edge and width rounded down to even and cut to the frame. It has no frames.
 pub struct Made {
     state: Mutex<State>,
     /// How many cameras it finds.
@@ -67,6 +70,8 @@ struct State {
     open: bool,
     /// Each setting set, with its value.
     sets: Vec<(Knob, f64)>,
+    /// A setting stuck since a test said, as [`Made::stuck`] from the start.
+    stuck: Option<Knob>,
     closes: u32,
 }
 
@@ -249,6 +254,28 @@ impl Made {
         }
     }
 
+    /// The exposure kept in ms as the mode or depth changes, rounded to the new row's time
+    /// and held within the new range.
+    fn exposure_kept(&self, camera: Handle) -> Result<()> {
+        let mode = self.state().capabilities[&c::RESOLUTION].1;
+        if MADE_SIZES.get(mode as usize).is_none() {
+            return Ok(());
+        }
+        let range = self.property_range(camera, p::EXPOSURE_MS, 0)?;
+        let knob = Knob::Property(p::EXPOSURE_MS, 0);
+        let Some(was) = self.value(knob) else {
+            return Ok(());
+        };
+        let kept = to_row(was, range.step).clamp(range.min, range.max);
+        self.put(knob, kept);
+        Ok(())
+    }
+
+    /// The ROI now, as a test reads it without the trait.
+    pub fn roi_now(&self) -> Roi {
+        self.state().roi
+    }
+
     /// Each setting set, in order, with its value.
     pub fn sets(&self) -> Vec<(Knob, f64)> {
         self.state().sets.clone()
@@ -307,13 +334,31 @@ impl Made {
         if self.refused == Some(knob) {
             return Err(Error::hardware("the SDK returned 0x80000102, NO_RESOURCE"));
         }
-        let mut state = self.state();
-        state.sets.push((knob, value));
-        if self.stuck != Some(knob) {
-            drop(state);
+        self.state().sets.push((knob, value));
+        if !self.is_stuck(knob) {
             self.put(knob, value);
         }
         Ok(())
+    }
+
+    /// Sticks a setting from now on: set, it reads as before.
+    pub fn stick(&self, knob: Knob) {
+        self.state().stuck = Some(knob);
+    }
+
+    fn is_stuck(&self, knob: Knob) -> bool {
+        self.stuck == Some(knob) || self.state().stuck == Some(knob)
+    }
+}
+
+/// `ms` to the nearest row's time; kept as it is if a whole number of rows already, as the
+/// real camera's default, 830 rows, reads 829.99998.
+fn to_row(ms: f64, row: f64) -> f64 {
+    let rows = ms / row;
+    if (rows - rows.round()).abs() < 1e-3 {
+        ms
+    } else {
+        rows.round() * row
     }
 }
 
@@ -385,9 +430,28 @@ impl Sdk for Made {
             )));
         }
         self.setting(Knob::Capability(id), f64::from(value))?;
-        if self.stuck != Some(Knob::Capability(id)) {
+        if !self.is_stuck(Knob::Capability(id)) {
             match id {
-                c::BIT_DEPTH => self.levels(value),
+                c::BIT_DEPTH => {
+                    self.levels(value);
+                    self.exposure_kept(camera)?;
+                }
+                c::RESOLUTION => {
+                    let mut state = self.state();
+                    let (width, height) = MADE_SIZES
+                        .get(value as usize)
+                        .copied()
+                        .unwrap_or((state.roi.width, state.roi.height));
+                    state.roi = Roi {
+                        enabled: 0,
+                        x: 0,
+                        y: 0,
+                        width,
+                        height,
+                    };
+                    drop(state);
+                    self.exposure_kept(camera)?;
+                }
                 // As the real camera's: automatic exposure turned off leaves the gain at 0
                 // and the exposure at its least.
                 c::AUTO_EXPOSURE if value == 0 => {
@@ -460,6 +524,12 @@ impl Sdk for Made {
                 "property {id}: {value} is out of range"
             )));
         }
+        let value = match (id, channel) {
+            // To the nearest row's time; the gain cut to its step.
+            (p::EXPOSURE_MS, 0) => to_row(value, range.step),
+            (p::GAIN, 0) => range.min + ((value - range.min) / range.step).floor() * range.step,
+            _ => value,
+        };
         self.setting(Knob::Property(id, channel), value)
     }
 
@@ -471,8 +541,27 @@ impl Sdk for Made {
     fn set_roi(&self, camera: Handle, roi: Roi) -> Result<()> {
         self.check(camera)?;
         self.setting(Knob::Roi, f64::from(roi.enabled))?;
-        if self.stuck != Some(Knob::Roi) {
-            self.state().roi = roi;
+        if !self.is_stuck(Knob::Roi) {
+            let mut state = self.state();
+            let mode = state.capabilities[&c::RESOLUTION].1 as usize;
+            let (width, height) = MADE_SIZES.get(mode).copied().unwrap_or((5472, 3648));
+            state.roi = if roi.enabled == 0 {
+                Roi {
+                    enabled: 0,
+                    x: 0,
+                    y: 0,
+                    width,
+                    height,
+                }
+            } else {
+                let x = roi.x & !1;
+                Roi {
+                    x,
+                    width: (roi.width & !1).min(width - x),
+                    height: roi.height.min(height - roi.y),
+                    ..roi
+                }
+            };
         }
         Ok(())
     }
