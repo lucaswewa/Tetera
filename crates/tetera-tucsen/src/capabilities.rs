@@ -61,7 +61,8 @@ pub const SITE_UM: f64 = 2.4;
 pub const ROWS_A_FRAME: f64 = 3743.0;
 
 /// A mode's fastest rate at a depth, frames a second, from its exposure's range there: its step
-/// is a row's time, in ms. None if the step isn't a time.
+/// is a row's time, in ms. The readout's: a USB link may carry a little less. None if the step
+/// isn't a time.
 pub fn rate(exposure_ms: &PropertyRange) -> Option<f64> {
     let row = exposure_ms.step;
     (row.is_finite() && row > 0.0).then(|| 1e3 / (ROWS_A_FRAME * row))
