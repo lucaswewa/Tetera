@@ -26,6 +26,9 @@ test('the dark and the pixel size are run from the wizard, the pixel within 0.5 
   page,
   server,
 }) => {
+  // Two jobs, each waited for up to a minute: beside the whole suite they took 50 s together,
+  // and over the default minute once WSL's clock ran fast (R11).
+  test.setTimeout(180_000)
   await page.goto('/#/settings/calibration')
   await expect(page.getByRole('heading', { name: 'Calibration', level: 2 })).toBeVisible()
   await expect(wizard(page).locator('.objective')).toHaveText('For the 20x objective.')
@@ -88,6 +91,8 @@ test("a reload while a step's job waits its turn resumes the wizard at that step
   page,
   server,
 }) => {
+  // Its last job is waited for up to two minutes, more than the default for the whole test.
+  test.setTimeout(180_000)
   const api = new Api(server.url)
   await page.goto('/#/settings/calibration')
   await expect(shown(page)).toHaveAttribute('data-shown', 'dark')
