@@ -18,10 +18,14 @@
 //! - **What the camera can do** (P5.03a″), read at open: its modes by their sizes, the
 //!   exposure's and gain's ranges in each mode at each depth, and each mode's rate from its rows'
 //!   time, as `tetera-hal`'s capabilities, [`capabilities`].
+//! - **The camera configured** (P5.03a‴): its mode, depth, ROI, exposure and gain checked
+//!   before the SDK is called, set in order and read back, and set back when one doesn't hold,
+//!   [`configure`].
 //!
-//! The rest of the camera driver, `Camera` for `tetera-hal`, comes in P5.03a‴ and P5.03b.
+//! The rest of the camera driver, `Camera` for `tetera-hal`, comes in P5.03b.
 
 pub mod capabilities;
+pub mod configure;
 pub mod device;
 pub mod driver;
 pub mod kit;

@@ -170,3 +170,42 @@ TETERA_TUCSEN=1 cargo test -p tetera-tucsen --test driver -- --nocapture
 - [ ] The session with mode 1's text changed by hand to `2736 by 1824` is refused, naming mode 1 and its text.
 - [ ] The tests on the camera pass, each mode's rate at both depths printed, each within 15% of its capability, the band WSL's clock needs (R11).
 - [ ] Without `TETERA_TUCSEN`, `cargo run -p tetera-tucsen --example cameras -- --smoke` plays back the crate's session.
+
+## P5.03a‴: The camera configured
+
+The camera attached, as for P5.01c. In WSL, the camera configured as Try it says, then otherwise, then from a session:
+
+```bash
+cargo run --release -p tetera-tucsen --example cameras -- --mode 2 --bits 8 --exposure 5 --gain 10 --roi 0,0,912,608
+```
+
+```bash
+cargo run --release -p tetera-tucsen --example cameras -- --mode 0 --bits 16 --exposure 30
+```
+
+```bash
+cargo run --release -p tetera-tucsen --example cameras -- --gain 10.5
+```
+
+```bash
+cargo run --release -p tetera-tucsen --example cameras -- --mode 1 --roi 1,0,912,608
+```
+
+```bash
+cargo run --release -p tetera-tucsen --example cameras -- --mode 2 --bits 8 --exposure 5 --gain 10 --roi 0,0,912,608 --record target/tucsen-cameras/configured.jsonl
+```
+
+```bash
+cargo run -p tetera-tucsen --example cameras -- --mode 2 --bits 8 --exposure 5 --gain 10 --roi 0,0,912,608 --replay target/tucsen-cameras/configured.jsonl
+```
+
+```bash
+TETERA_TUCSEN=1 cargo test -p tetera-tucsen --test driver each_mode_and_depth_configures
+```
+
+- [ ] Try it's configuration reads back: the mode 2, the bit depth 8, the levels read again at 8 bits' 0 and 255, the exposure 5 ms to the nearest row's time, the gain 10, and the ROI 912 × 608 at (0, 0).
+- [ ] Mode 0 at 16 bits and 30 ms reads back, the ROI off for the whole 5472 × 3648, the gain as before.
+- [ ] A gain of 10.5 is refused, saying the gain comes in steps of 1, and nothing is set; an ROI at an odd column is refused, saying its steps.
+- [ ] The session played back configures the same, without the camera.
+- [ ] The test on the camera passes: each mode at each depth configured and read back, and three refusals that call nothing.
+- [ ] Without `TETERA_TUCSEN`, `cargo run -p tetera-tucsen --example cameras -- --smoke` plays back the crate's session of Try it's configuration.

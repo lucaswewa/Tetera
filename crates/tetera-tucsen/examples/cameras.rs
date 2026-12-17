@@ -1,21 +1,27 @@
 //! The camera opened by Tetera's driver (P5.03a′): what it can do, read at open (P5.03a″), then
 //! each setting it offers printed as the open found it and left it, and those it doesn't offer,
-//! so nothing is left to what the SDK remembers.
+//! so nothing is left to what the SDK remembers; then, if asked, configured (P5.03a‴), and
+//! each setting printed as it reads back.
 //!
 //! Run it with `cargo run --release -p tetera-tucsen --example cameras -- [options]`, the
 //! camera attached to WSL and the kit under `~/sdk/tucam`, or where `TETERA_TUCSEN_SDK` says.
 //! The SDK keeps its profile of the camera in `target/tucsen-cameras`.
 //!
-//! - `--record PATH`: the open's session, its calls and answers, written to `PATH`.
+//! - `--mode N`, `--bits N`, `--exposure MS`, `--gain G`, `--roi X,Y,WIDTH,HEIGHT`: the
+//!   camera configured as the open left it but for these.
+//! - `--record PATH`: the session, its calls and answers, written to `PATH`.
 //! - `--replay PATH`: the session at `PATH` played back, without the camera.
-//! - `--smoke`: on the camera with `TETERA_TUCSEN=1`; without it, the crate's session,
-//!   `tests/sessions/opened.jsonl`, played back.
+//! - `--smoke`: configured as `--mode 2 --bits 8 --exposure 5 --gain 10 --roi 0,0,912,608`,
+//!   on the camera with `TETERA_TUCSEN=1`; without it, the crate's session of that,
+//!   `tests/sessions/configured.jsonl`, played back.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Instant;
-use tetera_core::{Error, Result};
+use std::time::{Duration, Instant};
+use tetera_core::{Error, Rect, Result};
+use tetera_hal::camera::CameraConfig;
 use tetera_tucsen::capabilities::{Capabilities, MICHROME_20};
+use tetera_tucsen::configure;
 use tetera_tucsen::driver::Tucsen;
 use tetera_tucsen::kit::Kit;
 use tetera_tucsen::sdk::{self, Sdk};
@@ -27,6 +33,11 @@ struct Options {
     record: Option<PathBuf>,
     replay: Option<PathBuf>,
     smoke: bool,
+    mode: Option<u32>,
+    bits: Option<u8>,
+    exposure_ms: Option<f64>,
+    gain: Option<f64>,
+    roi: Option<Rect>,
 }
 
 impl Options {
@@ -34,21 +45,36 @@ impl Options {
         let mut options = Options::default();
         let mut args = args.iter();
         while let Some(arg) = args.next() {
-            let mut path = || {
+            let mut value = || {
                 args.next()
-                    .map(PathBuf::from)
-                    .ok_or_else(|| Error::invalid_argument(format!("{arg} wants a path")))
+                    .map(String::as_str)
+                    .ok_or_else(|| Error::invalid_argument(format!("{arg} wants a value")))
             };
             match arg.as_str() {
-                "--record" => options.record = Some(path()?),
-                "--replay" => options.replay = Some(path()?),
+                "--record" => options.record = Some(PathBuf::from(value()?)),
+                "--replay" => options.replay = Some(PathBuf::from(value()?)),
                 "--smoke" => options.smoke = true,
+                "--mode" => options.mode = Some(number(arg, value()?)?),
+                "--bits" => options.bits = Some(number(arg, value()?)?),
+                "--exposure" => options.exposure_ms = Some(number(arg, value()?)?),
+                "--gain" => options.gain = Some(number(arg, value()?)?),
+                "--roi" => options.roi = Some(rect(value()?)?),
                 other => {
                     return Err(Error::invalid_argument(format!(
-                        "no option {other}: --record PATH, --replay PATH or --smoke"
+                        "no option {other}: --mode N, --bits N, --exposure MS, --gain G, --roi \
+                         X,Y,WIDTH,HEIGHT, --record PATH, --replay PATH or --smoke"
                     )));
                 }
             }
+        }
+        if options.smoke && !options.configures() {
+            (
+                options.mode,
+                options.bits,
+                options.exposure_ms,
+                options.gain,
+            ) = (Some(2), Some(8), Some(5.0), Some(10.0));
+            options.roi = Some(Rect::new(0, 0, 912, 608));
         }
         if options.record.is_some() && options.replay.is_some() {
             return Err(Error::invalid_argument(
@@ -56,6 +82,52 @@ impl Options {
             ));
         }
         Ok(options)
+    }
+
+    /// Whether it asks for a configuration.
+    fn configures(&self) -> bool {
+        self.mode.is_some()
+            || self.bits.is_some()
+            || self.exposure_ms.is_some()
+            || self.gain.is_some()
+            || self.roi.is_some()
+    }
+
+    /// `config` but for what it asks.
+    fn config(&self, config: CameraConfig) -> Result<CameraConfig> {
+        let exposure = match self.exposure_ms {
+            Some(ms) => Duration::try_from_secs_f64(ms / 1e3)
+                .map_err(|_| Error::invalid_argument(format!("no exposure of {ms} ms")))?,
+            None => config.exposure,
+        };
+        Ok(CameraConfig {
+            mode: self.mode.unwrap_or(config.mode),
+            bit_depth: self.bits.unwrap_or(config.bit_depth),
+            roi: self.roi.or(config.roi),
+            exposure,
+            gain: self.gain.unwrap_or(config.gain),
+            ..config
+        })
+    }
+}
+
+/// An option's number.
+fn number<T: std::str::FromStr>(option: &str, text: &str) -> Result<T> {
+    text.parse()
+        .map_err(|_| Error::invalid_argument(format!("{option} wants a number, not `{text}`")))
+}
+
+/// An ROI from `X,Y,WIDTH,HEIGHT`.
+fn rect(text: &str) -> Result<Rect> {
+    let parts: Vec<u32> = text
+        .split(',')
+        .map(|p| number("--roi", p.trim()))
+        .collect::<Result<_>>()?;
+    match parts[..] {
+        [x, y, width, height] => Ok(Rect::new(x, y, width, height)),
+        _ => Err(Error::invalid_argument(format!(
+            "--roi wants X,Y,WIDTH,HEIGHT, not `{text}`"
+        ))),
     }
 }
 
@@ -127,7 +199,7 @@ fn main() -> Result<()> {
     let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     if options.smoke && options.replay.is_none() && !tetera_tucsen::tests_enabled() {
         println!("No camera asked for (TETERA_TUCSEN=1 asks): the crate's session played back.");
-        options.replay = Some(crate_dir.join("tests/sessions/opened.jsonl"));
+        options.replay = Some(crate_dir.join("tests/sessions/configured.jsonl"));
     }
 
     let mut recorder = None;
@@ -158,7 +230,11 @@ fn main() -> Result<()> {
                 let r = Arc::new(Recorder::new(
                     kit,
                     sdk::version(&dir),
-                    "the camera opened",
+                    if options.configures() {
+                        "the camera opened and configured"
+                    } else {
+                        "the camera opened"
+                    },
                     Vec::new(),
                 ));
                 recorder = Some(r.clone());
@@ -187,6 +263,27 @@ fn main() -> Result<()> {
     println!("Its settings:");
     for read in settings {
         println!("  {read}");
+    }
+    if options.configures() {
+        let config = options.config(camera.config())?;
+        println!(
+            "Configured as mode {} at {} bits, {} ms, a gain of {}, {}; read back:",
+            config.mode,
+            config.bit_depth,
+            config.exposure.as_secs_f64() * 1e3,
+            config.gain,
+            config
+                .roi
+                .map_or("the whole frame".to_string(), |r| format!(
+                    "the ROI {} × {} at ({}, {})",
+                    r.width, r.height, r.x, r.y
+                ))
+        );
+        let done = camera.configure(&config)?;
+        for read in &done.settings {
+            println!("  {read}");
+        }
+        println!("  the ROI: {}", configure::text(&done.roi));
     }
     drop(camera);
     if let (Some(recorder), Some(path)) = (recorder, &options.record) {

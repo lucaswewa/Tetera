@@ -47,7 +47,8 @@ fn a_camera_left_as_another_program_left_it_is_set_as_tetera_says() {
         "blue's gain: 256, was 465",
         // Automatic exposure turned off leaves the gain at 0, as the real camera does.
         "the gain: 30, was 0",
-        "the ROI: 0, was 1",
+        // Off already: the mode's change turned it off, as the real camera's does (P5.03a‴).
+        "the ROI: 0",
         // At 16 bits, the levels are 16 bits': none at 0 to 65,535.
         "the levels' black: 0",
         "the levels' white: 65535",
@@ -63,9 +64,19 @@ fn a_camera_left_as_another_program_left_it_is_set_as_tetera_says() {
         said(&read, "the exposure"),
         "the exposure: 30.617777436971664, was 0.03688888929900713"
     );
-    // The ROI turned off, its region kept for the SDK.
+    // Off, the ROI reads as the mode's whole frame.
     let roi = made.roi(camera).unwrap();
-    assert_eq!((roi.enabled, roi.width, roi.height), (0, 912, 608));
+    assert_eq!((roi.enabled, roi.width, roi.height), (0, 5472, 3648));
+}
+
+#[test]
+fn an_roi_left_on_in_the_first_mode_is_turned_off() {
+    let made = Made::michrome();
+    made.put(Knob::Roi, 1.0);
+    let camera = made.open(0).unwrap();
+    let read = apply(&made, camera).unwrap();
+    assert_eq!(said(&read, "the ROI"), "the ROI: 0, was 1");
+    assert_eq!(made.roi_now().enabled, 0);
 }
 
 #[test]
@@ -152,7 +163,7 @@ fn a_setting_that_doesnt_hold_refuses_the_open_by_its_name() {
             format!(
                 "the camera's {} reads {other} where Tetera set {want}: Tetera won't use the \
                  camera set otherwise",
-                setting.name
+                setting.name.strip_prefix("the ").unwrap_or(setting.name)
             )
         );
         refused += 1;
@@ -185,7 +196,7 @@ fn a_range_that_cant_be_read_stops_the_open_saying_which() {
     assert_eq!(e.kind(), ErrorKind::Hardware);
     assert_eq!(
         e.contexts().collect::<Vec<_>>(),
-        ["reading the range of the camera's the vertical flip"]
+        ["reading the range of the camera's vertical flip"]
     );
 }
 

@@ -1,12 +1,14 @@
 //! The driver: Tucsen's camera opened through the [`Sdk`] trait, its capabilities read
-//! (P5.03a″), and set as Tetera says (P5.03a′). `configure` and frames come in P5.03a‴ and
-//! P5.03b, when it becomes `tetera-hal`'s `Camera`.
+//! (P5.03a″), set as Tetera says (P5.03a′), and configured as the HAL says (P5.03a‴). Frames
+//! come in P5.03b, when it becomes `tetera-hal`'s `Camera`.
 
 use crate::capabilities::{self, Capabilities};
+use crate::configure::{self, Configured};
 use crate::sdk::{Handle, MICHROME_20, Sdk, VENDOR, info};
 use crate::settings::{self, Read};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 use tetera_core::Result;
+use tetera_hal::camera::CameraConfig;
 
 /// A Tucsen camera, open; closed when it drops.
 pub struct Tucsen {
@@ -15,6 +17,8 @@ pub struct Tucsen {
     model: String,
     capabilities: Capabilities,
     settings: Vec<Read>,
+    /// As last configured, or as the open left it; held while a configuration is set.
+    config: Mutex<CameraConfig>,
 }
 
 impl Tucsen {
@@ -30,15 +34,17 @@ impl Tucsen {
             let model = model(vendor, product);
             let capabilities = capabilities::read(sdk.as_ref(), camera, &model)?;
             let settings = settings::apply(sdk.as_ref(), camera)?;
-            Ok((model, capabilities, settings))
+            let config = configure::at_open(&settings)?;
+            Ok((model, capabilities, settings, config))
         })();
         match opened {
-            Ok((model, capabilities, settings)) => Ok(Tucsen {
+            Ok((model, capabilities, settings, config)) => Ok(Tucsen {
                 sdk,
                 camera,
                 model,
                 capabilities,
                 settings,
+                config: Mutex::new(config),
             }),
             Err(e) => {
                 let _ = sdk.close(camera);
@@ -61,6 +67,42 @@ impl Tucsen {
     pub fn settings(&self) -> &[Read] {
         &self.settings
     }
+
+    /// How it is set: as last configured, or as the open left it.
+    pub fn config(&self) -> CameraConfig {
+        lock(&self.config).clone()
+    }
+
+    /// Sets it to `config`. Checked first, against its capabilities and the gain's step in the
+    /// mode's own range, and refused as an invalid argument before the SDK is called. Then each
+    /// setting set in order and read back ([`configure`]): one that doesn't hold refuses the
+    /// configuration, by its name, and the camera is set back as it was. Returns each setting
+    /// as found and left.
+    pub fn configure(&self, config: &CameraConfig) -> Result<Configured> {
+        let mut current = lock(&self.config);
+        configure::check(&self.capabilities, config)?;
+        match configure::apply(self.sdk.as_ref(), self.camera, config) {
+            Ok(done) => {
+                *current = config.clone();
+                Ok(done)
+            }
+            Err(e) => Err(
+                match configure::apply(self.sdk.as_ref(), self.camera, &current) {
+                    Ok(_) => e.context("configuring the camera, which was set back as it was"),
+                    Err(back) => e.context(format!(
+                        "configuring the camera, which couldn't be set back as it was: {back}"
+                    )),
+                },
+            ),
+        }
+    }
+}
+
+/// The lock, even if a thread panicked holding it: a configuration is whole or not set.
+fn lock(config: &Mutex<CameraConfig>) -> MutexGuard<'_, CameraConfig> {
+    config
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// A camera's model, by its USB ids.
