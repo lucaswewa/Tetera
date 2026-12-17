@@ -36,6 +36,7 @@ export default defineConfig({
       'eslint/**/*.test.ts',
       'vite/**/*.test.ts',
       'scripts/**/*.test.ts',
+      'test/**/*.test.ts',
     ],
     setupFiles: ['test/setup.ts'],
     restoreMocks: true,

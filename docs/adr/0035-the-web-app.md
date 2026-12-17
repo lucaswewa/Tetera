@@ -1,8 +1,8 @@
 # ADR-0035: The web app: its layers, state, routing and checks
 
 - Status: Accepted
-- Date: 2026-12-09; amended 2026-12-09
-- Phase: P4.01a; P4.01a′ the licences and advisories, items 12 to 15
+- Date: 2026-12-09; amended 2026-12-09, 2026-12-17
+- Phase: P4.01a; P4.01a′ the licences and advisories, items 12 to 15; the unit tests' clock in item 9, a fix found in P5.03a″'s gates
 
 ## Context
 
@@ -27,7 +27,7 @@
 6. **State in pinia,** a store per Thing or concern; a component's own state stays in it. **Strings through vue-i18n,** by key, in English (Q50), with the Composition API only.
 7. **TypeScript strict,** with `noUncheckedIndexedAccess`, and `exactOptionalPropertyTypes` off. vue-tsc checks three projects: the app, the configuration, and the tests with the lint rule's JavaScript, checked from its JSDoc.
 8. **The checks are npm scripts:** `lint` (ESLint, then Prettier's check), `format`, `typecheck`, `test` (Vitest) and `build`. Prettier owns the code's layout; Markdown follows the repository's docs. Tools run through the scripts or `npx --no-install`, never fetched on the fly.
-9. **A unit test fails on any console output,** where Vue and its libraries say what is wrong, and what it mounts is unmounted after it.
+9. **A unit test fails on any console output,** where Vue and its libraries say what is wrong, and what it mounts is unmounted after it. Its `Date.now()` is the monotonic clock, set from the wall clock once: WSL steps its wall clock back when it runs fast (R11), and Vue drops an event that comes no later, by `Date.now()`, than its handler was attached.
 10. **The gates run the app's steps when a change reaches it (G1w):**
     - any file under `web/` reaches them, and so does what reaches every check, such as the gates' own code;
     - G0: `npm ci` when `node_modules` wasn't made from the lock, then `lint`, `typecheck` and `test`;
