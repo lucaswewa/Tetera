@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 use tetera_core::{Error, Result};
-use tetera_tucsen::capabilities::Capabilities;
+use tetera_tucsen::capabilities::{Capabilities, MICHROME_20};
 use tetera_tucsen::driver::Tucsen;
 use tetera_tucsen::kit::Kit;
 use tetera_tucsen::sdk::{self, Sdk};
@@ -63,6 +63,7 @@ impl Options {
 fn describe(capabilities: &Capabilities) -> Vec<String> {
     let hal = &capabilities.hal;
     let mut lines = vec!["Its modes:".to_string()];
+    let mut slowed = false;
     for mode in &hal.modes {
         let ranges: Vec<String> = mode
             .bit_depths
@@ -75,8 +76,19 @@ fn describe(capabilities: &Capabilities) -> Vec<String> {
                 )
             })
             .collect();
+        // Its share of the rate read out in full, said when the SDK has slowed it.
+        let share = MICHROME_20
+            .iter()
+            .find(|k| (k.width, k.height) == (mode.width, mode.height))
+            .map_or(1.0, |k| mode.max_fps_16 / k.fps_16);
+        let share = if share < 0.95 {
+            slowed = true;
+            format!(" ({:.0}% of its full rate)", share * 100.0)
+        } else {
+            String::new()
+        };
         lines.push(format!(
-            "  {}, {}: {} × {}, {:.1} µm a pixel, {} fps at 8 bits and {} at 16; {}.",
+            "  {}, {}: {} × {}, {:.1} µm a pixel, {:.2} fps at 8 bits and {:.2} at 16{share}; {}.",
             mode.id,
             mode.name,
             mode.width,
@@ -86,6 +98,13 @@ fn describe(capabilities: &Capabilities) -> Vec<String> {
             mode.max_fps_16,
             ranges.join("; ")
         ));
+    }
+    if slowed {
+        lines.push(
+            "The SDK has slowed the camera's readout, for the USB link the camera reported at \
+             its open: another socket may bring the full rate back (docs/hardware.md)."
+                .to_string(),
+        );
     }
     let (across, down) = hal.roi_step.unwrap_or_default();
     let triggers: Vec<String> = hal.triggers.iter().map(|t| format!("{t:?}")).collect();

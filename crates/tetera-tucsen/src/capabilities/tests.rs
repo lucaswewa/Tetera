@@ -26,35 +26,38 @@ fn the_michrome_20s_capabilities_are_read_from_it() {
     let modes: Vec<_> = hal
         .modes
         .iter()
-        .map(|m| {
-            (
-                m.id,
-                m.name.as_str(),
-                m.width,
-                m.height,
-                m.max_fps,
-                m.max_fps_16,
-                m.pixel_um,
-            )
-        })
+        .map(|m| (m.id, m.name.as_str(), m.width, m.height, m.pixel_um))
         .collect();
     assert_eq!(
         modes,
         [
-            (0, "full", 5472, 3648, 14.49, 7.24, Some(2.4)),
-            (1, "binned 2 × 2", 2736, 1824, 53.14, 26.57, Some(4.8)),
-            (
-                2,
-                "binned 3 × 3",
-                1824,
-                1216,
-                67.26,
-                33.87,
-                Some(7.199999999999999)
-            ),
+            (0, "full", 5472, 3648, Some(2.4)),
+            (1, "binned 2 × 2", 2736, 1824, Some(4.8)),
+            (2, "binned 3 × 3", 1824, 1216, Some(7.199999999999999)),
         ]
     );
     assert!(hal.modes.iter().all(|m| m.bit_depths == [8, 16]));
+    // Each mode's rates from its rows' time at each depth, and those of the camera read out in
+    // full, as it was surveyed, within 1% of Windows'.
+    for (mode, known) in hal.modes.iter().zip(MICHROME_20) {
+        for (bits, fps, windows) in [
+            (8, mode.max_fps, known.fps_8),
+            (16, mode.max_fps_16, known.fps_16),
+        ] {
+            let row = read.ranges(mode.id, bits).unwrap().exposure_ms.step;
+            assert_eq!(
+                fps,
+                1e3 / (ROWS_A_FRAME * row),
+                "mode {} at {bits} bits",
+                mode.id
+            );
+            assert!(
+                (fps / windows - 1.0).abs() < 0.01,
+                "mode {} at {bits} bits: {fps}",
+                mode.id
+            );
+        }
+    }
     assert!(hal.binnings.is_empty(), "the modes bin, not the SDK");
     assert_eq!(hal.roi_step, Some((2, 2)));
     assert_eq!(hal.triggers, [Trigger::FreeRun]);
@@ -179,14 +182,68 @@ fn a_mode_not_named_by_its_size_is_refused_saying_which() {
 }
 
 #[test]
-fn a_mode_tetera_doesnt_know_is_refused_as_it_has_no_rate() {
+fn a_readout_slowed_by_the_sdk_slows_each_modes_rate() {
+    // As the SDK slowed the real camera's on 2026-12-17, for the USB link it reported: every
+    // row's time 2.245 times the full readout's.
+    let mut made = Made::michrome();
+    made.slowed = Some(2.245);
+    let camera = opened(&made);
+    let hal = read(&made, camera, "Tucsen MIChrome 20").unwrap().hal;
+    for (mode, known) in hal.modes.iter().zip(MICHROME_20) {
+        assert!(
+            (mode.max_fps * 2.245 / known.fps_8 - 1.0).abs() < 0.01,
+            "{mode:?}"
+        );
+        assert!(
+            (mode.max_fps_16 * 2.245 / known.fps_16 - 1.0).abs() < 0.01,
+            "{mode:?}"
+        );
+    }
+    assert!(
+        (hal.modes[0].fps(16) - 3.22).abs() < 0.01,
+        "{}",
+        hal.modes[0].fps(16)
+    );
+}
+
+#[test]
+fn a_mode_whose_exposure_has_no_step_is_refused_as_its_rate_isnt_known() {
+    let mut made = Made::michrome();
+    made.slowed = Some(0.0);
+    let camera = opened(&made);
+    let e = read(&made, camera, "Tucsen MIChrome 20").unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::Hardware);
+    assert_eq!(
+        e.message(),
+        "the camera gives its mode 0's exposure at 8 bits no step, a row's time, so its rate \
+         isn't known"
+    );
+}
+
+#[test]
+fn a_rate_is_a_frame_of_rows_times() {
+    let range = |step| PropertyRange {
+        step,
+        ..PropertyRange::default()
+    };
+    // Mode 0 at 16 bits, read out in full: 36.89 µs a row, Windows' 7.24 fps.
+    assert!((rate(&range(0.03688888929900713)).unwrap() - 7.2424).abs() < 1e-4);
+    // A row a 3,743th of a second: a frame a second.
+    assert!((rate(&range(1e3 / ROWS_A_FRAME)).unwrap() - 1.0).abs() < 1e-12);
+    for not in [0.0, -0.04, f64::NAN, f64::INFINITY] {
+        assert_eq!(rate(&range(not)), None, "{not}");
+    }
+}
+
+#[test]
+fn a_mode_tetera_doesnt_know_is_refused_saying_which_it_knows() {
     let mut made = Made::michrome();
     made.named = Some((2, "2048x1536"));
     let camera = opened(&made);
     let e = read(&made, camera, "Tucsen MIChrome 20").unwrap_err();
     assert!(
         e.message()
-            .starts_with("the camera's mode 2 is 2048 × 1536: Tetera knows the rates"),
+            .starts_with("the camera's mode 2 is 2048 × 1536: Tetera knows the MIChrome 20's"),
         "{}",
         e.message()
     );

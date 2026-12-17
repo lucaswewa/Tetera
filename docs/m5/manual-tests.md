@@ -163,8 +163,8 @@ cargo run -p tetera-tucsen --example cameras -- --replay target/tucsen-cameras/o
 TETERA_TUCSEN=1 cargo test -p tetera-tucsen --test driver -- --nocapture
 ```
 
-- [ ] The camera's three modes, 5472 × 3648 full, 2736 × 1824 binned 2 × 2 and 1824 × 1216 binned 3 × 3, at 2.4, 4.8 and 7.2 µm a pixel, with Windows' rates; at 8 bits and at 16 in each, the exposure's range as `docs/hardware.md` has it, and the gain 0 to 240.
-- [ ] Every mode takes 0.0369 to 4,136 ms and a gain of 0 to 240; RGGB; an ROI in steps of 2 × 2; free-running.
+- [ ] The camera's three modes, 5472 × 3648 full, 2736 × 1824 binned 2 × 2 and 1824 × 1216 binned 3 × 3, at 2.4, 4.8 and 7.2 µm a pixel, with their rates; at 8 bits and at 16 in each, the exposure's range, and the gain 0 to 240. Read out in full, the rates are Windows' within 1% and the ranges as `docs/hardware.md` has them; on a link the SDK reads out more slowly, each mode says its share of its full rate, and a line says the readout is slowed.
+- [ ] Every mode takes 0.0369 to 4,136 ms, read out in full, and a gain of 0 to 240; RGGB; an ROI in steps of 2 × 2; free-running.
 - [ ] Opened again, the settings are as Tetera left them: the capabilities' read put the mode and depth back.
 - [ ] The session played back prints the same capabilities, without the camera.
 - [ ] The session with mode 1's text changed by hand to `2736 by 1824` is refused, naming mode 1 and its text.

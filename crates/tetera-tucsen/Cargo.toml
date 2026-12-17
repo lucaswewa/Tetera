@@ -11,7 +11,9 @@ publish.workspace = true
 [dependencies]
 libloading.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+# A session replays the SDK's answers to the bit: the default parser can read a float a unit
+# off in its last place (P5.03a″).
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 tetera-core.workspace = true
 tetera-hal.workspace = true
 

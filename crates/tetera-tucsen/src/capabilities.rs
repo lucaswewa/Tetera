@@ -1,14 +1,15 @@
 //! What the camera can do, read from it, as the HAL says it (P5.03a″, ADR-0046): its modes, by
-//! the SDK's texts of their sizes, with the rates Tetera measured, as the SDK gives none; its
-//! depths; the exposure's and the gain's ranges in each mode at each depth; and the HAL's one
-//! span of each, the part every mode at every depth takes.
+//! the SDK's texts of their sizes; its depths; the exposure's and the gain's ranges in each mode
+//! at each depth; each mode's rate at each depth from its row's time, the exposure's step, as the
+//! SDK gives no rate; and the HAL's one span of each range, the part every mode at every depth
+//! takes.
 
 use crate::sdk::{Handle, PropertyRange, Sdk, capability as c, property as p};
 use tetera_core::frame::format::BayerPattern;
 use tetera_core::{Error, Result};
 use tetera_hal::camera::{CameraCapabilities, CameraMode, Span, Trigger};
 
-/// One of the MIChrome 20's modes, by its size, at the rates Tetera takes for it.
+/// One of the MIChrome 20's modes, by its size, and its rates with the camera read out in full.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Known {
     /// Its width, in pixels.
@@ -17,15 +18,16 @@ pub struct Known {
     pub height: u32,
     /// The sensor's sites it bins each way.
     pub binning: u32,
-    /// Its fastest rate in 8 bits, whole frame and shortest exposure, frames a second.
+    /// Its fastest rate in 8 bits, whole frame and shortest exposure, frames a second, with the
+    /// camera read out in full: Windows', as OScope measured it.
     pub fps_8: f64,
     /// The same in 16.
     pub fps_16: f64,
 }
 
-/// The MIChrome 20's modes: the whole sensor, then binned 2 × 2 and 3 × 3. Their rates are
-/// Windows', as OScope measured them, the pace the camera keeps in WSL after a detach; after a
-/// power cycle it runs 7% to 8% faster (`docs/hardware.md`).
+/// The MIChrome 20's modes: the whole sensor, then binned 2 × 2 and 3 × 3. Their rates read out
+/// in full are Windows'; the camera's own at an open are [`rate`]'s, from its rows' time, as the
+/// SDK slows the readout when the camera reports a slower USB link (`docs/hardware.md`).
 pub const MICHROME_20: [Known; 3] = [
     Known {
         width: 5472,
@@ -52,6 +54,18 @@ pub const MICHROME_20: [Known; 3] = [
 
 /// A site of the MIChrome 20's sensor, the Sony IMX183's, in µm.
 pub const SITE_UM: f64 = 2.4;
+
+/// A frame's time in rows' times, in every mode at every depth: the sensor's 3,648 rows and
+/// about 95 more. Windows' six rates over the rows' times the camera gave read out in full, on
+/// 2026-12-16, come to 3,741 to 3,744 rows, and mode 2 at 8 bits to 3,773.
+pub const ROWS_A_FRAME: f64 = 3743.0;
+
+/// A mode's fastest rate at a depth, frames a second, from its exposure's range there: its step
+/// is a row's time, in ms. None if the step isn't a time.
+pub fn rate(exposure_ms: &PropertyRange) -> Option<f64> {
+    let row = exposure_ms.step;
+    (row.is_finite() && row > 0.0).then(|| 1e3 / (ROWS_A_FRAME * row))
+}
 
 /// A mode's ranges at a depth.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -94,12 +108,26 @@ pub fn read(sdk: &dyn Sdk, camera: Handle, model: &str) -> Result<Capabilities> 
     let ranges = ranges(sdk, camera, &modes, &depths)?;
     let exposure_ms = span(&ranges, |r| r.exposure_ms, "exposure")?;
     let gain = span(&ranges, |r| r.gain, "gain")?;
-    let hal = CameraCapabilities {
-        model: model.to_string(),
-        pattern: BayerPattern::Rggb,
-        modes: modes
+    // The HAL's two rates: at its least depth, and at its most, the slowest.
+    let (Some(&least), Some(&most)) = (depths.first(), depths.last()) else {
+        return Err(Error::hardware("the camera offers no depth"));
+    };
+    let rate_at = |mode: u32, bits: u8| {
+        ranges
             .iter()
-            .map(|&(id, known)| CameraMode {
+            .find(|r| r.mode == mode && r.bits == bits)
+            .and_then(|r| rate(&r.exposure_ms))
+            .ok_or_else(|| {
+                Error::hardware(format!(
+                    "the camera gives its mode {mode}'s exposure at {bits} bits no step, a \
+                     row's time, so its rate isn't known"
+                ))
+            })
+    };
+    let modes = modes
+        .iter()
+        .map(|&(id, known)| {
+            Ok(CameraMode {
                 id,
                 name: if known.binning == 1 {
                     "full".to_string()
@@ -109,11 +137,16 @@ pub fn read(sdk: &dyn Sdk, camera: Handle, model: &str) -> Result<Capabilities> 
                 width: known.width,
                 height: known.height,
                 bit_depths: depths.clone(),
-                max_fps: known.fps_8,
-                max_fps_16: known.fps_16,
+                max_fps: rate_at(id, least)?,
+                max_fps_16: rate_at(id, most)?,
                 pixel_um: Some(SITE_UM * f64::from(known.binning)),
             })
-            .collect(),
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let hal = CameraCapabilities {
+        model: model.to_string(),
+        pattern: BayerPattern::Rggb,
+        modes,
         // The SDK's binning sums on the CPU, and changes the range (Q101): the modes bin.
         binnings: Vec::new(),
         // The mosaic's: an ROI that starts or ends between its 2 × 2 cells breaks it.
@@ -142,8 +175,7 @@ fn modes(sdk: &dyn Sdk, camera: Handle) -> Result<Vec<(u32, Known)>> {
                 .ok_or_else(|| {
                     Error::hardware(format!(
                         "the camera's mode {mode} is {width} × {height}: Tetera knows the \
-                         rates of the MIChrome 20's modes only, 5472 × 3648, 2736 × 1824 and \
-                         1824 × 1216"
+                         MIChrome 20's modes only, 5472 × 3648, 2736 × 1824 and 1824 × 1216"
                     ))
                 })?;
             Ok((mode as u32, *known))
