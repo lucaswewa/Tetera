@@ -168,5 +168,5 @@ TETERA_TUCSEN=1 cargo test -p tetera-tucsen --test driver -- --nocapture
 - [ ] Opened again, the settings are as Tetera left them: the capabilities' read put the mode and depth back.
 - [ ] The session played back prints the same capabilities, without the camera.
 - [ ] The session with mode 1's text changed by hand to `2736 by 1824` is refused, naming mode 1 and its text.
-- [ ] The tests on the camera pass, each mode's rate at both depths printed, each within a tenth below and 15% above its capability.
+- [ ] The tests on the camera pass, each mode's rate at both depths printed, each within 15% of its capability, the band WSL's clock needs (R11).
 - [ ] Without `TETERA_TUCSEN`, `cargo run -p tetera-tucsen --example cameras -- --smoke` plays back the crate's session.

@@ -227,7 +227,7 @@ fn the_crates_session_opens_through_the_driver() {
 }
 
 #[test]
-fn each_modes_rate_at_both_depths_is_within_a_tenth_of_its_capability() {
+fn each_modes_rate_at_both_depths_is_its_capabilitys_on_wsls_clock() {
     if !enabled() {
         return;
     }
@@ -276,12 +276,13 @@ fn each_modes_rate_at_both_depths_is_within_a_tenth_of_its_capability() {
         }
         kit.close(camera).unwrap();
         eprintln!("each mode's rate, and its share of the capability's: {rates:?}");
-        // The capabilities are the slower pace the camera keeps, after a detach; after a power
-        // cycle it has run up to 109% of it (P5.01b, P5.03a″). So a tenth below, and 15% above:
-        // still far from another mode's rate, or the other depth's.
+        // The capabilities are Windows' rates, timed on Windows' clock; these are timed on WSL's,
+        // which has run from 7% slow to 9% fast, stepped to Windows' every 32 s (R11). The
+        // camera's pace, Windows' within a few per cent, has read 87% to 109% of it (P5.03a″).
+        // So 15% either way, where another mode's rate, or the other depth's, is twice away.
         for (mode, bits, rate, share) in rates {
             assert!(
-                (0.9..=1.15).contains(&share),
+                (0.85..=1.15).contains(&share),
                 "mode {mode} at {bits} bits: {rate:.2} fps, {:.0}% of its capability",
                 share * 100.0
             );
