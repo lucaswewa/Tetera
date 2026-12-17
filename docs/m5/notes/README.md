@@ -8,8 +8,8 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P5.01b | The camera in WSL: the spike | Done | [P5.01b](P5.01b-the-camera-in-wsl.md) |
 | P5.01c | Devices in WSL2 | Done | [P5.01c](P5.01c-devices-in-wsl2.md) |
 | P5.03a | The TUCam SDK behind a trait, and sessions | Done | [P5.03a](P5.03a-the-tucam-sdk.md) |
-| P5.03a′ | The camera opened | In review | [P5.03a′](P5.03a2-the-camera-opened.md) |
-| P5.03a″ | The camera's capabilities | Not started | |
+| P5.03a′ | The camera opened | Done | [P5.03a′](P5.03a2-the-camera-opened.md) |
+| P5.03a″ | The camera's capabilities | In review | [P5.03a″](P5.03a3-the-cameras-capabilities.md) |
 | P5.03a‴ | The camera configured | Not started | |
 | P5.03b | Frames from the MIChrome 20 | Not started | |
 | P5.03c | The real camera in the server, and Checkpoint H | Not started | |

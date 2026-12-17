@@ -557,3 +557,26 @@ fn a_run_by_frames_gives_up_when_the_camera_stops_sending() {
     assert_eq!(report.intervals, None);
     assert!(report.timeouts > probe::GIVE_UP, "{report}");
 }
+
+#[test]
+fn a_float_replays_to_the_bit() {
+    // Mode 2's row at 16 bits on 2026-12-17, which the default parser read a unit off in its last
+    // place, so an open replayed had other capabilities than the one recorded (P5.03a″).
+    let row = 0.009194444546665181_f64;
+    let text = format!(
+        "{{\"session\":1,\"kit\":\"2.0.7.0\",\"cameras\":1,\"about\":\"a row\",\"args\":[]}}\n\
+         {{\"call\":\"open\",\"index\":0,\"answer\":{{\"handle\":1}}}}\n\
+         {{\"call\":\"property_range\",\"camera\":1,\"id\":1,\"channel\":0,\"answer\":\
+         {{\"property_range\":{{\"id\":1,\"channel\":0,\"min\":{row},\"max\":9640.92678451538,\
+         \"default\":7.631388803943992,\"step\":{row}}}}}}}\n"
+    );
+    assert!(text.contains("0.009194444546665181"), "{text}");
+    let replay = Replay::parse(&text).unwrap();
+    let camera = replay.open(0).unwrap();
+    let range = replay.property_range(camera, 1, 0).unwrap();
+    assert_eq!(
+        (range.min.to_bits(), range.step.to_bits()),
+        (row.to_bits(), row.to_bits())
+    );
+    assert!(replay.finished());
+}

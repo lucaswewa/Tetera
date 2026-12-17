@@ -1,6 +1,6 @@
-//! The camera opened by Tetera's driver (P5.03a′): each setting it offers printed as the open
-//! found it and left it, and those it doesn't offer, so nothing is left to what the SDK
-//! remembers.
+//! The camera opened by Tetera's driver (P5.03a′): what it can do, read at open (P5.03a″), then
+//! each setting it offers printed as the open found it and left it, and those it doesn't offer,
+//! so nothing is left to what the SDK remembers.
 //!
 //! Run it with `cargo run --release -p tetera-tucsen --example cameras -- [options]`, the
 //! camera attached to WSL and the kit under `~/sdk/tucam`, or where `TETERA_TUCSEN_SDK` says.
@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 use tetera_core::{Error, Result};
+use tetera_tucsen::capabilities::{Capabilities, MICHROME_20};
 use tetera_tucsen::driver::Tucsen;
 use tetera_tucsen::kit::Kit;
 use tetera_tucsen::sdk::{self, Sdk};
@@ -56,6 +57,68 @@ impl Options {
         }
         Ok(options)
     }
+}
+
+/// What the camera can do, as lines: each mode, then the span every mode takes.
+fn describe(capabilities: &Capabilities) -> Vec<String> {
+    let hal = &capabilities.hal;
+    let mut lines = vec!["Its modes:".to_string()];
+    let mut slowed = false;
+    for mode in &hal.modes {
+        let ranges: Vec<String> = mode
+            .bit_depths
+            .iter()
+            .filter_map(|&bits| capabilities.ranges(mode.id, bits))
+            .map(|r| {
+                format!(
+                    "at {} bits {:.4} to {:.0} ms, gain {} to {}",
+                    r.bits, r.exposure_ms.min, r.exposure_ms.max, r.gain.min, r.gain.max
+                )
+            })
+            .collect();
+        // Its share of the rate read out in full, said when the SDK has slowed it.
+        let share = MICHROME_20
+            .iter()
+            .find(|k| (k.width, k.height) == (mode.width, mode.height))
+            .map_or(1.0, |k| mode.max_fps_16 / k.fps_16);
+        let share = if share < 0.95 {
+            slowed = true;
+            format!(" ({:.0}% of its full rate)", share * 100.0)
+        } else {
+            String::new()
+        };
+        lines.push(format!(
+            "  {}, {}: {} × {}, {:.1} µm a pixel, {:.2} fps at 8 bits and {:.2} at 16{share}; {}.",
+            mode.id,
+            mode.name,
+            mode.width,
+            mode.height,
+            mode.pixel_um.unwrap_or(f64::NAN),
+            mode.max_fps,
+            mode.max_fps_16,
+            ranges.join("; ")
+        ));
+    }
+    if slowed {
+        lines.push(
+            "The SDK has slowed the camera's readout, for the USB link the camera reported at \
+             its open: another socket may bring the full rate back (docs/hardware.md)."
+                .to_string(),
+        );
+    }
+    let (across, down) = hal.roi_step.unwrap_or_default();
+    let triggers: Vec<String> = hal.triggers.iter().map(|t| format!("{t:?}")).collect();
+    lines.push(format!(
+        "Every mode takes {:.4} to {:.0} ms and a gain of {} to {}; {}; an ROI in steps of \
+         {across} × {down}; triggers: {}.",
+        hal.exposure_ms.min,
+        hal.exposure_ms.max,
+        hal.gain.min,
+        hal.gain.max,
+        format!("{:?}", hal.pattern).to_uppercase(),
+        triggers.join(", ")
+    ));
+    lines
 }
 
 fn main() -> Result<()> {
@@ -118,6 +181,10 @@ fn main() -> Result<()> {
         took.as_millis(),
         settings.len() - offered
     );
+    for line in describe(camera.capabilities()) {
+        println!("{line}");
+    }
+    println!("Its settings:");
     for read in settings {
         println!("  {read}");
     }

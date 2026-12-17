@@ -1,17 +1,21 @@
 //! The driver on the camera, with `TETERA_TUCSEN=1`: the camera left as another program might
-//! leave it, then opened as Tetera sets it; an open recorded and played back. And the crate's
-//! session of an open, played back without it.
+//! leave it, then opened as Tetera sets it, its capabilities read; each mode's rate at both
+//! depths against its capability; an open recorded and played back. And the crate's session of
+//! an open, played back without it.
 
 mod common;
 
 use common::{Scratch, camera, enabled, within};
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
+use tetera_tucsen::capabilities::{self, Capabilities, MICHROME_20};
 use tetera_tucsen::driver::Tucsen;
 use tetera_tucsen::kit::Kit;
+use tetera_tucsen::probe::{self, Settings};
 use tetera_tucsen::sdk::{self, Roi, Sdk, capability, property};
 use tetera_tucsen::session::{Recorder, Replay};
-use tetera_tucsen::settings::{AT_OPEN, Read, Want};
+use tetera_tucsen::settings::{AT_OPEN, Want};
 
 /// The settings the MIChrome 20 doesn't offer, as the survey found (P5.03a′).
 const NOT_OFFERED: [&str; 7] = [
@@ -25,8 +29,9 @@ const NOT_OFFERED: [&str; 7] = [
 ];
 
 /// Checks an open's settings: each the camera offers as Tetera wants it, the rest those it
-/// doesn't offer.
-fn as_tetera_says(settings: &[Read]) {
+/// doesn't offer; the exposure mode 0's default at 16 bits, 830 rows.
+fn as_tetera_says(camera: &Tucsen) {
+    let settings = camera.settings();
     assert_eq!(settings.len(), AT_OPEN.len());
     let not_offered: Vec<&str> = settings
         .iter()
@@ -49,11 +54,104 @@ fn as_tetera_says(settings: &[Read]) {
             .1
     };
     assert_eq!(said("the levels' white"), 65535.0, "16 bits' levels, none");
-    assert_eq!(
-        said("the exposure"),
-        30.617777436971664,
-        "mode 0's default at 16 bits"
+    let row = camera
+        .capabilities()
+        .ranges(0, 16)
+        .unwrap()
+        .exposure_ms
+        .step;
+    let rows = said("the exposure") / row;
+    assert!(
+        (rows - 830.0).abs() < 1e-3,
+        "mode 0's default at 16 bits: {rows} rows"
     );
+}
+
+/// The exposure's range in each mode at 8 bits, then 16, as the survey read it (P5.03a′): its
+/// least and its most, in ms.
+const EXPOSURES: [[(f64, f64); 3]; 2] = [
+    [
+        (0.018444444649503566, 19340.106903076172),
+        (0.005027777833674918, 5271.926731109619),
+        (0.003944444488297449, 4135.986717224121),
+    ],
+    [
+        (0.03688888929900713, 38680.213806152344),
+        (0.010055555667349836, 10543.853462219238),
+        (0.007888888976594899, 8271.973434448242),
+    ],
+];
+
+/// Checks the capabilities are the MIChrome 20's: its modes' sizes; its ranges in each mode at
+/// each depth, in rows, a row's time 16 bits' twice 8's; its rates, from its rows' time, no
+/// faster than read out in full; and the span every mode takes. Read out in full, the ranges are
+/// the survey's; slowed by the SDK for a slower USB link, only their rows are known.
+fn the_michrome_20s(capabilities: &Capabilities) {
+    let hal = &capabilities.hal;
+    assert_eq!(hal.model, "Tucsen MIChrome 20");
+    let sizes: Vec<_> = hal
+        .modes
+        .iter()
+        .map(|m| (m.id, m.width, m.height))
+        .collect();
+    assert_eq!(sizes, [(0, 5472, 3648), (1, 2736, 1824), (2, 1824, 1216)]);
+    let mut full = true;
+    for (mode, known) in hal.modes.iter().zip(MICHROME_20) {
+        for (bits, fps, windows) in [
+            (8, mode.max_fps, known.fps_8),
+            (16, mode.max_fps_16, known.fps_16),
+        ] {
+            let ranges = capabilities.ranges(mode.id, bits).unwrap();
+            let exposure = ranges.exposure_ms;
+            // The least a row, the most 1,048,560 rows.
+            assert_eq!(
+                exposure.min, exposure.step,
+                "mode {} at {bits} bits",
+                mode.id
+            );
+            assert!(
+                (exposure.max / exposure.min - 1_048_560.0).abs() < 0.01,
+                "{exposure:?}"
+            );
+            if bits == 16 {
+                let at_8 = capabilities.ranges(mode.id, 8).unwrap().exposure_ms.min;
+                assert!((exposure.min / at_8 - 2.0).abs() < 1e-9, "{exposure:?}");
+            }
+            assert_eq!((ranges.gain.min, ranges.gain.max), (0.0, 240.0));
+            assert!(
+                fps < windows * 1.01,
+                "mode {} at {bits} bits: {fps}",
+                mode.id
+            );
+            full &= fps > windows * 0.99;
+        }
+    }
+    let span = (hal.exposure_ms.min, hal.exposure_ms.max);
+    assert_eq!(
+        span,
+        (
+            capabilities.ranges(0, 16).unwrap().exposure_ms.min,
+            capabilities.ranges(2, 8).unwrap().exposure_ms.max
+        )
+    );
+    if full {
+        for (depth, bits) in [8, 16].into_iter().enumerate() {
+            for mode in 0..3 {
+                let exposure = capabilities.ranges(mode, bits).unwrap().exposure_ms;
+                assert_eq!(
+                    (exposure.min, exposure.max),
+                    EXPOSURES[depth][mode as usize],
+                    "mode {mode} at {bits} bits"
+                );
+            }
+        }
+    } else {
+        eprintln!(
+            "the camera's readout is slowed by the SDK, mode 0 at {:.0}% of its full rate: its \
+             ranges are checked in rows, not against the survey's",
+            hal.modes[0].max_fps_16 / MICHROME_20[0].fps_16 * 100.0
+        );
+    }
 }
 
 #[test]
@@ -98,7 +196,8 @@ fn a_camera_left_as_another_program_left_it_opens_as_tetera_sets_it() {
         let kit = Kit::shared(&dir, &scratch.0).unwrap();
         let camera = Tucsen::open(kit.clone(), 0).unwrap();
         assert_eq!(camera.model(), "Tucsen MIChrome 20");
-        as_tetera_says(camera.settings());
+        the_michrome_20s(camera.capabilities());
+        as_tetera_says(&camera);
         // What the SDK kept, put right.
         let was = |name: &str| {
             camera
@@ -122,7 +221,7 @@ fn a_camera_left_as_another_program_left_it_opens_as_tetera_sets_it() {
         drop(camera);
         // Opened again, everything holds: nothing to set.
         let again = Tucsen::open(kit, 0).unwrap();
-        as_tetera_says(again.settings());
+        as_tetera_says(&again);
         let changed: Vec<String> = again
             .settings()
             .iter()
@@ -151,11 +250,13 @@ fn an_open_recorded_on_the_camera_replays_its_calls_and_answers() {
         ));
         let recorded = Tucsen::open(recorder.clone(), 0).unwrap();
         let settings = recorded.settings().to_vec();
+        let capabilities = recorded.capabilities().clone();
         drop(recorded);
 
         let replay = Arc::new(Replay::parse(&recorder.text()).unwrap());
         let replayed = Tucsen::open(replay.clone(), 0).unwrap();
         assert_eq!(replayed.settings(), settings);
+        assert_eq!(replayed.capabilities(), &capabilities);
         drop(replayed);
         assert!(replay.finished());
     });
@@ -167,9 +268,75 @@ fn the_crates_session_opens_through_the_driver() {
     let replay = Arc::new(Replay::load(&path).unwrap());
     let camera = Tucsen::open(replay.clone(), 0).unwrap();
     assert_eq!(camera.model(), "Tucsen MIChrome 20");
-    as_tetera_says(camera.settings());
+    the_michrome_20s(camera.capabilities());
+    as_tetera_says(&camera);
     // Recorded from a new profile: the camera's defaults put right.
     assert!(camera.settings().iter().filter(|r| r.changed()).count() >= 9);
     drop(camera);
     assert!(replay.finished());
+}
+
+#[test]
+fn each_modes_rate_at_both_depths_is_its_capabilitys_on_wsls_clock() {
+    if !enabled() {
+        return;
+    }
+    // On 2 CPUs, as the gate's stress step pins each run, among a busy PC's, the SDK's ring
+    // overflowed and mode 1 at 16 bits came at 84%: that measures the PC, not the camera.
+    let cpus = std::thread::available_parallelism().map_or(1, usize::from);
+    if cpus < 4 {
+        eprintln!("skipped: the camera's rates aren't measured on {cpus} CPUs");
+        return;
+    }
+    let _camera = camera();
+    within(|| {
+        let scratch = Scratch::new("rates");
+        let dir = sdk::locate_from_env().unwrap();
+        let kit = Kit::shared(&dir, &scratch.0).unwrap();
+        // The capabilities of this open: opened again in the same process, on a link the camera
+        // reports slower, the SDK slows the readout again (P5.03a″).
+        let camera = kit.open(0).unwrap();
+        let modes = capabilities::read(kit.as_ref(), camera, "the camera")
+            .unwrap()
+            .hal
+            .modes;
+        // The first run of a session in mode 0 at 8 bits misses frames, on Windows too
+        // (P5.01b): a second of it first.
+        let warm = Settings {
+            mode: 0,
+            duration: Duration::from_secs(1),
+            ..Settings::default()
+        };
+        probe::run(kit.as_ref(), camera, &warm).unwrap();
+        let mut rates = Vec::new();
+        for mode in &modes {
+            for &bits in &mode.bit_depths {
+                let settings = Settings {
+                    mode: mode.id as i32,
+                    bits,
+                    duration: Duration::from_secs(3),
+                    ..Settings::default()
+                };
+                let report = probe::run(kit.as_ref(), camera, &settings).unwrap();
+                // The camera's pace, by the median interval: a short run's first frames may
+                // come from the SDK's queue at once, and count as a faster rate.
+                let rate = 1e3 / report.intervals.as_ref().expect("frames came").median_ms;
+                rates.push((mode.id, bits, rate, rate / mode.fps(bits)));
+            }
+        }
+        kit.close(camera).unwrap();
+        eprintln!("each mode's rate, and its share of the capability's: {rates:?}");
+        // The capabilities are the camera's rates at this open, from its rows' time, as the SDK
+        // reads it out; these are timed on WSL's clock, which has run from 7% slow to 9% fast,
+        // stepped to Windows' every 32 s (R11), and has read a rate at 87% to 109% of Windows'
+        // (P5.03a″). So 15% either way, where another mode's rate, or the other depth's, is twice
+        // away.
+        for (mode, bits, rate, share) in rates {
+            assert!(
+                (0.85..=1.15).contains(&share),
+                "mode {mode} at {bits} bits: {rate:.2} fps, {:.0}% of its capability",
+                share * 100.0
+            );
+        }
+    });
 }

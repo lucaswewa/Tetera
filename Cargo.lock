@@ -2518,6 +2518,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tetera-core",
+ "tetera-hal",
 ]
 
 [[package]]

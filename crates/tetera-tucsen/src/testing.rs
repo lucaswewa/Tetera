@@ -52,6 +52,11 @@ pub struct Made {
     pub broken: Option<Knob>,
     /// Added to one property as it is read, as the SDK rounds to its step.
     pub skew: Option<(Knob, f64)>,
+    /// A mode named otherwise than by its size.
+    pub named: Option<(i32, &'static str)>,
+    /// The readout slowed, as the SDK slows it for a slower USB link: every row's time, and so
+    /// the exposure's whole range, this many times the full readout's.
+    pub slowed: Option<f64>,
 }
 
 #[derive(Default)]
@@ -176,6 +181,8 @@ impl Made {
             refused: Some(Knob::Capability(c::FLAT_FIELD)),
             broken: None,
             skew: None,
+            named: None,
+            slowed: None,
         };
         let exposure = made.exposure_range(0, 8).2;
         made.state()
@@ -217,7 +224,9 @@ impl Made {
 
     /// The exposure's range in `mode` at `bits`: least, most and default.
     fn exposure_range(&self, mode: i32, bits: i32) -> (f64, f64, f64) {
-        EXPOSURES[usize::from(bits > 8)][mode as usize]
+        let (least, most, default) = EXPOSURES[usize::from(bits > 8)][mode as usize];
+        let slowed = self.slowed.unwrap_or(1.0);
+        (least * slowed, most * slowed, default * slowed)
     }
 
     /// The levels' ranges at `bits`, their values put to those ranges' defaults, as the real
@@ -270,6 +279,13 @@ impl Made {
             }
             Knob::Roi => state.roi.enabled = value as i32,
         }
+    }
+
+    /// Sets a capability's range without the trait: its least, its most and its step.
+    pub fn put_capability_range(&self, id: i32, min: i32, max: i32, step: i32) {
+        let mut state = self.state();
+        let range = &mut state.capabilities.get_mut(&id).unwrap().0;
+        (range.min, range.max, range.step) = (min, max, step);
     }
 
     fn check(&self, camera: Handle) -> Result<()> {
@@ -388,6 +404,9 @@ impl Sdk for Made {
     fn capability_text(&self, camera: Handle, id: i32, value: i32) -> Result<String> {
         self.check(camera)?;
         match (id, MADE_SIZES.get(value as usize)) {
+            (c::RESOLUTION, Some(_)) if self.named.is_some_and(|(mode, _)| mode == value) => {
+                Ok(self.named.unwrap().1.to_string())
+            }
             (c::RESOLUTION, Some((w, h))) => Ok(format!("{w}x{h}")),
             _ => Err(not_offered(&format!("capability {id}'s text"))),
         }
