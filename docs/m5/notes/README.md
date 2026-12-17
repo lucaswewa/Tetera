@@ -12,6 +12,7 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P5.03a″ | The camera's capabilities | Done | [P5.03a″](P5.03a3-the-cameras-capabilities.md) |
 | P5.03a‴ | The camera configured | In review | [P5.03a‴](P5.03a4-the-camera-configured.md) |
 | P5.03b | Frames from the MIChrome 20 | Not started | |
+| P5.03b′ | Frames checked | Not started | |
 | P5.03c | The real camera in the server, and Checkpoint H | Not started | |
 | P5.04a | Darks and flats on the real camera | Not started | |
 | P5.04b | The pixel size from a checkerboard | Not started | |

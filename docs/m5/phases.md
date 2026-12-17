@@ -74,7 +74,8 @@ What only the owner can do, by phase. The agent asks when it is needed, and says
 | [P5.03a″](#p503a-the-cameras-capabilities) | The camera's capabilities | P5.03a′ | with P5.03a | | G1 |
 | [P5.03a‴](#p503a-the-camera-configured) | The camera configured | P5.03a″ | with P5.03a | | G1 |
 | [P5.03b](#p503b-frames-from-the-michrome-20) | Frames from the MIChrome 20 | P5.03a‴ | 1,400 | 1,820 | G1 |
-| [P5.03c](#p503c-the-real-camera-in-the-server-and-checkpoint-h) | The real camera in the server. **Checkpoint H** | P5.03b | 1,250 | 1,625 | G1, **G2** |
+| [P5.03b′](#p503b-frames-checked) | Frames checked | P5.03b | with P5.03b | | G1 |
+| [P5.03c](#p503c-the-real-camera-in-the-server-and-checkpoint-h) | The real camera in the server. **Checkpoint H** | P5.03b′ | 1,250 | 1,625 | G1, **G2** |
 | [P5.04a](#p504a-darks-and-flats-on-the-real-camera) | Darks and flats on the real camera | P5.03c | 900 | 1,170 | G1 |
 | [P5.04b](#p504b-the-pixel-size-from-a-checkerboard) | The pixel size from a checkerboard *(spec-first)* | P5.04a | 1,150 | 1,495 | G1 |
 | [P5.06a](#p506a-the-raw-path-and-the-preview-at-the-cameras-rate) | The raw path and the preview at the camera's rate | P5.04b | 1,150 | 1,495 | G1 |
@@ -303,32 +304,64 @@ What only the owner can do, by phase. The agent asks when it is needed, and says
 
 | | |
 |---|---|
-| Crates | `tetera-tucsen`, `tetera-hal` (the contract, if it needs to say more) |
+| Crates | `tetera-tucsen` |
 | Depends on | P5.03a‴ |
 | ADRs | 0046, amended |
 | Gates | G1 |
-| First estimate | code 620 (the stream's thread and its stop 180; frames copied into the pool and laid out 140; their times 80; gaps and broken frames 120; snap 60; events 40) · tests 640 · examples 80 · docs-as-code 30 · glue 30 = **1,400** (1,820 at ×1.3) |
+| First estimate | code 620 (the stream's thread and its stop 180; frames copied into the pool and laid out 140; their times 80; gaps and broken frames 120; snap 60; events 40) · tests 640 · examples 80 · docs-as-code 30 · glue 30 = **1,400** (1,820 at ×1.3), with P5.03b′ |
 
-**Goal.** The driver streams and snaps as `Camera` promises, and passes `contract::camera::all` on the camera and on a session.
+**Goal.** The driver is `tetera-hal`'s `Camera`: it streams and snaps as the HAL promises, and passes `contract::camera::all` on the camera and on a session recorded from it.
 
 **Scope.**
 
-- **The stream:** a thread of its own waits on the SDK for each frame, with a timeout, and copies it into a frame from the camera's pool, as the HAL says (ADR-0013): a sink that keeps frames makes the camera drop, and say so. `stop` is a promise: once it returns, no frame reaches the sink.
-- **Raw frames:** RGGB Bayer, 8 or 16 bits; the SDK's 16-bit rescale and black offset recorded in the frame (Q97).
-- **Times** (Q99): each frame stamped on Tetera's clock as it arrives; its exposure's end taken as the arrival less the mode's readout, measured in P5.01b, and its start as the end less the exposure. Marked as estimated.
+- **The stream:** a thread of its own waits on the SDK for each frame and copies it into a frame from the camera's pool, as the HAL says (ADR-0013): a sink that keeps frames makes the camera drop, and say so. **The kit's waits don't keep their timeout** (P5.03b's survey): a wait holds until a frame comes, however long. So `stop` aborts the wait in progress (`TUCAM_Buf_AbortWait`, added to the SDK's trait), until the stream's thread has ended, and its promise holds: once it returns, no frame reaches the sink. A session replays an abort as the camera answered it.
+- **Raw frames:** RGGB Bayer, as the HAL lays them out, in 16-bit words: 8 bits widened, 16 as the SDK gives them; each checked against the configuration's size and depth.
+- **Times** (Q99): each frame stamped on Tetera's clock as it arrives; its exposure's end taken as the arrival less the readout, 3,743 rows' time at the row the open read, and its start as the end less the exposure; the row's time is the frame's line time. Marking them estimated in the frame's metadata reaches the API's schema, and waits for P5.06a, which changes it.
+- **Snap:** a frame taken alone, by a stream of one frame, `Busy` while streaming; its timeout kept by the driver, as the SDK's isn't.
+- **Events:** configured, started, dropped and stopped; `configure` and `snap` are `Busy` while streaming; the camera free-runs, so `trigger` is refused.
+- **ADR-0046, amended:** the stream, and the abort.
+
+**Out of scope.** Gaps, a camera gone silent, and broken frames (P5.03b′). Reconnecting (P5.03c). The server (P5.03c).
+
+**Try it.** `cameras --frames N` (`tetera-tucsen`): N frames streamed, each's number, size and times printed; `--smoke` from a session.
+
+**Done when.** `contract::camera::all` passes on the camera and on a session recorded from it, and a stop ends a stream whose wait holds through a long exposure.
+
+**Tests.** On the made-up SDK: stream, stop, snap, each event; a slow sink; a stop while a wait holds; a capture that won't start; a wait that fails; frames laid out at 8 and 16 bits and with an ROI. On a session: the contract, and an abort replayed. With `TETERA_TUCSEN=1`: the contract, and a stop during a long exposure. **Broken on purpose:** `stop`'s promise, and the abort.
+
+**Open questions.** Q99.
+
+---
+
+## P5.03b′: Frames checked
+
+| | |
+|---|---|
+| Crates | `tetera-tucsen`, `tetera-hal` (a drop's reason), `tetera-sim` (its drops' reasons) |
+| Depends on | P5.03b |
+| ADRs | 0046, amended |
+| Gates | G1 |
+| First estimate | with P5.03b |
+
+**Goal.** The stream says what it lost, and why: gaps, a camera gone silent, and broken frames; and runs a minute in each mode at the rate the link gives.
+
+**Scope.**
+
 - **Gaps:** an interval over 1.5 frames counts the frames missed, said as a drop.
-- **Broken frames** (Q98): the green sites checked on a few rows; a frame without them is dropped and said, as a drop with its reason. On by default, in every mode.
-- **Snap:** a frame taken alone, the stream stopped first as the HAL says.
+- **A camera gone silent:** no frame in twice a frame's time and 2 s, as the SDK's wait would hold forever: said as an error, the wait aborted and the stream ended, for P5.03c's recovery.
+- **Broken frames** (Q98): the green sites checked on a few rows; a frame without them is dropped and said, as a drop with its reason. On by default, in every mode. The HAL's drop gains its reason, and the virtual camera's drops theirs.
+- **The SDK's 16-bit rescale and black offset** recorded in the frame (Q97).
+- **ADR-0046, amended:** the checks.
 
-**Out of scope.** Reconnecting (P5.03c). The server (P5.03c).
+**Out of scope.** Reconnecting, and the server (P5.03c).
 
-**Try it.** `stream` (`tetera-tucsen`): N frames in a mode, their rate, gaps, broken frames and times printed; `--replay` from a session.
+**Try it.** `stream` (`tetera-tucsen`): N frames, or a time, in a mode: their rate, gaps, broken frames and times printed; `--replay` from a session.
 
-**Done when.** `contract::camera::all` passes on the camera and on sessions. In each mode the rate is P5.01b's, within 2%, for a minute; mode 1 at 8 bits drops its broken frames and says so.
+**Done when.** In each mode, a minute at the rate the link gives, the capability's from the rows' time the open read (on a full link, P5.01b's), within 10% and without a gap; mode 1 at 8 bits drops its broken frames and says so. The owner's link decides the rate (2026-12-17); P5.01b's on a full link is the owner's run later.
 
-**Tests.** On sessions: stream, stop, snap, each event; a slow sink; a gap; a broken frame; a timeout. With `TETERA_TUCSEN=1`, the contract and a minute in each mode. **Broken on purpose:** `stop`'s promise, the gap count, and the broken-frame check.
+**Tests.** On the made-up SDK: a gap; a silence; a broken frame, and a dark one that isn't. With `TETERA_TUCSEN=1`: a minute in each mode. **Broken on purpose:** the gap count, the silence's watchdog, and the broken-frame check.
 
-**Open questions.** Q98, Q99.
+**Open questions.** Q97, Q98.
 
 ---
 
@@ -337,7 +370,7 @@ What only the owner can do, by phase. The agent asks when it is needed, and says
 | | |
 |---|---|
 | Crates | `tetera-tucsen`, `tetera-api`, `tetera-server`; `web` where the real camera's capabilities show what the virtual one hid |
-| Depends on | P5.03b |
+| Depends on | P5.03b′ |
 | ADRs | 0046, amended |
 | Gates | G1, **G2** |
 | First estimate | code 480 (reconnecting and its settings put back 200; the status's camera line 60; `driver = "tucsen"` 80; what the app shows of a real camera 140) · tests 560 · examples 60 · docs-as-code 40 · glue 110 = **1,250** (1,625 at ×1.3) |
