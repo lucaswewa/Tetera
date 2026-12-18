@@ -308,7 +308,7 @@ fn run(camera: &VirtualCamera, seconds: f64, keep: Option<Duration>) -> Result<R
     let dropped = events
         .try_iter()
         .map(|e| match e {
-            CameraEvent::Dropped { count } => count,
+            CameraEvent::Dropped { count, .. } => count,
             _ => 0,
         })
         .sum();

@@ -338,3 +338,56 @@ fn a_profile_is_its_bands_mean() {
     let (_, down) = profiles(|x: usize, _y: usize| x as f64, 6, 9, 0.0, 2);
     assert_eq!(down, vec![0.5; 9], "columns 0 and 1");
 }
+
+#[test]
+fn a_tally_rates_the_camera_by_its_frames_numbers_and_counts_drops_by_reason() {
+    let mut tally = Tally::default();
+    assert_eq!((tally.rate(), tally.seconds()), (None, 0.0));
+    let frame = |seq: u64, end_ms: u64| tetera_core::FrameMeta {
+        seq,
+        exposure_end: tetera_core::Timestamp::from_duration(std::time::Duration::from_millis(
+            end_ms,
+        )),
+        ..Default::default()
+    };
+    tally.frame(&frame(10, 1_000));
+    assert_eq!(tally.rate(), None, "one frame has no rate");
+    // Frames 11 and 12 lost, broken and missed; 13 delivered, 30 ms after 10.
+    for (count, reason) in [
+        (1, DropReason::Broken),
+        (1, DropReason::Missed),
+        (2, DropReason::NoBuffer),
+        (3, DropReason::Malformed),
+        (4, DropReason::Missed),
+    ] {
+        tally.event(&CameraEvent::Dropped { count, reason });
+    }
+    tally.event(&CameraEvent::Started);
+    tally.event(&CameraEvent::Error {
+        kind: tetera_core::ErrorKind::Hardware,
+        message: "gone".into(),
+    });
+    tally.frame(&frame(13, 1_030));
+    assert_eq!(tally.frames, 2);
+    assert!((tally.rate().unwrap() - 100.0).abs() < 1e-9);
+    assert!((tally.seconds() - 0.03).abs() < 1e-12);
+    assert_eq!(
+        (
+            tally.gaps,
+            tally.missed,
+            tally.broken,
+            tally.no_buffer,
+            tally.malformed
+        ),
+        (2, 5, 1, 2, 3)
+    );
+    assert_eq!(tally.errors, ["gone"]);
+    assert_eq!(tally.ends, [1.0, 1.03]);
+    // No rate from frames of one number, or of one time.
+    for (a, b) in [((10, 1_000), (10, 1_030)), ((10, 1_000), (11, 1_000))] {
+        let mut tally = Tally::default();
+        tally.frame(&frame(a.0, a.1));
+        tally.frame(&frame(b.0, b.1));
+        assert_eq!(tally.rate(), None, "{a:?}, {b:?}");
+    }
+}

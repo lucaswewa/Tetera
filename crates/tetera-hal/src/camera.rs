@@ -222,10 +222,12 @@ pub enum CameraEvent {
     },
     /// Streaming started.
     Started,
-    /// Frames lost, because no buffer was free or the camera fell behind.
+    /// Frames lost, and why.
     Dropped {
         /// How many.
         count: u64,
+        /// Why.
+        reason: DropReason,
     },
     /// Streaming stopped: no frame comes after this.
     Stopped,
@@ -236,6 +238,20 @@ pub enum CameraEvent {
         /// What went wrong.
         message: String,
     },
+}
+
+/// Why a camera dropped frames.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DropReason {
+    /// No buffer of the pool was free: the sink keeps its frames longer than they come.
+    NoBuffer,
+    /// The camera never gave them: a gap in its stream, or the driver fell behind it.
+    Missed,
+    /// They came broken, a part of them missing, as the MIChrome 20's green sites can be.
+    Broken,
+    /// They came otherwise than the camera was configured: of another size or layout.
+    Malformed,
 }
 
 /// Where a streaming camera delivers its frames. Frames come from a pool the driver owns, and
@@ -546,7 +562,14 @@ mod tests {
         for event in [
             CameraEvent::Configured { config },
             CameraEvent::Started,
-            CameraEvent::Dropped { count: 2 },
+            CameraEvent::Dropped {
+                count: 2,
+                reason: DropReason::NoBuffer,
+            },
+            CameraEvent::Dropped {
+                count: 1,
+                reason: DropReason::Broken,
+            },
             CameraEvent::Stopped,
             CameraEvent::Error {
                 kind: ErrorKind::Hardware,
@@ -557,8 +580,20 @@ mod tests {
             assert_eq!(serde_json::from_str::<CameraEvent>(&json).unwrap(), event);
         }
         assert_eq!(
-            serde_json::to_value(CameraEvent::Dropped { count: 2 }).unwrap(),
-            serde_json::json!({"event": "dropped", "count": 2})
+            serde_json::to_value(CameraEvent::Dropped {
+                count: 2,
+                reason: DropReason::Missed
+            })
+            .unwrap(),
+            serde_json::json!({"event": "dropped", "count": 2, "reason": "missed"})
         );
+        for (reason, name) in [
+            (DropReason::NoBuffer, "no_buffer"),
+            (DropReason::Missed, "missed"),
+            (DropReason::Broken, "broken"),
+            (DropReason::Malformed, "malformed"),
+        ] {
+            assert_eq!(serde_json::to_value(reason).unwrap(), name);
+        }
     }
 }

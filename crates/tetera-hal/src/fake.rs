@@ -5,7 +5,8 @@
 pub mod stage;
 
 use crate::camera::{
-    Camera, CameraCapabilities, CameraConfig, CameraEvent, CameraMode, FrameSink, Span, Trigger,
+    Camera, CameraCapabilities, CameraConfig, CameraEvent, CameraMode, DropReason, FrameSink, Span,
+    Trigger,
 };
 use crate::event::Events;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -276,10 +277,14 @@ impl Camera for FakeCamera {
                         });
                         break;
                     }
-                    let buffer = if drop_this { None } else { pool.try_take() };
+                    let (buffer, reason) = if drop_this {
+                        (None, DropReason::Missed)
+                    } else {
+                        (pool.try_take(), DropReason::NoBuffer)
+                    };
                     let Some(buffer) = buffer else {
                         dropped += 1;
-                        events.emit(CameraEvent::Dropped { count: 1 });
+                        events.emit(CameraEvent::Dropped { count: 1, reason });
                         continue;
                     };
                     let frame = draw(buffer, &config, seq, dropped, &*clock);
@@ -466,7 +471,12 @@ mod tests {
         let seen: Vec<CameraEvent> = events.try_iter().collect();
         assert_eq!(
             seen.iter()
-                .filter(|e| **e == CameraEvent::Dropped { count: 1 })
+                .filter(|e| {
+                    **e == CameraEvent::Dropped {
+                        count: 1,
+                        reason: DropReason::Missed,
+                    }
+                })
                 .count(),
             3
         );
@@ -517,10 +527,12 @@ mod tests {
             }))
             .unwrap();
         let start = Instant::now();
-        while !events
-            .try_iter()
-            .any(|e| e == CameraEvent::Dropped { count: 1 })
-        {
+        while !events.try_iter().any(|e| {
+            e == CameraEvent::Dropped {
+                count: 1,
+                reason: DropReason::NoBuffer,
+            }
+        }) {
             assert!(
                 start.elapsed() < Duration::from_secs(5),
                 "the pool's frames all kept"

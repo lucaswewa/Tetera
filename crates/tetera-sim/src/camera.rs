@@ -21,7 +21,8 @@ use tetera_core::frame::format::BayerPattern;
 use tetera_core::frame::pool::HostAllocator;
 use tetera_core::{Clock, Error, ErrorKind, Frame, FrameMut, FramePool, Rect, Result, Timestamp};
 use tetera_hal::camera::{
-    Camera, CameraCapabilities, CameraConfig, CameraEvent, CameraMode, FrameSink, Span, Trigger,
+    Camera, CameraCapabilities, CameraConfig, CameraEvent, CameraMode, DropReason, FrameSink, Span,
+    Trigger,
 };
 use tetera_hal::event::Events;
 use tetera_hal::illumination::Illumination;
@@ -801,7 +802,10 @@ fn stream(
             }
             None => {
                 dropped += 1;
-                shared.events.emit(CameraEvent::Dropped { count: 1 });
+                shared.events.emit(CameraEvent::Dropped {
+                    count: 1,
+                    reason: DropReason::NoBuffer,
+                });
             }
         }
         if config.trigger != Trigger::Software {
@@ -815,7 +819,10 @@ fn stream(
                 next = next.saturating_add(timing.interval * missed as u32);
                 dropped += missed;
                 lock(&shared.state).seq += missed;
-                shared.events.emit(CameraEvent::Dropped { count: missed });
+                shared.events.emit(CameraEvent::Dropped {
+                    count: missed,
+                    reason: DropReason::Missed,
+                });
             }
         }
     }
@@ -1957,8 +1964,8 @@ mod tests {
             step_to(k);
             loop {
                 match events.recv_timeout(Duration::from_secs(10)).unwrap() {
-                    CameraEvent::Dropped { count } => {
-                        assert_eq!(count, 1);
+                    CameraEvent::Dropped { count, reason } => {
+                        assert_eq!((count, reason), (1, DropReason::NoBuffer));
                         break;
                     }
                     _ => continue,
@@ -2045,11 +2052,10 @@ mod tests {
             next.meta().seq,
             first.meta().seq + 1 + next.meta().dropped_before
         );
-        assert!(
-            events
-                .try_iter()
-                .any(|e| matches!(e, CameraEvent::Dropped { count } if count > 0))
-        );
+        assert!(events.try_iter().any(|e| matches!(
+            e,
+            CameraEvent::Dropped { count, reason: DropReason::Missed } if count > 0
+        )));
     }
 
     #[test]

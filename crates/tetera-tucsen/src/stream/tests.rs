@@ -1,13 +1,15 @@
 use crate::capabilities::ROWS_A_FRAME;
 use crate::driver::Tucsen;
 use crate::session::{Recorder, Replay};
-use crate::testing::{Made, Wrong};
+use crate::stream::{BLACK, Pace, Plan, SILENCE};
+use crate::testing::{Made, Shows, Wrong};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tetera_core::{ErrorKind, Frame, Rect};
-use tetera_hal::camera::{Camera, CameraConfig, CameraEvent, FrameSink};
+use tetera_core::frame::pool::HostAllocator;
+use tetera_core::{ErrorKind, Frame, FramePool, Rect};
+use tetera_hal::camera::{Camera, CameraConfig, CameraEvent, DropReason, FrameSink};
 use tetera_hal::contract::camera::{self as contract, channel_sink};
 
 /// How long a test waits for what it waits for.
@@ -343,7 +345,8 @@ fn a_sink_that_keeps_its_frames_makes_the_camera_drop_and_say_so() {
     let mut drops = 0;
     let mut count = |events: &Receiver<CameraEvent>| {
         for event in events.try_iter() {
-            if let CameraEvent::Dropped { count } = event {
+            if let CameraEvent::Dropped { count, reason } = event {
+                assert_eq!(reason, DropReason::NoBuffer);
                 drops += count;
             }
         }
@@ -464,7 +467,10 @@ fn a_frame_not_as_configured_is_dropped_and_said() {
         let mut seen = Vec::new();
         wait_for("a drop", || {
             seen.extend(events.try_iter());
-            seen.contains(&CameraEvent::Dropped { count: 1 })
+            seen.contains(&CameraEvent::Dropped {
+                count: 1,
+                reason: DropReason::Malformed,
+            })
         });
         Camera::stop(&camera).unwrap();
         assert!(frames.try_recv().is_err(), "{how:?}: no frame delivered");
@@ -657,4 +663,319 @@ fn a_session_replays_a_stream_stopped_sooner_or_later() {
     stop_and_wait(&camera);
     drop(camera);
     assert!(replay.finished());
+}
+
+/// The frames a pace for frames `expected` ms apart counts missed, one by one, for frames
+/// that came at `at`, in ms.
+fn counted(expected: f64, at: &[f64]) -> Vec<u64> {
+    let mut pace = Pace::new(expected / 1e3);
+    at.iter().map(|&t| pace.came(t / 1e3)).collect()
+}
+
+/// Frames every `period` ms from 0, `n` of them, each `late` ms late by its number, and those
+/// numbered in `missed` left out.
+fn arrivals(period: f64, n: usize, late: &[(usize, f64)], missed: &[usize]) -> Vec<f64> {
+    (0..n)
+        .filter(|k| !missed.contains(k))
+        .map(|k| {
+            let late = late
+                .iter()
+                .find(|(at, _)| *at == k)
+                .map_or(0.0, |(_, ms)| *ms);
+            k as f64 * period + late
+        })
+        .collect()
+}
+
+#[test]
+fn a_pace_counts_the_frames_a_gap_missed() {
+    let at = arrivals(15.7, 40, &[], &[10, 20, 21, 22, 30]);
+    let missed = counted(15.7, &at);
+    assert_eq!(missed.iter().sum::<u64>(), 5);
+    assert_eq!(missed[10], 1, "the frame after frame 9");
+    assert_eq!(missed[19], 3, "after frame 19, three missed");
+    assert_eq!(missed[26], 1);
+}
+
+#[test]
+fn a_late_frame_isnt_a_gap_nor_is_a_pace_a_little_off_the_rows() {
+    // The survey's: a frame 8.7 ms late, the next on time, the rows saying 15.7 ms, the frames
+    // 16.97 apart on WSL's clock.
+    let mut at = vec![0.0];
+    for interval in [16.6, 17.1, 17.0, 25.7, 8.5, 17.1, 16.8].repeat(200) {
+        at.push(at.last().unwrap() + interval);
+    }
+    assert_eq!(counted(15.7, &at).iter().sum::<u64>(), 0);
+    // Frames up to three quarters of a frame's time late, among others on time, the first too.
+    let late = [(0, 8.0), (5, 11.0), (50, 11.7), (51, 6.0), (300, 10.0)];
+    for (expected, period) in [(15.7, 16.9), (13.9, 13.9), (18.3, 16.9), (280.0, 300.0)] {
+        let late: Vec<(usize, f64)> = late
+            .iter()
+            .map(|&(k, ms)| (k, ms * period / 16.9))
+            .collect();
+        let at = arrivals(period, 1_000, &late, &[]);
+        assert_eq!(
+            counted(expected, &at).iter().sum::<u64>(),
+            0,
+            "{period} ms apart, the rows saying {expected}"
+        );
+        let at = arrivals(period, 1_000, &late, &[100, 500, 501]);
+        assert_eq!(counted(expected, &at).iter().sum::<u64>(), 3);
+    }
+}
+
+#[test]
+fn a_gap_just_after_late_frames_is_counted() {
+    // Once the pace is learnt, a frame 0.7 of its time late, then one missed.
+    let at = arrivals(10.0, 40, &[(20, 7.0)], &[21]);
+    assert_eq!(counted(10.0, &at).iter().sum::<u64>(), 1);
+    // Four frames late, which draw the slots later, a frame on time, which brings them back at
+    // once, then one missed.
+    let late: Vec<(usize, f64)> = (20..24).map(|k| (k, 7.0)).collect();
+    let at = arrivals(10.0, 40, &late, &[25]);
+    assert_eq!(counted(10.0, &at).iter().sum::<u64>(), 1);
+}
+
+#[test]
+fn a_frame_later_than_three_quarters_of_its_time_is_taken_for_a_gap() {
+    let at = arrivals(10.0, 20, &[(10, 7.4)], &[]);
+    assert_eq!(counted(10.0, &at).iter().sum::<u64>(), 0);
+    let at = arrivals(10.0, 20, &[(10, 7.6)], &[]);
+    assert_eq!(counted(10.0, &at)[10], 1, "late past its slot");
+}
+
+#[test]
+fn a_pace_is_the_median_interval_kept_near_the_rows() {
+    let mut pace = Pace::new(0.010);
+    assert_eq!(pace.period(), 0.010, "the rows' at first");
+    for k in 0..20 {
+        pace.came(k as f64 * 0.011);
+    }
+    assert!((pace.period() - 0.011).abs() < 1e-12, "{}", pace.period());
+    pace.came(20.0 * 0.011 + 0.001);
+    assert!(
+        (pace.period() - 0.011).abs() < 1e-12,
+        "the median, not the last: {}",
+        pace.period()
+    );
+    // Intervals far longer, or shorter, than the rows say move it no further than a quarter
+    // above or a fifth below.
+    let mut slow = Pace::new(0.010);
+    let mut fast = Pace::new(0.010);
+    for k in 0..40 {
+        slow.came(k as f64 * 0.016);
+        fast.came(k as f64 * 0.006);
+    }
+    assert!((slow.period() - 0.0125).abs() < 1e-12, "{}", slow.period());
+    assert!((fast.period() - 0.008).abs() < 1e-12, "{}", fast.period());
+}
+
+#[test]
+fn a_frames_time_is_its_readout_or_its_exposure_and_its_silence_twice_that_or_the_least() {
+    let (_, camera) = opened();
+    let plan = |exposure: Duration, silence: Duration| {
+        let config = CameraConfig {
+            exposure,
+            ..small(&camera, 8)
+        };
+        let layout = Camera::capabilities(&camera).layout(&config).unwrap();
+        Plan {
+            config,
+            pool: FramePool::new(layout, 1, &HostAllocator).unwrap(),
+            row: Duration::from_micros(4),
+            roi: Rect::new(0, 0, 70, 48),
+            said: false,
+            silence,
+        }
+    };
+    let ms = Duration::from_millis;
+    let readout = Duration::from_micros(4 * 3_743);
+    for (exposure, silence, time, allowed) in [
+        (ms(1), SILENCE, readout, SILENCE),
+        (ms(100), SILENCE, ms(100), SILENCE),
+        (ms(3_000), SILENCE, ms(3_000), ms(6_000)),
+        (ms(1), ms(10), readout, readout * 2),
+    ] {
+        let plan = plan(exposure, silence);
+        assert_eq!(
+            (plan.frame_time(), plan.allowed()),
+            (time, allowed),
+            "{exposure:?}"
+        );
+    }
+}
+
+#[test]
+fn a_gap_counts_the_frames_the_camera_missed_and_says_so() {
+    let (made, camera) = opened();
+    let events = camera.subscribe();
+    let (sink, frames) = channel_sink();
+    camera.start(sink).unwrap();
+    let mut before = frames.recv_timeout(WAIT).unwrap().meta().seq;
+    made.skip(3);
+    let start = Instant::now();
+    let after = loop {
+        assert!(
+            start.elapsed() < WAIT,
+            "never a frame after the gap, saying so"
+        );
+        let frame = frames.recv_timeout(WAIT).unwrap();
+        if frame.meta().dropped_before > 0 {
+            break frame;
+        }
+        before = frame.meta().seq;
+    };
+    Camera::stop(&camera).unwrap();
+    assert_eq!(
+        (after.meta().seq, after.meta().dropped_before),
+        (before + 4, 3),
+        "numbered as the camera made them"
+    );
+    let missed: Vec<CameraEvent> = said(&events)
+        .into_iter()
+        .filter(|e| matches!(e, CameraEvent::Dropped { .. }))
+        .collect();
+    assert_eq!(
+        missed,
+        [CameraEvent::Dropped {
+            count: 3,
+            reason: DropReason::Missed
+        }]
+    );
+}
+
+/// The message of a made-up camera gone silent, [`opened`] and taken to be after `least`.
+fn silent(made: &Made, least: Duration) -> String {
+    let allowed = (made.frame_time() * 2).max(least);
+    format!("the camera sent no frame in {allowed:?}: it has gone silent")
+}
+
+#[test]
+fn a_camera_gone_silent_is_aborted_its_stream_ended_and_said() {
+    let least = Duration::from_millis(50);
+    let (made, camera) = opened();
+    let camera = camera.with_silence(least);
+    let events = camera.subscribe();
+    let (sink, frames) = channel_sink();
+    camera.start(sink).unwrap();
+    frames.recv_timeout(WAIT).unwrap();
+    made.hold();
+    wait_for("the stream ended", || !camera.is_streaming());
+    assert!(!made.capturing(), "the capture stopped");
+    assert!(made.aborts() > 0, "the wait aborted");
+    let seen = said(&events);
+    assert!(
+        seen.contains(&CameraEvent::Error {
+            kind: ErrorKind::Hardware,
+            message: silent(&made, least),
+        }),
+        "{seen:?}"
+    );
+    assert_eq!(seen.last(), Some(&CameraEvent::Stopped));
+    // Once it sends again, it streams again.
+    made.release();
+    let (sink, frames) = channel_sink();
+    camera.start(sink).unwrap();
+    frames.recv_timeout(WAIT).unwrap();
+    Camera::stop(&camera).unwrap();
+}
+
+#[test]
+fn a_camera_silent_from_its_start_is_given_a_frames_time_more() {
+    let least = Duration::from_millis(50);
+    let (made, camera) = opened();
+    let camera = camera.with_silence(least);
+    let events = camera.subscribe();
+    made.hold();
+    let (sink, _frames) = channel_sink();
+    let start = Instant::now();
+    camera.start(sink).unwrap();
+    wait_for("the stream ended", || !camera.is_streaming());
+    let first = (made.frame_time() * 2).max(least) + made.frame_time();
+    assert!(start.elapsed() >= first, "{:?}", start.elapsed());
+    assert!(said(&events).contains(&CameraEvent::Error {
+        kind: ErrorKind::Hardware,
+        message: silent(&made, least),
+    }));
+}
+
+#[test]
+fn a_streams_watchdog_says_nothing_while_frames_come() {
+    let least = Duration::from_millis(50);
+    let (made, camera) = opened();
+    let camera = camera.with_silence(least);
+    let events = camera.subscribe();
+    let (sink, frames) = channel_sink();
+    camera.start(sink).unwrap();
+    // Frames come every millisecond, for longer than the camera may be silent.
+    let start = Instant::now();
+    while start.elapsed() < least * 4 {
+        frames.recv_timeout(WAIT).unwrap();
+    }
+    assert!(camera.is_streaming());
+    let aborts = made.aborts();
+    Camera::stop(&camera).unwrap();
+    assert_eq!(aborts, 0, "nothing aborted before the stop");
+    // A slow receiver may make the pool drop frames, but nothing goes wrong.
+    let seen = said(&events);
+    assert!(
+        !seen.iter().any(|e| matches!(e, CameraEvent::Error { .. })),
+        "{seen:?}"
+    );
+}
+
+#[test]
+fn a_broken_frame_is_dropped_and_said_and_a_dark_one_isnt() {
+    for (bits, full) in [(8, 255), (16, 65_535)] {
+        let (made, camera) = opened();
+        camera.configure(&small(&camera, bits)).unwrap();
+        let events = camera.subscribe();
+        made.show(Some(Shows::Broken));
+        let (sink, frames) = channel_sink();
+        camera.start(sink).unwrap();
+        let mut broken = 0;
+        wait_for("three broken frames dropped", || {
+            for event in events.try_iter() {
+                match event {
+                    CameraEvent::Dropped { count, reason } => {
+                        assert_eq!(reason, DropReason::Broken);
+                        broken += count;
+                    }
+                    CameraEvent::Started => {}
+                    other => panic!("{other:?}"),
+                }
+            }
+            broken >= 3
+        });
+        assert!(frames.try_recv().is_err(), "no broken frame delivered");
+        // Its green missing on all but its first row of cells: read on every row of this small
+        // frame, it is broken too.
+        made.show(Some(Shows::PartlyBroken));
+        wait_for("a partly broken frame dropped", || {
+            events.try_iter().any(|e| {
+                e == CameraEvent::Dropped {
+                    count: 1,
+                    reason: DropReason::Broken,
+                }
+            })
+        });
+        assert!(frames.try_recv().is_err(), "no broken frame delivered");
+        made.show(Some(Shows::Dark));
+        let dark = frames.recv_timeout(WAIT).unwrap();
+        Camera::stop(&camera).unwrap();
+        assert_eq!(
+            (
+                sample(&dark, 0, 0),
+                sample(&dark, 1, 0),
+                sample(&dark, 0, 1)
+            ),
+            (full / 100, 0, 0),
+            "{bits} bits: too dark to tell, so delivered"
+        );
+        assert!(
+            dark.meta().dropped_before >= 3,
+            "the broken frames before it"
+        );
+        assert_eq!(dark.meta().black_level, BLACK);
+    }
 }
