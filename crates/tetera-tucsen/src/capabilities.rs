@@ -68,6 +68,15 @@ pub fn rate(exposure_ms: &PropertyRange) -> Option<f64> {
     (row.is_finite() && row > 0.0).then(|| 1e3 / (ROWS_A_FRAME * row))
 }
 
+/// A row's time, from the exposure's range there: its step, in ms. None if the step isn't a
+/// time.
+pub fn row(exposure_ms: &PropertyRange) -> Option<std::time::Duration> {
+    let row = exposure_ms.step;
+    (row.is_finite() && row > 0.0)
+        .then(|| std::time::Duration::try_from_secs_f64(row / 1e3).ok())
+        .flatten()
+}
+
 /// A mode's ranges at a depth.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Ranges {

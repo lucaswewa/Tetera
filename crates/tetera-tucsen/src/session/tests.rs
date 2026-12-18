@@ -144,6 +144,8 @@ impl Sdk for Fake {
     fn stop(&self, _: Handle) -> Result<()> {
         Ok(())
     }
+
+    fn abort(&self, _: Handle) {}
 }
 
 /// What the probe says of `sdk`'s camera, and a run of `frames` frames; the camera closed
@@ -316,6 +318,28 @@ fn a_capture_stopped_early_skips_the_frames_it_recorded_after() {
     assert!(
         replay.finished(),
         "the rest of the capture was skipped at its stop"
+    );
+}
+
+#[test]
+fn a_wait_after_its_captures_stop_is_refused_at_once_not_held() {
+    let recorder = Recorder::new(Arc::new(Fake::default()), None, "stopped", vec![]);
+    let camera = recorder.open(0).unwrap();
+    recorder.start(camera, Format::Raw).unwrap();
+    recorder.wait(camera, 1_000, &mut |_, _| {}).unwrap();
+    recorder.stop(camera).unwrap();
+    let replay = Replay::parse(&recorder.text()).unwrap();
+    let camera = replay.open(0).unwrap();
+    replay.start(camera, Format::Raw).unwrap();
+    replay.wait(camera, 1_000, &mut |_, _| {}).unwrap();
+    replay.stop(camera).unwrap();
+    // Held, as a capture's would be, it would wait for an abort no stream will send.
+    let e = replay.wait(camera, 1_000, &mut |_, _| {}).unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::InvalidArgument);
+    assert!(
+        e.message().contains("ended after its 4 calls"),
+        "{}",
+        e.message()
     );
 }
 

@@ -21,6 +21,7 @@ let replay = tetera_tucsen::session::Replay::load(Path::new("tests/sessions/prob
 - **The camera opened by Tetera's driver,** `driver::Tucsen::open` (P5.03a′): each setting the camera offers set as Tetera says and read back, its processing off and linear and the rest at the camera's own defaults, so nothing is left to the profile the SDK keeps of the camera's last settings; one that doesn't hold refuses the open, by name, and one the camera doesn't offer is passed over (`settings`, [ADR-0046](../../docs/adr/0046-the-tucsen-driver.md)). The camera is named by its USB ids: the Linux SDK gives no text for its model.
 - **What the camera can do,** read at open, before the settings (P5.03a″, `capabilities`): its modes by the SDK's texts of their sizes; the exposure's and the gain's ranges in each mode at each depth, the mode and depth put back; and each mode's rate at each depth from its rows' time, the exposure's step, as the SDK gives none and slows the readout for a slower USB link. As `tetera-hal`'s `CameraCapabilities`, whose span of each is the part every mode takes, with each mode's own ranges beside it. A mode of a size Tetera doesn't know is refused.
 - **The camera configured** (P5.03a‴, `configure`): its mode, depth, ROI, exposure and gain, checked against the capabilities and the gain's step before the SDK is called; set in that order, the mode before what it bounds, each read back; one that doesn't hold refuses the configuration by its name, and the camera is set back. `Tucsen::config` gives the configuration as asked.
+- **Frames** (P5.03b, `stream`): `Tucsen` is `tetera-hal`'s `Camera`. A stream's thread waits for each frame, copies it into a frame of the configuration's pool, laid out as the HAL says, 8 bits widened to 16-bit words, numbers it and times it on Tetera's clock, its exposure ended a readout before it came. The SDK's wait holds until a frame comes, whatever its timeout, so `stop` aborts it until the thread has ended; once `stop` returns, no frame reaches the sink. A snap is a stream of one frame. The HAL's contract holds on the camera and on `tests/sessions/contract.jsonl`.
 - **The camera in WSL,** in `device`: found in `/sys/bus/usb/devices` by its ids, `5453:ec0b`, with its bus, address and speed; its node in `/dev/bus/usb`, and whether it opens for this user. `cargo xtask doctor` reports both, the SDK and its configuration, each with what to do.
 - **The probe's measures** are apart from the SDK, in `measure`: the intervals' median, 99th percentile and most; gaps, an interval over 1.5 medians, and the frames they stand for; broken frames, their green sites under a quarter of their red and blue sites'; and the checkerboard's edges, for each mode's field.
 
@@ -41,7 +42,7 @@ cargo run --release -p tetera-tucsen --example probe -- --frames 60 --record cra
 cargo run -p tetera-tucsen --example probe -- --replay crates/tetera-tucsen/tests/sessions/probe.jsonl
 ```
 
-The camera opened by Tetera's driver, its capabilities, then each setting printed as the open found and left it (the SDK's profile kept in `target/tucsen-cameras`); `--mode N`, `--bits N`, `--exposure MS`, `--gain G` and `--roi X,Y,WIDTH,HEIGHT` configure it, and print each setting read back; `--record PATH` and `--replay PATH` as the probe's; and `--smoke` configures it as below, or without the camera replays the crate's `tests/sessions/configured.jsonl`:
+The camera opened by Tetera's driver, its capabilities, then each setting printed as the open found and left it (the SDK's profile kept in `target/tucsen-cameras`); `--mode N`, `--bits N`, `--exposure MS`, `--gain G` and `--roi X,Y,WIDTH,HEIGHT` configure it, and print each setting read back; `--frames N` streams N frames, printing each's number, size and times; `--contract` checks `tetera-hal`'s contract on it; `--record PATH` and `--replay PATH` as the probe's; and `--smoke` configures it as below, or without the camera replays the crate's `tests/sessions/configured.jsonl`:
 
 ```bash
 cargo run --release -p tetera-tucsen --example cameras
@@ -49,6 +50,14 @@ cargo run --release -p tetera-tucsen --example cameras
 
 ```bash
 cargo run --release -p tetera-tucsen --example cameras -- --mode 2 --bits 8 --exposure 5 --gain 10 --roi 0,0,912,608
+```
+
+```bash
+cargo run --release -p tetera-tucsen --example cameras -- --mode 2 --bits 8 --exposure 5 --roi 0,0,912,608 --frames 10
+```
+
+```bash
+cargo run --release -p tetera-tucsen --example cameras -- --contract --record crates/tetera-tucsen/tests/sessions/contract.jsonl
 ```
 
 ```bash

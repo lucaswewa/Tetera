@@ -1,7 +1,8 @@
 //! The camera opened by Tetera's driver (P5.03a′): what it can do, read at open (P5.03a″), then
 //! each setting it offers printed as the open found it and left it, and those it doesn't offer,
 //! so nothing is left to what the SDK remembers; then, if asked, configured (P5.03a‴), and
-//! each setting printed as it reads back.
+//! each setting printed as it reads back; then, if asked, frames streamed (P5.03b), or the
+//! HAL's contract checked on it.
 //!
 //! Run it with `cargo run --release -p tetera-tucsen --example cameras -- [options]`, the
 //! camera attached to WSL and the kit under `~/sdk/tucam`, or where `TETERA_TUCSEN_SDK` says.
@@ -9,6 +10,9 @@
 //!
 //! - `--mode N`, `--bits N`, `--exposure MS`, `--gain G`, `--roi X,Y,WIDTH,HEIGHT`: the
 //!   camera configured as the open left it but for these.
+//! - `--frames N`: N frames streamed, each's number, size and times printed, and what the
+//!   camera said meanwhile.
+//! - `--contract`: `tetera-hal`'s contract for a camera, each of its checks on the camera.
 //! - `--record PATH`: the session, its calls and answers, written to `PATH`.
 //! - `--replay PATH`: the session at `PATH` played back, without the camera.
 //! - `--smoke`: configured as `--mode 2 --bits 8 --exposure 5 --gain 10 --roi 0,0,912,608`,
@@ -19,7 +23,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tetera_core::{Error, Rect, Result};
-use tetera_hal::camera::CameraConfig;
+use tetera_hal::camera::{Camera, CameraConfig};
+use tetera_hal::contract::camera as contract;
 use tetera_tucsen::capabilities::{Capabilities, MICHROME_20};
 use tetera_tucsen::configure;
 use tetera_tucsen::driver::Tucsen;
@@ -38,6 +43,8 @@ struct Options {
     exposure_ms: Option<f64>,
     gain: Option<f64>,
     roi: Option<Rect>,
+    frames: Option<u32>,
+    contract: bool,
 }
 
 impl Options {
@@ -59,10 +66,13 @@ impl Options {
                 "--exposure" => options.exposure_ms = Some(number(arg, value()?)?),
                 "--gain" => options.gain = Some(number(arg, value()?)?),
                 "--roi" => options.roi = Some(rect(value()?)?),
+                "--frames" => options.frames = Some(number(arg, value()?)?),
+                "--contract" => options.contract = true,
                 other => {
                     return Err(Error::invalid_argument(format!(
                         "no option {other}: --mode N, --bits N, --exposure MS, --gain G, --roi \
-                         X,Y,WIDTH,HEIGHT, --record PATH, --replay PATH or --smoke"
+                         X,Y,WIDTH,HEIGHT, --frames N, --contract, --record PATH, --replay \
+                         PATH or --smoke"
                     )));
                 }
             }
@@ -75,6 +85,12 @@ impl Options {
                 options.gain,
             ) = (Some(2), Some(8), Some(5.0), Some(10.0));
             options.roi = Some(Rect::new(0, 0, 912, 608));
+        }
+        if options.contract && (options.configures() || options.frames.is_some()) {
+            return Err(Error::invalid_argument(
+                "the contract configures the camera, and streams, as it checks them: --contract \
+                 goes alone",
+            ));
         }
         if options.record.is_some() && options.replay.is_some() {
             return Err(Error::invalid_argument(
@@ -91,6 +107,27 @@ impl Options {
             || self.exposure_ms.is_some()
             || self.gain.is_some()
             || self.roi.is_some()
+    }
+
+    /// What a session of it holds, for people.
+    fn about(&self) -> String {
+        if self.contract {
+            return "the HAL's contract, each check on the camera".to_string();
+        }
+        let mut done = vec!["the camera opened"];
+        if self.configures() {
+            done.push("configured");
+        }
+        if self.frames.is_some() {
+            done.push("streamed");
+        }
+        match done.split_last() {
+            Some((last, [first, rest @ ..])) if !rest.is_empty() => {
+                format!("{first}, {}, and {last}", rest.join(", "))
+            }
+            Some((last, [first])) => format!("{first} and {last}"),
+            _ => done.join(""),
+        }
     }
 
     /// `config` but for what it asks.
@@ -193,6 +230,80 @@ fn describe(capabilities: &Capabilities) -> Vec<String> {
     lines
 }
 
+/// `count` frames streamed from `camera`, each printed as it came, then what the camera said.
+fn stream(camera: &Tucsen, count: u32) -> Result<()> {
+    let events = camera.subscribe();
+    let (sink, frames) = contract::channel_sink();
+    let began = Instant::now();
+    camera.start(sink)?;
+    let mut first = None;
+    for _ in 0..count {
+        let frame = frames
+            .recv_timeout(Duration::from_secs(10))
+            .map_err(|_| Error::timeout("no frame came in 10 s"))?;
+        let came = began.elapsed();
+        let meta = frame.meta();
+        let first = *first.get_or_insert(meta.exposure_start);
+        let at = |t: tetera_core::Timestamp| t.saturating_since(first).as_secs_f64() * 1e3;
+        println!(
+            "  frame {}: {} × {}, exposed from {:.1} to {:.1} ms, came {:.0} ms after the start, \
+             {} dropped before it",
+            meta.seq,
+            frame.layout().width,
+            frame.layout().height,
+            at(meta.exposure_start),
+            at(meta.exposure_end),
+            came.as_secs_f64() * 1e3,
+            meta.dropped_before
+        );
+    }
+    Camera::stop(camera)?;
+    let said: Vec<String> = events.try_iter().map(|e| format!("{e:?}")).collect();
+    println!("The camera said: {}.", said.join(", "));
+    Ok(())
+}
+
+/// One of the contract's checks.
+type Check = fn(&dyn Camera);
+
+/// `tetera-hal`'s contract for a camera, each of its checks on `camera`, said as it passes.
+fn check(camera: &Tucsen) {
+    let checks: [(&str, Check); 7] = [
+        (
+            "its capabilities are sound",
+            contract::capabilities_are_sound,
+        ),
+        (
+            "configurations round-trip",
+            contract::configurations_round_trip,
+        ),
+        (
+            "bad configurations are refused",
+            contract::bad_configurations_are_refused,
+        ),
+        (
+            "a snap is the configured frame",
+            contract::a_snap_is_the_configured_frame,
+        ),
+        (
+            "a stream runs in order and stops dead",
+            contract::a_stream_runs_in_order_and_stops_dead,
+        ),
+        (
+            "stopping a camera not streaming does nothing",
+            contract::stopping_a_camera_not_streaming_does_nothing,
+        ),
+        (
+            "a software trigger gives one frame each, if it has one",
+            contract::a_software_trigger_gives_one_frame_each,
+        ),
+    ];
+    for (name, check) in checks {
+        check(camera);
+        println!("  {name}: held");
+    }
+}
+
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut options = Options::parse(&args)?;
@@ -230,11 +341,7 @@ fn main() -> Result<()> {
                 let r = Arc::new(Recorder::new(
                     kit,
                     sdk::version(&dir),
-                    if options.configures() {
-                        "the camera opened and configured"
-                    } else {
-                        "the camera opened"
-                    },
+                    options.about(),
                     Vec::new(),
                 ));
                 recorder = Some(r.clone());
@@ -284,6 +391,14 @@ fn main() -> Result<()> {
             println!("  {read}");
         }
         println!("  the ROI: {}", configure::text(&done.roi));
+    }
+    if let Some(count) = options.frames {
+        println!("Streamed {count} frames:");
+        stream(&camera, count)?;
+    }
+    if options.contract {
+        println!("The HAL's contract, each check on the camera:");
+        check(&camera);
     }
     drop(camera);
     if let (Some(recorder), Some(path)) = (recorder, &options.record) {

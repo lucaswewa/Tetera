@@ -16,7 +16,8 @@ use libloading::os::unix::{Library, RTLD_GLOBAL, RTLD_NOW};
 use std::collections::BTreeMap;
 use std::ffi::{CString, c_char, c_void};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError, Weak};
+use std::time::Duration;
 use tetera_core::{Error, Result};
 
 /// `TUCAM_INIT`.
@@ -74,6 +75,9 @@ struct RawFrame {
     buffer: *mut u8,
 }
 
+/// How often a capture being stopped is aborted again, while a wait holds on.
+const ABORT_AGAIN: Duration = Duration::from_millis(10);
+
 const _: () = assert!(std::mem::size_of::<RawFrame>() == 56);
 const _: () = assert!(std::mem::offset_of!(RawFrame, buffer) == 48);
 const _: () = assert!(std::mem::size_of::<ValueText>() == 32);
@@ -118,6 +122,7 @@ struct Calls {
     wait: WaitFn,
     start: StartFn,
     stop: HandleFn,
+    abort: HandleFn,
 }
 
 /// The kit's two libraries, loaded, and their calls: once a process, never unloaded.
@@ -216,6 +221,7 @@ fn loaded(dir: &Path) -> Result<&'static Loaded> {
             )?,
             start: call(&library, "_Z15TUCAM_Cap_StartP9_tagTUCAMj")?,
             stop: call(&library, "_Z14TUCAM_Cap_StopP9_tagTUCAM")?,
+            abort: call(&library, "_Z19TUCAM_Buf_AbortWaitP9_tagTUCAM")?,
         }
     };
     let loaded: &'static Loaded = Box::leak(Box::new(Loaded {
@@ -346,6 +352,9 @@ impl<T> Opened<T> {
 struct Camera {
     pointer: Pointer,
     frame: Mutex<Option<Box<Slot>>>,
+    /// Whether its capture runs: held while it starts, and stops, so an abort never comes
+    /// between. Taken after `frame`, never before.
+    running: Mutex<bool>,
 }
 
 /// The SDK's pointer for a camera.
@@ -438,13 +447,39 @@ impl Kit {
 
     /// Stops a camera's capture, if one runs, and releases its buffer.
     fn stop_camera(&self, camera: &Camera) {
-        if lock(&camera.frame).take().is_some() {
+        // A wait in progress holds the frame's lock until a frame comes, or it is aborted.
+        let mut slot = loop {
+            match camera.frame.try_lock() {
+                Ok(slot) => break slot,
+                Err(TryLockError::Poisoned(p)) => break p.into_inner(),
+                Err(TryLockError::WouldBlock) => {
+                    self.abort_camera(camera);
+                    std::thread::sleep(ABORT_AGAIN);
+                }
+            }
+        };
+        let mut running = lock(&camera.running);
+        if slot.take().is_some() {
             // SAFETY: the camera is open and its capture running; holding its frame's lock,
-            // no wait is in progress. Stopping, then releasing, is the header's order.
+            // no wait is in progress, and holding `running`, no abort. Stopping, then
+            // releasing, is the header's order.
             unsafe {
                 let _ = (self.loaded.calls.stop)(camera.pointer.0);
                 let _ = (self.loaded.calls.buf_release)(camera.pointer.0);
             }
+        }
+        *running = false;
+    }
+
+    /// Interrupts a wait in progress on the camera, if its capture runs.
+    fn abort_camera(&self, camera: &Camera) {
+        let running = lock(&camera.running);
+        if *running {
+            // SAFETY: the camera is open and its capture running, and holding `running`, it
+            // isn't starting or stopping: the header's `TUCAM_Buf_AbortWait` is for a wait in
+            // progress on another thread, as Tucsen's sample calls it, and does nothing
+            // without one.
+            let _ = unsafe { (self.loaded.calls.abort)(camera.pointer.0) };
         }
     }
 }
@@ -500,6 +535,7 @@ impl Sdk for Kit {
             Ok(Arc::new(Camera {
                 pointer: Pointer(open.handle),
                 frame: Mutex::new(None),
+                running: Mutex::new(false),
             }))
         })
     }
@@ -646,6 +682,7 @@ impl Sdk for Kit {
             return Err(e);
         }
         *slot = Some(frame);
+        *lock(&camera.running) = true;
         Ok(())
     }
 
@@ -696,6 +733,12 @@ impl Sdk for Kit {
         let camera = self.camera(camera)?;
         self.stop_camera(&camera);
         Ok(())
+    }
+
+    fn abort(&self, camera: Handle) {
+        if let Ok(camera) = self.camera(camera) {
+            self.abort_camera(&camera);
+        }
     }
 }
 

@@ -12,12 +12,16 @@
 //!   frames run out skips the rest, as the camera would make them for no one.
 //! - **Calls are recorded in the order they finish,** so a session of one thread's calls
 //!   replays as it was made.
+//! - **An abort is a signal, not a call** (P5.03b): recorded nowhere, it ends a replay's wait
+//!   in progress as it ended the camera's. A wait the recording aborted, or one it never made,
+//!   as its capture was stopped first, holds until an abort; a frame's wait ends early at one.
 
 use crate::sdk::{CapabilityRange, Format, FrameInfo, Handle, PropertyRange, Roi, Sdk};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use tetera_core::{Error, ErrorKind, Result};
 
@@ -489,6 +493,10 @@ impl Sdk for Recorder {
         );
         result
     }
+
+    fn abort(&self, camera: Handle) {
+        self.inner.abort(camera);
+    }
 }
 
 /// Where a [`Replay`] is.
@@ -496,6 +504,8 @@ struct State {
     entries: Vec<Entry>,
     next: usize,
     started: BTreeMap<Handle, Instant>,
+    // Each camera whose capture was aborted since it started.
+    aborted: BTreeSet<Handle>,
     // Each frame size's two patterns, drawn once.
     patterns: Vec<(FrameInfo, [Arc<Vec<u8>>; 2])>,
 }
@@ -505,6 +515,8 @@ struct State {
 pub struct Replay {
     header: Header,
     state: Mutex<State>,
+    // Told of each abort, and each frame's time.
+    changed: Condvar,
 }
 
 impl std::fmt::Debug for Replay {
@@ -547,8 +559,10 @@ impl Replay {
                 entries,
                 next: 0,
                 started: BTreeMap::new(),
+                aborted: BTreeSet::new(),
                 patterns: Vec::new(),
             }),
+            changed: Condvar::new(),
         })
     }
 
@@ -583,8 +597,17 @@ impl Replay {
         state.next == state.entries.len()
     }
 
-    /// The session's answer to `call`, which must be its next, or a refusal naming both.
+    /// The session's answer to `call`, which must be its next, or a refusal naming both; an
+    /// error the SDK answered, returned as one.
     fn answer(&self, call: Call) -> Result<Answer> {
+        match self.next(call)? {
+            Answer::Error { kind, message } => Err(Error::new(kind, message)),
+            answer => Ok(answer),
+        }
+    }
+
+    /// The session's answer to `call`, as recorded, or a refusal naming both.
+    fn next(&self, call: Call) -> Result<Answer> {
         let mut state = lock(&self.state);
         if let Call::Stop { camera } = call {
             // The camera made the frames recorded after this point for no one.
@@ -613,13 +636,46 @@ impl Replay {
         }
         let answer = entry.answer.clone();
         state.next += 1;
-        if let (Call::Start { camera, .. }, Answer::Done) = (&call, &answer) {
-            state.started.insert(*camera, Instant::now());
+        match (&call, &answer) {
+            (Call::Start { camera, .. }, Answer::Done) => {
+                state.started.insert(*camera, Instant::now());
+                state.aborted.remove(camera);
+            }
+            (Call::Stop { camera }, _) => {
+                state.started.remove(camera);
+                state.aborted.remove(camera);
+            }
+            _ => {}
         }
-        match answer {
-            Answer::Error { kind, message } => Err(Error::new(kind, message)),
-            answer => Ok(answer),
+        Ok(answer)
+    }
+
+    /// Holds a wait until its camera's capture is aborted, then answers it as the SDK does:
+    /// with `message`, as recorded, or the kit's. A wait held [`HOLD`] without an abort is
+    /// refused as a session that doesn't fit its driver, not as a timeout, which a stream waits
+    /// past: the test fails rather than hangs.
+    fn held(
+        &self,
+        mut state: MutexGuard<'_, State>,
+        camera: Handle,
+        message: Option<String>,
+    ) -> Result<()> {
+        let until = Instant::now() + HOLD;
+        while !state.aborted.contains(&camera) {
+            let now = Instant::now();
+            if now >= until {
+                return Err(Error::invalid_argument(format!(
+                    "the session's wait for a frame held {HOLD:?} without an abort: a wait \
+                     past its recorded frames, or one it recorded aborted, holds until one"
+                )));
+            }
+            state = self
+                .changed
+                .wait_timeout(state, until - now)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
         }
+        Err(message.map_or_else(aborted, |m| Error::new(ErrorKind::Cancelled, m)))
     }
 
     /// The pattern of a frame of `info`'s sizes, for `seed`.
@@ -843,27 +899,76 @@ impl Sdk for Replay {
         timeout_ms: i32,
         frame: &mut dyn FnMut(FrameInfo, &[u8]),
     ) -> Result<()> {
-        let answer = self.answer(Call::Wait { camera, timeout_ms })?;
-        let (info, seed, at_us) = expect(answer, "a frame", |a| match a {
-            Answer::Frame { info, seed, at_us } => Some((info, seed, at_us)),
-            _ => None,
-        })?;
-        // Drawn first, so the time it takes doesn't make the frame late.
-        let data = self.pattern(info, seed);
-        let started = lock(&self.state).started.get(&camera).copied();
-        if let Some(due) = started.map(|s| s + Duration::from_micros(at_us)) {
-            // The camera lent this frame no sooner: neither does its replay.
-            let now = Instant::now();
-            if due > now {
-                std::thread::sleep(due - now);
+        let call = Call::Wait { camera, timeout_ms };
+        {
+            let state = lock(&self.state);
+            let next = state.entries.get(state.next).map(|e| &e.call);
+            if next != Some(&call) && state.started.contains_key(&camera) {
+                // One the recording didn't make, its capture stopped first: as the camera's
+                // would, it holds until the stop aborts it.
+                return self.held(state, camera, None);
             }
         }
+        let (info, seed, at_us) = match self.next(call)? {
+            Answer::Frame { info, seed, at_us } => (info, seed, at_us),
+            Answer::Error {
+                kind: ErrorKind::Cancelled,
+                message,
+            } => return self.held(lock(&self.state), camera, Some(message)),
+            Answer::Error { kind, message } => return Err(Error::new(kind, message)),
+            answer => return expect(answer, "a frame", |_| None::<()>),
+        };
+        // Drawn first, so the time it takes doesn't make the frame late.
+        let data = self.pattern(info, seed);
+        let mut state = lock(&self.state);
+        if let Some(due) = state
+            .started
+            .get(&camera)
+            .map(|s| *s + Duration::from_micros(at_us))
+        {
+            // The camera lent this frame no sooner: neither does its replay, unless an abort
+            // comes first.
+            loop {
+                if state.aborted.contains(&camera) {
+                    return Err(aborted());
+                }
+                let now = Instant::now();
+                if now >= due {
+                    break;
+                }
+                state = self
+                    .changed
+                    .wait_timeout(state, due - now)
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .0;
+            }
+        }
+        drop(state);
         frame(info, &data);
         Ok(())
     }
 
     fn stop(&self, camera: Handle) -> Result<()> {
         done(self.answer(Call::Stop { camera })?)
+    }
+
+    fn abort(&self, camera: Handle) {
+        let mut state = lock(&self.state);
+        if state.started.contains_key(&camera) {
+            state.aborted.insert(camera);
+            self.changed.notify_all();
+        }
+    }
+}
+
+/// How long a replay's wait holds for an abort before it is refused.
+pub const HOLD: Duration = Duration::from_secs(30);
+
+/// A wait's answer when it is aborted, as the kit gives it.
+fn aborted() -> Error {
+    match crate::sdk::Code(0x8000_0207).check("TUCAM_Buf_WaitForFrame") {
+        Err(e) => e,
+        Ok(()) => Error::new(ErrorKind::Cancelled, "aborted"),
     }
 }
 

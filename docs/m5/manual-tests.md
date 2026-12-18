@@ -209,3 +209,33 @@ TETERA_TUCSEN=1 cargo test -p tetera-tucsen --test driver each_mode_and_depth_co
 - [ ] The session played back configures the same, without the camera.
 - [ ] The test on the camera passes: each mode at each depth configured and read back, and three refusals that call nothing.
 - [ ] Without `TETERA_TUCSEN`, `cargo run -p tetera-tucsen --example cameras -- --smoke` plays back the crate's session of Try it's configuration.
+
+## P5.03b: Frames from the MIChrome 20
+
+The camera attached to WSL, the kit under `~/sdk/tucam`. Frames streamed from it, the HAL's contract checked on it and recorded, the session played back, and the camera's tests, a long exposure's stop among them:
+
+```bash
+cargo run --release -p tetera-tucsen --example cameras -- --mode 2 --bits 8 --exposure 5 --roi 0,0,912,608 --frames 10
+```
+
+```bash
+cargo run --release -p tetera-tucsen --example cameras -- --mode 0 --bits 16 --exposure 30 --frames 5
+```
+
+```bash
+cargo run --release -p tetera-tucsen --example cameras -- --contract --record target/tucsen-cameras/contract.jsonl
+```
+
+```bash
+cargo run -p tetera-tucsen --example cameras -- --contract --replay target/tucsen-cameras/contract.jsonl
+```
+
+```bash
+TETERA_TUCSEN=1 cargo test --release -p tetera-tucsen --test frames
+```
+
+- [ ] Ten frames of 912 × 608 in mode 2 come numbered in order, a frame's time apart, each exposed 5 ms, none dropped; the camera says it started and stopped.
+- [ ] Five frames of 5472 × 3648 at 16 bits come in mode 0, as fast as the link allows.
+- [ ] Each of the contract's checks holds on the camera, and the session played back holds them again, without it.
+- [ ] The camera's tests pass: the contract, a camera opened for each check; a stop during a 3 s exposure returning in under a second, before a frame and after one; and the contract's checks recorded and played back.
+- [ ] Without `TETERA_TUCSEN`, `cargo test -p tetera-tucsen --test frames` plays back the crate's session of the contract.
