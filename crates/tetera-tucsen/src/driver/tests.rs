@@ -109,3 +109,59 @@ fn a_camera_whose_capabilities_cant_be_read_is_closed_again() {
     assert_eq!(made.closes(), 1);
     assert_eq!(made.sets(), [], "nothing set before the capabilities");
 }
+
+#[test]
+fn the_made_up_camera_unplugged_holds_its_wait_answers_its_old_handle_and_opens_after_a_restart() {
+    // As P5.03c's survey found the MIChrome 20.
+    let made = Arc::new(Made::left());
+    let at = |address| Some(crate::sdk::UsbAddress { bus: 2, address });
+    assert_eq!(made.device(), at(3));
+    let camera = made.open(0).unwrap();
+    made.start(camera, crate::sdk::Format::Raw).unwrap();
+    made.wait(camera, 1_000, &mut |_, _| {}).unwrap();
+    made.unplug();
+    assert_eq!(made.device(), None);
+    let held = {
+        let made = made.clone();
+        std::thread::spawn(move || made.wait(camera, 1_000, &mut |_, _| {}))
+    };
+    while !made.waiting() {
+        std::thread::yield_now();
+    }
+    made.plug();
+    assert_eq!(made.device(), at(4), "at another address");
+    assert!(
+        made.waiting(),
+        "plugged in again, its old capture still sends nothing"
+    );
+    made.abort(camera);
+    let e = held.join().unwrap().unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::Cancelled);
+    // Its old handle answers as if it were there.
+    assert_eq!(
+        made.info(camera, crate::sdk::info::VENDOR).unwrap().0,
+        0x5453
+    );
+    made.stop(camera).unwrap();
+    let e = made.restart().unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::Busy, "not while a camera is open");
+    made.close(camera).unwrap();
+    let e = made.open(0).unwrap_err();
+    assert!(e.message().contains("FAILOPEN_CAMERA"), "{}", e.message());
+    // Unplugged again, a restart finds none; plugged in, one, which opens and streams.
+    made.unplug();
+    assert_eq!(made.restart().unwrap(), 0);
+    assert_eq!(made.cameras(), 0);
+    assert_eq!(made.open(0).unwrap_err().kind(), ErrorKind::NotFound);
+    made.plug();
+    assert_eq!(
+        made.open(0).unwrap_err().kind(),
+        ErrorKind::NotFound,
+        "the SDK found none at its last restart, as the kit's"
+    );
+    assert_eq!(made.restart().unwrap(), 1);
+    assert_eq!(made.restarts(), 2, "the one refused not made");
+    let camera = Tucsen::open(made.clone(), 0).unwrap();
+    camera.snap(Duration::from_secs(5)).unwrap();
+    assert_eq!(made.device(), at(5));
+}

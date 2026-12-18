@@ -17,6 +17,9 @@ struct Fake {
     mode: AtomicI32,
     bits: AtomicI32,
     exposure: AtomicU64,
+    /// Where it is plugged in.
+    plugged: Mutex<Option<UsbAddress>>,
+    restarts: AtomicU32,
 }
 
 impl Default for Fake {
@@ -30,6 +33,8 @@ impl Default for Fake {
             mode: AtomicI32::new(2),
             bits: AtomicI32::new(8),
             exposure: AtomicU64::new(0),
+            plugged: Mutex::new(Some(UsbAddress { bus: 2, address: 3 })),
+            restarts: AtomicU32::new(0),
         }
     }
 }
@@ -40,6 +45,16 @@ const SIZES: [(u16, u16); 3] = [(192, 128), (96, 64), (64, 48)];
 impl Sdk for Fake {
     fn cameras(&self) -> u32 {
         2
+    }
+    /// Finds one camera fewer each time, and none at the third.
+    fn restart(&self) -> Result<u32> {
+        match self.restarts.fetch_add(1, Ordering::Relaxed) {
+            n @ 0..2 => Ok(1 - n),
+            _ => Err(Error::hardware("TUCAM_Api_Init returned 0x80000000")),
+        }
+    }
+    fn device(&self) -> Option<UsbAddress> {
+        *self.plugged.lock().unwrap()
     }
     fn open(&self, index: u32) -> Result<Handle> {
         match index {
@@ -603,4 +618,148 @@ fn a_float_replays_to_the_bit() {
         (row.to_bits(), row.to_bits())
     );
     assert!(replay.finished());
+}
+
+/// The lines of `text` that are device signals, by their place after the header.
+fn signals(text: &str) -> Vec<(usize, String)> {
+    text.lines()
+        .skip(1)
+        .enumerate()
+        .filter(|(_, l)| l.contains(r#""signal":"device""#))
+        .map(|(n, l)| (n, l.to_string()))
+        .collect()
+}
+
+#[test]
+fn a_device_is_recorded_only_when_it_changes_after_the_calls_before_it() {
+    let fake = Arc::new(Fake::default());
+    let recorder = Recorder::new(fake.clone(), None, "unplugged", vec![]);
+    let at = |address| Some(UsbAddress { bus: 2, address });
+    for _ in 0..3 {
+        assert_eq!(recorder.device(), at(3));
+    }
+    let camera = recorder.open(0).unwrap();
+    *fake.plugged.lock().unwrap() = None;
+    for _ in 0..3 {
+        assert_eq!(recorder.device(), None);
+    }
+    *fake.plugged.lock().unwrap() = at(4);
+    assert_eq!(recorder.device(), at(4));
+    recorder.close(camera).unwrap();
+    assert_eq!(recorder.restart().unwrap(), 1);
+    let text = recorder.text();
+    let found = signals(&text);
+    let places: Vec<usize> = found.iter().map(|(n, _)| *n).collect();
+    assert_eq!(places, [0, 2, 3], "{text}");
+    assert!(
+        found[0].1.contains(r#""device":{"bus":2,"address":3}"#),
+        "{text}"
+    );
+    assert!(found[1].1.contains(r#""device":null"#), "{text}");
+    assert!(found[2].1.contains(r#""address":4"#), "{text}");
+    let last = text.lines().last().unwrap();
+    assert_eq!(last, r#"{"call":"restart","answer":{"cameras":1}}"#);
+    // Played back: the same calls, the signals aside.
+    let replay = Replay::parse(&text).unwrap();
+    let again = Recorder::new(Arc::new(replay), None, "again", vec![]);
+    let camera = again.open(0).unwrap();
+    again.close(camera).unwrap();
+    again.restart().unwrap();
+    compare(&text, &again.text()).unwrap();
+}
+
+/// A session of a camera unplugged while it streamed, and plugged in again at another
+/// address 400 ms after its frame: by hand, so its times are known.
+const UNPLUGGED: &str = r#"{"session":1,"kit":null,"cameras":1,"about":"unplugged"}
+{"signal":"device","device":{"bus":2,"address":3},"after_ms":0}
+{"call":"open","index":0,"answer":{"handle":1}}
+{"call":"start","camera":1,"format":"raw","answer":"done"}
+{"call":"wait","camera":1,"timeout_ms":1000,"answer":{"frame":{"info":{"width":4,"height":2,"depth":0,"channels":1,"element_bytes":1,"index":0,"size":8},"seed":0,"at_us":0}}}
+{"signal":"device","device":null,"after_ms":150}
+{"signal":"device","device":{"bus":2,"address":4},"after_ms":400}
+{"call":"wait","camera":1,"timeout_ms":1000,"answer":{"error":{"kind":"cancelled","message":"the SDK's TUCAM_Buf_WaitForFrame returned 0x80000207, ABORT"}}}
+{"call":"stop","camera":1,"answer":"done"}
+{"call":"close","camera":1,"answer":"done"}
+{"call":"restart","answer":{"cameras":1}}
+{"call":"open","index":0,"answer":{"handle":2}}
+"#;
+
+/// When `replay` first answers `device`, polled from `since`.
+fn when(replay: &Replay, device: Option<UsbAddress>, since: Instant) -> Duration {
+    while replay.device() != device {
+        assert!(
+            since.elapsed() < Duration::from_secs(10),
+            "never {device:?}"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    since.elapsed()
+}
+
+#[test]
+fn a_device_is_replayed_once_the_calls_before_it_are_answered_and_its_time_has_passed() {
+    let replay = Arc::new(Replay::parse(UNPLUGGED).unwrap());
+    let at = |address| Some(UsbAddress { bus: 2, address });
+    assert_eq!(replay.device(), at(3));
+    let camera = replay.open(0).unwrap();
+    replay.start(camera, Format::Raw).unwrap();
+    assert_eq!(replay.device(), at(3));
+    // Not before its calls are answered, though its time has passed.
+    let due = Replay::parse(&UNPLUGGED.replace(r#""after_ms":150"#, r#""after_ms":0"#)).unwrap();
+    let early = due.open(0).unwrap();
+    due.start(early, Format::Raw).unwrap();
+    assert_eq!(due.device(), at(3));
+    due.wait(early, 1_000, &mut |_, _| {}).unwrap();
+    assert_eq!(due.device(), None);
+    let before = Instant::now();
+    replay.wait(camera, 1_000, &mut |_, _| {}).unwrap();
+    // As the camera's, the next wait holds until aborted.
+    let held = {
+        let replay = replay.clone();
+        std::thread::spawn(move || replay.wait(camera, 1_000, &mut |_, _| {}))
+    };
+    assert!(when(&replay, None, before) >= Duration::from_millis(150));
+    assert!(when(&replay, at(4), before) >= Duration::from_millis(400));
+    replay.abort(camera);
+    let e = held.join().unwrap().unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::Cancelled);
+    replay.stop(camera).unwrap();
+    replay.close(camera).unwrap();
+    assert_eq!(replay.cameras(), 1);
+    assert_eq!(replay.restart().unwrap(), 1);
+    assert_eq!(replay.open(0).unwrap(), Handle(2));
+    assert!(replay.finished());
+    assert_eq!(replay.device(), at(4));
+}
+
+#[test]
+fn a_session_without_a_signal_answers_a_device_that_never_changes() {
+    let replay = Replay::parse(&recorded()).unwrap();
+    assert_eq!(replay.device(), Some(UNCHANGING));
+    probed(&replay, 5);
+    assert!(replay.finished());
+    assert_eq!(replay.device(), Some(UNCHANGING));
+}
+
+#[test]
+fn a_restart_is_recorded_and_replayed_with_the_cameras_it_found_or_its_error() {
+    let recorder = Recorder::new(Arc::new(Fake::default()), None, "restarted", vec![]);
+    let found: Vec<_> = (0..3).map(|_| recorder.restart()).collect();
+    let replay = Replay::parse(&recorder.text()).unwrap();
+    assert_eq!(replay.cameras(), 2, "as the SDK found at first");
+    assert_eq!(replay.restart().unwrap(), 1);
+    assert_eq!(replay.cameras(), 1);
+    assert_eq!(replay.restart().unwrap(), 0);
+    assert_eq!(replay.cameras(), 0);
+    let e = replay.restart().unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::Hardware);
+    assert_eq!(e.message(), found[2].as_ref().unwrap_err().message());
+    assert_eq!(replay.cameras(), 0, "an error leaves it");
+}
+
+#[test]
+fn a_signal_that_isnt_one_is_refused_by_its_line() {
+    let text = UNPLUGGED.replace(r#""after_ms":150"#, r#""after_ms":"soon""#);
+    let e = Replay::parse(&text).unwrap_err();
+    assert!(e.message().contains("line 6 isn't one"), "{}", e.message());
 }

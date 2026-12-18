@@ -27,6 +27,11 @@
 //! - **Frames checked** (P5.03b′): gaps told from late frames by the frames' pace, a camera gone
 //!   silent ended by a watchdog, and broken frames dropped, each said with its reason; and what
 //!   a stream gave, [`measure::Tally`].
+//! - **The camera unplugged, as the SDK sees it** (P5.03c): the SDK says nothing when the camera
+//!   goes, so where it is plugged in is watched, [`Sdk::device`](sdk::Sdk::device), a signal a
+//!   session records when it changes; it opens again once the SDK restarts,
+//!   [`Sdk::restart`](sdk::Sdk::restart); [`unplug`], the steps of it, and
+//!   [`device::detach`], `usbipd detach`.
 
 pub mod capabilities;
 pub mod configure;
@@ -39,6 +44,7 @@ pub mod sdk;
 pub mod session;
 pub mod settings;
 pub mod stream;
+pub mod unplug;
 
 #[cfg(test)]
 mod testing;

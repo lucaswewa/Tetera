@@ -10,12 +10,13 @@
 
 use crate::sdk::{
     CONFIG, CapabilityRange, Code, Format, FrameInfo, GRABBER, Handle, LIBRARY, MICHROME_20,
-    MIN_VERSION, PropertyRange, Roi, Sdk, VENDOR, at_least, check_config, version,
+    MIN_VERSION, PropertyRange, Roi, Sdk, UsbAddress, VENDOR, at_least, check_config, version,
 };
 use libloading::os::unix::{Library, RTLD_GLOBAL, RTLD_NOW};
 use std::collections::BTreeMap;
 use std::ffi::{CString, c_char, c_void};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError, Weak};
 use std::time::Duration;
 use tetera_core::{Error, Result};
@@ -328,6 +329,11 @@ impl<T> Opened<T> {
         Ok(handle)
     }
 
+    /// The camera open, if one is.
+    pub fn any(&self) -> Option<Handle> {
+        self.cameras.keys().next().copied()
+    }
+
     /// The camera numbered `handle`, or a refusal naming it.
     pub fn get(&self, handle: Handle) -> Result<&T> {
         self.cameras
@@ -379,7 +385,8 @@ unsafe impl Send for Slot {}
 /// Tucsen's SDK, loaded and initialised: shared by everything in the process that uses it.
 pub struct Kit {
     loaded: &'static Loaded,
-    cameras: u32,
+    /// How many cameras the SDK found when it started, or last restarted.
+    cameras: AtomicU32,
     open: Mutex<Opened<Arc<Camera>>>,
 }
 
@@ -434,7 +441,7 @@ impl Kit {
         process.cameras = cameras;
         let kit = Arc::new(Kit {
             loaded,
-            cameras,
+            cameras: AtomicU32::new(cameras),
             open: Mutex::new(Opened::default()),
         });
         process.kit = Arc::downgrade(&kit);
@@ -509,18 +516,67 @@ impl Drop for Kit {
 
 impl Sdk for Kit {
     fn cameras(&self) -> u32 {
-        self.cameras
+        self.cameras.load(Ordering::SeqCst)
+    }
+
+    /// Refused also while another kit, going, still holds the SDK: it restarts only for its
+    /// one user. If it doesn't initialise again, it finds no camera until restarted.
+    fn restart(&self) -> Result<u32> {
+        let open = lock(&self.open);
+        if let Some(camera) = open.any() {
+            return Err(Error::busy(format!(
+                "camera {} is open: the SDK restarts only with none open",
+                camera.0
+            )));
+        }
+        let mut process = lock(&PROCESS);
+        if process.inits.users() != 1 {
+            return Err(Error::busy(
+                "another kit, going, still holds the SDK: it restarts only for one",
+            ));
+        }
+        let path = process
+            .config
+            .as_ref()
+            .ok_or_else(|| {
+                Error::internal("the SDK is initialised, but its folder's path wasn't kept")
+            })?
+            .as_ptr();
+        self.cameras.store(0, Ordering::SeqCst);
+        let mut init = Init {
+            cameras: 0,
+            host_index: 0,
+            config_path: path,
+        };
+        // SAFETY: no camera is open through this kit, its only user, and holding `open` none
+        // opens, and holding `PROCESS` no kit comes or goes: nothing calls the SDK while it is
+        // closed and initialised again. `init` points at a `TUCAM_INIT` whose path is the
+        // NUL-ended string kept in `Process::config`, which lives while the SDK is initialised.
+        let found = unsafe {
+            let _ = (self.loaded.calls.uninit)();
+            Code((self.loaded.calls.init)(&mut init, 1_000)).check("TUCAM_Api_Init")
+        };
+        found.map_err(|e| {
+            e.context("restarting the SDK, which finds no camera until it restarts")
+        })?;
+        self.cameras.store(init.cameras, Ordering::SeqCst);
+        process.cameras = init.cameras;
+        Ok(init.cameras)
+    }
+
+    fn device(&self) -> Option<UsbAddress> {
+        crate::device::plugged(Path::new(crate::device::SYS))
     }
 
     fn open(&self, index: u32) -> Result<Handle> {
-        if index >= self.cameras {
+        let cameras = self.cameras();
+        if index >= cameras {
             return Err(Error::not_found(format!(
-                "the SDK found {} cameras, so there is no camera {index}: is it attached to \
-                 WSL (`cargo xtask doctor` says), and listed in `{CONFIG}`?",
-                self.cameras
+                "the SDK found {cameras} cameras, so there is no camera {index}: is it attached \
+                 to WSL (`cargo xtask doctor` says), and listed in `{CONFIG}`?",
             )));
         }
-        lock(&self.open).admit(self.cameras, || {
+        lock(&self.open).admit(cameras, || {
             let mut open = Open {
                 index,
                 handle: std::ptr::null_mut(),
