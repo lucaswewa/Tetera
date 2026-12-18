@@ -1,12 +1,12 @@
 //! The driver: Tucsen's camera opened through the [`Sdk`] trait, its capabilities read
 //! (P5.03a″), set as Tetera says (P5.03a′), configured as the HAL says (P5.03a‴), and
-//! `tetera-hal`'s [`Camera`], streaming and snapping its frames (P5.03b, [`stream`](crate::stream)).
+//! `tetera-hal`'s [`Camera`], streaming and snapping its frames (P5.03b, [`stream`]).
 
 use crate::capabilities::{self, Capabilities};
 use crate::configure::{self, Configured};
 use crate::sdk::{Handle, MICHROME_20, Sdk, VENDOR, info};
 use crate::settings::{self, Read};
-use crate::stream::{Feed, Plan, Stream};
+use crate::stream::{self, Feed, Plan, Stream};
 use std::sync::atomic::AtomicU64;
 use std::sync::mpsc::{Receiver, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -37,6 +37,7 @@ pub struct Tucsen {
     events: Arc<Events<CameraEvent>>,
     seq: Arc<AtomicU64>,
     pool: usize,
+    silence: Duration,
 }
 
 /// How the camera is set, and its frames' pool.
@@ -77,6 +78,7 @@ impl Tucsen {
                 events: Arc::default(),
                 seq: Arc::default(),
                 pool: POOL,
+                silence: stream::SILENCE,
             }),
             Err(e) => {
                 let _ = sdk.close(camera);
@@ -94,6 +96,13 @@ impl Tucsen {
     /// Its frames from a pool of `frames` a configuration, rather than [`POOL`]: at least one.
     pub fn with_pool(mut self, frames: usize) -> Self {
         self.pool = frames.max(1);
+        self
+    }
+
+    /// Its camera taken to have gone silent after `least` without a frame, if longer than
+    /// twice a frame's time, rather than after [`stream::SILENCE`].
+    pub fn with_silence(mut self, least: Duration) -> Self {
+        self.silence = least;
         self
     }
 
@@ -206,6 +215,7 @@ impl Tucsen {
             row,
             roi,
             said,
+            silence: self.silence,
         })
     }
 }

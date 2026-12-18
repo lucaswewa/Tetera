@@ -239,3 +239,28 @@ TETERA_TUCSEN=1 cargo test --release -p tetera-tucsen --test frames
 - [ ] Each of the contract's checks holds on the camera, and the session played back holds them again, without it.
 - [ ] The camera's tests pass: the contract, a camera opened for each check; a stop during a 3 s exposure returning in under a second, before a frame and after one; and the contract's checks recorded and played back.
 - [ ] Without `TETERA_TUCSEN`, `cargo test -p tetera-tucsen --test frames` plays back the crate's session of the contract.
+
+## P5.03b′: Frames checked
+
+The camera attached to WSL, the kit under `~/sdk/tucam`. A minute in each mode at each depth, streamed and checked; a short run recorded and played back; and the camera's test of the same minute:
+
+```bash
+cargo run --release -p tetera-tucsen --example stream -- --each --seconds 60
+```
+
+```bash
+cargo run --release -p tetera-tucsen --example stream -- --mode 2 --bits 8 --exposure 5 --roi 0,0,912,608 --frames 300 --record target/tucsen-stream/stream.jsonl
+```
+
+```bash
+cargo run -p tetera-tucsen --example stream -- --replay target/tucsen-stream/stream.jsonl
+```
+
+```bash
+TETERA_TUCSEN=1 cargo test --release -p tetera-tucsen --test frames a_minute -- --nocapture
+```
+
+- [ ] Each of the six runs streams a minute within 10% of the rate its rows give, without a gap, a drop or an error; mode 1 at 8 bits says each broken frame it dropped, if any came.
+- [ ] The recorded run's 300 frames come without a gap; played back, its 300 frames again, without the camera.
+- [ ] The camera's test passes, a line for each mode at each depth.
+- [ ] Without `TETERA_TUCSEN`, `cargo run -p tetera-tucsen --example stream -- --smoke` plays back the crate's session of 30 frames.

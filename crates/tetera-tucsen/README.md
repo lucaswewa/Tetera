@@ -22,6 +22,7 @@ let replay = tetera_tucsen::session::Replay::load(Path::new("tests/sessions/prob
 - **What the camera can do,** read at open, before the settings (P5.03a″, `capabilities`): its modes by the SDK's texts of their sizes; the exposure's and the gain's ranges in each mode at each depth, the mode and depth put back; and each mode's rate at each depth from its rows' time, the exposure's step, as the SDK gives none and slows the readout for a slower USB link. As `tetera-hal`'s `CameraCapabilities`, whose span of each is the part every mode takes, with each mode's own ranges beside it. A mode of a size Tetera doesn't know is refused.
 - **The camera configured** (P5.03a‴, `configure`): its mode, depth, ROI, exposure and gain, checked against the capabilities and the gain's step before the SDK is called; set in that order, the mode before what it bounds, each read back; one that doesn't hold refuses the configuration by its name, and the camera is set back. `Tucsen::config` gives the configuration as asked.
 - **Frames** (P5.03b, `stream`): `Tucsen` is `tetera-hal`'s `Camera`. A stream's thread waits for each frame, copies it into a frame of the configuration's pool, laid out as the HAL says, 8 bits widened to 16-bit words, numbers it and times it on Tetera's clock, its exposure ended a readout before it came. The SDK's wait holds until a frame comes, whatever its timeout, so `stop` aborts it until the thread has ended; once `stop` returns, no frame reaches the sink. A snap is a stream of one frame. The HAL's contract holds on the camera and on `tests/sessions/contract.jsonl`.
+- **Frames checked** (P5.03b′, `stream`): each drop said with its reason, as `tetera-hal`'s `DropReason`. A gap is a frame past the next slot of the frames' pace, the slots between it the frames missed, numbered; a frame up to three quarters of its time late is in its own slot, as the link's can be. A camera gone silent, no frame in twice a frame's time and 2 s, has its wait aborted by a watchdog and its stream ended, said. A frame whose green sites are missing is dropped as broken (Q98); the black level is 0, as the open sets the camera (Q97). `measure::Tally` sums what a stream gave.
 - **The camera in WSL,** in `device`: found in `/sys/bus/usb/devices` by its ids, `5453:ec0b`, with its bus, address and speed; its node in `/dev/bus/usb`, and whether it opens for this user. `cargo xtask doctor` reports both, the SDK and its configuration, each with what to do.
 - **The probe's measures** are apart from the SDK, in `measure`: the intervals' median, 99th percentile and most; gaps, an interval over 1.5 medians, and the frames they stand for; broken frames, their green sites under a quarter of their red and blue sites'; and the checkerboard's edges, for each mode's field.
 
@@ -58,6 +59,12 @@ cargo run --release -p tetera-tucsen --example cameras -- --mode 2 --bits 8 --ex
 
 ```bash
 cargo run --release -p tetera-tucsen --example cameras -- --contract --record crates/tetera-tucsen/tests/sessions/contract.jsonl
+```
+
+Frames streamed and checked, `stream`: the camera's rate against the rate its rows give, the intervals, the gaps, broken frames and other drops by their reasons, and when the first frame came; `--mode N`, `--bits N`, `--exposure MS`, `--gain G` and `--roi X,Y,WIDTH,HEIGHT` as `cameras`'s, the exposure 1 ms and the gain 0 unless said; `--frames N` or `--seconds S`, 10 s unless said; `--each`, every mode at each depth; `--record PATH` and `--replay PATH`, the replay with the options it was recorded with; `--smoke`, 30 frames in mode 2 at 8 bits, or without the camera the crate's `tests/sessions/stream.jsonl`:
+
+```bash
+cargo run --release -p tetera-tucsen --example stream -- --each --seconds 60
 ```
 
 ```bash

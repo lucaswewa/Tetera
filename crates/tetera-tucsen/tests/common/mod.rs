@@ -39,6 +39,11 @@ pub const LIMIT: Duration = Duration::from_secs(120);
 /// [`LIMIT`]. When the camera stops sending, the SDK's wait for a frame blocks for ever,
 /// whatever its timeout (P5.03a), and the test would hold the gate as long.
 pub fn within(body: impl FnOnce() + Send + 'static) {
+    within_for(LIMIT, body);
+}
+
+/// As [`within`], for a test that takes longer: done within `limit`.
+pub fn within_for(limit: Duration, body: impl FnOnce() + Send + 'static) {
     let (done, finished) = std::sync::mpsc::channel();
     let test = std::thread::current()
         .name()
@@ -51,7 +56,7 @@ pub fn within(body: impl FnOnce() + Send + 'static) {
             let _ = done.send(());
         })
         .unwrap();
-    match finished.recv_timeout(LIMIT) {
+    match finished.recv_timeout(limit) {
         Ok(()) => thread.join().unwrap(),
         Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
             if let Err(panic) = thread.join() {
@@ -61,7 +66,7 @@ pub fn within(body: impl FnOnce() + Send + 'static) {
         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => panic!(
             "{test} wasn't done in {} s: is the camera sending frames? The SDK's wait blocks \
              for ever when it stops; unplug it and plug it back in",
-            LIMIT.as_secs()
+            limit.as_secs()
         ),
     }
 }

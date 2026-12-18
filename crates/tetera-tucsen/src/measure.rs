@@ -10,6 +10,11 @@
 //! - **The field:** where a checkerboard's edges cross a frame's middle row and column, as
 //!   fractions of its width and height, so a mode that crops as well as bins is known: its
 //!   edges sit elsewhere than mode 0's.
+//! - **A stream's tally** (P5.03b′): what a driver's stream gave, its frames and what it said,
+//!   [`Tally`]: the camera's rate by its frames' numbers, and its drops by their reasons.
+
+use tetera_core::FrameMeta;
+use tetera_hal::camera::{CameraEvent, DropReason};
 
 /// An interval over this many medians is a gap.
 pub const GAP: f64 = 1.5;
@@ -269,6 +274,73 @@ pub fn profiles(
         .map(|y| columns.clone().map(|x| value(x, y)).sum::<f64>() / columns.len() as f64)
         .collect();
     (across, down)
+}
+
+/// What a stream gave: its frames, by their numbers and times, and what it said meanwhile.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Tally {
+    /// The frames delivered.
+    pub frames: u64,
+    /// The first and last delivered: each one's number, and its exposure's end in seconds.
+    first: Option<(u64, f64)>,
+    last: Option<(u64, f64)>,
+    /// When each delivered frame's exposure ended, in seconds.
+    pub ends: Vec<f64>,
+    /// Gaps said, and the frames they missed.
+    pub gaps: u64,
+    /// Frames the camera missed.
+    pub missed: u64,
+    /// Frames dropped broken.
+    pub broken: u64,
+    /// Frames dropped for want of a free buffer.
+    pub no_buffer: u64,
+    /// Frames dropped as not configured.
+    pub malformed: u64,
+    /// The errors it said.
+    pub errors: Vec<String>,
+}
+
+impl Tally {
+    /// A frame delivered.
+    pub fn frame(&mut self, meta: &FrameMeta) {
+        let end = meta.exposure_end.as_duration().as_secs_f64();
+        self.frames += 1;
+        self.first.get_or_insert((meta.seq, end));
+        self.last = Some((meta.seq, end));
+        self.ends.push(end);
+    }
+
+    /// Something it said.
+    pub fn event(&mut self, event: &CameraEvent) {
+        match *event {
+            CameraEvent::Dropped { count, reason } => match reason {
+                DropReason::Missed => {
+                    self.gaps += 1;
+                    self.missed += count;
+                }
+                DropReason::Broken => self.broken += count,
+                DropReason::NoBuffer => self.no_buffer += count,
+                DropReason::Malformed => self.malformed += count,
+            },
+            CameraEvent::Error { ref message, .. } => self.errors.push(message.clone()),
+            _ => {}
+        }
+    }
+
+    /// The camera's rate, frames a second: the frames it made, by their numbers, delivered or
+    /// not, from the first delivered to the last, over the time between their exposures' ends.
+    pub fn rate(&self) -> Option<f64> {
+        let ((first, from), (last, to)) = (self.first?, self.last?);
+        (last > first && to > from).then(|| (last - first) as f64 / (to - from))
+    }
+
+    /// From the first delivered frame's exposure's end to the last's, in seconds.
+    pub fn seconds(&self) -> f64 {
+        match (self.first, self.last) {
+            (Some((_, from)), Some((_, to))) => to - from,
+            _ => 0.0,
+        }
+    }
 }
 
 #[cfg(test)]

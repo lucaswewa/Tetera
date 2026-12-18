@@ -107,6 +107,10 @@ struct Capture {
     wrong: Option<Wrong>,
     /// The next wait times out, as the kit's would if it kept its timeout.
     time_out: bool,
+    /// Frames the camera misses before the next it lends, its clock moved on by them.
+    skip: u32,
+    /// What its frames show, from now on, if not the checkerboard.
+    shows: Option<Shows>,
     patterns: Vec<(FrameInfo, [Arc<Vec<u8>>; 2])>,
 }
 
@@ -125,8 +129,44 @@ pub enum Wrong {
     Short,
 }
 
+/// What the made-up camera's frames can show, other than the checkerboard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shows {
+    /// The checkerboard, its green sites missing, as the MIChrome 20's can be in mode 1 at
+    /// 8 bits.
+    Broken,
+    /// Near black, its green sites at 0 and the rest at 1% of the full scale: too dark to tell
+    /// a broken frame by.
+    Dark,
+    /// The checkerboard, its green sites missing but in its first row of cells.
+    PartlyBroken,
+}
+
 /// The host's time between the made-up camera's frames, so its stream doesn't spin.
 pub const PACE: Duration = Duration::from_millis(1);
+
+/// A raw RGGB frame of `info`'s sizes, its samples `data`'s, made to show `what`.
+fn showing(info: &FrameInfo, data: &[u8], what: Shows) -> Vec<u8> {
+    let (width, bytes) = (usize::from(info.width), usize::from(info.element_bytes));
+    let full: u32 = if bytes == 2 { 65_535 } else { 255 };
+    let mut out = data.to_vec();
+    for (i, sample) in out.chunks_exact_mut(bytes).enumerate() {
+        let (x, y) = (i % width, i / width);
+        let green = (x + y) % 2 == 1;
+        let value = match (what, green) {
+            (Shows::PartlyBroken, true) if y < 2 => continue,
+            (_, true) => 0,
+            (Shows::Broken | Shows::PartlyBroken, false) => continue,
+            (Shows::Dark, false) => full / 100,
+        };
+        if bytes == 2 {
+            sample.copy_from_slice(&(value as u16).to_le_bytes());
+        } else {
+            sample[0] = value as u8;
+        }
+    }
+    out
+}
 
 /// The exposure's range, in each mode at 8 bits and then 16: its least, its most and its
 /// default, in ms; its step is its least.
@@ -315,6 +355,16 @@ impl Made {
     /// Its next wait timed out, as the kit's would if it kept its timeout.
     pub fn time_out(&self) {
         self.capture().time_out = true;
+    }
+
+    /// `frames` missed before its next frame, its clock moved on by their time.
+    pub fn skip(&self, frames: u32) {
+        self.capture().skip = frames;
+    }
+
+    /// Its frames showing `what` from now on, or the checkerboard again for `None`.
+    pub fn show(&self, what: Option<Shows>) {
+        self.capture().shows = what;
     }
 
     /// The aborts asked for, a wait in progress or not.
@@ -763,14 +813,19 @@ impl Sdk for Made {
             ));
         }
         capture.lent += 1;
-        let (odd, channels, wrong) = (
+        let (odd, channels, wrong, shows) = (
             capture.lent.is_multiple_of(2),
             capture.channels,
             capture.wrong,
+            capture.shows,
         );
+        let missed = std::mem::take(&mut capture.skip);
         drop(capture);
         let mut info = self.frame_info(channels);
-        let data = self.pattern(info, odd);
+        let mut data = self.pattern(info, odd);
+        if let Some(shows) = shows {
+            data = Arc::new(showing(&info, &data, shows));
+        }
         let mut lent: &[u8] = &data;
         match wrong {
             Some(Wrong::Width) => info.width /= 2,
@@ -784,7 +839,7 @@ impl Sdk for Made {
             None => {}
         }
         std::thread::sleep(PACE);
-        self.frames.clock.advance(time);
+        self.frames.clock.advance(time * (missed + 1));
         frame(info, lent);
         Ok(())
     }

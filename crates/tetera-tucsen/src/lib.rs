@@ -23,8 +23,10 @@
 //!   [`configure`].
 //! - **Frames** (P5.03b): the driver is `tetera-hal`'s `Camera`; a stream's thread waits for
 //!   each frame, lays it out as the HAL says, numbers and times it, and a stop aborts the SDK's
-//!   wait, which keeps no timeout, [`stream`]. Gaps, a camera gone silent and broken frames come
-//!   in P5.03b′.
+//!   wait, which keeps no timeout, [`stream`].
+//! - **Frames checked** (P5.03b′): gaps told from late frames by the frames' pace, a camera gone
+//!   silent ended by a watchdog, and broken frames dropped, each said with its reason; and what
+//!   a stream gave, [`measure::Tally`].
 
 pub mod capabilities;
 pub mod configure;

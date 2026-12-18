@@ -1,18 +1,21 @@
 //! Frames from the camera (P5.03b), with `TETERA_TUCSEN=1`: `tetera-hal`'s contract for a
-//! camera, each check on a camera opened for it; a stop during a long exposure; and the
-//! contract's checks on one camera, recorded and played back. And the crate's session of the
-//! contract, played back without it.
+//! camera, each check on a camera opened for it; a stop during a long exposure; the contract's
+//! checks on one camera, recorded and played back; and a minute in each mode at each depth, at
+//! the rate the link gives, without a gap (P5.03b′). And the crate's session of the contract,
+//! played back without it.
 
 mod common;
 
-use common::{Scratch, camera, enabled, within};
+use common::{Scratch, camera, enabled, within, within_for};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tetera_hal::camera::{Camera, CameraConfig, CameraEvent};
 use tetera_hal::contract::camera::{self as contract, channel_sink};
+use tetera_tucsen::capabilities;
 use tetera_tucsen::driver::Tucsen;
 use tetera_tucsen::kit::Kit;
+use tetera_tucsen::measure::Tally;
 use tetera_tucsen::sdk::{self, Sdk};
 use tetera_tucsen::session::{Recorder, Replay};
 
@@ -137,4 +140,80 @@ fn the_crates_contract_session_replays_through_the_checks() {
     every_check(&camera);
     drop(camera);
     assert!(replay.finished(), "every call made, and none more");
+}
+
+/// How long each mode streams at each depth in the camera's minute.
+const MINUTE: f64 = 60.0;
+
+#[test]
+fn a_minute_in_each_mode_at_each_depth_at_the_rate_the_link_gives() {
+    if !enabled() {
+        return;
+    }
+    let _camera = camera();
+    within_for(Duration::from_secs(8 * 60), || {
+        let scratch = Scratch::new("minute");
+        let camera = Tucsen::open(kit(&scratch), 0).unwrap();
+        let mut failed = Vec::new();
+        for mode in camera.capabilities().hal.modes.clone() {
+            for &bits in &mode.bit_depths {
+                let config = CameraConfig {
+                    mode: mode.id,
+                    bit_depth: bits,
+                    roi: None,
+                    exposure: Duration::from_millis(1),
+                    gain: 0.0,
+                    ..camera.config()
+                };
+                camera.configure(&config).unwrap();
+                let expected = camera
+                    .capabilities()
+                    .ranges(mode.id, bits)
+                    .and_then(|r| capabilities::rate(&r.exposure_ms))
+                    .unwrap();
+                let events = camera.subscribe();
+                let (sink, frames) = channel_sink();
+                camera.start(sink).unwrap();
+                let mut tally = Tally::default();
+                while tally.seconds() < MINUTE {
+                    let frame = frames
+                        .recv_timeout(Duration::from_secs(10))
+                        .expect("a frame within 10 s");
+                    tally.frame(frame.meta());
+                }
+                Camera::stop(&camera).unwrap();
+                for event in events.try_iter() {
+                    tally.event(&event);
+                }
+                let share = tally.rate().unwrap() / expected;
+                let said = format!(
+                    "mode {} at {bits} bits: {} frames in {:.1} s, {:.2} fps, {:.1}% of the {:.2} \
+                     its rows give; {} gap(s), {} missed; {} broken; {} for want of a buffer; {} \
+                     not as configured; errors {:?}",
+                    mode.id,
+                    tally.frames,
+                    tally.seconds(),
+                    tally.rate().unwrap(),
+                    100.0 * share,
+                    expected,
+                    tally.gaps,
+                    tally.missed,
+                    tally.broken,
+                    tally.no_buffer,
+                    tally.malformed,
+                    tally.errors
+                );
+                eprintln!("{said}");
+                if !(0.9..=1.1).contains(&share)
+                    || tally.gaps > 0
+                    || tally.no_buffer > 0
+                    || tally.malformed > 0
+                    || !tally.errors.is_empty()
+                {
+                    failed.push(said);
+                }
+            }
+        }
+        assert!(failed.is_empty(), "{failed:#?}");
+    });
 }
