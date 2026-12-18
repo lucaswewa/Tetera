@@ -67,7 +67,7 @@ fn an_open_recorded_replays_the_same_settings() {
     let replay = Arc::new(Replay::parse(&text).unwrap());
     let replayed = Tucsen::open(replay.clone(), 0).unwrap();
     assert_eq!(replayed.settings(), settings);
-    assert_eq!(replayed.capabilities(), &capabilities);
+    assert_eq!(replayed.capabilities(), capabilities);
     assert_eq!(replayed.model(), "Tucsen MIChrome 20");
     drop(replayed);
     assert!(replay.finished(), "every call made, the close too");

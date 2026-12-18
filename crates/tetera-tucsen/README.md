@@ -24,6 +24,7 @@ let replay = tetera_tucsen::session::Replay::load(Path::new("tests/sessions/prob
 - **Frames** (P5.03b, `stream`): `Tucsen` is `tetera-hal`'s `Camera`. A stream's thread waits for each frame, copies it into a frame of the configuration's pool, laid out as the HAL says, 8 bits widened to 16-bit words, numbers it and times it on Tetera's clock, its exposure ended a readout before it came. The SDK's wait holds until a frame comes, whatever its timeout, so `stop` aborts it until the thread has ended; once `stop` returns, no frame reaches the sink. A snap is a stream of one frame. The HAL's contract holds on the camera and on `tests/sessions/contract.jsonl`.
 - **Frames checked** (P5.03b′, `stream`): each drop said with its reason, as `tetera-hal`'s `DropReason`. A gap is a frame past the next slot of the frames' pace, the slots between it the frames missed, numbered; a frame up to three quarters of its time late is in its own slot, as the link's can be. A camera gone silent, no frame in twice a frame's time and 2 s, has its wait aborted by a watchdog and its stream ended, said. A frame whose green sites are missing is dropped as broken (Q98); the black level is 0, as the open sets the camera (Q97). `measure::Tally` sums what a stream gave.
 - **The camera unplugged, as the SDK sees it** (P5.03c, `unplug`): the SDK says nothing when the camera goes, and its old handle answers as if it were there, so where it is plugged in, `Sdk::device`, by its USB address in `/sys`, tells it; a session records it as a signal when it changes. The SDK opens it again only once restarted, `Sdk::restart`. `unplug::run` streams, unplugs, watches the device go and come back, restarts the SDK and opens the camera again; `device::detach` is `usbipd detach`.
+- **Reconnecting** (P5.03c′, `driver::watch`): each camera's watch, a thread of its own, looks every 50 ms at where it is plugged in and at its stream: gone or elsewhere, or silent, the camera is said disconnected (`CameraEvent::Disconnected`), its stream stopped and its sink kept, a snap ended, and it is closed; configured, started or snapped, it is refused. Its device back, the SDK is restarted and the camera opened, its settings set and configured as it was, every 2 s until it opens; then said back (`CameraEvent::Reconnected`), and streaming again into the same sink if it was. A stop meanwhile leaves it stopped. `Tucsen::with_reconnecting(false)` turns it off, as `unplug::run`'s steps by hand do.
 - **The camera in WSL,** in `device`: found in `/sys/bus/usb/devices` by its ids, `5453:ec0b`, with its bus, address and speed; its node in `/dev/bus/usb`, and whether it opens for this user. `cargo xtask doctor` reports both, the SDK and its configuration, each with what to do.
 - **The probe's measures** are apart from the SDK, in `measure`: the intervals' median, 99th percentile and most; gaps, an interval over 1.5 medians, and the frames they stand for; broken frames, their green sites under a quarter of their red and blue sites'; and the checkerboard's edges, for each mode's field.
 
@@ -72,6 +73,12 @@ Frames streamed and checked, `stream`: the camera's rate against the rate its ro
 
 ```bash
 cargo run --release -p tetera-tucsen --example stream -- --each --seconds 60
+```
+
+A stream the driver reconnects, `stream --unplug`: the camera unplugged by `usbipd detach` while it streams, `--frames N` before and after, 20 unless said; when the driver said it gone, when its device came back, when the driver said it back, and when its first frame came again, into the same sink:
+
+```bash
+cargo run --release -p tetera-tucsen --example stream -- --mode 2 --bits 8 --exposure 5 --roi 0,0,912,608 --unplug
 ```
 
 ```bash

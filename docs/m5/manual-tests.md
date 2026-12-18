@@ -284,3 +284,18 @@ TETERA_TUCSEN=1 cargo test --release -p tetera-tucsen --test unplugged -- --noca
 - [ ] The camera's device goes within half a second of its last frame, and comes back at another address; no more than the frames in flight come after; the SDK restarts, the camera opens again, and 20 frames stream again.
 - [ ] Played back without the camera, the same, the device's times within a few ms of the recording's.
 - [ ] The camera's test passes, a restart refused while the camera is open.
+
+## P5.03c′: Reconnecting
+
+The camera attached to WSL, the kit under `~/sdk/tucam`, and the Windows task that attaches it running (P5.01c). A stream the driver reconnects, the camera unplugged by `usbipd detach`; and the camera's tests of it:
+
+```bash
+cargo run --release -p tetera-tucsen --example stream -- --mode 2 --bits 8 --exposure 5 --roi 0,0,912,608 --unplug
+```
+
+```bash
+TETERA_TUCSEN=1 cargo test --release -p tetera-tucsen --test unplugged -- --nocapture --test-threads 1
+```
+
+- [ ] The driver says the camera gone within 2 s of its last frame; its device comes back at another address; the driver says it back, and its frames come again into the same sink, within 10 s of its device's return.
+- [ ] The camera's tests pass, the driver's among them, the camera set as it was once back.

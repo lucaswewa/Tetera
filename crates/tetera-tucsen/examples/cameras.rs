@@ -405,7 +405,7 @@ fn main() -> Result<()> {
         took.as_millis(),
         settings.len() - offered
     );
-    for line in describe(camera.capabilities()) {
+    for line in describe(&camera.capabilities()) {
         println!("{line}");
     }
     println!("Its settings:");

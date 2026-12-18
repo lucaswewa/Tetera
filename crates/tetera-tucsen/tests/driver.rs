@@ -43,7 +43,7 @@ fn as_tetera_says(camera: &Tucsen) {
         .map(|r| r.setting.name)
         .collect();
     assert_eq!(not_offered, NOT_OFFERED);
-    for read in settings {
+    for read in &settings {
         if let (Want::Value(want), Some((_, now))) = (read.setting.want, read.values) {
             assert_eq!(now, want, "{read}");
         }
@@ -200,7 +200,7 @@ fn a_camera_left_as_another_program_left_it_opens_as_tetera_sets_it() {
         let kit = Kit::shared(&dir, &scratch.0).unwrap();
         let camera = Tucsen::open(kit.clone(), 0).unwrap();
         assert_eq!(camera.model(), "Tucsen MIChrome 20");
-        the_michrome_20s(camera.capabilities());
+        the_michrome_20s(&camera.capabilities());
         as_tetera_says(&camera);
         // What the SDK kept, put right.
         let was = |name: &str| {
@@ -260,7 +260,7 @@ fn an_open_recorded_on_the_camera_replays_its_calls_and_answers() {
         let replay = Arc::new(Replay::parse(&recorder.text()).unwrap());
         let replayed = Tucsen::open(replay.clone(), 0).unwrap();
         assert_eq!(replayed.settings(), settings);
-        assert_eq!(replayed.capabilities(), &capabilities);
+        assert_eq!(replayed.capabilities(), capabilities);
         drop(replayed);
         assert!(replay.finished());
     });
@@ -272,7 +272,7 @@ fn the_crates_session_opens_through_the_driver() {
     let replay = Arc::new(Replay::load(&path).unwrap());
     let camera = Tucsen::open(replay.clone(), 0).unwrap();
     assert_eq!(camera.model(), "Tucsen MIChrome 20");
-    the_michrome_20s(camera.capabilities());
+    the_michrome_20s(&camera.capabilities());
     as_tetera_says(&camera);
     // Recorded from a new profile: the camera's defaults put right.
     assert!(camera.settings().iter().filter(|r| r.changed()).count() >= 9);
@@ -307,7 +307,8 @@ fn read_back(camera: &Tucsen, config: &CameraConfig, done: &Configured) {
     assert_eq!(now("the mode"), f64::from(config.mode));
     assert_eq!(now("the bit depth"), f64::from(config.bit_depth));
     assert_eq!(now("the gain"), config.gain);
-    let row = camera.capabilities().ranges(config.mode, config.bit_depth);
+    let capabilities = camera.capabilities();
+    let row = capabilities.ranges(config.mode, config.bit_depth);
     let row = row.unwrap().exposure_ms.step;
     let ms = config.exposure.as_secs_f64() * 1e3;
     assert!((now("the exposure") - ms).abs() <= row / 2.0, "{done:?}");

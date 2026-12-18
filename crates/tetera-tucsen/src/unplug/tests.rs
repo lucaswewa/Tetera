@@ -69,3 +69,49 @@ fn a_device_that_never_goes_is_given_up_on_in_its_time() {
     assert_eq!(e.kind(), ErrorKind::Timeout);
     assert!(e.message().contains("didn't go in 100ms"), "{e}");
 }
+
+/// The made-up camera, open and streaming, unplugged and plugged in again, found gone and back
+/// by the driver's watch.
+#[test]
+fn a_stream_unplugged_is_said_gone_and_back_and_streams_again_into_the_same_sink() {
+    let made = Arc::new(Made::left());
+    let sdk: Arc<dyn Sdk> = made.clone();
+    let camera = Tucsen::open(sdk.clone(), 0).unwrap().with_pool(2);
+    let back = made.clone();
+    let s = streamed_with(&sdk, &camera, 3, QUICK, move || {
+        // Two frames more lent: the first of them, at least, in its sink, as frames in flight
+        // when the camera is unplugged.
+        while back.lent() < 5 {
+            std::thread::yield_now();
+        }
+        made_unplugged(&back);
+        Ok(())
+    })
+    .unwrap();
+    let at = |address| Some(UsbAddress { bus: 2, address });
+    assert_eq!((s.before, s.after), (at(3), at(4)), "{s:?}");
+    assert!(s.late >= 1, "{s:?}");
+    assert!(s.back.is_some(), "{s:?}");
+    assert!(!camera.is_streaming(), "stopped");
+}
+
+#[test]
+fn a_stream_whose_camera_isnt_said_gone_and_back_is_given_up_on_in_its_time() {
+    let made = Arc::new(Made::left());
+    let sdk: Arc<dyn Sdk> = made.clone();
+    let camera = Tucsen::open(sdk.clone(), 0).unwrap().with_pool(2);
+    let patience = Patience {
+        back: Duration::from_millis(100),
+        ..QUICK
+    };
+    // Not unplugged: never said gone.
+    let e = streamed_with(&sdk, &camera, 3, patience, || Ok(()))
+        .err()
+        .unwrap();
+    assert_eq!(e.kind(), ErrorKind::Timeout);
+    assert!(
+        e.message()
+            .contains("wasn't said gone and back, streaming again, in 100ms"),
+        "{e}"
+    );
+}
