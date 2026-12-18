@@ -341,7 +341,7 @@ What only the owner can do, by phase. The agent asks when it is needed, and says
 | Depends on | P5.03b |
 | ADRs | 0046, amended |
 | Gates | G1 |
-| First estimate | with P5.03b |
+| First estimate | with P5.03b; again, **1,185** (1,541 at ×1.3): code 300 · tests 350 · examples 260 · docs-as-code 15 · glue 260 |
 
 **Goal.** The stream says what it lost, and why: gaps, a camera gone silent, and broken frames; and runs a minute in each mode at the rate the link gives.
 
@@ -350,7 +350,7 @@ What only the owner can do, by phase. The agent asks when it is needed, and says
 - **Gaps:** an interval over 1.5 frames counts the frames missed, said as a drop.
 - **A camera gone silent:** no frame in twice a frame's time and 2 s, as the SDK's wait would hold forever: said as an error, the wait aborted and the stream ended, for P5.03c's recovery.
 - **Broken frames** (Q98): the green sites checked on a few rows; a frame without them is dropped and said, as a drop with its reason. On by default, in every mode. The HAL's drop gains its reason, and the virtual camera's drops theirs.
-- **The SDK's 16-bit rescale and black offset** recorded in the frame (Q97).
+- **The black level** in the frame, as the camera is set (Q97): the open sets the black level's offset to 0, and P5.03b′'s survey found no rescale, 16 bits saturating at 65,517 to 65,535, so the frame's black level is 0, and P5.04a's darks measure it.
 - **ADR-0046, amended:** the checks.
 
 **Out of scope.** Reconnecting, and the server (P5.03c).
@@ -359,7 +359,7 @@ What only the owner can do, by phase. The agent asks when it is needed, and says
 
 **Done when.** In each mode, a minute at the rate the link gives, the capability's from the rows' time the open read (on a full link, P5.01b's), within 10% and without a gap; mode 1 at 8 bits drops its broken frames and says so. The owner's link decides the rate (2026-12-17); P5.01b's on a full link is the owner's run later.
 
-**Tests.** On the made-up SDK: a gap; a silence; a broken frame, and a dark one that isn't. With `TETERA_TUCSEN=1`: a minute in each mode. **Broken on purpose:** the gap count, the silence's watchdog, and the broken-frame check.
+**Tests.** On the made-up SDK: a gap; a silence; a broken frame, and a dark one that isn't. With `TETERA_TUCSEN=1`: a minute in each mode, at each depth. **Broken on purpose:** the gap count, the silence's watchdog, and the broken-frame check.
 
 **Open questions.** Q97, Q98.
 
