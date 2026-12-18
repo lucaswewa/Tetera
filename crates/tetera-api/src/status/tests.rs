@@ -1,7 +1,8 @@
 //! The status: each subsystem's rules at their thresholds; the roll-up; what the status
 //! remembers between reads; and the `status` Thing over HTTP, faults injected into the virtual
-//! camera and stage showing in the health and its roll-up, and clearing when they do; and the
-//! camera held by a hardware job, its silence the job's (P2.00).
+//! camera and stage showing in the health and its roll-up, and clearing when they do; the
+//! camera held by a hardware job, its silence the job's (P2.00); and the camera disconnected,
+//! as its driver says it, then back (P5.03c″).
 
 use super::*;
 use crate::server::{Roots, build};
@@ -81,6 +82,39 @@ fn the_camera_is_a_fault_streaming_without_frames_and_degraded_dropping_a_tenth(
         camera(true, seen(4_000, 0, 3), None).level,
         Level::Fault,
         "the worst"
+    );
+}
+
+#[test]
+fn a_disconnected_camera_is_a_fault_saying_since_when_how_long_and_why() {
+    let since: UtcTime = "2026-12-18T07:01:02.75Z".parse().unwrap();
+    let gone = Disconnection {
+        since,
+        why: "its USB device has gone".into(),
+    };
+    let now = since.saturating_add(Duration::from_millis(12_900));
+    let said = disconnected(&gone, now);
+    assert_eq!(
+        (said.name.as_str(), said.level, said.reasons.as_slice()),
+        (
+            "camera",
+            Level::Fault,
+            [
+                "disconnected since 2026-12-18T07:01:02Z, 12 s ago: its USB device has gone"
+                    .to_string()
+            ]
+            .as_slice()
+        )
+    );
+    // A clock stepped back says no time, not a negative one.
+    let before = since.saturating_add(Duration::ZERO);
+    assert!(
+        disconnected(
+            &gone,
+            UtcTime::from_unix_nanos(before.unix_nanos() - 5_000_000_000)
+        )
+        .reasons[0]
+            .contains(", 0 s ago")
     );
 }
 
@@ -393,6 +427,17 @@ async fn until(client: &TestClient, done: impl Fn(&Value) -> bool) -> Value {
     panic!("the status never came to it: {status}");
 }
 
+/// How long ago the camera went, in whole seconds, as `status`'s camera line says while it is
+/// disconnected: "disconnected since …, n s ago: why"; none otherwise.
+fn ago(status: &Value) -> Option<u64> {
+    let reason = of(status, "camera")["reasons"][0].as_str()?;
+    let after = reason
+        .strip_prefix("disconnected since ")?
+        .split_once(", ")?
+        .1;
+    after.split_once(" s ago")?.0.parse().ok()
+}
+
 /// Subsystem `name` of `status`, or null before the status's first read, which has none.
 fn of<'a>(status: &'a Value, name: &str) -> &'a Value {
     static NONE: Value = Value::Null;
@@ -620,5 +665,85 @@ async fn a_hardware_job_holding_the_camera_keeps_its_silence_from_a_fault_until_
         "{stalled}"
     );
     invoke(&client, "/simulation/clear", json!({})).await;
+    invoke(&client, "/camera/stop_streaming", json!({})).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_camera_disconnected_is_a_fault_until_its_driver_says_it_back_then_streams_again() {
+    use crate::instrument::{CameraDriver, Devices, ObjectivesConfig, SimulatorConfig};
+    use tetera_hal::fake::{CameraFault, FakeCamera};
+    let _cpu = crate::tests::CPU.read().await;
+    let scratch = Scratch::new();
+    let mut instrument = Instrument::build(
+        Devices {
+            camera: CameraDriver::Fake,
+            ..Devices::default()
+        },
+        &SimulatorConfig {
+            gpu: false,
+            ..SimulatorConfig::default()
+        },
+        &ObjectivesConfig::default(),
+    )
+    .unwrap();
+    // The instrument's fake camera, kept to be unplugged, as the driver's watch would find it.
+    let fake = Arc::new(FakeCamera::new(instrument.clock.clone(), 50.0));
+    instrument.camera = fake.clone();
+    let (client, _) = serve(&scratch, instrument).await;
+    invoke(&client, "/camera/start_streaming", json!({})).await;
+    until(&client, |s| of(s, "camera")["reasons"][0] == "streaming").await;
+    assert_eq!(client.get("/camera/disconnected").await.json(), Value::Null);
+    fake.inject(CameraFault::Disconnect);
+    let gone = until(&client, |s| of(s, "camera")["level"] == "fault").await;
+    let why = of(&gone, "camera")["reasons"][0]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        why.starts_with("disconnected since ")
+            && why.ends_with(": the fake camera was disconnected"),
+        "{why}"
+    );
+    let said = client.get("/camera/disconnected").await.json();
+    assert_eq!(said["why"], "the fake camera was disconnected", "{said}");
+    assert!(
+        why.contains(&said["since"].as_str().unwrap()[..19]),
+        "since when, to the second: {why} {said}"
+    );
+    // Its stream's wish kept: the stream runs again once the camera is back.
+    assert_eq!(client.get("/camera/streaming").await.json(), true);
+    // Gone for longer than a stall, as the status says, and its first frames once back lost,
+    // so the first look after it finds none: it isn't said stalled, as its silence is timed
+    // again from its return, not from its last frame before it went.
+    let stall = (STALL + EVERY).as_secs();
+    until(&client, |s| ago(s).is_some_and(|n| n >= stall)).await;
+    fake.inject(CameraFault::DropFrames(250));
+    fake.inject(CameraFault::Reconnect);
+    let back = until(&client, |s| {
+        of(s, "camera") != &Value::Null && ago(s).is_none()
+    })
+    .await;
+    assert_eq!(of(&back, "camera")["reasons"][0], "streaming", "{back}");
+    assert_eq!(of(&back, "camera")["level"], "ok", "{back}");
+    assert_eq!(client.get("/camera/disconnected").await.json(), Value::Null);
+    let counted = client.get("/camera/frames").await.json()["delivered"]
+        .as_u64()
+        .unwrap();
+    for _ in 0..3_000 {
+        let now = client.get("/camera/frames").await.json()["delivered"]
+            .as_u64()
+            .unwrap();
+        if now > counted {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(
+        client.get("/camera/frames").await.json()["delivered"]
+            .as_u64()
+            .unwrap()
+            > counted,
+        "frames again"
+    );
     invoke(&client, "/camera/stop_streaming", json!({})).await;
 }

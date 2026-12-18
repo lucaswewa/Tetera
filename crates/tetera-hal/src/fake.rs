@@ -27,9 +27,10 @@ pub enum CameraFault {
     DropFrames(u64),
     /// The stream fails: an error event, and it stops.
     FailStream,
-    /// Gone: every call fails, as a hardware error, until it comes back.
+    /// Gone: every call fails, as a hardware error, until it comes back, and a stream
+    /// delivers nothing; said, as [`CameraEvent::Disconnected`] (P5.03c″).
     Disconnect,
-    /// Back again.
+    /// Back again: a stream that ran delivers again; said, as [`CameraEvent::Reconnected`].
     Reconnect,
 }
 
@@ -133,15 +134,27 @@ impl FakeCamera {
         }
     }
 
-    /// Shows `fault`.
+    /// Shows `fault`. A disconnection or a return is said once, as it changes.
     pub fn inject(&self, fault: CameraFault) {
         let mut s = lock(&self.state);
+        let was = s.disconnected;
         match fault {
             CameraFault::FailConfigure => s.fail_configure = true,
             CameraFault::DropFrames(n) => s.to_drop += n,
             CameraFault::FailStream => s.fail_stream = true,
             CameraFault::Disconnect => s.disconnected = true,
             CameraFault::Reconnect => s.disconnected = false,
+        }
+        let now = s.disconnected;
+        drop(s);
+        let since = self.clock.now();
+        match (was, now) {
+            (false, true) => self.events.emit(CameraEvent::Disconnected {
+                since,
+                message: "the fake camera was disconnected".into(),
+            }),
+            (true, false) => self.events.emit(CameraEvent::Reconnected { since }),
+            _ => {}
         }
     }
 
@@ -264,6 +277,9 @@ impl Camera for FakeCamera {
                     }
                     let (seq, drop_this, fail) = {
                         let mut s = lock(&state);
+                        if s.disconnected {
+                            continue;
+                        }
                         let seq = s.seq;
                         s.seq += 1;
                         let drop_this = s.to_drop > 0;
@@ -445,6 +461,27 @@ mod tests {
     }
 
     #[test]
+    fn a_stream_delivers_nothing_while_disconnected_and_again_once_back() {
+        let camera = fake();
+        let (sink, frames) = channel_sink();
+        camera.start(sink).unwrap();
+        frames.recv_timeout(Duration::from_secs(5)).unwrap();
+        camera.inject(CameraFault::Disconnect);
+        // A frame drawn before it was said gone may still come; none after it.
+        let gone = Instant::now();
+        while frames.recv_timeout(Duration::from_millis(100)).is_ok() {
+            assert!(
+                gone.elapsed() < Duration::from_secs(5),
+                "frames come while it is gone"
+            );
+        }
+        assert!(camera.is_streaming());
+        camera.inject(CameraFault::Reconnect);
+        frames.recv_timeout(Duration::from_secs(5)).unwrap();
+        camera.stop().unwrap();
+    }
+
+    #[test]
     fn faults_come_when_asked() {
         let camera = fake();
         let events = camera.subscribe();
@@ -506,6 +543,21 @@ mod tests {
         assert_eq!(camera.trigger().unwrap_err().kind(), ErrorKind::Hardware);
         camera.inject(CameraFault::Reconnect);
         assert!(camera.snap(Duration::from_secs(1)).is_ok());
+        // Each said once, as it changed.
+        camera.inject(CameraFault::Reconnect);
+        let said: Vec<CameraEvent> = events
+            .try_iter()
+            .filter(|e| {
+                matches!(
+                    e,
+                    CameraEvent::Disconnected { .. } | CameraEvent::Reconnected { .. }
+                )
+            })
+            .collect();
+        assert!(
+            matches!(&said[..], [CameraEvent::Disconnected { message, .. }, CameraEvent::Reconnected { .. }] if message.contains("disconnected")),
+            "{said:?}"
+        );
         assert!(format!("{camera:?}").contains("Tetera fake camera"));
     }
 

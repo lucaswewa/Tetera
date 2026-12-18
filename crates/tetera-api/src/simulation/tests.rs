@@ -30,6 +30,11 @@ async fn with_a_camera_that_isnt_the_simulators_only_the_stages_faults_are_offer
     let (client, instrument) = serve(&scratch, fake()).await;
     assert_eq!(client.get("/simulation/sample").await.json(), Value::Null);
     assert_eq!(client.get("/simulation/target").await.json(), Value::Null);
+    // Which is which, for the app to offer only what each device takes (P5.03c″).
+    assert_eq!(
+        client.get("/simulation/devices").await.json(),
+        json!({"camera": "fake", "stage": "virtual"})
+    );
     // The stage's faults, as on the virtual instrument.
     asked(
         &client,

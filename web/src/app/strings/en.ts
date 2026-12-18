@@ -1317,6 +1317,8 @@ export default {
   // The Simulator section of Settings (P4.11b′).
   simulator: {
     none: "This instrument isn't simulated.",
+    realCamera:
+      "The camera is {driver}, not the simulator's: the sample and the calibration targets are drawn by the simulator's camera, so only the virtual stage's faults are here.",
     unread: "What is on the stage can't be read: {why}",
     refused: 'Refused: {why}',
     unsaid: 'The status says nothing yet.',
@@ -1592,7 +1594,8 @@ export default {
       refused: 'Refused: {why}',
       balance: 'White balance',
       channels: { red: 'Red', green: 'Green', blue: 'Blue' },
-      balanceReset: "Reset balances it for the light's colour temperature as it is now.",
+      balanceReset:
+        "Reset balances it for the light's colour temperature as it is now; a camera that isn't the simulator's, at 1, 1, 1.",
       defaults: "The live view's defaults",
       quality: 'JPEG quality',
       range: '{min} to {max}',

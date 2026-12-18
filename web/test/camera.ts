@@ -63,6 +63,50 @@ export const CAPABILITIES = {
   triggers: ['free_run', 'software'],
 }
 
+/** The MIChrome 20's capabilities, as the server gave them through its driver on this link
+ * (P5.03c″): 8 or 16 bits, no binning of the HAL's, the SDK's float limits. */
+export const MICHROME_20 = {
+  model: 'Tucsen MIChrome 20',
+  pattern: 'RGGB',
+  modes: [
+    {
+      id: 0,
+      name: 'full',
+      width: 5472,
+      height: 3648,
+      bit_depths: [8, 16],
+      max_fps: 7.077228407870139,
+      max_fps_16: 3.5386142039350696,
+      pixel_um: 2.4,
+    },
+    {
+      id: 1,
+      name: 'binned 2 × 2',
+      width: 2736,
+      height: 1824,
+      bit_depths: [8, 16],
+      max_fps: 28.32975966508253,
+      max_fps_16: 14.164879832541265,
+      pixel_um: 4.8,
+    },
+    {
+      id: 2,
+      name: 'binned 3 × 3',
+      width: 1824,
+      height: 1216,
+      bit_depths: [8, 16],
+      max_fps: 63.69505567083125,
+      max_fps_16: 31.847527835415626,
+      pixel_um: 7.199999999999999,
+    },
+  ],
+  binnings: [] as { x: number; y: number }[],
+  roi_step: [2, 2] as [number, number] | null,
+  exposure_ms: { min: 0.07550000083938357, max: 4398.126720428467 },
+  gain: { min: 0, max: 240 },
+  triggers: ['free_run'],
+}
+
 /** Its configuration at the start, as a server gave it. */
 export const CONFIGURED = {
   mode: 1,

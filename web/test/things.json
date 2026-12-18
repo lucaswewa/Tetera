@@ -215,7 +215,7 @@
           "observable": true
         },
         "white_balance": {
-          "description": "The white balance the preview applies: red's, green's and blue's gains. It starts\nbalanced for the virtual light's colour temperature, unless one was saved;\n`balance_for_light` balances it for the light again. Its reset is no balance, 1, 1, 1,\nuntil the next start balances it.",
+          "description": "The white balance the preview applies: red's, green's and blue's gains. It starts\nbalanced for the virtual light's colour temperature, unless one was saved;\n`balance_for_light` balances it for the light again. Its reset is no balance, 1, 1, 1,\nuntil the next start balances it. A camera that isn't the simulator's starts, and is\nbalanced for the light, at 1, 1, 1: the simulator's model isn't its (P5.03c″).",
           "title": "The white balance the preview applies: red's, green's and blue's gains. It starts",
           "writeOnly": false,
           "readOnly": false,
@@ -287,7 +287,7 @@
           }
         },
         "balance_for_light": {
-          "description": "Balances the white for the light's colour temperature as it is now, as the camera\nstarts when no balance was saved, and saves it: the Settings tab's reset of the\nbalance (P4.11a′).",
+          "description": "Balances the white for the light's colour temperature as it is now, as the camera\nstarts when no balance was saved, and saves it: the Settings tab's reset of the\nbalance (P4.11a′). On a camera that isn't the simulator's, 1, 1, 1 (P5.03c″).",
           "title": "Balances the white for the light's colour temperature as it is now, as the camera",
           "forms": [
             {
@@ -2740,6 +2740,29 @@
             },
             {
               "href": "/simulation/target",
+              "op": ["observeproperty", "unobserveproperty"],
+              "subprotocol": "sse"
+            },
+            {
+              "href": "ws://localhost:8311/simulation/ws",
+              "op": ["observeproperty"]
+            }
+          ],
+          "observable": true
+        },
+        "devices": {
+          "description": "Which driver each device is: the sample, the target, the truths and the camera's\nfaults are the simulator's camera's, the stage's faults the virtual stage's (P5.03c″).",
+          "title": "Which driver each device is: the sample, the target, the truths and the camera's",
+          "writeOnly": false,
+          "readOnly": true,
+          "type": "object",
+          "forms": [
+            {
+              "href": "/simulation/devices",
+              "op": ["readproperty"]
+            },
+            {
+              "href": "/simulation/devices",
               "op": ["observeproperty", "unobserveproperty"],
               "subprotocol": "sse"
             },

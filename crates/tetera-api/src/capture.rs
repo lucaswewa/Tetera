@@ -74,7 +74,7 @@ impl CaptureThing {
     /// Takes `kind` into a new dataset named `name` in project `project`, as a hardware job
     /// after those before it: the job, which the `jobs` Thing follows and cancels. The camera
     /// is switched from its live mode to `mode` (0, full resolution, when not given) at
-    /// `bit_depth` bits (12) and `exposure_ms` (the live view's), and back. A request that
+    /// `bit_depth` bits (the mode's deepest) and `exposure_ms` (the live view's), and back. A request that
     /// can't be taken, or a project that isn't there, is refused at once.
     #[action(global_lock = false)]
     async fn capture(

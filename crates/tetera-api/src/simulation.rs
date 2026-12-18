@@ -8,7 +8,7 @@
 use crate::error;
 use crate::ground_truth::{GroundTruth, SlideRegion};
 use crate::instrument::{
-    Instrument, LoadedTarget, PieceTruth, Sample, SurfaceTruth, TargetKind, TruthsReport,
+    Devices, Instrument, LoadedTarget, PieceTruth, Sample, SurfaceTruth, TargetKind, TruthsReport,
 };
 use anyhow::Context;
 use schemars::JsonSchema;
@@ -40,6 +40,10 @@ pub struct Simulation {
     /// The calibration target on the stage in the sample's place, or `null` (P1.18a).
     #[property(readonly, default = None)]
     target: Prop<Option<LoadedTarget>>,
+    /// Which driver each device is: the sample, the target, the truths and the camera's
+    /// faults are the simulator's camera's, the stage's faults the virtual stage's (P5.03c″).
+    #[property(readonly, default = Devices::default())]
+    devices: Prop<Devices>,
     instrument: OnceLock<Arc<Instrument>>,
 }
 
@@ -62,6 +66,7 @@ impl Simulation {
             .context("the server has no instrument")?;
         self.sample.set(instrument.sample())?;
         self.target.set(instrument.target())?;
+        self.devices.set(instrument.devices())?;
         let _ = self.instrument.set(instrument);
         Ok(())
     }

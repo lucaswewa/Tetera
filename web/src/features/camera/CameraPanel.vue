@@ -17,6 +17,7 @@ import {
   binnings,
   depths,
   exposures,
+  figures,
   gains,
   modes,
   readBinning,
@@ -124,7 +125,7 @@ const CHANNELS = ['red', 'green', 'blue'] as const
 const shownGain = (gain: number) => Math.round(gain * 1000) / 1000
 
 /** A range, as its hint says it. */
-const rangeText = (r: Range) => t('camera.range', { min: r.min, max: r.max })
+const rangeText = (r: Range) => t('camera.range', { min: figures(r.min), max: figures(r.max) })
 </script>
 
 <template>

@@ -59,7 +59,8 @@ pub struct CaptureRequest {
     /// The camera's mode for it: 0, full resolution, when not given.
     #[serde(default)]
     pub mode: Option<u32>,
-    /// Its bits: 12 when not given.
+    /// Its bits: the mode's deepest when not given, 12 on the virtual camera, 16 on the
+    /// MIChrome 20 (P5.03c″).
     #[serde(default)]
     pub bit_depth: Option<u8>,
     /// Its exposure, ms: the live view's when not given.
@@ -139,17 +140,16 @@ pub fn capture(
     if streaming {
         camera.stop()?;
     }
-    let taken = to_full(
-        camera,
-        request.mode.unwrap_or(0),
-        request.bit_depth.unwrap_or(12),
-        request.exposure_ms,
-        &before,
-    )
-    .and_then(|config| {
-        let switch_ms = switching.elapsed().as_secs_f64() * 1e3;
-        take(rig, request, &config, step).map(|(dataset, missing)| (dataset, missing, switch_ms))
-    });
+    let mode = request.mode.unwrap_or(0);
+    let taken = request
+        .bit_depth
+        .map_or_else(|| camera.capabilities().deepest(mode), Ok)
+        .and_then(|bits| to_full(camera, mode, bits, request.exposure_ms, &before))
+        .and_then(|config| {
+            let switch_ms = switching.elapsed().as_secs_f64() * 1e3;
+            take(rig, request, &config, step)
+                .map(|(dataset, missing)| (dataset, missing, switch_ms))
+        });
     // Back as it was, whatever happened.
     let returning = Instant::now();
     let back = restore(camera, &before, streaming, rig.live.as_ref(), rig.bus);

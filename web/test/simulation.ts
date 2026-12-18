@@ -51,6 +51,8 @@ export function simulationWorld() {
     answerAfter: undefined as Promise<void> | undefined,
     /** Whether the instrument is the simulator: the server describes the simulation Thing. */
     simulated: true,
+    /** Which driver each device is (P5.03c″). */
+    devices: { camera: 'virtual', stage: 'virtual' },
     /** Why the sample can't be read, if it can't. */
     unreadSample: undefined as string | undefined,
     /** What the Things' descriptions wait for, if anything. */
@@ -97,6 +99,7 @@ export function simulationWorld() {
       return response(json(world.sample))
     }
     if (path === '/simulation/target') return response(json(world.target))
+    if (path === '/simulation/devices') return response(json(world.devices))
     if (path === '/status/status') return response(json(status()))
     if (!path.startsWith('/simulation/')) return response(answers.notFound as Recorded)
     await world.answerAfter

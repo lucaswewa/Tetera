@@ -1,0 +1,15 @@
+# This instrument's configuration (P5.03c″): the Tucsen MIChrome 20 beside the virtual stage,
+# until the grblHAL one comes (P5.02). It names only what differs from the defaults, which
+# `tetera.toml` shows. Run the app on it with `cargo xtask app --config configs/instrument.toml`.
+
+[data]
+# The real camera's datasets and settings, apart from the simulator's.
+root = ".tetera-instrument"
+
+[camera]
+driver = "tucsen"
+# Tucsen's Linux kit: TETERA_TUCSEN_SDK's, or the newest under ~/sdk/tucam, unless named.
+# sdk = "/opt/tucam/sdk"
+
+[stage]
+driver = "virtual"

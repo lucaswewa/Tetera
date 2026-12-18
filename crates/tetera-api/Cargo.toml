@@ -36,6 +36,7 @@ tetera-pipeline.workspace = true
 tetera-report.workspace = true
 tetera-sim.workspace = true
 tetera-store.workspace = true
+tetera-tucsen.workspace = true
 tetera-workflows.workspace = true
 tokio.workspace = true
 toml.workspace = true

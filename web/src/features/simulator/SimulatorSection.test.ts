@@ -1,7 +1,7 @@
 // The Simulator section (P4.11b′) over a simulator by hand: the sample loaded and unloaded, a
 // target put in its place, the faults injected and the camera's stall cleared, what the stage
 // and the camera say, each refusal by its group, and nothing when the instrument isn't
-// simulated.
+// simulated; beside a camera that isn't the simulator's, the stage's faults alone (P5.03c″).
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, disposePinia, type Pinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -20,6 +20,7 @@ const strings = () =>
       en: {
         simulator: {
           none: 'not simulated',
+          realCamera: 'the camera is {driver}',
           unread: 'unread: {why}',
           refused: 'refused: {why}',
           unsaid: 'unsaid',
@@ -107,6 +108,7 @@ async function section(change: (world: World['world']) => void = () => undefined
   // The sockets tell what the server has as they open: a sample it can't read, nothing.
   if (world.world.unreadSample === undefined) world.tell('simulation', 'sample', world.world.sample)
   world.tell('simulation', 'target', world.world.target)
+  world.tell('simulation', 'devices', world.world.devices)
   world.tell('status', 'status', world.status())
   await flushPromises()
   const group = (name: string) => shown.get(`[data-group="${name}"]`)
@@ -347,6 +349,26 @@ describe('the section', () => {
     at.tell('simulation', 'sample', at.world.sample)
     await at.settle()
     expect(at.onStage()).toBe('seed 7, 4 µm')
+  })
+
+  it('offers the stage’s faults alone beside a camera that isn’t the simulator’s', async () => {
+    const real = await section((world) => {
+      world.devices = { camera: 'tucsen', stage: 'virtual' }
+    })
+    expect(real.shown.get('[data-real-camera]').text()).toBe('the camera is tucsen')
+    expect(real.shown.find('[data-group="sample"]').exists()).toBe(false)
+    expect(real.shown.find('[data-group="target"]').exists()).toBe(false)
+    expect(real.shown.findAll('[data-fault]').map((one) => one.attributes('data-fault'))).toEqual([
+      'stage_stall',
+      'stage_alarm',
+      'stage_limit',
+    ])
+    expect(real.shown.findAll('[data-group="faults"] .buttons').length).toBe(0)
+    // What the stage and the camera say, still.
+    expect(real.shown.findAll('[data-said]').length).toBe(2)
+    const simulated = await section()
+    expect(simulated.shown.find('[data-real-camera]').exists()).toBe(false)
+    expect(simulated.shown.findAll('[data-fault]').length).toBe(4)
   })
 
   it('says the instrument isn’t simulated, and shows nothing else', async () => {

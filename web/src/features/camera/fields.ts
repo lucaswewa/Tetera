@@ -84,6 +84,12 @@ export interface Range {
   readonly max: number
 }
 
+/**
+ * `value` to four significant figures, as a range's end is shown: a camera's own limits carry its
+ * float's noise, 0.07550000083938357 ms for the MIChrome 20's 0.0755 (P5.03c″).
+ */
+export const figures = (value: number): number => Number(value.toPrecision(4))
+
 /** The exposures it takes, ms. */
 export const exposures = (capabilities: Capabilities): Range => ({
   min: capabilities.exposure_ms.min,

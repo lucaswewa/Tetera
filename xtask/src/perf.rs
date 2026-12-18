@@ -719,6 +719,7 @@ fn app_part(root: &Path, logs: &Path) -> Result<BTreeMap<String, Measured>, Stri
     let opts = app::Options {
         mode: Mode::Serve,
         port: None,
+        config: None,
     };
     let mut found = BTreeMap::new();
     // Each script against a server of its own, just started: the latency's clocks agree only
