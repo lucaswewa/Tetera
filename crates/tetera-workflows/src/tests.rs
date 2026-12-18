@@ -62,6 +62,11 @@ impl Drop for Scratch {
 /// The virtual camera over H&E at 20×, on the CPU, 192 × 128, in real time; in its binned live
 /// mode at 8 bits.
 fn camera() -> Arc<VirtualCamera> {
+    camera_with(None)
+}
+
+/// The same, with the SDK's processing `sdk`, which reads out 16 bits as the MIChrome 20 does.
+fn camera_with(sdk: Option<tetera_sim::camera::SdkProcessing>) -> Arc<VirtualCamera> {
     let clock = Arc::new(SimClock::new(Rate::RealTime).unwrap());
     let stage = Arc::new(
         VirtualStage::new(
@@ -105,6 +110,7 @@ fn camera() -> Arc<VirtualCamera> {
                 pixel: 2.4,
             },
             section_z: 1_000.0,
+            sdk,
             ..VirtualCameraConfig::default()
         },
         Backend::Cpu,
@@ -457,7 +463,7 @@ fn bad_requests_are_refused_and_a_failed_switch_puts_the_camera_back() {
 }
 
 #[test]
-fn the_capture_mode_is_the_whole_sensor_at_12_bits_whatever_the_live_view_set() {
+fn the_capture_mode_is_the_whole_sensor_at_its_deepest_bits_whatever_the_live_view_set() {
     let _cpu = shared();
     let s = setup();
     let camera = fake();
@@ -488,6 +494,17 @@ fn the_capture_mode_is_the_whole_sensor_at_12_bits_whatever_the_live_view_set() 
     .unwrap_err();
     assert_eq!(e.kind(), ErrorKind::Hardware, "{e}");
     assert_eq!(camera.config(), live);
+    // A camera that reads out 8 or 16 bits, as the MIChrome 20 does, at 16 (P5.03c″).
+    let sixteen = camera_with(Some(tetera_sim::camera::SdkProcessing::default()));
+    assert_eq!(sixteen.capabilities().modes[0].bit_depths, [16, 8]);
+    let r = capture(
+        &s.rig_for(sixteen.as_ref()),
+        &request(CaptureKind::Single),
+        &mut going,
+    )
+    .unwrap();
+    let read = s.store.read(&r.dataset.id).unwrap();
+    assert_eq!(read.metadata().spec.format.significant_bits(), Some(16));
 }
 
 #[test]

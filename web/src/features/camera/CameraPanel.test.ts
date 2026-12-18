@@ -1,12 +1,13 @@
 // The camera panel (P4.06a): its fields from the capabilities and the camera's `configured`,
 // which its socket tells, with nothing read each second; each setting written to its own
 // property, the trigger with the configuration, and the white balance whole; a change made
-// elsewhere shown as it is told; and a refusal at its field, in the camera's words.
+// elsewhere shown as it is told; and a refusal at its field, in the camera's words. And the
+// MIChrome 20's, as its driver gives them (P5.03c″).
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
-import { CONFIGURED, cameraWorld } from '../../../test/camera'
+import { CONFIGURED, MICHROME_20, cameraWorld } from '../../../test/camera'
 import { valueOf } from '../../../test/sockets'
 import NumberField from '../../ui/NumberField.vue'
 import Select from '../../ui/Select.vue'
@@ -47,9 +48,11 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-/** The panel over a camera by hand, its socket open and telling its configuration. */
-async function panel() {
+/** The panel over a camera by hand, its socket open and telling its configuration; `set` sets
+ * its world first. */
+async function panel(set: (world: ReturnType<typeof cameraWorld>['world']) => void = () => {}) {
   const world = cameraWorld(true)
+  set(world.world)
   const wrapper = mount(CameraPanel, {
     global: { plugins: [strings(), createPinia()], provide: world.provide },
     attachTo: document.body,
@@ -96,6 +99,45 @@ describe('the camera panel', () => {
     expect(shown.number('white_balance.blue').props('modelValue')).toBe(2.25)
     // The virtual camera offers no binning of its own: there is nothing to choose.
     expect(shown.wrapper.find('[data-field="binning"]').exists()).toBe(false)
+    shown.wrapper.unmount()
+  })
+
+  it('shows the MIChrome 20 as its driver gives it: 8 or 16 bits, its ranges to four figures', async () => {
+    const shown = await panel((w) => {
+      w.capabilities = structuredClone(MICHROME_20)
+      w.config = {
+        ...CONFIGURED,
+        mode: 0,
+        bit_depth: 16,
+        exposure: 62.664999,
+        gain: 30,
+      }
+    })
+    expect(shown.select('mode').props('options')).toEqual([
+      { value: '0', label: 'full 5472x3648 4/s' },
+      { value: '1', label: 'binned 2 × 2 2736x1824 14/s' },
+      { value: '2', label: 'binned 3 × 3 1824x1216 32/s' },
+    ])
+    expect(shown.select('bit_depth').props('options')).toEqual([
+      { value: '16', label: '16 bits' },
+      { value: '8', label: '8 bits' },
+    ])
+    // The camera's value as it took it, rounded by its rows; its limits checked as they are,
+    // and shown without the SDK's float's noise.
+    expect(shown.number('exposure').props()).toMatchObject({
+      modelValue: 62.664999,
+      min: 0.07550000083938357,
+      max: 4398.126720428467,
+    })
+    expect(shown.field('exposure').text()).toContain('0.0755 to 4398')
+    expect(shown.number('gain').props()).toMatchObject({ modelValue: 30, min: 0, max: 240 })
+    expect(shown.field('gain').text()).toContain('0 to 240')
+    expect(shown.select('trigger').props('options')).toEqual([{ value: 'free_run', label: 'free' }])
+    expect(shown.wrapper.find('[data-field="binning"]').exists()).toBe(false)
+    // A depth chosen, written as a number.
+    await shown.select('bit_depth').vm.$emit('update:modelValue', '8')
+    await flushPromises()
+    expect(shown.world.written).toContainEqual(['bit_depth', 8])
     shown.wrapper.unmount()
   })
 

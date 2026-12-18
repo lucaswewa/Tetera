@@ -60,9 +60,6 @@ const MAX_SETTLE_MS: f64 = 60_000.0;
 /// be, and the light's own rise.
 const LIGHT: Duration = Duration::from_millis(100);
 
-/// The bits of a run's frames. Their mode is the whole sensor's, or one binned (P3.09a).
-const BITS: u8 = 12;
-
 /// What a run works with.
 pub struct WorkflowRig<'a> {
     /// The camera.
@@ -268,9 +265,11 @@ impl<'a> Driver<'a> {
             None => base.exposure,
         };
         let capabilities = self.rig.camera.capabilities();
+        // The whole sensor's mode, or one binned (P3.09a), at its deepest bits (P5.03c″).
+        let mode = binned_mode(&capabilities, asked.binning())?;
         let config = CameraConfig {
-            mode: binned_mode(&capabilities, asked.binning())?,
-            bit_depth: BITS,
+            mode,
+            bit_depth: capabilities.deepest(mode)?,
             roi: None,
             binning: Default::default(),
             exposure,

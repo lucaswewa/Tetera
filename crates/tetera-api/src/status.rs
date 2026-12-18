@@ -5,7 +5,8 @@
 //! - **The camera:** streaming without a frame for [`STALL`], a fault; more than a tenth of
 //!   its frames dropped since the last look, degraded. While a hardware job holds it (a
 //!   capture, a scan, autofocus, a calibration), its silence is the job's, and the job's own
-//!   time-outs judge it (P2.00).
+//!   time-outs judge it (P2.00). Disconnected, a fault, saying since when and why, until its
+//!   driver says it is back; its silence is timed again from then (P5.03c″).
 //! - **The stage:** in alarm, a fault, until it is homed; no reading, a fault.
 //! - **The GPU:** on the CPU when the configuration asked for the GPU, degraded; from
 //!   `nvidia-smi`, its temperature, degraded from [`GPU_WARM_C`], a fault from [`GPU_HOT_C`],
@@ -18,7 +19,7 @@
 //!   tenth, degraded, below a thirtieth, a fault.
 //! - **The extensions:** one that failed to load at this start, degraded, with why (P2.01c).
 
-use crate::camera::{CameraThing, FrameCount};
+use crate::camera::{CameraThing, Disconnection, FrameCount};
 use crate::host::{self, Disk, Memory};
 use crate::instrument::{Compute, Instrument};
 use crate::server::Roots;
@@ -185,6 +186,20 @@ pub fn camera(streaming: bool, seen: Seen, held: Option<&str>) -> Subsystem {
             format!("{dropped} of {all} frames dropped since the last look"),
         );
     }
+    s
+}
+
+/// The camera's health while it is disconnected, `gone`, read at `now`: a fault, saying since
+/// when, how long, and why, until its driver says it is back (P5.03c″).
+pub fn disconnected(gone: &Disconnection, now: UtcTime) -> Subsystem {
+    let mut s = Subsystem::new("camera");
+    let since =
+        UtcTime::from_unix_nanos(gone.since.unix_nanos().div_euclid(1_000_000_000) * 1_000_000_000);
+    let secs = now.nanos_since(gone.since).max(0) / 1_000_000_000;
+    s.says(
+        Level::Fault,
+        format!("disconnected since {since}, {secs} s ago: {}", gone.why),
+    );
     s
 }
 
@@ -515,15 +530,15 @@ struct Parts {
 /// One read: each subsystem's health, `gpu_now` the last `nvidia-smi` said.
 fn read(parts: &Parts, watch: &mut Watch, clock: &SystemClock, gpu_now: Option<GpuNow>) -> Status {
     let now = Instant::now();
-    let (streaming, count) = parts
-        .camera
-        .upgrade()
-        .map(|c| c.counted())
-        .unwrap_or_default();
+    let at = UtcTime::now();
+    let thing = parts.camera.upgrade();
+    let (streaming, count) = thing.as_ref().map(|c| c.counted()).unwrap_or_default();
+    let gone = thing.and_then(|c| c.disconnection());
     let instrument = &parts.instrument;
     let active = parts.jobs.active();
     let held = holder(&active);
-    let seen = watch.camera(now, streaming, count, held.is_some());
+    // Gone, as held, its last frame forgotten: its silence is timed again once it is back.
+    let seen = watch.camera(now, streaming, count, held.is_some() || gone.is_some());
     let stuck = watch.jobs(now, &active);
     let failed = failed_lately(parts.jobs.recent(50).unwrap_or_default(), UtcTime::now());
     let roots = &parts.roots;
@@ -533,7 +548,10 @@ fn read(parts: &Parts, watch: &mut Watch, clock: &SystemClock, gpu_now: Option<G
         .collect();
     Status::of(
         vec![
-            camera(streaming, seen, held),
+            match &gone {
+                Some(gone) => disconnected(gone, at),
+                None => camera(streaming, seen, held),
+            },
             stage(tetera_hal::Stage::reading(instrument.stage.as_ref())),
             gpu(
                 instrument.compute(),
@@ -546,7 +564,7 @@ fn read(parts: &Parts, watch: &mut Watch, clock: &SystemClock, gpu_now: Option<G
             wsl(host::memory(), clock.drift()),
             extensions(parts.extensions.plan(), &parts.extensions.workers()),
         ],
-        UtcTime::now(),
+        at,
     )
 }
 

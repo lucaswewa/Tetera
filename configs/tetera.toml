@@ -17,10 +17,16 @@ root = ".tetera"
 
 [camera]
 # Which camera (P5.01a): "virtual", the simulator's, drawing its sample under the stage;
-# "fake", a moving test pattern whatever the stage does; "tucsen", the MIChrome 20, from
-# P5.03. With a camera that isn't virtual there is no sample, target or truths of it, and the
-# clock runs at real time.
+# "fake", a moving test pattern whatever the stage does; "tucsen", the MIChrome 20 (P5.03).
+# With a camera that isn't virtual there is no sample, target or truths of it, and the clock
+# runs at real time. `configs/instrument.toml` is this instrument's.
 driver = "virtual"
+# "tucsen"'s: the `sdk` folder of Tucsen's Linux kit; TETERA_TUCSEN_SDK's, or the newest
+# under ~/sdk/tucam, when not set. Or a session recorded on the camera, played back in its
+# place, for a look at the app without the camera: it streams only what was recorded, and
+# `opened.jsonl` holds the open and the close. Not both.
+# sdk = "/opt/tucam/sdk"
+# session = "../crates/tetera-tucsen/tests/sessions/opened.jsonl"
 
 [stage]
 # Which stage (P5.01a): "virtual", the simulator's; grblHAL from P5.02.

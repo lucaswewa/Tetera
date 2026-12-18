@@ -56,17 +56,19 @@ export interface Options {
    * `schtasks.exe` and `shutdown.exe` in `windows/`. Never the system's own: the service is the
    * user's `tetera-e2e.service`, and Windows is the stand-ins' folder. */
   acting?: boolean
+  /** Its camera's table, `[camera]`'s lines: the simulator's camera unless said (P5.03c″). */
+  camera?: string[]
 }
 
 /** The stand-ins an acting server's power runs, by where they are in its folder. */
 const STAND_INS = ['bin/systemctl', 'windows/schtasks.exe', 'windows/shutdown.exe']
 
-/** Its configuration: port 0 unless told, the data in `data`, the simulator on the CPU with the
- * small sensor, the shipped objectives, power as dry runs or on the stand-ins in `folder` when
- * acting; and the log in files when asked. */
+/** Its configuration: port 0 unless told, the data in `data`, the camera's table when given, the
+ * simulator on the CPU with the small sensor, the shipped objectives, power as dry runs or on
+ * the stand-ins in `folder` when acting; and the log in files when asked. */
 export function configuration(
   data: string,
-  { log = false, port = 0, acting = false }: Options = {},
+  { log = false, port = 0, acting = false, camera = [] }: Options = {},
   folder = dirname(data),
 ): string {
   const catalogue = join(repository, 'configs/objectives.toml')
@@ -75,6 +77,7 @@ export function configuration(
     `port = ${port}`,
     '[data]',
     `root = ${JSON.stringify(data)}`,
+    ...(camera.length > 0 ? ['[camera]', ...camera] : []),
     '[simulator]',
     'gpu = false',
     'sensor = "small"',

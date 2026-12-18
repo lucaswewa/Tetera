@@ -5,7 +5,9 @@
 // injected for trying the app, the camera's stall cleared. What is on the stage is the
 // simulation's, observed; no property says which faults are on, so what the stage and the camera
 // say is the status', as the app shows it elsewhere. One action at a time; a refusal shows by its
-// group, in the server's words.
+// group, in the server's words. Beside a camera that isn't the simulator's, only the virtual
+// stage's faults are offered: the sample, the target and the camera's stall are its camera's
+// (P5.03c″).
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { act, type ActionPath, type Input } from '../../api/actions'
@@ -43,6 +45,15 @@ const things = useThings()
 const simulated = computed(() =>
   things.described === undefined ? undefined : things.described['simulation'] !== undefined,
 )
+const devicesRead = useProperty('simulation', 'devices')
+/** The camera's driver, once read. */
+const driver = computed(
+  () => (devicesRead.state.value?.value as { camera?: string } | undefined)?.camera,
+)
+/** Whether the camera is the simulator's: taken to be until read otherwise. */
+const virtualCamera = computed(() => driver.value === undefined || driver.value === 'virtual')
+/** The faults offered: the stage's alone beside a camera that isn't the simulator's. */
+const faults = computed(() => FAULTS.filter((f) => virtualCamera.value || !f.startsWith('camera')))
 const sampleRead = useProperty('simulation', 'sample')
 const targetRead = useProperty('simulation', 'target')
 const statusRead = useProperty('status', 'status')
@@ -151,7 +162,10 @@ const parts = computed(() =>
   <div class="simulator" data-simulator>
     <p v-if="simulated === false" class="none" role="status">{{ t('simulator.none') }}</p>
     <template v-else>
-      <fieldset class="group" data-group="sample">
+      <p v-if="!virtualCamera" class="none" role="status" data-real-camera>
+        {{ t('simulator.realCamera', { driver }) }}
+      </p>
+      <fieldset v-if="virtualCamera" class="group" data-group="sample">
         <legend>{{ t('simulator.sample.title') }}</legend>
         <p v-if="sampleRead.state.value?.unread" class="unread" role="alert">
           {{ t('simulator.unread', { why: sampleRead.state.value.unread }) }}
@@ -194,7 +208,7 @@ const parts = computed(() =>
           {{ t('simulator.refused', { why: refused.sample }) }}
         </p>
       </fieldset>
-      <fieldset class="group" data-group="target">
+      <fieldset v-if="virtualCamera" class="group" data-group="target">
         <legend>{{ t('simulator.target.title') }}</legend>
         <p class="hint">{{ t('simulator.target.about') }}</p>
         <div class="fields">
@@ -229,7 +243,7 @@ const parts = computed(() =>
           </div>
         </dl>
         <ul class="faults">
-          <li v-for="fault in FAULTS" :key="fault" :data-fault="fault">
+          <li v-for="fault in faults" :key="fault" :data-fault="fault">
             <div>
               <p class="name">{{ t(`simulator.faults.names.${fault}`) }}</p>
               <p class="hint">{{ t(`simulator.faults.about.${fault}`) }}</p>
@@ -244,7 +258,7 @@ const parts = computed(() =>
             />
           </li>
         </ul>
-        <div class="buttons">
+        <div v-if="virtualCamera" class="buttons">
           <Button
             :label="t('simulator.faults.clear')"
             :disabled="asking !== undefined"

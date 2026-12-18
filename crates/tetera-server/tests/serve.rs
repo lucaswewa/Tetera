@@ -1,8 +1,9 @@
 //! The binary serving, as a user and the app's end-to-end tests run it: on port 0, read from
 //! its listening line; the built app at `/` beside the Things; an app's folder without its
-//! page refused at start; a SIGTERM as soon as it listens; and a scan far below focus given
-//! its frame, as a debug server's simulator renders it. Each server is stopped by its
-//! process's id.
+//! page refused at start; a SIGTERM as soon as it listens; a scan far below focus given its
+//! frame, as a debug server's simulator renders it; and the Tucsen camera from a session
+//! played back, and, with `TETERA_TUCSEN=1`, on the camera unplugged while it streams
+//! (P5.03c″). Each server is stopped by its process's id.
 
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -39,14 +40,14 @@ impl Drop for Scratch {
 /// A configuration in `dir`: port 0, its own data root, the simulator on the CPU with the
 /// small sensor, power as dry runs.
 fn config(dir: &Path) -> PathBuf {
-    config_with(dir, "virtual", "")
+    config_with(dir, "driver = \"virtual\"", "")
 }
 
-/// The same, with the camera's `driver`, and `simulator`'s lines added to its table.
-fn config_with(dir: &Path, driver: &str, simulator: &str) -> PathBuf {
+/// The same, with `camera`'s lines as the camera's table, and `simulator`'s added to its.
+fn config_with(dir: &Path, camera: &str, simulator: &str) -> PathBuf {
     let catalogue = concat!(env!("CARGO_MANIFEST_DIR"), "/../../configs/objectives.toml");
     let text = format!(
-        "[server]\nport = 0\n[data]\nroot = {:?}\n[camera]\ndriver = {driver:?}\n\
+        "[server]\nport = 0\n[data]\nroot = {:?}\n[camera]\n{camera}\n\
          [simulator]\ngpu = false\nsensor = \"small\"\n{simulator}\n\
          [objectives]\ncatalogue = {catalogue:?}\n[power]\ndry_run = true\n",
         dir.join("data").display().to_string(),
@@ -137,14 +138,53 @@ fn get(address: &str, path: &str) -> (String, String, String) {
 
 /// `POST path` on `address` with the JSON `body`: as `get` answers.
 fn post(address: &str, path: &str, body: &str) -> (String, String, String) {
+    with_body(address, "POST", path, body)
+}
+
+/// `PUT path` on `address` with the JSON `body`, as a property is written: as `get` answers.
+fn put(address: &str, path: &str, body: &str) -> (String, String, String) {
+    with_body(address, "PUT", path, body)
+}
+
+/// `method path` on `address` with the JSON `body`: as `get` answers.
+fn with_body(address: &str, method: &str, path: &str, body: &str) -> (String, String, String) {
     send(
         address,
         format!(
-            "POST {path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\
+            "{method} {path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\
              Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
             body.len()
         ),
     )
+}
+
+/// The status's camera line on `address`, its level and its first reason, once the status has
+/// one.
+fn camera_line(address: &str) -> (String, String) {
+    let began = Instant::now();
+    loop {
+        let status: Value = serde_json::from_str(&get(address, "/status/status").2).unwrap();
+        let found = status["subsystems"]
+            .as_array()
+            .and_then(|s| s.iter().find(|s| s["name"] == "camera").cloned());
+        if let Some(camera) = found {
+            let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+            return (text(&camera["level"]), text(&camera["reasons"][0]));
+        }
+        assert!(began.elapsed() < ENDS, "no status: {status}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Waits up to `limit` for `done`, polling every 20 ms: how long it took; a panic naming
+/// `what` if it didn't come.
+fn waited(limit: Duration, what: &str, mut done: impl FnMut() -> bool) -> Duration {
+    let began = Instant::now();
+    while !done() {
+        assert!(began.elapsed() < limit, "{what}: not within {limit:?}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    began.elapsed()
 }
 
 /// `request` sent to `address`: the status line, the headers in lower case, and the body.
@@ -273,7 +313,7 @@ fn an_apps_folder_without_its_page_is_refused_at_start_and_says_why() {
 #[test]
 fn a_server_serves_a_camera_that_isnt_the_simulators_beside_the_virtual_stage() {
     let scratch = Scratch::new("fake");
-    let config = config_with(&scratch.0, "fake", "");
+    let config = config_with(&scratch.0, "driver = \"fake\"", "");
     let (server, address) = start(&["--config", config.to_str().unwrap()]).expect("it serves");
     let mut server = Serving(Some(server));
     let capabilities: Value =
@@ -291,26 +331,124 @@ fn a_server_serves_a_camera_that_isnt_the_simulators_beside_the_virtual_stage() 
     assert!(status.success(), "{status:?}");
 }
 
-/// A driver not in this build, and a clock faster than real time beside a device that isn't
-/// virtual, each refuse the start and say why.
+/// The session `tetera-tucsen` recorded of the camera opened, and closed.
+const OPENED: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../tetera-tucsen/tests/sessions/opened.jsonl"
+);
+
+/// The server with the Tucsen camera, a session played back in its place, beside the virtual
+/// stage (P5.03c″): its capabilities the MIChrome 20's, the status's camera line there, and
+/// not disconnected; stopped as asked, the camera closed.
 #[test]
-fn a_driver_not_built_in_and_a_fast_clock_beside_a_real_device_are_refused_at_start() {
-    for (name, driver, simulator, says) in [
+fn a_server_serves_the_tucsen_camera_from_a_session() {
+    let scratch = Scratch::new("tucsen");
+    let camera = format!("driver = \"tucsen\"\nsession = {OPENED:?}");
+    let config = config_with(&scratch.0, &camera, "");
+    let (server, address) = start(&["--config", config.to_str().unwrap()]).expect("it serves");
+    let mut server = Serving(Some(server));
+    let capabilities: Value =
+        serde_json::from_str(&get(&address, "/camera/capabilities").2).unwrap();
+    assert_eq!(
+        capabilities["model"], "Tucsen MIChrome 20",
+        "{capabilities}"
+    );
+    assert_eq!(capabilities["modes"].as_array().map(Vec::len), Some(3));
+    assert_eq!(get(&address, "/camera/disconnected").2, "null");
+    assert_eq!(camera_line(&address), ("ok".into(), "not streaming".into()));
+    let status = stop(server.0.take().unwrap());
+    assert!(status.success(), "{status:?}");
+    assert!(
+        !scratch.0.join("data/settings/tucsen").exists(),
+        "a session played back writes no profile"
+    );
+}
+
+/// With `TETERA_TUCSEN=1`, the camera attached: the server on it, streaming, the camera
+/// unplugged by `usbipd detach`, and attached again by the task that attaches it (P5.01c).
+/// The status says so within 2 s of the camera's going, and it streams again within 10 s of
+/// its coming back, set as it was (P5.03c″).
+#[test]
+fn the_camera_unplugged_while_it_streams_is_a_fault_until_it_streams_again_once_back() {
+    if !tetera_tucsen::tests_enabled() {
+        eprintln!("skipped: set TETERA_TUCSEN=1, with the camera attached, to run it");
+        return;
+    }
+    use tetera_tucsen::device;
+    let scratch = Scratch::new("unplugged");
+    let config = config_with(&scratch.0, "driver = \"tucsen\"", "");
+    let (server, address) = start(&["--config", config.to_str().unwrap()]).expect("it serves");
+    let mut server = Serving(Some(server));
+    // The binned 3 × 3 mode at 8 bits: its frames come quickly over this link.
+    for (name, value) in [("mode", "2"), ("bit_depth", "8"), ("exposure", "5.0")] {
+        let (status, _, body) = put(&address, &format!("/camera/{name}"), value);
+        assert!(status.contains(" 20"), "{name}: {status} {body}");
+    }
+    let set = get(&address, "/camera/configured").2;
+    let (status, _, body) = post(&address, "/camera/start_streaming", "{}");
+    assert!(status.contains(" 20"), "{status} {body}");
+    let delivered = || {
+        let frames: Value = serde_json::from_str(&get(&address, "/camera/frames").2).unwrap();
+        frames["delivered"].as_u64().unwrap()
+    };
+    waited(ENDS, "frames", || delivered() >= 5);
+    let streaming = ("ok".to_string(), "streaming".to_string());
+    waited(ENDS, "the status saying so", || {
+        camera_line(&address) == streaming
+    });
+
+    let plugged = || device::plugged(Path::new(device::SYS)).is_some();
+    device::detach().unwrap();
+    let gone = waited(Duration::from_secs(10), "its device going", || !plugged());
+    let said = waited(
+        Duration::from_secs(2),
+        "the status saying it's gone",
+        || camera_line(&address).0 == "fault",
+    );
+    let (_, why) = camera_line(&address);
+    assert!(why.starts_with("disconnected since "), "{why}");
+    assert!(why.ends_with("its USB device has gone"), "{why}");
+    assert_ne!(get(&address, "/camera/disconnected").2, "null");
+    waited(Duration::from_secs(30), "its device back", plugged);
+    let before = delivered();
+    let back = waited(Duration::from_secs(10), "it streaming again", || {
+        camera_line(&address) == streaming && delivered() > before
+    });
+    eprintln!(
+        "its device gone {gone:?} after the detach; said {said:?} later; streaming {back:?} after its coming back"
+    );
+    assert_eq!(get(&address, "/camera/configured").2, set, "set as it was");
+    assert_eq!(get(&address, "/camera/disconnected").2, "null");
+    let status = stop(server.0.take().unwrap());
+    assert!(status.success(), "{status:?}");
+}
+
+/// The Tucsen camera's kit or session not there, and a clock faster than real time beside a
+/// device that isn't virtual, each refuse the start and say why.
+#[test]
+fn a_camera_not_found_and_a_fast_clock_beside_a_real_device_are_refused_at_start() {
+    for (name, camera, simulator, says) in [
         (
-            "tucsen",
-            "tucsen",
+            "no-kit",
+            "driver = \"tucsen\"\nsdk = \"no-kit\"",
             "",
-            "the camera's driver `tucsen` isn't in this build yet",
+            "has no `libTUCam.so.1`",
+        ),
+        (
+            "no-session",
+            "driver = \"tucsen\"\nsession = \"none.jsonl\"",
+            "",
+            "none.jsonl` can't be read",
         ),
         (
             "fast",
-            "fake",
+            "driver = \"fake\"",
             "clock_rate = 10.0",
             "the camera (`fake`) isn't the simulator's, so the clock runs at real time",
         ),
     ] {
         let scratch = Scratch::new(name);
-        let config = config_with(&scratch.0, driver, simulator);
+        let config = config_with(&scratch.0, camera, simulator);
         let (status, said) =
             start(&["--config", config.to_str().unwrap()]).expect_err("it won't start");
         assert_eq!(status.code(), Some(1), "{name}: {said}");

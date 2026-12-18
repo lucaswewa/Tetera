@@ -274,16 +274,20 @@ pub async fn serve(
         .settings_folder
         .clone()
         .unwrap_or_else(|| settings_folder(&config));
+    // The Tucsen SDK's own files, kept with Tetera's settings (P5.03c″).
+    let profile = folder.join("tucsen");
     let roots = Roots::make(config.data.root.clone(), config.data.scratch())?.with_settings(folder);
-    let (devices, simulator, objectives) = (
-        config.devices(),
+    let (camera, stage, simulator, objectives) = (
+        config.camera.clone(),
+        config.stage.clone(),
         config.simulator.clone(),
         config.objectives.clone(),
     );
-    let instrument =
-        tokio::task::spawn_blocking(move || Instrument::build(devices, &simulator, &objectives))
-            .await
-            .map_err(|e| Error::internal(format!("the instrument's assembly failed: {e}")))??;
+    let instrument = tokio::task::spawn_blocking(move || {
+        Instrument::open(&camera, &stage, &profile, &simulator, &objectives)
+    })
+    .await
+    .map_err(|e| Error::internal(format!("the instrument's assembly failed: {e}")))??;
     let compute = instrument.compute();
     let local = listener
         .local_addr()

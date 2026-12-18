@@ -14,6 +14,10 @@
 //!   autofocus, a calibration or a workflow sets the camera for itself (Q85).
 //! - **The configuration a person sets** through this Thing is kept, and set again at the next
 //!   start (P4.11a): the live view's, not what a job sets for itself.
+//! - **`disconnected`** says since when the camera has been gone, and why, as its driver says
+//!   it, until the driver says it is back (P5.03c″). The driver opens it again, set and
+//!   configured as it was, and streaming again if it was: `streaming` stays as it was, the
+//!   stream's wish, and the status says the camera disconnected meanwhile.
 
 use crate::error;
 use crate::instrument::Instrument;
@@ -26,7 +30,7 @@ use teta_wot::prelude::*;
 use tetera_acquire::FrameBus;
 use tetera_core::frame::format::Binning;
 use tetera_core::frame::meta::FrameMeta;
-use tetera_core::{Error, Frame, PixelFormat, Rect};
+use tetera_core::{Error, Frame, PixelFormat, Rect, UtcTime};
 use tetera_hal::camera::{Camera, CameraCapabilities, CameraConfig, CameraEvent, FrameSink};
 use tetera_jobs::JobService;
 
@@ -65,13 +69,23 @@ pub struct FrameCount {
     pub dropped: u64,
 }
 
+/// Since when the camera has been gone, and why: from its driver's word (P5.03c″).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Disconnection {
+    /// When its driver said it gone, by the server's clock.
+    pub since: UtcTime,
+    /// Why, in the driver's words.
+    pub why: String,
+}
+
 /// The camera.
 #[derive(Thing)]
 pub struct CameraThing {
     /// The white balance the preview applies: red's, green's and blue's gains. It starts
     /// balanced for the virtual light's colour temperature, unless one was saved;
     /// `balance_for_light` balances it for the light again. Its reset is no balance, 1, 1, 1,
-    /// until the next start balances it.
+    /// until the next start balances it. A camera that isn't the simulator's starts, and is
+    /// balanced for the light, at 1, 1, 1: the simulator's model isn't its (P5.03c″).
     #[setting(default = WhiteBalance::default())]
     white_balance: Prop<WhiteBalance>,
     /// Whether the camera is streaming.
@@ -89,6 +103,10 @@ pub struct CameraThing {
     /// camera's settings; write `config` or one of its parts to change them.
     #[property(readonly, default = None)]
     configured: Prop<Option<CameraConfig>>,
+    /// Since when the camera has been disconnected, and why; none while it is there. Its
+    /// driver opens it again once it is back, and streams again if it streamed (P5.03c″).
+    #[property(readonly, default = None)]
+    disconnected: Prop<Option<Disconnection>>,
     camera: OnceLock<Arc<dyn Camera>>,
     /// The jobs, for a write during a hardware job to be refused.
     jobs: OnceLock<Arc<JobService>>,
@@ -137,6 +155,12 @@ impl CameraThing {
         (self.streaming.get(), self.frames.get())
     }
 
+    /// Since when the camera has been disconnected, and why, if it is, for the status
+    /// (P5.03c″).
+    pub(crate) fn disconnection(&self) -> Option<Disconnection> {
+        self.disconnected.get()
+    }
+
     /// The white balance's gains, red's, green's and blue's, for the preview.
     pub(crate) fn gains(&self) -> [f64; 3] {
         let w = self.white_balance.get();
@@ -175,8 +199,8 @@ impl CameraThing {
         crate::jobs::holding(self.jobs.get()?, "camera", "set it")
     }
 
-    /// Keeps `configured` as the camera's events tell it, on a thread of its own, until the
-    /// camera or this Thing has gone.
+    /// Keeps `configured` and `disconnected` as the camera's events tell them, on a thread of
+    /// its own, until the camera or this Thing has gone.
     fn follow(me: Weak<Self>, camera: &Arc<dyn Camera>) -> anyhow::Result<()> {
         let events = camera.subscribe();
         std::thread::Builder::new()
@@ -186,8 +210,22 @@ impl CameraThing {
                     let Some(thing) = me.upgrade() else {
                         return;
                     };
-                    if let CameraEvent::Configured { config } = event {
-                        let _ = thing.configured.set(Some(config));
+                    match event {
+                        CameraEvent::Configured { config } => {
+                            let _ = thing.configured.set(Some(config));
+                        }
+                        CameraEvent::Disconnected { message, .. } => {
+                            tracing::warn!(why = %message, "the camera is disconnected");
+                            let _ = thing.disconnected.set(Some(Disconnection {
+                                since: UtcTime::now(),
+                                why: message,
+                            }));
+                        }
+                        CameraEvent::Reconnected { .. } => {
+                            tracing::info!("the camera is back");
+                            let _ = thing.disconnected.set(None);
+                        }
+                        _ => {}
                     }
                 }
             })?;
@@ -244,7 +282,8 @@ impl CameraThing {
         if let Some(jobs) = ctx.server().service::<JobService>() {
             let _ = self.jobs.set(jobs);
         }
-        // The white balance starts balanced for the virtual light, unless one was saved.
+        // The white balance starts balanced for the virtual light, unless one was saved; a
+        // camera that isn't the simulator's, at 1, 1, 1.
         if self.white_balance.get() == WhiteBalance::default() {
             let [red, green, blue] = instrument.white_balance();
             let _ = self.white_balance.set(WhiteBalance { red, green, blue });
@@ -394,7 +433,7 @@ impl CameraThing {
 
     /// Balances the white for the light's colour temperature as it is now, as the camera
     /// starts when no balance was saved, and saves it: the Settings tab's reset of the
-    /// balance (P4.11a′).
+    /// balance (P4.11a′). On a camera that isn't the simulator's, 1, 1, 1 (P5.03c″).
     #[action(global_lock = false)]
     async fn balance_for_light(&self) -> Result<WhiteBalance, ActionError> {
         let instrument = self

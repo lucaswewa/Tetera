@@ -7,20 +7,26 @@
 //!   sample, the targets, the ground truth, the truths and the camera's stall refused, each
 //!   saying why;
 //! - **a frame snapped** from the camera: its size and format;
-//! - **a burst captured,** its dataset's metadata naming the devices.
+//! - **a burst captured,** its dataset's metadata naming the devices;
+//! - with the MIChrome 20, **the camera unplugged while it streams,** by `usbipd detach`, and
+//!   attached again by the task that attaches it: the status's camera line as it goes and
+//!   comes back (P5.03c″).
 //!
-//! The camera is `tetera-hal`'s fake, a moving test pattern whatever the stage does: the
-//! stand-in for the MIChrome 20 until its driver comes (P5.03).
+//! The camera is `tetera-hal`'s fake, a moving test pattern whatever the stage does; with
+//! `--tucsen`, the MIChrome 20, through Tucsen's SDK, opened as `[camera] driver = "tucsen"`
+//! opens it (P5.03c″).
 //!
-//! Run it with `cargo run --release -p tetera-api --example rig`; `-- --smoke` does the same.
+//! Run it with `cargo run --release -p tetera-api --example rig`; `-- --smoke` does the same,
+//! on the MIChrome 20 with `TETERA_TUCSEN=1`.
 
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::net::SocketAddr;
+use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tetera_api::instrument::{
-    CameraDriver, Devices, Instrument, ObjectivesConfig, SimulatorConfig,
+    CameraDriver, CameraTable, Devices, Instrument, ObjectivesConfig, SimulatorConfig, StageTable,
 };
 use tetera_api::server::{Options, Roots, THINGS, build_from};
 
@@ -28,30 +34,48 @@ type Fallible<T> = Result<T, Box<dyn std::error::Error>>;
 
 fn main() -> Fallible<()> {
     // The same either way: the fake camera is small, and nothing renders.
-    let _smoke = std::env::args().any(|a| a == "--smoke");
+    let smoke = std::env::args().any(|a| a == "--smoke");
+    let tucsen =
+        std::env::args().any(|a| a == "--tucsen") || (smoke && tetera_tucsen::tests_enabled());
+    let camera = CameraTable {
+        driver: if tucsen {
+            CameraDriver::Tucsen
+        } else {
+            CameraDriver::Fake
+        },
+        ..CameraTable::default()
+    };
     let devices = Devices {
-        camera: CameraDriver::Fake,
+        camera: camera.driver,
         ..Devices::default()
+    };
+    let root = std::env::temp_dir().join(format!("tetera-rig-{}", std::process::id()));
+    // Where Tucsen's SDK keeps the camera's profile: in the server, the settings folder's.
+    let profile = root.join("data/settings/tucsen");
+    let open = |simulator: &SimulatorConfig| {
+        Instrument::open(
+            &camera,
+            &StageTable::default(),
+            &profile,
+            simulator,
+            &ObjectivesConfig::default(),
+        )
     };
     let simulator = SimulatorConfig {
         gpu: false,
         ..SimulatorConfig::default()
     };
-    // A clock faster than real time, refused beside a camera that isn't virtual.
+    // A clock faster than real time, refused beside a camera that isn't virtual, before the
+    // camera opens.
     let fast = SimulatorConfig {
         clock_rate: 10.0,
         ..simulator.clone()
     };
-    match Instrument::build(devices, &fast, &ObjectivesConfig::default()) {
+    match open(&fast) {
         Err(e) => println!("At ten times real time: refused, {e}."),
-        Ok(_) => return Err("a fast clock beside the fake camera was taken".into()),
+        Ok(_) => return Err("a fast clock beside a camera that isn't virtual was taken".into()),
     }
-    let instrument = Arc::new(Instrument::build(
-        devices,
-        &simulator,
-        &ObjectivesConfig::default(),
-    )?);
-    let root = std::env::temp_dir().join(format!("tetera-rig-{}", std::process::id()));
+    let instrument = Arc::new(open(&simulator)?);
     let runtime = tokio::runtime::Runtime::new()?;
     let service = build_from(
         instrument.clone(),
@@ -164,12 +188,53 @@ fn main() -> Fallible<()> {
         spec["instrument"]["instrument"]["simulated"],
         spec["instrument"]["instrument"]["devices"],
     );
+    if tucsen {
+        unplugged(addr)?;
+    }
     invoke(addr, "/camera/stop_streaming", json!({}))?;
 
     let _ = stop.send(());
     runtime.block_on(serving)??;
     let _ = std::fs::remove_dir_all(&root);
     Ok(())
+}
+
+/// The MIChrome 20 unplugged while it streams, by `usbipd detach`, and attached again by the
+/// task that attaches it (P5.01c): its device, and the status's camera line, as each changes,
+/// each change's time from the detach; until it streams again.
+fn unplugged(addr: SocketAddr) -> Fallible<()> {
+    use tetera_tucsen::device;
+    println!("\nThe camera unplugged while it streams:");
+    let began = Instant::now();
+    device::detach()?;
+    let mut said = (String::new(), true);
+    loop {
+        let status = http(addr, "GET", "/status/status", None)?;
+        let camera = status["subsystems"]
+            .as_array()
+            .and_then(|s| s.iter().find(|s| s["name"] == "camera"))
+            .cloned()
+            .unwrap_or(Value::Null);
+        let level = camera["level"].as_str().unwrap_or("?").to_string();
+        let plugged = device::plugged(Path::new(device::SYS)).is_some();
+        if (level.as_str(), plugged) != (said.0.as_str(), said.1) {
+            println!(
+                "  {:5.2} s: its device {}; the camera {level}, {}",
+                began.elapsed().as_secs_f64(),
+                if plugged { "there" } else { "gone" },
+                camera["reasons"][0].as_str().unwrap_or_default(),
+            );
+            let back = said.0 == "fault" && level == "ok";
+            said = (level, plugged);
+            if back {
+                return Ok(());
+            }
+        }
+        if began.elapsed() > Duration::from_secs(60) {
+            return Err(format!("the camera not back within a minute: {camera}").into());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 /// A driver's name, as the configuration writes it.

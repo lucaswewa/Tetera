@@ -637,9 +637,25 @@ The tests run each Thing through teta-wot's in-process test client, and the prev
 cargo run --release -p tetera-api --example rig
 ```
 
-A camera that isn't the simulator's beside the virtual stage (P5.01a), over HTTP on a loopback port: the fake camera, a moving test pattern whatever the stage does, standing in for the MIChrome 20 until its driver comes. First a clock ten times real time is refused beside it. Then the devices and the clock, at real time; the Things served, the simulation among them, as the stage is virtual; the simulation's actions, each tried: the stage's alarm shown and homed away, and the sample, the target, the ground truth, the camera's stall and the truths refused, each saying why. A frame is snapped from the camera, 640 × 480 in 12-bit Bayer, and a burst of three captured, its metadata saying the instrument isn't simulated and naming the devices. `-- --smoke` does the same: the fake camera is small, and nothing renders.
+A camera that isn't the simulator's beside the virtual stage (P5.01a), over HTTP on a loopback port: the fake camera, a moving test pattern whatever the stage does. First a clock ten times real time is refused beside it, before the camera opens. Then the devices and the clock, at real time; the Things served, the simulation among them, as the stage is virtual; the simulation's actions, each tried: the stage's alarm shown and homed away, and the sample, the target, the ground truth, the camera's stall and the truths refused, each saying why. A frame is snapped from the camera, 640 × 480 in 12-bit Bayer, and a burst of three captured, its metadata saying the instrument isn't simulated and naming the devices. `-- --smoke` does the same: the fake camera is small, and nothing renders.
 
-In the server, `[camera] driver = "fake"` in the configuration does the same; a `clock_rate` other than 1 beside it refuses the start, as `driver = "tucsen"` does until P5.03.
+```bash
+cargo run --release -p tetera-api --example rig -- --tucsen
+```
+
+The same on the MIChrome 20 (P5.03c″), opened as `[camera] driver = "tucsen"` opens it, through the newest kit under `~/sdk/tucam`: its frame 5472 × 3648 at 16 bits. Then, while it streams, the camera is unplugged by `usbipd detach`, and the task that attaches it attaches it again; its device, and the status's camera line, are printed as each changes, with its time from the detach, until it streams again:
+
+```text
+The camera unplugged while it streams:
+   0.16 s: its device gone; the camera ok, held by `capture`
+   0.90 s: its device gone; the camera fault, disconnected since 2026-12-18T07:51:18Z, 0 s ago: its USB device has gone
+   2.66 s: its device there; the camera fault, disconnected since 2026-12-18T07:51:18Z, 1 s ago: its USB device has gone
+   5.90 s: its device there; the camera ok, streaming
+```
+
+The status is read each second, so its first lines may be the last second's: here, the burst's hold. `-- --smoke` runs on the MIChrome 20 with `TETERA_TUCSEN=1`, and on the fake camera without.
+
+In the server, `[camera] driver = "fake"` in the configuration does the same as the fake, and `driver = "tucsen"` as the MIChrome 20; a `clock_rate` other than 1 beside either refuses the start. `configs/instrument.toml` is the instrument's: `cargo xtask app --config configs/instrument.toml`.
 
 ## Import
 

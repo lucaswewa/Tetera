@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { CAPABILITIES } from '../../../test/camera'
 import {
+  figures,
   binningValue,
   binnings,
   depths,
@@ -99,5 +100,11 @@ describe('the numbers', () => {
       1, 1, 10, 100, 0.1, 0.01, 0.01, 0.01,
     ])
     expect([0, -1, Number.NaN].map(stepFor)).toEqual([1, 1, 1])
+  })
+
+  it('show a range’s ends to four figures, without a float’s noise (P5.03c″)', () => {
+    expect([0.07550000083938357, 4398.126720428467, 0, 240, 10_000, 0.1].map(figures)).toEqual([
+      0.0755, 4398, 0, 240, 10_000, 0.1,
+    ])
   })
 })

@@ -413,6 +413,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/simulation/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Which driver each device is: the sample, the target, the truths and the camera's
+         * @description ## Which driver each device is: the sample, the target, the truths and the camera's
+         *
+         *     Which driver each device is: the sample, the target, the truths and the camera's
+         *     faults are the simulator's camera's, the stage's faults the virtual stage's (P5.03c″).
+         */
+        get: operations["get_property_simulation_devices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/simulation/ground_truth": {
         parameters: {
             query?: never;
@@ -722,7 +745,7 @@ export interface paths {
          *
          *     Balances the white for the light's colour temperature as it is now, as the camera
          *     starts when no balance was saved, and saves it: the Settings tab's reset of the
-         *     balance (P4.11a′).
+         *     balance (P4.11a′). On a camera that isn't the simulator's, 1, 1, 1 (P5.03c″).
          *
          *     ## Important note
          *
@@ -857,6 +880,29 @@ export interface paths {
          *     camera's settings; write `config` or one of its parts to change them.
          */
         get: operations["get_property_camera_configured_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/camera/disconnected": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Since when the camera has been disconnected, and why; none while it is there. Its
+         * @description ## Since when the camera has been disconnected, and why; none while it is there. Its
+         *
+         *     Since when the camera has been disconnected, and why; none while it is there. Its
+         *     driver opens it again once it is back, and streams again if it streamed (P5.03c″).
+         */
+        get: operations["get_property_camera_disconnected_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1140,7 +1186,8 @@ export interface paths {
          *     The white balance the preview applies: red's, green's and blue's gains. It starts
          *     balanced for the virtual light's colour temperature, unless one was saved;
          *     `balance_for_light` balances it for the light again. Its reset is no balance, 1, 1, 1,
-         *     until the next start balances it.
+         *     until the next start balances it. A camera that isn't the simulator's starts, and is
+         *     balanced for the light, at 1, 1, 1: the simulator's model isn't its (P5.03c″).
          */
         get: operations["get_property_camera_white_balance_get"];
         /**
@@ -1150,7 +1197,8 @@ export interface paths {
          *     The white balance the preview applies: red's, green's and blue's gains. It starts
          *     balanced for the virtual light's colour temperature, unless one was saved;
          *     `balance_for_light` balances it for the light again. Its reset is no balance, 1, 1, 1,
-         *     until the next start balances it.
+         *     until the next start balances it. A camera that isn't the simulator's starts, and is
+         *     balanced for the light, at 1, 1, 1: the simulator's model isn't its (P5.03c″).
          */
         put: operations["set_property_camera_white_balance_put"];
         post?: never;
@@ -2459,7 +2507,7 @@ export interface paths {
          *     Takes `kind` into a new dataset named `name` in project `project`, as a hardware job
          *     after those before it: the job, which the `jobs` Thing follows and cancels. The camera
          *     is switched from its live mode to `mode` (0, full resolution, when not given) at
-         *     `bit_depth` bits (12) and `exposure_ms` (the live view's), and back. A request that
+         *     `bit_depth` bits (the mode's deepest) and `exposure_ms` (the live view's), and back. A request that
          *     can't be taken, or a project that isn't there, is refused at once.
          *
          *     ## Important note
@@ -5696,6 +5744,13 @@ export interface components {
             log: components["schemas"]["LogRecordModel"][];
             error?: components["schemas"]["ProblemDetails"] | null;
         };
+        /** @description The instrument's devices, each by its driver: all virtual unless asked otherwise. */
+        simulation_devices_value: {
+            /** @description The camera's driver. */
+            camera: "virtual" | "fake" | "tucsen";
+            /** @description The stage's driver. */
+            stage: "virtual";
+        };
         simulation_ground_truth_input: {
             /** @description A rectangle on the slide, µm: from `x[0]` to `x[1]` and from `y[0]` to `y[1]`. */
             region: {
@@ -6323,6 +6378,15 @@ export interface components {
             gain: number;
             /** @description What starts each frame. */
             trigger: "free_run" | "software" | "external";
+        } | null;
+        camera_disconnected_value: {
+            /**
+             * Format: date-time
+             * @description When its driver said it gone, by the server's clock.
+             */
+            since: string;
+            /** @description Why, in the driver's words. */
+            why: string;
         } | null;
         camera_exposure_value: number;
         /** @description What a stream has done since it started. */
@@ -12207,6 +12271,27 @@ export interface operations {
             };
         };
     };
+    get_property_simulation_devices_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Value of devices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["simulation_devices_value"];
+                    "text/event-stream": string;
+                };
+            };
+        };
+    };
     list_invocations_simulation_ground_truth_get: {
         parameters: {
             query?: never;
@@ -12899,6 +12984,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["camera_configured_value"];
+                    "text/event-stream": string;
+                };
+            };
+        };
+    };
+    get_property_camera_disconnected_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Value of disconnected */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["camera_disconnected_value"];
                     "text/event-stream": string;
                 };
             };

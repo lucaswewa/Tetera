@@ -856,7 +856,7 @@ fn a_requests_settle_exposure_and_throughput_are_checked_at_their_edges() {
 }
 
 #[test]
-fn a_scans_camera_is_the_whole_sensor_at_12_bits_its_exposure_asked_or_the_live_views() {
+fn a_scans_camera_is_the_whole_sensor_at_its_deepest_bits_its_exposure_asked_or_the_live_views() {
     let live = CameraConfig {
         mode: 1,
         bit_depth: 8,
@@ -873,7 +873,10 @@ fn a_scans_camera_is_the_whole_sensor_at_12_bits_its_exposure_asked_or_the_live_
     };
     let mut asked = request(three_by_two());
     asked.exposure_ms = Some(2.5);
-    let config = engine::full(&asked, &live).unwrap();
+    let mut capabilities =
+        tetera_hal::fake::FakeCamera::new(Arc::new(tetera_core::SystemClock::new()), 10.0)
+            .capabilities();
+    let config = engine::full(&asked, &live, &capabilities).unwrap();
     assert_eq!(
         config,
         CameraConfig {
@@ -886,7 +889,18 @@ fn a_scans_camera_is_the_whole_sensor_at_12_bits_its_exposure_asked_or_the_live_
         }
     );
     asked.exposure_ms = None;
-    assert_eq!(engine::full(&asked, &live).unwrap().exposure, live.exposure);
+    assert_eq!(
+        engine::full(&asked, &live, &capabilities).unwrap().exposure,
+        live.exposure
+    );
+    // The MIChrome 20's, which reads out 8 or 16 (P5.03c″).
+    capabilities.modes[0].bit_depths = vec![8, 16];
+    assert_eq!(
+        engine::full(&asked, &live, &capabilities)
+            .unwrap()
+            .bit_depth,
+        16
+    );
 }
 
 #[test]

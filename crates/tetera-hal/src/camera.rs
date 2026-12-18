@@ -134,6 +134,15 @@ impl CameraCapabilities {
         }
     }
 
+    /// The most bits mode `id` reads out: its frames' whole range, as a capture, a scan or a
+    /// workflow takes them. 12 on the virtual camera, 16 on the MIChrome 20 (P5.03c″).
+    pub fn deepest(&self, id: u32) -> Result<u8> {
+        let mode = self.mode(id)?;
+        mode.bit_depths.iter().copied().max().ok_or_else(|| {
+            Error::invalid_argument(format!("the camera's mode {id} reads out at no bit depth"))
+        })
+    }
+
     /// The mode numbered `id`.
     pub fn mode(&self, id: u32) -> Result<&CameraMode> {
         self.modes.iter().find(|m| m.id == id).ok_or_else(|| {
@@ -356,6 +365,20 @@ mod tests {
             },
             triggers: vec![Trigger::FreeRun, Trigger::Software],
         }
+    }
+
+    #[test]
+    fn a_modes_deepest_bits_are_its_most() {
+        let mut c = caps();
+        assert_eq!((c.deepest(0).unwrap(), c.deepest(3).unwrap()), (12, 8));
+        c.modes[0].bit_depths = vec![8, 16];
+        assert_eq!(c.deepest(0).unwrap(), 16);
+        assert!(c.deepest(1).unwrap_err().to_string().contains("no mode 1"));
+        c.modes[1].bit_depths.clear();
+        assert_eq!(
+            c.deepest(3).unwrap_err().to_string(),
+            "the camera's mode 3 reads out at no bit depth"
+        );
     }
 
     #[test]

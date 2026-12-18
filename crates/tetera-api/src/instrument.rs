@@ -4,16 +4,21 @@
 //! configuration names another driver; what only the simulator has, the sample, the targets,
 //! the truths and the faults on demand, is there while its device is virtual. The server
 //! registers it as a service, and the Things reach it through the server.
+//!
+//! The Tucsen camera (P5.03c″) is opened as `[camera]` says, by [`Instrument::open`]: through
+//! Tucsen's Linux kit, `sdk`'s or the one found, the SDK's own files in a profile folder of
+//! Tetera's; or a session recorded on the camera, `session`, played back in its place. Its
+//! driver says when it has gone and opens it again once it is back (P5.03c′).
 
 use crate::ground_truth::{GroundTruth, SlideRegion, ground_truth};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use tetera_acquire::FrameBus;
 use tetera_core::frame::meta::LightState;
-use tetera_core::{Error, Result, StagePos, Um};
+use tetera_core::{Clock, Error, Result, StagePos, Um};
 use tetera_hal::Stage;
 use tetera_hal::camera::{Camera, CameraConfig};
 use tetera_hal::fake::FakeCamera;
@@ -488,7 +493,8 @@ pub enum CameraDriver {
     /// `tetera-hal`'s fake camera: a moving test pattern, whatever the stage does. A camera
     /// that isn't the simulator's, for tests and trials.
     Fake,
-    /// The Tucsen MIChrome 20, through Tucsen's SDK: not in this build yet.
+    /// The Tucsen MIChrome 20, through Tucsen's SDK, `[camera]`'s `sdk`; or a session
+    /// recorded on it, `session`, played back (P5.03c″).
     Tucsen,
 }
 
@@ -501,12 +507,44 @@ pub enum StageDriver {
     Virtual,
 }
 
-/// `configs/tetera.toml`'s `[camera]` table: which camera.
+/// `configs/tetera.toml`'s `[camera]` table: which camera, and for `tucsen`, where it is
+/// found.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct CameraTable {
     /// Its driver.
     pub driver: CameraDriver,
+    /// `tucsen`'s: the folder of Tucsen's Linux kit that holds `libTUCam.so.1`. None, and
+    /// `TETERA_TUCSEN_SDK`'s, or the newest kit under `~/sdk/tucam` (P5.03c″).
+    pub sdk: Option<PathBuf>,
+    /// `tucsen`'s: a session recorded on the camera, played back in its place, for the app
+    /// and its tests without the camera (P5.03a). Not with `sdk`.
+    pub session: Option<PathBuf>,
+}
+
+impl CameraTable {
+    /// Refuses `sdk` or `session` beside a driver that isn't `tucsen`, and both at once.
+    pub fn check(&self) -> Result<()> {
+        if self.driver != CameraDriver::Tucsen {
+            for (key, set) in [
+                ("sdk", self.sdk.is_some()),
+                ("session", self.session.is_some()),
+            ] {
+                if set {
+                    return Err(Error::invalid_argument(format!(
+                        "`[camera]`'s `{key}` is the `tucsen` driver's, and the driver is `{}`",
+                        name(self.driver)
+                    )));
+                }
+            }
+        }
+        if self.sdk.is_some() && self.session.is_some() {
+            return Err(Error::invalid_argument(
+                "`[camera]` names both an `sdk` and a `session`: the camera, or a session played back in its place, not both",
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// `configs/tetera.toml`'s `[stage]` table: which stage.
@@ -549,6 +587,42 @@ impl Devices {
         }
         found
     }
+}
+
+/// The Tucsen camera `table` names, on `clock`: through Tucsen's kit, `sdk`'s or the one found,
+/// the SDK's own files in `profile`; or `session` played back.
+fn tucsen(table: &CameraTable, profile: &Path, clock: Arc<dyn Clock>) -> Result<Arc<dyn Camera>> {
+    use tetera_tucsen::{driver::Tucsen, kit::Kit, sdk, session::Replay};
+    let sdk: Arc<dyn sdk::Sdk> = match &table.session {
+        Some(path) => Arc::new(Replay::load(path)?),
+        None => {
+            let dir = match &table.sdk {
+                Some(dir) => {
+                    for file in [sdk::LIBRARY, sdk::GRABBER] {
+                        if !dir.join(file).is_file() {
+                            return Err(Error::not_found(format!(
+                                "`[camera]`'s `sdk`, `{}`, has no `{file}`: it names the `sdk` \
+                                 folder of Tucsen's Linux kit, which holds `{}` and `{}`",
+                                dir.display(),
+                                sdk::LIBRARY,
+                                sdk::GRABBER
+                            )));
+                        }
+                    }
+                    dir.clone()
+                }
+                None => sdk::locate_from_env()?,
+            };
+            std::fs::create_dir_all(profile).map_err(|e| {
+                Error::invalid_argument(format!(
+                    "the camera's profile, `{}`, can't be made: {e}",
+                    profile.display()
+                ))
+            })?;
+            Kit::shared(&dir, profile)?
+        }
+    };
+    Ok(Arc::new(Tucsen::open(sdk, 0)?.with_clock(clock)))
 }
 
 /// A driver's name, as the configuration writes it.
@@ -656,11 +730,51 @@ impl Instrument {
 
     /// The instrument of `devices`, as `simulator` and `objectives` describe it, its light on
     /// (P5.01a). With a device that isn't virtual, the clock runs at real time; a camera that
-    /// isn't virtual has a light set by hand, and the GPU only for its previews.
+    /// isn't virtual has a light set by hand, and the GPU only for its previews. The Tucsen
+    /// camera is opened as its table says, by [`Instrument::open`].
     pub fn build(
         devices: Devices,
         simulator: &SimulatorConfig,
         objectives: &ObjectivesConfig,
+    ) -> Result<Self> {
+        if devices.camera == CameraDriver::Tucsen {
+            return Err(Error::invalid_argument(
+                "the camera's driver `tucsen` is opened as `[camera]` says, where its SDK or session is",
+            ));
+        }
+        Self::assemble(devices, simulator, objectives, |clock| {
+            Ok(Arc::new(FakeCamera::new(clock, FAKE_FPS)))
+        })
+    }
+
+    /// The instrument of the configuration's `[camera]` and `[stage]` tables, as `simulator`
+    /// and `objectives` describe it (P5.03c″). The Tucsen camera is opened through Tucsen's
+    /// kit, its SDK's own files in `profile`, made if missing; or its session played back.
+    /// Refused before anything opens if the tables or the simulator are wrong.
+    pub fn open(
+        camera: &CameraTable,
+        stage: &StageTable,
+        profile: &Path,
+        simulator: &SimulatorConfig,
+        objectives: &ObjectivesConfig,
+    ) -> Result<Self> {
+        camera.check()?;
+        let devices = Devices::from_tables(camera, stage);
+        if devices.camera != CameraDriver::Tucsen {
+            return Self::build(devices, simulator, objectives);
+        }
+        Self::assemble(devices, simulator, objectives, |clock| {
+            tucsen(camera, profile, clock)
+        })
+    }
+
+    /// The instrument of `devices`, a camera that isn't virtual made by `made` on the
+    /// instrument's clock.
+    fn assemble(
+        devices: Devices,
+        simulator: &SimulatorConfig,
+        objectives: &ObjectivesConfig,
+        made: impl FnOnce(Arc<dyn Clock>) -> Result<Arc<dyn Camera>>,
     ) -> Result<Self> {
         simulator.truths.check()?;
         let real = devices.not_virtual();
@@ -669,11 +783,6 @@ impl Instrument {
                 "the {} isn't the simulator's, so the clock runs at real time: the simulator's `clock_rate` 1, and not `stepped`",
                 real.join(" and ")
             )));
-        }
-        if devices.camera == CameraDriver::Tucsen {
-            return Err(Error::invalid_argument(
-                "the camera's driver `tucsen` isn't in this build yet: `virtual` or `fake`",
-            ));
         }
         let rate = if simulator.stepped {
             Rate::Stepped
@@ -723,7 +832,7 @@ impl Instrument {
                 capabilities.model = "A light set by hand".into();
                 let light = Arc::new(ManualIllumination::new(capabilities));
                 light.set(CHANNEL, on)?;
-                let camera: Arc<dyn Camera> = Arc::new(FakeCamera::new(clock.clone(), FAKE_FPS));
+                let camera = made(clock.clone())?;
                 let pixel_um = camera
                     .capabilities()
                     .modes
@@ -823,8 +932,12 @@ impl Instrument {
 
     /// The white balance for the light as it is now: red's, green's and blue's gains that make
     /// white glass white under its colour temperature, through the sensor's crosstalk and
-    /// quantum efficiency.
+    /// quantum efficiency. Those are the simulator's: a camera that isn't its is unbalanced,
+    /// 1, 1, 1, until a person balances it (P5.03c″).
     pub fn white_balance(&self) -> [f64; 3] {
+        if self.virtual_camera().is_none() {
+            return [1.0; 3];
+        }
         let kelvin = self
             .light
             .state(CHANNEL)
@@ -1421,6 +1534,7 @@ pub(crate) mod tests {
         let named = Devices::from_tables(
             &CameraTable {
                 driver: CameraDriver::Fake,
+                ..CameraTable::default()
             },
             &StageTable::default(),
         );
@@ -1434,8 +1548,164 @@ pub(crate) mod tests {
         assert_eq!(name(CameraDriver::Tucsen), "tucsen");
     }
 
+    /// The session `tetera-tucsen` recorded of the camera opened, and closed.
+    fn opened_session() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../tetera-tucsen/tests/sessions/opened.jsonl")
+    }
+
+    /// The instrument of `camera`'s table, beside the virtual stage, on the CPU, its profile
+    /// in `profile`.
+    fn opened(
+        camera: &CameraTable,
+        profile: &Path,
+        simulator: SimulatorConfig,
+    ) -> Result<Instrument> {
+        Instrument::open(
+            camera,
+            &StageTable::default(),
+            profile,
+            &SimulatorConfig {
+                gpu: false,
+                ..simulator
+            },
+            &ObjectivesConfig::default(),
+        )
+    }
+
     #[test]
-    fn a_driver_not_in_this_build_is_refused_saying_which() {
+    fn the_tucsen_camera_is_opened_from_a_session_beside_the_virtual_stage() {
+        let scratch = crate::tests::Scratch::new();
+        let profile = scratch.0.join("profile");
+        let table = CameraTable {
+            driver: CameraDriver::Tucsen,
+            session: Some(opened_session()),
+            ..CameraTable::default()
+        };
+        let i = opened(&table, &profile, SimulatorConfig::default()).unwrap();
+        let capabilities = i.camera.capabilities();
+        assert_eq!(capabilities.model, "Tucsen MIChrome 20");
+        assert_eq!(
+            capabilities
+                .modes
+                .iter()
+                .map(|m| (m.width, m.height))
+                .collect::<Vec<_>>(),
+            [(5472, 3648), (2736, 1824), (1824, 1216)]
+        );
+        assert_eq!(i.compute().sensor, [5472, 3648], "its whole sensor");
+        assert_eq!(i.pixel_um, 2.4, "its sites'");
+        assert_eq!(i.clock.rate(), Rate::RealTime);
+        assert!(i.virtual_camera().is_none() && i.virtual_light().is_none());
+        assert_eq!(i.light.capabilities().model, "A light set by hand");
+        assert_eq!(
+            i.describe()["devices"],
+            serde_json::json!({"camera": "tucsen", "stage": "virtual"})
+        );
+        assert!(!profile.exists(), "a session played back writes no profile");
+        // The fake and the virtual camera, by the same door.
+        let fake = CameraTable {
+            driver: CameraDriver::Fake,
+            ..CameraTable::default()
+        };
+        let i = opened(&fake, &profile, SimulatorConfig::default()).unwrap();
+        assert_eq!(i.camera.capabilities().model, "Tetera fake camera");
+        let all = opened(
+            &CameraTable::default(),
+            &profile,
+            SimulatorConfig {
+                sensor: SensorSize::Tiny,
+                ..SimulatorConfig::default()
+            },
+        )
+        .unwrap();
+        assert!(all.virtual_camera().is_some());
+    }
+
+    #[test]
+    fn the_camera_table_is_checked_before_anything_opens() {
+        let scratch = crate::tests::Scratch::new();
+        let profile = scratch.0.join("profile");
+        let refused = |table: CameraTable, simulator: SimulatorConfig| {
+            let e = opened(&table, &profile, simulator).map(|_| ()).unwrap_err();
+            (e.kind(), e.to_string())
+        };
+        let invalid = tetera_core::ErrorKind::InvalidArgument;
+        let tucsen = |sdk: Option<PathBuf>, session: Option<PathBuf>| CameraTable {
+            driver: CameraDriver::Tucsen,
+            sdk,
+            session,
+        };
+        assert_eq!(
+            refused(
+                CameraTable {
+                    driver: CameraDriver::Fake,
+                    sdk: Some("kit".into()),
+                    ..CameraTable::default()
+                },
+                SimulatorConfig::default()
+            ),
+            (
+                invalid,
+                "`[camera]`'s `sdk` is the `tucsen` driver's, and the driver is `fake`".into()
+            )
+        );
+        assert_eq!(
+            refused(
+                CameraTable {
+                    session: Some(opened_session()),
+                    ..CameraTable::default()
+                },
+                SimulatorConfig::default()
+            ),
+            (
+                invalid,
+                "`[camera]`'s `session` is the `tucsen` driver's, and the driver is `virtual`"
+                    .into()
+            )
+        );
+        let (kind, both) = refused(
+            tucsen(Some("kit".into()), Some(opened_session())),
+            SimulatorConfig::default(),
+        );
+        assert_eq!(kind, invalid);
+        assert!(both.contains("both an `sdk` and a `session`"), "{both}");
+        // The clock's rule first: nothing is opened, or the missing session would be said.
+        let missing = scratch.0.join("missing.jsonl");
+        let (kind, fast) = refused(
+            tucsen(None, Some(missing.clone())),
+            SimulatorConfig {
+                clock_rate: 10.0,
+                ..SimulatorConfig::default()
+            },
+        );
+        assert_eq!(kind, invalid);
+        assert!(
+            fast.starts_with("the camera (`tucsen`) isn't the simulator's"),
+            "{fast}"
+        );
+        let (kind, gone) = refused(
+            tucsen(None, Some(missing.clone())),
+            SimulatorConfig::default(),
+        );
+        assert_eq!(kind, tetera_core::ErrorKind::NotFound);
+        assert!(gone.contains(&missing.display().to_string()), "{gone}");
+        let empty = scratch.0.join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        let (kind, no_kit) = refused(
+            tucsen(Some(empty.clone()), None),
+            SimulatorConfig::default(),
+        );
+        assert_eq!(kind, tetera_core::ErrorKind::NotFound);
+        assert_eq!(
+            no_kit,
+            format!(
+                "`[camera]`'s `sdk`, `{}`, has no `libTUCam.so.1`: it names the `sdk` folder of \
+                 Tucsen's Linux kit, which holds `libTUCam.so.1` and `libphxapi-x86_64.so`",
+                empty.display()
+            )
+        );
+        assert!(!profile.exists(), "nothing opened");
+        // `build` leaves the Tucsen camera to `open`, which knows where it is.
         let e = Instrument::build(
             Devices {
                 camera: CameraDriver::Tucsen,
@@ -1448,10 +1718,10 @@ pub(crate) mod tests {
             &ObjectivesConfig::default(),
         )
         .unwrap_err();
-        assert_eq!(e.kind(), tetera_core::ErrorKind::InvalidArgument);
+        assert_eq!(e.kind(), invalid);
         assert_eq!(
             e.to_string(),
-            "the camera's driver `tucsen` isn't in this build yet: `virtual` or `fake`"
+            "the camera's driver `tucsen` is opened as `[camera]` says, where its SDK or session is"
         );
     }
 
@@ -1793,6 +2063,8 @@ pub(crate) mod tests {
             .unwrap();
         let cool = i.white_balance();
         assert!(cool[0] > warm[0] && cool[2] < warm[2], "{cool:?}");
+        // A camera that isn't the simulator's: none of its model, unbalanced (P5.03c″).
+        assert_eq!(fake().white_balance(), [1.0; 3]);
     }
 
     #[test]

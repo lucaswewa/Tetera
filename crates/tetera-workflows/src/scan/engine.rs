@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use tetera_acquire::FrameBus;
 use tetera_core::frame::meta::FrameMeta;
 use tetera_core::{Error, Frame, Result, StagePos, Timestamp, Um};
-use tetera_hal::camera::{Camera, CameraConfig, FrameSink};
+use tetera_hal::camera::{Camera, CameraCapabilities, CameraConfig, FrameSink};
 use tetera_hal::objective::Objective;
 use tetera_hal::stage::Stage;
 use tetera_store::{DatasetInfo, DatasetSpec, DatasetWriter, Store};
@@ -27,9 +27,8 @@ const MOVE: Duration = Duration::from_secs(60);
 /// How long a frame exposed after the settle may take to come.
 const FRAME: Duration = Duration::from_secs(10);
 
-/// The camera's mode and bits for a scan's frames: the whole sensor, 12 bits.
+/// The camera's mode for a scan's frames, the whole sensor, at its deepest bits.
 const MODE: u32 = 0;
-const BITS: u8 = 12;
 
 /// From a move's end to the stage's report that it is still, on average, ms: half the
 /// virtual stage's report period, and its latency.
@@ -258,8 +257,14 @@ fn field(rig: &ScanRig<'_>, objective: &Objective, config: &CameraConfig) -> Res
     ])
 }
 
-/// The scan's camera configuration: the whole sensor at 12 bits, the exposure asked for.
-pub(super) fn full(request: &ScanRequest, before: &CameraConfig) -> Result<CameraConfig> {
+/// The scan's camera configuration, for a camera of `capabilities`: the whole sensor at its
+/// deepest bits, 12 on the virtual camera, 16 on the MIChrome 20 (P5.03c″); the exposure asked
+/// for.
+pub(super) fn full(
+    request: &ScanRequest,
+    before: &CameraConfig,
+    capabilities: &CameraCapabilities,
+) -> Result<CameraConfig> {
     let exposure = match request.exposure_ms {
         Some(ms) => Duration::try_from_secs_f64(ms / 1e3)
             .map_err(|e| Error::invalid_argument(format!("an exposure of {ms} ms: {e}")))?,
@@ -267,7 +272,7 @@ pub(super) fn full(request: &ScanRequest, before: &CameraConfig) -> Result<Camer
     };
     Ok(CameraConfig {
         mode: MODE,
-        bit_depth: BITS,
+        bit_depth: capabilities.deepest(MODE)?,
         roi: None,
         binning: Default::default(),
         exposure,
@@ -281,7 +286,7 @@ pub fn preview(rig: &ScanRig<'_>, request: &ScanRequest) -> Result<Plan> {
     let objective = rig.objective.clone().ok_or_else(|| {
         Error::invalid_argument("a scan needs an objective fitted, for its field of view")
     })?;
-    let config = full(request, &rig.camera.config())?;
+    let config = full(request, &rig.camera.config(), &rig.camera.capabilities())?;
     let field = field(rig, &objective, &config)?;
     let capabilities = rig.stage.capabilities();
     let here = rig.stage.reading()?.position;
@@ -292,7 +297,7 @@ pub fn preview(rig: &ScanRig<'_>, request: &ScanRequest) -> Result<Plan> {
         .modes
         .iter()
         .find(|m| m.id == MODE)
-        .map_or(0.0, |m| 1e3 / m.fps(BITS));
+        .map_or(0.0, |m| 1e3 / m.fps(config.bit_depth));
     // The stream's next exposure, half an interval on average after the settle, then the
     // exposure and its readout, an interval at full resolution.
     let exposure_ms = config.exposure.as_secs_f64() * 1e3;
@@ -363,7 +368,10 @@ pub fn scan_while(
         camera.stop()?;
     }
     // The full-resolution stream, into the bus: each tile its first frame after the settle.
-    let ran = to_full(camera, MODE, BITS, request.exposure_ms, &before)
+    let ran = camera
+        .capabilities()
+        .deepest(MODE)
+        .and_then(|bits| to_full(camera, MODE, bits, request.exposure_ms, &before))
         .and_then(|config| {
             camera.start(rig.bus.clone())?;
             Ok(config)

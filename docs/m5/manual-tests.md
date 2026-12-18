@@ -299,3 +299,33 @@ TETERA_TUCSEN=1 cargo test --release -p tetera-tucsen --test unplugged -- --noca
 
 - [ ] The driver says the camera gone within 2 s of its last frame; its device comes back at another address; the driver says it back, and its frames come again into the same sink, within 10 s of its device's return.
 - [ ] The camera's tests pass, the driver's among them, the camera set as it was once back.
+
+## P5.03c″: The real camera in the server, and Checkpoint H
+
+The camera attached to WSL, the kit under `~/sdk/tucam`, and the Windows task that attaches it running (P5.01c); a checkerboard on the stage, lit. The instrument's configuration, the MIChrome 20 beside the virtual stage, its data in `.tetera-instrument`:
+
+```bash
+cargo xtask app --config configs/instrument.toml --port 8311
+```
+
+Open `http://localhost:8311` in a browser on Windows:
+
+- [ ] The camera panel shows the MIChrome 20's modes, 8 or 16 bits, no binning, free-running, and its ranges to four figures; the white balance 1, 1, 1. Settings → Simulator offers the virtual stage's faults alone, and says why.
+- [ ] *Start* in Control shows the checkerboard live, unsaturated at a short exposure and gain 0, at the mode's rate on this link.
+- [ ] A single frame and a burst are captured into a project, as the Capture section or `capture.capture` asks, the camera streaming again after each as it was set; the burst opens in the Gallery, its frames in full.
+- [ ] Unplugged while streaming, by `usbipd detach --hardware-id 5453:ec0b` or by hand, the status bar and the live view say so within 2 s, the status's line "disconnected since …"; plugged in again, it streams within 10 s, set as it was.
+
+And on the camera, without the app:
+
+```bash
+TETERA_TUCSEN=1 cargo test --release -p tetera-server --test serve -- the_camera_unplugged --nocapture
+```
+
+```bash
+cargo run --release -p tetera-api --example rig -- --tucsen
+```
+
+- [ ] The server's test passes: said gone within 2 s, streaming again within 10 s of the device's return, set as it was.
+- [ ] The rig prints the MIChrome 20's frame, a burst of three, and the camera unplugged and back, each change with its time.
+
+**Checkpoint H is the owner's:** the same, with the camera unplugged and plugged in again by hand, and a look at the live view, a capture and a burst in the app.

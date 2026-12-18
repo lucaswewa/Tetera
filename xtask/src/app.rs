@@ -1,7 +1,8 @@
 //! `cargo xtask app` (P4.01b, ADR-0036): the app, built and served by the server.
 //!
 //! - **Plainly,** it builds the app and the release `tetera-server`, and runs the server with
-//!   `configs/tetera.toml` and `--web web/dist`, on 8310 or `--port`, until it is stopped.
+//!   `configs/tetera.toml`, or `--config`'s (P5.03c″), and `--web web/dist`, on 8310 or
+//!   `--port`, until it is stopped.
 //! - **`--dev`** runs the release server without the app, then Vite on 8380, which calls the
 //!   server directly through its CORS (Q75). Vite is run as itself, not through npm, so its
 //!   process is the one started: Ctrl-C in the terminal reaches both, and when either ends,
@@ -30,12 +31,15 @@ pub enum Mode {
 }
 
 /// What `cargo xtask app` was asked.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Options {
     /// How.
     pub mode: Mode,
     /// The server's port; the configuration's, 8310, when not given. Not for `--smoke`.
     pub port: Option<u16>,
+    /// The server's configuration, from where `cargo xtask` runs; `configs/tetera.toml` when
+    /// not given (P5.03c″). Not for `--smoke`, which has its own.
+    pub config: Option<PathBuf>,
 }
 
 /// Reads `cargo xtask app`'s options.
@@ -43,6 +47,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
     let mut opts = Options {
         mode: Mode::Serve,
         port: None,
+        config: None,
     };
     let mut args = args.iter();
     while let Some(arg) = args.next() {
@@ -57,11 +62,18 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
                         .map_err(|_| format!("--port takes a port, not `{v}`"))?,
                 );
             }
+            "--config" => {
+                let v = args.next().ok_or("--config needs a file")?;
+                opts.config = Some(PathBuf::from(v));
+            }
             other => return Err(format!("unknown option `{other}` for app")),
         }
     }
     if opts.mode == Mode::Smoke && opts.port.is_some() {
         return Err("--smoke picks its own port".into());
+    }
+    if opts.mode == Mode::Smoke && opts.config.is_some() {
+        return Err("--smoke has a configuration of its own".into());
     }
     Ok(opts)
 }
@@ -145,6 +157,15 @@ pub fn server(root: &Path, opts: &Options, config: &Path) -> Cmd {
     Cmd::new(program.display().to_string(), &args, root)
 }
 
+/// The configuration the server runs with, for `opts`, in the workspace at `root`: `--config`'s,
+/// from `cwd` where `cargo xtask` runs, or the shipped one.
+pub fn config(root: &Path, opts: &Options, cwd: &Path) -> PathBuf {
+    match &opts.config {
+        Some(path) => cwd.join(path),
+        None => root.join("configs/tetera.toml"),
+    }
+}
+
 /// The command that runs Vite for `--dev`: Vite itself, not npm, so its process is the one
 /// stopped; told where the server is.
 pub fn vite(root: &Path) -> Cmd {
@@ -167,6 +188,11 @@ pub fn smoke_config(root: &Path, dir: &Path) -> String {
     )
 }
 
+/// Where `cargo xtask` runs.
+fn cwd() -> Result<PathBuf, String> {
+    std::env::current_dir().map_err(|e| format!("where this runs can't be read: {e}"))
+}
+
 /// `cargo xtask app`: whether it ran as asked.
 pub fn run(root: &Path, opts: &Options) -> Result<bool, String> {
     let install = web::ci_needed(&root.join(web::DIR))?.is_some();
@@ -185,7 +211,7 @@ pub fn run(root: &Path, opts: &Options) -> Result<bool, String> {
     }
     match opts.mode {
         Mode::Serve => {
-            let cmd = server(root, opts, &root.join("configs/tetera.toml"));
+            let cmd = server(root, opts, &config(root, opts, &cwd()?));
             println!("app: {cmd}");
             let status = cmd.command().status().map_err(|e| e.to_string())?;
             Ok(status.success())
@@ -197,7 +223,7 @@ pub fn run(root: &Path, opts: &Options) -> Result<bool, String> {
 
 /// The release server, then Vite; until either ends, when the other is stopped.
 fn dev(root: &Path, opts: &Options) -> Result<bool, String> {
-    let cmd = server(root, opts, &root.join("configs/tetera.toml"));
+    let cmd = server(root, opts, &config(root, opts, &cwd()?));
     println!("app: {cmd}");
     let (mut server, address) = start(&cmd, true)?;
     let cmd = vite(root);
@@ -435,7 +461,12 @@ mod tests {
     #[test]
     fn the_options_are_read_and_a_wrong_one_refused() {
         let plain = parse(&[]).unwrap();
-        assert_eq!((plain.mode, plain.port), (Mode::Serve, None));
+        assert_eq!(
+            (plain.mode, plain.port, plain.config),
+            (Mode::Serve, None, None)
+        );
+        let instrument = parse(&args(&["--config", "configs/instrument.toml"])).unwrap();
+        assert_eq!(instrument.config, Some("configs/instrument.toml".into()));
         let dev = parse(&args(&["--dev", "--port", "8312"])).unwrap();
         assert_eq!((dev.mode, dev.port), (Mode::Dev, Some(8312)));
         assert_eq!(parse(&args(&["--smoke"])).unwrap().mode, Mode::Smoke);
@@ -446,6 +477,8 @@ mod tests {
             (&["--port"], "needs a value"),
             (&["--port", "eighty"], "eighty"),
             (&["--smoke", "--port", "8312"], "its own port"),
+            (&["--config"], "needs a file"),
+            (&["--smoke", "--config", "c.toml"], "of its own"),
             (&["--fast"], "--fast"),
         ] {
             let e = parse(&args(wrong)).unwrap_err();
@@ -492,6 +525,7 @@ mod tests {
         let serve = Options {
             mode: Mode::Serve,
             port: Some(8312),
+            config: None,
         };
         assert_eq!(
             server(root, &serve, &shipped).to_string(),
@@ -500,6 +534,7 @@ mod tests {
         let dev = Options {
             mode: Mode::Dev,
             port: None,
+            config: None,
         };
         assert_eq!(
             server(root, &dev, &shipped).to_string(),
@@ -508,6 +543,7 @@ mod tests {
         let smoke = Options {
             mode: Mode::Smoke,
             port: None,
+            config: None,
         };
         assert_eq!(
             server(root, &smoke, Path::new("/tmp/s/tetera.toml")).to_string(),
@@ -518,6 +554,31 @@ mod tests {
             "/w/web/node_modules/.bin/vite --port 8380 --strictPort"
         );
         assert_eq!(vite(root).dir, root.join("web"));
+    }
+
+    #[test]
+    fn the_configuration_is_the_shipped_one_unless_named_from_where_xtask_runs() {
+        let root = Path::new("/w");
+        let mut opts = parse(&[]).unwrap();
+        assert_eq!(
+            config(root, &opts, Path::new("/w/web")),
+            Path::new("/w/configs/tetera.toml")
+        );
+        opts.config = Some("configs/instrument.toml".into());
+        assert_eq!(
+            config(root, &opts, Path::new("/w")),
+            Path::new("/w/configs/instrument.toml")
+        );
+        assert_eq!(
+            config(root, &opts, Path::new("/w/web")),
+            Path::new("/w/web/configs/instrument.toml"),
+            "from where it runs"
+        );
+        opts.config = Some("/etc/tetera/tetera.toml".into());
+        assert_eq!(
+            config(root, &opts, Path::new("/w")),
+            Path::new("/etc/tetera/tetera.toml")
+        );
     }
 
     #[test]

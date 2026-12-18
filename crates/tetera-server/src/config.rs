@@ -145,10 +145,16 @@ impl Config {
             .python
             .python()
             .map_err(|why| Error::invalid_argument(format!("the configuration: python: {why}")))?;
+        config
+            .camera
+            .check()
+            .map_err(|e| Error::invalid_argument(format!("the configuration: {e}")))?;
         for path in [
             &mut config.python.uv,
             &mut config.python.wheelhouse,
             &mut config.web.root,
+            &mut config.camera.sdk,
+            &mut config.camera.session,
         ] {
             if let Some(path) = path
                 && path.is_relative()
@@ -371,10 +377,40 @@ mod tests {
             (CameraDriver::Fake, StageDriver::Virtual)
         );
         assert!(!fake.all_virtual());
-        // The driver not in this build is refused at start, by the instrument, not here.
         assert_eq!(
             devices("[camera]\ndriver = \"tucsen\"").camera,
             CameraDriver::Tucsen
+        );
+        // The Tucsen camera's kit and session, from the configuration's folder.
+        let tucsen = Config::from_toml(
+            "[camera]\ndriver = \"tucsen\"\nsession = \"sessions/opened.jsonl\"",
+            Path::new("/etc/tetera"),
+        )
+        .unwrap();
+        assert_eq!(
+            tucsen.camera.session,
+            Some("/etc/tetera/sessions/opened.jsonl".into())
+        );
+        let kit = Config::from_toml(
+            "[camera]\ndriver = \"tucsen\"\nsdk = \"/opt/tucam/sdk\"",
+            Path::new("/etc/tetera"),
+        )
+        .unwrap();
+        assert_eq!(kit.camera.sdk, Some("/opt/tucam/sdk".into()));
+        let instrument = Config::from_toml(
+            include_str!("../../../configs/instrument.toml"),
+            Path::new("configs"),
+        )
+        .unwrap();
+        assert_eq!(
+            (instrument.devices().camera, instrument.devices().stage),
+            (CameraDriver::Tucsen, StageDriver::Virtual),
+            "this instrument's"
+        );
+        assert_eq!(
+            (instrument.camera.sdk, instrument.camera.session),
+            (None, None),
+            "its kit found, not named"
         );
         let shipped = Config::from_toml(
             include_str!("../../../configs/tetera.toml"),
@@ -394,6 +430,16 @@ mod tests {
             ("[simulator]\nsensor = \"huge\"", "huge"),
             ("[simulator]\nclock_rate = 0.5", "clock"),
             ("[simulator]\nstepped = true", "stepped"),
+            ("[camera]\nsdk = \"kit\"", "`sdk` is the `tucsen` driver's"),
+            (
+                "[camera]\ndriver = \"fake\"\nsession = \"s.jsonl\"",
+                "`session` is the `tucsen` driver's",
+            ),
+            (
+                "[camera]\ndriver = \"tucsen\"\nsdk = \"kit\"\nsession = \"s.jsonl\"",
+                "both an `sdk` and a `session`",
+            ),
+            ("[camera]\ndriver = \"tucsen\"\nkit = \"kit\"", "kit"),
             (
                 "[simulator]\nsample = { seed = 1, colour = \"red\" }",
                 "colour",
