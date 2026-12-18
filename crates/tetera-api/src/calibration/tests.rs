@@ -1,6 +1,8 @@
 //! The `calibration` Thing over HTTP, on a small instrument on the CPU: each routine a job
 //! making the objective's next version, the steps saying what is done, the version chosen,
 //! the objective changed; datasets and the preview taking the current set; and refusals.
+//! Beside a camera that isn't the simulator's, the light set by hand and the slide moved by
+//! hand (P5.04a).
 
 use crate::instrument::{Instrument, ObjectivesConfig, SensorSize, SimulatorConfig};
 use crate::tests::{Scratch, ended, invoke, serve};
@@ -62,7 +64,7 @@ async fn each_routine_makes_the_next_version_which_the_preview_and_datasets_take
     assert_eq!(
         dark["result"]["result"].as_array().unwrap().len(),
         4,
-        "the live view's, and each of the camera's 3 modes at 12 bits"
+        "the live view's, and each of the camera's 3 modes at its deepest bits, 12"
     );
     assert_eq!(
         done(&client.get("/calibration/steps").await.json()),
@@ -83,6 +85,8 @@ async fn each_routine_makes_the_next_version_which_the_preview_and_datasets_take
         (json!("succeeded"), json!(2)),
         "{flat}"
     );
+    // The stage moved the slide for its second place: the simulator draws it where it is.
+    assert_eq!(flat["result"]["result"]["by_hand"], false, "{flat}");
     assert!(
         flat["result"]["result"]["uniformity"]["corrected"][1]
             .as_f64()
@@ -203,5 +207,125 @@ async fn each_routine_makes_the_next_version_which_the_preview_and_datasets_take
     assert_eq!(r["status"], "error", "{r}");
     let r = invoke(&client, "/calibration/dark", json!({"frames": 0})).await;
     assert_eq!(r["status"], "error", "{r}");
+    client.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn beside_a_real_camera_the_dark_must_be_dark_and_the_flat_takes_two_places_by_hand() {
+    use crate::instrument::{CameraDriver, Devices};
+    use std::time::Duration;
+    use tetera_imaging::Mosaic;
+    use tetera_imaging::correct::MasterDark;
+    use tetera_store::calibration::Measurement;
+    let _cpu = crate::tests::CPU.read().await;
+    let scratch = Scratch::new();
+    // The fake camera: a ramp about half full scale, whatever the light. At 8 bits it repeats
+    // every 16 frames, so a flat of 16 is even, wherever it is taken.
+    let instrument = Instrument::build(
+        Devices {
+            camera: CameraDriver::Fake,
+            ..Devices::default()
+        },
+        &SimulatorConfig {
+            gpu: false,
+            ..SimulatorConfig::default()
+        },
+        &ObjectivesConfig::default(),
+    )
+    .unwrap();
+    let (client, instrument) = serve(&scratch, instrument).await;
+    assert_eq!(
+        client.put_json("/camera/bit_depth", &json!(8)).await.status,
+        201
+    );
+    let steps = client.get("/calibration/steps").await.json();
+    assert!(
+        steps[0]["first"].as_str().unwrap().contains("cap the lens"),
+        "{steps}"
+    );
+    assert!(
+        steps[1]["first"]
+            .as_str()
+            .unwrap()
+            .contains("moved by hand"),
+        "{steps}"
+    );
+    assert_eq!(steps[1]["second_place"], false);
+    // The light only told to go off, the ramp still there: the dark refused, saying why.
+    let lit = job(&client, "dark", json!({"frames": 2})).await;
+    assert_eq!(lit["state"], "failed", "{lit}");
+    assert!(
+        lit.to_string()
+            .contains("switch the light off, or cap the lens"),
+        "{lit}"
+    );
+    assert_eq!(client.get("/calibration/current").await.json(), Value::Null);
+    let r = invoke(&client, "/calibration/dark", json!({"configurations": []})).await;
+    assert_eq!(r["status"], "error", "{r}");
+    // A dark of the live view's, as the lens capped would give.
+    let frame = instrument.camera.snap(Duration::from_secs(10)).unwrap();
+    let config = instrument.camera.config();
+    let layout = *Mosaic::from_frame(&frame).unwrap().layout();
+    let sites = (layout.width * layout.height) as usize;
+    let sets = instrument.calibration().expect("attached by the server");
+    sets.record(
+        "20x",
+        Measurement::Darks(vec![(
+            MasterDark {
+                exposure: config.exposure,
+                gain: config.gain,
+                mode: config.mode,
+                binning: config.binning,
+                mosaic: Mosaic::new(layout, vec![0; sites]).unwrap(),
+            },
+            json!({"by": "the test, the lens capped"}),
+        )]),
+    )
+    .unwrap();
+    // A second place before the first: refused at once.
+    let r = invoke(&client, "/calibration/flat", json!({"places": "second"})).await;
+    assert_eq!(r["status"], "error", "{r}");
+    // The first place: kept, no version made, the step's second next.
+    let first = job(&client, "flat", json!({})).await;
+    assert_eq!(first["state"], "succeeded", "{first}");
+    assert_eq!(first["result"]["version"], Value::Null, "{first}");
+    assert_eq!(first["result"]["result"]["place"], "first");
+    let level = first["result"]["result"]["level"].as_f64().unwrap();
+    assert!((level - 120.0 / 255.0).abs() < 1e-9, "{first}");
+    let steps = client.get("/calibration/steps").await.json();
+    assert_eq!(steps[1]["second_place"], true, "{steps}");
+    assert!(
+        steps[1]["first"].as_str().unwrap().contains("second place"),
+        "{steps}"
+    );
+    assert_eq!(done(&steps), [true, false, false, false]);
+    // Another objective has no first place: its flat would be a first again.
+    assert_eq!(
+        client
+            .put_json("/objective/fitted", &json!("10x"))
+            .await
+            .status,
+        201
+    );
+    let steps = client.get("/calibration/steps").await.json();
+    assert_eq!(steps[1]["second_place"], false, "{steps}");
+    assert_eq!(
+        client
+            .put_json("/objective/fitted", &json!("20x"))
+            .await
+            .status,
+        201
+    );
+    // The second place, the slide moved by hand: the master made from the two.
+    let second = job(&client, "flat", json!({})).await;
+    assert_eq!(second["state"], "succeeded", "{second}");
+    assert_eq!(second["result"]["version"], 2, "{second}");
+    let report = &second["result"]["result"];
+    assert_eq!(report["by_hand"], true, "{report}");
+    assert_eq!(report["moved"], 0.0, "{report}");
+    assert_eq!(report["levels"][0], report["levels"][1], "{report}");
+    let steps = client.get("/calibration/steps").await.json();
+    assert_eq!(steps[1]["second_place"], false, "the first used: {steps}");
+    assert_eq!(done(&steps), [true, true, false, false]);
     client.stop().await;
 }

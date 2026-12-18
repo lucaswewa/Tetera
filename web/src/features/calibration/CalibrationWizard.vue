@@ -9,7 +9,9 @@
 // `jobs.list`. The steps, the current set and the versions are read, not observed: all are read
 // again as a calibration's job ends, and as the objective changes. On the simulator, the colour
 // step puts the colour chart under the objective itself, and takes it off as the step's job
-// ends, whichever page started it.
+// ends, whichever page started it. Beside a camera that isn't the simulator's (P5.04a), the dark
+// asks for the light off or the lens capped, and, with the stage virtual, the flat asks for its
+// first place and then, the slide moved by hand, its second.
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { act } from '../../api/actions'
@@ -56,6 +58,19 @@ const steps = computed(() =>
 )
 const set = computed(() => current.state.value?.value as CalibrationSet | null | undefined)
 const simulated = computed(() => things.described?.['simulation'] !== undefined)
+const devicesRead = useProperty('simulation', 'devices')
+const devices = computed(
+  () => devicesRead.state.value?.value as { camera?: string; stage?: string } | undefined,
+)
+/** Whether the camera is the simulator's: taken to be on the simulator until read otherwise. */
+const virtualCamera = computed(
+  () => simulated.value && (devices.value?.camera ?? 'virtual') === 'virtual',
+)
+/** Whether the light is set by hand (P5.04a): beside any camera but the simulator's. */
+const lightByHand = computed(() => !virtualCamera.value)
+/** Whether the slide is moved by hand for the flat's second place (P5.04a): the virtual
+ * stage beside a camera that isn't the simulator's moves nothing the camera sees. */
+const slideByHand = computed(() => !virtualCamera.value && devices.value?.stage === 'virtual')
 /** The newest jobs, as last read, the ended among them. */
 const listed = shallowRef<readonly Job[]>([])
 const running = computed(() => (active.state.value?.value as Job[] | undefined) ?? [])
@@ -146,7 +161,7 @@ async function run(part: Part): Promise<void> {
   refused.value = undefined
   let loaded = false
   try {
-    if (part === 'colour' && simulated.value) {
+    if (part === 'colour' && virtualCamera.value) {
       await act(api, '/simulation/load_target', { kind: 'colour_chart' })
       loaded = true
     }
@@ -191,14 +206,19 @@ const shownState = computed(() =>
   shownStep.value ? stateOf(shownStep.value, shownJob.value) : undefined,
 )
 const shownFound = computed(() => (shown.value ? foundOf(set.value, shown.value) : undefined))
-const firstWords = computed(() =>
-  shown.value === 'colour' && simulated.value
-    ? t('calibration.first.colourSimulated')
-    : t(`calibration.first.${shown.value ?? 'dark'}`),
-)
+/** Whether the flat's first place is taken, and its second is next (P5.04a). */
+const secondPlace = computed(() => shown.value === 'flat' && shownStep.value?.second_place === true)
+const firstWords = computed(() => {
+  if (shown.value === 'colour' && virtualCamera.value) return t('calibration.first.colourSimulated')
+  if (shown.value === 'dark' && lightByHand.value) return t('calibration.first.darkByHand')
+  if (secondPlace.value) return t('calibration.first.flatSecond')
+  if (shown.value === 'flat' && slideByHand.value) return t('calibration.first.flatByHand')
+  return t(`calibration.first.${shown.value ?? 'dark'}`)
+})
 const runLabel = computed(() => {
   if (shownState.value === 'failed' || shownState.value === 'cancelled')
     return t('calibration.retry')
+  if (secondPlace.value) return t('calibration.second')
   return t(shownStep.value?.done ? 'calibration.again' : 'calibration.run')
 })
 </script>

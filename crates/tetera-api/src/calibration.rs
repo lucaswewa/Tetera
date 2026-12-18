@@ -15,13 +15,15 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use teta_wot::prelude::*;
 use tetera_acquire::preview::LiveCalibration;
 use tetera_core::{Error, Result};
+use tetera_hal::camera::CameraConfig;
 use tetera_hal::objective::ObjectiveMount;
 use tetera_imaging::FlatField;
 use tetera_jobs::{Job, JobKind, JobService};
 use tetera_sim::light::CHANNEL;
 use tetera_store::calibration::{CalibrationSet, Calibrations, Masters, Measurement};
 use tetera_workflows::calibrate::{
-    CalibrationRig, Chart, ColourRequest, DarkRequest, FlatRequest, PixelSizeRequest,
+    CalibrationRig, Chart, ColourRequest, DarkRequest, FlatPlace, FlatRequest, PixelSizeRequest,
+    SECOND_PLACE_UM, Second,
 };
 
 /// A current set, and the same read for the live preview.
@@ -137,6 +139,29 @@ pub struct Step {
     pub first: String,
     /// Whether the fitted objective's current set has it.
     pub done: bool,
+    /// The flat's: whether its first place is taken, and its second is next, the slide moved
+    /// by hand since (P5.04a).
+    #[serde(default)]
+    pub second_place: bool,
+}
+
+/// Where a master flat's frames are taken (P5.04a).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Places {
+    /// At two places, the stage moving the slide between them, and back.
+    Stage,
+    /// At the first place: kept until the second, the slide moved by hand between.
+    First,
+    /// At the second place, the slide moved since the first: the master made from the two.
+    Second,
+}
+
+/// A flat's first place, kept for its second (P5.04a).
+#[derive(Debug, Clone)]
+struct Waiting {
+    objective: String,
+    place: FlatPlace,
 }
 
 /// What a routine's job gives: the version it made, and what the routine found.
@@ -144,8 +169,8 @@ pub struct Step {
 pub struct Calibrated {
     /// The objective.
     pub objective: String,
-    /// The version it made.
-    pub version: u32,
+    /// The version it made; none for a flat's first place, which makes none (P5.04a).
+    pub version: Option<u32>,
     /// What the routine found.
     pub result: serde_json::Value,
 }
@@ -163,6 +188,19 @@ struct Parts {
     jobs: Arc<JobService>,
     camera: Weak<CameraThing>,
     calibration: Arc<Calibration>,
+    /// A flat's first place, until its second.
+    waiting: Arc<Mutex<Option<Waiting>>>,
+}
+
+impl Parts {
+    /// The flat's first place kept for `objective`, if it is.
+    fn waiting_for(&self, objective: &str) -> bool {
+        self.waiting
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .is_some_and(|w| w.objective == objective)
+    }
 }
 
 impl CalibrationThing {
@@ -190,7 +228,7 @@ impl CalibrationThing {
             &Parts,
             &str,
             &mut dyn FnMut(f64, &str) -> Result<()>,
-        ) -> Result<(Measurement, serde_json::Value)>
+        ) -> Result<(Option<Measurement>, serde_json::Value)>
         + Send
         + 'static,
     ) -> Result<Job, ActionError> {
@@ -223,11 +261,17 @@ impl CalibrationThing {
                             ctx.progress(done, message);
                             ctx.check()
                         })?;
-                    let set = parts.calibration.record(&objective.name, measurement)?;
-                    ctx.log(format!("{} version {}", set.objective, set.version));
+                    let version = match measurement {
+                        Some(measurement) => {
+                            let set = parts.calibration.record(&objective.name, measurement)?;
+                            ctx.log(format!("{} version {}", set.objective, set.version));
+                            Some(set.version)
+                        }
+                        None => None,
+                    };
                     serde_json::to_value(Calibrated {
-                        objective: set.objective,
-                        version: set.version,
+                        objective: objective.name.clone(),
+                        version,
                         result,
                     })
                     .map_err(|e| Error::internal(format!("calibration's result: {e}")))
@@ -277,6 +321,7 @@ impl CalibrationThing {
             calibration: server
                 .service::<Calibration>()
                 .context("the server has no calibration sets")?,
+            waiting: Arc::default(),
         };
         let _ = self.parts.set(parts);
         Ok(())
@@ -310,7 +355,8 @@ impl CalibrationThing {
     #[property]
     async fn steps(&self) -> Result<Vec<Step>, PropertyError> {
         let parts = self.started()?;
-        let current = match parts.instrument.objectives.fitted() {
+        let fitted = parts.instrument.objectives.fitted();
+        let current = match &fitted {
             Some(o) => parts
                 .calibration
                 .current(&o.name)
@@ -323,18 +369,34 @@ impl CalibrationThing {
             action: format!("calibration/{part}"),
             first: first.into(),
             done,
+            second_place: false,
         };
+        let by_hand = parts.instrument.virtual_camera().is_none();
+        let second = fitted.is_some_and(|o| parts.waiting_for(&o.name));
         Ok(vec![
             step(
                 "dark",
-                "Nothing to load: the light is turned off and back. Set the live view's exposure first: a dark is for one exposure.",
+                if by_hand {
+                    "Switch the light off, or cap the lens: the light is set by hand, and a dark that isn't dark is refused. Set the live view's exposure first: a dark is for one exposure."
+                } else {
+                    "Nothing to load: the light is turned off and back. Set the live view's exposure first: a dark is for one exposure."
+                },
                 has(|s| !s.darks.is_empty()),
             ),
-            step(
-                "flat",
-                "The blank field: no slide, or clear glass. The dark first, at this exposure.",
-                has(|s| s.flat.is_some()),
-            ),
+            Step {
+                second_place: second,
+                ..step(
+                    "flat",
+                    if second {
+                        "Move the slide a few millimetres, the field still blank, and take the flat's second place."
+                    } else if parts.instrument.stage_moves_the_slide() {
+                        "The blank field: no slide, or clear glass, at 40 to 80 % of full scale. The dark first, at this exposure."
+                    } else {
+                        "A clean blank slide, the light on, at 40 to 80 % of full scale; then moved by hand for a second place. The dark first, at this exposure."
+                    },
+                    has(|s| s.flat.is_some()),
+                )
+            },
             step(
                 "pixel_size",
                 "A sample with texture, in focus: the section loaded, and autofocus run.",
@@ -349,20 +411,31 @@ impl CalibrationThing {
     }
 
     /// Master darks, as a hardware job: `frames` frames with the light off, 16 when not
-    /// given, in the live view's configuration and in each of the camera's modes at 12 bits,
-    /// so that a workflow's frame, binned or not, has its dark (P3.09a). Its result, the next
-    /// version and what the dark found. Refused at once without an objective fitted.
+    /// given, in each of `configurations`, or in the live view's configuration and in each
+    /// of the camera's modes at its deepest bits, so that a workflow's frame, binned or not,
+    /// has its dark (P3.09a, P5.04a). A light set by hand is only told: each configuration's
+    /// first frame is refused if it is lit (Q104). Its result, the next version and what the
+    /// dark found. Refused at once without an objective fitted.
     #[action(global_lock = false)]
-    async fn dark(&self, #[param(default)] frames: Option<u32>) -> Result<Job, ActionError> {
+    async fn dark(
+        &self,
+        #[param(default)] frames: Option<u32>,
+        #[param(default)] configurations: Option<Vec<CameraConfig>>,
+    ) -> Result<Job, ActionError> {
         if frames == Some(0) {
             return Err(error::action(Error::invalid_argument(
                 "a dark of no frames",
             )));
         }
+        if configurations.as_ref().is_some_and(Vec::is_empty) {
+            return Err(error::action(Error::invalid_argument(
+                "a dark in no configuration",
+            )));
+        }
         self.submit("dark", move |rig, _, _, step| {
             let request = DarkRequest {
                 frames,
-                configurations: None,
+                configurations,
             };
             let result = tetera_workflows::calibrate::master_dark(rig, &request, step)?;
             let reports = json(&result.reports)?;
@@ -372,27 +445,81 @@ impl CalibrationThing {
                 .zip(&result.reports)
                 .map(|(d, r)| Ok((d, json(r)?)))
                 .collect::<Result<Vec<_>>>()?;
-            Ok((Measurement::Darks(darks), reports))
+            Ok((Some(Measurement::Darks(darks)), reports))
         })
     }
 
     /// A master flat on the blank field, as a hardware job: `frames` frames, 16 when not
     /// given, `defocus` depths of field above focus, 3 when not given, less the current
-    /// set's dark. Refused at once without an objective fitted; the job fails without a
-    /// dark for the live view.
+    /// set's dark, at two places, dust that moved with the slide left out (P5.04a). `places`:
+    /// the stage moving the slide between them, where it does; otherwise the first place,
+    /// kept, and then, the slide moved by hand, the second, which makes the master. Refused at
+    /// once without an objective fitted, and for a second place without a first; the job
+    /// fails without a dark for the live view.
     #[action(global_lock = false)]
     async fn flat(
         &self,
         #[param(default)] frames: Option<u32>,
         #[param(default)] defocus: Option<f64>,
+        #[param(default)] places: Option<Places>,
     ) -> Result<Job, ActionError> {
+        let parts = self.parts()?;
+        let fitted = parts.instrument.objectives.fitted().map(|o| o.name);
+        let waiting = fitted.as_ref().is_some_and(|o| parts.waiting_for(o));
+        let places = places.unwrap_or(if parts.instrument.stage_moves_the_slide() {
+            Places::Stage
+        } else if waiting {
+            Places::Second
+        } else {
+            Places::First
+        });
+        if places == Places::Second && fitted.is_some() && !waiting {
+            return Err(error::action(Error::invalid_argument(
+                "the flat's second place needs its first: take that first",
+            )));
+        }
         self.submit("flat", move |rig, parts, objective, step| {
             let masters = darks_of(parts, objective)?;
             let request = FlatRequest { frames, defocus };
+            let darks = &masters.darks;
+            let second = match places {
+                Places::Stage => Second::Stage([SECOND_PLACE_UM, 0.0]),
+                Places::First => {
+                    let place =
+                        tetera_workflows::calibrate::flat_place(rig, &request, darks, step)?;
+                    let said = serde_json::json!({
+                        "place": "first",
+                        "level": place.level,
+                        "frames": place.frames,
+                    });
+                    *parts.waiting.lock().unwrap_or_else(PoisonError::into_inner) = Some(Waiting {
+                        objective: objective.to_string(),
+                        place,
+                    });
+                    return Ok((None, said));
+                }
+                Places::Second => {
+                    let first = parts
+                        .waiting
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .take()
+                        .filter(|w| w.objective == objective)
+                        .ok_or_else(|| {
+                            Error::invalid_argument(
+                                "the flat's second place needs its first: take that first",
+                            )
+                        })?;
+                    Second::Moved(Box::new(first.place))
+                }
+            };
             let result =
-                tetera_workflows::calibrate::master_flat(rig, &request, &masters.darks, step)?;
+                tetera_workflows::calibrate::master_flat(rig, &request, darks, second, step)?;
             let report = json(&result.report)?;
-            Ok((Measurement::Flat(result.master, report.clone()), report))
+            Ok((
+                Some(Measurement::Flat(result.master, report.clone())),
+                report,
+            ))
         })
     }
 
@@ -412,12 +539,12 @@ impl CalibrationThing {
             )?;
             let report = json(&result)?;
             Ok((
-                Measurement::Geometry {
+                Some(Measurement::Geometry {
                     pixel_um: result.pixel_um,
                     angle_deg: result.angle_deg,
                     camera_to_stage: result.camera_to_stage,
                     report: report.clone(),
-                },
+                }),
                 report,
             ))
         })
@@ -452,12 +579,12 @@ impl CalibrationThing {
             )?;
             let report = json(&result)?;
             Ok((
-                Measurement::Colour {
+                Some(Measurement::Colour {
                     white_balance: result.white_balance,
                     ccm: result.ccm,
                     error: result.ccm_error.mean,
                     report: report.clone(),
-                },
+                }),
                 report,
             ))
         })

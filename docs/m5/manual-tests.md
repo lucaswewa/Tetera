@@ -329,3 +329,27 @@ cargo run --release -p tetera-api --example rig -- --tucsen
 - [ ] The rig prints the MIChrome 20's frame, a burst of three, and the camera unplugged and back, each change with its time.
 
 **Checkpoint H is the owner's:** the same, with the camera unplugged and plugged in again by hand, and a look at the live view, a capture and a burst in the app.
+
+## P5.04a: Darks and flats on the real camera
+
+The camera attached to WSL and the kit under `~/sdk/tucam` (P5.01c); a way to darken it, the lamp off or the lens capped; and a clean blank slide. The instrument's configuration, the MIChrome 20 beside the virtual stage:
+
+```bash
+cargo xtask app --config configs/instrument.toml --port 8311
+```
+
+Open `http://localhost:8311`, fit an objective in Control, set the live view's exposure so a blank slide is about half of full scale, and open Settings → Calibration:
+
+- [ ] The dark's step asks for the light off or the lens capped. Run with the lamp still on: refused, saying the dark's share of full scale above the black level, and to switch the light off or cap the lens. Nothing kept.
+- [ ] The lamp off or the lens capped, *Run*: kept, a version made; its report gives the black level, 0 on the MIChrome 20, the offset measured, and each mode's dark at 16 bits.
+- [ ] The light on again, the blank slide: the flat's step asks for a first place, then the slide moved by hand. At an exposure that puts the field under 40 %, or over 80 %, of full scale, refused, saying which way to change it.
+- [ ] At about half of full scale, the first place is kept without a version, and the step asks for the second; the slide moved a few millimetres, *Take the second place* makes the flat and its version; its report gives both places' levels, the share of sites that moved, and the field's worst 32 × 32 cell with it and without.
+- [ ] The live view calibrated with that version is even across the field within 3 %: the flat report's `uniformity.corrected`, each colour's worst cell against its mean.
+
+And on the virtual instrument, without the camera:
+
+```bash
+cargo run --release -p tetera-api --example calibrate -- --smoke
+```
+
+- [ ] It prints each mode's dark at its deepest bits with its offset from the black level, a dark with a light set by hand left on refused, and the flat at two places, the share of sites that moved under 1 %.

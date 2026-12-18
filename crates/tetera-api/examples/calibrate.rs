@@ -2,9 +2,12 @@
 //! each against what the simulator truly does:
 //!
 //! - **the master darks,** 16 frames with the light off in the live view's configuration and
-//!   at full resolution: their level and spread, and the hot pixels found against the truth's;
-//! - **the master flat,** on the blank field, defocused: the blank field's evenness after it,
-//!   and before;
+//!   in each mode at its deepest bits: their level above the black level, their spread, and
+//!   the hot pixels found against the truth's; and a dark with a light set by hand left on,
+//!   refused (P5.04a);
+//! - **the master flat,** on the blank field, defocused, at two places the stage moves the
+//!   slide between (P5.04a): its level, the share of sites that moved, and the blank field's
+//!   evenness after it and before;
 //! - **the pixel's size and the camera's rotation,** on the H&E section, focused first by
 //!   Brenner's gradient: four
 //!   stage moves registered by phase correlation, against the true pixel and the mount's angle;
@@ -19,6 +22,7 @@ use tetera_api::instrument::{
     Instrument, ObjectivesConfig, SensorSize, SimulatorConfig, TargetKind,
 };
 use tetera_hal::camera::CameraConfig;
+use tetera_hal::illumination::ManualIllumination;
 use tetera_hal::objective::ObjectiveMount;
 use tetera_imaging::correct::DarkLibrary;
 use tetera_imaging::focus::FocusMeasure;
@@ -26,10 +30,13 @@ use tetera_sim::light::CHANNEL;
 use tetera_sim::noise::Seed;
 use tetera_sim::sensor::{FixedPattern, fixed_at};
 use tetera_workflows::calibrate::{
-    CalibrationRig, Chart, ColourRequest, DarkRequest, FlatRequest, PixelSizeRequest, colour,
-    master_dark, master_flat, pixel_size,
+    CalibrationRig, Chart, ColourRequest, DarkRequest, FlatRequest, PixelSizeRequest,
+    SECOND_PLACE_UM, Second, colour, master_dark, master_flat, pixel_size,
 };
 use tetera_workflows::{AutofocusRequest, FocusRig, autofocus};
+
+/// The live view's exposure, ms: the blank field 40 to 80 % of full scale less its dark.
+const EXPOSURE_MS: u64 = 5;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let smoke = std::env::args().any(|a| a == "--smoke");
@@ -71,7 +78,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut quiet = |_: f64, _: &str| Ok(());
     // The exposure first, the blank field about half full scale: the darks are for it.
     instrument.camera.configure(&CameraConfig {
-        exposure: Duration::from_millis(5),
+        exposure: Duration::from_millis(EXPOSURE_MS),
         ..instrument.camera.config()
     })?;
     let live = instrument.camera.config();
@@ -113,18 +120,49 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .collect();
         let found = r.hot.iter().filter(|p| truly.contains(p)).count();
         println!(
-            "  mode {}, {} bits, {} × {}: a level of {:.2} counts, σ {:.2}; {} hot pixels found, {found} of the {} truly hot.",
+            "  mode {}, {} bits, {} × {}: a level of {:.2} counts, {:+.2} off the black level of {:.0}, σ {:.2}; its first frame {:+.3} % of full scale above it; {} hot pixels found, {found} of the {} truly hot.",
             r.config.mode,
             r.config.bit_depth,
             layout.width,
             layout.height,
             r.mean,
+            r.offset,
+            r.black,
             r.sigma,
+            100.0 * r.level,
             r.hot.len(),
             truly.len()
         );
     }
     let library = DarkLibrary::new(darks.darks.clone());
+
+    // A light set by hand, as a real microscope's is: "off" is only told to it, and a dark
+    // taken with the lamp still on is refused, saying what to do.
+    let by_hand = ManualIllumination::new(instrument.light.capabilities());
+    let lit = master_dark(
+        &CalibrationRig {
+            camera: instrument.camera.as_ref(),
+            stage: instrument.stage.as_ref(),
+            light: &by_hand,
+            channel: CHANNEL,
+            bus: &instrument.bus,
+            live: None,
+            objective: instrument.objectives.fitted(),
+            sensor_pixel_um: instrument.sensor_pixel_um(),
+        },
+        &DarkRequest {
+            frames: Some(1),
+            configurations: Some(vec![live.clone()]),
+        },
+        &mut quiet,
+    );
+    match lit {
+        Err(e) => println!(
+            "
+A dark with a light set by hand left on: refused, {e}."
+        ),
+        Ok(_) => return Err("a dark with the light left on was kept".into()),
+    }
 
     // The master flat, on the blank field; the section kept to load again.
     let section = instrument.sample().ok_or("no section on the stage")?;
@@ -136,6 +174,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             defocus: None,
         },
         &library,
+        Second::Stage([SECOND_PLACE_UM, 0.0]),
         &mut quiet,
     )?;
     let u = flat.report.uniformity;
@@ -147,11 +186,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             100.0 * v[2]
         )
     };
+    let r = &flat.report;
     println!(
-        "\nThe master flat, {frames} frames at {:.0} % of full scale, {:.1} µm above focus, {:.1} s: the blank field's worst cell of red, green and blue {} off its mean after it, {} before.",
-        100.0 * flat.report.level,
-        flat.report.defocus_um,
+        "\nThe master flat, {frames} frames at each of two places {SECOND_PLACE_UM:.0} µm apart, at {:.1} and {:.1} % of full scale less the dark, {:.1} µm above focus, {:.1} s: {:.2} % of its sites moved with the slide; the blank field's worst cell of red, green and blue {} off its mean after it, {} before.",
+        100.0 * r.levels[0],
+        100.0 * r.levels[1],
+        r.defocus_um,
         flat.seconds,
+        100.0 * r.moved,
         percent(u.corrected),
         percent(u.uncorrected)
     );

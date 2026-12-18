@@ -83,3 +83,35 @@ The facts that shape it:
 
 - **The routine as it was,** each place reached from wherever the stage was. With a backlash of 2 µm, the pixel came out 4.6 % off.
 - **A stage that reports where it truly is,** as one with encoders does. Then stitching would have nothing to correct, and the simulator would test nothing.
+
+## Amendment: P5.04a, darks and flats on the real camera
+
+- Date: 2026-12-18
+
+### Context
+
+Beside the real camera, the light is set by hand (Q104), so the routine's "light off" is only a word to a light that doesn't hear it. The real camera's frames are 16 bits deep in every mode, and its black level is 0, set by the open (P5.03b′). The virtual stage moves nothing the real camera sees. A blank slide carries dust of its own, which a flat must not keep.
+
+### Decision
+
+1. **A dark must be dark.** Each configuration's first frame is checked before its frames are taken: its mean, less the frame's black level, over full scale, is at most 1 %. Otherwise the dark is refused: "switch the light off, or cap the lens, and take it again". The report keeps that share, the black level, and the offset measured, the master's median less the black level (the spec's "measured, not assumed").
+2. **Darks by setting.** The `dark` action takes the configurations asked for, each a mode, depth, binning, exposure and gain. Without them, it takes the live view's, then each mode at its deepest bits, which on the real camera is 16, not 12.
+3. **The flat's level.** The first frame at each place, less its dark, has a mean between 40 % and 80 % of full scale (the spec's), and at most 0.1 % of its sites are at 99.5 % of full scale or more. Otherwise it is refused, saying to raise or lower the exposure or the light.
+4. **The flat at two places.** Dust in the optics stays put when the slide moves, and dust on the slide moves with it. So each site's value at two places is divided by its colour's mean there. Where they agree within 3 % of that mean, the master takes their mean. Where they don't, it takes the brighter, since dust only darkens. The flat is refused:
+   - if more than 5 % of the sites differ ("clean the slide, or take another");
+   - if a colour's mean changed by more than 5 % between the places ("the light changed");
+   - if the camera was set otherwise between them.
+5. **Who moves the slide.** The stage moves it 1 mm in x, and back, where moving the stage moves the slide the camera sees: the simulator's camera, or a real stage. Otherwise the person does. The `flat` action's first place is then kept by the `calibration` Thing, for the fitted objective, and makes no version. The step says its second place is next. The second makes the master, and the version. `places` chooses: `stage`, `first` or `second`.
+6. **The wizard asks** by the devices (`simulation.devices`): beside a camera that isn't the simulator's, for the light off or the lens capped before the dark; and, with the stage virtual, for a blank slide, then for it moved by hand.
+
+### Consequences
+
+- **Gains:** a dark taken with the lamp on, easy to do by hand, is never kept. The flat leaves out the slide's dust, and keeps the optics'. The flat is taken where the sensor is linear, well above its noise and below saturation.
+- **Costs:** a flat takes twice the frames. By hand, it is two jobs, the first kept in memory only: a server restarted between them forgets it, and the first is taken again. The examples and the soak calibrate at 5 ms, inside the new range at 10×, 20× and 50×.
+- **To watch:** whether 3 % suits a real slide's dust and noise at 16 frames. On the instrument, the moved share was recorded in the manual test.
+
+### Alternatives considered
+
+- **The light trusted to be off,** as on the simulator: the real one isn't told.
+- **The median of three or more places:** it rejects dust as well, but asks the person to move the slide twice.
+- **One place, defocused further:** dust on the slide blurs but doesn't go, and the optics' dust blurs with it.

@@ -2,8 +2,10 @@
 // and the place the server's, a job going on taking it; a step run as a job, its progress, its
 // end read and the place moved on; a failure said and retried; a job cancelled; a step chosen
 // until the place moves; every step done; the colour chart loaded and unloaded on the simulator,
-// and not without it; what each step found; refusals; no objective, steps unread; the steps read
-// again as the objective changes; and the versions, the one in use, another chosen.
+// and not without it; beside a camera not the simulator's, the dark's words and the flat's two
+// places, the second by hand (P5.04a); what each step found; refusals; no objective, steps
+// unread; the steps read again as the objective changes; and the versions, the one in use,
+// another chosen.
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, disposePinia, type Pinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -46,6 +48,9 @@ const strings = () =>
             pixel_size: 'first pixel',
             colour: 'first colour',
             colourSimulated: 'first colour, simulated',
+            darkByHand: 'first dark, by hand',
+            flatByHand: 'first flat, by hand',
+            flatSecond: 'first flat, its second place',
           },
           found: {
             dark: '{darks} darks by {version} at {time}',
@@ -56,6 +61,7 @@ const strings = () =>
           run: 'run',
           again: 'again',
           retry: 'retry',
+          second: 'second place',
           starting: 'starting',
           cancel: 'cancel',
           cancelling: 'cancelling',
@@ -521,6 +527,59 @@ describe('the colour step', () => {
     expect(at.sent()).toEqual([['/calibration/colour', {}]])
     at.end(at.started('colour')[0]!, 'succeeded')
     await at.settle()
+    expect(at.sent()).toEqual([['/calibration/colour', {}]])
+  })
+})
+
+describe('beside a camera not the simulator’s', () => {
+  it('the dark asks for the light off, and the flat for two places, the second by hand', async () => {
+    const at = await wizard((world) => {
+      world.devices = { camera: 'tucsen', stage: 'virtual' }
+    })
+    expect(at.words('.first')).toBe('first dark, by hand')
+    await at.press('run')
+    at.end(at.started('dark')[0]!, 'succeeded')
+    await at.settle()
+    expect(at.shownPart()).toBe('flat')
+    expect(at.words('.first')).toBe('first flat, by hand')
+    await at.press('run')
+    at.end(at.started('flat')[0]!, 'succeeded')
+    await at.settle()
+    // The first place made no version: the flat still the place, its second next.
+    expect(at.world.sets.map((set) => set.version)).toEqual([1])
+    expect(at.shownPart()).toBe('flat')
+    expect(at.words('.first')).toBe('first flat, its second place')
+    await at.press('second place')
+    at.end(at.started('flat')[1]!, 'succeeded')
+    await at.settle()
+    expect(at.world.sets.map((set) => set.version)).toEqual([1, 2])
+    expect(at.shownPart()).toBe('pixel_size')
+    expect(at.sent()).toEqual([
+      ['/calibration/dark', {}],
+      ['/calibration/flat', {}],
+      ['/calibration/flat', {}],
+    ])
+  })
+
+  it('with a real stage, the flat’s places are the stage’s: one run', async () => {
+    const at = await wizard((world) => {
+      world.devices = { camera: 'tucsen', stage: 'grbl' }
+      world.sets = [at20x(1, 'dark')]
+    })
+    expect(at.words('.first')).toBe('first flat')
+    await at.press('run')
+    at.end(at.started('flat')[0]!, 'succeeded')
+    await at.settle()
+    expect(at.shownPart()).toBe('pixel_size')
+  })
+
+  it('the colour step loads no chart: the simulator’s chart is not under it', async () => {
+    const at = await wizard((world) => {
+      world.devices = { camera: 'tucsen', stage: 'virtual' }
+      world.sets = [at20x(1, 'dark', 'flat', 'pixel_size')]
+    })
+    expect(at.words('.first')).toBe('first colour')
+    await at.press('run')
     expect(at.sent()).toEqual([['/calibration/colour', {}]])
   })
 })

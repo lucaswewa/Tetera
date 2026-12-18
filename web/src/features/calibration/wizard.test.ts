@@ -22,6 +22,7 @@ const step = (part: string, done = false): Step => ({
   action: `calibration/${part}`,
   first: '',
   done,
+  second_place: false,
 })
 const steps = (...done: Part[]) =>
   (['dark', 'flat', 'pixel_size', 'colour'] as const).map((part) => step(part, done.includes(part)))
