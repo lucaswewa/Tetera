@@ -54,7 +54,7 @@ What only the owner can do, by phase. The agent asks when it is needed, and says
 | P5.01c | The udev rule installed with `sudo`; the Windows task that attaches the camera, registered as administrator |
 | P5.04a | The light switched off, or the lens capped, for the darks; a blank slide for the flats |
 | P5.04b | The checkerboard on the stage, in focus, and its pitch, from its label |
-| P5.03c | **Checkpoint H**, whenever the owner likes |
+| P5.03c″ | **Checkpoint H**, whenever the owner likes |
 
 ## What waits
 
@@ -75,8 +75,10 @@ What only the owner can do, by phase. The agent asks when it is needed, and says
 | [P5.03a‴](#p503a-the-camera-configured) | The camera configured | P5.03a″ | with P5.03a | | G1 |
 | [P5.03b](#p503b-frames-from-the-michrome-20) | Frames from the MIChrome 20 | P5.03a‴ | 1,400 | 1,820 | G1 |
 | [P5.03b′](#p503b-frames-checked) | Frames checked | P5.03b | with P5.03b | | G1 |
-| [P5.03c](#p503c-the-real-camera-in-the-server-and-checkpoint-h) | The real camera in the server. **Checkpoint H** | P5.03b′ | 1,250 | 1,625 | G1, **G2** |
-| [P5.04a](#p504a-darks-and-flats-on-the-real-camera) | Darks and flats on the real camera | P5.03c | 900 | 1,170 | G1 |
+| [P5.03c](#p503c-the-camera-unplugged-as-the-sdk-sees-it) | The camera unplugged, as the SDK sees it | P5.03b′ | 1,250 | 1,625 | G1 |
+| [P5.03c′](#p503c-reconnecting) | Reconnecting | P5.03c | with P5.03c | | G1 |
+| [P5.03c″](#p503c-the-real-camera-in-the-server-and-checkpoint-h) | The real camera in the server. **Checkpoint H** | P5.03c′ | with P5.03c | | G1, **G2** |
+| [P5.04a](#p504a-darks-and-flats-on-the-real-camera) | Darks and flats on the real camera | P5.03c″ | 900 | 1,170 | G1 |
 | [P5.04b](#p504b-the-pixel-size-from-a-checkerboard) | The pixel size from a checkerboard *(spec-first)* | P5.04a | 1,150 | 1,495 | G1 |
 | [P5.06a](#p506a-the-raw-path-and-the-preview-at-the-cameras-rate) | The raw path and the preview at the camera's rate | P5.04b | 1,150 | 1,495 | G1 |
 | [P5.06b](#p506b-the-gpu-memory-and-several-clients) | The GPU, memory and several clients | P5.06a | 1,050 | 1,365 | G1, **G2** |
@@ -353,7 +355,7 @@ What only the owner can do, by phase. The agent asks when it is needed, and says
 - **The black level** in the frame, as the camera is set (Q97): the open sets the black level's offset to 0, and P5.03b′'s survey found no rescale, 16 bits saturating at 65,517 to 65,535, so the frame's black level is 0, and P5.04a's darks measure it.
 - **ADR-0046, amended:** the checks.
 
-**Out of scope.** Reconnecting, and the server (P5.03c).
+**Out of scope.** Reconnecting (P5.03c, P5.03c′), and the server (P5.03c″).
 
 **Try it.** `stream` (`tetera-tucsen`): N frames, or a time, in a mode: their rate, gaps, broken frames and times printed; `--replay` from a session.
 
@@ -365,21 +367,81 @@ What only the owner can do, by phase. The agent asks when it is needed, and says
 
 ---
 
-## P5.03c: The real camera in the server, and Checkpoint H
+## P5.03c: The camera unplugged, as the SDK sees it
 
 | | |
 |---|---|
-| Crates | `tetera-tucsen`, `tetera-api`, `tetera-server`; `web` where the real camera's capabilities show what the virtual one hid |
+| Crates | `tetera-tucsen` |
 | Depends on | P5.03b′ |
 | ADRs | 0046, amended |
+| Gates | G1 |
+| First estimate | code 480 (reconnecting and its settings put back 200; the status's camera line 60; `driver = "tucsen"` 80; what the app shows of a real camera 140) · tests 560 · examples 60 · docs-as-code 40 · glue 110 = **1,250** (1,625 at ×1.3), with P5.03c′ and P5.03c″; again, **1,185** (1,541 at ×1.3): code 330 · tests 260 · examples 120 · docs-as-code 15 · glue 460 |
+
+**Goal.** The driver can tell the camera has gone, and has it found again, on the camera and on a session.
+
+**Scope.** P5.03c's survey: a camera detached while streaming sends nothing, and the SDK says nothing, its wait holding until aborted; every call on the old handle answers as if it were there, even once the camera is back at a new address; and the SDK can't open it again until it is restarted, uninitialised and initialised, when it finds the camera and opens it in about a second.
+
+- **`Sdk::device`:** the camera's USB device, by its bus and address, if one is plugged in: the kit's from `/sys` (P5.01c's `device`). A signal, as the abort is: polled, not a call, so a session records it only when it changes, after the calls it came after and the time since the last, and a replay answers as the recording saw it; a session without one answers a device that never changes.
+- **`Sdk::restart`:** the SDK uninitialised and initialised again, finding its cameras anew; refused while a camera is open. A call, recorded and replayed.
+- **The made-up camera** unplugged and plugged in: its frames stop and its waits hold, its old handle answers, it can't be opened again until restarted, and a restart finds none while unplugged.
+- **`cameras --unplug`:** streams, detaches the camera with `usbipd detach`, and says when the device went and came back, and how long a restart and an open took; `--record`, a session of it, `tests/sessions/unplugged.jsonl`.
+
+**Out of scope.** The driver reconnecting (P5.03c′). The server (P5.03c″).
+
+**Try it.** `cargo run -p tetera-tucsen --example cameras -- --unplug`.
+
+**Done when.** On the camera, a detach is seen as the device gone within half a second and back at another address, and a restart and an open stream again; the session of it replays.
+
+**Tests.** The kit's device from a made-up `/sys`; the session's signals recorded when they change and replayed by their place and time; a session without one; `restart` recorded and replayed, and refused while a camera is open; the made-up camera unplugged and plugged in. With `TETERA_TUCSEN=1`, the detach on the camera. **Broken on purpose:** the signal recorded on every call, and the replay answering a device that never changes.
+
+**Open questions.** —
+
+---
+
+## P5.03c′: Reconnecting
+
+| | |
+|---|---|
+| Crates | `tetera-tucsen`, `tetera-hal` (the events) |
+| Depends on | P5.03c |
+| ADRs | 0046, amended |
+| Gates | G1 |
+| First estimate | with P5.03c; **805** (1,047 at ×1.3): code 300 · tests 420 · examples 60 · docs-as-code 15 · glue 10 |
+
+**Goal.** The driver survives the camera going and coming back.
+
+**Scope.**
+
+- **The camera gone:** its device gone or at another address, or its stream gone silent, a watch's thread finds within 250 ms; the stream is aborted and ended, and the camera *disconnected*, said as an event of `tetera-hal`'s, `Disconnected`, and since when. Configured, started or snapped while disconnected, it is refused, saying so.
+- **Reconnecting:** every 2 s the driver restarts the SDK and opens the camera; when it is back, it sets it as Tetera does, configures it as it was, and streams again into the same sink if it was streaming, said as `Reconnected`. A stop while disconnected leaves it stopped.
+- **`stream --unplug`:** a stream that detaches the camera and says when it was disconnected and when it streamed again.
+
+**Out of scope.** The server (P5.03c″).
+
+**Try it.** `cargo run -p tetera-tucsen --example stream -- --unplug`.
+
+**Done when.** On the camera, detached while streaming, it says so within 2 s and streams again within 10 s of being back, as it was set.
+
+**Tests.** On the made-up camera: unplugged while streaming, while idle and while snapping; back with the settings put back, streaming again into the same sink; a stop while disconnected; refusals while disconnected; plugged back in quickly, the device at another address with no silence. On P5.03c's session. With `TETERA_TUCSEN=1`, the same on the camera, by `usbipd detach`. **Broken on purpose:** the settings put back, and the retry.
+
+**Open questions.** —
+
+---
+
+## P5.03c″: The real camera in the server, and Checkpoint H
+
+| | |
+|---|---|
+| Crates | `tetera-api`, `tetera-server`; `web` where the real camera's capabilities show what the virtual one hid |
+| Depends on | P5.03c′ |
+| ADRs | 0046, amended |
 | Gates | G1, **G2** |
-| First estimate | code 480 (reconnecting and its settings put back 200; the status's camera line 60; `driver = "tucsen"` 80; what the app shows of a real camera 140) · tests 560 · examples 60 · docs-as-code 40 · glue 110 = **1,250** (1,625 at ×1.3) |
+| First estimate | with P5.03c; **770** (1,001 at ×1.3): code 300 · tests 300 · examples 40 · docs-as-code 40 · glue 90 |
 
 **Goal.** Tetera runs on the real camera and the virtual stage, in the app, and survives the camera going and coming back.
 
 **Scope.**
 
-- **Reconnecting:** an SDK error that means the camera is gone stops the stream with an event and puts the camera in a *disconnected* state; the driver tries again every 2 s, and when the camera is back, opens it, sets it as it was, and streams again if it was streaming.
 - **The status:** the camera's line says *disconnected* and since when, then *Ok*.
 - **`[camera] driver = "tucsen"`,** with `sdk`, its path; `configs/instrument.toml`, a configuration for this instrument, beside the shipped one.
 - **The app on the real camera:** the camera panel's modes, bit depths, ROI step and ranges, as the driver gives them; nothing of the simulator shown. What a real camera shows that the virtual one hid is mended.
@@ -392,7 +454,7 @@ What only the owner can do, by phase. The agent asks when it is needed, and says
 
 **Done when.** The manual test passes on the instrument; the camera unplugged while streaming says so in the status within 2 s, and streams again within 10 s of being plugged in, as it was set.
 
-**Tests.** On sessions: a disconnection while streaming, while idle and while snapping; coming back with the settings put back. The server with `driver = "tucsen"` on a session. With `TETERA_TUCSEN=1`, the same on the camera, the unplugging by `usbipd detach`. **Broken on purpose:** the settings put back, and the retry.
+**Tests.** The status's camera line, disconnected and since when, then *Ok*. The server with `driver = "tucsen"` on a session, and the configuration's errors. The camera panel from a real camera's capabilities. With `TETERA_TUCSEN=1`, the server on the camera, unplugged by `usbipd detach`. **Broken on purpose:** the status's line.
 
 **Open questions.** —
 
@@ -403,7 +465,7 @@ What only the owner can do, by phase. The agent asks when it is needed, and says
 | | |
 |---|---|
 | Crates | `tetera-workflows`, `tetera-api`, `web` (the wizard's words) |
-| Depends on | P5.03c; **the owner's:** the light off or the lens capped; a blank slide |
+| Depends on | P5.03c″; **the owner's:** the light off or the lens capped; a blank slide |
 | ADRs | 0023, amended |
 | Gates | G1 |
 | First estimate | code 340 (the wizard asks for the dark and checks it 120; the darks by mode, bits, exposure and gain 100; the flat's checks on a real slide 120) · tests 420 · examples 60 · docs-as-code 20 · glue 60 = **900** (1,170 at ×1.3) |
