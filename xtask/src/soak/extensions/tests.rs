@@ -97,10 +97,13 @@ fn the_kills_stop_when_halted_even_with_no_time_to_wait() {
 
 #[test]
 fn a_servers_workers_are_its_own_and_their_memory_is_read() {
-    // Two processes of this one, which is the server: one is called as a worker is.
+    // Two processes of this one, which is the server: one is called as a worker is. Each waits on
+    // its input without a process of its own: a loop of `sleep` forks, and the fork is called as
+    // its parent until it runs `sleep`, a worker's own worker for that moment.
     let process = |name: &str| {
         let mut shell = Command::new("sh");
-        shell.args(["-c", "while :; do sleep 1; done", name]);
+        shell.args(["-c", "read -r line", name]);
+        shell.stdin(std::process::Stdio::piped());
         shell.spawn().unwrap()
     };
     let (mut worker, mut other) = (process("tetera_ext.worker"), process("tetera_ext"));

@@ -196,6 +196,9 @@ fn the_stress_step_tells_a_passing_binary_from_a_failing_one() {
         "crates/core/src/lib.rs",
         &PASSING.replace("add_one(1), 2", "add_one(1), 3"),
     );
+    // Built again from clean: cargo tells a changed file by its time, and WSL's clock steps (R11)
+    // can leave the file older than the last build, which is then taken as up to date.
+    ws.run("cargo", &["clean", "--quiet", "-p", "tetera-core"]);
     let (passed, note) = xtask::stress::run(&ws.0, &meta, &core, 2, 1, &log).unwrap();
     assert!(!passed, "{note}");
     assert!(note.ends_with("; 2 failed"), "{note}");
