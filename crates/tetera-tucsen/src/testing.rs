@@ -1,5 +1,6 @@
 //! What the crate's tests share.
 
+use crate::capabilities::ROWS_A_FRAME;
 use crate::sdk::{
     CapabilityRange, Format, FrameInfo, Handle, PropertyRange, Roi, Sdk, capability as c,
     property as p,
@@ -7,9 +8,10 @@ use crate::sdk::{
 use crate::settings::Knob;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
-use tetera_core::{Error, Result};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::Duration;
+use tetera_core::{Error, ErrorKind, ManualClock, Result, UtcTime};
 
 /// A folder of the test's own, removed when it drops.
 pub struct Scratch(pub PathBuf);
@@ -42,9 +44,13 @@ impl Drop for Scratch {
 /// values that change as they are set. As P5.03a‴'s survey read it: the exposure rounded to
 /// the nearest row's time, and kept in ms, so rounded, when the mode or depth changes; the gain
 /// cut to its step; the ROI turned off by a change of mode, read as the whole frame when off,
-/// and its left edge and width rounded down to even and cut to the frame. It has no frames.
+/// and its left edge and width rounded down to even and cut to the frame. Its frames (P5.03b)
+/// are checkerboards of the region read out, lent [`PACE`] apart, each a frame's time on its
+/// clock after the last; its waits hold when a test says, until the kit's abort.
 pub struct Made {
     state: Mutex<State>,
+    /// Its frames.
+    pub frames: Frames,
     /// How many cameras it finds.
     pub cameras: u32,
     /// A setting that takes no value: set, it reads as before.
@@ -74,6 +80,53 @@ struct State {
     stuck: Option<Knob>,
     closes: u32,
 }
+
+/// The made-up camera's frames: a capture's, each on its clock.
+pub struct Frames {
+    capture: Mutex<Capture>,
+    changed: Condvar,
+    /// The clock its frames come on, moved on by a frame's time as each comes.
+    pub clock: Arc<ManualClock>,
+}
+
+#[derive(Default)]
+struct Capture {
+    running: bool,
+    channels: u8,
+    /// A wait in progress, which an abort ends.
+    waiting: bool,
+    aborted: bool,
+    /// Aborts asked for, a wait in progress or not.
+    aborts: usize,
+    /// Waits hold, as for an exposure that doesn't end, until released or aborted.
+    held: bool,
+    lent: u64,
+    /// The call refused from now on, as by a camera gone.
+    fails: Option<&'static str>,
+    /// Frames lent otherwise than configured.
+    wrong: Option<Wrong>,
+    /// The next wait times out, as the kit's would if it kept its timeout.
+    time_out: bool,
+    patterns: Vec<(FrameInfo, [Arc<Vec<u8>>; 2])>,
+}
+
+/// How the made-up camera's frames can come otherwise than configured, each in one way alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wrong {
+    /// Half as wide, its samples as many as configured.
+    Width,
+    /// Half as high, its samples as many as configured.
+    Height,
+    /// Of 2 bytes a sample at 8 bits, its samples as configured.
+    Bytes,
+    /// Of 3 channels, its samples as configured.
+    Channels,
+    /// Its sizes as configured, a row of samples short.
+    Short,
+}
+
+/// The host's time between the made-up camera's frames, so its stream doesn't spin.
+pub const PACE: Duration = Duration::from_millis(1);
 
 /// The exposure's range, in each mode at 8 bits and then 16: its least, its most and its
 /// default, in ms; its step is its least.
@@ -169,6 +222,11 @@ impl Made {
             property(p::AUTO_LEVELS_IGNORED, 0, 0.0, 4990.0, 10.0, 10.0),
         ];
         let made = Made {
+            frames: Frames {
+                capture: Mutex::new(Capture::default()),
+                changed: Condvar::new(),
+                clock: Arc::new(ManualClock::new(UtcTime::from_unix_nanos(0))),
+            },
             state: Mutex::new(State {
                 capabilities: capabilities.into_iter().collect(),
                 properties: properties.into_iter().collect(),
@@ -225,6 +283,100 @@ impl Made {
 
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
         self.state.lock().unwrap()
+    }
+
+    fn capture(&self) -> MutexGuard<'_, Capture> {
+        self.frames.capture.lock().unwrap()
+    }
+
+    /// Its waits hold from now, as for an exposure that doesn't end, until [`Made::release`]
+    /// or an abort.
+    pub fn hold(&self) {
+        self.capture().held = true;
+    }
+
+    /// Its waits lend frames again.
+    pub fn release(&self) {
+        self.capture().held = false;
+        self.frames.changed.notify_all();
+    }
+
+    /// `call`, `start`, `wait` or `stop`, refused from now on, as by a camera gone.
+    pub fn fail(&self, call: &'static str) {
+        self.capture().fails = Some(call);
+        self.frames.changed.notify_all();
+    }
+
+    /// Its frames lent otherwise than configured, `how`, from now on.
+    pub fn go_wrong(&self, how: Wrong) {
+        self.capture().wrong = Some(how);
+    }
+
+    /// Its next wait timed out, as the kit's would if it kept its timeout.
+    pub fn time_out(&self) {
+        self.capture().time_out = true;
+    }
+
+    /// The aborts asked for, a wait in progress or not.
+    pub fn aborts(&self) -> usize {
+        self.capture().aborts
+    }
+
+    /// Whether a wait is in progress.
+    pub fn waiting(&self) -> bool {
+        self.capture().waiting
+    }
+
+    /// Whether its capture runs.
+    pub fn capturing(&self) -> bool {
+        self.capture().running
+    }
+
+    /// The next frame's sizes, as set now.
+    fn frame_info(&self, channels: u8) -> FrameInfo {
+        let state = self.state();
+        let bits = state.capabilities[&c::BIT_DEPTH].1;
+        let bytes: u8 = if bits > 8 { 2 } else { 1 };
+        let (width, height) = (state.roi.width as u16, state.roi.height as u16);
+        let element_bytes = if channels == 1 { bytes } else { 1 };
+        FrameInfo {
+            width,
+            height,
+            depth: if element_bytes == 2 { 2 } else { 0 },
+            channels,
+            element_bytes,
+            index: 0,
+            size: u32::from(width)
+                * u32::from(height)
+                * u32::from(channels)
+                * u32::from(element_bytes),
+        }
+    }
+
+    /// A checkerboard of `info`'s sizes, drawn once for each.
+    fn pattern(&self, info: FrameInfo, odd: bool) -> Arc<Vec<u8>> {
+        let mut capture = self.capture();
+        if let Some((_, drawn)) = capture.patterns.iter().find(|(i, _)| *i == info) {
+            return drawn[usize::from(odd)].clone();
+        }
+        let drawn = [false, true].map(|odd| Arc::new(crate::session::pattern(&info, odd)));
+        let chosen = drawn[usize::from(odd)].clone();
+        capture.patterns.push((info, drawn));
+        chosen
+    }
+
+    /// A frame's time as set now: its readout's, or its exposure's if longer.
+    pub fn frame_time(&self) -> Duration {
+        let (mode, bits, exposure) = {
+            let state = self.state();
+            (
+                state.capabilities[&c::RESOLUTION].1,
+                state.capabilities[&c::BIT_DEPTH].1,
+                state.properties[&(p::EXPOSURE_MS, 0)].1,
+            )
+        };
+        let row = self.exposure_range(mode, bits).0;
+        Duration::from_secs_f64((ROWS_A_FRAME * row).max(exposure) / 1e3)
     }
 
     /// The exposure's range in `mode` at `bits`: least, most and default.
@@ -566,15 +718,94 @@ impl Sdk for Made {
         Ok(())
     }
 
-    fn start(&self, _: Handle, _: Format) -> Result<()> {
-        Err(Error::internal("the made-up camera has no frames"))
+    fn start(&self, camera: Handle, format: Format) -> Result<()> {
+        self.check(camera)?;
+        let mut capture = self.capture();
+        if capture.fails == Some("start") {
+            return Err(Error::hardware("the made-up camera's capture won't start"));
+        }
+        if capture.running {
+            return Err(Error::busy("the camera's capture is running already"));
+        }
+        capture.running = true;
+        capture.aborted = false;
+        capture.channels = if format == Format::Raw { 1 } else { 3 };
+        Ok(())
     }
 
-    fn wait(&self, _: Handle, _: i32, _: &mut dyn FnMut(FrameInfo, &[u8])) -> Result<()> {
-        Err(Error::internal("the made-up camera has no frames"))
+    fn wait(&self, camera: Handle, _: i32, frame: &mut dyn FnMut(FrameInfo, &[u8])) -> Result<()> {
+        self.check(camera)?;
+        let time = self.frame_time();
+        let mut capture = self.capture();
+        if !capture.running {
+            return Err(Error::invalid_argument(
+                "the camera's capture isn't running",
+            ));
+        }
+        capture.waiting = true;
+        while capture.held && !capture.aborted && capture.fails != Some("wait") {
+            capture = self.frames.changed.wait(capture).unwrap();
+        }
+        capture.waiting = false;
+        if std::mem::take(&mut capture.aborted) {
+            return Err(Error::new(
+                ErrorKind::Cancelled,
+                "the SDK's TUCAM_Buf_WaitForFrame returned 0x80000207, ABORT",
+            ));
+        }
+        if capture.fails == Some("wait") {
+            return Err(Error::hardware("the made-up camera has gone"));
+        }
+        if std::mem::take(&mut capture.time_out) {
+            return Err(Error::new(
+                ErrorKind::Timeout,
+                "the SDK's TUCAM_Buf_WaitForFrame returned 0x80000208, TIMEOUT",
+            ));
+        }
+        capture.lent += 1;
+        let (odd, channels, wrong) = (
+            capture.lent.is_multiple_of(2),
+            capture.channels,
+            capture.wrong,
+        );
+        drop(capture);
+        let mut info = self.frame_info(channels);
+        let data = self.pattern(info, odd);
+        let mut lent: &[u8] = &data;
+        match wrong {
+            Some(Wrong::Width) => info.width /= 2,
+            Some(Wrong::Height) => info.height /= 2,
+            Some(Wrong::Bytes) => info.element_bytes += 1,
+            Some(Wrong::Channels) => info.channels = 3,
+            Some(Wrong::Short) => {
+                let row = usize::from(info.width) * usize::from(info.element_bytes);
+                lent = &data[..data.len() - row];
+            }
+            None => {}
+        }
+        std::thread::sleep(PACE);
+        self.frames.clock.advance(time);
+        frame(info, lent);
+        Ok(())
     }
 
-    fn stop(&self, _: Handle) -> Result<()> {
-        Err(Error::internal("the made-up camera has no frames"))
+    fn stop(&self, camera: Handle) -> Result<()> {
+        self.check(camera)?;
+        let mut capture = self.capture();
+        if capture.fails == Some("stop") {
+            return Err(Error::hardware("the made-up camera's capture won't stop"));
+        }
+        capture.running = false;
+        Ok(())
+    }
+
+    fn abort(&self, _: Handle) {
+        let mut capture = self.capture();
+        capture.aborts += 1;
+        // As the kit's: only a wait in progress is aborted.
+        if capture.running && capture.waiting {
+            capture.aborted = true;
+            self.frames.changed.notify_all();
+        }
     }
 }

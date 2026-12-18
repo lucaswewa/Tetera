@@ -21,8 +21,10 @@
 //! - **The camera configured** (P5.03a‴): its mode, depth, ROI, exposure and gain checked
 //!   before the SDK is called, set in order and read back, and set back when one doesn't hold,
 //!   [`configure`].
-//!
-//! The rest of the camera driver, `Camera` for `tetera-hal`, comes in P5.03b.
+//! - **Frames** (P5.03b): the driver is `tetera-hal`'s `Camera`; a stream's thread waits for
+//!   each frame, lays it out as the HAL says, numbers and times it, and a stop aborts the SDK's
+//!   wait, which keeps no timeout, [`stream`]. Gaps, a camera gone silent and broken frames come
+//!   in P5.03b′.
 
 pub mod capabilities;
 pub mod configure;
@@ -34,6 +36,7 @@ pub mod probe;
 pub mod sdk;
 pub mod session;
 pub mod settings;
+pub mod stream;
 
 #[cfg(test)]
 mod testing;

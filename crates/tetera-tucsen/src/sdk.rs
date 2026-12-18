@@ -533,6 +533,12 @@ pub trait Sdk: Send + Sync {
 
     /// Stops a capture, and releases its buffer.
     fn stop(&self, camera: Handle) -> Result<()>;
+
+    /// Interrupts a [`wait`](Sdk::wait) in progress on another thread, which returns an error
+    /// of [`ErrorKind::Cancelled`]; with no wait in progress, or no capture, it does nothing.
+    /// The kit's waits don't keep their timeout, so a capture whose frames stop coming is
+    /// stopped this way. A signal, not a call a session records.
+    fn abort(&self, camera: Handle);
 }
 
 #[cfg(test)]
