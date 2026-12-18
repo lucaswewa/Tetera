@@ -92,7 +92,7 @@ OScope is the owner's previous build of the same instrument software. It ran thr
 
 | Item | Where |
 |---|---|
-| Native Windows builds of the service | Not planned (Q8). The service runs in WSL2 only. Only the camera bridge, if needed, runs on Windows (R1) |
+| Native Windows builds of the service | Not planned (Q8) until **2026-12-17,** when the owner made Windows 11 a second platform: now in scope, through the W-phases ([§9](#windows-as-a-second-platform), ADR-0048) |
 | Fluorescence, confocal and super-resolution samples | Not planned. The spec lists only H&E tissue |
 | User accounts, roles, an audit trail, regulated-lab compliance | Later (Q5). v1 trusts the network it is on |
 | Continuous, on-the-fly scanning with hardware triggers | Later. The MIChrome 20 has no trigger input. The frame model leaves room for it |
@@ -109,7 +109,7 @@ Each row is this draft's reading of the spec. Each becomes an ADR or a phase dec
 | # | Topic | Proposal | Q | Recorded in |
 |---|---|---|---|---|
 | D1 | Relation to OScope | **Confirmed: clean room.** All code is written fresh. OScope's ideas, designs, lessons and look may be reused, described in our own words. Nothing is copied from OScope, nor ported line by line | Q1, Q1b | ADR-0002 |
-| D2 | Runtime platform | **Confirmed.** Ubuntu 24.04 in WSL2, x86_64, under systemd. No native Windows build | Q8 | ADR-0003 |
+| D2 | Runtime platform | **Confirmed.** Ubuntu 24.04 in WSL2, x86_64, under systemd. ~~No native Windows build.~~ **Changed 2026-12-17 (the owner):** Windows 11, natively, as a second platform on `main`, through the W-phases. Where the instrument runs is chosen after W0 (Q107) | Q8 | ADR-0003, ADR-0048 |
 | D3 | Working copy | **Confirmed.** The repository moves into WSL's ext4 file system (`~/repos/Tetera`), and `D:\repos\Tetera` is retired. VS Code edits it over Remote-WSL. Building from `/mnt/d` is many times slower | Q10 | P1.01 |
 | D4 | Raw frames | The Bayer mosaic (RGGB) in 16-bit words, with its significant bits (12) in the metadata | Q16 | ADR-0008 |
 | D5 | Live preview | **Confirmed: binned live, full-resolution capture.** The live view defaults to a binned camera mode, for 30–60 fps. Captures and scans switch the camera to full resolution and back by themselves. The user can still pick any mode. JPEG over a binary WebSocket, sized to the client's viewport. Latest frame wins; never faster than the camera | Q17, Q18 | ADR-0019 |
@@ -764,9 +764,9 @@ Each driver phase is *Done* only after the owner has run its manual test on the 
 
 **Milestone 5's camera half** comes first, as the stage isn't connected (the owner, 2026-12-15): the spike (P1.S0, brought in as P5.01b), P5.01, P5.03, P5.04's darks, flats and pixel size, and P5.06, split into ten in [`m5/phases.md`](m5/phases.md). **P5.02, P5.04's measures that move the stage, and P5.05 wait for the stage; P5.07 is the owner's.**
 
-**In all:** 196 phases: M1 49, M2 29, M3 30 and M4 75, as delivered; M5 13, the camera half's ten as specified and the three still to come.
+**In all:** 208 phases: M1 49, M2 29, M3 30 and M4 75, as delivered; M5 13, the camera half's ten as specified and the three still to come; and the twelve W-phases, below.
 
-**Each phase's status** is in its milestone's notes' index, [`m1/notes/README.md`](m1/notes/README.md), [`m2/notes/README.md`](m2/notes/README.md) [`m3/notes/README.md`](m3/notes/README.md), [`m4/notes/README.md`](m4/notes/README.md) and [`m5/notes/README.md`](m5/notes/README.md): *Not started*, *In review* or *Done*.
+**Each phase's status** is in its milestone's notes' index, [`m1/notes/README.md`](m1/notes/README.md), [`m2/notes/README.md`](m2/notes/README.md) [`m3/notes/README.md`](m3/notes/README.md), [`m4/notes/README.md`](m4/notes/README.md) and [`m5/notes/README.md`](m5/notes/README.md), and the W-phases' in [`windows/notes/README.md`](windows/notes/README.md): *Not started*, *In review* or *Done*.
 
 **Milestone 1's detailed specs** are in [`m1/phases.md`](m1/phases.md): about 34,800 lines by first estimates. P1.14 and P1.15 were over 2,000 lines, and the owner split each in two on 2026-11-26.
 
@@ -777,6 +777,25 @@ Each driver phase is *Done* only after the owner has run its manual test on the 
 **Milestone 4's** are in [`m4/phases.md`](m4/phases.md), written by the agent under the owner's standing approvals: P4.01 to P4.05 on 2026-12-09, split into eleven and then, before their code, twenty-one, about 15,500 lines by first estimates; P4.06 to P4.12 on 2026-12-11, split into twenty-one and then, before their code, P4.06a and P4.06b each in two: twenty-three, about 26,900 lines by first estimates, 34,900 at ×1.3.
 
 **Milestone 5's camera half** is in [`m5/phases.md`](m5/phases.md), written by the agent on 2026-12-15 under the owner's standing approval: ten phases, about 11,100 lines by first estimates, 14,400 at ×1.3.
+
+### Windows as a second platform
+
+The owner chose on 2026-12-17 to add Windows 11 as a second platform, on `main`, beside WSL2, which stays ([ADR-0048](adr/0048-windows-as-a-second-platform.md), Q8 changed). Twelve W-phases bring it, each with a branch `win/w<id>-<short-name>` and a pull request. They are specified in [`windows/phases.md`](windows/phases.md): about 12,200 lines by first estimates, 15,800 at ×1.3. **Their order with M5's camera half** is W0 after P5.03a‴, then W1 and W2, then the camera half, then W3a to W10. If Q107 moves the instrument to Windows, W3a to W8 come before P5.03b instead (Q108).
+
+| ID | Phase | Scope | ADRs |
+|---|---|---|---|
+| W0 | The spike on Windows | The build's errors measured on Windows; Tucsen's Windows SDK loaded by the probe, and the camera's rates measured natively for Q107 | — |
+| W1 | The workspace builds on Windows | Every crate builds, and the portable crates' tests pass; what isn't there yet refuses, naming its phase; the server runs the virtual instrument on the CPU | 0007 |
+| W2 | The gates on Windows | `doctor` and `gate` on Windows; G1 on both platforms from here | 0005 |
+| W3a | Shared memory on Windows | Named mappings, and Python's side | 0028 |
+| W3b | Python workers on Windows | A loopback channel with a token; a job object; environments | 0028 |
+| W4 | Rust extensions as DLLs | A library for each platform in a package; PE checks; the kit | 0025, 0026 |
+| W5 | CUDA on Windows | Libraries, the search path, `nvcc` with MSVC | 0010 |
+| W6 | The service on Windows | A Windows service; data in `%ProgramData%`; power on Windows | 0007, 0018, 0024 |
+| W7 | Files on NTFS | Names both platforms hold; open files; long paths; the disks measured | 0021 |
+| W8 | The Tucsen driver on Windows | The driver on Windows' SDK; sessions from both; the doctor | 0045, 0046 |
+| W9 | The app and its tests on Windows | End-to-end specs on Windows | 0036 |
+| W10 | Checkpoint W | G2 on both; `perf` and the soak on Windows; the docs | 0048 |
 
 ## 10. Planned ADRs
 
@@ -831,6 +850,7 @@ Numbered across the project. Each is written in the phase named.
 | 0045 | Devices in WSL2 | P5.01 |
 | 0046 | The Tucsen driver | P5.03 |
 | 0047 | Packaging and release | P5.07 |
+| 0048 | Windows as a second platform | The W-phases' specs; amended in W10 |
 
 ## 11. Documentation layout
 
@@ -1014,6 +1034,7 @@ A first draft. **From P1.01, [`setup/toolchain.md`](setup/toolchain.md) is the g
 | R11 | **The host's sleep, and WSL's clock drift** | Wrong wall-clock times in metadata; a later job or dataset listed as older; a mutated file older than its last build, so cargo-mutants tests a stale binary (P2.02b); a click lost in a unit test when the wall clock is stepped back, as Vue drops an event no later than its handler was attached (2026-12-17); a rate timed in WSL off by as much as the clock, from 7% slow to 9% fast, the camera's own pace, Windows' within a few per cent, read at 87% to 109% of it (P5.03a″) | A monotonic clock; UTC mapped at start-up and re-checked; a status warning on drift; lists newest first by UUID v7 id, not by time; `cargo xtask mutants` builds each mutant's package from clean; the unit tests' `Date.now()` on the monotonic clock; the camera's rates from its rows' time, and tested within 15% |
 | R12 | **The browser at 30–60 fps** at high resolution | Jank in the live view | Viewport-sized frames, decoding in a worker, WebGL |
 | R13 | **Upstream teta-wot gaps** | A phase waits on an upstream release | Small U-phases; or a local route, recorded in an ADR, until the release (Q51) |
+| R14 | **Two platforms** (ADR-0048, 2026-12-17): every gate twice, and NTFS, Defender, locked DLLs, long paths and names Windows reserves | Slower pull requests; a fault on one platform found late | G1 on both from W2 (Q109); a table of the packages not yet on Windows, empty by W10; a Dev Drive or a Defender exclusion (Q110); names both platforms hold, refused on both (Q117) |
 
 ## 14. Questions for the owner
 
@@ -1027,7 +1048,7 @@ Each question has this draft's assumption in **bold**. Answer any of them, and t
 | Q4 | ≤ 1,500 lines a phase | §7 |
 | Q5 | No accounts; trust the network | D19 |
 | Q6 | Jobs in the Status Indicator's panel | §2, P4.04 |
-| Q8 | Linux (WSL2) only | D2, §8 |
+| Q8 | Linux (WSL2) only. **Changed 2026-12-17:** Windows 11 as a second platform, on `main` | D2, §8; then §3, §9, R14, ADR-0048 |
 | Q9 | This laptop is a development machine only | R3; the instrument PC's spec is still open (Q9b) |
 | Q10 | Move the working copy into WSL's ext4 | D3 |
 | Q13 | Restart the service; restart WSL; reboot and shut down Windows | D20 |
@@ -1052,7 +1073,7 @@ Each question has this draft's assumption in **bold**. Answer any of them, and t
 
 ### B. Platform and deployment
 
-- **Q8. Platforms.** Build and test on Linux (WSL2) only, or also natively on Windows, as OScope did? **Linux only (D2).** It halves every gate. *Answered: see the table above.*
+- **Q8. Platforms.** Build and test on Linux (WSL2) only, or also natively on Windows, as OScope did? **Linux only (D2).** It halves every gate. *Answered: see the table above. Changed on 2026-12-17: Windows as a second platform ([ADR-0048](adr/0048-windows-as-a-second-platform.md)).*
 - **Q9. The compute module.** **Answered: this laptop is a development machine only.**
 - **Q9b. The instrument PC.** What will it have: CPU, RAM, GPU and its VRAM, and a separate NVMe for scratch? Is it at hand during M1–M4? **At least this laptop's CPU and GPU, 32 GB of RAM or more, and a separate NVMe; at hand from M5.**
 - **Q10. Where the working copy lives.** Move it into WSL's ext4 (`~/repos/Tetera`) and edit through VS Code's Remote-WSL, or keep it on `D:`? **Move it (D3).** *Answered: see the table above.*
@@ -1577,3 +1598,4 @@ Asked with P4.06 to P4.12's specs on 2026-12-11, each explained in [`m4/phases.m
 | 2026-12-17 | **The unit tests' clock, found in P5.03a″'s gates, 52 lines: tests 51, glue 1.** After a cold start, WSL's clock ran 6% to 9% fast and was stepped back about 2 s every 32 s (R11). Vue drops an event that comes no later, by `Date.now()`, than its handler was attached, so a click was lost whenever a step fell between a mount and the click: G2's web tests failed 2, G0's 4, a different few each time. Of 20 runs of the app's tests, 6 of the 9 with a step failed, none of the 11 without. The tests' `Date.now()` is now the monotonic clock, set from the wall clock once (`web/test/clock.ts`, ADR-0035 item 9): of 20 runs, the 10 with a step all passed. The journal's steps also show the clock 2% to 7% slow from 2026-12-02 to 2026-12-16, which read the camera's rates high (P5.03a″). |
 | 2026-12-17 | **The calibration wizard's spec has the time its waits allow, found in P5.03a″'s G1, 5 lines: tests 5.** Its first test waits up to a minute for each of two jobs, and its second up to two minutes for one, each inside Playwright's default minute for the whole test. Beside the whole suite the first took 50 s on 2026-12-16, with WSL's clock 6% slow, and over 60 s on 2026-12-17, with it 2% fast (R11); alone, 17.5 s. Each now has three minutes, as the other long specs set theirs. |
 | 2026-12-17 | **P5.03a‴'s estimate, again:** P5.03a″ measured 962 against its 840 (×1.14), its examples ×1.75 and its tests ×1.28; and a survey on the camera found that a mode change turns the ROI off, the exposure rounds to a row's time, and the gain truncates to its step, so a gain between steps is refused before the SDK, by the mode's own range. **P5.03a‴, 1,050** (1,365 at ×1.3), against 745, so not split: code 340, checked against the HAL's capabilities and the gain's step 60, the mode, depth, ROI, exposure and gain set in that order and read back, the levels again after a depth change, 130, the camera set back on a refusal 50, `config` from the open's settings 50, the made-up camera rounding the exposure and the gain and turning the ROI off with a mode 50; tests 410, on the made-up SDK 270, a session 40, on the camera each mode and depth configured and read back 100; examples 70, `cameras`'s flags; docs-as-code 10; glue 220, a session of the camera opened and configured, recorded. |
+| 2026-12-17 | **Windows as a second platform** (the owner, 2026-12-17; Q8 changed). The owner chose a second platform on `main` over a long-lived `windows` branch, and over Windows replacing WSL. [ADR-0048](adr/0048-windows-as-a-second-platform.md) records it; ADR-0003's parts 1 and 5 are superseded; D2, §3 and §9 changed, and R14 added. **The W-phases' specs** ([`windows/phases.md`](windows/phases.md)), twelve: W0 the spike on Windows (580), W1 the workspace builds on Windows (1,080), W2 the gates on Windows (1,300), W3a shared memory on Windows (740), W3b Python workers on Windows (1,340), W4 Rust extensions as DLLs (1,500), W5 CUDA on Windows (500), W6 the service on Windows (1,420), W7 files on NTFS (1,040), W8 the Tucsen driver on Windows (1,100), W9 the app and its tests on Windows (800), W10 Checkpoint W (760): 12,160, 15,808 at ×1.3. Q107–Q119 answered by the agent, for the owner to overturn. Their order: W0 after P5.03a‴, then W1 and W2, then M5's camera half, then W3a to W10, unless Q107 moves the instrument to Windows (Q108). The survey found: no code behind a `cfg` for any platform; five crates that don't compile on Windows (`tetera-shm`, `tetera-ext`, `tetera-log`, `tetera-api`, `tetera-tucsen`), and through them `tetera-api`, `tetera-server`, `tetera-kit`, `tetera-workflows` and `xtask`; about 120 places in production code and 300 in tests and examples; teta-wot v0.2.0 already takes Windows' console signals and offers a Windows service; `windows-sys` is in the lock; CUDA 13.5 is on Windows, its DLLs in `bin\x64`; MSVC isn't on the path. 208 phases |

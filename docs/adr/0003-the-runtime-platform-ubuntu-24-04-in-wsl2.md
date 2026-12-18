@@ -1,6 +1,6 @@
 # ADR-0003: The runtime platform: Ubuntu 24.04 in WSL2
 
-- Status: Accepted
+- Status: Accepted; parts 1 and 5 superseded by [ADR-0048](0048-windows-as-a-second-platform.md) on 2026-12-17, which adds Windows 11 as a second platform
 - Date: 2026-11-26
 - Phase: P1.01
 
