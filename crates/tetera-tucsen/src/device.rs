@@ -64,6 +64,42 @@ pub fn find(sys: &Path, dev: &Path, vendor: u16, product: u16) -> Vec<UsbDevice>
     found
 }
 
+/// Where the MIChrome 20 is plugged in, by `sys`, if it is: the first found (P5.03c).
+pub fn plugged(sys: &Path) -> Option<crate::sdk::UsbAddress> {
+    find(
+        sys,
+        Path::new(DEV),
+        crate::sdk::VENDOR,
+        crate::sdk::MICHROME_20,
+    )
+    .first()
+    .map(|d| crate::sdk::UsbAddress {
+        bus: d.bus,
+        address: d.address,
+    })
+}
+
+/// `usbipd-win`'s program, as WSL reaches it.
+pub const USBIPD: &str = "/mnt/c/Program Files/usbipd-win/usbipd.exe";
+
+/// Detaches the MIChrome 20 from WSL through `usbipd-win`, which WSL sees as its unplugging:
+/// the task that attaches it attaches it again a few seconds later (P5.01c). For tests and
+/// trials of the camera's going; no administrator is needed.
+pub fn detach() -> tetera_core::Result<()> {
+    let id = format!("{:04x}:{:04x}", crate::sdk::VENDOR, crate::sdk::MICHROME_20);
+    let out = std::process::Command::new(USBIPD)
+        .args(["detach", "--hardware-id", &id])
+        .output()
+        .map_err(|e| tetera_core::Error::not_found(format!("`{USBIPD}` doesn't run: {e}")))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    Err(tetera_core::Error::hardware(format!(
+        "`usbipd detach --hardware-id {id}` failed: {}",
+        String::from_utf8_lossy(&out.stderr).trim()
+    )))
+}
+
 /// Whether this process may use a device's node.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Access {

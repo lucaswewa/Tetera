@@ -264,3 +264,23 @@ TETERA_TUCSEN=1 cargo test --release -p tetera-tucsen --test frames a_minute -- 
 - [ ] The recorded run's 300 frames come without a gap; played back, its 300 frames again, without the camera.
 - [ ] The camera's test passes, a line for each mode at each depth.
 - [ ] Without `TETERA_TUCSEN`, `cargo run -p tetera-tucsen --example stream -- --smoke` plays back the crate's session of 30 frames.
+
+## P5.03c: The camera unplugged, as the SDK sees it
+
+The camera attached to WSL, the kit under `~/sdk/tucam`, and the Windows task that attaches it running (P5.01c). The camera unplugged while it streams, by `usbipd detach`; the crate's session of it played back; and the camera's test of it:
+
+```bash
+cargo run --release -p tetera-tucsen --example cameras -- --mode 2 --bits 8 --exposure 5 --roi 0,0,912,608 --unplug
+```
+
+```bash
+cargo run --release -p tetera-tucsen --example cameras -- --mode 2 --bits 8 --exposure 5 --roi 0,0,912,608 --unplug --replay crates/tetera-tucsen/tests/sessions/unplugged.jsonl
+```
+
+```bash
+TETERA_TUCSEN=1 cargo test --release -p tetera-tucsen --test unplugged -- --nocapture
+```
+
+- [ ] The camera's device goes within half a second of its last frame, and comes back at another address; no more than the frames in flight come after; the SDK restarts, the camera opens again, and 20 frames stream again.
+- [ ] Played back without the camera, the same, the device's times within a few ms of the recording's.
+- [ ] The camera's test passes, a restart refused while the camera is open.

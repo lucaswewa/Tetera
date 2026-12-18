@@ -315,6 +315,16 @@ pub struct Roi {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Handle(pub u64);
 
+/// Where a camera is plugged in: its USB device's bus and address, which a camera plugged in
+/// again, or attached to WSL again, has anew.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct UsbAddress {
+    /// Its bus's number.
+    pub bus: u32,
+    /// Its address on the bus.
+    pub address: u32,
+}
+
 /// A frame as the SDK describes it: `TUCAM_FRAME`'s numbers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FrameInfo {
@@ -478,8 +488,18 @@ pub enum Format {
 /// [`Replay`](crate::session::Replay), are the two; [`Recorder`](crate::session::Recorder)
 /// records one's calls as it passes them on.
 pub trait Sdk: Send + Sync {
-    /// How many cameras it found when it started.
+    /// How many cameras it found when it started, or last restarted.
     fn cameras(&self) -> u32;
+
+    /// Uninitialises the SDK and initialises it again, so it finds its cameras anew, and
+    /// returns how many: a camera unplugged and plugged in again opens only after this
+    /// (P5.03c). Refused while a camera is open.
+    fn restart(&self) -> Result<u32>;
+
+    /// Where the camera is plugged in, if it is: the kit's from `/sys`. Its old handle's calls
+    /// answer as if it were there once it has gone, so this is how its going is told (P5.03c).
+    /// A signal, polled, not a call: a session records it only when it changes.
+    fn device(&self) -> Option<UsbAddress>;
 
     /// Opens the camera at `index`.
     fn open(&self, index: u32) -> Result<Handle>;

@@ -22,7 +22,7 @@
 //!   as the link's frames can be ([`Pace`]).
 //! - **A camera gone silent:** no frame in twice a frame's time and [`SILENCE`], the first a
 //!   frame's time more, as a capture takes up to a second to start. The SDK's wait would hold
-//!   for ever, so a watchdog's thread aborts it, and the stream ends with an error, for P5.03c's
+//!   for ever, so a watchdog's thread aborts it, and the stream ends with an error, for P5.03c′'s
 //!   recovery to reopen the camera.
 //! - **Broken frames** (Q98): the green sites of [`CHECKED`] rows of cells, spread over the
 //!   frame, under a quarter of the red and blue sites', as the MIChrome 20 can send in mode 1 at

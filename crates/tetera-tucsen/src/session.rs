@@ -15,8 +15,13 @@
 //! - **An abort is a signal, not a call** (P5.03b): recorded nowhere, it ends a replay's wait
 //!   in progress as it ended the camera's. A wait the recording aborted, or one it never made,
 //!   as its capture was stopped first, holds until an abort; a frame's wait ends early at one.
+//! - **Where the camera is plugged in is a signal too** (P5.03c): polled, it is recorded only
+//!   when it changes, as a line of its own after the calls it came after, with its time since
+//!   the last of them; a replay answers it as the recording saw it, once those calls are
+//!   answered and that time has passed. A session without one answers a device that never
+//!   changes. A restart of the SDK is a call.
 
-use crate::sdk::{CapabilityRange, Format, FrameInfo, Handle, PropertyRange, Roi, Sdk};
+use crate::sdk::{CapabilityRange, Format, FrameInfo, Handle, PropertyRange, Roi, Sdk, UsbAddress};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -111,6 +116,7 @@ pub enum Call {
     Stop {
         camera: Handle,
     },
+    Restart,
 }
 
 impl Call {
@@ -147,6 +153,8 @@ pub enum Answer {
     Number(f64),
     /// The region read out.
     Roi(Roi),
+    /// How many cameras the SDK found.
+    Cameras(u32),
     /// A frame, by its sizes and a seed, `at_us` after its capture started.
     Frame {
         /// Its sizes.
@@ -165,13 +173,28 @@ pub enum Answer {
     },
 }
 
-/// A session's line after its header.
+/// A session's line after its header: a call and its answer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Entry {
     #[serde(flatten)]
     call: Call,
     answer: Answer,
 }
+
+/// A session's line after its header: a signal, as the recording saw it change, `after_ms`
+/// after the last call before its line finished, or the recording began.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "signal", rename_all = "snake_case")]
+enum Signal {
+    /// Where the camera is plugged in, if it is.
+    Device {
+        device: Option<UsbAddress>,
+        after_ms: u64,
+    },
+}
+
+/// The device a replay answers when its session records none: one that never changes.
+pub const UNCHANGING: UsbAddress = UsbAddress { bus: 0, address: 0 };
 
 /// A lock that a panic elsewhere doesn't make useless.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -182,6 +205,12 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[derive(Default)]
 struct Log {
     entries: Vec<Entry>,
+    /// Each signal, after the calls before it.
+    signals: Vec<(usize, Signal)>,
+    /// The device last recorded, once one is.
+    device: Option<Option<UsbAddress>>,
+    /// When the last call finished, once one has.
+    last: Option<Instant>,
     // The inner SDK's handles, by the session's numbers for them.
     handles: BTreeMap<Handle, Handle>,
     next: u64,
@@ -190,6 +219,12 @@ struct Log {
 }
 
 impl Log {
+    /// Records a call, as it finishes.
+    fn push(&mut self, entry: Entry) {
+        self.entries.push(entry);
+        self.last = Some(Instant::now());
+    }
+
     /// The session's number for the inner SDK's `camera`.
     fn number(&self, camera: Handle) -> Handle {
         self.handles.get(&camera).copied().unwrap_or(camera)
@@ -201,6 +236,7 @@ pub struct Recorder {
     inner: Arc<dyn Sdk>,
     header: Header,
     log: Mutex<Log>,
+    began: Instant,
 }
 
 impl Recorder {
@@ -223,6 +259,7 @@ impl Recorder {
             inner,
             header,
             log: Mutex::new(Log::default()),
+            began: Instant::now(),
         }
     }
 
@@ -230,8 +267,14 @@ impl Recorder {
     pub fn text(&self) -> String {
         let log = lock(&self.log);
         let mut text = line(&self.header);
-        for entry in &log.entries {
-            text.push_str(&line(entry));
+        let mut signals = log.signals.iter().peekable();
+        for n in 0..=log.entries.len() {
+            while let Some((_, signal)) = signals.next_if(|(at, _)| *at == n) {
+                text.push_str(&line(signal));
+            }
+            if let Some(entry) = log.entries.get(n) {
+                text.push_str(&line(entry));
+            }
         }
         text
     }
@@ -262,7 +305,7 @@ impl Recorder {
             Ok(value) => answer(value),
             Err(e) => error(e),
         };
-        log.entries.push(Entry { call, answer });
+        log.push(Entry { call, answer });
     }
 }
 
@@ -286,6 +329,32 @@ impl Sdk for Recorder {
         self.inner.cameras()
     }
 
+    fn restart(&self) -> Result<u32> {
+        let result = self.inner.restart();
+        let answer = match &result {
+            Ok(found) => Answer::Cameras(*found),
+            Err(e) => error(e),
+        };
+        lock(&self.log).push(Entry {
+            call: Call::Restart,
+            answer,
+        });
+        result
+    }
+
+    fn device(&self) -> Option<UsbAddress> {
+        let device = self.inner.device();
+        let mut log = lock(&self.log);
+        if log.device != Some(device) {
+            log.device = Some(device);
+            let since = log.last.unwrap_or(self.began);
+            let after_ms = since.elapsed().as_millis() as u64;
+            let at = log.entries.len();
+            log.signals.push((at, Signal::Device { device, after_ms }));
+        }
+        device
+    }
+
     fn open(&self, index: u32) -> Result<Handle> {
         let result = self.inner.open(index);
         let mut log = lock(&self.log);
@@ -298,7 +367,7 @@ impl Sdk for Recorder {
             }
             Err(e) => error(e),
         };
-        log.entries.push(Entry {
+        log.push(Entry {
             call: Call::Open { index },
             answer,
         });
@@ -473,7 +542,7 @@ impl Sdk for Recorder {
             (Ok(()), None) => Answer::Done,
             (Err(e), _) => error(e),
         };
-        log.entries.push(Entry {
+        log.push(Entry {
             call: Call::Wait {
                 camera: number,
                 timeout_ms,
@@ -502,7 +571,18 @@ impl Sdk for Recorder {
 /// Where a [`Replay`] is.
 struct State {
     entries: Vec<Entry>,
+    /// Each call's line in the session's text.
+    lines: Vec<usize>,
     next: usize,
+    /// When each call made so far was answered, by its place.
+    answered: Vec<Instant>,
+    /// Each device signal: after the calls before it, its time after the last of them, and
+    /// where the camera was.
+    signals: Vec<(usize, Duration, Option<UsbAddress>)>,
+    /// When the replay began.
+    began: Instant,
+    /// How many cameras the SDK finds, as it found them last.
+    cameras: u32,
     started: BTreeMap<Handle, Instant>,
     // Each camera whose capture was aborted since it started.
     aborted: BTreeSet<Handle>,
@@ -550,18 +630,32 @@ impl Replay {
                 header.session
             )));
         }
-        let entries = lines
-            .map(|(n, l)| serde_json::from_str(l).map_err(|e| bad(n, e)))
-            .collect::<Result<Vec<Entry>>>()?;
+        let (mut entries, mut signals, mut numbers) = (Vec::new(), Vec::new(), Vec::new());
+        for (n, l) in lines {
+            let value: serde_json::Value = serde_json::from_str(l).map_err(|e| bad(n, e))?;
+            if value.get("signal").is_some() {
+                let Signal::Device { device, after_ms } =
+                    serde_json::from_value(value).map_err(|e| bad(n, e))?;
+                signals.push((entries.len(), Duration::from_millis(after_ms), device));
+            } else {
+                entries.push(serde_json::from_value::<Entry>(value).map_err(|e| bad(n, e))?);
+                numbers.push(n + 1);
+            }
+        }
         Ok(Replay {
-            header,
             state: Mutex::new(State {
                 entries,
+                lines: numbers,
                 next: 0,
+                answered: Vec::new(),
+                signals,
+                began: Instant::now(),
+                cameras: header.cameras,
                 started: BTreeMap::new(),
                 aborted: BTreeSet::new(),
                 patterns: Vec::new(),
             }),
+            header,
             changed: Condvar::new(),
         })
     }
@@ -616,6 +710,7 @@ impl Replay {
                 Some(Entry { call: Call::Wait { camera: c, .. }, .. }) if *c == camera
             ) {
                 state.next += 1;
+                state.answered.push(Instant::now());
             }
         }
         let n = state.next;
@@ -636,6 +731,7 @@ impl Replay {
         }
         let answer = entry.answer.clone();
         state.next += 1;
+        state.answered.push(Instant::now());
         match (&call, &answer) {
             (Call::Start { camera, .. }, Answer::Done) => {
                 state.started.insert(*camera, Instant::now());
@@ -645,6 +741,7 @@ impl Replay {
                 state.started.remove(camera);
                 state.aborted.remove(camera);
             }
+            (Call::Restart, Answer::Cameras(found)) => state.cameras = *found,
             _ => {}
         }
         Ok(answer)
@@ -696,24 +793,25 @@ impl Replay {
 }
 
 /// Whether two sessions hold the same calls with the same answers, the times their frames came
-/// aside; if not, their first difference, by its line.
+/// and their signals aside; if not, their first difference, by its line in the first.
 pub fn compare(first: &str, second: &str) -> Result<()> {
-    let entries = |text: &str| -> Result<Vec<Entry>> {
+    let entries = |text: &str| -> Result<(Vec<Entry>, Vec<usize>)> {
         let replay = Replay::parse(text)?;
-        let mut entries = std::mem::take(&mut lock(&replay.state).entries);
+        let mut state = lock(&replay.state);
+        let mut entries = std::mem::take(&mut state.entries);
         for entry in &mut entries {
             if let Answer::Frame { at_us, .. } = &mut entry.answer {
                 *at_us = 0;
             }
         }
-        Ok(entries)
+        Ok((entries, std::mem::take(&mut state.lines)))
     };
-    let (a, b) = (entries(first)?, entries(second)?);
+    let ((a, lines), (b, _)) = (entries(first)?, entries(second)?);
     for (n, pair) in a.iter().zip(&b).enumerate() {
         if pair.0 != pair.1 {
             return Err(Error::invalid_argument(format!(
                 "the sessions differ at line {}: `{}` and `{}`",
-                n + 2,
+                lines[n],
                 line(pair.0).trim_end(),
                 line(pair.1).trim_end()
             )));
@@ -793,7 +891,37 @@ fn done(answer: Answer) -> Result<()> {
 
 impl Sdk for Replay {
     fn cameras(&self) -> u32 {
-        self.header.cameras
+        lock(&self.state).cameras
+    }
+
+    fn restart(&self) -> Result<u32> {
+        let answer = self.answer(Call::Restart)?;
+        expect(answer, "the cameras found", |a| match a {
+            Answer::Cameras(n) => Some(n),
+            _ => None,
+        })
+    }
+
+    /// As the recording saw it change: each signal once the calls before it are answered and
+    /// its time has passed since the last of them; before the first, the first's device.
+    fn device(&self) -> Option<UsbAddress> {
+        let state = lock(&self.state);
+        let now = Instant::now();
+        let mut seen = state.signals.first().map_or(Some(UNCHANGING), |s| s.2);
+        for &(at, after, device) in &state.signals {
+            let since = match at {
+                0 => state.began,
+                _ => match state.answered.get(at - 1) {
+                    Some(answered) => *answered,
+                    None => break,
+                },
+            };
+            if now < since + after {
+                break;
+            }
+            seen = device;
+        }
+        seen
     }
 
     fn open(&self, index: u32) -> Result<Handle> {

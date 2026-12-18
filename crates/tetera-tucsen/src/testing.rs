@@ -2,8 +2,8 @@
 
 use crate::capabilities::ROWS_A_FRAME;
 use crate::sdk::{
-    CapabilityRange, Format, FrameInfo, Handle, PropertyRange, Roi, Sdk, capability as c,
-    property as p,
+    CapabilityRange, Format, FrameInfo, Handle, PropertyRange, Roi, Sdk, UsbAddress,
+    capability as c, property as p,
 };
 use crate::settings::Knob;
 use std::collections::BTreeMap;
@@ -79,6 +79,17 @@ struct State {
     /// A setting stuck since a test said, as [`Made::stuck`] from the start.
     stuck: Option<Knob>,
     closes: u32,
+    /// Unplugged, its device gone.
+    unplugged: bool,
+    /// Unplugged since the SDK last restarted: it doesn't open.
+    stale: bool,
+    /// How many times it was plugged in again.
+    plugs: u32,
+    /// The cameras the SDK found when it last restarted, if it has.
+    found: Option<u32>,
+    restarts: u32,
+    /// Restarts refused from now, as by an SDK that doesn't initialise again.
+    refused_restarts: u32,
 }
 
 /// The made-up camera's frames: a capture's, each on its clock.
@@ -100,6 +111,8 @@ struct Capture {
     aborts: usize,
     /// Waits hold, as for an exposure that doesn't end, until released or aborted.
     held: bool,
+    /// Waits hold until aborted, the camera unplugged under its capture.
+    dead: bool,
     lent: u64,
     /// The call refused from now on, as by a camera gone.
     fails: Option<&'static str>,
@@ -333,6 +346,35 @@ impl Made {
     /// or an abort.
     pub fn hold(&self) {
         self.capture().held = true;
+    }
+
+    /// Unplugged, as by `usbipd detach` (P5.03c): its frames stop, its waits holding until
+    /// aborted, and it has no device; its old handle's calls answer as the kit's do, and it
+    /// opens again only once plugged in and the SDK restarted, which finds it no sooner.
+    pub fn unplug(&self) {
+        let mut state = self.state();
+        state.unplugged = true;
+        state.stale = true;
+        drop(state);
+        self.capture().dead = true;
+        self.frames.changed.notify_all();
+    }
+
+    /// Plugged in again, at another address.
+    pub fn plug(&self) {
+        let mut state = self.state();
+        state.unplugged = false;
+        state.plugs += 1;
+    }
+
+    /// The next `restarts` restarts refused, as by an SDK that doesn't initialise again.
+    pub fn refuse_restarts(&self, restarts: u32) {
+        self.state().refused_restarts = restarts;
+    }
+
+    /// How many times the SDK restarted.
+    pub fn restarts(&self) -> u32 {
+        self.state().restarts
     }
 
     /// Its waits lend frames again.
@@ -570,16 +612,55 @@ fn not_offered(what: &str) -> Error {
 
 impl Sdk for Made {
     fn cameras(&self) -> u32 {
-        self.cameras
+        self.state().found.unwrap_or(self.cameras)
+    }
+
+    fn restart(&self) -> Result<u32> {
+        let mut state = self.state();
+        if state.open {
+            return Err(Error::busy(
+                "camera 7 is open: the SDK restarts only with none open",
+            ));
+        }
+        if state.refused_restarts > 0 {
+            state.refused_restarts -= 1;
+            state.found = Some(0);
+            return Err(Error::hardware(
+                "the SDK's TUCAM_Api_Init returned 0x80000000, FAILURE",
+            ));
+        }
+        let found = if state.unplugged { 0 } else { self.cameras };
+        state.found = Some(found);
+        state.stale = state.unplugged;
+        state.restarts += 1;
+        let plugged = !state.unplugged;
+        drop(state);
+        if plugged {
+            self.capture().dead = false;
+        }
+        Ok(found)
+    }
+
+    fn device(&self) -> Option<UsbAddress> {
+        let state = self.state();
+        (!state.unplugged).then_some(UsbAddress {
+            bus: 2,
+            address: 3 + state.plugs,
+        })
     }
 
     fn open(&self, index: u32) -> Result<Handle> {
-        if index >= self.cameras {
+        if index >= self.cameras() {
             return Err(Error::not_found(format!("no camera {index}")));
         }
         let mut state = self.state();
         if state.open {
             return Err(Error::busy("open already"));
+        }
+        if state.stale {
+            return Err(Error::hardware(
+                "the SDK's TUCAM_Dev_Open returned 0x80000110, FAILOPEN_CAMERA",
+            ));
         }
         state.open = true;
         Ok(Handle(7))
@@ -793,7 +874,7 @@ impl Sdk for Made {
             ));
         }
         capture.waiting = true;
-        while capture.held && !capture.aborted && capture.fails != Some("wait") {
+        while (capture.held || capture.dead) && !capture.aborted && capture.fails != Some("wait") {
             capture = self.frames.changed.wait(capture).unwrap();
         }
         capture.waiting = false;

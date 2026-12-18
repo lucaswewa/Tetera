@@ -13,6 +13,9 @@
 //! - `--frames N`: N frames streamed, each's number, size and times printed, and what the
 //!   camera said meanwhile.
 //! - `--contract`: `tetera-hal`'s contract for a camera, each of its checks on the camera.
+//! - `--unplug`: the camera unplugged while it streams (P5.03c), by `usbipd detach`: `--frames`
+//!   frames, 20 unless said, then the times its device took to go and come back, its stream
+//!   to stop and it to close, and the SDK's restarts to open it again, and `--frames` more.
 //! - `--record PATH`: the session, its calls and answers, written to `PATH`.
 //! - `--replay PATH`: the session at `PATH` played back, without the camera.
 //! - `--smoke`: configured as `--mode 2 --bits 8 --exposure 5 --gain 10 --roi 0,0,912,608`,
@@ -27,10 +30,15 @@ use tetera_hal::camera::{Camera, CameraConfig};
 use tetera_hal::contract::camera as contract;
 use tetera_tucsen::capabilities::{Capabilities, MICHROME_20};
 use tetera_tucsen::configure;
+use tetera_tucsen::device;
 use tetera_tucsen::driver::Tucsen;
 use tetera_tucsen::kit::Kit;
 use tetera_tucsen::sdk::{self, Sdk};
 use tetera_tucsen::session::{Recorder, Replay};
+use tetera_tucsen::unplug;
+
+/// Frames streamed before and after the camera is unplugged, unless `--frames` says.
+const UNPLUG_FRAMES: u32 = 20;
 
 /// The example's options.
 #[derive(Debug, Default)]
@@ -45,6 +53,7 @@ struct Options {
     roi: Option<Rect>,
     frames: Option<u32>,
     contract: bool,
+    unplug: bool,
 }
 
 impl Options {
@@ -68,11 +77,12 @@ impl Options {
                 "--roi" => options.roi = Some(rect(value()?)?),
                 "--frames" => options.frames = Some(number(arg, value()?)?),
                 "--contract" => options.contract = true,
+                "--unplug" => options.unplug = true,
                 other => {
                     return Err(Error::invalid_argument(format!(
                         "no option {other}: --mode N, --bits N, --exposure MS, --gain G, --roi \
-                         X,Y,WIDTH,HEIGHT, --frames N, --contract, --record PATH, --replay \
-                         PATH or --smoke"
+                         X,Y,WIDTH,HEIGHT, --frames N, --contract, --unplug, --record PATH, \
+                         --replay PATH or --smoke"
                     )));
                 }
             }
@@ -86,7 +96,8 @@ impl Options {
             ) = (Some(2), Some(8), Some(5.0), Some(10.0));
             options.roi = Some(Rect::new(0, 0, 912, 608));
         }
-        if options.contract && (options.configures() || options.frames.is_some()) {
+        if options.contract && (options.configures() || options.frames.is_some() || options.unplug)
+        {
             return Err(Error::invalid_argument(
                 "the contract configures the camera, and streams, as it checks them: --contract \
                  goes alone",
@@ -118,7 +129,9 @@ impl Options {
         if self.configures() {
             done.push("configured");
         }
-        if self.frames.is_some() {
+        if self.unplug {
+            done.push("unplugged while it streamed, and opened again");
+        } else if self.frames.is_some() {
             done.push("streamed");
         }
         match done.split_last() {
@@ -263,6 +276,34 @@ fn stream(camera: &Tucsen, count: u32) -> Result<()> {
     Ok(())
 }
 
+/// What the camera did, unplugged while it streamed, as lines.
+fn unplugged(frames: u32, u: &unplug::Unplugged) {
+    let ms = |d: Duration| d.as_secs_f64() * 1e3;
+    println!(
+        "Streamed {frames} frames, then unplugged: {} frame(s) came after; from its last frame, \
+         its device went in {:.0} ms and came back in {:.0} ms, from bus {} address {} to bus {} \
+         address {}.",
+        u.late,
+        ms(u.gone),
+        ms(u.back),
+        u.before.bus,
+        u.before.address,
+        u.after.bus,
+        u.after.address
+    );
+    println!(
+        "Its stream stopped in {:.0} ms and it closed in {:.0} ms; the SDK restarted and it \
+         opened {:.0} ms after its device came back, in {} {}; {frames} frames streamed again, \
+         the first {:.0} ms after the start.",
+        ms(u.stopped),
+        ms(u.closed),
+        ms(u.reopened),
+        u.tries,
+        if u.tries == 1 { "try" } else { "tries" },
+        ms(u.first)
+    );
+}
+
 /// One of the contract's checks.
 type Check = fn(&dyn Camera);
 
@@ -352,7 +393,7 @@ fn main() -> Result<()> {
     };
 
     let began = Instant::now();
-    let camera = Tucsen::open(sdk, 0)?;
+    let camera = Tucsen::open(sdk.clone(), 0)?;
     let took = began.elapsed();
     let settings = camera.settings();
     let offered = settings.iter().filter(|r| r.values.is_some()).count();
@@ -392,10 +433,22 @@ fn main() -> Result<()> {
         }
         println!("  the ROI: {}", configure::text(&done.roi));
     }
-    if let Some(count) = options.frames {
-        println!("Streamed {count} frames:");
-        stream(&camera, count)?;
-    }
+    let camera = if options.unplug {
+        let frames = options.frames.unwrap_or(UNPLUG_FRAMES);
+        let live = options.replay.is_none();
+        let (camera, u) = unplug::run(&sdk, camera, frames, || match live {
+            true => device::detach(),
+            false => Ok(()),
+        })?;
+        unplugged(frames, &u);
+        camera
+    } else {
+        if let Some(count) = options.frames {
+            println!("Streamed {count} frames:");
+            stream(&camera, count)?;
+        }
+        camera
+    };
     if options.contract {
         println!("The HAL's contract, each check on the camera:");
         check(&camera);

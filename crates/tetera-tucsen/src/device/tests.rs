@@ -137,3 +137,18 @@ fn a_node_that_isnt_the_users_is_denied() {
         "a folder isn't a node"
     );
 }
+
+#[test]
+fn the_camera_is_plugged_in_where_its_device_is_and_not_once_it_has_gone() {
+    let trees = Trees::new();
+    assert_eq!(plugged(&trees.sys()), None, "none attached");
+    trees.device("1-1", ("046d", "c52b"), (1, 2), "12", false);
+    trees.device("2-1", ("5453", "ec0b"), (2, 3), "5000", true);
+    let at = |bus, address| Some(crate::sdk::UsbAddress { bus, address });
+    assert_eq!(plugged(&trees.sys()), at(2, 3));
+    // Detached, then attached again: a new address.
+    std::fs::remove_dir_all(trees.sys().join("2-1")).unwrap();
+    assert_eq!(plugged(&trees.sys()), None);
+    trees.device("2-1", ("5453", "ec0b"), (2, 4), "5000", true);
+    assert_eq!(plugged(&trees.sys()), at(2, 4));
+}
