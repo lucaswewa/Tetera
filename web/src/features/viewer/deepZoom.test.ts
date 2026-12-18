@@ -611,6 +611,21 @@ describe('deep zoom', () => {
     expect(viewer.smoothing).toEqual([false, true, false])
   })
 
+  it('tells no view while its box has no size, as the library’s zoom is then NaN', async () => {
+    const { zoom, viewer, told, added, full } = wrapped()
+    zoom.show(layer(0), [], [])
+    await flushPromises()
+    added(0)
+    await full(0)
+    const views = told.views.length
+    viewer.zoom = Number.NaN
+    viewer.raise('update-viewport')
+    expect(told.views).toHaveLength(views)
+    viewer.zoom = 2
+    viewer.raise('update-viewport')
+    expect(told.views.at(-1)!.scale).toBe(1)
+  })
+
   it('moves by the app’s keys, and lets everything go as it closes', async () => {
     const { zoom, viewer, held, added, download, signalOf } = wrapped()
     zoom.zoomBy(1.5)

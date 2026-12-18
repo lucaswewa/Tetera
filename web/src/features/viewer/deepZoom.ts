@@ -173,6 +173,9 @@ export function openDeepZoom(element: HTMLElement, api: Api, told: Told, still: 
     if (item === undefined) return
     const { x, y } = viewer.viewport.pixelFromPoint(new OpenSeadragon.Point(0, 0), true)
     const scale = item.viewportToImageZoom(viewer.viewport.getZoom(true))
+    // A box not yet laid out, of no size, gives the library a zoom of NaN: no view to tell, or
+    // what is drawn over it would be drawn nowhere.
+    if (![x, y, scale].every(Number.isFinite)) return
     // Brought nearer than one to one, a pixel is drawn as the square it is: a frame's as it was
     // measured, and a label's edge where it is (P4.08b″). Smaller, the tiles are drawn smoothly,
     // as a picture made smaller should be.
