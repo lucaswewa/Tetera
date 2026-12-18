@@ -1277,12 +1277,12 @@ export default {
       cancelled: 'Cancelled',
     },
     first: {
-      dark: "Nothing to load: the light is turned off, and on again after. Set the live view's exposure first, as the flat field will need it: with no slide, the field 40 to 80 % of full scale. A dark is for one exposure.",
+      dark: "Nothing to load: the light is turned off, and on again after. Set the live view's exposure first, as the flat field will need it: with no slide, the field's brightest colour 40 to 80 % of full scale. A dark is for one exposure.",
       darkByHand:
-        "Switch the light off, or cap the lens: the light is set by hand here, and a dark that isn't dark is refused. Set the live view's exposure first, as the flat field will need it: on a blank slide, the field 40 to 80 % of full scale. A dark is for one exposure.",
-      flat: 'The blank field: no slide, or clear glass, the field 40 to 80 % of full scale. The dark first, at this exposure. The stage moves the glass for a second place, so dust on it is left out.',
+        "Switch the light off, or cap the lens: the light is set by hand here, and a dark that isn't dark is refused. Set the live view's exposure first, as the flat field will need it: on a blank slide, the field's brightest colour 40 to 80 % of full scale. A dark is for one exposure.",
+      flat: "The blank field: no slide, or clear glass, the field's brightest colour 40 to 80 % of full scale. The dark first, at this exposure. The stage moves the glass for a second place, so dust on it is left out.",
       flatByHand:
-        'A clean blank slide, the light on again, the field 40 to 80 % of full scale. The dark first, at this exposure. After this first place, you move the slide by hand for a second, so dust on it is left out.',
+        "A clean blank slide, the light on again, the field's brightest colour 40 to 80 % of full scale. The dark first, at this exposure. After this first place, you move the slide by hand for a second, so dust on it is left out.",
       flatSecond:
         'The first place is taken. Move the slide a few millimetres by hand, the field still blank and the light as it was, then take the second.',
       pixel_size: 'A sample with texture, in focus: a section loaded, and autofocus run.',

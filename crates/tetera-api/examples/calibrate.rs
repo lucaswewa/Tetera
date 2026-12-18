@@ -35,7 +35,7 @@ use tetera_workflows::calibrate::{
 };
 use tetera_workflows::{AutofocusRequest, FocusRig, autofocus};
 
-/// The live view's exposure, ms: the blank field 40 to 80 % of full scale less its dark.
+/// The live view's exposure, ms: the blank field's brightest colour 40 to 80 % of full scale less its dark.
 const EXPOSURE_MS: u64 = 5;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -188,7 +188,7 @@ A dark with a light set by hand left on: refused, {e}."
     };
     let r = &flat.report;
     println!(
-        "\nThe master flat, {frames} frames at each of two places {SECOND_PLACE_UM:.0} µm apart, at {:.1} and {:.1} % of full scale less the dark, {:.1} µm above focus, {:.1} s: {:.2} % of its sites moved with the slide; the blank field's worst cell of red, green and blue {} off its mean after it, {} before.",
+        "\nThe master flat, {frames} frames at each of two places {SECOND_PLACE_UM:.0} µm apart, its brightest colour at {:.1} and {:.1} % of full scale less the dark, {:.1} µm above focus, {:.1} s: {:.2} % of its sites moved with the slide; the blank field's worst cell of red, green and blue {} off its mean after it, {} before.",
         100.0 * r.levels[0],
         100.0 * r.levels[1],
         r.defocus_um,

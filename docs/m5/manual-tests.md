@@ -338,12 +338,12 @@ The camera attached to WSL and the kit under `~/sdk/tucam` (P5.01c); a way to da
 cargo xtask app --config configs/instrument.toml --port 8311
 ```
 
-Open `http://localhost:8311`, fit an objective in Control, set the live view's exposure so a blank slide is about half of full scale, and open Settings → Calibration:
+Open `http://localhost:8311`, fit an objective in Control, set the live view's exposure so a blank slide's brightest colour, green on the MIChrome 20, is about two thirds of full scale, and open Settings → Calibration:
 
 - [ ] The dark's step asks for the light off or the lens capped. Run with the lamp still on: refused, saying the dark's share of full scale above the black level, and to switch the light off or cap the lens. Nothing kept.
 - [ ] The lamp off or the lens capped, *Run*: kept, a version made; its report gives the black level, 0 on the MIChrome 20, the offset measured, and each mode's dark at 16 bits.
-- [ ] The light on again, the blank slide: the flat's step asks for a first place, then the slide moved by hand. At an exposure that puts the field under 40 %, or over 80 %, of full scale, refused, saying which way to change it.
-- [ ] At about half of full scale, the first place is kept without a version, and the step asks for the second; the slide moved a few millimetres, *Take the second place* makes the flat and its version; its report gives both places' levels, the share of sites that moved, and the field's worst 32 × 32 cell with it and without.
+- [ ] The light on again, the blank slide: the flat's step asks for a first place, then the slide moved by hand. At an exposure that puts the field's brightest colour under 40 %, or over 80 %, of full scale, or saturates it, refused, saying which colour and which way to change it.
+- [ ] At about two thirds of full scale, the first place is kept without a version, and the step asks for the second; the slide moved a few millimetres, *Take the second place* makes the flat and its version, or, if more than 5 % of the field moved with the slide, refuses it and asks for the slide cleaned; its report gives both places' levels, the share of sites that moved, and the field's worst 32 × 32 cell with it and without.
 - [ ] The live view calibrated with that version is even across the field within 3 %: the flat report's `uniformity.corrected`, each colour's worst cell against its mean.
 
 And on the virtual instrument, without the camera:

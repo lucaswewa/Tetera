@@ -390,9 +390,9 @@ impl CalibrationThing {
                     if second {
                         "Move the slide a few millimetres, the field still blank, and take the flat's second place."
                     } else if parts.instrument.stage_moves_the_slide() {
-                        "The blank field: no slide, or clear glass, at 40 to 80 % of full scale. The dark first, at this exposure."
+                        "The blank field: no slide, or clear glass, its brightest colour at 40 to 80 % of full scale. The dark first, at this exposure."
                     } else {
-                        "A clean blank slide, the light on, at 40 to 80 % of full scale; then moved by hand for a second place. The dark first, at this exposure."
+                        "A clean blank slide, the light on, its brightest colour at 40 to 80 % of full scale; then moved by hand for a second place. The dark first, at this exposure."
                     },
                     has(|s| s.flat.is_some()),
                 )

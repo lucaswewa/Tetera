@@ -15,8 +15,8 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P5.03b′ | Frames checked | Done | [P5.03b′](P5.03b2-frames-checked.md) |
 | P5.03c | The camera unplugged, as the SDK sees it | Done | [P5.03c](P5.03c-the-camera-unplugged.md) |
 | P5.03c′ | Reconnecting | Done | [P5.03c′](P5.03c2-reconnecting.md) |
-| P5.03c″ | The real camera in the server, and Checkpoint H | In review | [P5.03c″](P5.03c3-the-real-camera-in-the-server.md) |
-| P5.04a | Darks and flats on the real camera | Not started | |
+| P5.03c″ | The real camera in the server, and Checkpoint H | Done | [P5.03c″](P5.03c3-the-real-camera-in-the-server.md) |
+| P5.04a | Darks and flats on the real camera | In review | [P5.04a](P5.04a-darks-and-flats.md) |
 | P5.04b | The pixel size from a checkerboard | Not started | |
 | P5.06a | The raw path and the preview at the camera's rate | Not started | |
 | P5.06b | The GPU, memory and several clients | Not started | |

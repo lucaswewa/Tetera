@@ -322,6 +322,28 @@ fn the_default_darks_are_the_live_views_and_each_mode_at_its_deepest_bits_each_o
         ..b.camera.config()
     };
     assert_eq!(made(&whole), [(0, 12), (1, 12), (2, 12)]);
+    // The live view a region of the sensor: its own dark that region, each mode's the whole.
+    let cut = CameraConfig {
+        roi: Some(tetera_core::Rect::new(0, 0, 32, 32)),
+        ..whole
+    };
+    assert_eq!(made(&cut), [(0, 12), (0, 12), (1, 12), (2, 12)]);
+    let result = master_dark(
+        &b.rig(),
+        &DarkRequest {
+            frames: Some(1),
+            configurations: None,
+        },
+        &mut quiet,
+    )
+    .unwrap();
+    let sizes: Vec<(u32, u32)> = result
+        .darks
+        .iter()
+        .map(|d| (d.mosaic.layout().width, d.mosaic.layout().height))
+        .collect();
+    assert_eq!(sizes[0], (32, 32));
+    assert_eq!(sizes[1], (96, 64), "{sizes:?}");
 }
 
 #[test]
@@ -370,8 +392,11 @@ fn a_master_flat_evens_the_blank_field_to_within_one_percent() {
     );
     assert_eq!(FlatField::new(&result.master).unwrap(), result.flat);
     assert!(r.level > FLAT_LEVEL.0 && r.level < FLAT_LEVEL.1, "{r:?}");
+    // Each place's brightest colour, at or above the mean of them all, and alike.
     assert!(
-        r.levels.iter().all(|l| (l / r.level - 1.0).abs() < 0.01),
+        r.levels
+            .iter()
+            .all(|l| *l >= r.level && *l < FLAT_LEVEL.1 && (l / r.levels[0] - 1.0).abs() < 0.01),
         "{r:?}"
     );
     assert!(
@@ -880,6 +905,31 @@ fn a_flats_first_frame_less_its_dark_is_lit_from_two_fifths_to_four_fifths_and_b
     let refused = level_check(&saturated(11, 4_075), &dark).unwrap_err();
     assert!(refused.message().contains("saturated"), "{refused}");
     assert!(level_check(&saturated(11, 4_074), &dark).is_ok());
+    // Its brightest colour judged, as the MIChrome 20's lamp gives green four times red: the
+    // RGGB mosaic's greens at 3,377 over 1,000 elsewhere, a mean of 52 %, too bright for
+    // green; and at 1,738, red and blue at 300, a mean of 25 %, enough.
+    let greens = |g: u16, other: u16| {
+        mosaic_of(
+            100,
+            100,
+            move |x, y| if (x + y) % 2 == 1 { g } else { other },
+        )
+    };
+    let high = level_check(&greens(3_377, 1_000), &dark).unwrap_err();
+    assert!(
+        high.message()
+            .contains("brightest colour, green, at 80.0 % of full scale")
+            && high.message().contains("lower the exposure"),
+        "{high}"
+    );
+    assert!(level_check(&greens(1_738, 300), &dark).is_ok());
+    let blue = mosaic_of(
+        100,
+        100,
+        |x, y| if x % 2 == 1 && y % 2 == 1 { 1_000 } else { 200 },
+    );
+    let low = level_check(&blue, &dark).unwrap_err();
+    assert!(low.message().contains("colour, blue, at 22.0 %"), "{low}");
 }
 
 #[test]
@@ -898,6 +948,11 @@ fn a_darks_frame_may_be_a_hundredth_of_full_scale_above_its_black_level() {
         0.0
     );
     assert!(dark_check(&mosaic_of(8, 8, |_, _| 90), &meta).unwrap() < 0.0);
+    // A hundredth exactly, above a black level of 0: 4,095 counts over 100 sites.
+    let at = |fives: u32| mosaic_of(10, 10, move |x, y| if y * 10 + x < fives { 40 } else { 41 });
+    let zero = FrameMeta::default();
+    assert_eq!(dark_check(&at(5), &zero).unwrap(), 0.01);
+    assert!(dark_check(&at(4), &zero).is_err());
 }
 
 /// A flat's place of `width` × `height` sites, each `value(x, y)` above its dark, at 15 ms
@@ -947,7 +1002,9 @@ fn two_places_leave_out_the_dust_that_moved_with_the_slide_and_keep_the_optics()
     };
     let (first, second) = (at(20), at(40));
     let (out, moved) = combine(&first, &second).unwrap();
-    assert!((moved - 32.0 / 4_096.0).abs() < 1e-12, "{moved}");
+    // Each dust's 2 × 2 sites of each colour darken the 4 × 4 neighbourhoods that hold all
+    // four by 3 tenths of 4 in 25, 4.8 %; those that hold two, 2.4 %, are let be.
+    assert!((moved - 2.0 * 64.0 / 4_096.0).abs() < 1e-12, "{moved}");
     let site = |x: u32, y: u32| out[(y * 64 + x) as usize] / field(x, y);
     for (x, y) in [(21, 21), (41, 41), (30, 30), (60, 2)] {
         assert!(
@@ -964,6 +1021,22 @@ fn two_places_leave_out_the_dust_that_moved_with_the_slide_and_keep_the_optics()
         same.iter()
             .zip(&first.less)
             .all(|(s, f)| (s - f).abs() < 1e-9)
+    );
+    // An odd width, each colour at its own level: the same place twice, given back.
+    let odd = place_of(35, 21, |x, y| {
+        let colour = match (x % 2, y % 2) {
+            (0, 0) => 300.0,
+            (1, 1) => 100.0,
+            _ => 200.0,
+        };
+        colour + f64::from(x + y)
+    });
+    let (back, none) = combine(&odd, &odd).unwrap();
+    assert_eq!(none, 0.0);
+    assert!(
+        back.iter()
+            .zip(&odd.less)
+            .all(|(b, o)| (b - o).abs() < 1e-9)
     );
 }
 
@@ -1004,6 +1077,70 @@ fn two_places_are_refused_when_the_light_or_the_camera_changed_or_too_much_moved
     });
     let refused = combine(&no_blue, &no_blue).unwrap_err();
     assert!(refused.message().contains("no blue"), "{refused}");
+    // Blue at one place and not the other, either way round.
+    for (a, b) in [(&no_blue, &first), (&first, &no_blue)] {
+        let refused = combine(a, b).unwrap_err();
+        assert!(refused.message().contains("no blue"), "{refused}");
+    }
+}
+
+#[test]
+fn two_places_may_differ_in_light_by_a_twentieth_and_move_over_a_twentieth_of_the_field() {
+    // 105 counts against 100: a twentieth exactly, allowed; a count more, not.
+    let flat = |v: f64| place_of(36, 20, move |_, _| v);
+    assert!(combine(&flat(100.0), &flat(105.0)).is_ok());
+    assert!(combine(&flat(100.0), &flat(95.0)).is_ok());
+    let refused = combine(&flat(100.0), &flat(105.01)).unwrap_err();
+    assert!(refused.message().contains("light changed"), "{refused}");
+    // Dust on the top left 2 × 2 sites at the first place moves the neighbourhoods of 3 × 3
+    // sites of each colour, 36 of 720, a twentieth exactly: allowed. In 34 × 20, refused.
+    let dusty = |w: u32| place_of(w, 20, |x, y| if x < 2 && y < 2 { 0.0 } else { 100.0 });
+    let (_, moved) = combine(&dusty(36), &flat(100.0)).unwrap();
+    assert_eq!(moved, 0.05);
+    // The same at the bottom right corner, each colour's last column and row.
+    let far = place_of(36, 20, |x, y| if x >= 34 && y >= 18 { 0.0 } else { 100.0 });
+    let (_, moved) = combine(&far, &flat(100.0)).unwrap();
+    assert_eq!(moved, 0.05);
+    let clean = place_of(34, 20, |_, _| 100.0);
+    let refused = combine(&dusty(34), &clean).unwrap_err();
+    assert!(
+        refused.message().contains("5.3 % of the field moved"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_flats_two_places_noise_is_not_taken_for_dust() {
+    // Each site a few percent off at random at each place, as a dim colour's are on the
+    // MIChrome 20 after 16 frames (P5.04a): by site, a sixth of them differ by more than 3 %;
+    // by neighbourhood, none.
+    let noisy = |seed: u64| {
+        place_of(64, 64, move |x, y| {
+            let mut z = seed ^ (u64::from(y) << 32 | u64::from(x));
+            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            z ^= z >> 31;
+            let off = (z >> 11) as f64 / (1u64 << 53) as f64 * 0.05 - 0.025;
+            field(x, y) * (1.0 + off)
+        })
+    };
+    let (first, second) = (noisy(1), noisy(2));
+    let by_site = first
+        .less
+        .iter()
+        .zip(&second.less)
+        .filter(|(a, b)| (*a / *b - 1.0).abs() > MOVED)
+        .count() as f64
+        / 4_096.0;
+    assert!(by_site > 0.1, "{by_site}");
+    let (out, moved) = combine(&first, &second).unwrap();
+    assert_eq!(moved, 0.0);
+    // Their mean, not the brighter of the two.
+    assert!(
+        out.iter()
+            .zip(first.less.iter().zip(&second.less))
+            .all(|(o, (a, b))| (o / ((a + b) / 2.0) - 1.0).abs() < 1e-3)
+    );
 }
 
 #[test]

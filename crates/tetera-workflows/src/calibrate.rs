@@ -46,8 +46,9 @@ pub const DEFOCUS: f64 = 3.0;
 /// light left on, or a lens not capped, is far more (Q104, P5.04a).
 pub const DARK_LIMIT: f64 = 0.01;
 
-/// The flat's frames' mean less their dark, a share of full scale: within it, or the exposure
-/// or the light is changed first (P5.04a).
+/// The flat's brightest colour's mean less its dark, a share of full scale: within it, or the
+/// exposure or the light is changed first (P5.04a). The brightest, as a lamp's colours differ:
+/// beside the MIChrome 20, green four times red and five times blue.
 pub const FLAT_LEVEL: (f64, f64) = (0.4, 0.8);
 
 /// A site this near full scale is saturated, a share of it: the MIChrome 20's 16 bits stop
@@ -61,9 +62,14 @@ pub const SATURATED: f64 = 0.001;
 /// dust on the slide moves with it, dust on the optics doesn't (P5.04a).
 pub const SECOND_PLACE_UM: f64 = 1_000.0;
 
-/// How much a site may differ between a flat's two places, a share of its colour's mean,
-/// before it is taken for dust that moved with the slide.
+/// How much a site's neighbourhood may differ between a flat's two places, a share of its
+/// colour's mean, before it is taken for dust that moved with the slide.
 pub const MOVED: f64 = 0.03;
+
+/// A site's neighbourhood, for [`MOVED`]: the sites of its own colour this many either side,
+/// 5 × 5 of them. The camera's noise averages away over it, a few percent a frame at each
+/// site of a dim colour, and dust, many sites across, doesn't (P5.04a).
+pub const MOVED_SPAN: usize = 2;
 
 /// The share of the field that may move with the slide: more, and the slide is too dirty to
 /// flatten with.
@@ -500,7 +506,7 @@ pub struct FlatReport {
     pub z_um: f64,
     /// A new frame of the blank field, in focus, with and without it.
     pub uniformity: Uniformity,
-    /// Each place's frames' mean less the dark, a share of full scale (P5.04a).
+    /// Each place's brightest colour's mean less the dark, a share of full scale (P5.04a).
     pub levels: [f64; 2],
     /// The share of the field that moved with the slide between them, left out.
     pub moved: f64,
@@ -533,7 +539,7 @@ pub struct FlatPlace {
     pub config: CameraConfig,
     /// The frames averaged.
     pub frames: u32,
-    /// Their mean less the dark, a share of full scale.
+    /// Their brightest colour's mean less the dark, a share of full scale.
     pub level: f64,
     /// How far above focus they were taken, µm.
     pub defocus_um: f64,
@@ -618,7 +624,9 @@ fn at_place(
         .zip(dark.mosaic.sites())
         .map(|(v, d)| v - f64::from(*d))
         .collect();
-    let level = less.iter().sum::<f64>() / less.len() as f64 / f64::from(layout.max());
+    let (w, h) = (layout.width as usize, layout.height as usize);
+    let level =
+        brightest(&colour_means(&less, &layout, (0, w), (0, h))).1 / f64::from(layout.max());
     Ok(FlatPlace {
         less,
         layout,
@@ -704,33 +712,36 @@ pub fn master_flat(
     })
 }
 
-/// Refused unless a flat's first frame, less its master dark `dark`, is lit within
-/// `FLAT_LEVEL` of full scale, and few enough of its sites saturated; each refusal says what
-/// to change (P5.04a).
+/// Refused unless a flat's first frame, less its master dark `dark`, has its brightest colour
+/// lit within `FLAT_LEVEL` of full scale, and few enough of its sites saturated; each refusal
+/// says what to change (P5.04a).
 fn level_check(mosaic: &Mosaic, dark: &MasterDark) -> Result<()> {
     let sites = mosaic.sites();
-    let max = f64::from(mosaic.layout().max());
-    let less = sites
+    let layout = mosaic.layout();
+    let max = f64::from(layout.max());
+    let less: Vec<f64> = sites
         .iter()
         .zip(dark.mosaic.sites())
         .map(|(v, d)| f64::from(*v) - f64::from(*d))
-        .sum::<f64>();
-    let level = less / sites.len() as f64 / max;
-    let range = format!(
-        "a flat needs {:.0} to {:.0} %",
+        .collect();
+    let (w, h) = (layout.width as usize, layout.height as usize);
+    let (colour, mean) = brightest(&colour_means(&less, layout, (0, w), (0, h)));
+    let level = mean / max;
+    let said = format!(
+        "the blank field's brightest colour, {}, at {:.1} % of full scale, less its dark: a flat needs {:.0} to {:.0} %",
+        COLOURS[colour],
+        100.0 * level,
         100.0 * FLAT_LEVEL.0,
         100.0 * FLAT_LEVEL.1
     );
     if level < FLAT_LEVEL.0 {
         return Err(Error::invalid_argument(format!(
-            "the blank field at {:.1} % of full scale, less its dark: {range}; raise the exposure, or the light, first",
-            100.0 * level
+            "{said}; raise the exposure, or the light, first"
         )));
     }
     if level > FLAT_LEVEL.1 {
         return Err(Error::invalid_argument(format!(
-            "the blank field at {:.1} % of full scale, less its dark: {range}; lower the exposure, or the light, first",
-            100.0 * level
+            "{said}; lower the exposure, or the light, first"
         )));
     }
     let saturated = sites
@@ -748,11 +759,23 @@ fn level_check(mosaic: &Mosaic, dark: &MasterDark) -> Result<()> {
     Ok(())
 }
 
+/// The colours' names, red's, green's and blue's.
+const COLOURS: [&str; 3] = ["red", "green", "blue"];
+
+/// The brightest of the colours' `means`: which, and its mean.
+fn brightest(means: &[f64; 3]) -> (usize, f64) {
+    (0..3).fold((0, means[0]), |(c, m), k| {
+        if means[k] > m { (k, means[k]) } else { (c, m) }
+    })
+}
+
 /// The two places' frames as one (P5.04a): each colour's sites over its mean at each place;
-/// where they agree within [`MOVED`] of it, their mean, and where not, the brighter, as dust
-/// on the slide darkens only where it is; in the first place's counts. With the share of the sites
-/// that moved; refused if the camera was set otherwise, if the light changed between them, or
-/// if more than [`MOVED_MOST`] of the field moved.
+/// where a site's neighbourhood, [`MOVED_SPAN`] of its colour's sites either side, agrees
+/// within [`MOVED`] of it between them, their mean, and where not, the site at the place whose
+/// neighbourhood is the brighter, as dust on the slide darkens only where it is; in the first
+/// place's counts. With the share of the sites that moved; refused if the camera was set
+/// otherwise, if the light changed between them, or if more than [`MOVED_MOST`] of the field
+/// moved.
 pub fn combine(first: &FlatPlace, second: &FlatPlace) -> Result<(Vec<f64>, f64)> {
     let layout = first.layout;
     if second.layout != layout || second.config != first.config {
@@ -763,35 +786,37 @@ pub fn combine(first: &FlatPlace, second: &FlatPlace) -> Result<(Vec<f64>, f64)>
     let (w, h) = (layout.width as usize, layout.height as usize);
     let ones = colour_means(&first.less, &layout, (0, w), (0, h));
     let twos = colour_means(&second.less, &layout, (0, w), (0, h));
-    for (c, name) in ["red", "green", "blue"].iter().enumerate() {
+    for (c, name) in COLOURS.iter().enumerate() {
         if !(ones[c] > 0.0 && twos[c] > 0.0) {
             return Err(Error::invalid_argument(format!(
                 "the blank field has no {name} above its dark: a flat needs light in every colour"
             )));
         }
-        let change = twos[c] / ones[c] - 1.0;
-        if change.abs() > LIGHT_CHANGED {
+        if (twos[c] - ones[c]).abs() > LIGHT_CHANGED * ones[c] {
             return Err(Error::invalid_argument(format!(
                 "the light changed by {:+.1} % in {name} between the flat's two places, {:.0} % allowed: keep it as it is, and take the flat again",
-                100.0 * change,
+                100.0 * (twos[c] / ones[c] - 1.0),
                 100.0 * LIGHT_CHANGED
             )));
         }
     }
+    let over = |place: &FlatPlace, means: &[f64; 3]| -> Vec<f64> {
+        (0..w * h)
+            .map(|k| place.less[k] / means[colour_at(&layout, k % w, k / w)])
+            .collect()
+    };
+    let (a, b) = (over(first, &ones), over(second, &twos));
+    let (near_a, near_b) = (neighbourhoods(&a, w, h), neighbourhoods(&b, w, h));
     let mut moved = 0usize;
-    let mut out = Vec::with_capacity(first.less.len());
-    for y in 0..h {
-        for x in 0..w {
-            let (k, c) = (y * w + x, colour_at(&layout, x, y));
-            let (a, b) = (first.less[k] / ones[c], second.less[k] / twos[c]);
-            let one = if (a - b).abs() > MOVED {
-                moved += 1;
-                a.max(b)
-            } else {
-                (a + b) / 2.0
-            };
-            out.push(one * ones[c]);
-        }
+    let mut out = Vec::with_capacity(a.len());
+    for k in 0..a.len() {
+        let one = if (near_a[k] - near_b[k]).abs() > MOVED {
+            moved += 1;
+            if near_a[k] > near_b[k] { a[k] } else { b[k] }
+        } else {
+            (a[k] + b[k]) / 2.0
+        };
+        out.push(one * ones[colour_at(&layout, k % w, k / w)]);
     }
     let share = moved as f64 / out.len().max(1) as f64;
     if share > MOVED_MOST {
@@ -802,6 +827,35 @@ pub fn combine(first: &FlatPlace, second: &FlatPlace) -> Result<(Vec<f64>, f64)>
         )));
     }
     Ok((out, share))
+}
+
+/// Each site's neighbourhood's mean in `values`, `w` × `h` sites of a 2 × 2 mosaic: the sites
+/// of its own place in the mosaic, [`MOVED_SPAN`] of them either side, fewer at the edges.
+fn neighbourhoods(values: &[f64], w: usize, h: usize) -> Vec<f64> {
+    let mut out = vec![0.0; w * h];
+    for (oy, ox) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+        // This place's sites as their own plane, `pw` × `ph`, summed from its top left.
+        let (pw, ph) = ((w + 1 - ox) / 2, (h + 1 - oy) / 2);
+        let mut sums = vec![0.0; (pw + 1) * (ph + 1)];
+        for y in 0..ph {
+            let mut row = 0.0;
+            for x in 0..pw {
+                row += values[(2 * y + oy) * w + 2 * x + ox];
+                sums[(y + 1) * (pw + 1) + x + 1] = sums[y * (pw + 1) + x + 1] + row;
+            }
+        }
+        for y in 0..ph {
+            let (y0, y1) = (y.saturating_sub(MOVED_SPAN), (y + MOVED_SPAN + 1).min(ph));
+            for x in 0..pw {
+                let (x0, x1) = (x.saturating_sub(MOVED_SPAN), (x + MOVED_SPAN + 1).min(pw));
+                let sum =
+                    sums[y1 * (pw + 1) + x1] - sums[y0 * (pw + 1) + x1] - sums[y1 * (pw + 1) + x0]
+                        + sums[y0 * (pw + 1) + x0];
+                out[(2 * y + oy) * w + 2 * x + ox] = sum / ((y1 - y0) * (x1 - x0)) as f64;
+            }
+        }
+    }
+    out
 }
 
 /// Each colour's worst `CELL`-site cell against its mean over the frame, a share.
