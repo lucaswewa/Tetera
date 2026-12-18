@@ -32,6 +32,10 @@
 //!   session records when it changes; it opens again once the SDK restarts,
 //!   [`Sdk::restart`](sdk::Sdk::restart); [`unplug`], the steps of it, and
 //!   [`device::detach`], `usbipd detach`.
+//! - **Reconnecting** (P5.03c′): each camera's watch, a thread of its own, says it gone,
+//!   unplugged or silent, and back, the SDK restarted and the camera opened, set and configured
+//!   as it was, and streaming again into the same sink; refused while it is gone,
+//!   [`driver::watch`].
 
 pub mod capabilities;
 pub mod configure;

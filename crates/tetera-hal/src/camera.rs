@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 use tetera_core::frame::format::{BayerPattern, Binning};
-use tetera_core::{Error, ErrorKind, Frame, FrameLayout, PixelFormat, Rect, Result};
+use tetera_core::{Error, ErrorKind, Frame, FrameLayout, PixelFormat, Rect, Result, Timestamp};
 
 /// One of a camera's readout modes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -231,6 +231,20 @@ pub enum CameraEvent {
     },
     /// Streaming stopped: no frame comes after this.
     Stopped,
+    /// The camera has gone, unplugged or silent: refused to configure, start or snap until it
+    /// is back, which its driver looks for. A stream it ended says it stopped.
+    Disconnected {
+        /// When it was found gone.
+        since: Timestamp,
+        /// How.
+        message: String,
+    },
+    /// The camera is back, set and configured as it was: streaming again, if it was, into the
+    /// same sink, which a stream says as it starts.
+    Reconnected {
+        /// When it was back.
+        since: Timestamp,
+    },
     /// Something went wrong, out of any call.
     Error {
         /// Its kind.

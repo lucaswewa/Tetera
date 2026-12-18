@@ -90,6 +90,8 @@ struct State {
     restarts: u32,
     /// Restarts refused from now, as by an SDK that doesn't initialise again.
     refused_restarts: u32,
+    /// Another model plugged in in its place.
+    another: bool,
 }
 
 /// The made-up camera's frames: a capture's, each on its clock.
@@ -311,26 +313,7 @@ impl Made {
     /// gamma 200, red's gain 700, sharpness 60, gain 100, and a region read out.
     pub fn left() -> Self {
         let made = Made::michrome();
-        {
-            let mut state = made.state();
-            state.capabilities.get_mut(&c::RESOLUTION).unwrap().1 = 2;
-            state.capabilities.get_mut(&c::FLIP_HORIZONTAL).unwrap().1 = 1;
-            for (key, value) in [
-                ((p::GAMMA, 0), 200.0),
-                ((p::CHANNEL_GAIN, 1), 700.0),
-                ((p::SHARPNESS, 0), 60.0),
-                ((p::GAIN, 0), 100.0),
-            ] {
-                state.properties.get_mut(&key).unwrap().1 = value;
-            }
-            state.roi = Roi {
-                enabled: 1,
-                x: 0,
-                y: 0,
-                width: 912,
-                height: 608,
-            };
-        }
+        leave(&mut made.state());
         made
     }
 
@@ -360,11 +343,19 @@ impl Made {
         self.frames.changed.notify_all();
     }
 
-    /// Plugged in again, at another address.
+    /// Plugged in again, at another address, set as another program might leave it
+    /// ([`Made::left`]).
     pub fn plug(&self) {
         let mut state = self.state();
         state.unplugged = false;
         state.plugs += 1;
+        leave(&mut state);
+    }
+
+    /// Plugged in again, as [`Made::plug`], another model in its place.
+    pub fn plug_another(&self) {
+        self.plug();
+        self.state().another = true;
     }
 
     /// The next `restarts` restarts refused, as by an SDK that doesn't initialise again.
@@ -375,6 +366,11 @@ impl Made {
     /// How many times the SDK restarted.
     pub fn restarts(&self) -> u32 {
         self.state().restarts
+    }
+
+    /// How many frames it has lent.
+    pub fn lent(&self) -> u64 {
+        self.capture().lent
     }
 
     /// Its waits lend frames again.
@@ -610,6 +606,28 @@ fn not_offered(what: &str) -> Error {
     Error::not_found(format!("{what}: NOT_SUPPORT"))
 }
 
+/// The camera as another program might leave it, and the SDK put it back: in mode 2, mirrored,
+/// at gamma 200, red's gain 700, sharpness 60, gain 100, and a region read out.
+fn leave(state: &mut State) {
+    state.capabilities.get_mut(&c::RESOLUTION).unwrap().1 = 2;
+    state.capabilities.get_mut(&c::FLIP_HORIZONTAL).unwrap().1 = 1;
+    for (key, value) in [
+        ((p::GAMMA, 0), 200.0),
+        ((p::CHANNEL_GAIN, 1), 700.0),
+        ((p::SHARPNESS, 0), 60.0),
+        ((p::GAIN, 0), 100.0),
+    ] {
+        state.properties.get_mut(&key).unwrap().1 = value;
+    }
+    state.roi = Roi {
+        enabled: 1,
+        x: 0,
+        y: 0,
+        width: 912,
+        height: 608,
+    };
+}
+
 impl Sdk for Made {
     fn cameras(&self) -> u32 {
         self.state().found.unwrap_or(self.cameras)
@@ -678,6 +696,7 @@ impl Sdk for Made {
         self.check(camera)?;
         Ok(match id {
             crate::sdk::info::VENDOR => (i32::from(crate::sdk::VENDOR), String::new()),
+            crate::sdk::info::PRODUCT if self.state().another => (0xec0c, String::new()),
             crate::sdk::info::PRODUCT => (i32::from(crate::sdk::MICHROME_20), String::new()),
             _ => (0, String::new()),
         })

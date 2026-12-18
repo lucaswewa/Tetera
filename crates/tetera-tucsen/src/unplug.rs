@@ -1,5 +1,6 @@
-//! The camera unplugged while it streams, and found again (P5.03c): `cameras --unplug`'s steps,
-//! and its tests', on the camera unplugged by `usbipd detach`, or on a session of that.
+//! The camera unplugged while it streams, and found again, on the camera unplugged by `usbipd
+//! detach`, or on a session of that: by hand, `cameras --unplug`'s steps (P5.03c, [`run`]), and
+//! by the driver's watch, `stream --unplug`'s (P5.03c′, [`streamed`]).
 //!
 //! As P5.03c's survey found: the camera unplugged sends nothing, and the SDK says nothing, its
 //! wait holding until aborted, its old handle answering as if it were there; so the camera's
@@ -11,7 +12,7 @@ use crate::sdk::{Sdk, UsbAddress};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tetera_core::{Error, Result};
-use tetera_hal::camera::Camera;
+use tetera_hal::camera::{Camera, CameraEvent};
 use tetera_hal::contract::camera::channel_sink;
 
 /// How long the camera's device has to go, and then to come back, once it is unplugged.
@@ -96,7 +97,10 @@ pub fn run_with(
 ) -> Result<(Tucsen, Unplugged)> {
     // Its watchdog's silence past the camera's return, so only the stop ends its stream, and a
     // session of it makes the same calls however long it took.
-    let camera = camera.with_silence(patience.back * 2);
+    // Its own steps, not the driver's watch's (P5.03c′).
+    let camera = camera
+        .with_silence(patience.back * 2)
+        .with_reconnecting(false);
     let config = camera.config();
     let before = sdk
         .device()
@@ -178,6 +182,114 @@ pub fn run_with(
             first: first.unwrap_or_default(),
         },
     ))
+}
+
+/// What a stream did, its camera unplugged, found gone by the driver's watch and opened again.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Streamed {
+    /// Where it was plugged in, if the SDK can tell.
+    pub before: Option<UsbAddress>,
+    /// Where it came back, if the SDK can tell.
+    pub after: Option<UsbAddress>,
+    /// Frames that came once it was unplugged, before it was said gone.
+    pub late: usize,
+    /// From its last frame, when it was said gone.
+    pub said: Duration,
+    /// From its last frame, when its device came back, elsewhere, if the SDK can tell.
+    pub back: Option<Duration>,
+    /// From its device's coming back, or its being said gone, when it was said back.
+    pub reconnected: Duration,
+    /// From its being said back, when its first frame came again, into the same sink.
+    pub first: Duration,
+}
+
+/// `camera`, opened through `sdk` and configured, streams `frames` frames; `unplug` unplugs it;
+/// the driver's watch says it gone, and back, and it streams `frames` more into the same sink,
+/// then stops. What it did, said gone and back, streaming again, within [`BACK`].
+pub fn streamed(
+    sdk: &Arc<dyn Sdk>,
+    camera: &Tucsen,
+    frames: u32,
+    unplug: impl FnOnce() -> Result<()>,
+) -> Result<Streamed> {
+    streamed_with(sdk, camera, frames, Patience::default(), unplug)
+}
+
+/// As [`streamed`], within `patience`'s [`Patience::back`].
+pub fn streamed_with(
+    sdk: &Arc<dyn Sdk>,
+    camera: &Tucsen,
+    frames: u32,
+    patience: Patience,
+    unplug: impl FnOnce() -> Result<()>,
+) -> Result<Streamed> {
+    let events = camera.subscribe();
+    let (sink, got) = channel_sink();
+    camera.start(sink)?;
+    let next = || {
+        got.recv_timeout(FRAME)
+            .map_err(|_| Error::timeout(format!("the camera sent no frame in {FRAME:?}")))
+    };
+    for _ in 0..frames {
+        next()?;
+    }
+    let mut last = Instant::now();
+    let before = sdk.device();
+    unplug()?;
+    let start = Instant::now();
+    let (mut late, mut said, mut back, mut again) = (0, None, None, None);
+    let first = 'watched: loop {
+        if start.elapsed() > patience.back {
+            return Err(Error::timeout(format!(
+                "the camera wasn't said gone and back, streaming again, in {:?}",
+                patience.back
+            )));
+        }
+        for event in events.try_iter() {
+            match event {
+                CameraEvent::Disconnected { .. } => said = said.or(Some(last.elapsed())),
+                CameraEvent::Reconnected { .. } => again = Some(Instant::now()),
+                _ => {}
+            }
+        }
+        if let (Some(_), None, Some(device)) = (said, back, sdk.device())
+            && Some(device) != before
+        {
+            back = Some(last.elapsed());
+        }
+        while got.try_recv().is_ok() {
+            match again {
+                Some(again) => break 'watched again.elapsed(),
+                None if said.is_none() => {
+                    late += 1;
+                    last = Instant::now();
+                }
+                None => {}
+            }
+        }
+        std::thread::sleep(LOOK);
+    };
+    let (said, again) = match (said, again) {
+        (Some(said), Some(again)) => (said, again),
+        _ => unreachable!("a frame after the camera was said back"),
+    };
+    for _ in 1..frames {
+        next()?;
+    }
+    camera.stop()?;
+    let reconnected = match back {
+        Some(back) => again.duration_since(last + back),
+        None => again.duration_since(last + said),
+    };
+    Ok(Streamed {
+        before,
+        after: sdk.device(),
+        late,
+        said,
+        back,
+        reconnected,
+        first,
+    })
 }
 
 #[cfg(test)]

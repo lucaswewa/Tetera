@@ -12,6 +12,10 @@
 //!   unless said.
 //! - `--frames N`, or `--seconds S`: how long each run streams, 10 s unless said.
 //! - `--each`: a run in each mode at each depth, the whole frame.
+//! - `--unplug` (P5.03c′): the camera unplugged by `usbipd detach` while it streams, `--frames
+//!   N` before and after, 20 unless said: when the driver said it gone, when its device came
+//!   back, when the driver said it back, and when its first frame came again, into the same
+//!   sink.
 //! - `--record PATH`: the session, its calls and answers, written to `PATH`.
 //! - `--replay PATH`: the session at `PATH` played back, without the camera, with the options
 //!   it was recorded with; by frames, as a replay holds once its frames are spent.
@@ -27,11 +31,16 @@ use tetera_core::{Error, Rect, Result};
 use tetera_hal::camera::{Camera, CameraConfig};
 use tetera_hal::contract::camera::channel_sink;
 use tetera_tucsen::capabilities;
+use tetera_tucsen::device;
 use tetera_tucsen::driver::Tucsen;
 use tetera_tucsen::kit::Kit;
 use tetera_tucsen::measure::{self, Tally};
 use tetera_tucsen::sdk::{self, Sdk};
 use tetera_tucsen::session::{Recorder, Replay};
+use tetera_tucsen::unplug::{self, Streamed};
+
+/// Frames streamed before and after the camera is unplugged, unless `--frames` says.
+const UNPLUG_FRAMES: u64 = 20;
 
 /// The example's options.
 #[derive(Debug, Clone, Default)]
@@ -47,6 +56,7 @@ struct Options {
     frames: Option<u64>,
     seconds: Option<f64>,
     each: bool,
+    unplug: bool,
 }
 
 impl Options {
@@ -71,11 +81,12 @@ impl Options {
                 "--frames" => options.frames = Some(number(arg, value()?)?),
                 "--seconds" => options.seconds = Some(number(arg, value()?)?),
                 "--each" => options.each = true,
+                "--unplug" => options.unplug = true,
                 other => {
                     return Err(Error::invalid_argument(format!(
                         "no option {other}: --mode N, --bits N, --exposure MS, --gain G, --roi \
-                         X,Y,WIDTH,HEIGHT, --frames N, --seconds S, --each, --record PATH, \
-                         --replay PATH or --smoke"
+                         X,Y,WIDTH,HEIGHT, --frames N, --seconds S, --each, --unplug, --record \
+                         PATH, --replay PATH or --smoke"
                     )));
                 }
             }
@@ -100,6 +111,12 @@ impl Options {
             return Err(Error::invalid_argument(
                 "--each runs every mode at each depth, the whole frame: not with --mode, --bits \
                  or --roi",
+            ));
+        }
+        if options.unplug && (options.each || options.seconds.is_some() || options.smoke) {
+            return Err(Error::invalid_argument(
+                "--unplug streams --frames N before and after: not with --each, --seconds or \
+                 --smoke",
             ));
         }
         if options.record.is_some() && options.replay.is_some() {
@@ -271,6 +288,30 @@ fn line(camera: &Tucsen, config: &CameraConfig, tally: &Tally, first: f64) -> St
     )
 }
 
+/// What a stream unplugged did.
+fn unplugged(frames: u32, s: &Streamed) -> String {
+    let at = |device: Option<tetera_tucsen::sdk::UsbAddress>| match device {
+        Some(d) => format!("bus {} address {}", d.bus, d.address),
+        None => "a device the SDK can't tell".into(),
+    };
+    let back = match s.back {
+        Some(back) => format!("its device came back {} ms after it", back.as_millis()),
+        None => "when its device came back the SDK can't tell".into(),
+    };
+    format!(
+        "Streamed {frames} frames, then unplugged: {} frame(s) came after; from its last frame, \
+         the driver said it gone in {} ms, and {back}, from {} to {}; the driver said it back \
+         {} ms after that, and its first frame came again, into the same sink, {} ms after that; \
+         {frames} frames streamed again.",
+        s.late,
+        s.said.as_millis(),
+        at(s.before),
+        at(s.after),
+        s.reconnected.as_millis(),
+        s.first.as_millis(),
+    )
+}
+
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut options = Options::parse(&args)?;
@@ -324,9 +365,21 @@ fn main() -> Result<()> {
         }
     };
 
-    let camera = Tucsen::open(sdk, 0)?;
+    let camera = Tucsen::open(sdk.clone(), 0)?;
     println!("{}, opened.", camera.model());
     for config in options.runs(&camera, camera.config())? {
+        if options.unplug {
+            camera.configure(&config)?;
+            let frames = options.frames.unwrap_or(UNPLUG_FRAMES);
+            let frames = u32::try_from(frames).unwrap_or(u32::MAX);
+            let live = options.replay.is_none();
+            let s = unplug::streamed(&sdk, &camera, frames, || match live {
+                true => device::detach(),
+                false => Ok(()),
+            })?;
+            println!("{}", unplugged(frames, &s));
+            continue;
+        }
         let (tally, first) = run(&camera, &config, &options)?;
         println!("{}", line(&camera, &config, &tally, first));
     }

@@ -45,7 +45,9 @@ fn opened() -> (Arc<Made>, Tucsen) {
     let camera = Tucsen::open(made.clone(), 0)
         .unwrap()
         .with_clock(made.frames.clock.clone())
-        .with_pool(4);
+        .with_pool(4)
+        // The stream's own checks, not the watch's (P5.03c′).
+        .with_reconnecting(false);
     camera.configure(&small(&camera, 8)).unwrap();
     (made, camera)
 }

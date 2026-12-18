@@ -62,7 +62,8 @@ fn each_mode_at_each_depth_configures_and_reads_back() {
             assert_eq!(made.value(BIT_DEPTH), Some(f64::from(bit_depth)));
             assert_eq!(made.roi_now().enabled, 0);
             // 10 ms, to the nearest row's time.
-            let row = camera.capabilities().ranges(mode.id, bit_depth).unwrap();
+            let capabilities = camera.capabilities();
+            let row = capabilities.ranges(mode.id, bit_depth).unwrap();
             let row = row.exposure_ms.step;
             assert!((exposure(&made) - 10.0).abs() <= row / 2.0, "{mode:?}");
             assert_eq!(made.value(GAIN), Some(0.0));

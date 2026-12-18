@@ -82,3 +82,70 @@ fn the_camera_unplugged_goes_comes_back_elsewhere_and_opens_once_the_sdk_restart
         );
     });
 }
+
+#[test]
+fn the_driver_says_the_camera_gone_and_back_and_streams_again_on_the_session() {
+    within(|| {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sessions/unplugged.jsonl");
+        let replay = Arc::new(Replay::load(&path).unwrap());
+        let sdk: Arc<dyn Sdk> = replay.clone();
+        let camera = Tucsen::open(sdk.clone(), 0).unwrap();
+        camera.configure(&configured(camera.config())).unwrap();
+        let s = unplug::streamed(&sdk, &camera, 20, || Ok(())).unwrap();
+        assert_eq!(
+            (s.before, s.after),
+            (Some(at(6)), Some(at(7))),
+            "back at another address"
+        );
+        // As recorded: its device gone 122 ms after its last frame, back 2.4 s after.
+        assert!(s.said >= Duration::from_millis(100), "{s:?}");
+        assert!(s.back >= Some(Duration::from_millis(2_300)), "{s:?}");
+        // Opened again at once, its answers replayed.
+        assert!(s.reconnected < Duration::from_secs(1), "{s:?}");
+        assert_eq!(
+            camera.config(),
+            configured(camera.config()),
+            "set as it was"
+        );
+        drop(camera);
+        assert!(
+            replay.finished(),
+            "every call made, in the recording's order"
+        );
+    });
+}
+
+#[test]
+fn the_driver_says_the_camera_gone_and_back_and_streams_again_on_the_camera() {
+    if !enabled() {
+        return;
+    }
+    let _camera = camera();
+    within(|| {
+        let scratch = Scratch::new("reconnected");
+        let kit: Arc<dyn Sdk> = Kit::shared(&sdk::locate_from_env().unwrap(), &scratch.0).unwrap();
+        let camera = Tucsen::open(kit.clone(), 0).unwrap();
+        camera.configure(&configured(camera.config())).unwrap();
+        let s = unplug::streamed(&kit, &camera, 20, device::detach).unwrap();
+        println!("{s:?}");
+        assert_ne!(s.after, s.before, "back at another address");
+        assert!(
+            s.said <= Duration::from_secs(2),
+            "said gone within 2 s: {s:?}"
+        );
+        assert!(
+            s.reconnected + s.first <= Duration::from_secs(10),
+            "streaming again within 10 s of its device's coming back: {s:?}"
+        );
+        assert_eq!(
+            camera.config(),
+            configured(camera.config()),
+            "set as it was"
+        );
+    });
+}
+
+/// The camera's device, at `address` on bus 2, as recorded.
+fn at(address: u32) -> tetera_tucsen::sdk::UsbAddress {
+    tetera_tucsen::sdk::UsbAddress { bus: 2, address }
+}
