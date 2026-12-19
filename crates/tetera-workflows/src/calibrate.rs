@@ -42,8 +42,42 @@ pub const FRAMES: u32 = 16;
 /// glass blurs away.
 pub const DEFOCUS: f64 = 3.0;
 
-/// The flat's frames' mean, a share of full scale: within it, or the exposure is changed first.
-pub const FLAT_LEVEL: (f64, f64) = (0.1, 0.9);
+/// How far above its camera's black level a dark's frame may be, a share of full scale: a
+/// light left on, or a lens not capped, is far more (Q104, P5.04a).
+pub const DARK_LIMIT: f64 = 0.01;
+
+/// The flat's brightest colour's mean less its dark, a share of full scale: within it, or the
+/// exposure or the light is changed first (P5.04a). The brightest, as a lamp's colours differ:
+/// beside the MIChrome 20, green four times red and five times blue.
+pub const FLAT_LEVEL: (f64, f64) = (0.4, 0.8);
+
+/// A site this near full scale is saturated, a share of it: the MIChrome 20's 16 bits stop
+/// short of their last count (P5.03b′).
+pub const SATURATION: f64 = 0.995;
+
+/// The share of a flat's frame's sites that may be saturated.
+pub const SATURATED: f64 = 0.001;
+
+/// How far the stage moves the slide for a flat's second place, along x, µm, when it can:
+/// dust on the slide moves with it, dust on the optics doesn't (P5.04a).
+pub const SECOND_PLACE_UM: f64 = 1_000.0;
+
+/// How much a site's neighbourhood may differ between a flat's two places, a share of its
+/// colour's mean, before it is taken for dust that moved with the slide.
+pub const MOVED: f64 = 0.03;
+
+/// A site's neighbourhood, for [`MOVED`]: the sites of its own colour this many either side,
+/// 5 × 5 of them. The camera's noise averages away over it, a few percent a frame at each
+/// site of a dim colour, and dust, many sites across, doesn't (P5.04a).
+pub const MOVED_SPAN: usize = 2;
+
+/// The share of the field that may move with the slide: more, and the slide is too dirty to
+/// flatten with.
+pub const MOVED_MOST: f64 = 0.05;
+
+/// How much a colour's level may differ between a flat's two places, a share: more, and the
+/// light changed between them.
+pub const LIGHT_CHANGED: f64 = 0.05;
 
 /// The cells a flat's uniformity is judged over, sites each way.
 pub const CELL: usize = 32;
@@ -269,9 +303,9 @@ pub struct DarkRequest {
     /// Frames averaged: 16 when not given.
     pub frames: Option<u32>,
     /// The camera's configurations, a master of each: when not given, the live view's, and
-    /// each of the camera's modes' at 12 bits at the live view's exposure and gain, the whole
-    /// sensor first, so that a workflow's frame, binned or not, has its dark (P3.09a); each
-    /// once.
+    /// each of the camera's modes' at its deepest bits at the live view's exposure and gain,
+    /// the whole sensor first, so that a workflow's frame, binned or not, has its dark
+    /// (P3.09a, P5.04a); each once.
     pub configurations: Option<Vec<CameraConfig>>,
 }
 
@@ -292,6 +326,13 @@ pub struct DarkReport {
     pub sigma: f64,
     /// The hot pixels it found, 10 σ or more above the median: column and row.
     pub hot: Vec<[u32; 2]>,
+    /// The black level its camera says its frames have, counts.
+    pub black: f64,
+    /// Its median less that: the black level's offset measured, not assumed (P5.04a), counts.
+    pub offset: f64,
+    /// Its first frame's mean above the black level, a share of full scale: under
+    /// [`DARK_LIMIT`], or it was refused.
+    pub level: f64,
 }
 
 /// The master darks, and what each found.
@@ -306,7 +347,9 @@ pub struct DarkResult {
 }
 
 /// Master darks: each configuration's frames with the light off, averaged. The light is
-/// turned back as it was, whatever happens.
+/// turned back as it was, whatever happens. A light set by hand is only told, so each
+/// configuration's first frame is checked against the camera's black level, and refused if it
+/// is lit (Q104).
 pub fn master_dark(
     rig: &CalibrationRig<'_>,
     request: &DarkRequest,
@@ -321,14 +364,15 @@ pub fn master_dark(
     )?;
     let taken = rig.stopped(|live| {
         let configurations = request.configurations.clone().unwrap_or_else(|| {
-            let modes = rig.camera.capabilities().modes;
-            let deep = modes.iter().filter(|m| m.bit_depths.contains(&12));
-            let each = deep.map(|m| CameraConfig {
-                mode: m.id,
-                bit_depth: 12,
-                roi: None,
-                binning: Default::default(),
-                ..live.clone()
+            let capabilities = rig.camera.capabilities();
+            let each = capabilities.modes.iter().filter_map(|m| {
+                Some(CameraConfig {
+                    mode: m.id,
+                    bit_depth: capabilities.deepest(m.id).ok()?,
+                    roi: None,
+                    binning: Default::default(),
+                    ..live.clone()
+                })
             });
             // The live view's may be one of them already: a master of each once.
             std::iter::once(live.clone())
@@ -341,16 +385,25 @@ pub fn master_dark(
         for (i, config) in configurations.iter().enumerate() {
             rig.camera.configure(config)?;
             let done = i as f64 * f64::from(n);
+            let mut level = None;
             let (mean, layout, meta) = mean_of(
                 n,
                 || {
                     let frame = rig.camera.snap(SNAP)?;
-                    Ok((Mosaic::from_frame(&frame)?, frame.meta().clone()))
+                    let mosaic = Mosaic::from_frame(&frame)?;
+                    if level.is_none() {
+                        level = Some(dark_check(&mosaic, frame.meta())?);
+                    }
+                    Ok((mosaic, frame.meta().clone()))
                 },
                 &mut |k| step((done + f64::from(k)) / total, "a dark frame"),
             )?;
             let mosaic = rounded(&mean, layout)?;
-            reports.push(dark_report(config, n, &mosaic));
+            let mut report = dark_report(config, n, &mosaic);
+            report.black = f64::from(meta.black_level);
+            report.offset = report.median - report.black;
+            report.level = level.unwrap_or_default();
+            reports.push(report);
             darks.push(MasterDark {
                 exposure: meta.exposure,
                 gain: meta.gain,
@@ -369,6 +422,22 @@ pub fn master_dark(
         reports,
         seconds: began.elapsed().as_secs_f64(),
     })
+}
+
+/// A dark's frame's mean above the black level `meta` says, a share of full scale; refused
+/// over [`DARK_LIMIT`], as the light is on or the lens open.
+fn dark_check(mosaic: &Mosaic, meta: &FrameMeta) -> Result<f64> {
+    let sites = mosaic.sites();
+    let mean = sites.iter().map(|v| f64::from(*v)).sum::<f64>() / sites.len().max(1) as f64;
+    let level = (mean - f64::from(meta.black_level)) / f64::from(mosaic.layout().max());
+    if level > DARK_LIMIT {
+        return Err(Error::invalid_argument(format!(
+            "the dark at {:.1} % of full scale above the camera's black level: a dark is under {:.0} %; switch the light off, or cap the lens, and take it again",
+            100.0 * level,
+            100.0 * DARK_LIMIT
+        )));
+    }
+    Ok(level)
 }
 
 /// What a master dark says of itself.
@@ -396,6 +465,9 @@ fn dark_report(config: &CameraConfig, frames: u32, mosaic: &Mosaic) -> DarkRepor
         median,
         sigma,
         hot,
+        black: 0.0,
+        offset: median,
+        level: 0.0,
     }
 }
 
@@ -434,6 +506,12 @@ pub struct FlatReport {
     pub z_um: f64,
     /// A new frame of the blank field, in focus, with and without it.
     pub uniformity: Uniformity,
+    /// Each place's brightest colour's mean less the dark, a share of full scale (P5.04a).
+    pub levels: [f64; 2],
+    /// The share of the field that moved with the slide between them, left out.
+    pub moved: f64,
+    /// Whether the person moved the slide, rather than the stage.
+    pub by_hand: bool,
 }
 
 /// A master flat, and what it found.
@@ -449,18 +527,53 @@ pub struct FlatResult {
     pub seconds: f64,
 }
 
-/// A master flat on the blank field, the user's to load: the focus moved up, frames averaged
-/// less their master dark from `darks`, and the focus back; then a new frame in focus judged
-/// with it and without.
-pub fn master_flat(
+/// A flat's frames at one place, less their dark (P5.04a): its master when combined with
+/// another place's.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FlatPlace {
+    /// The frames' mean less the dark, site by site.
+    pub less: Vec<f64>,
+    /// Their layout.
+    pub layout: MosaicLayout,
+    /// The camera's configuration they were taken at.
+    pub config: CameraConfig,
+    /// The frames averaged.
+    pub frames: u32,
+    /// Their brightest colour's mean less the dark, a share of full scale.
+    pub level: f64,
+    /// How far above focus they were taken, µm.
+    pub defocus_um: f64,
+    /// The stage's z they were taken at, µm.
+    pub z_um: f64,
+}
+
+/// Where a flat's second place comes from (P5.04a).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Second {
+    /// The stage moves the slide by `[dx, dy]` µm, and back: the simulator's camera's, or a
+    /// stage that carries the slide.
+    Stage([f64; 2]),
+    /// The person moved the slide since this, its first place, was taken.
+    Moved(Box<FlatPlace>),
+}
+
+/// A flat's frames at the place the slide is now: the focus moved up `request`'s depths of
+/// field, its frames averaged, the first checked for its level and saturation, less their
+/// master dark from `darks`, and the focus back.
+pub fn flat_place(
     rig: &CalibrationRig<'_>,
     request: &FlatRequest,
     darks: &DarkLibrary,
     step: &mut dyn FnMut(f64, &str) -> Result<()>,
-) -> Result<FlatResult> {
-    let began = Instant::now();
+) -> Result<FlatPlace> {
+    let (n, defocus_um) = flat_asked(rig, request)?;
+    rig.stopped(|config| at_place(rig, config, n, defocus_um, darks, step))
+}
+
+/// The frames a flat averages, and how far above focus, µm: refused without an objective or
+/// for a defocus below 0.
+fn flat_asked(rig: &CalibrationRig<'_>, request: &FlatRequest) -> Result<(u32, f64)> {
     let objective = rig.objective("a master flat")?;
-    let n = request.frames.unwrap_or(FRAMES);
     let depths = request.defocus.unwrap_or(DEFOCUS);
     if !(depths.is_finite() && depths >= 0.0) {
         return Err(Error::invalid_argument(format!(
@@ -473,73 +586,276 @@ pub fn master_flat(
             objective.numerical_aperture,
             rig.sensor_pixel_um,
         );
-    rig.stopped(|config| {
-        let focus = rig.stage.reading()?.position;
-        let above = StagePos::new(focus.x, focus.y, Um(focus.z.um() + defocus_um));
-        let taken = rig.go(above).and_then(|_| {
-            let mut checked = false;
-            mean_of(
-                n,
-                || {
-                    let (mosaic, meta) = rig.settled()?;
-                    if !checked {
-                        level_check(&mosaic)?;
-                        checked = true;
-                    }
-                    Ok((mosaic, meta))
-                },
-                &mut |k| step(0.9 * f64::from(k) / f64::from(n), "a flat frame"),
-            )
-        });
-        let back = rig.go(focus);
-        let (mean, layout, meta) = taken?;
-        back?;
-        let dark = darks.select(&meta, &layout)?;
-        let less: Vec<f64> = mean
-            .iter()
-            .zip(dark.mosaic.sites())
-            .map(|(v, d)| v - f64::from(*d))
-            .collect();
+    Ok((request.frames.unwrap_or(FRAMES), defocus_um))
+}
+
+/// [`flat_place`]'s work, the live view stopped, the camera at `config`.
+fn at_place(
+    rig: &CalibrationRig<'_>,
+    config: &CameraConfig,
+    n: u32,
+    defocus_um: f64,
+    darks: &DarkLibrary,
+    step: &mut dyn FnMut(f64, &str) -> Result<()>,
+) -> Result<FlatPlace> {
+    let focus = rig.stage.reading()?.position;
+    let above = StagePos::new(focus.x, focus.y, Um(focus.z.um() + defocus_um));
+    let taken = rig.go(above).and_then(|_| {
+        let mut checked = false;
+        mean_of(
+            n,
+            || {
+                let (mosaic, meta) = rig.settled()?;
+                if !checked {
+                    level_check(&mosaic, darks.select(&meta, mosaic.layout())?)?;
+                    checked = true;
+                }
+                Ok((mosaic, meta))
+            },
+            &mut |k| step(f64::from(k) / f64::from(n), "a flat frame"),
+        )
+    });
+    let back = rig.go(focus);
+    let (mean, layout, meta) = taken?;
+    back?;
+    let dark = darks.select(&meta, &layout)?;
+    let less: Vec<f64> = mean
+        .iter()
+        .zip(dark.mosaic.sites())
+        .map(|(v, d)| v - f64::from(*d))
+        .collect();
+    let (w, h) = (layout.width as usize, layout.height as usize);
+    let level =
+        brightest(&colour_means(&less, &layout, (0, w), (0, h))).1 / f64::from(layout.max());
+    Ok(FlatPlace {
+        less,
+        layout,
+        config: config.clone(),
+        frames: n,
+        level,
+        defocus_um,
+        z_um: above.z.um(),
+    })
+}
+
+/// A master flat on the blank field, the user's to load, from two places (P5.04a): the
+/// second's frames taken where the stage moves the slide, and back, or where the person moved
+/// it since `second`'s first; the two combined, dust that moved with the slide left out; then
+/// a new frame in focus judged with it and without.
+pub fn master_flat(
+    rig: &CalibrationRig<'_>,
+    request: &FlatRequest,
+    darks: &DarkLibrary,
+    second: Second,
+    step: &mut dyn FnMut(f64, &str) -> Result<()>,
+) -> Result<FlatResult> {
+    let began = Instant::now();
+    let (n, defocus_um) = flat_asked(rig, request)?;
+    let (first, second, by_hand, flat, master, uniformity, less) = rig.stopped(|config| {
+        let mut place = |share: (f64, f64)| {
+            at_place(rig, config, n, defocus_um, darks, &mut |d, m| {
+                step(share.0 + share.1 * d, m)
+            })
+        };
+        let (first, second, by_hand) = match &second {
+            Second::Moved(first) => (first.as_ref().clone(), place((0.0, 0.9))?, true),
+            Second::Stage([dx, dy]) => {
+                let first = place((0.0, 0.45))?;
+                let here = rig.stage.reading()?.position;
+                let there = StagePos::new(Um(here.x.um() + dx), Um(here.y.um() + dy), here.z);
+                let taken = rig.go(there).and_then(|_| place((0.45, 0.45)));
+                let back = rig.go(here);
+                let second = taken?;
+                back?;
+                (first, second, false)
+            }
+        };
+        let (less, moved) = combine(&first, &second)?;
+        let layout = first.layout;
         let master = rounded(&less, layout)?;
         let flat = FlatField::new(&master)?;
         step(0.95, "the flat judged")?;
-        let (fresh, _) = rig.settled()?;
+        let (fresh, meta) = rig.settled()?;
+        let dark = darks.select(&meta, &layout)?;
         let uniformity = Uniformity {
             corrected: unevenness(&corrected(&fresh, dark, Some(&flat))?, &layout),
             uncorrected: unevenness(&corrected(&fresh, dark, None)?, &layout),
         };
-        let level = mean.iter().sum::<f64>() / mean.len() as f64 / f64::from(layout.max());
-        Ok(FlatResult {
+        Ok((
+            first,
+            second,
+            by_hand,
             flat,
             master,
-            report: FlatReport {
-                config: config.clone(),
-                frames: n,
-                level,
-                defocus_um,
-                z_um: above.z.um(),
-                uniformity,
-            },
-            seconds: began.elapsed().as_secs_f64(),
-        })
+            uniformity,
+            (less, moved),
+        ))
+    })?;
+    let (less, moved) = less;
+    let layout = first.layout;
+    let level = less.iter().sum::<f64>() / less.len() as f64 / f64::from(layout.max());
+    Ok(FlatResult {
+        flat,
+        master,
+        report: FlatReport {
+            config: first.config.clone(),
+            frames: first.frames,
+            level,
+            defocus_um: first.defocus_um,
+            z_um: first.z_um,
+            uniformity,
+            levels: [first.level, second.level],
+            moved,
+            by_hand,
+        },
+        seconds: began.elapsed().as_secs_f64(),
     })
 }
 
-/// Refused unless a flat's frame is lit within `FLAT_LEVEL` of full scale.
-fn level_check(mosaic: &Mosaic) -> Result<()> {
+/// Refused unless a flat's first frame, less its master dark `dark`, has its brightest colour
+/// lit within `FLAT_LEVEL` of full scale, and few enough of its sites saturated; each refusal
+/// says what to change (P5.04a).
+fn level_check(mosaic: &Mosaic, dark: &MasterDark) -> Result<()> {
     let sites = mosaic.sites();
-    let level = sites.iter().map(|v| f64::from(*v)).sum::<f64>()
-        / sites.len() as f64
-        / f64::from(mosaic.layout().max());
-    if level < FLAT_LEVEL.0 || level > FLAT_LEVEL.1 {
+    let layout = mosaic.layout();
+    let max = f64::from(layout.max());
+    let less: Vec<f64> = sites
+        .iter()
+        .zip(dark.mosaic.sites())
+        .map(|(v, d)| f64::from(*v) - f64::from(*d))
+        .collect();
+    let (w, h) = (layout.width as usize, layout.height as usize);
+    let (colour, mean) = brightest(&colour_means(&less, layout, (0, w), (0, h)));
+    let level = mean / max;
+    let said = format!(
+        "the blank field's brightest colour, {}, at {:.1} % of full scale, less its dark: a flat needs {:.0} to {:.0} %",
+        COLOURS[colour],
+        100.0 * level,
+        100.0 * FLAT_LEVEL.0,
+        100.0 * FLAT_LEVEL.1
+    );
+    if level < FLAT_LEVEL.0 {
         return Err(Error::invalid_argument(format!(
-            "the blank field at {:.1} % of full scale: a flat needs {:.0} to {:.0} %; change the exposure first",
-            100.0 * level,
-            100.0 * FLAT_LEVEL.0,
-            100.0 * FLAT_LEVEL.1
+            "{said}; raise the exposure, or the light, first"
+        )));
+    }
+    if level > FLAT_LEVEL.1 {
+        return Err(Error::invalid_argument(format!(
+            "{said}; lower the exposure, or the light, first"
+        )));
+    }
+    let saturated = sites
+        .iter()
+        .filter(|v| f64::from(**v) >= SATURATION * max)
+        .count() as f64
+        / sites.len() as f64;
+    if saturated > SATURATED {
+        return Err(Error::invalid_argument(format!(
+            "{:.2} % of the blank field's sites saturated, a flat allows {:.1} %: lower the exposure, or the light, first",
+            100.0 * saturated,
+            100.0 * SATURATED
         )));
     }
     Ok(())
+}
+
+/// The colours' names, red's, green's and blue's.
+const COLOURS: [&str; 3] = ["red", "green", "blue"];
+
+/// The brightest of the colours' `means`: which, and its mean.
+fn brightest(means: &[f64; 3]) -> (usize, f64) {
+    (0..3).fold((0, means[0]), |(c, m), k| {
+        if means[k] > m { (k, means[k]) } else { (c, m) }
+    })
+}
+
+/// The two places' frames as one (P5.04a): each colour's sites over its mean at each place;
+/// where a site's neighbourhood, [`MOVED_SPAN`] of its colour's sites either side, agrees
+/// within [`MOVED`] of it between them, their mean, and where not, the site at the place whose
+/// neighbourhood is the brighter, as dust on the slide darkens only where it is; in the first
+/// place's counts. With the share of the sites that moved; refused if the camera was set
+/// otherwise, if the light changed between them, or if more than [`MOVED_MOST`] of the field
+/// moved.
+pub fn combine(first: &FlatPlace, second: &FlatPlace) -> Result<(Vec<f64>, f64)> {
+    let layout = first.layout;
+    if second.layout != layout || second.config != first.config {
+        return Err(Error::invalid_argument(
+            "the camera was set otherwise at the flat's second place: take the flat again",
+        ));
+    }
+    let (w, h) = (layout.width as usize, layout.height as usize);
+    let ones = colour_means(&first.less, &layout, (0, w), (0, h));
+    let twos = colour_means(&second.less, &layout, (0, w), (0, h));
+    for (c, name) in COLOURS.iter().enumerate() {
+        if !(ones[c] > 0.0 && twos[c] > 0.0) {
+            return Err(Error::invalid_argument(format!(
+                "the blank field has no {name} above its dark: a flat needs light in every colour"
+            )));
+        }
+        if (twos[c] - ones[c]).abs() > LIGHT_CHANGED * ones[c] {
+            return Err(Error::invalid_argument(format!(
+                "the light changed by {:+.1} % in {name} between the flat's two places, {:.0} % allowed: keep it as it is, and take the flat again",
+                100.0 * (twos[c] / ones[c] - 1.0),
+                100.0 * LIGHT_CHANGED
+            )));
+        }
+    }
+    let over = |place: &FlatPlace, means: &[f64; 3]| -> Vec<f64> {
+        (0..w * h)
+            .map(|k| place.less[k] / means[colour_at(&layout, k % w, k / w)])
+            .collect()
+    };
+    let (a, b) = (over(first, &ones), over(second, &twos));
+    let (near_a, near_b) = (neighbourhoods(&a, w, h), neighbourhoods(&b, w, h));
+    let mut moved = 0usize;
+    let mut out = Vec::with_capacity(a.len());
+    for k in 0..a.len() {
+        let one = if (near_a[k] - near_b[k]).abs() > MOVED {
+            moved += 1;
+            if near_a[k] > near_b[k] { a[k] } else { b[k] }
+        } else {
+            (a[k] + b[k]) / 2.0
+        };
+        out.push(one * ones[colour_at(&layout, k % w, k / w)]);
+    }
+    let share = moved as f64 / out.len().max(1) as f64;
+    if share > MOVED_MOST {
+        return Err(Error::invalid_argument(format!(
+            "{:.1} % of the field moved with the slide, {:.0} % allowed: clean the slide, or take another, and take the flat again",
+            100.0 * share,
+            100.0 * MOVED_MOST
+        )));
+    }
+    Ok((out, share))
+}
+
+/// Each site's neighbourhood's mean in `values`, `w` × `h` sites of a 2 × 2 mosaic: the sites
+/// of its own place in the mosaic, [`MOVED_SPAN`] of them either side, fewer at the edges.
+fn neighbourhoods(values: &[f64], w: usize, h: usize) -> Vec<f64> {
+    let mut out = vec![0.0; w * h];
+    for (oy, ox) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+        // This place's sites as their own plane, `pw` × `ph`, summed from its top left.
+        let (pw, ph) = ((w + 1 - ox) / 2, (h + 1 - oy) / 2);
+        let mut sums = vec![0.0; (pw + 1) * (ph + 1)];
+        for y in 0..ph {
+            let mut row = 0.0;
+            for x in 0..pw {
+                row += values[(2 * y + oy) * w + 2 * x + ox];
+                sums[(y + 1) * (pw + 1) + x + 1] = sums[y * (pw + 1) + x + 1] + row;
+            }
+        }
+        for y in 0..ph {
+            let (y0, y1) = (y.saturating_sub(MOVED_SPAN), (y + MOVED_SPAN + 1).min(ph));
+            for x in 0..pw {
+                let (x0, x1) = (x.saturating_sub(MOVED_SPAN), (x + MOVED_SPAN + 1).min(pw));
+                let sum =
+                    sums[y1 * (pw + 1) + x1] - sums[y0 * (pw + 1) + x1] - sums[y1 * (pw + 1) + x0]
+                        + sums[y0 * (pw + 1) + x0];
+                out[(2 * y + oy) * w + 2 * x + ox] = sum / ((y1 - y0) * (x1 - x0)) as f64;
+            }
+        }
+    }
+    out
 }
 
 /// Each colour's worst `CELL`-site cell against its mean over the frame, a share.

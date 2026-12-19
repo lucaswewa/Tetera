@@ -568,7 +568,8 @@ fn soak(
     ready(addr, server, opts.limits.ready)?;
     let limits = opts.limits;
     // The exposure the examples calibrate at: the camera's own puts the bare slide past the
-    // 90 % of full scale that a flat may reach. Read back, as a refused write answers too.
+    // 80 % of full scale that a flat may reach (P5.04a). Read back, as a refused write answers
+    // too.
     http(addr, "PUT", "/camera/exposure", Some(&json!(EXPOSURE_MS)))?;
     let exposure = get(addr, "/camera/exposure")?;
     if exposure.as_f64() != Some(EXPOSURE_MS) {

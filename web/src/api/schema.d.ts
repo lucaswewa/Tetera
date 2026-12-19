@@ -3616,9 +3616,11 @@ export interface paths {
          * @description ## Master darks, as a hardware job: `frames` frames with the light off, 16 when not
          *
          *     Master darks, as a hardware job: `frames` frames with the light off, 16 when not
-         *     given, in the live view's configuration and in each of the camera's modes at 12 bits,
-         *     so that a workflow's frame, binned or not, has its dark (P3.09a). Its result, the next
-         *     version and what the dark found. Refused at once without an objective fitted.
+         *     given, in each of `configurations`, or in the live view's configuration and in each
+         *     of the camera's modes at its deepest bits, so that a workflow's frame, binned or not,
+         *     has its dark (P3.09a, P5.04a). A light set by hand is only told: each configuration's
+         *     first frame is refused if it is lit (Q104). Its result, the next version and what the
+         *     dark found. Refused at once without an objective fitted.
          *
          *     ## Important note
          *
@@ -3650,8 +3652,11 @@ export interface paths {
          *
          *     A master flat on the blank field, as a hardware job: `frames` frames, 16 when not
          *     given, `defocus` depths of field above focus, 3 when not given, less the current
-         *     set's dark. Refused at once without an objective fitted; the job fails without a
-         *     dark for the live view.
+         *     set's dark, at two places, dust that moved with the slide left out (P5.04a). `places`:
+         *     the stage moving the slide between them, where it does; otherwise the first place,
+         *     kept, and then, the slide moved by hand, the second, which makes the master. Refused at
+         *     once without an objective fitted, and for a second place without a first; the job
+         *     fails without a dark for the live view.
          *
          *     ## Important note
          *
@@ -9221,6 +9226,36 @@ export interface components {
         } | null;
         calibration_dark_input: {
             frames?: number | null;
+            configurations?: {
+                /** @description The mode, by its number. */
+                mode: number;
+                /** @description The bit depth, one the mode offers. */
+                bit_depth: number;
+                /** @description The binning. */
+                binning: {
+                    /** @description Across. */
+                    x: number;
+                    /** @description Down. */
+                    y: number;
+                };
+                /** @description The region of the sensor read out, before binning; the whole sensor when `None`. */
+                roi?: {
+                    /** @description Its first column. */
+                    x: number;
+                    /** @description Its first row. */
+                    y: number;
+                    /** @description Its width in pixels. */
+                    width: number;
+                    /** @description Its height in pixels. */
+                    height: number;
+                } | null;
+                /** @description The exposure, in ms. */
+                exposure: number;
+                /** @description The gain. */
+                gain: number;
+                /** @description What starts each frame. */
+                trigger: "free_run" | "software" | "external";
+            }[] | null;
         };
         /** @description A job. */
         calibration_dark_output: {
@@ -9283,6 +9318,7 @@ export interface components {
         calibration_flat_input: {
             frames?: number | null;
             defocus?: number | null;
+            places?: ("stage" | "first" | "second") | null;
         };
         /** @description A job. */
         calibration_flat_output: {
@@ -9538,6 +9574,12 @@ export interface components {
             first: string;
             /** @description Whether the fitted objective's current set has it. */
             done: boolean;
+            /**
+             * @description The flat's: whether its first place is taken, and its second is next, the slide moved
+             *     by hand since (P5.04a).
+             * @default false
+             */
+            second_place: boolean;
         }[];
         pipeline_catalogue_value: {
             /** @description Its stable id, such as `tetera.crop`. */

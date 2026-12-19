@@ -8,6 +8,7 @@ use crate::autofocus::depth_of_field;
 use crate::tests::{alone, shared};
 use std::path::Path;
 use tetera_core::frame::meta::LightState;
+use tetera_hal::illumination::ManualIllumination;
 use tetera_hal::objective::{ManualObjectiveMount, ObjectiveCatalogue, ObjectiveMount};
 use tetera_sim::camera::{Backend, Scene, VirtualCamera, VirtualCameraConfig};
 use tetera_sim::light::CHANNEL;
@@ -279,18 +280,20 @@ fn a_master_dark_is_each_pixels_mean_with_the_light_off_and_finds_its_hot_pixels
 }
 
 #[test]
-fn the_default_darks_are_the_live_views_and_each_mode_at_12_bits_each_once() {
+fn the_default_darks_are_the_live_views_and_each_mode_at_its_deepest_bits_each_once() {
     let _cpu = shared();
     let b = bench("10x", 96, 64, 0.0);
-    let modes: Vec<u32> = b
-        .camera
-        .capabilities()
+    let capabilities = b.camera.capabilities();
+    let deepest: Vec<(u32, u8)> = capabilities
         .modes
         .iter()
-        .filter(|m| m.bit_depths.contains(&12))
-        .map(|m| m.id)
+        .map(|m| (m.id, capabilities.deepest(m.id).unwrap()))
         .collect();
-    assert_eq!(modes, [0, 1, 2]);
+    assert_eq!(
+        deepest,
+        [(0, 12), (1, 12), (2, 12)],
+        "the virtual camera's 12 or 8"
+    );
     let made = |live: &CameraConfig| {
         b.camera.configure(live).unwrap();
         let request = DarkRequest {
@@ -319,6 +322,28 @@ fn the_default_darks_are_the_live_views_and_each_mode_at_12_bits_each_once() {
         ..b.camera.config()
     };
     assert_eq!(made(&whole), [(0, 12), (1, 12), (2, 12)]);
+    // The live view a region of the sensor: its own dark that region, each mode's the whole.
+    let cut = CameraConfig {
+        roi: Some(tetera_core::Rect::new(0, 0, 32, 32)),
+        ..whole
+    };
+    assert_eq!(made(&cut), [(0, 12), (0, 12), (1, 12), (2, 12)]);
+    let result = master_dark(
+        &b.rig(),
+        &DarkRequest {
+            frames: Some(1),
+            configurations: None,
+        },
+        &mut quiet,
+    )
+    .unwrap();
+    let sizes: Vec<(u32, u32)> = result
+        .darks
+        .iter()
+        .map(|d| (d.mosaic.layout().width, d.mosaic.layout().height))
+        .collect();
+    assert_eq!(sizes[0], (32, 32));
+    assert_eq!(sizes[1], (96, 64), "{sizes:?}");
 }
 
 #[test]
@@ -326,7 +351,7 @@ fn a_master_flat_evens_the_blank_field_to_within_one_percent() {
     let _cpu = shared();
     let b = bench("10x", 192, 128, 0.0);
     b.camera.set_sample(None).unwrap();
-    b.exposed(8.0);
+    b.exposed(15.0);
     let rig = b.rig();
     let darks = DarkLibrary::new(
         master_dark(
@@ -349,6 +374,7 @@ fn a_master_flat_evens_the_blank_field_to_within_one_percent() {
             defocus: None,
         },
         &darks,
+        Second::Stage([SECOND_PLACE_UM, 0.0]),
         &mut |done, _| {
             steps.push(done);
             Ok(())
@@ -366,6 +392,17 @@ fn a_master_flat_evens_the_blank_field_to_within_one_percent() {
     );
     assert_eq!(FlatField::new(&result.master).unwrap(), result.flat);
     assert!(r.level > FLAT_LEVEL.0 && r.level < FLAT_LEVEL.1, "{r:?}");
+    // Each place's brightest colour, at or above the mean of them all, and alike.
+    assert!(
+        r.levels
+            .iter()
+            .all(|l| *l >= r.level && *l < FLAT_LEVEL.1 && (l / r.levels[0] - 1.0).abs() < 0.01),
+        "{r:?}"
+    );
+    assert!(
+        !r.by_hand && r.moved < 0.01,
+        "the stage's second place, a blank field: {r:?}"
+    );
     assert!(r.uniformity.corrected.iter().all(|u| *u < 0.01), "{r:?}");
     assert!(r.uniformity.uncorrected.iter().any(|u| *u > 0.02), "{r:?}");
     assert!(r.defocus_um > 10.0, "three depths of field at 10×: {r:?}");
@@ -393,7 +430,14 @@ fn a_master_flat_evens_the_blank_field_to_within_one_percent() {
             .unwrap()
             .darks,
         );
-        let refused = master_flat(&rig, &FlatRequest::default(), &darks, &mut quiet).unwrap_err();
+        let refused = master_flat(
+            &rig,
+            &FlatRequest::default(),
+            &darks,
+            Second::Stage([SECOND_PLACE_UM, 0.0]),
+            &mut quiet,
+        )
+        .unwrap_err();
         assert!(
             refused.message().contains("full scale"),
             "{ms} ms: {refused}"
@@ -401,12 +445,13 @@ fn a_master_flat_evens_the_blank_field_to_within_one_percent() {
         assert_eq!(b.stage.reading().unwrap().position, before);
     }
     // Without a dark for its frames, refused.
-    b.exposed(8.0);
+    b.exposed(15.0);
     assert!(
         master_flat(
             &rig,
             &FlatRequest::default(),
             &DarkLibrary::default(),
+            Second::Stage([SECOND_PLACE_UM, 0.0]),
             &mut quiet
         )
         .is_err()
@@ -419,6 +464,7 @@ fn a_master_flat_evens_the_blank_field_to_within_one_percent() {
                 ..FlatRequest::default()
             },
             &darks,
+            Second::Stage([SECOND_PLACE_UM, 0.0]),
             &mut quiet
         )
         .is_err()
@@ -508,7 +554,7 @@ fn the_colour_matrix_brings_the_chart_within_two_delta_e00() {
     // At 5×, a 256-pixel frame is 123 µm across: a patch's middle 100 µm in it.
     let b = bench("5x", 256, 256, 0.6);
     b.camera.set_sample(None).unwrap();
-    b.exposed(8.0);
+    b.exposed(15.0);
     let rig = b.rig();
     let darks = DarkLibrary::new(
         master_dark(
@@ -529,6 +575,7 @@ fn the_colour_matrix_brings_the_chart_within_two_delta_e00() {
             defocus: None,
         },
         &darks,
+        Second::Stage([SECOND_PLACE_UM, 0.0]),
         &mut quiet,
     )
     .unwrap()
@@ -628,7 +675,16 @@ fn each_routine_needs_an_objective_and_a_cancelled_one_leaves_the_instrument_as_
     b.mount.fit(None).unwrap();
     let rig = b.rig();
     let darks = DarkLibrary::default();
-    assert!(master_flat(&rig, &FlatRequest::default(), &darks, &mut quiet).is_err());
+    assert!(
+        master_flat(
+            &rig,
+            &FlatRequest::default(),
+            &darks,
+            Second::Stage([SECOND_PLACE_UM, 0.0]),
+            &mut quiet
+        )
+        .is_err()
+    );
     assert!(pixel_size(&rig, &PixelSizeRequest::default(), &mut quiet).is_err());
     let request = ColourRequest {
         chart: chart(),
@@ -820,13 +876,371 @@ fn a_patch_is_each_colours_mean_over_its_middle_square() {
 }
 
 #[test]
-fn a_flats_frames_must_be_lit_from_a_tenth_to_nine_tenths_of_full_scale() {
-    // Half the sites one count above the other: a mean on the boundary itself.
-    let at = |low: u16| mosaic_of(8, 8, move |x, _| low + (x % 2) as u16);
-    assert!(level_check(&at(409)).is_ok(), "409.5 of 4095, a tenth");
-    assert!(level_check(&at(3_685)).is_ok(), "3685.5, nine tenths");
-    assert!(level_check(&mosaic_of(8, 8, |_, _| 409)).is_err());
-    assert!(level_check(&mosaic_of(8, 8, |_, _| 3_686)).is_err());
+fn a_flats_first_frame_less_its_dark_is_lit_from_two_fifths_to_four_fifths_and_barely_saturated() {
+    let dark = MasterDark {
+        exposure: Duration::from_millis(15),
+        gain: 1.0,
+        mode: 0,
+        binning: Default::default(),
+        mosaic: mosaic_of(100, 100, |_, _| 100),
+    };
+    let at = |v: u16| mosaic_of(100, 100, move |_, _| v);
+    // 1,638 counts above the dark are two fifths of 4,095, and 3,276 four fifths.
+    assert!(level_check(&at(1_738), &dark).is_ok());
+    assert!(level_check(&at(3_376), &dark).is_ok());
+    let low = level_check(&at(1_737), &dark).unwrap_err();
+    assert!(low.message().contains("raise the exposure"), "{low}");
+    let high = level_check(&at(3_377), &dark).unwrap_err();
+    assert!(high.message().contains("lower the exposure"), "{high}");
+    // A tenth of a percent of the sites saturated, 10 of 10,000, allowed; 11 not; a site
+    // at 99.5 % of full scale, 4,075, is saturated, and 4,074 isn't.
+    let saturated = |n: u32, v: u16| {
+        mosaic_of(
+            100,
+            100,
+            move |x, y| if y == 0 && x < n { v } else { 2_500 },
+        )
+    };
+    assert!(level_check(&saturated(10, 4_095), &dark).is_ok());
+    let refused = level_check(&saturated(11, 4_075), &dark).unwrap_err();
+    assert!(refused.message().contains("saturated"), "{refused}");
+    assert!(level_check(&saturated(11, 4_074), &dark).is_ok());
+    // Its brightest colour judged, as the MIChrome 20's lamp gives green four times red: the
+    // RGGB mosaic's greens at 3,377 over 1,000 elsewhere, a mean of 52 %, too bright for
+    // green; and at 1,738, red and blue at 300, a mean of 25 %, enough.
+    let greens = |g: u16, other: u16| {
+        mosaic_of(
+            100,
+            100,
+            move |x, y| if (x + y) % 2 == 1 { g } else { other },
+        )
+    };
+    let high = level_check(&greens(3_377, 1_000), &dark).unwrap_err();
+    assert!(
+        high.message()
+            .contains("brightest colour, green, at 80.0 % of full scale")
+            && high.message().contains("lower the exposure"),
+        "{high}"
+    );
+    assert!(level_check(&greens(1_738, 300), &dark).is_ok());
+    let blue = mosaic_of(
+        100,
+        100,
+        |x, y| if x % 2 == 1 && y % 2 == 1 { 1_000 } else { 200 },
+    );
+    let low = level_check(&blue, &dark).unwrap_err();
+    assert!(low.message().contains("colour, blue, at 22.0 %"), "{low}");
+}
+
+#[test]
+fn a_darks_frame_may_be_a_hundredth_of_full_scale_above_its_black_level() {
+    let meta = FrameMeta {
+        black_level: 100,
+        ..FrameMeta::default()
+    };
+    // 40.95 counts of 4,095 are a hundredth.
+    assert!(dark_check(&mosaic_of(8, 8, |_, _| 140), &meta).is_ok());
+    let lit = dark_check(&mosaic_of(8, 8, |_, _| 141), &meta).unwrap_err();
+    assert!(lit.message().contains("cap the lens"), "{lit}");
+    // At its black level, or below it, as its noise may be.
+    assert_eq!(
+        dark_check(&mosaic_of(8, 8, |_, _| 100), &meta).unwrap(),
+        0.0
+    );
+    assert!(dark_check(&mosaic_of(8, 8, |_, _| 90), &meta).unwrap() < 0.0);
+    // A hundredth exactly, above a black level of 0: 4,095 counts over 100 sites.
+    let at = |fives: u32| mosaic_of(10, 10, move |x, y| if y * 10 + x < fives { 40 } else { 41 });
+    let zero = FrameMeta::default();
+    assert_eq!(dark_check(&at(5), &zero).unwrap(), 0.01);
+    assert!(dark_check(&at(4), &zero).is_err());
+}
+
+/// A flat's place of `width` × `height` sites, each `value(x, y)` above its dark, at 15 ms
+/// in mode 0 at 12 bits.
+fn place_of(width: u32, height: u32, value: impl Fn(u32, u32) -> f64) -> FlatPlace {
+    FlatPlace {
+        less: (0..width * height)
+            .map(|k| value(k % width, k / width))
+            .collect(),
+        layout: *mosaic_of(width, height, |_, _| 0).layout(),
+        config: CameraConfig {
+            mode: 0,
+            bit_depth: 12,
+            binning: Default::default(),
+            roi: None,
+            exposure: Duration::from_millis(15),
+            gain: 1.0,
+            trigger: tetera_hal::camera::Trigger::FreeRun,
+        },
+        frames: 4,
+        level: 0.5,
+        defocus_um: 0.0,
+        z_um: 0.0,
+    }
+}
+
+/// Whether site `(x, y)` is in the square of `size` sites from `(at, at)`.
+fn spot(x: u32, y: u32, at: u32, size: u32) -> bool {
+    (at..at + size).contains(&x) && (at..at + size).contains(&y)
+}
+
+/// A vignetted blank field, brighter in the middle of 64 × 64, half as bright in its corners.
+fn field(x: u32, y: u32) -> f64 {
+    4_000.0 - (f64::from(x) - 32.0).powi(2) - (f64::from(y) - 32.0).powi(2)
+}
+
+#[test]
+fn two_places_leave_out_the_dust_that_moved_with_the_slide_and_keep_the_optics() {
+    // The optics' dust at (4, 4), darkening by a fifth at both places; the slide's at
+    // (20, 20) at the first and at (40, 40) at the second, by three tenths.
+    let at = |slide: u32| {
+        place_of(64, 64, move |x, y| {
+            let optics = if spot(x, y, 4, 2) { 0.8 } else { 1.0 };
+            let dust = if spot(x, y, slide, 4) { 0.7 } else { 1.0 };
+            field(x, y) * optics * dust
+        })
+    };
+    let (first, second) = (at(20), at(40));
+    let (out, moved) = combine(&first, &second).unwrap();
+    // Each dust's 2 × 2 sites of each colour darken the 4 × 4 neighbourhoods that hold all
+    // four by 3 tenths of 4 in 25, 4.8 %; those that hold two, 2.4 %, are let be.
+    assert!((moved - 2.0 * 64.0 / 4_096.0).abs() < 1e-12, "{moved}");
+    let site = |x: u32, y: u32| out[(y * 64 + x) as usize] / field(x, y);
+    for (x, y) in [(21, 21), (41, 41), (30, 30), (60, 2)] {
+        assert!(
+            (site(x, y) - 1.0).abs() < 0.01,
+            "({x}, {y}): {}",
+            site(x, y)
+        );
+    }
+    assert!((site(4, 4) - 0.8).abs() < 0.01, "the optics' dust kept");
+    // The same place twice: nothing moved, the mean of the two.
+    let (same, none) = combine(&first, &first).unwrap();
+    assert_eq!(none, 0.0);
+    assert!(
+        same.iter()
+            .zip(&first.less)
+            .all(|(s, f)| (s - f).abs() < 1e-9)
+    );
+    // An odd width, each colour at its own level: the same place twice, given back.
+    let odd = place_of(35, 21, |x, y| {
+        let colour = match (x % 2, y % 2) {
+            (0, 0) => 300.0,
+            (1, 1) => 100.0,
+            _ => 200.0,
+        };
+        colour + f64::from(x + y)
+    });
+    let (back, none) = combine(&odd, &odd).unwrap();
+    assert_eq!(none, 0.0);
+    assert!(
+        back.iter()
+            .zip(&odd.less)
+            .all(|(b, o)| (b - o).abs() < 1e-9)
+    );
+}
+
+#[test]
+fn two_places_are_refused_when_the_light_or_the_camera_changed_or_too_much_moved() {
+    let first = place_of(64, 64, field);
+    let brighter = place_of(64, 64, |x, y| field(x, y) * 1.06);
+    let refused = combine(&first, &brighter).unwrap_err();
+    assert!(
+        refused
+            .message()
+            .contains("the light changed by +6.0 % in red"),
+        "{refused}"
+    );
+    assert!(combine(&first, &place_of(64, 64, |x, y| field(x, y) * 1.04)).is_ok());
+    // Dust over more than a twentieth of the field, 18 × 18 sites of 4,096 at each place.
+    let dirty = |at: u32| {
+        place_of(64, 64, move |x, y| {
+            field(x, y) * if spot(x, y, at, 18) { 0.6 } else { 1.0 }
+        })
+    };
+    let refused = combine(&dirty(2), &dirty(40)).unwrap_err();
+    assert!(
+        refused.message().contains("moved with the slide"),
+        "{refused}"
+    );
+    let mut other = place_of(64, 64, field);
+    other.config.gain = 2.0;
+    let refused = combine(&first, &other).unwrap_err();
+    assert!(refused.message().contains("set otherwise"), "{refused}");
+    // No blue: the RGGB mosaic's odd rows' odd columns dark.
+    let no_blue = place_of(64, 64, |x, y| {
+        if x % 2 == 1 && y % 2 == 1 {
+            0.0
+        } else {
+            field(x, y)
+        }
+    });
+    let refused = combine(&no_blue, &no_blue).unwrap_err();
+    assert!(refused.message().contains("no blue"), "{refused}");
+    // Blue at one place and not the other, either way round.
+    for (a, b) in [(&no_blue, &first), (&first, &no_blue)] {
+        let refused = combine(a, b).unwrap_err();
+        assert!(refused.message().contains("no blue"), "{refused}");
+    }
+}
+
+#[test]
+fn two_places_may_differ_in_light_by_a_twentieth_and_move_over_a_twentieth_of_the_field() {
+    // 105 counts against 100: a twentieth exactly, allowed; a count more, not.
+    let flat = |v: f64| place_of(36, 20, move |_, _| v);
+    assert!(combine(&flat(100.0), &flat(105.0)).is_ok());
+    assert!(combine(&flat(100.0), &flat(95.0)).is_ok());
+    let refused = combine(&flat(100.0), &flat(105.01)).unwrap_err();
+    assert!(refused.message().contains("light changed"), "{refused}");
+    // Dust on the top left 2 × 2 sites at the first place moves the neighbourhoods of 3 × 3
+    // sites of each colour, 36 of 720, a twentieth exactly: allowed. In 34 × 20, refused.
+    let dusty = |w: u32| place_of(w, 20, |x, y| if x < 2 && y < 2 { 0.0 } else { 100.0 });
+    let (_, moved) = combine(&dusty(36), &flat(100.0)).unwrap();
+    assert_eq!(moved, 0.05);
+    // The same at the bottom right corner, each colour's last column and row.
+    let far = place_of(36, 20, |x, y| if x >= 34 && y >= 18 { 0.0 } else { 100.0 });
+    let (_, moved) = combine(&far, &flat(100.0)).unwrap();
+    assert_eq!(moved, 0.05);
+    let clean = place_of(34, 20, |_, _| 100.0);
+    let refused = combine(&dusty(34), &clean).unwrap_err();
+    assert!(
+        refused.message().contains("5.3 % of the field moved"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_flats_two_places_noise_is_not_taken_for_dust() {
+    // Each site a few percent off at random at each place, as a dim colour's are on the
+    // MIChrome 20 after 16 frames (P5.04a): by site, a sixth of them differ by more than 3 %;
+    // by neighbourhood, none.
+    let noisy = |seed: u64| {
+        place_of(64, 64, move |x, y| {
+            let mut z = seed ^ (u64::from(y) << 32 | u64::from(x));
+            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            z ^= z >> 31;
+            let off = (z >> 11) as f64 / (1u64 << 53) as f64 * 0.05 - 0.025;
+            field(x, y) * (1.0 + off)
+        })
+    };
+    let (first, second) = (noisy(1), noisy(2));
+    let by_site = first
+        .less
+        .iter()
+        .zip(&second.less)
+        .filter(|(a, b)| (*a / *b - 1.0).abs() > MOVED)
+        .count() as f64
+        / 4_096.0;
+    assert!(by_site > 0.1, "{by_site}");
+    let (out, moved) = combine(&first, &second).unwrap();
+    assert_eq!(moved, 0.0);
+    // Their mean, not the brighter of the two.
+    assert!(
+        out.iter()
+            .zip(first.less.iter().zip(&second.less))
+            .all(|(o, (a, b))| (o / ((a + b) / 2.0) - 1.0).abs() < 1e-3)
+    );
+}
+
+#[test]
+fn a_dark_with_a_light_set_by_hand_left_on_is_refused_and_kept_once_it_is_off() {
+    let _cpu = shared();
+    let b = bench("10x", 96, 64, 0.0);
+    b.camera.set_sample(None).unwrap();
+    b.exposed(15.0);
+    // A light set by hand: the dark's "off" is only told to it, and the lamp stays on.
+    let by_hand = ManualIllumination::new(b.light.capabilities());
+    let rig = CalibrationRig {
+        light: &by_hand,
+        ..b.rig()
+    };
+    let request = DarkRequest {
+        frames: Some(2),
+        configurations: Some(vec![b.camera.config()]),
+    };
+    let refused = master_dark(&rig, &request, &mut quiet).unwrap_err();
+    assert!(
+        refused
+            .message()
+            .contains("switch the light off, or cap the lens"),
+        "{refused}"
+    );
+    // Switched off by hand, as the wizard asks: kept, and what it found said.
+    let on = b.light.state(CHANNEL).unwrap();
+    b.light
+        .set(CHANNEL, LightState { on: false, ..on })
+        .unwrap();
+    let kept = master_dark(&rig, &request, &mut quiet).unwrap();
+    let r = &kept.reports[0];
+    assert_eq!(r.black, 100.0, "the simulator's black level: {r:?}");
+    assert!(r.level < DARK_LIMIT, "{r:?}");
+    assert_eq!(r.offset, r.median - r.black);
+    assert!(r.offset.abs() < 10.0, "its fixed offset of 3 counts: {r:?}");
+}
+
+#[test]
+fn a_flats_second_place_may_be_the_persons_the_first_kept_until_then() {
+    let _cpu = shared();
+    let b = bench("10x", 96, 64, 0.0);
+    b.camera.set_sample(None).unwrap();
+    b.exposed(15.0);
+    let rig = b.rig();
+    let darks = DarkLibrary::new(
+        master_dark(
+            &rig,
+            &DarkRequest {
+                frames: Some(2),
+                configurations: Some(vec![b.camera.config()]),
+            },
+            &mut quiet,
+        )
+        .unwrap()
+        .darks,
+    );
+    let request = FlatRequest {
+        frames: Some(4),
+        defocus: None,
+    };
+    let here = b.stage.reading().unwrap().position;
+    let first = flat_place(&rig, &request, &darks, &mut quiet).unwrap();
+    assert!(
+        first.level > FLAT_LEVEL.0 && first.level < FLAT_LEVEL.1,
+        "{first:?}"
+    );
+    assert_eq!(b.stage.reading().unwrap().position, here, "back in focus");
+    // The person moves the slide: here, by the stage, as they would by hand.
+    let there = StagePos::new(Um(here.x.um() + 500.0), here.y, here.z);
+    rig.go(there).unwrap();
+    let result = master_flat(
+        &rig,
+        &request,
+        &darks,
+        Second::Moved(Box::new(first.clone())),
+        &mut quiet,
+    )
+    .unwrap();
+    let r = &result.report;
+    assert!(r.by_hand, "{r:?}");
+    assert_eq!(r.levels[0], first.level);
+    assert!(r.moved < 0.01, "a blank field: {r:?}");
+    assert!(r.uniformity.corrected.iter().all(|u| *u < 0.01), "{r:?}");
+    assert_eq!(
+        b.stage.reading().unwrap().position,
+        there,
+        "left where it was"
+    );
+    // The camera set otherwise since the first, its dark still matching: refused.
+    b.exposed(14.9);
+    let refused = master_flat(
+        &rig,
+        &request,
+        &darks,
+        Second::Moved(Box::new(first)),
+        &mut quiet,
+    )
+    .unwrap_err();
+    assert!(refused.message().contains("set otherwise"), "{refused}");
 }
 
 #[test]

@@ -1,6 +1,7 @@
 // Calibration by hand (P4.11b): the objective fitted, its versions and the one in use, the steps
 // as the server makes them from it, the jobs as the jobs Thing keeps them, and the simulator's
-// target. Each routine starts a queued job, and ends as the test says, a success making the next
+// target and devices; beside a camera that isn't the simulator's, the flat's first place by hand
+// makes no version, and its second is next (P5.04a). Each routine starts a queued job, and ends as the test says, a success making the next
 // version with its part; a version chosen; the colour chart loaded and unloaded; each refusable
 // in the server's words, and each change told on its Thing's socket once it is open, as the
 // server observes them.
@@ -117,6 +118,10 @@ export function calibrationWorld() {
     startAfter: undefined as Promise<void> | undefined,
     /** Whether the instrument is the simulator: the server describes the simulation Thing. */
     simulated: true,
+    /** The devices' drivers, as `simulation.devices` gives them (P5.03c″). */
+    devices: { camera: 'virtual', stage: 'virtual' },
+    /** Whether the flat's first place is taken by hand, its second next (P5.04a). */
+    secondPlace: false,
     /** Whether the steps end with one of a part the app doesn't know. */
     unknownStep: false,
     /** What the next list of the jobs waits for once made, if anything. */
@@ -145,6 +150,7 @@ export function calibrationWorld() {
       action: `calibration/${part}`,
       first: serversFirst(part),
       done: has(current(), part),
+      second_place: part === 'flat' && world.secondPlace,
     })),
     ...(world.unknownStep
       ? [{ part: 'focus', action: 'calibration/focus', first: 'focus', done: false }]
@@ -213,6 +219,7 @@ export function calibrationWorld() {
       return answer(path, current())
     }
     if (path === '/simulation/target') return response(json(world.target))
+    if (path === '/simulation/devices') return response(json(world.devices))
     if (path === '/simulation/load_target') {
       const loaded = { kind: input?.['kind'], centre: [2_000, 2_000] } as Target
       if (world.refusing[path] === undefined) {
@@ -241,6 +248,14 @@ export function calibrationWorld() {
     Object.assign(one, { state, progress: 1, error: error ?? null })
     const part = PARTS.find((each) => one.name === `calibration ${each}`)
     const name = world.objective?.name
+    // The flat's first place by hand makes no version: its second is next (P5.04a).
+    const byHand = world.devices.camera !== 'virtual' && world.devices.stage === 'virtual'
+    if (state === 'succeeded' && part === 'flat' && byHand && !world.secondPlace) {
+      world.secondPlace = true
+      tellActive()
+      return
+    }
+    if (part === 'flat' && state === 'succeeded') world.secondPlace = false
     if (state === 'succeeded' && part !== undefined && name !== undefined) {
       const was = current()
       const version = Math.max(0, ...world.sets.map((set) => set.version)) + 1

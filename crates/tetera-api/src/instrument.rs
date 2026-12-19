@@ -908,6 +908,13 @@ impl Instrument {
         self.simulated.camera.as_ref()
     }
 
+    /// Whether moving the stage moves the slide under the camera (P5.04a): the simulator's
+    /// camera draws the slide where the virtual stage puts it, and a real stage carries the
+    /// real slide; beside a real camera, the virtual stage moves nothing the camera sees.
+    pub fn stage_moves_the_slide(&self) -> bool {
+        self.virtual_camera().is_some() || self.devices.stage != StageDriver::Virtual
+    }
+
     /// The virtual stage, while the stage is the simulator's.
     pub fn virtual_stage(&self) -> Option<&Arc<VirtualStage>> {
         self.simulated.stage.as_ref()
