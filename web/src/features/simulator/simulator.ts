@@ -10,8 +10,9 @@ export interface Sample {
   folds: boolean
 }
 
-/** The targets, in the section's order: a stage micrometer, and the 24-patch colour chart. */
-export const TARGETS = ['micrometer', 'colour_chart'] as const
+/** The targets, in the section's order: a stage micrometer, the 24-patch colour chart, and a
+ * checkerboard (P5.04b). */
+export const TARGETS = ['micrometer', 'colour_chart', 'checkerboard'] as const
 
 /** A target. */
 export type TargetKind = (typeof TARGETS)[number]

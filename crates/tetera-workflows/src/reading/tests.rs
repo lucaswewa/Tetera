@@ -460,6 +460,7 @@ fn a_datasets_geometry_is_the_one_it_recorded_or_its_calibrations_or_else_the_no
         pixel_um: 0.243,
         angle_deg: 0.58,
         camera_to_stage: turned(0.58, 0.243),
+        checkerboard: None,
         report: json!({}),
     };
     let old = calibrations.record("10x", measured).unwrap();

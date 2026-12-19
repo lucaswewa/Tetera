@@ -15,7 +15,7 @@ use tetera_sim::light::CHANNEL;
 use tetera_sim::noise::Seed;
 use tetera_sim::optics::Sensor;
 use tetera_sim::sensor::{FixedPattern, SensorModel, fixed_at};
-use tetera_sim::targets::{CHART, CHART_COLUMNS, CHART_ROWS, PATCH_PITCH};
+use tetera_sim::targets::{CHART, CHART_COLUMNS, CHART_ROWS, CHECKERBOARD_SIDE, PATCH_PITCH};
 use tetera_sim::{
     HeSample, Rate, SectionConfig, SimClock, StageErrors, Target, VirtualIllumination,
     VirtualStage, VirtualStageConfig,
@@ -536,6 +536,179 @@ fn the_pixel_and_the_rotation_are_found_within_half_a_percent_and_a_tenth_of_a_d
     blank.camera.set_sample(None).unwrap();
     let refused = pixel_size(&blank.rig(), &PixelSizeRequest::default(), &mut quiet).unwrap_err();
     assert!(refused.message().contains("texture"), "{refused}");
+}
+
+/// A bench at `objective`, its sensor `width` × `height`, mounted at `angle_deg`, the
+/// simulator's checkerboard centred under it.
+fn on_the_checkerboard(objective: &str, width: u32, height: u32, angle_deg: f64) -> Bench {
+    let b = bench(objective, width, height, angle_deg);
+    let centre = b.stage.reading().unwrap().position;
+    b.camera
+        .set_target(Some(Target::Checkerboard {
+            centre: (centre.x.um() + 3.0, centre.y.um() - 4.0),
+        }))
+        .unwrap();
+    b
+}
+
+#[test]
+fn a_checkerboard_gives_the_pixel_within_a_fifth_of_a_percent_at_each_objective_and_angle() {
+    let _cpu = alone();
+    let side = f64::from(CHECKERBOARD_SIDE);
+    // Each frame tall enough for a dozen of the board's diagonal periods across its green
+    // image: √2 × 10 µm, 12 times, over the pixel.
+    for (objective, magnification, size, angle) in [
+        ("5x", 5.0, [512, 384], 45.0),
+        ("10x", 10.0, [768, 576], -30.0),
+        ("10x", 10.0, [768, 576], 0.6),
+        ("20x", 20.0, [1536, 1152], 12.0),
+        ("50x", 50.0, [3072, 2400], -0.6),
+    ] {
+        let b = on_the_checkerboard(objective, size[0], size[1], angle);
+        let before = b.stage.reading().unwrap().position;
+        let mut steps = Vec::new();
+        let result = checkerboard(
+            &b.rig(),
+            &CheckerboardRequest { pitch_um: side },
+            &mut |done, _| {
+                steps.push(done);
+                Ok(())
+            },
+        )
+        .unwrap();
+        within(&steps);
+        let truth = 2.4 / (magnification * SHORT);
+        assert!((result.nominal_pixel_um - 2.4 / magnification).abs() < 1e-12);
+        assert!(
+            (result.pixel_um / truth - 1.0).abs() < 0.002,
+            "{objective} at {angle}°: {:+.4} %, {result:?}",
+            100.0 * (result.pixel_um / truth - 1.0)
+        );
+        assert!((result.ratio * SHORT - 1.0).abs() < 0.002, "{result:?}");
+        assert!((result.between_deg - 90.0).abs() < 0.1, "{result:?}");
+        // The board is square to the stage, the sensor turned against it: a quarter turn
+        // the same board.
+        let off = (result.board_angle_deg + angle + 45.0).rem_euclid(90.0) - 45.0;
+        assert!(off.abs() < 0.1, "{objective} at {angle}°: {result:?}");
+        assert_eq!(result.pitch_um, side);
+        assert_eq!(b.stage.reading().unwrap().position, before, "no moves");
+    }
+}
+
+#[test]
+fn a_checkerboard_out_of_focus_too_coarse_too_fine_or_missing_is_refused_saying_so() {
+    let _cpu = alone();
+    let refused = |b: &Bench, side: f64| {
+        checkerboard(
+            &b.rig(),
+            &CheckerboardRequest { pitch_um: side },
+            &mut quiet,
+        )
+        .unwrap_err()
+        .message()
+        .to_string()
+    };
+    // At 5×, a 192-pixel frame's 93 µm high: six and a half of the board's diagonal periods.
+    let coarse = on_the_checkerboard("5x", 256, 192, 0.6);
+    let why = refused(&coarse, 10.0);
+    assert!(why.contains("too few squares: 6."), "{why}");
+    // At 50×, its 9 µm: not one square.
+    let one = on_the_checkerboard("50x", 256, 192, 0.6);
+    let why = refused(&one, 10.0);
+    assert!(why.contains("no grid stands out"), "{why}");
+    // At 5×, 200 µm of defocus blurs the squares away: a frame where they are found in
+    // focus.
+    let blurred = on_the_checkerboard("5x", 512, 384, 0.6);
+    checkerboard(
+        &blurred.rig(),
+        &CheckerboardRequest { pitch_um: 10.0 },
+        &mut quiet,
+    )
+    .unwrap();
+    let at = blurred.stage.reading().unwrap().position;
+    blurred
+        .stage
+        .move_to(StagePos::new(at.x, at.y, Um(at.z.um() + 200.0)), None)
+        .unwrap();
+    blurred.stage.wait(Duration::from_secs(60)).unwrap();
+    let why = refused(&blurred, 10.0);
+    assert!(why.contains("no grid stands out"), "{why}");
+    // The blank field.
+    let blank = bench_with("10x", 256, 192, 0.0, SensorModel::default());
+    blank.camera.set_sample(None).unwrap();
+    let why = refused(&blank, 10.0);
+    assert!(why.contains("no grid stands out"), "{why}");
+    for side in [0.0, -1.0, f64::NAN] {
+        let why = refused(&blank, side);
+        assert!(why.contains("more than 0"), "{why}");
+    }
+}
+
+/// A made-up grid's diagonal: of `period` pixels at `angle_deg`, standing `strength` out.
+fn diagonal(period: f64, angle_deg: f64, strength: f64) -> tetera_imaging::grid::Diagonal {
+    let (s, c) = angle_deg.to_radians().sin_cos();
+    tetera_imaging::grid::Diagonal {
+        frequency: [c / period, s / period],
+        period,
+        angle_deg,
+        strength,
+    }
+}
+
+#[test]
+fn a_grid_must_stand_out_fit_the_field_be_square_and_at_right_angles() {
+    let grid = |a: (f64, f64, f64), b: (f64, f64, f64)| Grid {
+        diagonals: [diagonal(a.0, a.1, a.2), diagonal(b.0, b.1, b.2)],
+        contrast: 0.3,
+    };
+    // 300 pixels high: 8 periods of 37.5 at the most.
+    let judged = |g: Grid| judge(&g, 300.0).map_err(|e| e.message().to_string());
+    assert_eq!(judged(grid((20.0, 30.0, 1e4), (20.0, 120.0, 1e4))), Ok(()));
+    // Each edge, just in and just out.
+    let even = |contrast: f64| Grid {
+        contrast,
+        ..grid((20.0, 30.0, 1e4), (20.0, 120.0, 1e4))
+    };
+    assert_eq!(judged(even(1e-3)), Ok(()));
+    let e = judged(even(0.99e-3)).unwrap_err();
+    assert!(
+        e.starts_with("the field is even, 0.099 % over its shading"),
+        "{e}"
+    );
+    assert_eq!(
+        judged(grid((20.0, 30.0, 100.0), (20.0, 120.0, 1e4))),
+        Ok(())
+    );
+    let e = judged(grid((20.0, 30.0, 1e4), (20.0, 120.0, 99.9))).unwrap_err();
+    assert!(
+        e.starts_with("no grid stands out: a diagonal 100 times"),
+        "{e}"
+    );
+    assert_eq!(judged(grid((4.0, 30.0, 1e4), (4.0, 120.0, 1e4))), Ok(()));
+    let e = judged(grid((20.0, 30.0, 1e4), (3.99, 120.0, 1e4))).unwrap_err();
+    assert!(
+        e.starts_with("the squares too small for the pixel: a diagonal every 4.0"),
+        "{e}"
+    );
+    assert_eq!(judged(grid((37.5, 30.0, 1e4), (37.5, 120.0, 1e4))), Ok(()));
+    let e = judged(grid((37.6, 30.0, 1e4), (37.6, 120.0, 1e4))).unwrap_err();
+    assert!(e.starts_with("too few squares: 8.0 of"), "{e}");
+    let e = judged(grid((20.0, 30.0, 1e4), (37.6, 120.0, 1e4))).unwrap_err();
+    assert!(e.starts_with("too few squares"), "the second's too: {e}");
+    assert_eq!(judged(grid((20.0, 30.0, 1e4), (20.19, 120.0, 1e4))), Ok(()));
+    let e = judged(grid((20.0, 30.0, 1e4), (20.21, 120.0, 1e4))).unwrap_err();
+    assert!(
+        e.starts_with("the grid's diagonals 1.05 % apart in period"),
+        "{e}"
+    );
+    let e = judged(grid((20.21, 30.0, 1e4), (20.0, 120.0, 1e4))).unwrap_err();
+    assert!(e.contains("1.05 % apart"), "either way round: {e}");
+    assert_eq!(judged(grid((20.0, 30.0, 1e4), (20.0, 120.5, 1e4))), Ok(()));
+    assert_eq!(judged(grid((20.0, 30.0, 1e4), (20.0, 119.5, 1e4))), Ok(()));
+    let e = judged(grid((20.0, 30.0, 1e4), (20.0, 120.51, 1e4))).unwrap_err();
+    assert!(e.starts_with("the grid's diagonals 89.49° apart"), "{e}");
+    let e = judged(grid((20.0, 30.0, 1e4), (20.0, 119.49, 1e4))).unwrap_err();
+    assert!(e.starts_with("the grid's diagonals 89.49° apart"), "{e}");
 }
 
 /// The chart's layout and references as the simulator draws it.

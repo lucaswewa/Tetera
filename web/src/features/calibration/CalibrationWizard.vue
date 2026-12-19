@@ -11,13 +11,18 @@
 // step puts the colour chart under the objective itself, and takes it off as the step's job
 // ends, whichever page started it. Beside a camera that isn't the simulator's (P5.04a), the dark
 // asks for the light off or the lens capped, and, with the stage virtual, the flat asks for its
-// first place and then, the slide moved by hand, its second.
+// first place and then, the slide moved by hand, its second. The pixel's step takes a
+// checkerboard's square, µm (P5.04b): given, the pixel is found on the board, which on the
+// simulator is put under the objective for the step and taken off as its job ends; beside a
+// camera the stage doesn't move, it must be given.
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { act } from '../../api/actions'
 import { useApi } from '../../api/client'
 import { useProperty, useThings } from '../../api/live'
 import Button from '../../ui/Button.vue'
+import Field from '../../ui/Field.vue'
+import NumberField from '../../ui/NumberField.vue'
 import { stamp } from '../../ui/time'
 import CalibrationVersions from './CalibrationVersions.vue'
 import {
@@ -71,6 +76,11 @@ const lightByHand = computed(() => !virtualCamera.value)
 /** Whether the slide is moved by hand for the flat's second place (P5.04a): the virtual
  * stage beside a camera that isn't the simulator's moves nothing the camera sees. */
 const slideByHand = computed(() => !virtualCamera.value && devices.value?.stage === 'virtual')
+/** The side of a checkerboard's square for the pixel's step, µm; NaN, none (P5.04b). */
+const pitch = ref(Number.NaN)
+/** Whether the pixel's step needs the checkerboard: the stage moves nothing the camera sees. */
+const boardNeeded = computed(() => slideByHand.value)
+const pitchGiven = computed(() => Number.isFinite(pitch.value) && pitch.value > 0)
 /** The newest jobs, as last read, the ended among them. */
 const listed = shallowRef<readonly Job[]>([])
 const running = computed(() => (active.state.value?.value as Job[] | undefined) ?? [])
@@ -142,8 +152,10 @@ watch(
     const ended = before.filter((job) => !now.some((one) => one.id === job.id))
     if (ended.length === 0) return
     void again()
-    const chart = (target.state.value?.value as Target | null | undefined)?.kind === 'colour_chart'
-    if (chart && ended.some((job) => partOf(job) === 'colour')) void unload()
+    const kind = (target.state.value?.value as Target | null | undefined)?.kind
+    const chart = kind === 'colour_chart' && ended.some((job) => partOf(job) === 'colour')
+    const board = kind === 'checkerboard' && ended.some((job) => partOf(job) === 'pixel_size')
+    if (chart || board) void unload()
   },
 )
 
@@ -165,7 +177,12 @@ async function run(part: Part): Promise<void> {
       await act(api, '/simulation/load_target', { kind: 'colour_chart' })
       loaded = true
     }
-    await act(api, ACTIONS[part], {})
+    const board = part === 'pixel_size' && pitchGiven.value
+    if (board && virtualCamera.value) {
+      await act(api, '/simulation/load_target', { kind: 'checkerboard' })
+      loaded = true
+    }
+    await act(api, ACTIONS[part], board ? { pitch_um: pitch.value } : {})
     await readJobs()
   } catch (e) {
     refused.value = said(e)
@@ -193,6 +210,18 @@ function foundWords(found: Found): string {
   if (found.part === 'flat') return t('calibration.found.flat', when)
   if (found.part === 'pixel_size') {
     const pixel = found.pixel.toFixed(4)
+    const board = found.checkerboard
+    if (board?.nominal !== undefined && board.ratio !== undefined) {
+      const nominal = board.nominal.toFixed(4)
+      const ratio = board.ratio.toFixed(4)
+      return t('calibration.found.pixelOnBoard', {
+        ...when,
+        pixel,
+        nominal,
+        ratio,
+        pitch: board.pitch,
+      })
+    }
     return t('calibration.found.pixel_size', { ...when, pixel, angle: found.angle.toFixed(2) })
   }
   const [red, green, blue] = found.gains.map((gain) => gain.toFixed(3))
@@ -213,6 +242,9 @@ const firstWords = computed(() => {
   if (shown.value === 'dark' && lightByHand.value) return t('calibration.first.darkByHand')
   if (secondPlace.value) return t('calibration.first.flatSecond')
   if (shown.value === 'flat' && slideByHand.value) return t('calibration.first.flatByHand')
+  if (shown.value === 'pixel_size' && boardNeeded.value) return t('calibration.first.pixelOnBoard')
+  if (shown.value === 'pixel_size' && virtualCamera.value)
+    return t('calibration.first.pixelSimulated')
   return t(`calibration.first.${shown.value ?? 'dark'}`)
 })
 const runLabel = computed(() => {
@@ -263,6 +295,14 @@ const runLabel = computed(() => {
       >
         <h3 id="calibration-step">{{ t(`calibration.part.${shown}`) }}</h3>
         <p class="first">{{ firstWords }}</p>
+        <Field
+          v-if="shown === 'pixel_size'"
+          data-field="pitch"
+          :label="t('calibration.pitch')"
+          :hint="t(boardNeeded ? 'calibration.pitchNeeded' : 'calibration.pitchOptional')"
+        >
+          <NumberField v-model="pitch" :min="0.01" :step="1" optional :disabled="busy" />
+        </Field>
         <p v-if="shownFound" class="found" data-found>{{ foundWords(shownFound) }}</p>
         <div v-if="going(shownJob)" class="running" data-running>
           <progress
@@ -291,7 +331,7 @@ const runLabel = computed(() => {
             v-else
             kind="primary"
             :label="asking === shown ? t('calibration.starting') : runLabel"
-            :disabled="busy"
+            :disabled="busy || (shown === 'pixel_size' && boardNeeded && !pitchGiven)"
             @click="run(shown)"
           />
         </div>

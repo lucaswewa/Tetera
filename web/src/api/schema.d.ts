@@ -3683,12 +3683,16 @@ export interface paths {
         get: operations["list_invocations_calibration_pixel_size_get"];
         put?: never;
         /**
-         * The pixel's size and the camera's rotation on a sample with texture, in focus, as a
-         * @description ## The pixel's size and the camera's rotation on a sample with texture, in focus, as a
+         * The pixel's size, as a hardware job. Given `pitch_um`, the side of one of a
+         * @description ## The pixel's size, as a hardware job. Given `pitch_um`, the side of one of a
          *
-         *     The pixel's size and the camera's rotation on a sample with texture, in focus, as a
-         *     hardware job: moves of `distance_um`, a quarter of the field when not given. Refused
-         *     at once without an objective fitted.
+         *     The pixel's size, as a hardware job. Given `pitch_um`, the side of one of a
+         *     checkerboard's squares, on that checkerboard, in focus and filling the field, from one
+         *     frame, without moves (P5.04b): the camera's rotation against the stage is then not
+         *     measured, its angle 0 and its affine the pixel's. Otherwise with the camera's rotation,
+         *     on a sample with texture, in focus, by moves of `distance_um`, a quarter of the field
+         *     when not given. Refused at once without an objective fitted, and without `pitch_um`
+         *     where the stage doesn't move the slide the camera sees.
          *
          *     ## Important note
          *
@@ -5953,14 +5957,14 @@ export interface components {
         };
         simulation_load_target_input: {
             /** @description A calibration target the simulator puts on the stage. */
-            kind: "micrometer" | "colour_chart";
+            kind: "micrometer" | "colour_chart" | "checkerboard";
             x?: number | null;
             y?: number | null;
         };
         /** @description The calibration target on the stage. */
         simulation_load_target_output: {
             /** @description Which. */
-            kind: "micrometer" | "colour_chart";
+            kind: "micrometer" | "colour_chart" | "checkerboard";
             /** @description Its centre on the slide, µm. */
             centre: number[];
         };
@@ -6029,7 +6033,7 @@ export interface components {
         } | null;
         simulation_target_value: {
             /** @description Which. */
-            kind: "micrometer" | "colour_chart";
+            kind: "micrometer" | "colour_chart" | "checkerboard";
             /** @description Its centre on the slide, µm. */
             centre: number[];
         } | null;
@@ -6190,6 +6194,15 @@ export interface components {
                  *     y, each from the least x: its reference values, as linear sRGB.
                  */
                 patches: number[][];
+            };
+            /** @description The checkerboard (P5.04b). */
+            checkerboard: {
+                /** @description A square's side, µm. */
+                side_um: number;
+                /** @description Its dark squares' transmittance. */
+                dark_transmittance: number;
+                /** @description The side of the square it covers, µm. */
+                extent_um: number;
             };
             /**
              * @description The point the section's surface tilts about, µm, where its lower face is in focus at
@@ -8986,6 +8999,19 @@ export interface components {
                 angle_deg: number;
                 /** @description The camera-to-stage affine, row by row, µm a sensor pixel from the sensor's middle. */
                 camera_to_stage: number[][];
+                /**
+                 * @description The checkerboard the pixel was found on, without moves (P5.04b): the angle is then 0
+                 *     and the affine the pixel's, as without a geometry, the camera's rotation against the
+                 *     stage not measured. None where the stage's moves found them, and in sets before.
+                 */
+                checkerboard?: {
+                    /** @description The side of one of its squares, µm. */
+                    pitch_um: number;
+                    /** @description Its two diagonals' periods, the frame's pixels. */
+                    periods_px: number[];
+                    /** @description Its squares' edges against the sensor's rows, degrees, from +x towards +y. */
+                    board_angle_deg: number;
+                } | null;
                 /** @description How it was measured. */
                 measured: {
                     /**
@@ -9189,6 +9215,19 @@ export interface components {
                 angle_deg: number;
                 /** @description The camera-to-stage affine, row by row, µm a sensor pixel from the sensor's middle. */
                 camera_to_stage: number[][];
+                /**
+                 * @description The checkerboard the pixel was found on, without moves (P5.04b): the angle is then 0
+                 *     and the affine the pixel's, as without a geometry, the camera's rotation against the
+                 *     stage not measured. None where the stage's moves found them, and in sets before.
+                 */
+                checkerboard?: {
+                    /** @description The side of one of its squares, µm. */
+                    pitch_um: number;
+                    /** @description Its two diagonals' periods, the frame's pixels. */
+                    periods_px: number[];
+                    /** @description Its squares' edges against the sensor's rows, degrees, from +x towards +y. */
+                    board_angle_deg: number;
+                } | null;
                 /** @description How it was measured. */
                 measured: {
                     /**
@@ -9380,6 +9419,7 @@ export interface components {
         };
         calibration_pixel_size_input: {
             distance_um?: number | null;
+            pitch_um?: number | null;
         };
         /** @description A job. */
         calibration_pixel_size_output: {
@@ -9530,6 +9570,19 @@ export interface components {
                 angle_deg: number;
                 /** @description The camera-to-stage affine, row by row, µm a sensor pixel from the sensor's middle. */
                 camera_to_stage: number[][];
+                /**
+                 * @description The checkerboard the pixel was found on, without moves (P5.04b): the angle is then 0
+                 *     and the affine the pixel's, as without a geometry, the camera's rotation against the
+                 *     stage not measured. None where the stage's moves found them, and in sets before.
+                 */
+                checkerboard?: {
+                    /** @description The side of one of its squares, µm. */
+                    pitch_um: number;
+                    /** @description Its two diagonals' periods, the frame's pixels. */
+                    periods_px: number[];
+                    /** @description Its squares' edges against the sensor's rows, degrees, from +x towards +y. */
+                    board_angle_deg: number;
+                } | null;
                 /** @description How it was measured. */
                 measured: {
                     /**

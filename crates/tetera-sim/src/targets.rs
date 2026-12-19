@@ -1,6 +1,6 @@
-//! Calibration targets (P1.18a, ADR-0023): a stage micrometer and a 24-patch colour chart,
-//! flat on the slide, each a transmittance in red, green and blue, blurred by the optics. The
-//! blank field is the slide unloaded. This is the CPU's field; the GPU's is `tetera-compute`'s
+//! Calibration targets (P1.18a, ADR-0023): a stage micrometer, a 24-patch colour chart and,
+//! from P5.04b, a checkerboard, flat on the slide, each a transmittance in red, green and
+//! blue, blurred by the optics. The blank field is the slide unloaded. This is the CPU's field; the GPU's is `tetera-compute`'s
 //! `kernels/target.cu`, the same arithmetic in the same order.
 
 use crate::optics::{Field, FieldOfView, Light, Optics, blackbody, unevenness, vignette};
@@ -14,6 +14,13 @@ pub const MICROMETER_LINE: f32 = 1.0;
 pub const MICROMETER_LINE_T: f32 = 0.05;
 /// Half the side of the square its grid covers, µm.
 pub const MICROMETER_HALF: f64 = 1_000.0;
+
+/// The checkerboard's squares' side, µm (P5.04b).
+pub const CHECKERBOARD_SIDE: f32 = 10.0;
+/// Its dark squares' transmittance: chrome on glass.
+pub const CHECKERBOARD_DARK: f32 = 0.05;
+/// Half the side of the square it covers, µm.
+pub const CHECKERBOARD_HALF: f32 = 3_000.0;
 
 /// The chart's patches across.
 pub const CHART_COLUMNS: usize = 6;
@@ -67,21 +74,31 @@ pub enum Target {
         /// Its centre on the slide, µm.
         centre: (f64, f64),
     },
+    /// A checkerboard: chrome squares of 10 µm, over 6 × 6 mm, a square's corner at its
+    /// centre (P5.04b).
+    Checkerboard {
+        /// Its centre on the slide, µm.
+        centre: (f64, f64),
+    },
 }
 
 impl Target {
     /// Its centre on the slide, µm.
     pub fn centre(&self) -> (f64, f64) {
         match *self {
-            Self::Micrometer { centre } | Self::ColourChart { centre } => centre,
+            Self::Micrometer { centre }
+            | Self::ColourChart { centre }
+            | Self::Checkerboard { centre } => centre,
         }
     }
 
-    /// Its kind as the GPU's kernel takes it: 0 the micrometer, 1 the chart.
+    /// Its kind as the GPU's kernel takes it: 0 the micrometer, 1 the chart, 2 the
+    /// checkerboard.
     pub fn kind(&self) -> i32 {
         match self {
             Self::Micrometer { .. } => 0,
             Self::ColourChart { .. } => 1,
+            Self::Checkerboard { .. } => 2,
         }
     }
 
@@ -122,9 +139,45 @@ fn band(d: f32, half: f32, sigma: f32) -> f32 {
     phi((d + half) / sigma) - phi((d - half) / sigma)
 }
 
+/// The most squares either side of the one a point is in that its blur is summed over.
+pub const CHECKERBOARD_REACH: i32 = 32;
+
+/// A checkerboard's square wave along one of its axes, at `r` µm from its centre, blurred by
+/// `sigma`, from −1 to 1, and the index of the square `r` is in: each square within 3 `sigma`
+/// (at least its two neighbours, at most [`CHECKERBOARD_REACH`] either side), as much of it as
+/// the blur takes in, of the sign that alternates square by square, `r`'s square's +1.
+fn checker_wave(r: f32, sigma: f32) -> (f32, f32) {
+    let index = (r / CHECKERBOARD_SIDE).floor();
+    let middle = (index + 0.5) * CHECKERBOARD_SIDE;
+    let reach = ((3.0 * sigma / CHECKERBOARD_SIDE).ceil() as i32).clamp(1, CHECKERBOARD_REACH);
+    let mut wave = 0.0;
+    for k in -reach..=reach {
+        let sign = if k % 2 == 0 { 1.0 } else { -1.0 };
+        let d = r - middle - k as f32 * CHECKERBOARD_SIDE;
+        wave += sign * band(d, CHECKERBOARD_SIDE / 2.0, sigma);
+    }
+    (wave, index)
+}
+
 /// A target's transmittance at (`rx`, `ry`), µm from its centre, blurred by `sigma`: `kind` 0
-/// the micrometer, 1 the chart.
+/// the micrometer, 1 the chart, 2 the checkerboard. A Gaussian blur of the checkerboard, the
+/// product of two square waves, is the product of their blurs, the Gaussian being separable.
 pub fn transmittance(kind: i32, rx: f32, ry: f32, sigma: f32) -> [f32; 3] {
+    if kind == 2 {
+        if rx.abs() > CHECKERBOARD_HALF || ry.abs() > CHECKERBOARD_HALF {
+            return [1.0; 3];
+        }
+        let (bx, ix) = checker_wave(rx, sigma);
+        let (by, iy) = checker_wave(ry, sigma);
+        let sign = if (ix + iy).rem_euclid(2.0) == 0.0 {
+            1.0
+        } else {
+            -1.0
+        };
+        let clear = (1.0 + CHECKERBOARD_DARK) / 2.0;
+        let swing = (1.0 - CHECKERBOARD_DARK) / 2.0;
+        return [clear + swing * sign * bx * by; 3];
+    }
     if kind == 0 {
         let reach = (MICROMETER_HALF + 0.5) as f32;
         if rx.abs() > reach || ry.abs() > reach {

@@ -5,7 +5,7 @@ import { FAULTS, known, loadInput, PARTS, TARGETS, targetInput, told } from './s
 
 describe('the simulator', () => {
   it('lists its targets, its faults and the parts of the status they show in, in order', () => {
-    expect(TARGETS).toEqual(['micrometer', 'colour_chart'])
+    expect(TARGETS).toEqual(['micrometer', 'colour_chart', 'checkerboard'])
     expect(FAULTS).toEqual(['stage_stall', 'stage_alarm', 'stage_limit', 'camera_stall'])
     expect(PARTS).toEqual(['stage', 'camera'])
   })
