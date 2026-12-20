@@ -18,7 +18,7 @@ Tetera's HTTP interface, L5 (plan §6.2, [ADR-0017](../../docs/adr/0017-control-
   |---|---|---|
   | `system` | `version`; `platform` (the kernel, the distribution, WSL's version); `compute` (the GPU or the CPU, and the camera's sensor); `memory`; `disks` (the data and scratch roots') | — |
   | `simulation` | `sample` (its seed and section, or `null`), `target` (a calibration target, or `null`), `truths` (what calibration finds) | `load` (`seed`, `thickness`, `folds`, `surface`, `pieces`), `load_target` (`micrometer` or `colour_chart`, at `x` and `y` or under the objective), `unload`, `ground_truth` (`region`, `step`, `nuclei`: the sample's focus, tissue and nuclei, P3.05a′), `inject` (`stage_stall`, `stage_alarm`, `stage_limit`, `camera_stall`), `clear` (the camera's stall; homing clears the stage's). With a camera that isn't the simulator's, only the stage's faults and `clear`: the rest, and `truths`, are refused, saying why (P5.01a) |
-  | `camera` | `capabilities`; `config`, and each of its settings: `mode`, `exposure` (ms), `gain`, `bit_depth`, `binning`, `roi`; `pixel_format`; `white_balance`, for the preview; `streaming`, `frames` (delivered and dropped), `last_frame` (its metadata) | `start_streaming`, `stop_streaming`: the stream goes into the frame bus; `balance_for_light`: the white balance for the light as it is now (P4.11a′) |
+  | `camera` | `capabilities`; `config`, and each of its settings: `mode`, `exposure` (ms), `gain`, `bit_depth`, `binning`, `roi`; `pixel_format`; `white_balance`, for the preview; `streaming`, `frames` (delivered and dropped), `last_frame` (its metadata, its times marked where estimated, P5.06a) | `start_streaming`, `stop_streaming`: the stream goes into the frame bus; `balance_for_light`: the white balance for the light as it is now (P4.11a′) |
   | `stage` | `capabilities`; `position` (µm), `state`, `moving`, kept current as it moves, so they can be watched; `speed`, the speed of moves that name none, a setting | `move_to`, `move_by` (each ends when the stage is still, and stops it if cancelled), `jog`, `stop_jog`, `halt`, `home` |
   | `objective` | `catalogue`; `fitted`, by name, written to say which is fitted; `objective`, in full | `remove`, to say none is |
   | `illumination` | `capabilities`; `on`, `intensity` (0 to 1), `colour_temperature` (K) | — |
@@ -146,6 +146,12 @@ cargo run --release -p tetera-api --features cuda --example preview-stream
 ```
 
 It serves the virtual instrument on a loopback port, streams the camera in its binned live mode, and connects two clients: a quick one, and one that takes 200 ms over each frame. On this PC the quick one gets the camera's 51 frames a second, 34 ms from each frame's exposure to its receipt. The slow one gets five a second, its link down to quality 40. `-- --smoke` runs a small sensor on the CPU.
+
+```bash
+TETERA_TUCSEN=1 cargo run --release -p tetera-api --features cuda --example camera-budgets
+```
+
+The same on the real camera, with its recorder (P5.06a): the MIChrome 20 beside the virtual stage, opened once. First the recorder, in mode 0 at 8 bits for 10 minutes, every frame onto the scratch disk, each segment of its log deleted once the next is begun, and the driver's drops counted by their reason; then the server on a loopback port, and in modes 0 and 1 a client that acknowledges each frame at once. Each part says what it kept or got against what the camera made, and the preview the time from each frame's exposure end, which the driver estimates from its arrival (`last_frame`'s `times_estimated`), to its receipt, and that less the readout. On this PC's link, about 140 MB/s, the recorder kept all 4,242 frames of the 10 minutes, 7.1 a second, writing 141 MB/s, a byte a sample; mode 0's preview took 214 ms at the 95th percentile, 141 of them the readout, and mode 1's 57 ms. `cargo xtask perf --camera` reads its lines. `-- --smoke` records for 20 s and previews each mode for 5 s; without `TETERA_TUCSEN=1` it opens no camera.
 
 ## Captures and datasets
 

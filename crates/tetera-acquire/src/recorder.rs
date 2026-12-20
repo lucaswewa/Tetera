@@ -154,6 +154,7 @@ fn record(
     slow: Duration,
 ) -> Result<RecordStats> {
     let started = Instant::now();
+    let header = log.header().clone();
     let (to_disk, copies) = std::sync::mpsc::sync_channel::<Copied>(buffered);
     let (spare, spares) = std::sync::mpsc::channel::<Vec<u8>>();
     let writer = std::thread::Builder::new()
@@ -162,17 +163,13 @@ fn record(
         .map_err(|e| Error::internal(format!("the recorder's writer won't start: {e}")))?;
     let mut stats = RecordStats::default();
     let mut last: Option<u64> = None;
+    let mut failed = None;
     let mut copy = |frame: tetera_core::Frame| -> bool {
-        let layout = frame.layout();
-        let row = layout.row_bytes();
+        // Packed as the log keeps them: 8-bit samples a byte each (P5.06a).
         let mut bytes = spares.try_recv().unwrap_or_default();
-        bytes.clear();
-        for r in frame
-            .data()
-            .chunks(layout.stride)
-            .take(layout.height as usize)
-        {
-            bytes.extend_from_slice(&r[..row.min(r.len())]);
+        if let Err(e) = header.pack(&frame, &mut bytes) {
+            failed = Some(e);
+            return false;
         }
         let meta = frame.meta().clone();
         // The camera's buffer, back to its pool before the disk is waited for.
@@ -207,6 +204,10 @@ fn record(
     let (log, ended) = writer
         .join()
         .map_err(|_| Error::internal("the recorder's writer panicked"))??;
+    if let Some(e) = failed {
+        let _ = log.finish();
+        return Err(e.context("copying a frame out for the recorder"));
+    }
     stats.waits = queue.waits();
     stats.seconds = ended
         .unwrap_or(started)
@@ -364,6 +365,54 @@ mod tests {
                 .collect();
             assert_eq!(bytes, rows, "frame {i}");
         }
+    }
+
+    #[test]
+    fn eight_bit_frames_go_to_the_disk_a_byte_a_sample_and_one_past_its_bits_stops_it() {
+        // The driver's 8-bit frames, in 16-bit words (P5.06a).
+        let eight = PixelFormat::bayer16(BayerPattern::Rggb, 8).unwrap();
+        let pool =
+            FramePool::new(FrameLayout::new(eight, 64, 48).unwrap(), 4, &HostAllocator).unwrap();
+        let frame = |seq: u64, top: u16| {
+            let mut f = pool.take(Duration::from_secs(10)).unwrap();
+            for y in 0..48 {
+                for x in 0..64 {
+                    f.set_sample_u16(x, y, ((x * 3 + y * 5) as u64 + seq) as u16 % 256);
+                }
+            }
+            f.set_sample_u16(63, 47, top);
+            f.meta_mut().seq = seq;
+            f.freeze()
+        };
+        let scratch = Scratch::new();
+        let bus = FrameBus::new();
+        let recorder =
+            Recorder::start(&bus, &scratch.0, eight, 64, 48, RecorderOptions::default()).unwrap();
+        for seq in 0..5 {
+            bus.publish(frame(seq, 255));
+        }
+        let stats = recorder.stop().unwrap();
+        assert_eq!(stats.frames, 5);
+        assert_eq!(stats.bytes, 5 * 64 * 48, "a byte a sample");
+        let log = FrameLog::open(&scratch.0).unwrap();
+        for i in 0..5 {
+            let f = frame(i as u64, 255);
+            let l = f.layout();
+            let words: Vec<u8> = f
+                .data()
+                .chunks(l.stride)
+                .take(48)
+                .flat_map(|r| r[..l.row_bytes()].to_vec())
+                .collect();
+            assert_eq!(log.read(i).unwrap().1, words, "frame {i}");
+        }
+        // A sample past its 8 bits: the recording ends, saying why.
+        let past = Scratch::new();
+        let recorder =
+            Recorder::start(&bus, &past.0, eight, 64, 48, RecorderOptions::default()).unwrap();
+        bus.publish(frame(0, 256));
+        let e = recorder.stop().unwrap_err();
+        assert!(e.message().contains("past its 8 bits"), "{e}");
     }
 
     #[test]

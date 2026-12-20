@@ -533,6 +533,7 @@ fn stamp(frame: &mut FrameMut, plan: &Plan, seq: u64, at: Timestamp, dropped: u6
     meta.seq = seq;
     meta.exposure_start = start;
     meta.exposure_end = end;
+    meta.times_estimated = true;
     meta.line_time = Some(plan.row);
     meta.exposure = plan.config.exposure;
     meta.gain = plan.config.gain;

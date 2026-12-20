@@ -150,6 +150,7 @@ fn frames_are_numbered_and_timed_on_the_cameras_clock() {
             config.exposure
         );
         assert_eq!(meta.line_time, Some(row));
+        assert!(meta.times_estimated, "from its arrival, and said so");
         assert_eq!(
             (meta.exposure, meta.gain, meta.mode, meta.binning, meta.roi),
             (

@@ -377,3 +377,25 @@ cargo run --release -p tetera-api --example checkerboard -- --smoke
 ```
 
 - [ ] It prints the pixel at 5× and 10×, the camera mounted at 0.6° and at 30°, each within 0.2 % of the truth, the board's angle the mounting's less; at 20× and 50× the small sensor's field refused, too few squares or no grid; the blank field refused as even, and the board 300 µm out of focus as no grid standing out.
+
+## P5.06a: The raw path and the preview at the camera's rate
+
+The camera attached to WSL and the kit under `~/sdk/tucam` (P5.01c); nothing else holding the camera, the app's server stopped. About 20 minutes, 10 of them the recorder:
+
+```bash
+TETERA_TUCSEN=1 cargo xtask perf --camera
+```
+
+- [ ] The recorder: every frame of mode 0 at 8 bits kept for 10 minutes, none missing, the driver's drops none, the camera never held; written at the sensor's rate, a byte a sample; the disk never holding more than two segments of its log.
+- [ ] The preview's stream in modes 0 and 1: the client gets at least 98 % of the camera's frames; exposure end to receipt within 100 ms at the 95th percentile, or explained by the readout; each frame's `times_estimated` true.
+- [ ] The page in modes 0 and 1: exposure end to paint within 100 ms at the 95th percentile, or explained; at least 95 % of the camera's frames painted.
+- [ ] `docs/performance/m5-camera-baseline.md` written, each budget met or explained.
+- [ ] Without the camera asked for, `cargo xtask perf --camera` runs nothing, says each budget not measured, leaves the baseline as it was, and fails.
+
+And the example alone, its smoke:
+
+```bash
+TETERA_TUCSEN=1 cargo run --release -p tetera-api --features cuda --example camera-budgets -- --smoke
+```
+
+- [ ] 20 s of the recorder and 5 s of each mode's preview, as above; without `TETERA_TUCSEN=1`, no camera opened, and said so.

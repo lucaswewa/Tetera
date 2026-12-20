@@ -87,6 +87,7 @@ export const frameOf = (index: number, given: Partial<Frame> = {}): Frame => ({
     seq: index,
     exposure_start: 4_000_000_000 + 250_000_000 * index,
     exposure_end: 4_010_000_000 + 250_000_000 * index,
+    times_estimated: false,
     line_time: null,
     exposure: 10,
     gain: 1,

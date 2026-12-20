@@ -12,11 +12,15 @@
 //   acknowledgement leaves as the frame is drawn, so the two agree when the clocks do: a check
 //   on the first. Their medians more than 100 ms apart say the clocks disagree, and no verdict
 //   is given (P4.05b).
+// It prints `perf: <key>.p95` and `perf: <key>.share`, the share of the camera's frames the page
+// got while it timed them, its key `TETERA_LATENCY_KEY`'s: the app's on the simulator unless
+// given, and each mode's on the real camera from `cargo xtask perf --camera` (P5.06a).
 import { chromium } from '@playwright/test'
 
 const url = process.argv[2] ?? 'http://127.0.0.1:8310'
 const frames = Number(process.argv[3] ?? 200)
 const overlays = process.argv.slice(4)
+const key = process.env.TETERA_LATENCY_KEY ?? 'app.exposure_to_paint'
 /** Frames skipped at the start, while the stream and the page settle. */
 const SKIPPED = 10
 /** §6.15's budget, exposure end to the browser's paint, ms. */
@@ -91,7 +95,16 @@ try {
   for (const name of overlays) await page.getByRole('button', { name, exact: true }).press('Enter')
   const begun = Date.now()
   const count = () => page.evaluate(() => (window as unknown as { timed: unknown[] }).timed.length)
-  while ((await count()) < SKIPPED + frames) await new Promise((wait) => setTimeout(wait, 250))
+  const delivered = async () =>
+    ((await (await fetch(`${url}/camera/frames`)).json()) as { delivered: number }).delivered
+  const until = async (n: number) => {
+    while ((await count()) < n) await new Promise((wait) => setTimeout(wait, 250))
+  }
+  await until(SKIPPED)
+  const [gotFirst, madeFirst] = [await count(), await delivered()]
+  await until(SKIPPED + frames)
+  const [gotLast, madeLast] = [await count(), await delivered()]
+  const share = (100 * (gotLast - gotFirst)) / Math.max(1, madeLast - madeFirst)
   const seconds = (Date.now() - begun) / 1000
   const all = await page.evaluate(() => (window as unknown as { timed: Timed[] }).timed)
   if (started) await page.getByRole('button', { name: 'Stop' }).click()
@@ -100,7 +113,7 @@ try {
   const server = used.flatMap((one) => (one.latency === undefined ? [] : [one.latency]))
   const [first] = used
   say(
-    `${url}: ${used.length} frames of ${first!.width} × ${first!.height}, about ${(all.length / seconds).toFixed(1)} a second`,
+    `${url}: ${used.length} frames of ${first!.width} × ${first!.height}, about ${(all.length / seconds).toFixed(1)} a second, ${share.toFixed(1)} % of the camera's`,
   )
   for (const [what, values] of [
     ['exposure end to paint', toPaint],
@@ -118,8 +131,9 @@ try {
     process.exitCode = 2
   } else {
     say(`  §6.15, at most ${BUDGET} ms at the 95th percentile: ${p95 <= BUDGET ? 'met' : 'missed'}`)
-    // For `cargo xtask perf`, which judges it again (P4.12b).
-    say(`perf: app.exposure_to_paint.p95 ${p95.toFixed(1)} ms`)
+    // For `cargo xtask perf`, which judges them again (P4.12b).
+    say(`perf: ${key}.p95 ${p95.toFixed(1)} ms`)
+    say(`perf: ${key}.share ${share.toFixed(1)} %`)
     process.exitCode = p95 <= BUDGET ? 0 : 1
   }
 } finally {

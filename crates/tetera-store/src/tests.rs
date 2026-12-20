@@ -978,6 +978,183 @@ fn a_frame_log_reads_back_in_order_across_its_segments() {
 }
 
 #[test]
+fn a_logs_8_bit_samples_in_words_are_kept_a_byte_each_and_read_back_as_words() {
+    use crate::framelog::{FrameLog, FrameLogWriter, HEADER};
+    let scratch = Scratch::new();
+    // The driver's 8-bit frames, in 16-bit words, 50 wide so their rows are padded (P5.06a).
+    let eight = PixelFormat::bayer16(BayerPattern::Rggb, 8).unwrap();
+    let pool = FramePool::new(FrameLayout::new(eight, 50, 48).unwrap(), 4, &HostAllocator).unwrap();
+    let frame = |t: usize, top: u16| {
+        let mut f = pool.take(Duration::from_secs(5)).unwrap();
+        for y in 0..48 {
+            for x in 0..50 {
+                f.set_sample_u16(
+                    x,
+                    y,
+                    ((x as usize * 31 + y as usize * 17 + t * 7) % 256) as u16,
+                );
+            }
+        }
+        f.set_sample_u16(49, 47, top);
+        f.meta_mut().seq = t as u64;
+        f.freeze()
+    };
+    let dir = scratch.0.join("eight");
+    let mut log = FrameLogWriter::create(&dir, eight, 50, 48, 2).unwrap();
+    assert!(log.header().narrowed);
+    assert_eq!(log.header().frame_bytes, 50 * 48, "a byte a sample");
+    let three: Vec<_> = (0..3).map(|t| frame(t, 255)).collect();
+    log.append(&three[0]).unwrap();
+    // Packed as the recorder copies them, and appended so.
+    let mut out = Vec::new();
+    log.header().pack(&three[1], &mut out).unwrap();
+    assert_eq!(out.len(), 50 * 48);
+    log.append_packed(three[1].meta(), &out).unwrap();
+    log.append(&three[2]).unwrap();
+    // A sample past its 8 bits: refused, not cut, and nothing written.
+    let past = frame(3, 256);
+    let e = log.append(&past).unwrap_err();
+    assert!(e.message().contains("past its 8 bits"), "{e}");
+    assert!(log.header().pack(&past, &mut out).is_err());
+    assert_eq!(log.finish().unwrap(), 3);
+    let len = |n: u32| {
+        std::fs::metadata(dir.join(format!("segment-{n:05}.bin")))
+            .unwrap()
+            .len()
+    };
+    assert_eq!(
+        (len(0), len(1)),
+        (2 * 2_400, 2_400),
+        "half the words' bytes"
+    );
+    // Read back as the frames' words.
+    let read = FrameLog::open(&dir).unwrap();
+    for (i, f) in three.iter().enumerate() {
+        assert_eq!(read.read(i).unwrap().1, packed(f), "frame {i}");
+    }
+    // Rows without padding, 64 wide: kept a byte a sample all the same.
+    let unpadded =
+        FramePool::new(FrameLayout::new(eight, 64, 48).unwrap(), 1, &HostAllocator).unwrap();
+    let mut f = unpadded.take(Duration::from_secs(5)).unwrap();
+    assert_eq!(f.layout().stride, f.layout().row_bytes());
+    for y in 0..48 {
+        for x in 0..64 {
+            f.set_sample_u16(x, y, ((x + 3 * y) % 256) as u16);
+        }
+    }
+    let f = f.freeze();
+    let dir = scratch.0.join("unpadded");
+    let mut log = FrameLogWriter::create(&dir, eight, 64, 48, 2).unwrap();
+    log.append(&f).unwrap();
+    log.finish().unwrap();
+    assert_eq!(
+        std::fs::metadata(dir.join("segment-00000.bin"))
+            .unwrap()
+            .len(),
+        64 * 48
+    );
+    assert_eq!(FrameLog::open(&dir).unwrap().read(0).unwrap().1, packed(&f));
+    // A log of 12 bits keeps its words; and a header written before reads as one that does.
+    let twelve = scratch.0.join("twelve");
+    let mut log = FrameLogWriter::create(&twelve, bayer16(), 64, 48, 2).unwrap();
+    assert!(!log.header().narrowed);
+    let (_pool, frames) = frames(bayer16(), 1);
+    log.append(&frames[0]).unwrap();
+    log.finish().unwrap();
+    let path = twelve.join(HEADER);
+    let mut header: Value = read_json(&path);
+    assert_eq!(header["narrowed"], false);
+    header.as_object_mut().unwrap().remove("narrowed");
+    std::fs::write(&path, header.to_string()).unwrap();
+    let before = FrameLog::open(&twelve).unwrap();
+    assert!(!before.header().narrowed);
+    assert_eq!(before.read(0).unwrap().1, packed(&frames[0]));
+}
+
+#[test]
+fn a_frames_sync_holds_no_frame_back_those_asked_meanwhile_go_together_and_the_finish_waits() {
+    use crate::framelog::{FrameLog, FrameLogWriter};
+    use std::os::unix::fs::MetadataExt;
+    use std::sync::{Arc, Condvar, Mutex, mpsc};
+    // Each sync waits while the test holds them, and its file is noted once done (P5.06a).
+    let scratch = Scratch::new();
+    let dir = scratch.0.join("log");
+    let held = Arc::new((Mutex::new(true), Condvar::new()));
+    let synced = Arc::new(Mutex::new(Vec::new()));
+    let (gate, noted) = (held.clone(), synced.clone());
+    let mut log = FrameLogWriter::create_syncing(
+        &dir,
+        bayer16(),
+        64,
+        48,
+        2,
+        Arc::new(move |file| {
+            let (lock, changed) = &*gate;
+            drop(
+                changed
+                    .wait_while(lock.lock().unwrap(), |held| *held)
+                    .unwrap(),
+            );
+            noted.lock().unwrap().push(file.metadata()?.ino());
+            file.sync_data()
+        }),
+    )
+    .unwrap();
+    // Five frames, two a segment: eight syncs asked for, five frames' and the three segments'
+    // closes, the first held, and every frame written all the same.
+    let (_pool, five) = frames(bayer16(), 5);
+    let (appended, wrote) = mpsc::channel();
+    let writing = std::thread::spawn(move || {
+        for f in &five {
+            log.append(f).unwrap();
+        }
+        appended.send(()).unwrap();
+        log
+    });
+    wrote
+        .recv_timeout(Duration::from_secs(60))
+        .expect("the writer held while a frame synced");
+    let log = writing.join().unwrap();
+    assert!(synced.lock().unwrap().is_empty(), "none let go yet");
+    // Let go: the first, then those asked for meanwhile, each segment's once, and the last
+    // segment's close; the finish waits for them all.
+    *held.0.lock().unwrap() = false;
+    held.1.notify_all();
+    assert_eq!(log.finish().unwrap(), 5);
+    // However the thread was woken, each segment's at least once, and never all eight.
+    let synced = synced.lock().unwrap().clone();
+    assert!(
+        (3..=5).contains(&synced.len()),
+        "{synced:?} of the 8 asked for"
+    );
+    for n in 0..3 {
+        let segment = std::fs::metadata(dir.join(format!("segment-{n:05}.bin"))).unwrap();
+        assert!(synced.contains(&segment.ino()), "segment {n} synced");
+    }
+    assert_eq!(FrameLog::open(&dir).unwrap().len(), 5);
+    // A sync that fails: the finish says the first, and where.
+    let failing = scratch.0.join("failing");
+    let mut log = FrameLogWriter::create_syncing(
+        &failing,
+        bayer16(),
+        64,
+        48,
+        2,
+        Arc::new(|_| Err(std::io::Error::other("the disk went"))),
+    )
+    .unwrap();
+    let (_pool, three) = frames(bayer16(), 3);
+    for f in &three {
+        log.append(f).unwrap();
+    }
+    let e = log.finish().unwrap_err();
+    assert!(
+        e.message().contains("segment-00000.bin: the disk went"),
+        "{e}"
+    );
+}
+
+#[test]
 fn ingest_writes_a_log_into_a_dataset_and_a_stopped_one_leaves_none() {
     use crate::framelog::{FrameLog, FrameLogWriter};
     let scratch = Scratch::new();
