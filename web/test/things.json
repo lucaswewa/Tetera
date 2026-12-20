@@ -2714,6 +2714,11 @@
                       "description": "The 24-patch colour chart.",
                       "const": "colour_chart",
                       "type": "string"
+                    },
+                    {
+                      "description": "A checkerboard of 10 µm squares (P5.04b).",
+                      "const": "checkerboard",
+                      "type": "string"
                     }
                   ]
                 },
@@ -3065,6 +3070,11 @@
                     "description": "The 24-patch colour chart.",
                     "const": "colour_chart",
                     "type": "string"
+                  },
+                  {
+                    "description": "A checkerboard of 10 µm squares (P5.04b).",
+                    "const": "checkerboard",
+                    "type": "string"
                   }
                 ]
               },
@@ -3108,6 +3118,11 @@
                   {
                     "description": "The 24-patch colour chart.",
                     "const": "colour_chart",
+                    "type": "string"
+                  },
+                  {
+                    "description": "A checkerboard of 10 µm squares (P5.04b).",
+                    "const": "checkerboard",
                     "type": "string"
                   }
                 ]
