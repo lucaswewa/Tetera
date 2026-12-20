@@ -7,12 +7,19 @@
 //! lines; reads the lines; judges each budget met, missed, or missed and explained; and writes
 //! the milestone's [`BASELINE`], with the machine it ran on. It passes when every budget is met or
 //! explained. `--app` runs the app's part alone, and writes no baseline.
+//!
+//! `--camera` (P5.06a) measures the real camera's budgets alone, [`CAMERA_BUDGETS`]: the
+//! MIChrome 20's recorder and preview by the `camera-budgets` example, and the page's latency in
+//! each mode against the release server on the instrument's configuration, written into
+//! [`CAMERA_BASELINE`]. Without `TETERA_TUCSEN=1` it runs nothing, and says each not measured.
 
 use crate::app::{self, Cmd, Mode};
 use crate::exec::{self, human, run_logged};
 use crate::web;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::io::{Read, Write};
+use std::net::TcpStream;
 use std::path::Path;
 use std::process::Command;
 
@@ -312,6 +319,119 @@ pub fn is_apps(budget: &Budget) -> bool {
 /// The baseline this milestone writes: an earlier one's stays as it was.
 pub const BASELINE: &str = "docs/performance/m4-baseline.md";
 
+/// Why mode 0's latency misses on this link: its readout.
+const READOUT: &str = "a frame of mode 0 arrives a readout after its exposure ends, 141 ms on this link, which carries about 140 MB/s (P5.03a″), more than the budget alone; from its arrival the preview takes about 70 ms at the 95th percentile, `after_readout`, 48 of them the ISP on 20 MP from host memory, the GPU's part, P5.06b's";
+
+/// The real camera's budgets (P5.06a), each `camera.tucsen.`: plan §6.15's, measured on the
+/// MIChrome 20 over this PC's link by `--camera` alone.
+pub const CAMERA_BUDGETS: &[Budget] = &[
+    budget(
+        "camera.tucsen.recorder.kept",
+        "The MIChrome 20's recorder: every frame of mode 0 at 8 bits kept, for 10 minutes",
+        100.0,
+        "%",
+        Better::Higher,
+    ),
+    Budget {
+        explained: Some(
+            "this link carries about 140 MB/s of mode 0's data, not the camera's 289, the SDK lengthening each row for it (P5.03a″; the owner accepted the slow link): the recorder's rate is the link's, and the full rate waits for a link that carries it",
+        ),
+        ..budget(
+            "camera.tucsen.recorder.sustained",
+            "The MIChrome 20's recorder, sustained to scratch: mode 0's 289 MB/s, every frame kept",
+            289.0,
+            "MB/s",
+            Better::Higher,
+        )
+    },
+    Budget {
+        explained: Some(READOUT),
+        ..budget(
+            "camera.tucsen.preview.mode0.p95",
+            "The MIChrome 20's preview, mode 0: exposure end to a client's receipt, the 95th percentile",
+            100.0,
+            "ms",
+            Better::Lower,
+        )
+    },
+    budget(
+        "camera.tucsen.preview.mode1.p95",
+        "The MIChrome 20's preview, mode 1: exposure end to a client's receipt, the 95th percentile",
+        100.0,
+        "ms",
+        Better::Lower,
+    ),
+    // The camera's rate, within 2 % for the counts' sampling.
+    budget(
+        "camera.tucsen.preview.mode0.share",
+        "The MIChrome 20's preview, mode 0: the share of the camera's frames a client that keeps up gets",
+        98.0,
+        "%",
+        Better::Higher,
+    ),
+    budget(
+        "camera.tucsen.preview.mode1.share",
+        "The MIChrome 20's preview, mode 1: the share of the camera's frames a client that keeps up gets",
+        98.0,
+        "%",
+        Better::Higher,
+    ),
+    Budget {
+        explained: Some(READOUT),
+        ..budget(
+            "camera.tucsen.paint.mode0.p95",
+            "The app on the MIChrome 20, mode 0: exposure end to the page's paint, the 95th percentile",
+            100.0,
+            "ms",
+            Better::Lower,
+        )
+    },
+    budget(
+        "camera.tucsen.paint.mode1.p95",
+        "The app on the MIChrome 20, mode 1: exposure end to the page's paint, the 95th percentile",
+        100.0,
+        "ms",
+        Better::Lower,
+    ),
+    // As the app's live view on the simulator's, `app.live.share`.
+    budget(
+        "camera.tucsen.paint.mode0.share",
+        "The app on the MIChrome 20, mode 0: the share of the camera's frames the page paints",
+        95.0,
+        "%",
+        Better::Higher,
+    ),
+    budget(
+        "camera.tucsen.paint.mode1.share",
+        "The app on the MIChrome 20, mode 1: the share of the camera's frames the page paints",
+        95.0,
+        "%",
+        Better::Higher,
+    ),
+];
+
+/// The real camera's baseline, apart from the milestone's.
+pub const CAMERA_BASELINE: &str = "docs/performance/m5-camera-baseline.md";
+
+/// The modes the page is timed in on the real camera, and the key its latency's lines take.
+pub const CAMERA_PAGE_MODES: &[(u32, &str)] = &[
+    (0, "camera.tucsen.paint.mode0"),
+    (1, "camera.tucsen.paint.mode1"),
+];
+
+/// Why the camera's budgets weren't measured.
+pub const NOT_ASKED: &str = "TETERA_TUCSEN=1 not set, the camera not asked for";
+
+/// Whether `TETERA_TUCSEN`'s `value` asks for the camera, as the camera's tests read it: 1,
+/// true, yes or on.
+pub fn tucsen_asked(value: Option<&str>) -> bool {
+    value.is_some_and(|v| {
+        ["1", "true", "yes", "on"]
+            .iter()
+            .any(|on| v.trim().eq_ignore_ascii_case(on))
+    })
+}
+
 /// An example that measures budgets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Run {
@@ -396,6 +516,13 @@ pub const RUNS: &[Run] = &[
         args: &[],
     },
 ];
+
+/// The real camera's examples, as [`RUNS`]'s, with `TETERA_TUCSEN=1` passed on.
+pub const CAMERA_RUNS: &[Run] = &[Run {
+    package: "tetera-api",
+    example: "camera-budgets",
+    args: &[],
+}];
 
 /// A measurement: its value and unit.
 #[derive(Debug, Clone, PartialEq)]
@@ -535,18 +662,51 @@ pub fn gpu_line(csv: &str) -> String {
     }
 }
 
-/// The baseline, as Markdown: the machine, each budget and its verdict, and every line read.
+/// A baseline's page: its title, what it says it is, and the examples it ran.
+#[derive(Debug, Clone, Copy)]
+pub struct Page {
+    /// Its heading.
+    pub title: &'static str,
+    /// Its first paragraph.
+    pub intro: &'static str,
+    /// The examples it ran.
+    pub runs: &'static [Run],
+}
+
+/// The milestone's baseline, [`BASELINE`].
+pub const MILESTONE: Page = Page {
+    title: "Milestone 4's performance baseline",
+    intro: "Plan §6.15's budgets, measured by `cargo xtask perf` (P4.12b): each budget example in release, with CUDA, and the app's against the release server in Chromium. Written by the task; run it again to measure again.",
+    runs: RUNS,
+};
+
+/// The real camera's, [`CAMERA_BASELINE`].
+pub const CAMERA: Page = Page {
+    title: "The real camera's performance baseline",
+    intro: "Plan §6.15's budgets on the MIChrome 20, beside the virtual stage, over this PC's USB link, measured by `TETERA_TUCSEN=1 cargo xtask perf --camera` (P5.06a): its example in release, with CUDA, and the page's latency in modes 0 and 1 against the release server on `configs/instrument.toml`, in Chromium. Written by the task; run it again to measure again.",
+    runs: CAMERA_RUNS,
+};
+
+/// The milestone's baseline, as Markdown: the machine, each budget and its verdict, and every
+/// line read.
 pub fn render(
     machine: &Machine,
     results: &[(Budget, Option<Measured>, Verdict)],
     all: &BTreeMap<String, Measured>,
 ) -> String {
+    render_page(&MILESTONE, machine, results, all)
+}
+
+/// `page`'s baseline, as Markdown.
+pub fn render_page(
+    page: &Page,
+    machine: &Machine,
+    results: &[(Budget, Option<Measured>, Verdict)],
+    all: &BTreeMap<String, Measured>,
+) -> String {
     let mut s = String::new();
-    let _ = writeln!(s, "# Milestone 4's performance baseline\n");
-    let _ = writeln!(
-        s,
-        "Plan §6.15's budgets, measured by `cargo xtask perf` (P4.12b): each budget example in release, with CUDA, and the app's against the release server in Chromium. Written by the task; run it again to measure again.\n"
-    );
+    let _ = writeln!(s, "# {}\n", page.title);
+    let _ = writeln!(s, "{}\n", page.intro);
     let _ = writeln!(s, "| Measured on | |\n|---|---|");
     for (k, v) in [
         ("Commit", &machine.commit),
@@ -566,7 +726,7 @@ pub fn render(
             Better::Higher => "≥",
         };
         let measured = m.as_ref().map_or("—".to_string(), |m| {
-            format!("{} {}", number(m.value), m.unit)
+            format!("{} {}", number_against(m.value, b.limit), m.unit)
         });
         let verdict = match v {
             Verdict::Met => "met".to_string(),
@@ -592,7 +752,7 @@ pub fn render(
         let _ = writeln!(s, "| `{k}` | {} {} |", number(m.value), m.unit);
     }
     let _ = writeln!(s, "\n## The examples\n");
-    for r in RUNS {
+    for r in page.runs {
         let _ = writeln!(
             s,
             "- `cargo run --release -p {} --features cuda --example {}{}`",
@@ -621,13 +781,42 @@ fn number(v: f64) -> String {
     }
 }
 
-/// What `cargo xtask perf` was asked: whether the app's part alone.
-pub fn parse_args(args: &[String]) -> Result<bool, String> {
+/// `v` as [`number`] shows it, with more figures where that would show it as `limit`, which
+/// it isn't: 99.98 % against 100 isn't "100.0" (P5.06a).
+fn number_against(v: f64, limit: f64) -> String {
+    let shown = number(v);
+    if v == limit || shown.parse::<f64>() != Ok(limit) {
+        return shown;
+    }
+    (1..=6)
+        .map(|places| format!("{v:.places$}"))
+        .find(|s| s.parse::<f64>() != Ok(limit))
+        .unwrap_or_else(|| v.to_string())
+}
+
+/// What `cargo xtask perf` was asked.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Asked {
+    /// The app's part alone, and no baseline written.
+    pub app: bool,
+    /// The real camera's budgets alone, into their own baseline.
+    pub camera: bool,
+}
+
+/// What `cargo xtask perf` was asked: everything, the app's part alone, or the camera's.
+pub fn parse_args(args: &[String]) -> Result<Asked, String> {
     match args {
-        [] => Ok(false),
-        [one] if one == "--app" => Ok(true),
+        [] => Ok(Asked::default()),
+        [one] if one == "--app" => Ok(Asked {
+            app: true,
+            ..Asked::default()
+        }),
+        [one] if one == "--camera" => Ok(Asked {
+            camera: true,
+            ..Asked::default()
+        }),
         _ => Err(format!(
-            "usage: cargo xtask perf [--app], not {}",
+            "usage: cargo xtask perf [--app | --camera], not {}",
             args.join(" ")
         )),
     }
@@ -638,9 +827,34 @@ pub fn parse_args(args: &[String]) -> Result<bool, String> {
 /// anywhere in the workspace at `root`, and power as dry runs. Each of the four must be there to
 /// change, or a change to the shipped file would go unseen.
 pub fn app_config(shipped: &str, root: &Path, dir: &Path) -> Result<String, String> {
+    configured(shipped, root, dir, false)
+}
+
+/// The page's configuration on the real camera (P5.06a): `shipped`, the instrument's, changed as
+/// [`app_config`] changes the simulator's. The instrument's names only what differs from the
+/// defaults, so a key it hasn't is added, at the end of its section, or in a section of its own
+/// at the end.
+pub fn camera_config(shipped: &str, root: &Path, dir: &Path) -> Result<String, String> {
+    configured(shipped, root, dir, true)
+}
+
+/// A key wanted: its section, its name, its value, and whether it is in yet.
+type Wanted = (&'static str, &'static str, String, bool);
+
+/// The keys of `section` not in yet, put in `out`.
+fn add_missing(section: &str, wanted: &mut [Wanted], out: &mut String) {
+    for (_, key, value, done) in wanted.iter_mut().filter(|w| w.0 == section && !w.3) {
+        out.push_str(&format!("{key} = {value}\n"));
+        *done = true;
+    }
+}
+
+/// `shipped` with [`app_config`]'s four keys, each changed where it is; one missing, added when
+/// `add`, refused otherwise.
+fn configured(shipped: &str, root: &Path, dir: &Path, add: bool) -> Result<String, String> {
     let catalogue = root.join("configs/objectives.toml").display().to_string();
     let data = dir.join("data").display().to_string();
-    let mut wanted = [
+    let mut wanted: [Wanted; 4] = [
         ("server", "port", "0".to_string(), false),
         ("data", "root", format!("{data:?}"), false),
         ("objectives", "catalogue", format!("{catalogue:?}"), false),
@@ -651,6 +865,9 @@ pub fn app_config(shipped: &str, root: &Path, dir: &Path) -> Result<String, Stri
     for line in shipped.lines() {
         let trimmed = line.trim();
         if let Some(name) = trimmed.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+            if add {
+                add_missing(section, &mut wanted, &mut out);
+            }
             section = name;
         }
         let key = trimmed.split_once('=').map(|(key, _)| key.trim());
@@ -665,6 +882,15 @@ pub fn app_config(shipped: &str, root: &Path, dir: &Path) -> Result<String, Stri
             None => {
                 out.push_str(line);
                 out.push('\n');
+            }
+        }
+    }
+    if add {
+        add_missing(section, &mut wanted, &mut out);
+        for name in ["server", "data", "objectives", "power"] {
+            if wanted.iter().any(|w| w.0 == name && !w.3) {
+                out.push_str(&format!("\n[{name}]\n"));
+                add_missing(name, &mut wanted, &mut out);
             }
         }
     }
@@ -694,21 +920,7 @@ pub fn app_measures(root: &Path, address: &str) -> Vec<Cmd> {
 /// [`app_measures`], the server started on a port of its own, its data in a scratch folder, the
 /// measure run against it and logged in `logs`, and the server stopped. What they measured.
 fn app_part(root: &Path, logs: &Path) -> Result<BTreeMap<String, Measured>, String> {
-    let install = web::ci_needed(&root.join(web::DIR))?.is_some();
-    for (n, cmd) in app::builds(root, Mode::Serve, install)
-        .into_iter()
-        .enumerate()
-    {
-        println!("perf: {cmd}");
-        let log = logs.join(format!("app-build-{n}.log"));
-        let outcome = run_logged(cmd.command(), &log, None).map_err(|e| format!("{cmd}: {e}"))?;
-        if !outcome.success {
-            return Err(format!("{cmd} failed: {}", log.display()));
-        }
-        if cmd.args == ["ci"] {
-            web::record_lock(&root.join(web::DIR))?;
-        }
-    }
+    build_app(root, logs)?;
     let dir = std::env::temp_dir().join(format!("tetera-perf-app-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -756,16 +968,130 @@ fn app_part(root: &Path, logs: &Path) -> Result<BTreeMap<String, Measured>, Stri
     Ok(found)
 }
 
-/// Runs the examples and the app's part, or the app's alone when `app_only`; judges the budgets
-/// measured; and, unless the app's part ran alone, writes the baseline into `root`'s
-/// [`BASELINE`]: whether every budget was met or explained.
-pub fn run(root: &Path, app_only: bool) -> Result<bool, String> {
-    let logs = root.join("target/perf");
-    std::fs::create_dir_all(&logs).map_err(|e| format!("{}: {e}", logs.display()))?;
+/// The app and the release server built for the app's part, `npm ci` first where the lock
+/// asks, each logged in `logs`.
+fn build_app(root: &Path, logs: &Path) -> Result<(), String> {
+    let install = web::ci_needed(&root.join(web::DIR))?.is_some();
+    for (n, cmd) in app::builds(root, Mode::Serve, install)
+        .into_iter()
+        .enumerate()
+    {
+        println!("perf: {cmd}");
+        let log = logs.join(format!("app-build-{n}.log"));
+        let outcome = run_logged(cmd.command(), &log, None).map_err(|e| format!("{cmd}: {e}"))?;
+        if !outcome.success {
+            return Err(format!("{cmd} failed: {}", log.display()));
+        }
+        if cmd.args == ["ci"] {
+            web::record_lock(&root.join(web::DIR))?;
+        }
+    }
+    Ok(())
+}
+
+/// The camera's settings for timing the page in `mode`, as the example's: 8 bits, the exposure
+/// far shorter than a readout, and no gain; the depth first, as a mode's ranges are a depth's.
+pub fn camera_settings(mode: u32) -> [(&'static str, String); 4] {
+    [
+        ("/camera/bit_depth", "8".to_string()),
+        ("/camera/mode", mode.to_string()),
+        ("/camera/exposure", "0.5".to_string()),
+        ("/camera/gain", "0".to_string()),
+    ]
+}
+
+/// `PUT path` on `address` with `json`: refused unless the answer is a success.
+fn put(address: &str, path: &str, json: &str) -> Result<(), String> {
+    let mut stream = TcpStream::connect(address).map_err(|e| format!("{address}: {e}"))?;
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(30)))
+        .map_err(|e| e.to_string())?;
+    let request = format!(
+        "PUT {path} HTTP/1.1\r\nHost: {address}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{json}",
+        json.len()
+    );
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|e| e.to_string())?;
+    let mut answer = String::new();
+    stream
+        .read_to_string(&mut answer)
+        .map_err(|e| format!("PUT {path}: {e}"))?;
+    let status = answer.split(' ').nth(1).unwrap_or("none");
+    if status.starts_with('2') {
+        Ok(())
+    } else {
+        Err(format!("PUT {path} {json}: {status}, {answer}"))
+    }
+}
+
+/// The page on the real camera (P5.06a): the app and the release server built; in each of
+/// [`CAMERA_PAGE_MODES`], the server started on [`camera_config`]'s configuration, the camera
+/// set as [`camera_settings`] says, and the latency's script run against it under the mode's
+/// key, then the server stopped. What they measured.
+fn camera_page(root: &Path, logs: &Path) -> Result<BTreeMap<String, Measured>, String> {
+    build_app(root, logs)?;
+    let dir = std::env::temp_dir().join(format!("tetera-perf-camera-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let config = dir.join("instrument.toml");
+    let shipped = std::fs::read_to_string(root.join("configs/instrument.toml"))
+        .map_err(|e| format!("configs/instrument.toml: {e}"))?;
+    std::fs::write(&config, camera_config(&shipped, root, &dir)?).map_err(|e| e.to_string())?;
+    let opts = app::Options {
+        mode: Mode::Serve,
+        port: None,
+        config: None,
+    };
+    let mut found = BTreeMap::new();
+    for (mode, key) in CAMERA_PAGE_MODES {
+        let (mut server, address) = app::start(&app::server(root, &opts, &config), false)?;
+        let set = camera_settings(*mode)
+            .iter()
+            .try_for_each(|(path, value)| put(&address, path, value));
+        if let Err(e) = set {
+            app::stop(&mut server);
+            return Err(e);
+        }
+        let web = root.join(web::DIR);
+        let url = format!("http://{address}");
+        let cmd = Cmd::new(web::npm(), &["run", "latency", "--", &url, "200"], &web);
+        println!("perf: TETERA_LATENCY_KEY={key} {cmd}");
+        let log = logs.join(format!("camera-paint-mode{mode}.log"));
+        let mut command = cmd.command();
+        command.env("TETERA_LATENCY_KEY", key);
+        let outcome = run_logged(command, &log, Some(std::time::Duration::from_secs(900)));
+        let measured = parse(&std::fs::read_to_string(&log).unwrap_or_default());
+        println!(
+            "  {} in {}: {} measurements, {}",
+            if outcome.as_ref().is_ok_and(|o| o.success) {
+                "ran"
+            } else {
+                "FAILED"
+            },
+            outcome.map_or("—".into(), |o| human(o.elapsed)),
+            measured.len(),
+            log.display()
+        );
+        found.extend(measured);
+        if !app::stop(&mut server).is_some_and(|s| s.success()) {
+            return Err(format!("the server at {address} didn't stop cleanly"));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(found)
+}
+
+/// Each of `runs` in release, with CUDA, logged in `logs` under `prefix`: what they printed.
+fn examples(
+    root: &Path,
+    logs: &Path,
+    runs: &[Run],
+    prefix: &str,
+) -> Result<BTreeMap<String, Measured>, String> {
     let mut all = BTreeMap::new();
-    let examples = if app_only { &[][..] } else { RUNS };
-    for (n, r) in examples.iter().enumerate() {
-        let log = logs.join(format!("{n}-{}.log", r.example));
+    for (n, r) in runs.iter().enumerate() {
+        let log = logs.join(format!("{prefix}{n}-{}.log", r.example));
         let mut cmd = Command::new("cargo");
         cmd.current_dir(root).args([
             "run",
@@ -795,41 +1121,125 @@ pub fn run(root: &Path, app_only: bool) -> Result<bool, String> {
         );
         all.extend(found);
     }
-    all.extend(app_part(root, &logs)?);
-    let results: Vec<_> = BUDGETS
+    Ok(all)
+}
+
+/// Each of `budgets` judged by what `all` measured.
+pub fn verdicts(
+    budgets: &[Budget],
+    all: &BTreeMap<String, Measured>,
+) -> Vec<(Budget, Option<Measured>, Verdict)> {
+    budgets
         .iter()
-        .filter(|b| !app_only || is_apps(b))
         .map(|b| {
             let m = all.get(b.key).cloned();
             let v = judge(b, m.as_ref());
             (*b, m, v)
         })
-        .collect();
-    if !app_only {
-        let page = render(&Machine::here(root), &results, &all);
-        let out = root.join(BASELINE);
-        if let Some(dir) = out.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        }
-        std::fs::write(&out, &page).map_err(|e| format!("{}: {e}", out.display()))?;
+        .collect()
+}
+
+/// The camera's budgets judged: by what `all` measured when the camera was `asked` for, and
+/// otherwise each not measured, saying why.
+pub fn camera_verdicts(
+    asked: bool,
+    all: &BTreeMap<String, Measured>,
+) -> Vec<(Budget, Option<Measured>, Verdict)> {
+    if asked {
+        verdicts(CAMERA_BUDGETS, all)
+    } else {
+        CAMERA_BUDGETS
+            .iter()
+            .map(|b| (*b, None, Verdict::Unmeasured(NOT_ASKED.to_string())))
+            .collect()
     }
+}
+
+/// `page` written into `root`'s `path`.
+fn write_baseline(
+    root: &Path,
+    path: &str,
+    page: &Page,
+    results: &[(Budget, Option<Measured>, Verdict)],
+    all: &BTreeMap<String, Measured>,
+) -> Result<(), String> {
+    let text = render_page(page, &Machine::here(root), results, all);
+    let out = root.join(path);
+    if let Some(dir) = out.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    std::fs::write(&out, &text).map_err(|e| format!("{}: {e}", out.display()))
+}
+
+/// Runs what was `asked`: the examples and the app's part, the app's alone, or the camera's;
+/// judges the budgets measured; and, unless the app's part ran alone, writes their baseline
+/// into `root`: whether every budget was met or explained.
+pub fn run(root: &Path, asked: Asked) -> Result<bool, String> {
+    let logs = root.join("target/perf");
+    std::fs::create_dir_all(&logs).map_err(|e| format!("{}: {e}", logs.display()))?;
+    if asked.camera {
+        return camera(root, &logs);
+    }
+    let mut all = if asked.app {
+        BTreeMap::new()
+    } else {
+        examples(root, &logs, RUNS, "")?
+    };
+    all.extend(app_part(root, &logs)?);
+    let budgets: Vec<_> = BUDGETS
+        .iter()
+        .copied()
+        .filter(|b| !asked.app || is_apps(b))
+        .collect();
+    let results = verdicts(&budgets, &all);
+    if !asked.app {
+        write_baseline(root, BASELINE, &MILESTONE, &results, &all)?;
+    }
+    said(&results);
+    if !asked.app {
+        println!("\nWrote {BASELINE}");
+    }
+    Ok(results.iter().all(|(_, _, v)| v.passes()))
+}
+
+/// The real camera's part: with `TETERA_TUCSEN=1`, [`CAMERA_RUNS`] and [`camera_page`], judged
+/// and written into [`CAMERA_BASELINE`]; without it, nothing run, each not measured, and the
+/// baseline as it was.
+fn camera(root: &Path, logs: &Path) -> Result<bool, String> {
+    let asked = tucsen_asked(std::env::var("TETERA_TUCSEN").ok().as_deref());
+    let mut all = BTreeMap::new();
+    if asked {
+        all = examples(root, logs, CAMERA_RUNS, "camera-")?;
+        all.extend(camera_page(root, logs)?);
+    }
+    let results = camera_verdicts(asked, &all);
+    if asked {
+        write_baseline(root, CAMERA_BASELINE, &CAMERA, &results, &all)?;
+    }
+    said(&results);
+    if asked {
+        println!("\nWrote {CAMERA_BASELINE}");
+    } else {
+        println!("\n{NOT_ASKED}: {CAMERA_BASELINE} left as it was");
+    }
+    Ok(results.iter().all(|(_, _, v)| v.passes()))
+}
+
+/// Each budget's verdict, a line each.
+fn said(results: &[(Budget, Option<Measured>, Verdict)]) {
     println!();
-    for (b, m, v) in &results {
-        let measured = m
-            .as_ref()
-            .map_or("—".into(), |m| format!("{} {}", number(m.value), m.unit));
+    for (b, m, v) in results {
+        let measured = m.as_ref().map_or("—".into(), |m| {
+            format!("{} {}", number_against(m.value, b.limit), m.unit)
+        });
         let said = match v {
             Verdict::Met => "met",
             Verdict::Missed => "MISSED",
             Verdict::Explained(_) => "explained",
             Verdict::Unmeasured(_) => "UNMEASURED",
         };
-        println!("  {said:<11} {:<22} {measured}", b.key);
+        println!("  {said:<11} {:<33} {measured}", b.key);
     }
-    if !app_only {
-        println!("\nWrote {BASELINE}");
-    }
-    Ok(results.iter().all(|(_, _, v)| v.passes()))
 }
 
 #[cfg(test)]
@@ -883,13 +1293,202 @@ mod tests {
     }
 
     #[test]
-    fn the_apps_part_runs_alone_when_asked() {
+    fn the_apps_part_or_the_cameras_runs_alone_when_asked() {
         let given =
             |args: &[&str]| parse_args(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
-        assert_eq!(given(&[]), Ok(false));
-        assert_eq!(given(&["--app"]), Ok(true));
+        assert_eq!(given(&[]), Ok(Asked::default()));
+        assert_eq!(
+            given(&["--app"]),
+            Ok(Asked {
+                app: true,
+                camera: false
+            })
+        );
+        assert_eq!(
+            given(&["--camera"]),
+            Ok(Asked {
+                app: false,
+                camera: true
+            })
+        );
         assert!(given(&["--apps"]).is_err());
         assert!(given(&["--app", "--app"]).is_err());
+        let both = given(&["--app", "--camera"]).unwrap_err();
+        assert!(both.contains("[--app | --camera]"), "{both}");
+    }
+
+    #[test]
+    fn the_cameras_budgets_are_its_own_each_printed_by_its_example_or_the_pages_script() {
+        assert_eq!(CAMERA_BUDGETS.len(), 10);
+        let mut keys: Vec<_> = CAMERA_BUDGETS.iter().map(|b| b.key).collect();
+        keys.sort_unstable();
+        keys.dedup();
+        assert_eq!(keys.len(), CAMERA_BUDGETS.len(), "each its own key");
+        for b in CAMERA_BUDGETS {
+            assert!(b.key.starts_with("camera.tucsen."), "{}", b.key);
+            assert!(b.limit > 0.0);
+            let most = ["ms", "s", "kB"].contains(&b.unit);
+            assert_eq!(b.better == Better::Lower, most, "{}", b.key);
+            assert!(
+                !BUDGETS.iter().any(|m| m.key == b.key),
+                "{}: the milestone's",
+                b.key
+            );
+        }
+        let explained: Vec<_> = CAMERA_BUDGETS
+            .iter()
+            .filter(|b| b.explained.is_some())
+            .map(|b| b.key)
+            .collect();
+        assert_eq!(
+            explained,
+            [
+                "camera.tucsen.recorder.sustained",
+                "camera.tucsen.preview.mode0.p95",
+                "camera.tucsen.paint.mode0.p95"
+            ]
+        );
+        // The example prints the recorder's and the preview's, each mode's from its key; the
+        // page's script each mode's under the key it is given.
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let [run] = CAMERA_RUNS else {
+            panic!("one example")
+        };
+        let example = std::fs::read_to_string(root.join(format!(
+            "crates/{}/examples/{}.rs",
+            run.package, run.example
+        )))
+        .unwrap();
+        let script = std::fs::read_to_string(root.join("web/e2e/latency.ts")).unwrap();
+        for b in CAMERA_BUDGETS {
+            let (family, last) = b.key.rsplit_once('.').unwrap();
+            let printed = if let Some(mode) = family.strip_prefix("camera.tucsen.paint.mode") {
+                assert!(
+                    CAMERA_PAGE_MODES.contains(&(mode.parse().unwrap(), family)),
+                    "{}",
+                    b.key
+                );
+                script.contains(&format!("perf: ${{key}}.{last} "))
+            } else if family.starts_with("camera.tucsen.preview.mode") {
+                example.contains("let key = format!(\"camera.tucsen.preview.mode{mode}\");")
+                    && example.contains(&format!("perf: {{key}}.{last} "))
+            } else {
+                example.contains(&format!("perf: {} ", b.key))
+            };
+            assert!(printed, "{}: nothing prints it", b.key);
+        }
+    }
+
+    #[test]
+    fn the_camera_is_asked_for_as_its_tests_ask_and_unasked_measures_nothing() {
+        for on in ["1", "true", "YES", " on "] {
+            assert!(tucsen_asked(Some(on)), "{on}");
+        }
+        for off in [
+            None,
+            Some(""),
+            Some("0"),
+            Some("no"),
+            Some("off"),
+            Some("2"),
+        ] {
+            assert!(!tucsen_asked(off), "{off:?}");
+        }
+        let all: BTreeMap<_, _> =
+            [("camera.tucsen.recorder.kept".to_string(), m(100.0, "%"))].into();
+        let unasked = camera_verdicts(false, &all);
+        assert_eq!(unasked.len(), CAMERA_BUDGETS.len());
+        for (b, measured, verdict) in &unasked {
+            assert_eq!(*measured, None, "{}", b.key);
+            assert!(
+                matches!(verdict, Verdict::Unmeasured(why) if why.as_str() == NOT_ASKED),
+                "{}",
+                b.key
+            );
+            assert!(!verdict.passes());
+        }
+        let asked = camera_verdicts(true, &all);
+        assert_eq!(asked[0].2, Verdict::Met, "the recorder's, measured");
+        assert!(matches!(&asked[1].2, Verdict::Unmeasured(w) if w.contains("no `perf:")));
+        // The camera's 3 frames of 4,580 missed: a miss, the recorder's kept short of all.
+        let short = BTreeMap::from([("camera.tucsen.recorder.kept".to_string(), m(99.93, "%"))]);
+        assert_eq!(camera_verdicts(true, &short)[0].2, Verdict::Missed);
+    }
+
+    #[test]
+    fn the_cameras_budgets_are_plan_6_15s_met_at_their_limits_and_missed_past_them() {
+        let limit = |key: &str| CAMERA_BUDGETS.iter().find(|b| b.key == key).unwrap().limit;
+        // Every frame kept, mode 0's whole rate, §6.15's 100 ms, and the camera's rate within
+        // the counts' sampling, the page's as the simulator's.
+        assert_eq!(limit("camera.tucsen.recorder.kept"), 100.0);
+        assert_eq!(limit("camera.tucsen.recorder.sustained"), 289.0);
+        for mode in [0, 1] {
+            for part in ["preview", "paint"] {
+                assert_eq!(
+                    limit(&format!("camera.tucsen.{part}.mode{mode}.p95")),
+                    100.0
+                );
+            }
+            assert_eq!(
+                limit(&format!("camera.tucsen.preview.mode{mode}.share")),
+                98.0
+            );
+            assert_eq!(
+                limit(&format!("camera.tucsen.paint.mode{mode}.share")),
+                95.0
+            );
+        }
+        for b in CAMERA_BUDGETS {
+            let past = match b.better {
+                Better::Lower => b.limit * 1.001,
+                Better::Higher => b.limit * 0.999,
+            };
+            let at = |v: f64| judge(b, Some(&m(v, b.unit)));
+            assert_eq!(at(b.limit), Verdict::Met, "{}", b.key);
+            assert_eq!(
+                at(past),
+                b.explained.map_or(Verdict::Missed, Verdict::Explained),
+                "{}",
+                b.key
+            );
+        }
+    }
+
+    #[test]
+    fn the_cameras_page_is_timed_on_the_instruments_configuration_its_missing_keys_added() {
+        let shipped = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../configs/instrument.toml"),
+        )
+        .unwrap();
+        let config = camera_config(&shipped, Path::new("/w"), Path::new("/tmp/p")).unwrap();
+        assert!(
+            config.contains("[camera]\ndriver = \"tucsen\"\n"),
+            "{config}"
+        );
+        assert!(config.contains("[data]\n# The real camera's datasets and settings, apart from the simulator's.\nroot = \"/tmp/p/data\"\n"), "{config}");
+        assert!(config.ends_with(
+            "\n[server]\nport = 0\n\n[objectives]\ncatalogue = \"/w/configs/objectives.toml\"\n\n[power]\ndry_run = true\n"
+        ), "{config}");
+        // A section there but without its key: the key at its end, before the next.
+        let some =
+            "[server]\naddress = \"127.0.0.1\"\n\n[power]\nunit = \"t\"\n[data]\nroot = \"x\"\n";
+        assert_eq!(
+            camera_config(some, Path::new("/w"), Path::new("/tmp/p")).unwrap(),
+            "[server]\naddress = \"127.0.0.1\"\n\nport = 0\n[power]\nunit = \"t\"\ndry_run = true\n[data]\nroot = \"/tmp/p/data\"\n\n[objectives]\ncatalogue = \"/w/configs/objectives.toml\"\n"
+        );
+        // The simulator's still refuses one missing.
+        assert!(app_config(some, Path::new("/w"), Path::new("/tmp/p")).is_err());
+        // The camera set for each mode, its depth first.
+        assert_eq!(
+            camera_settings(1).map(|(path, _)| path),
+            [
+                "/camera/bit_depth",
+                "/camera/mode",
+                "/camera/exposure",
+                "/camera/gain"
+            ]
+        );
+        assert_eq!(camera_settings(1)[1].1, "1");
     }
 
     #[test]
@@ -1018,9 +1617,13 @@ mod tests {
             .map(|s| std::fs::read_to_string(root.join(format!("web/e2e/{s}.ts"))).unwrap())
             .collect();
         for b in BUDGETS.iter().filter(|b| is_apps(b)) {
+            // Whole, or its family as a script's key and its last part after it.
+            let (family, last) = b.key.rsplit_once('.').unwrap();
             assert!(
                 scripts.contains(&format!("'{}'", b.key))
-                    || scripts.contains(&format!("perf: {} ", b.key)),
+                    || scripts.contains(&format!("perf: {} ", b.key))
+                    || (scripts.contains(&format!("'{family}'"))
+                        && scripts.contains(&format!("perf: ${{key}}.{last} "))),
                 "{}: no script of the app's prints it",
                 b.key
             );
@@ -1091,6 +1694,17 @@ mod tests {
             (0.0, "0.00"),
         ] {
             assert_eq!(number(v), shown);
+        }
+        // Against a limit, never shown as the limit it misses.
+        for (v, limit, shown) in [
+            (99.98, 100.0, "99.98"),
+            (99.9996, 100.0, "99.9996"),
+            (100.0, 100.0, "100"),
+            (100.02, 100.0, "100.02"),
+            (55.5, 100.0, "55.5"),
+            (99.5, 100.0, "99.5"),
+        ] {
+            assert_eq!(number_against(v, limit), shown, "{v}");
         }
     }
 

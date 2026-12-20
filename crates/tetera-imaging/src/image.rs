@@ -56,13 +56,19 @@ impl Mosaic {
             pattern,
             significant_bits,
         };
+        // Each row straight in, without a row's own vector between: a 20 MP frame's 3,648
+        // rows cost 2.3 ms more through them (P5.06a).
         let mut sites = Vec::with_capacity(layout.sites());
         for y in 0..layout.height {
+            let row = frame.row(0, y);
             match frame_layout.format {
-                PixelFormat::Bayer8 { .. } => {
-                    sites.extend(frame.row(0, y).iter().map(|&b| u16::from(b)))
-                }
-                _ => sites.extend(frame.samples_u16(y)),
+                PixelFormat::Bayer8 { .. } => sites.extend(row.iter().map(|&b| u16::from(b))),
+                _ => sites.extend(
+                    row.as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|&b| u16::from_le_bytes(b)),
+                ),
             }
         }
         Self::new(layout, sites)

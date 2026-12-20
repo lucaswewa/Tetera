@@ -48,9 +48,11 @@ tasks:
       --smoke               the debug server on a port of its own: the page and each file
                             it names loaded, their types checked, then stopped
   doctor                    check this machine's tools, disk and memory
-  perf [--app]              run the budget examples and the app's measures against the release
+  perf [--app | --camera]   run the budget examples and the app's measures against the release
                             server, and write docs/performance/m4-baseline.md; with --app, the
-                            app's alone, and no baseline written
+                            app's alone, and no baseline written; with --camera and
+                            TETERA_TUCSEN=1, the real camera's, into
+                            docs/performance/m5-camera-baseline.md
   soak [options]            the release server under load, watched for growth:
       --hours <h>           how long (default 1); or --minutes <m>
       --every <s>           seconds between samples (default 10)

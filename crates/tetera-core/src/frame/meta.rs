@@ -31,6 +31,11 @@ pub struct FrameMeta {
     pub exposure_start: Timestamp,
     /// When the first row's exposure ended.
     pub exposure_end: Timestamp,
+    /// Whether the exposure's start and end were estimated, not stamped: a camera that times
+    /// no frame of its own has them from its arrival, less the readout, and less the exposure
+    /// (P5.03b, Q99). Absent in frames kept before, which read as stamped.
+    #[serde(default)]
+    pub times_estimated: bool,
     /// With a rolling shutter, the time from one row's start to the next's, in ms;
     /// `null` for a global shutter.
     #[serde(with = "crate::units::ms_opt", default)]
@@ -70,6 +75,7 @@ impl Default for FrameMeta {
             seq: 0,
             exposure_start: Timestamp::ZERO,
             exposure_end: Timestamp::ZERO,
+            times_estimated: false,
             line_time: None,
             exposure: Duration::ZERO,
             gain: 1.0,
@@ -173,10 +179,12 @@ mod tests {
             }),
             position: Some(StagePos::new(Um(1.0), Um(2.0), Um(3.5))),
             dropped_before: 1,
+            times_estimated: true,
             ..exposed(100, 112)
         };
         let json = serde_json::to_value(&meta).unwrap();
         assert_eq!(json["exposure"], 12.5);
+        assert_eq!(json["times_estimated"], true);
         assert_eq!(json["line_time"], 0.0105);
         assert_eq!(json["exposure_start"], 100_000_000);
         assert_eq!(serde_json::from_value::<FrameMeta>(json).unwrap(), meta);
@@ -185,6 +193,18 @@ mod tests {
         assert_eq!(
             serde_json::from_value::<FrameMeta>(global).unwrap(),
             FrameMeta::default()
+        );
+        // Kept before P5.06a, without the mark: read as stamped.
+        let mut before = serde_json::to_value(&meta).unwrap();
+        before.as_object_mut().unwrap().remove("times_estimated");
+        let read = serde_json::from_value::<FrameMeta>(before).unwrap();
+        assert!(!read.times_estimated);
+        assert_eq!(
+            read,
+            FrameMeta {
+                times_estimated: false,
+                ..meta
+            }
         );
     }
 }

@@ -6423,6 +6423,13 @@ export interface components {
             /** @description When the first row's exposure ended. */
             exposure_end: number;
             /**
+             * @description Whether the exposure's start and end were estimated, not stamped: a camera that times
+             *     no frame of its own has them from its arrival, less the readout, and less the exposure
+             *     (P5.03b, Q99). Absent in frames kept before, which read as stamped.
+             * @default false
+             */
+            times_estimated: boolean;
+            /**
              * @description With a rolling shutter, the time from one row's start to the next's, in ms;
              *     `null` for a global shutter.
              */
@@ -7809,6 +7816,13 @@ export interface components {
                 exposure_start: number;
                 /** @description When the first row's exposure ended. */
                 exposure_end: number;
+                /**
+                 * @description Whether the exposure's start and end were estimated, not stamped: a camera that times
+                 *     no frame of its own has them from its arrival, less the readout, and less the exposure
+                 *     (P5.03b, Q99). Absent in frames kept before, which read as stamped.
+                 * @default false
+                 */
+                times_estimated: boolean;
                 /**
                  * @description With a rolling shutter, the time from one row's start to the next's, in ms;
                  *     `null` for a global shutter.

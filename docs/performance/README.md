@@ -8,6 +8,7 @@ Each milestone's budgets, measured, and what keeps the instrument from growing a
 | [Milestone 2's baseline](m2-baseline.md) | The same, with the extensions' budgets |
 | [Milestone 3's baseline](m3-baseline.md) | The same, with the stitch, deep zoom, depth from focus, nuclei and volumes |
 | [Milestone 4's baseline](m4-baseline.md) | The same, with the app's |
+| [The real camera's baseline](m5-camera-baseline.md) | The MIChrome 20's recorder, preview and page over this PC's USB link, from `cargo xtask perf --camera` (P5.06a) |
 
 ## `cargo xtask perf`
 
@@ -33,6 +34,19 @@ cargo xtask perf
 ```
 
 `cargo xtask perf --app` runs the app's part alone, and writes no baseline.
+
+### The real camera's
+
+`cargo xtask perf --camera` measures the real camera's budgets alone (P5.06a), `camera.tucsen.*` in `xtask/src/perf.rs`, with the MIChrome 20 attached to WSL:
+
+- `tetera-api`'s `camera-budgets`: the recorder in mode 0 at 8 bits for 10 minutes, each segment of its log deleted once the next is begun, so the disk holds two; and the preview's stream in modes 0 and 1 to a client that acknowledges each frame at once, from each frame's exposure end, estimated, to its receipt, that less the readout, and the share of the camera's frames it got;
+- the app and the release server on `configs/instrument.toml`, its keys for the task added, and in each mode `npm run latency` under the mode's key: exposure end to the page's paint, and the share of the camera's frames the page got.
+
+It writes [the real camera's baseline](m5-camera-baseline.md). Without `TETERA_TUCSEN=1` it runs nothing, says each budget not measured, leaves the baseline as it was, and fails. The rates are this link's: the SDK lengthens each row for the link it measures as it opens the camera.
+
+```bash
+TETERA_TUCSEN=1 cargo xtask perf --camera
+```
 
 ## `cargo xtask soak`
 

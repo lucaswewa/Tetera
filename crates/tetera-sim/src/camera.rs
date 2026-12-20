@@ -729,6 +729,7 @@ impl Shared {
         meta.seq = seq;
         meta.exposure_start = start;
         meta.exposure_end = start.saturating_add(timing.exposure);
+        meta.times_estimated = false;
         meta.line_time = Some(timing.line_time);
         meta.exposure = config.exposure;
         meta.gain = config.gain;
@@ -1420,6 +1421,10 @@ mod tests {
         camera.clock().step(Duration::from_millis(1)).unwrap();
         let frame = frames.recv_timeout(Duration::from_secs(10)).unwrap();
         assert_eq!(frame.meta().exposure_start, t0);
+        assert!(
+            !frame.meta().times_estimated,
+            "the simulator knows its times"
+        );
         camera.stop().unwrap();
     }
 
