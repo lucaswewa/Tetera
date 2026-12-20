@@ -30,8 +30,8 @@ use tetera_sim::light::{CHANNEL, DEFAULT_KELVIN};
 use tetera_sim::noise::Seed;
 use tetera_sim::optics::{MICHROME_20, Sensor, blackbody};
 use tetera_sim::targets::{
-    CHART, CHART_COLUMNS, CHART_ROWS, MICROMETER_HALF, MICROMETER_LINE, MICROMETER_LINE_T,
-    MICROMETER_PITCH, PATCH, PATCH_PITCH,
+    CHART, CHART_COLUMNS, CHART_ROWS, CHECKERBOARD_DARK, CHECKERBOARD_HALF, CHECKERBOARD_SIDE,
+    MICROMETER_HALF, MICROMETER_LINE, MICROMETER_LINE_T, MICROMETER_PITCH, PATCH, PATCH_PITCH,
 };
 use tetera_sim::{
     FixedPattern, HeSample, Piece, Pieces, Rate, SectionConfig, SensorModel, SimClock, StageErrors,
@@ -315,6 +315,17 @@ pub struct MicrometerLayout {
     pub side_um: f64,
 }
 
+/// The checkerboard's layout (P5.04b).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct CheckerboardLayout {
+    /// A square's side, µm.
+    pub side_um: f64,
+    /// Its dark squares' transmittance.
+    pub dark_transmittance: f64,
+    /// The side of the square it covers, µm.
+    pub extent_um: f64,
+}
+
 /// The colour chart's layout and values.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ChartLayout {
@@ -348,6 +359,8 @@ pub struct TruthsReport {
     pub micrometer: MicrometerLayout,
     /// The colour chart.
     pub chart: ChartLayout,
+    /// The checkerboard (P5.04b).
+    pub checkerboard: CheckerboardLayout,
     /// The point the section's surface tilts about, µm, where its lower face is in focus at
     /// `section_z`: the simulator's start (P3.05a).
     pub pivot_um: [f64; 2],
@@ -361,6 +374,8 @@ pub enum TargetKind {
     Micrometer,
     /// The 24-patch colour chart.
     ColourChart,
+    /// A checkerboard of 10 µm squares (P5.04b).
+    Checkerboard,
 }
 
 /// The calibration target on the stage.
@@ -378,6 +393,7 @@ impl LoadedTarget {
         match self.kind {
             TargetKind::Micrometer => Target::Micrometer { centre },
             TargetKind::ColourChart => Target::ColourChart { centre },
+            TargetKind::Checkerboard => Target::Checkerboard { centre },
         }
     }
 }
@@ -1000,6 +1016,11 @@ impl Instrument {
                 patch_um: decimal(PATCH),
                 pitch_um: PATCH_PITCH,
                 patches: CHART.iter().map(|p| p.map(decimal)).collect(),
+            },
+            checkerboard: CheckerboardLayout {
+                side_um: decimal(CHECKERBOARD_SIDE),
+                dark_transmittance: decimal(CHECKERBOARD_DARK),
+                extent_um: 2.0 * decimal(CHECKERBOARD_HALF),
             },
             pivot_um: self.pivot,
         }

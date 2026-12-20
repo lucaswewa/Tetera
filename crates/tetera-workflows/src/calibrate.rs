@@ -23,6 +23,7 @@ use tetera_hal::stage::{Stage, StageReading};
 use tetera_imaging::colorimetry::delta_e00_srgb;
 use tetera_imaging::correct::{DarkLibrary, FlatField, GAIN_ONE, MasterDark};
 use tetera_imaging::fit::{RootPolynomial, apply, ccm, similarity};
+use tetera_imaging::grid::{Grid, grid};
 use tetera_imaging::register::{Plane, register};
 use tetera_imaging::{Mosaic, MosaicLayout};
 
@@ -95,6 +96,26 @@ pub const MEASURED_UM: f64 = 100.0;
 /// How far below a place the pixel's size reaches it from, in x and y, µm: past any backlash a
 /// stage like this has.
 pub const APPROACH_UM: f64 = 20.0;
+
+/// A checkerboard's diagonals must each stand this many times over the median of their ring
+/// of the spectrum, or no grid is seen (P5.04b).
+pub const GRID_STRENGTH: f64 = 100.0;
+
+/// The fewest of a diagonal's periods across the green image's shorter side.
+pub const GRID_PERIODS: f64 = 8.0;
+
+/// A diagonal's shortest period, the green image's pixels: a fold of its sampling is at 2.
+pub const GRID_FINEST: f64 = 4.0;
+
+/// How much the two diagonals' periods may differ, a share: pixels are square.
+pub const GRID_SQUARE: f64 = 0.01;
+
+/// How far from 90° apart the two diagonals may be, degrees.
+pub const GRID_RIGHT: f64 = 0.5;
+
+/// The least variation a frame's green image must have over its shading, a share of it: an
+/// even one, saturated or dark, has nothing to measure.
+pub const GRID_EVEN: f64 = 1e-3;
 
 /// What calibration works with.
 pub struct CalibrationRig<'a> {
@@ -1004,6 +1025,143 @@ pub fn pixel_size(
             seconds: began.elapsed().as_secs_f64(),
         })
     })
+}
+
+/// What the pixel's size on a checkerboard is asked for (P5.04b).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CheckerboardRequest {
+    /// The side of one of its squares, µm, from the slide's label.
+    pub pitch_um: f64,
+}
+
+/// The pixel's size, as a checkerboard gave it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct CheckerboardResult {
+    /// The objective.
+    pub objective: String,
+    /// The side of one of the board's squares, µm.
+    pub pitch_um: f64,
+    /// A sensor pixel at the sample, nominally, µm, unbinned: the sensor's over the
+    /// magnification.
+    pub nominal_pixel_um: f64,
+    /// As found.
+    pub pixel_um: f64,
+    /// As found, over the nominal.
+    pub ratio: f64,
+    /// The board's two diagonals' periods, the frame's pixels.
+    pub periods_px: [f64; 2],
+    /// The angle between them, degrees.
+    pub between_deg: f64,
+    /// The board's edges against the sensor's rows, degrees, from +x towards +y.
+    pub board_angle_deg: f64,
+    /// The weaker diagonal's power over the spectrum's median.
+    pub strength: f64,
+    /// How long it took, s.
+    pub seconds: f64,
+}
+
+/// The pixel's size on a checkerboard of side `request.pitch_um`, in focus and filling the
+/// field, from one frame, without moves (P5.04b): its two diagonals in the green image's power
+/// spectrum, each √2 sides apart, the frame's pixel the side's √2 over their periods, averaged.
+/// Refused where no grid stands out, for too few squares or squares too small for the pixel,
+/// and where the diagonals aren't of one period or at right angles; each refusal says what
+/// to change.
+pub fn checkerboard(
+    rig: &CalibrationRig<'_>,
+    request: &CheckerboardRequest,
+    step: &mut dyn FnMut(f64, &str) -> Result<()>,
+) -> Result<CheckerboardResult> {
+    let began = Instant::now();
+    let objective = rig.objective("the pixel's size")?.clone();
+    let side = request.pitch_um;
+    if !(side.is_finite() && side > 0.0) {
+        return Err(Error::invalid_argument(format!(
+            "a checkerboard's squares of {side} µm: more than 0"
+        )));
+    }
+    rig.stopped(|_| {
+        step(0.0, "a frame")?;
+        let (mosaic, _) = rig.settled()?;
+        let (pixel, frame_pixel) = rig.nominal(&objective, mosaic.layout());
+        let plane = Plane::green(&mosaic)?;
+        let found = grid(&plane)?;
+        judge(&found, plane.width.min(plane.height) as f64)?;
+        let [a, b] = found.diagonals;
+        let strength = a.strength.min(b.strength);
+        let between = found.between_deg();
+        // The green image's pixel spans two of the frame's.
+        let periods_px = [2.0 * a.period, 2.0 * b.period];
+        let frame =
+            std::f64::consts::SQRT_2 * side * (1.0 / periods_px[0] + 1.0 / periods_px[1]) / 2.0;
+        // A binned mode's frame pixel covers more of the sensor.
+        let pixel_um = frame * pixel / frame_pixel;
+        step(1.0, "found")?;
+        Ok(CheckerboardResult {
+            objective: objective.name.clone(),
+            pitch_um: side,
+            nominal_pixel_um: pixel,
+            pixel_um,
+            ratio: pixel_um / pixel,
+            periods_px,
+            between_deg: between,
+            board_angle_deg: found.board_angle_deg(),
+            strength,
+            seconds: began.elapsed().as_secs_f64(),
+        })
+    })
+}
+
+/// Whether `found`, in a green image whose shorter side is `shorter` pixels, is a
+/// checkerboard's grid fit to give the pixel: not even, each diagonal standing out in its ring, of a
+/// period of [`GRID_FINEST`] pixels at the least and [`GRID_PERIODS`] across the field at the
+/// most, the two within [`GRID_SQUARE`] of one period and [`GRID_RIGHT`] of right angles.
+/// Refused otherwise, saying what to change.
+fn judge(found: &Grid, shorter: f64) -> Result<()> {
+    if found.contrast < GRID_EVEN {
+        return Err(Error::invalid_argument(format!(
+            "the field is even, {:.3} % over its shading, {:.1} % at the least: the light on, the frame not saturated, the checkerboard under the objective",
+            100.0 * found.contrast,
+            100.0 * GRID_EVEN
+        )));
+    }
+    let [a, b] = found.diagonals;
+    let strength = a.strength.min(b.strength);
+    if strength < GRID_STRENGTH {
+        return Err(Error::invalid_argument(format!(
+            "no grid stands out: a diagonal {strength:.0} times the spectrum around it, {GRID_STRENGTH:.0} needed; the checkerboard in focus, filling the field, at least {GRID_PERIODS:.0} of its squares' diagonals across it"
+        )));
+    }
+    for d in [a, b] {
+        if d.period < GRID_FINEST {
+            return Err(Error::invalid_argument(format!(
+                "the squares too small for the pixel: a diagonal every {:.1} pixels of the green image, {GRID_FINEST:.0} at the least; a larger square, or a higher magnification",
+                d.period
+            )));
+        }
+        if shorter / d.period < GRID_PERIODS {
+            return Err(Error::invalid_argument(format!(
+                "too few squares: {:.1} of a diagonal's periods across the field, {GRID_PERIODS:.0} needed; a smaller square, or a lower magnification",
+                shorter / d.period
+            )));
+        }
+    }
+    // Compared as a product, so a limit's edge is exact.
+    let (long, short) = (a.period.max(b.period), a.period.min(b.period));
+    if long > short * (1.0 + GRID_SQUARE) {
+        return Err(Error::invalid_argument(format!(
+            "the grid's diagonals {:.2} % apart in period, {:.0} % allowed: a checkerboard, flat and square to the objective",
+            100.0 * (long / short - 1.0),
+            100.0 * GRID_SQUARE
+        )));
+    }
+    let between = found.between_deg();
+    if (between - 90.0).abs() > GRID_RIGHT {
+        return Err(Error::invalid_argument(format!(
+            "the grid's diagonals {between:.2}° apart, 90 ± {GRID_RIGHT} needed: a checkerboard, flat and square to the objective"
+        )));
+    }
+    Ok(())
 }
 
 /// A colour chart's layout and its patches' reference colours.

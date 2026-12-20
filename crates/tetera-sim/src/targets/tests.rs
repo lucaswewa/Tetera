@@ -1,6 +1,6 @@
-//! The targets: the error function; the micrometer's lines and the chart's patches, sharp
-//! and blurred; their light; and the micrometer's lines where the true pixel and the mount's
-//! angle put them.
+//! The targets: the error function; the micrometer's lines, the chart's patches and the
+//! checkerboard's squares, sharp and blurred; their light; and the micrometer's lines where
+//! the true pixel and the mount's angle put them.
 
 use super::*;
 use crate::optics::{Sensor, bare_field};
@@ -254,4 +254,59 @@ fn the_micrometers_grid_ends_at_its_last_lines_and_the_chart_at_its_patches() {
     for (rx, ry) in [(600.0, 90.0), (-600.0, 90.0), (90.0, 420.0), (90.0, -420.0)] {
         assert_eq!(t(1, rx, ry), [1.0; 3], "({rx}, {ry})");
     }
+}
+
+#[test]
+fn the_checkerboards_squares_alternate_and_blur_to_their_mean() {
+    let board = Target::Checkerboard {
+        centre: (2_000.0, 3_000.0),
+    };
+    let side = f64::from(CHECKERBOARD_SIDE);
+    let at = |i: f64, j: f64, sigma: f32| {
+        board.transmittance(
+            2_000.0 + (i + 0.5) * side,
+            3_000.0 + (j + 0.5) * side,
+            sigma,
+        )[0]
+    };
+    // A square's middle, sharp: its corner at the board's centre, (0, 0) clear.
+    for (i, j, want) in [
+        (0.0, 0.0, 1.0),
+        (1.0, 0.0, CHECKERBOARD_DARK),
+        (0.0, -1.0, CHECKERBOARD_DARK),
+        (-1.0, -1.0, 1.0),
+        (-3.0, 2.0, CHECKERBOARD_DARK),
+        (7.0, -5.0, 1.0),
+    ] {
+        let t = at(i, j, 0.3);
+        assert!((t - want).abs() < 1e-4, "square ({i}, {j}): {t}");
+    }
+    // An edge's middle is the two squares' mean, whatever the blur.
+    for sigma in [0.3f32, 2.0, 6.0] {
+        let edge = board.transmittance(2_000.0 + side, 3_000.0 + 0.5 * side, sigma)[0];
+        let mean = (1.0 + CHECKERBOARD_DARK) / 2.0;
+        assert!((edge - mean).abs() < 1e-4, "σ {sigma}: {edge}");
+    }
+    // A blur of half a square: at a square's middle, each axis's wave is Φ(1) − Φ(−1) of it,
+    // less 2 (Φ(3) − Φ(1)) of its neighbours', plus 2 (Φ(5) − Φ(3)) of theirs, 0.371; the
+    // board's 0.525 + 0.475 × 0.371². Of twice its side, barely a trace.
+    let soft = at(0.0, 0.0, 5.0);
+    assert!((soft - 0.590).abs() < 1e-3, "{soft}");
+    let mean = (1.0 + CHECKERBOARD_DARK) / 2.0;
+    for (i, j) in [(0.0, 0.0), (1.0, 0.0), (4.0, 4.0)] {
+        let t = at(i, j, 20.0);
+        assert!((t - mean).abs() < 1e-3, "σ 20 at ({i}, {j}): {t}");
+    }
+    // Beyond its 6 × 6 mm, clear glass.
+    let half = f64::from(CHECKERBOARD_HALF);
+    assert_eq!(
+        board.transmittance(2_000.0 + half + 1.0, 3_000.0, 0.3),
+        [1.0; 3]
+    );
+    assert_eq!(
+        board.transmittance(2_000.0, 3_000.0 - half - 1.0, 0.3),
+        [1.0; 3]
+    );
+    assert_eq!(board.kind(), 2);
+    assert_eq!(board.centre(), (2_000.0, 3_000.0));
 }

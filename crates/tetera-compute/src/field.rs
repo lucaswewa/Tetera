@@ -130,7 +130,7 @@ pub struct LevelWeight {
 /// Where a flat calibration target is, and how the sensor looks at it, as the kernel takes it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TargetView {
-    /// Its kind: 0 the micrometer, 1 the colour chart.
+    /// Its kind: 0 the micrometer, 1 the colour chart, 2 the checkerboard.
     pub kind: i32,
     /// Where the sensor's middle looks, µm.
     pub centre: (f64, f64),

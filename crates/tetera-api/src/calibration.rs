@@ -20,10 +20,12 @@ use tetera_hal::objective::ObjectiveMount;
 use tetera_imaging::FlatField;
 use tetera_jobs::{Job, JobKind, JobService};
 use tetera_sim::light::CHANNEL;
-use tetera_store::calibration::{CalibrationSet, Calibrations, Masters, Measurement};
+use tetera_store::calibration::{
+    CalibrationSet, Calibrations, CheckerboardPart, Masters, Measurement,
+};
 use tetera_workflows::calibrate::{
-    CalibrationRig, Chart, ColourRequest, DarkRequest, FlatPlace, FlatRequest, PixelSizeRequest,
-    SECOND_PLACE_UM, Second,
+    CalibrationRig, Chart, CheckerboardRequest, ColourRequest, DarkRequest, FlatPlace, FlatRequest,
+    PixelSizeRequest, SECOND_PLACE_UM, Second,
 };
 
 /// A current set, and the same read for the live preview.
@@ -399,7 +401,11 @@ impl CalibrationThing {
             },
             step(
                 "pixel_size",
-                "A sample with texture, in focus: the section loaded, and autofocus run.",
+                if parts.instrument.stage_moves_the_slide() {
+                    "A sample with texture, in focus: the section loaded, and autofocus run. Or a checkerboard filling the field, in focus, with the side of one of its squares from its label."
+                } else {
+                    "A checkerboard filling the field, in focus, and the side of one of its squares from its label: the stage doesn't move the slide the camera sees."
+                },
                 has(|s| s.geometry.is_some()),
             ),
             step(
@@ -523,14 +529,49 @@ impl CalibrationThing {
         })
     }
 
-    /// The pixel's size and the camera's rotation on a sample with texture, in focus, as a
-    /// hardware job: moves of `distance_um`, a quarter of the field when not given. Refused
-    /// at once without an objective fitted.
+    /// The pixel's size, as a hardware job. Given `pitch_um`, the side of one of a
+    /// checkerboard's squares, on that checkerboard, in focus and filling the field, from one
+    /// frame, without moves (P5.04b): the camera's rotation against the stage is then not
+    /// measured, its angle 0 and its affine the pixel's. Otherwise with the camera's rotation,
+    /// on a sample with texture, in focus, by moves of `distance_um`, a quarter of the field
+    /// when not given. Refused at once without an objective fitted, and without `pitch_um`
+    /// where the stage doesn't move the slide the camera sees.
     #[action(global_lock = false)]
     async fn pixel_size(
         &self,
         #[param(default)] distance_um: Option<f64>,
+        #[param(default)] pitch_um: Option<f64>,
     ) -> Result<Job, ActionError> {
+        if let Some(pitch_um) = pitch_um {
+            return self.submit("pixel_size", move |rig, _, _, step| {
+                let result = tetera_workflows::calibrate::checkerboard(
+                    rig,
+                    &CheckerboardRequest { pitch_um },
+                    step,
+                )?;
+                let report = json(&result)?;
+                let pixel_um = result.pixel_um;
+                Ok((
+                    Some(Measurement::Geometry {
+                        pixel_um,
+                        angle_deg: 0.0,
+                        camera_to_stage: [[pixel_um, 0.0], [0.0, pixel_um]],
+                        checkerboard: Some(CheckerboardPart {
+                            pitch_um,
+                            periods_px: result.periods_px,
+                            board_angle_deg: result.board_angle_deg,
+                        }),
+                        report: report.clone(),
+                    }),
+                    report,
+                ))
+            });
+        }
+        if !self.parts()?.instrument.stage_moves_the_slide() {
+            return Err(error::action(Error::invalid_argument(
+                "the pixel's size by the stage's moves needs a stage that moves the slide: a checkerboard instead, with the side of one of its squares",
+            )));
+        }
         self.submit("pixel_size", move |rig, _, _, step| {
             let result = tetera_workflows::calibrate::pixel_size(
                 rig,
@@ -543,6 +584,7 @@ impl CalibrationThing {
                     pixel_um: result.pixel_um,
                     angle_deg: result.angle_deg,
                     camera_to_stage: result.camera_to_stage,
+                    checkerboard: None,
                     report: report.clone(),
                 }),
                 report,

@@ -60,6 +60,7 @@ fn geometry(pixel_um: f64) -> Measurement {
         pixel_um,
         angle_deg: 0.6,
         camera_to_stage: [[pixel_um, 0.0], [0.0, pixel_um]],
+        checkerboard: None,
         report: serde_json::json!({"residual_px": 0.01}),
     }
 }

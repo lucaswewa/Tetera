@@ -2,7 +2,8 @@
 //! making the objective's next version, the steps saying what is done, the version chosen,
 //! the objective changed; datasets and the preview taking the current set; and refusals.
 //! Beside a camera that isn't the simulator's, the light set by hand and the slide moved by
-//! hand (P5.04a).
+//! hand (P5.04a). The pixel on the simulator's checkerboard, and beside a camera the stage
+//! doesn't move, the checkerboard asked for (P5.04b).
 
 use crate::instrument::{Instrument, ObjectivesConfig, SensorSize, SimulatorConfig};
 use crate::tests::{Scratch, ended, invoke, serve};
@@ -327,5 +328,112 @@ async fn beside_a_real_camera_the_dark_must_be_dark_and_the_flat_takes_two_place
     let steps = client.get("/calibration/steps").await.json();
     assert_eq!(steps[1]["second_place"], false, "the first used: {steps}");
     assert_eq!(done(&steps), [true, true, false, false]);
+    // The pixel: by the stage's moves, refused at once, the stage not moving what the camera
+    // sees; the checkerboard asked for.
+    assert!(
+        steps[2]["first"]
+            .as_str()
+            .unwrap()
+            .contains("doesn't move the slide"),
+        "{steps}"
+    );
+    let r = invoke(&client, "/calibration/pixel_size", json!({})).await;
+    assert_eq!(r["status"], "error", "{r}");
+    assert!(r.to_string().contains("a checkerboard instead"), "{r}");
+    // The fake camera's ramp is no checkerboard.
+    let ramp = job(&client, "pixel_size", json!({"pitch_um": 10.0})).await;
+    assert_eq!(ramp["state"], "failed", "{ramp}");
+    let said = ramp.to_string();
+    assert!(said.contains("grid") || said.contains("squares"), "{ramp}");
+    client.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_simulators_checkerboard_gives_the_pixel_without_the_cameras_rotation() {
+    let _cpu = crate::tests::CPU.read().await;
+    let scratch = Scratch::new();
+    let instrument = Instrument::new(
+        &SimulatorConfig {
+            gpu: false,
+            sensor: SensorSize::Small,
+            ..SimulatorConfig::default()
+        },
+        &ObjectivesConfig::default(),
+    )
+    .unwrap();
+    let (client, instrument) = serve(&scratch, instrument).await;
+    // At 10×, the small sensor sees ten of the board's diagonal periods down its field.
+    assert_eq!(
+        client
+            .put_json("/objective/fitted", &json!("10x"))
+            .await
+            .status,
+        201
+    );
+    let steps = client.get("/calibration/steps").await.json();
+    assert!(
+        steps[2]["first"]
+            .as_str()
+            .unwrap()
+            .contains("Or a checkerboard"),
+        "{steps}"
+    );
+    let truth = client.get("/simulation/truths").await.json();
+    let side = truth["checkerboard"]["side_um"].as_f64().unwrap();
+    assert_eq!(side, 10.0);
+    assert_eq!(truth["checkerboard"]["extent_um"], 6_000.0);
+    let ten = truth["objectives"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["name"] == "10x")
+        .unwrap()["pixel_um"]
+        .as_f64()
+        .unwrap();
+    let loaded = invoke(
+        &client,
+        "/simulation/load_target",
+        json!({"kind": "checkerboard"}),
+    )
+    .await;
+    assert_eq!(loaded["status"], "completed", "{loaded}");
+    let pixel = job(&client, "pixel_size", json!({"pitch_um": side})).await;
+    assert_eq!(pixel["state"], "succeeded", "{pixel}");
+    assert_eq!(pixel["result"]["version"], 1);
+    let found = &pixel["result"]["result"];
+    let pixel_um = found["pixel_um"].as_f64().unwrap();
+    assert!(
+        (pixel_um / ten - 1.0).abs() < 0.002,
+        "{pixel_um} against {ten}"
+    );
+    assert_eq!(found["nominal_pixel_um"], 0.24);
+    assert!((found["ratio"].as_f64().unwrap() - pixel_um / 0.24).abs() < 1e-12);
+    // The camera's mounting turns the board against the sensor; it isn't kept as the
+    // camera's rotation against the stage.
+    let mounted = truth["truths"]["mounting_angle_deg"].as_f64().unwrap();
+    let board = found["board_angle_deg"].as_f64().unwrap();
+    assert!((board + mounted).abs() < 0.1, "{board} against {mounted}");
+    let current = client.get("/calibration/current").await.json();
+    let geometry = &current["geometry"];
+    assert_eq!(geometry["pixel_um"], pixel_um);
+    assert_eq!(geometry["angle_deg"], 0.0);
+    assert_eq!(
+        geometry["camera_to_stage"],
+        json!([[pixel_um, 0.0], [0.0, pixel_um]])
+    );
+    assert_eq!(geometry["checkerboard"]["pitch_um"], side);
+    assert_eq!(geometry["checkerboard"]["board_angle_deg"], board);
+    assert_eq!(geometry["checkerboard"]["periods_px"], found["periods_px"]);
+    assert!((instrument.pixel_size_um() - pixel_um).abs() < 1e-12);
+    let steps = client.get("/calibration/steps").await.json();
+    assert_eq!(done(&steps), [false, false, true, false], "{steps}");
+    // A side of none: the job refused, no version made.
+    let r = job(&client, "pixel_size", json!({"pitch_um": 0.0})).await;
+    assert_eq!(r["state"], "failed", "{r}");
+    assert!(r.to_string().contains("more than 0"), "{r}");
+    assert_eq!(
+        client.get("/calibration/current").await.json()["version"],
+        1
+    );
     client.stop().await;
 }

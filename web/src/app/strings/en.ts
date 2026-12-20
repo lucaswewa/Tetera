@@ -1285,7 +1285,12 @@ export default {
         "A clean blank slide, the light on again, the field's brightest colour 40 to 80 % of full scale. The dark first, at this exposure. After this first place, you move the slide by hand for a second, so dust on it is left out.",
       flatSecond:
         'The first place is taken. Move the slide a few millimetres by hand, the field still blank and the light as it was, then take the second.',
-      pixel_size: 'A sample with texture, in focus: a section loaded, and autofocus run.',
+      pixel_size:
+        'A sample with texture, in focus: a section loaded, and autofocus run. Or a checkerboard filling the field, in focus, and the side of one of its squares below.',
+      pixelSimulated:
+        "A sample with texture, in focus: a section loaded, and autofocus run. Or the side of a checkerboard's square below: on the simulator, its checkerboard of 10 µm squares is put under the objective for this step, and taken off after.",
+      pixelOnBoard:
+        "A checkerboard filling the field, in focus, and the side of one of its squares, from its label: the stage doesn't move the slide here, so the pixel is found on the board, in one frame. The camera's rotation against the stage isn't measured.",
       colour: 'The colour chart, centred under the objective. The dark and the flat first.',
       colourSimulated:
         'The dark and the flat first. On the simulator, the colour chart is put under the objective for this step, and taken off after.',
@@ -1295,9 +1300,15 @@ export default {
       flat: 'A flat field, from version {version}, {time}.',
       pixel_size:
         'A pixel is {pixel} µm at the sample, and the camera is turned {angle}°: from version {version}, {time}.',
+      pixelOnBoard:
+        'A pixel is {pixel} µm at the sample, {ratio} times the nominal {nominal} µm, found on a checkerboard of {pitch} µm squares: from version {version}, {time}.',
       colour:
         'The white balance is {red}, {green}, {blue}, and the colours are within ΔE {error}: from version {version}, {time}.',
     },
+    pitch: "A checkerboard's square, µm",
+    pitchNeeded: 'The side of one of its squares, from its label.',
+    pitchOptional:
+      "Left empty, the stage's moves find the pixel, and the camera's rotation with it.",
     run: 'Run',
     again: 'Run again',
     retry: 'Retry',
@@ -1350,7 +1361,11 @@ export default {
       about:
         "Put in the sample's place, centred at x and y on the slide, or under the objective when they are empty.",
       kind: 'Target',
-      kinds: { micrometer: 'stage micrometer', colour_chart: 'colour chart' },
+      kinds: {
+        micrometer: 'stage micrometer',
+        colour_chart: 'colour chart',
+        checkerboard: 'checkerboard',
+      },
       x: 'x, µm',
       y: 'y, µm',
       under: 'Under the objective',

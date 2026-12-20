@@ -112,8 +112,24 @@ pub struct GeometryPart {
     pub angle_deg: f64,
     /// The camera-to-stage affine, row by row, µm a sensor pixel from the sensor's middle.
     pub camera_to_stage: [[f64; 2]; 2],
+    /// The checkerboard the pixel was found on, without moves (P5.04b): the angle is then 0
+    /// and the affine the pixel's, as without a geometry, the camera's rotation against the
+    /// stage not measured. None where the stage's moves found them, and in sets before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkerboard: Option<CheckerboardPart>,
     /// How it was measured.
     pub measured: Measured,
+}
+
+/// The checkerboard a pixel was found on (P5.04b).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct CheckerboardPart {
+    /// The side of one of its squares, µm.
+    pub pitch_um: f64,
+    /// Its two diagonals' periods, the frame's pixels.
+    pub periods_px: [f64; 2],
+    /// Its squares' edges against the sensor's rows, degrees, from +x towards +y.
+    pub board_angle_deg: f64,
 }
 
 /// White balance and the colour matrix.
@@ -163,6 +179,8 @@ pub enum Measurement {
         angle_deg: f64,
         /// The camera-to-stage affine.
         camera_to_stage: [[f64; 2]; 2],
+        /// The checkerboard, where the pixel was found on one (P5.04b).
+        checkerboard: Option<CheckerboardPart>,
         /// What the routine said.
         report: serde_json::Value,
     },
@@ -388,12 +406,14 @@ impl Calibrations {
                 pixel_um,
                 angle_deg,
                 camera_to_stage,
+                checkerboard,
                 report,
             } => {
                 set.geometry = Some(GeometryPart {
                     pixel_um,
                     angle_deg,
                     camera_to_stage,
+                    checkerboard,
                     measured: measured(report),
                 });
             }

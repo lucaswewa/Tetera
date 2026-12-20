@@ -3,7 +3,9 @@
 // end read and the place moved on; a failure said and retried; a job cancelled; a step chosen
 // until the place moves; every step done; the colour chart loaded and unloaded on the simulator,
 // and not without it; beside a camera not the simulator's, the dark's words and the flat's two
-// places, the second by hand (P5.04a); what each step found; refusals; no objective, steps
+// places, the second by hand (P5.04a); the pixel on a checkerboard of the square's side given,
+// the simulator's loaded and unloaded, and needed beside a camera the stage doesn't move
+// (P5.04b); what each step found; refusals; no objective, steps
 // unread; the steps read again as the objective changes; and the versions, the one in use,
 // another chosen.
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
@@ -46,6 +48,8 @@ const strings = () =>
             dark: 'first dark',
             flat: 'first flat',
             pixel_size: 'first pixel',
+            pixelSimulated: 'first pixel, simulated',
+            pixelOnBoard: 'first pixel, on a board',
             colour: 'first colour',
             colourSimulated: 'first colour, simulated',
             darkByHand: 'first dark, by hand',
@@ -56,8 +60,12 @@ const strings = () =>
             dark: '{darks} darks by {version} at {time}',
             flat: 'a flat by {version} at {time}',
             pixel_size: '{pixel} µm, {angle}°, by {version} at {time}',
+            pixelOnBoard: '{pixel} µm, {ratio} of {nominal}, on {pitch} µm, by {version} at {time}',
             colour: '{red} {green} {blue} within {error}, by {version} at {time}',
           },
+          pitch: 'square',
+          pitchNeeded: 'needed',
+          pitchOptional: 'optional',
           run: 'run',
           again: 'again',
           retry: 'retry',
@@ -169,6 +177,13 @@ async function wizard(change: (world: World['world']) => void = () => undefined,
       return found.exists() ? found.text() : ''
     },
     has: (selector: string) => shownStep().find(selector).exists(),
+    /** Types `text` in field `name` of the step shown, and commits it. */
+    async type(name: string, text: string) {
+      const input = shownStep().get(`[data-field="${name}"] input`)
+      await input.setValue(text)
+      await input.trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+    },
     /** Lets what was asked settle. */
     settle: () => flushPromises(),
   }
@@ -528,6 +543,94 @@ describe('the colour step', () => {
     at.end(at.started('colour')[0]!, 'succeeded')
     await at.settle()
     expect(at.sent()).toEqual([['/calibration/colour', {}]])
+  })
+})
+
+describe('the pixel step', () => {
+  const before = (world: World['world']) => {
+    world.sets = [at20x(1, 'dark', 'flat')]
+  }
+
+  it('on the simulator runs by moves, or loads its checkerboard for a square given', async () => {
+    const at = await wizard(before)
+    expect(at.shownPart()).toBe('pixel_size')
+    expect(at.words('.first')).toBe('first pixel, simulated')
+    expect(at.words('[data-field="pitch"]')).toContain('optional')
+    await at.press('run')
+    expect(at.sent()).toEqual([['/calibration/pixel_size', {}]])
+    at.end(at.started('pixel_size')[0]!, 'succeeded')
+    await at.settle()
+    expect(at.sent().map(([path]) => path)).not.toContain('/simulation/unload')
+    await at.choose('pixel_size')
+    await at.type('pitch', '10')
+    await at.press('again')
+    expect(at.sent().slice(1)).toEqual([
+      ['/simulation/load_target', { kind: 'checkerboard' }],
+      ['/calibration/pixel_size', { pitch_um: 10 }],
+    ])
+    expect(at.world.target?.kind).toBe('checkerboard')
+    at.end(at.started('pixel_size')[1]!, 'succeeded')
+    await at.settle()
+    expect(at.sent().at(-1)).toEqual(['/simulation/unload', null])
+    expect(at.world.target).toBeNull()
+  })
+
+  it('refused takes off the checkerboard it loaded', async () => {
+    const at = await wizard((world) => {
+      before(world)
+      world.refusing['/calibration/pixel_size'] = 'the stage is moving'
+    })
+    await at.type('pitch', '10')
+    await at.press('run')
+    expect(at.words('.refused')).toBe('refused: the stage is moving')
+    expect(at.sent().at(-1)).toEqual(['/simulation/unload', null])
+  })
+
+  it('beside a camera the stage doesn’t move needs the square, and loads nothing', async () => {
+    const at = await wizard((world) => {
+      before(world)
+      world.devices = { camera: 'tucsen', stage: 'virtual' }
+    })
+    expect(at.words('.first')).toBe('first pixel, on a board')
+    expect(at.words('[data-field="pitch"]')).toContain('needed')
+    expect(at.button('run').props('disabled')).toBe(true)
+    await at.type('pitch', '25')
+    expect(at.button('run').props('disabled')).toBe(false)
+    await at.press('run')
+    expect(at.sent()).toEqual([['/calibration/pixel_size', { pitch_um: 25 }]])
+    // Emptied, it is needed again.
+    at.end(at.started('pixel_size')[0]!, 'failed', 'no grid stands out')
+    await at.settle()
+    await at.type('pitch', '')
+    expect(at.button('retry').props('disabled')).toBe(true)
+  })
+
+  it('with a real stage, by moves unless a square is given', async () => {
+    const at = await wizard((world) => {
+      before(world)
+      world.devices = { camera: 'tucsen', stage: 'grbl' }
+    })
+    expect(at.words('.first')).toBe('first pixel')
+    await at.press('run')
+    expect(at.sent()).toEqual([['/calibration/pixel_size', {}]])
+  })
+
+  it('found on a checkerboard says the nominal and the ratio, not an angle', async () => {
+    const set = at20x(2, 'dark', 'flat', 'pixel_size')
+    const geometry = set.geometry!
+    set.geometry = {
+      ...geometry,
+      angle_deg: 0,
+      checkerboard: { pitch_um: 25, periods_px: [294.6, 294.7], board_angle_deg: -0.6 },
+      measured: { ...geometry.measured, report: { nominal_pixel_um: 0.12, ratio: 1.0123 } },
+    }
+    const at = await wizard((world) => {
+      world.sets = [set]
+    })
+    await at.choose('pixel_size')
+    expect(at.words('[data-found]')).toBe(
+      `0.3446 µm, 1.0123 of 0.1200, on 25 µm, by 2 at ${stamp(new Date(set.created))}`,
+    )
   })
 })
 

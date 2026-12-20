@@ -1112,8 +1112,8 @@
           }
         },
         "pixel_size": {
-          "description": "The pixel's size and the camera's rotation on a sample with texture, in focus, as a\nhardware job: moves of `distance_um`, a quarter of the field when not given. Refused\nat once without an objective fitted.",
-          "title": "The pixel's size and the camera's rotation on a sample with texture, in focus, as a",
+          "description": "The pixel's size, as a hardware job. Given `pitch_um`, the side of one of a\ncheckerboard's squares, on that checkerboard, in focus and filling the field, from one\nframe, without moves (P5.04b): the camera's rotation against the stage is then not\nmeasured, its angle 0 and its affine the pixel's. Otherwise with the camera's rotation,\non a sample with texture, in focus, by moves of `distance_um`, a quarter of the field\nwhen not given. Refused at once without an objective fitted, and without `pitch_um`\nwhere the stage doesn't move the slide the camera sees.",
+          "title": "The pixel's size, as a hardware job. Given `pitch_um`, the side of one of a",
           "forms": [
             {
               "href": "/calibration/pixel_size",
@@ -2714,6 +2714,11 @@
                       "description": "The 24-patch colour chart.",
                       "const": "colour_chart",
                       "type": "string"
+                    },
+                    {
+                      "description": "A checkerboard of 10 µm squares (P5.04b).",
+                      "const": "checkerboard",
+                      "type": "string"
                     }
                   ]
                 },
@@ -3065,6 +3070,11 @@
                     "description": "The 24-patch colour chart.",
                     "const": "colour_chart",
                     "type": "string"
+                  },
+                  {
+                    "description": "A checkerboard of 10 µm squares (P5.04b).",
+                    "const": "checkerboard",
+                    "type": "string"
                   }
                 ]
               },
@@ -3108,6 +3118,11 @@
                   {
                     "description": "The 24-patch colour chart.",
                     "const": "colour_chart",
+                    "type": "string"
+                  },
+                  {
+                    "description": "A checkerboard of 10 µm squares (P5.04b).",
+                    "const": "checkerboard",
                     "type": "string"
                   }
                 ]

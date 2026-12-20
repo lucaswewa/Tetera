@@ -1195,6 +1195,22 @@ mod tests {
                 20.0,
                 (1_640.0, 2_820.0),
             ),
+            (
+                Target::Checkerboard { centre },
+                20.0,
+                0.45,
+                0.21,
+                0.0,
+                (2_013.0, 2_996.0),
+            ),
+            (
+                Target::Checkerboard { centre },
+                5.0,
+                0.14,
+                -0.6,
+                150.0,
+                (1_985.0, 3_030.0),
+            ),
         ] {
             tiles.set_target(Some(target)).unwrap();
             assert_eq!(tiles.sample(), None, "the sample taken away");

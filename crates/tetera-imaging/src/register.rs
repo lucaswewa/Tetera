@@ -270,7 +270,7 @@ fn spectral(n: usize) -> Vec<f32> {
 }
 
 /// A Hann window over `w` × `h`: each pixel's weight, its column's times its row's.
-fn hann(w: usize, h: usize) -> Vec<f32> {
+pub(crate) fn hann(w: usize, h: usize) -> Vec<f32> {
     let along = |n: usize| -> Vec<f32> {
         (0..n)
             .map(|i| {
@@ -284,7 +284,7 @@ fn hann(w: usize, h: usize) -> Vec<f32> {
 }
 
 /// `plane` less its mean, under `window`, as complex values.
-fn windowed(plane: &Plane, window: &[f32]) -> Vec<Complex32> {
+pub(crate) fn windowed(plane: &Plane, window: &[f32]) -> Vec<Complex32> {
     let mean = plane.values.iter().map(|v| f64::from(*v)).sum::<f64>() / plane.values.len() as f64;
     plane
         .values

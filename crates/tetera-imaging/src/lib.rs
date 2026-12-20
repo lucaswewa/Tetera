@@ -37,6 +37,10 @@
 //! - [`focus`]: focus measures on a raw frame's green channel, binned: Brenner's gradient,
 //!   the variance of the Laplacian, normalised variance and Tenengrad, on the CPU.
 //!
+//! From P5.04b:
+//! - [`grid`]: a checkerboard's two diagonals in a plane, their periods and angles, from its
+//!   power spectrum, on the CPU.
+//!
 //! Each operation runs on whichever backend a [`Compute`](tetera_compute::Compute) chose;
 //! `_cpu` runs its twin, and `_device` leaves data on the GPU.
 
@@ -50,6 +54,7 @@ pub mod denoise;
 pub mod display;
 pub mod fit;
 pub mod focus;
+pub mod grid;
 pub mod image;
 pub mod isp;
 pub mod jpeg;

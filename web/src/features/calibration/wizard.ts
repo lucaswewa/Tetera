@@ -87,12 +87,21 @@ interface Measured {
   at: string
 }
 
+/** The checkerboard a pixel was found on (P5.04b): a square's side, µm, and the pixel's
+ * nominal size, µm, and the found's ratio to it, as its routine said them, if it did. */
+export interface Checkerboard {
+  pitch: number
+  nominal?: number
+  ratio?: number
+}
+
 /** What `set` holds for `part`, undefined if nothing: the darks, how many; the pixel, µm, and
- * the camera's angle, degrees; the white balance's gains and the colours' error. */
+ * the camera's angle, degrees, or the checkerboard it was found on; the white balance's gains and
+ * the colours' error. */
 export type Found =
   | (Measured & { part: 'dark'; darks: number })
   | (Measured & { part: 'flat' })
-  | (Measured & { part: 'pixel_size'; pixel: number; angle: number })
+  | (Measured & { part: 'pixel_size'; pixel: number; angle: number; checkerboard?: Checkerboard })
   | (Measured & { part: 'colour'; gains: readonly number[]; error: number })
 
 /** What `set` holds for `part`; the darks' newest measurement. */
@@ -109,9 +118,19 @@ export function foundOf(set: CalibrationSet | null | undefined, part: Part): Fou
   if (part === 'flat') return set.flat ? { part, ...when(set.flat) } : undefined
   if (part === 'pixel_size') {
     const geometry = set.geometry
-    return geometry
-      ? { part, pixel: geometry.pixel_um, angle: geometry.angle_deg, ...when(geometry) }
-      : undefined
+    if (!geometry) return undefined
+    const found = { part, pixel: geometry.pixel_um, angle: geometry.angle_deg, ...when(geometry) }
+    const board = geometry.checkerboard
+    if (!board) return found
+    const report = geometry.measured.report as Record<string, unknown> | null
+    const number = (key: string) =>
+      typeof report?.[key] === 'number' ? (report[key] as number) : undefined
+    const checkerboard: Checkerboard = { pitch: board.pitch_um }
+    const nominal = number('nominal_pixel_um')
+    const ratio = number('ratio')
+    if (nominal !== undefined) checkerboard.nominal = nominal
+    if (ratio !== undefined) checkerboard.ratio = ratio
+    return { ...found, checkerboard }
   }
   const colour = set.colour
   return colour

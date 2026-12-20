@@ -120,3 +120,32 @@ On the MIChrome 20 beside the instrument's lamp, green is 4.4 times red and 5.7 
 - **One place, defocused further:** dust on the slide blurs but doesn't go, and the optics' dust blurs with it.
 - **Sites compared one by one, the limit raised to clear the noise:** at five times a site's noise, 6 to 9 % for red and blue, faint dust would pass. A neighbourhood keeps 3 % and sees it.
 - **The mean of all colours for the level:** the brightest colour can then pass 80 %, out of the sensor's linear range.
+
+## Amendment: P5.04b, the pixel from a checkerboard
+
+- Date: 2026-12-18
+
+### Context
+
+Beside the real camera the stage is virtual, and moves nothing the camera sees, so the pixel can't be found by the stage's moves (decision 1's similarity). A checkerboard slide is at hand (Q105): its squares' side is on its label. Datasets, stitching and the page's stage moves read the geometry's angle and camera-to-stage affine as the camera against the stage.
+
+### Decision
+
+1. **The pixel from one frame of a checkerboard.** A checkerboard's power spectrum has its strongest peaks on its diagonals, at right angles, each √2 sides apart (Bracewell 2000). The frame's green image is levelled by the polynomial of degree 4 that fits it, over it or over a tenth of the mean where it is less, Hann-windowed and transformed. The two diagonals are its strongest bin beyond 3 cycles across the shorter side, and the strongest at least 45° from it, each refined to a fraction of a bin (Grandke 1983). The frame's pixel is the side's √2 over their periods, averaged, and the sensor's at the sample that times the nominal sensor pixel over the nominal frame pixel, as for a binned mode.
+2. **It is refused, saying what to change:** an even field (under 0.1 % over its shading); a diagonal under 100 times the median of its ring of the spectrum; a period under 4 pixels of the green image; fewer than 8 periods across its shorter side; the two periods more than 1 % apart; or the two more than 0.5° from right angles.
+3. **Kept beside the nominal.** The geometry part keeps its checkerboard, optional and absent in sets before: the side, both periods and the board's angle against the sensor. The report has the nominal pixel and the ratio. The part's angle is 0, and its affine the pixel times the identity, as without a geometry: the board's angle is against the sensor, not the stage, and isn't taken for the camera's rotation.
+4. **Which routine.** The `pixel_size` action with `pitch_um` takes the checkerboard; without it, the stage's moves, refused at once where the stage doesn't move the slide the camera sees. The wizard asks for the side beside such a camera, and on the simulator loads its own board for the step when one is given.
+5. **The simulator's checkerboard,** a fourth target (decision 6): chrome squares of 10 µm, at 0.05 transmittance, over 6 × 6 mm, blurred by the product of each axis's blurred square wave, the Gaussian being separable, on the CPU and in CUDA alike.
+
+### Consequences
+
+- **Gains:** the pixel can be found beside the real camera with the stage virtual, in a second, from a slide whose side is known and suits the objective. On the simulator it is within 0.03 % of the truth at every objective, the camera turned to 30°, and the grid alone finds a board's periods to a thousandth turned to 45°.
+- **Costs:** the camera's rotation against the stage waits for a real stage's moves; until then, stitching and the page's moves take no rotation. A board's side must suit the objective: 8 periods across the field and 4 pixels a period bound it. The 10 µm board needs the whole sensor at 50×.
+- **To watch:** a board's printing error is the pixel's: the label's side is taken as true. A board out of focus or tilted shows as its diagonals' periods apart, or not at right angles.
+
+### Alternatives considered
+
+- **The stage micrometer's lines,** along two rows (P1.18a's example): the lines are thin, and a row's profile needs the lines nearly square to the sensor.
+- **Corners found and fitted, as in camera calibration:** each corner's place needs a model of the blur; the spectrum takes every square at once, and its peaks' places are what the pitch needs.
+- **The board's angle stored as the camera's rotation:** it is against the sensor, and the stage's axes aren't seen; stitching would turn tiles by the board's misplacement on the slide.
+- **A parabola through the logarithm of the power** to refine each peak: it was off by a hundredth of a bin, a tenth of a percent at ten bins out; Grandke's interpolation is exact for a Hann-windowed tone.

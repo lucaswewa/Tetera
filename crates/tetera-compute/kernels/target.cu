@@ -11,6 +11,10 @@
 #define CHART_ROWS 4
 #define PATCH 150.0f
 #define PATCH_PITCH 180.0f
+#define CHECKERBOARD_SIDE 10.0f
+#define CHECKERBOARD_DARK 0.05f
+#define CHECKERBOARD_HALF 3000.0f
+#define CHECKERBOARD_REACH 32
 
 // The error function, by Abramowitz and Stegun's 7.1.26, as tetera-sim's `erf`.
 __device__ float erf_as(float x)
@@ -33,8 +37,28 @@ __device__ float band(float d, float half, float sigma)
     return phi((d + half) / sigma) - phi((d - half) / sigma);
 }
 
+// A checkerboard's square wave along one axis at `r` from its centre, blurred by `sigma`, as
+// tetera-sim's `checker_wave`: the value from -1 to 1, summed over each square within 3 sigma
+// (at least its two neighbours, at most CHECKERBOARD_REACH either side), and the square's
+// index in `index`.
+__device__ float checker_wave(float r, float sigma, float* index)
+{
+    float i = floorf(r / CHECKERBOARD_SIDE);
+    float middle = (i + 0.5f) * CHECKERBOARD_SIDE;
+    int reach = (int)ceilf(3.0f * sigma / CHECKERBOARD_SIDE);
+    reach = min(max(reach, 1), CHECKERBOARD_REACH);
+    float wave = 0.0f;
+    for (int k = -reach; k <= reach; k++) {
+        float sign = (k % 2 == 0) ? 1.0f : -1.0f;
+        float d = r - middle - (float)k * CHECKERBOARD_SIDE;
+        wave += sign * band(d, CHECKERBOARD_SIDE / 2.0f, sigma);
+    }
+    *index = i;
+    return wave;
+}
+
 // `rgb`, three to a pixel, lit through the target at (tx, ty) on the slide: `kind` 0 the
-// micrometer, 1 the chart, whose patches' values `chart` holds, 24 × 3. The sensor's middle
+// micrometer, 1 the chart, whose patches' values `chart` holds, 24 × 3, 2 the checkerboard. The sensor's middle
 // looks at (cx, cy), its pixels `pixel` µm at the sample, its rows at the angle whose cosine
 // and sine are `cosa` and `sina`.
 extern "C" __global__ void target_light(
@@ -54,7 +78,19 @@ extern "C" __global__ void target_light(
     float rx = (float)(x - tx);
     float ry = (float)(y - ty);
     float t[3] = {1.0f, 1.0f, 1.0f};
-    if (kind == 0) {
+    if (kind == 2) {
+        if (fabsf(rx) <= CHECKERBOARD_HALF && fabsf(ry) <= CHECKERBOARD_HALF) {
+            float ix;
+            float iy;
+            float bx = checker_wave(rx, sigma, &ix);
+            float by = checker_wave(ry, sigma, &iy);
+            float parity = fmodf(ix + iy, 2.0f);
+            float sign = (parity == 0.0f) ? 1.0f : -1.0f;
+            float clear = (1.0f + CHECKERBOARD_DARK) / 2.0f;
+            float swing = (1.0f - CHECKERBOARD_DARK) / 2.0f;
+            t[0] = t[1] = t[2] = clear + swing * sign * bx * by;
+        }
+    } else if (kind == 0) {
         float reach = MICROMETER_HALF + 0.5f;
         if (fabsf(rx) <= reach && fabsf(ry) <= reach) {
             float dx = rx - MICROMETER_PITCH * roundf(rx / MICROMETER_PITCH);

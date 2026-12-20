@@ -542,6 +542,7 @@ fn a_recipe_whose_inputs_the_calibration_cant_fill_is_refused_before_the_camera_
         pixel_um: 0.121,
         angle_deg: 0.0,
         camera_to_stage: [[0.121, 0.0], [0.0, 0.121]],
+        checkerboard: None,
         report: json!({}),
     };
     let set = calibrations.record("20x", measured).unwrap();
@@ -580,6 +581,7 @@ fn its_state_has_the_geometry_the_calibration_measured_or_else_the_nominal() {
         pixel_um,
         angle_deg,
         camera_to_stage,
+        checkerboard: None,
         report: json!({}),
     };
     let set = calibrations.record("20x", measured).unwrap();

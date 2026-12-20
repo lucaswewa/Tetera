@@ -353,3 +353,27 @@ cargo run --release -p tetera-api --example calibrate -- --smoke
 ```
 
 - [ ] It prints each mode's dark at its deepest bits with its offset from the black level, a dark with a light set by hand left on refused, and the flat at two places, the share of sites that moved under 1 %.
+
+## P5.04b: The pixel size from a checkerboard
+
+The camera attached to WSL and the kit under `~/sdk/tucam` (P5.01c), and the checkerboard slide, the side of one of its squares from its label. The instrument's configuration, the MIChrome 20 beside the virtual stage:
+
+```bash
+cargo xtask app --config configs/instrument.toml --port 8311
+```
+
+Open `http://localhost:8311`, fit an objective in Control, put the checkerboard under it, filling the field and in focus, its clear squares well below saturation, and open Settings → Calibration, the pixel's step:
+
+- [ ] The step asks for a checkerboard and the side of one of its squares; *Run* waits for the side.
+- [ ] The side given, *Run*: a version made, its pixel within 3 % of the nominal, the sensor's 2.4 µm over the objective's magnification; the step says the pixel, the nominal and their ratio, and the side.
+- [ ] The current set's geometry has the checkerboard, its side, the two periods and the board's angle, its angle 0 and its affine the pixel's; the report's two periods within 1 % and the diagonals within 0.5° of right angles.
+- [ ] The board well out of focus, or the slide taken away: refused, saying no grid stands out, or the field is even; no version made.
+- [ ] Each objective at hand, the same: within 3 % of its nominal.
+
+And on the virtual instrument, without the camera:
+
+```bash
+cargo run --release -p tetera-api --example checkerboard -- --smoke
+```
+
+- [ ] It prints the pixel at 5× and 10×, the camera mounted at 0.6° and at 30°, each within 0.2 % of the truth, the board's angle the mounting's less; at 20× and 50× the small sensor's field refused, too few squares or no grid; the blank field refused as even, and the board 300 µm out of focus as no grid standing out.
