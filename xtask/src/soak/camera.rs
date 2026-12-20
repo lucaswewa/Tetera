@@ -246,6 +246,35 @@ mod tests {
     }
 
     #[test]
+    fn the_pages_are_said_against_the_cameras_rate() {
+        // The camera at 10 a second for 5 s; each page exactly at its share.
+        let load = Load::default();
+        load.windows
+            .lock()
+            .unwrap()
+            .push(window([40, 12, 4], 50, 5.0));
+        let said = said(&load);
+        assert!(
+            said.contains("the camera gave 10.00 frames a second"),
+            "{said}"
+        );
+        assert!(said.contains("asking all, 8.00 (at least 8.00)"), "{said}");
+        assert!(said.contains("asking 3, 2.40 (at least 2.40)"), "{said}");
+        assert!(said.contains("asking 1, 0.80 (at least 0.80)"), "{said}");
+        assert!(!said.contains("short"), "at its share exactly: {said}");
+        // One frame fewer to the page asking 3, and it is short.
+        load.windows.lock().unwrap()[0].pages[1] = 11;
+        let said = super::said(&load);
+        assert!(
+            said.contains("asking 3, 2.20 (at least 2.40, **short**)"),
+            "{said}"
+        );
+        // No window measured.
+        load.windows.lock().unwrap().clear();
+        assert!(super::said(&load).contains("no window"));
+    }
+
+    #[test]
     fn the_pages_ask_their_rates_in_the_query() {
         assert_eq!(query(None), "");
         assert_eq!(query(Some(3.0)), "&max_rate=3");

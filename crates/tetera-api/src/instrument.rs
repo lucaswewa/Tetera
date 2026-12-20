@@ -2082,6 +2082,39 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_real_cameras_pools_are_pinned_where_the_previews_are_on_the_gpu() {
+        let cpu = Compute {
+            backend: "cpu".into(),
+            device: None,
+            memory: None,
+            compute_capability: None,
+            driver_cuda: None,
+            reason: Some("asked for".into()),
+            sensor: [0, 0],
+        };
+        let previews = previews_of(&cpu).unwrap();
+        assert!(pinned(&previews).is_none(), "on the CPU, the host's memory");
+        #[cfg(feature = "cuda")]
+        {
+            assert!(previews.cuda().is_none());
+            if !tetera_compute::select::cuda_tests_enabled() {
+                eprintln!("skipped: set TETERA_CUDA=1 to run CUDA tests");
+                return;
+            }
+            let gpu = Compute {
+                backend: "cuda".into(),
+                ..cpu
+            };
+            let previews = previews_of(&gpu).unwrap();
+            assert!(previews.cuda().is_some(), "the previews on the GPU");
+            let allocator = pinned(&previews).expect("the GPU's pinned memory");
+            let buffer = allocator.allocate(8_192).unwrap();
+            assert_eq!(buffer.bytes().len(), 8_192);
+            assert!(buffer.bytes().iter().all(|&b| b == 0), "zeroed");
+        }
+    }
+
+    #[test]
     fn the_white_balance_follows_the_lights_colour_temperature() {
         let i = instrument();
         let warm = i.white_balance();

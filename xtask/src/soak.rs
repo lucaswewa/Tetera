@@ -2582,6 +2582,14 @@ mod tests {
         );
         assert!(summary.contains("- **The pages,** over "), "{summary}");
         assert!(!summary.contains("**short**"), "{summary}");
+        // The camera's own count over each window: the stand-in's 100 frames a second.
+        let camera: f64 = summary
+            .split("the camera gave ")
+            .nth(1)
+            .and_then(|rest| rest.split(' ').next())
+            .and_then(|n| n.parse().ok())
+            .unwrap_or_else(|| panic!("{summary}"));
+        assert!((80.0..=110.0).contains(&camera), "{camera}: {summary}");
         assert!(summary.contains("The GPU's clocks"), "{summary}");
         assert!(!summary.contains("The extensions"), "{summary}");
     }
@@ -2601,6 +2609,18 @@ mod tests {
             summary.contains("asking 1, 0.") && summary.contains("**short**"),
             "{summary}"
         );
+    }
+
+    #[test]
+    fn the_gpus_clocks_are_read_from_it_where_there_is_one() {
+        if std::env::var_os("TETERA_CUDA").is_none_or(|v| v != "1") {
+            eprintln!("skipped: set TETERA_CUDA=1 to read the GPU's clocks");
+            return;
+        }
+        let now = clocks().expect("nvidia-smi's clocks");
+        assert!(now.graphics_max > 0.0 && now.memory_max > 0.0, "{now:?}");
+        assert!(now.graphics <= now.graphics_max * 1.1, "{now:?}");
+        assert!(now.state.starts_with('P'), "{now:?}");
     }
 
     #[test]
