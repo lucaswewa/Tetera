@@ -159,7 +159,8 @@ impl Default for Link {
 /// How long each stage took, for one preview.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct StageTimes {
-    /// The frame to a mosaic, cropped: ms.
+    /// The frame to a mosaic, cropped: ms. On the GPU, the whole frame's copy there, once a
+    /// frame for every session that shares its uploads (P5.06b).
     pub convert: f64,
     /// The live recipe: binned, demosaicked, resized and coloured, with its copies: ms.
     pub isp: f64,
@@ -204,8 +205,53 @@ pub struct SessionStats {
     pub mean: StageTimes,
 }
 
+/// The newest frame's mosaic on the GPU, shared by the sessions on one [`Compute`] that preview
+/// it, so each frame is copied there once however many pages watch (P5.06b): from a pinned
+/// pool, straight from the frame's buffer. It keeps one frame's mosaic until the next.
+#[derive(Default)]
+pub struct Uploads {
+    #[cfg(feature = "cuda")]
+    newest: Mutex<Option<((u64, tetera_core::Timestamp), Value)>>,
+    made: std::sync::atomic::AtomicU64,
+    shared: std::sync::atomic::AtomicU64,
+}
+
+impl Uploads {
+    /// Frames copied to the GPU, and copies taken again by another session.
+    pub fn counts(&self) -> (u64, u64) {
+        (
+            self.made.load(Ordering::Relaxed),
+            self.shared.load(Ordering::Relaxed),
+        )
+    }
+
+    /// `frame`'s whole mosaic on `gpu`: the copy another session made of it, if it was the
+    /// last copied, else a new one. Sessions asking meanwhile wait for it, rather than copy
+    /// the frame again.
+    #[cfg(feature = "cuda")]
+    fn mosaic(&self, gpu: &tetera_compute::CudaBackend, frame: &Frame) -> Result<Value> {
+        use tetera_imaging::DeviceMosaic;
+        use tetera_pipeline::port::OnDevice;
+        let key = (frame.meta().seq, frame.meta().exposure_end);
+        let mut newest = lock(&self.newest);
+        if let Some((k, value)) = newest.as_ref()
+            && *k == key
+        {
+            self.shared.fetch_add(1, Ordering::Relaxed);
+            return Ok(value.clone());
+        }
+        // The last frame's let go first, so two are never held at once.
+        *newest = None;
+        let value = Value::DeviceRaw(OnDevice::new(DeviceMosaic::upload_frame(gpu, frame)?));
+        *newest = Some((key, value.clone()));
+        self.made.fetch_add(1, Ordering::Relaxed);
+        Ok(value)
+    }
+}
+
 struct Shared {
     params: Mutex<(PreviewParams, Link)>,
+    uploads: Mutex<Arc<Uploads>>,
     calibration: Mutex<Option<CalibrationSource>>,
     recipes: Mutex<Option<RecipeSource>>,
     stats: Mutex<(SessionStats, VecDeque<(Instant, StageTimes)>)>,
@@ -381,6 +427,7 @@ impl Session {
         let latest = bus.latest();
         let shared = Arc::new(Shared {
             params: Mutex::new((params, Link::default())),
+            uploads: Mutex::default(),
             calibration: Mutex::new(None),
             recipes: Mutex::new(None),
             stats: Mutex::new((SessionStats::default(), VecDeque::new())),
@@ -408,6 +455,12 @@ impl Session {
         params.check()?;
         lock(&self.shared.params).0 = params;
         Ok(())
+    }
+
+    /// Shares `uploads` with the other sessions on its [`Compute`], from the next frame: each
+    /// frame copied to the GPU once for them all (P5.06b). Unshared, it copies its own.
+    pub fn share_uploads(&self, uploads: Arc<Uploads>) {
+        *lock(&self.shared.uploads) = uploads;
     }
 
     /// Sets where it finds its calibration, from the next frame: none, none applied.
@@ -525,6 +578,7 @@ fn run(
             .clone()
             .and_then(|source| source());
         let recipes = lock(&shared.recipes).clone();
+        let uploads = lock(&shared.uploads).clone();
         last = Some(Instant::now());
         let made = recipe_after(&params, recipes.as_ref(), registry, &mut after).and_then(|()| {
             preview(
@@ -532,6 +586,7 @@ fn run(
                 &params,
                 &link,
                 calibration.as_deref(),
+                &uploads,
                 compute,
                 registry,
                 &mut plan,
@@ -613,6 +668,33 @@ fn run_after(plan: &mut Plan, compute: &Compute, image: Image<u8>) -> Result<Ima
     }
 }
 
+/// `frame`'s mosaic, cropped to `roi`, with its whole layout and its own: its whole mosaic on
+/// the GPU, shared through `uploads`, when the live recipe runs there; else on the host.
+fn mosaic(
+    frame: &Frame,
+    roi: Option<Rect>,
+    uploads: &Uploads,
+    compute: &Compute,
+) -> Result<(Value, MosaicLayout, MosaicLayout)> {
+    #[cfg(feature = "cuda")]
+    if let (Some(gpu), None) = (compute.cuda(), roi) {
+        let value = uploads.mosaic(gpu, frame)?;
+        let Value::DeviceRaw(m) = &value else {
+            unreachable!("a mosaic on the device")
+        };
+        let layout = *m.layout();
+        return Ok((value, layout, layout));
+    }
+    let _ = (uploads, compute);
+    let mut mosaic = Mosaic::from_frame(frame)?;
+    let whole = *mosaic.layout();
+    if let Some(roi) = roi {
+        mosaic = mosaic.crop(roi)?;
+    }
+    let raw = *mosaic.layout();
+    Ok((Value::Raw(mosaic), whole, raw))
+}
+
 /// One frame to a preview.
 #[allow(clippy::too_many_arguments)]
 fn preview(
@@ -620,6 +702,7 @@ fn preview(
     params: &PreviewParams,
     link: &Link,
     calibration: Option<&LiveCalibration>,
+    uploads: &Uploads,
     compute: &Compute,
     registry: &Registry,
     plan: &mut Option<Planned>,
@@ -627,13 +710,8 @@ fn preview(
     encoder: &mut Option<JpegEncoder>,
 ) -> Result<Preview> {
     let start = Instant::now();
-    let mut mosaic = Mosaic::from_frame(frame)?;
-    let whole = *mosaic.layout();
-    if let Some(roi) = params.roi {
-        mosaic = mosaic.crop(roi)?;
-    }
+    let (input, whole, raw) = mosaic(frame, params.roi, uploads, compute)?;
     let convert = start.elapsed();
-    let raw = *mosaic.layout();
     // The set's dark for the frame, as its library selects; its flat after a dark alone.
     let dark = calibration.and_then(|c| {
         let chosen = c.darks.select(frame.meta(), &whole).ok()?;
@@ -687,7 +765,7 @@ fn preview(
     }
     let (_, live, masters) = plan.as_mut().expect("the plan made above");
     let isp_start = Instant::now();
-    let mut inputs = BTreeMap::from([("raw".to_string(), Value::Raw(mosaic))]);
+    let mut inputs = BTreeMap::from([("raw".to_string(), input)]);
     inputs.extend(masters.iter().cloned());
     let mut outputs = live.run(&Context { compute }, inputs)?;
     let mut image: Image<u8> = match outputs.remove("image") {
@@ -1507,5 +1585,104 @@ mod tests {
         let (left, right) = (column(2), column(w - 3));
         assert!((left - right).abs() < 4.0, "even: {left} against {right}");
         s.stop();
+    }
+}
+
+#[cfg(test)]
+#[cfg(feature = "cuda")]
+mod cuda_tests {
+    use super::*;
+    use std::sync::mpsc::channel;
+    use tetera_core::frame::format::BayerPattern;
+    use tetera_core::{FrameLayout, FramePool, PixelFormat};
+
+    /// Frame `seq` of `pool`: bright when even, dark when odd.
+    fn frame(pool: &FramePool, seq: u64) -> Frame {
+        let value: u16 = if seq.is_multiple_of(2) { 3_000 } else { 300 };
+        let mut f = pool.take(Duration::from_secs(5)).unwrap();
+        let width = f.layout().width as usize;
+        let stride = f.layout().stride;
+        for row in f.data_mut().chunks_mut(stride) {
+            for pair in row[..width * 2].as_chunks_mut::<2>().0 {
+                *pair = value.to_le_bytes();
+            }
+        }
+        f.meta_mut().seq = seq;
+        f.meta_mut().black_level = 100;
+        f.freeze()
+    }
+
+    #[test]
+    fn sessions_sharing_uploads_copy_each_frame_to_the_gpu_once_and_each_previews_its_own() {
+        if !tetera_compute::select::cuda_tests_enabled() {
+            eprintln!("skipped: set TETERA_CUDA=1 to run CUDA tests");
+            return;
+        }
+        let compute = Arc::new(Compute::detect().unwrap());
+        let gpu = compute.cuda().expect("TETERA_CUDA=1 promises a GPU");
+        let format = PixelFormat::bayer16(BayerPattern::Rggb, 12).unwrap();
+        let layout = FrameLayout::new(format, 512, 384).unwrap();
+        let pool = FramePool::new(layout, 8, &gpu.pinned_allocator()).unwrap();
+        let bus = FrameBus::new();
+        let uploads = Arc::new(Uploads::default());
+        let (tx, rx) = channel();
+        let sessions: Vec<Session> = (0..3)
+            .map(|i| {
+                let tx = tx.clone();
+                let params = PreviewParams {
+                    width: 128,
+                    height: 128,
+                    ..PreviewParams::default()
+                };
+                let s = Session::start(&bus, compute.clone(), params, move |p| {
+                    let _ = tx.send((i, p));
+                })
+                .unwrap();
+                s.share_uploads(uploads.clone());
+                s
+            })
+            .collect();
+        // Each frame published once all three have previewed the last, so each sees each.
+        let mut seen = [0u64; 3];
+        for seq in 1..=12 {
+            bus.publish(frame(&pool, seq));
+            let mut got = [false; 3];
+            while got != [true; 3] {
+                let (i, p) = rx
+                    .recv_timeout(Duration::from_secs(10))
+                    .unwrap_or_else(|_| panic!("no preview: {:?}", sessions[0].last_error()));
+                if p.meta.seq != seq {
+                    continue;
+                }
+                let decoded = tetera_imaging::jpeg::decode_rgb(&p.jpeg).unwrap();
+                let mean = decoded.data().iter().map(|&v| f64::from(v)).sum::<f64>()
+                    / decoded.data().len() as f64;
+                assert_eq!(
+                    mean > 128.0,
+                    seq.is_multiple_of(2),
+                    "session {i}'s preview of frame {seq}: its mean {mean:.0}"
+                );
+                got[i] = true;
+                seen[i] += 1;
+            }
+        }
+        assert_eq!(seen, [12; 3]);
+        assert_eq!(
+            uploads.counts(),
+            (12, 24),
+            "each frame copied once, and taken twice"
+        );
+        // Unshared, a session copies its own, and the shared copies are left alone.
+        drop(sessions);
+        let (tx, rx) = channel();
+        let alone = Session::start(&bus, compute.clone(), PreviewParams::default(), move |p| {
+            let _ = tx.send(p);
+        })
+        .unwrap();
+        bus.publish(frame(&pool, 13));
+        let p = rx.recv_timeout(Duration::from_secs(10)).expect("a preview");
+        assert_eq!(p.meta.seq, 13);
+        drop(alone);
+        assert_eq!(uploads.counts(), (12, 24));
     }
 }

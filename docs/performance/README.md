@@ -72,8 +72,23 @@ cargo xtask soak --hours 1                 # as G3 runs it
 cargo xtask soak --minutes 5 --every 5     # a short look
 cargo xtask soak --minutes 5 --every 5 --leak
 cargo xtask soak --minutes 5 --every 5 --leak-node
+cargo xtask soak --minutes 5 --leak-vram
+cargo xtask soak --camera --minutes 60     # the real camera (P5.06b)
 ```
 
 **A 5-minute run can fail on the graphics memory (VRAM) by chance.** It climbs for the first 6 minutes, then stays level. If that is all that fails, run 20 minutes.
 
-`--leak` builds the server with its `soak-leak` feature, which leaks a mebibyte a second on purpose. `--leak-node` takes an extension whose node leaks about as much. The soak must fail on the server's memory, both times. Each run writes `target/soak/<time>/`: `summary.md`, `samples.csv`, and the server's and the build's logs.
+`--leak` builds the server with its `soak-leak` feature, which leaks a mebibyte a second on purpose. `--leak-node` takes an extension whose node leaks about as much. The soak must fail on the server's memory, both times. `--leak-vram`, the server's `soak-leak-vram` feature, leaks a mebibyte of the GPU's memory a second, and the soak must fail on the VRAM (P5.06b). Each run writes `target/soak/<time>/`: `summary.md`, `samples.csv`, `gpu.csv`, `gpu.json`, and the server's and the build's logs.
+
+**The GPU's clocks** are sampled with the rest, and the summary says each clock's median against its most, and how often each power state was seen. The driver lowers them between bursts of work, as Windows' power settings say; those are the owner's, so they are reported, not changed (Q106). `gpu.json` keeps them, and `cargo xtask doctor` reports the newest soak's.
+
+### On the real camera
+
+`--camera` soaks the MIChrome 20 beside the virtual stage, as `configs/instrument.toml` has them, instead of the simulator (P5.06b):
+
+- **the camera:** mode 0 at 8 bits, its most frames a second and its most bytes, as `perf --camera` sets it;
+- **the live view:** three pages read the MJPEG stream throughout, one asking every frame, one three a second and one a frame a second;
+- **the load:** a loop of a capture, a burst of 20 through the recorder, and a z-scan of three planes on the virtual stage, deleting the datasets each time; after each, a minute of the live view alone;
+- **the pages' share:** in those minutes each page's frames are counted against the camera's own, `/camera/frames`. A page that gets less than four fifths of what it asked, or of the camera's rate if less, fails the soak.
+
+It leaves out what needs the simulator or the owner's hands: the master dark and flat, which need the lamp off and the sample out; the batch, whose recipes all take a dark; and the extensions, whose stitch needs a field that moves under the camera. With no extensions, no worker is killed, and the workers' memory is nothing.

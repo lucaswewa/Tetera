@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use tetera_acquire::FrameBus;
 use tetera_core::frame::meta::LightState;
+use tetera_core::frame::pool::Allocator;
 use tetera_core::{Clock, Error, Result, StagePos, Um};
 use tetera_hal::Stage;
 use tetera_hal::camera::{Camera, CameraConfig};
@@ -607,7 +608,12 @@ impl Devices {
 
 /// The Tucsen camera `table` names, on `clock`: through Tucsen's kit, `sdk`'s or the one found,
 /// the SDK's own files in `profile`; or `session` played back.
-fn tucsen(table: &CameraTable, profile: &Path, clock: Arc<dyn Clock>) -> Result<Arc<dyn Camera>> {
+fn tucsen(
+    table: &CameraTable,
+    profile: &Path,
+    clock: Arc<dyn Clock>,
+    pinned: Option<Arc<dyn Allocator>>,
+) -> Result<Arc<dyn Camera>> {
     use tetera_tucsen::{driver::Tucsen, kit::Kit, sdk, session::Replay};
     let sdk: Arc<dyn sdk::Sdk> = match &table.session {
         Some(path) => Arc::new(Replay::load(path)?),
@@ -638,7 +644,11 @@ fn tucsen(table: &CameraTable, profile: &Path, clock: Arc<dyn Clock>) -> Result<
             Kit::shared(&dir, profile)?
         }
     };
-    Ok(Arc::new(Tucsen::open(sdk, 0)?.with_clock(clock)))
+    let camera = Tucsen::open(sdk, 0)?.with_clock(clock);
+    Ok(Arc::new(match pinned {
+        Some(allocator) => camera.with_allocator(allocator),
+        None => camera,
+    }))
 }
 
 /// A driver's name, as the configuration writes it.
@@ -695,6 +705,8 @@ pub struct Instrument {
     pub bus: Arc<FrameBus>,
     /// Where previews are made: on the GPU when the camera renders there.
     pub previews: Arc<tetera_compute::Compute>,
+    /// Each frame copied to the previews' GPU once, for all the sessions there (P5.06b).
+    pub uploads: Arc<tetera_acquire::preview::Uploads>,
     /// The GPU's memory, shared out: the camera's budget, and the compute jobs'. `None` on
     /// the CPU.
     pub budgets: Option<tetera_compute::budget::VramBudgets>,
@@ -758,7 +770,7 @@ impl Instrument {
                 "the camera's driver `tucsen` is opened as `[camera]` says, where its SDK or session is",
             ));
         }
-        Self::assemble(devices, simulator, objectives, |clock| {
+        Self::assemble(devices, simulator, objectives, |clock, _| {
             Ok(Arc::new(FakeCamera::new(clock, FAKE_FPS)))
         })
     }
@@ -779,18 +791,19 @@ impl Instrument {
         if devices.camera != CameraDriver::Tucsen {
             return Self::build(devices, simulator, objectives);
         }
-        Self::assemble(devices, simulator, objectives, |clock| {
-            tucsen(camera, profile, clock)
+        Self::assemble(devices, simulator, objectives, |clock, pinned| {
+            tucsen(camera, profile, clock, pinned)
         })
     }
 
     /// The instrument of `devices`, a camera that isn't virtual made by `made` on the
-    /// instrument's clock.
+    /// instrument's clock, its frames' pools from the previews' GPU's pinned memory where
+    /// there is one (P5.06b).
     fn assemble(
         devices: Devices,
         simulator: &SimulatorConfig,
         objectives: &ObjectivesConfig,
-        made: impl FnOnce(Arc<dyn Clock>) -> Result<Arc<dyn Camera>>,
+        made: impl FnOnce(Arc<dyn Clock>, Option<Arc<dyn Allocator>>) -> Result<Arc<dyn Camera>>,
     ) -> Result<Self> {
         simulator.truths.check()?;
         let real = devices.not_virtual();
@@ -848,14 +861,15 @@ impl Instrument {
                 capabilities.model = "A light set by hand".into();
                 let light = Arc::new(ManualIllumination::new(capabilities));
                 light.set(CHANNEL, on)?;
-                let camera = made(clock.clone())?;
+                let (compute, budgets) = previews_gpu(simulator)?;
+                let previews = previews_of(&compute)?;
+                let camera = made(clock.clone(), pinned(&previews))?;
                 let pixel_um = camera
                     .capabilities()
                     .modes
                     .first()
                     .and_then(|m| m.pixel_um)
                     .unwrap_or(MICHROME_20.pixel);
-                let (compute, budgets) = previews_gpu(simulator)?;
                 let sensor = camera
                     .capabilities()
                     .modes
@@ -872,13 +886,13 @@ impl Instrument {
                     compute,
                     budgets,
                     pixel_um,
+                    previews: Some(previews),
                 }
             }
         };
-        let previews = Arc::new(if parts.compute.backend == "cuda" {
-            tetera_compute::Compute::detect()?
-        } else {
-            tetera_compute::Compute::cpu_only()?
+        let previews = Arc::new(match parts.previews {
+            Some(previews) => previews,
+            None => previews_of(&parts.compute)?,
         });
         let simulated_camera = parts.simulated_camera.is_some();
         Ok(Self {
@@ -895,6 +909,7 @@ impl Instrument {
             },
             bus: FrameBus::new(),
             previews,
+            uploads: Arc::default(),
             budgets: parts.budgets,
             sample: Mutex::new(simulator.sample.clone().filter(|_| simulated_camera)),
             target: Mutex::new(None),
@@ -1274,6 +1289,8 @@ struct Parts {
     compute: Compute,
     budgets: Option<tetera_compute::budget::VramBudgets>,
     pixel_um: f64,
+    /// Where previews are made, when made before the camera, to give it their pinned memory.
+    previews: Option<tetera_compute::Compute>,
 }
 
 /// The virtual camera, drawing the simulator's sample under `stage`, through `mount`, by
@@ -1333,6 +1350,7 @@ fn virtual_camera(
         compute,
         budgets,
         pixel_um: sensor.pixel,
+        previews: None,
     })
 }
 
@@ -1427,6 +1445,25 @@ fn backend(
 
 /// For a camera that isn't virtual: the GPU for its previews, what `system` says of it, and
 /// its memory shared out, no camera's share reserved.
+/// Where previews are made, as `compute` says the camera renders.
+fn previews_of(compute: &Compute) -> Result<tetera_compute::Compute> {
+    if compute.backend == "cuda" {
+        tetera_compute::Compute::detect()
+    } else {
+        tetera_compute::Compute::cpu_only()
+    }
+}
+
+/// `compute`'s pinned memory, for a camera's frame pools: none on the CPU.
+fn pinned(compute: &tetera_compute::Compute) -> Option<Arc<dyn Allocator>> {
+    #[cfg(feature = "cuda")]
+    if let Some(gpu) = compute.cuda() {
+        return Some(Arc::new(gpu.pinned_allocator()));
+    }
+    let _ = compute;
+    None
+}
+
 fn previews_gpu(
     simulator: &SimulatorConfig,
 ) -> Result<(Compute, Option<tetera_compute::budget::VramBudgets>)> {
@@ -2042,6 +2079,39 @@ pub(crate) mod tests {
             (frame.layout().width, frame.layout().height),
             (2_736, 1_824)
         );
+    }
+
+    #[test]
+    fn a_real_cameras_pools_are_pinned_where_the_previews_are_on_the_gpu() {
+        let cpu = Compute {
+            backend: "cpu".into(),
+            device: None,
+            memory: None,
+            compute_capability: None,
+            driver_cuda: None,
+            reason: Some("asked for".into()),
+            sensor: [0, 0],
+        };
+        let previews = previews_of(&cpu).unwrap();
+        assert!(pinned(&previews).is_none(), "on the CPU, the host's memory");
+        #[cfg(feature = "cuda")]
+        {
+            assert!(previews.cuda().is_none());
+            if !tetera_compute::select::cuda_tests_enabled() {
+                eprintln!("skipped: set TETERA_CUDA=1 to run CUDA tests");
+                return;
+            }
+            let gpu = Compute {
+                backend: "cuda".into(),
+                ..cpu
+            };
+            let previews = previews_of(&gpu).unwrap();
+            assert!(previews.cuda().is_some(), "the previews on the GPU");
+            let allocator = pinned(&previews).expect("the GPU's pinned memory");
+            let buffer = allocator.allocate(8_192).unwrap();
+            assert_eq!(buffer.bytes().len(), 8_192);
+            assert!(buffer.bytes().iter().all(|&b| b == 0), "zeroed");
+        }
     }
 
     #[test]

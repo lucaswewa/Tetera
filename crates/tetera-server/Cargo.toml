@@ -15,6 +15,9 @@ cuda = ["tetera-api/cuda"]
 # A leak on purpose, a mebibyte a second, for `cargo xtask soak --leak` to catch (P1.21).
 # Never for a real build.
 soak-leak = []
+# A leak of the GPU's memory on purpose, a mebibyte a second, for `cargo xtask soak --leak-vram`
+# to catch (P5.06b). Never for a real build.
+soak-leak-vram = ["cuda"]
 
 [dependencies]
 clap.workspace = true

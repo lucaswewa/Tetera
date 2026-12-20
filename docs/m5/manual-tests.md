@@ -399,3 +399,37 @@ TETERA_TUCSEN=1 cargo run --release -p tetera-api --features cuda --example came
 ```
 
 - [ ] 20 s of the recorder and 5 s of each mode's preview, as above; without `TETERA_TUCSEN=1`, no camera opened, and said so.
+
+## P5.06b: The GPU, memory and several clients
+
+The camera attached to WSL and the kit under `~/sdk/tucam` (P5.01c); nothing else holding the camera, the app's server stopped. About 70 minutes, 60 of them the soak:
+
+```bash
+cargo xtask soak --camera --minutes 60
+```
+
+- [ ] The camera in mode 0 at 8 bits beside the virtual stage; three pages on the MJPEG stream throughout, asking every frame, three a second and one.
+- [ ] Cycles of a capture, a burst of 20 and a z-scan, none failed, each followed by a minute of the live view alone.
+- [ ] In those minutes each page at least four fifths of what it asked, or of the camera's rate if less.
+- [ ] Every series flat: memory, VRAM, handles, threads, disk, and the workers' and shared memory, both nothing; the status never at Fault.
+- [ ] The GPU's clocks said, their medians against their most and each power state's share.
+
+Then the three pages in the example, and the doctor:
+
+```bash
+TETERA_TUCSEN=1 cargo run --release -p tetera-api --features cuda --example camera-budgets -- --smoke
+cargo xtask doctor
+```
+
+- [ ] After the recorder and each mode's preview, three pages at once in mode 0, each at least 80 % of what it asked; each frame copied to the GPU once, and taken again by the others.
+- [ ] Mode 0's stages shorter than P5.06a's 62 ms: the copy from pinned memory, the ISP, the JPEG.
+- [ ] The doctor's `gpu clock`: the clock now, and the camera's soak's under load, warned of if its median was under half its most.
+
+And the VRAM limit, broken on purpose, on the simulator:
+
+```bash
+cargo xtask soak --minutes 5 --leak-vram
+```
+
+- [ ] The VRAM grows, past its 64 MiB an hour, and the soak fails.
+

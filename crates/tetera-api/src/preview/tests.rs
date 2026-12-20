@@ -355,6 +355,95 @@ async fn a_slow_client_never_gets_a_stale_frame_and_its_link_steps_down() {
     panic!("the session outlived its socket");
 }
 
+/// A client asking for previews 128 across at `rate` a second at most, each painted for
+/// `paint` before it is acknowledged: the headers of its frames over `span`, from its first
+/// at that size, and its socket, still open.
+async fn client(
+    mut socket: Socket,
+    rate: f64,
+    paint: Duration,
+    span: Duration,
+) -> (Vec<Header>, Socket) {
+    let state =
+        |ack: Option<u64>| json!({"width": 128, "height": 128, "max_rate": rate, "ack": ack});
+    send(&mut socket, state(None)).await;
+    let mut got = Vec::new();
+    let mut started = None;
+    while started.is_none_or(|t: Instant| t.elapsed() < span) {
+        let (h, _) = frame(&mut socket, Duration::from_secs(10))
+            .await
+            .expect("a frame");
+        if h.width == 128 {
+            started.get_or_insert_with(Instant::now);
+            got.push(h);
+        }
+        tokio::time::sleep(paint).await;
+        send(&mut socket, state(Some(h.seq))).await;
+    }
+    (got, socket)
+}
+
+/// Previews a second, over the frames sent.
+fn rate(got: &[Header]) -> f64 {
+    let (first, last) = (got.first().unwrap(), got.last().unwrap());
+    (got.len() - 1) as f64 / ((last.sent_utc_us - first.sent_utc_us) as f64 / 1e6)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn three_clients_keep_their_rates_and_a_slow_ones_link_steps_down_alone() {
+    let _cpu = crate::tests::CPU.read().await;
+    let served = Served::start().await;
+    let (a, b, c) = (
+        served.socket().await,
+        served.socket().await,
+        served.socket().await,
+    );
+    let publisher = Publisher::start(&served.instrument, Duration::from_millis(10));
+    let span = Duration::from_secs(4);
+    let (a, b, c) = tokio::join!(
+        client(a, 10.0, Duration::ZERO, span),
+        client(b, 25.0, Duration::ZERO, span),
+        // Painting takes this one 300 ms: the window holds its previews back.
+        client(c, 30.0, Duration::from_millis(300), span),
+    );
+    let sessions = served.get("/preview/sessions").await;
+    drop(publisher);
+    let ((a, _a), (b, _b), (c, _c)) = (a, b, c);
+    let (ra, rb) = (rate(&a), rate(&b));
+    // Each at its own rate, the frames coming at 100 a second: none slowed by another.
+    assert!(
+        (7.0..=10.5).contains(&ra),
+        "a, at most 10 a second: {ra:.1}"
+    );
+    assert!(
+        (17.0..=25.5).contains(&rb),
+        "b, at most 25 a second: {rb:.1}"
+    );
+    assert!(
+        a.iter().chain(&b).all(|h| !h.lowered && h.quality == 80),
+        "the quick clients' links stayed at their best"
+    );
+    let last = c.last().unwrap();
+    assert!(
+        last.lowered && last.quality <= 60,
+        "the slow client's link stepped down: {last:?}"
+    );
+    let steps: Vec<_> = sessions
+        .as_array()
+        .expect("the sessions")
+        .iter()
+        .map(|s| (s["params"]["max_rate"].as_f64(), s["link_step"].as_u64()))
+        .collect();
+    assert_eq!(steps.len(), 3, "{sessions}");
+    for (max_rate, step) in steps {
+        assert_eq!(
+            step.is_some_and(|s| s > 0),
+            max_rate == Some(30.0),
+            "{max_rate:?} at step {step:?}"
+        );
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn defaults_and_a_balance_a_live_view_cant_make_are_refused_and_the_view_goes_on() {
     let _cpu = crate::tests::CPU.read().await;

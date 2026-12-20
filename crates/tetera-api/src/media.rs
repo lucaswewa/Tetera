@@ -255,6 +255,7 @@ async fn mjpeg(
         move |p| into.put(p),
     ) {
         Ok(session) => {
+            session.share_uploads(media.instrument.uploads.clone());
             session.set_calibration(Some(media.instrument.calibration_source()));
             session.set_recipes(Some(media.instrument.recipe_source()));
             Running(Some(session))

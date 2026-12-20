@@ -162,6 +162,14 @@ fn checks(root: &Path) -> Vec<Check> {
         &gpu,
         Need::From("from P1.04"),
     ));
+    out.push(gpu_clock_check(
+        run(
+            "nvidia-smi",
+            &[crate::soak::CLOCKS_QUERY, "--format=csv,noheader,nounits"],
+        )
+        .as_deref(),
+        last_soak_clocks(&root.join("target/soak")).as_deref(),
+    ));
     out.push(tool(
         "nvcc",
         "nvcc",
@@ -460,6 +468,62 @@ pub fn browser_check(browser: Browser, browsers: Option<&str>, folder: &Path) ->
     }
 }
 
+/// The newest soak's GPU clocks under its load, as it kept them in `soaks`, the soaks' folder.
+fn last_soak_clocks(soaks: &Path) -> Option<String> {
+    let newest = std::fs::read_dir(soaks)
+        .ok()?
+        .flatten()
+        .map(|e| e.path().join(crate::soak::GPU_JSON))
+        .filter(|p| p.is_file())
+        .max()?;
+    std::fs::read_to_string(newest).ok()
+}
+
+/// The GPU's clocks: `now`, `nvidia-smi`'s answer to the soak's query, and under the last
+/// soak's load, `last`, its `gpu.json` (P5.06b). Reported, not changed: Windows' power settings
+/// are the owner's (Q106). A warning when the graphics clock's median under load was under half
+/// its most.
+pub fn gpu_clock_check(now: Option<&str>, last: Option<&str>) -> Check {
+    const NAME: &str = "gpu clock";
+    const NEED: Need = Need::From("from P5.06b");
+    let Some(now) = now.and_then(crate::soak::Clocks::parse) else {
+        return missing(NAME, "`nvidia-smi` gave no clocks", NEED);
+    };
+    let mut detail = format!(
+        "{:.0} of {:.0} MHz now, {}",
+        now.graphics, now.graphics_max, now.state
+    );
+    let last: Option<serde_json::Value> = last.and_then(|t| serde_json::from_str(t).ok());
+    let number = |v: &serde_json::Value, key: &str| v[key].as_f64();
+    let under = last.as_ref().and_then(|v| {
+        Some((
+            v["soak"].as_str().unwrap_or("?").to_string(),
+            v["camera"].as_bool() == Some(true),
+            number(v, "graphics_mhz")?,
+            number(v, "graphics_max_mhz")?,
+            number(v, "memory_mhz")?,
+            number(v, "memory_max_mhz")?,
+            v["states"].as_str().unwrap_or("").to_string(),
+        ))
+    });
+    let Some((soak, camera, graphics, most, memory, memory_most, states)) = under else {
+        detail += "; no soak has said it under load: `cargo xtask soak`";
+        return ok(NAME, detail).needed(NEED);
+    };
+    detail += &format!(
+        "; under the {}soak of {soak}'s load a median {graphics:.0} of {most:.0}, the memory's \
+         {memory:.0} of {memory_most:.0}, {states}",
+        if camera { "camera's " } else { "" }
+    );
+    if graphics < most / 2.0 {
+        detail += ": the driver keeps it low between bursts, as Windows' power settings, the \
+                   owner's, say (Q106)";
+        warn(NAME, detail, NEED)
+    } else {
+        ok(NAME, detail).needed(NEED)
+    }
+}
+
 fn ok(name: &'static str, detail: String) -> Check {
     Check {
         name,
@@ -597,6 +661,62 @@ mod tests {
             identity_check("", "l@example.invalid").status,
             Status::Missing
         );
+    }
+
+    #[test]
+    fn the_gpus_clock_is_said_now_and_under_the_last_soaks_load() {
+        let now = Some("210, 2100, 405, 10501, P8\n");
+        let c = gpu_clock_check(None, None);
+        assert_eq!(
+            (c.status, c.need),
+            (Status::Missing, Need::From("from P5.06b"))
+        );
+        let c = gpu_clock_check(now, None);
+        assert_eq!(c.status, Status::Ok);
+        assert!(
+            c.detail.starts_with("210 of 2100 MHz now, P8; no soak"),
+            "{}",
+            c.detail
+        );
+        // Under the camera's load, a median under half its most: a warning, nothing changed.
+        let low = r#"{"soak":"20261220-120000","camera":true,"samples":360,"graphics_mhz":780.0,
+            "graphics_max_mhz":2100.0,"memory_mhz":810.0,"memory_max_mhz":10501.0,
+            "states":"P2 61 %, P5 39 %"}"#;
+        let c = gpu_clock_check(now, Some(low));
+        assert_eq!(c.status, Status::Warn, "{}", c.detail);
+        assert!(
+            c.detail.contains(
+                "under the camera's soak of 20261220-120000's load a median 780 of 2100, the \
+                 memory's 810 of 10501, P2 61 %, P5 39 %"
+            ) && c.detail.contains("Q106"),
+            "{}",
+            c.detail
+        );
+        // At half its most or more: as it should be.
+        let high = low
+            .replace("780.0", "1050.0")
+            .replace(r#""camera":true"#, r#""camera":false"#);
+        let c = gpu_clock_check(now, Some(&high));
+        assert_eq!(c.status, Status::Ok, "{}", c.detail);
+        assert!(c.detail.contains("under the soak of"), "{}", c.detail);
+        // A record it can't read is no record.
+        let c = gpu_clock_check(now, Some("{"));
+        assert!(c.detail.contains("no soak"), "{}", c.detail);
+    }
+
+    #[test]
+    fn the_newest_soaks_clocks_are_read() {
+        let soaks = std::env::temp_dir().join(format!("xtask-doctor-soaks-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&soaks);
+        assert_eq!(last_soak_clocks(&soaks), None, "no folder");
+        for (stamp, text) in [("20261219-100000", "old"), ("20261220-090000", "new")] {
+            std::fs::create_dir_all(soaks.join(stamp)).unwrap();
+            std::fs::write(soaks.join(stamp).join(crate::soak::GPU_JSON), text).unwrap();
+        }
+        // A later soak that kept none, as one that never sampled.
+        std::fs::create_dir_all(soaks.join("20261221-000000")).unwrap();
+        assert_eq!(last_soak_clocks(&soaks).as_deref(), Some("new"));
+        let _ = std::fs::remove_dir_all(&soaks);
     }
 
     #[test]
