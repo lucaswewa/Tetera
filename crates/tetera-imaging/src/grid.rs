@@ -213,6 +213,9 @@ pub fn grid(plane: &Plane) -> Result<Grid> {
 /// light's unevenness times the vignetting, cubic and quartic, standing along an axis.
 pub const GRID_LEVEL: usize = 4;
 
+/// The least a plane's levelling divides by, a share of its mean.
+pub const GRID_FLOOR: f64 = 0.1;
+
 /// Legendre's polynomials to [`GRID_LEVEL`] at `t`, within −1 to 1: a fit's terms that are
 /// near orthogonal over a plane, so its normal equations are well conditioned.
 fn legendre(t: f64) -> [f64; GRID_LEVEL + 1] {
@@ -227,9 +230,11 @@ fn legendre(t: f64) -> [f64; GRID_LEVEL + 1] {
 }
 
 /// `plane` over the polynomial of degree [`GRID_LEVEL`] in *x* and *y* that fits it best by
-/// least squares, less 1: its shading taken away. Where the polynomial isn't above 0, the plane
-/// less it. The terms are products of Legendre polynomials along each axis, whose sums over
-/// the plane are each axis's sums multiplied, so the normal equations take a pass over it.
+/// least squares, less 1: its shading taken away. Where the polynomial falls under
+/// [`GRID_FLOOR`] of the plane's mean, as it may following a board of few squares, the plane
+/// less it over that; a plane of no light, none. The terms are products of Legendre
+/// polynomials along each axis, whose sums over the plane are each axis's sums multiplied, so
+/// the normal equations take a pass over it.
 fn levelled(plane: &Plane) -> Result<Plane> {
     let (w, h) = (plane.width, plane.height);
     let along = |n: usize| -> Vec<[f64; GRID_LEVEL + 1]> {
@@ -267,6 +272,8 @@ fn levelled(plane: &Plane) -> Result<Plane> {
         }
     }
     let c = solve(normal, right)?;
+    let mean = plane.values.iter().map(|v| f64::from(*v)).sum::<f64>() / (w * h) as f64;
+    let floor = GRID_FLOOR * mean.abs();
     let mut values = Vec::with_capacity(w * h);
     for (row, y) in plane.values.chunks(w).zip(&ys) {
         let mut by_x = [0.0; GRID_LEVEL + 1];
@@ -276,7 +283,12 @@ fn levelled(plane: &Plane) -> Result<Plane> {
         for (v, x) in row.iter().zip(&xs) {
             let fit: f64 = by_x.iter().zip(x).map(|(a, b)| a * b).sum();
             let v = f64::from(*v);
-            values.push((if fit > 0.0 { v / fit - 1.0 } else { v - fit }) as f32);
+            let level = fit.max(floor);
+            values.push(if level > 0.0 {
+                ((v - fit) / level) as f32
+            } else {
+                0.0
+            });
         }
     }
     Plane::new(w, h, values)

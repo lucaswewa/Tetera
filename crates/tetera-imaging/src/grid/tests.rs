@@ -142,6 +142,35 @@ fn a_boards_contrast_is_its_variation_over_its_shading_and_an_even_planes_none()
 }
 
 #[test]
+fn levelling_a_board_of_few_squares_or_no_light_stays_a_share_of_the_level() {
+    // Two squares across, dark ones at a twentieth: the polynomial following them dips under
+    // a tenth of the mean, and is divided by that tenth, not subtracted in counts (the camera,
+    // P5.04b's manual test).
+    let (w, h) = (128, 96);
+    let values: Vec<f32> = (0..w * h)
+        .map(|k| {
+            let (x, y) = (k % w, k / w);
+            if (x * 2 / w + y * 2 / h) % 2 == 0 {
+                40_000.0
+            } else {
+                2_000.0
+            }
+        })
+        .collect();
+    let plane = Plane::new(w, h, values).unwrap();
+    let level = levelled(&plane).unwrap();
+    let most = level.values.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    assert!(most < 1.0 / GRID_FLOOR as f32, "{most}");
+    let g = grid(&plane).unwrap();
+    assert!(g.contrast < 2.0, "{g:?}");
+    // No light: none.
+    let dark = levelled(&Plane::new(32, 32, vec![0.0; 1024]).unwrap()).unwrap();
+    assert!(dark.values.iter().all(|v| *v == 0.0));
+    let g = grid(&Plane::new(32, 32, vec![0.0; 1024]).unwrap()).unwrap();
+    assert_eq!(g.contrast, 0.0);
+}
+
+#[test]
 fn a_plane_too_small_is_refused() {
     let small = Plane::new(15, 40, vec![0.0; 600]).unwrap();
     assert!(
