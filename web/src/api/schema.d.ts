@@ -7079,7 +7079,10 @@ export interface components {
                 rate: number;
                 /** @description Each stage's mean time over the last second. */
                 mean: {
-                    /** @description The frame to a mosaic, cropped: ms. */
+                    /**
+                     * @description The frame to a mosaic, cropped: ms. On the GPU, the whole frame's copy there, once a
+                     *     frame for every session that shares its uploads (P5.06b).
+                     */
                     convert: number;
                     /** @description The live recipe: binned, demosaicked, resized and coloured, with its copies: ms. */
                     isp: number;
