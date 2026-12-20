@@ -93,6 +93,49 @@ fn the_contract_holds_on_the_made_up_camera() {
     contract::all(&|| Box::new(opened().1));
 }
 
+/// Host memory, its buffers counted.
+#[derive(Default)]
+struct Counted(AtomicUsize);
+
+impl tetera_core::frame::pool::Allocator for Counted {
+    fn allocate(
+        &self,
+        len: usize,
+    ) -> tetera_core::Result<Box<dyn tetera_core::frame::pool::BufferStorage>> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        tetera_core::frame::pool::Allocator::allocate(&HostAllocator, len)
+    }
+}
+
+#[test]
+fn frames_come_from_the_allocator_given_a_pool_a_configuration() {
+    // The GPU's pinned memory, in the instrument (P5.06b); here, buffers counted.
+    let made = Arc::new(Made::michrome());
+    let counted = Arc::new(Counted::default());
+    let camera = Tucsen::open(made.clone(), 0)
+        .unwrap()
+        .with_clock(made.frames.clock.clone())
+        .with_pool(3)
+        .with_allocator(counted.clone())
+        .with_reconnecting(false);
+    camera.configure(&small(&camera, 8)).unwrap();
+    assert_eq!(
+        counted.0.load(Ordering::SeqCst),
+        0,
+        "none before a stream needs them"
+    );
+    camera.snap(WAIT).unwrap();
+    camera.snap(WAIT).unwrap();
+    assert_eq!(counted.0.load(Ordering::SeqCst), 3, "the pool's, once");
+    camera.configure(&small(&camera, 16)).unwrap();
+    camera.snap(WAIT).unwrap();
+    assert_eq!(
+        counted.0.load(Ordering::SeqCst),
+        6,
+        "a new configuration's pool"
+    );
+}
+
 #[test]
 fn frames_are_laid_out_as_the_hal_says_at_8_and_16_bits() {
     let (_, camera) = opened();

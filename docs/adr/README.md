@@ -24,7 +24,7 @@ The [plan's §10](../implementation-plan.md#10-planned-adrs) lists the ADRs stil
 | [0016](0016-the-virtual-cameras-model.md) | The virtual camera's model | Accepted | P1.12a; amended after P3.05a, defocus blurs the light |
 | [0017](0017-control-plane-and-media-plane.md) | Control plane and media plane | Accepted | P1.13a |
 | [0018](0018-the-service-in-wsl2-systemd-start-up-networking-and-devices.md) | The service in WSL2: systemd, start-up, networking and devices | Accepted | P1.13a |
-| [0019](0019-the-preview-protocol.md) | The preview protocol | Accepted | P1.14b; amended in P4.05b |
+| [0019](0019-the-preview-protocol.md) | The preview protocol | Accepted | P1.14b; amended in P4.05b and P5.06b |
 | [0020](0020-the-job-service.md) | The job service | Accepted | P1.15a |
 | [0021](0021-datasets-on-disk.md) | Datasets on disk | Accepted | P1.15b; amended in P4.08a |
 | [0022](0022-scan-planning-and-the-scan-engine.md) | Scan planning and the scan engine | Accepted | P1.17a |

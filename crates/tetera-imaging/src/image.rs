@@ -3,7 +3,7 @@
 //! stored row by row with no padding.
 
 use tetera_core::frame::format::Channel;
-use tetera_core::{Error, PixelFormat, PixelView, Rect, Result};
+use tetera_core::{Error, FrameLayout, PixelFormat, PixelView, Rect, Result};
 
 pub use tetera_compute::imaging::MosaicLayout;
 
@@ -38,24 +38,7 @@ impl Mosaic {
     /// A raw frame's mosaic, from a Bayer16 or Bayer8 frame.
     pub fn from_frame(frame: &impl PixelView) -> Result<Self> {
         let frame_layout = *frame.layout();
-        let (pattern, significant_bits) = match frame_layout.format {
-            PixelFormat::Bayer16 {
-                pattern,
-                significant_bits,
-            } => (pattern, significant_bits),
-            PixelFormat::Bayer8 { pattern } => (pattern, 8),
-            other => {
-                return Err(Error::invalid_argument(format!(
-                    "a {other:?} frame isn't a Bayer mosaic"
-                )));
-            }
-        };
-        let layout = MosaicLayout {
-            width: frame_layout.width,
-            height: frame_layout.height,
-            pattern,
-            significant_bits,
-        };
+        let layout = mosaic_layout(&frame_layout)?;
         // Each row straight in, without a row's own vector between: a 20 MP frame's 3,648
         // rows cost 2.3 ms more through them (P5.06a).
         let mut sites = Vec::with_capacity(layout.sites());
@@ -233,6 +216,29 @@ impl BayerPlanes {
     }
 }
 
+/// The mosaic of a frame of `frame`'s layout: refused if it isn't a Bayer mosaic.
+fn mosaic_layout(frame: &FrameLayout) -> Result<MosaicLayout> {
+    let frame_layout = *frame;
+    let (pattern, significant_bits) = match frame_layout.format {
+        PixelFormat::Bayer16 {
+            pattern,
+            significant_bits,
+        } => (pattern, significant_bits),
+        PixelFormat::Bayer8 { pattern } => (pattern, 8),
+        other => {
+            return Err(Error::invalid_argument(format!(
+                "a {other:?} frame isn't a Bayer mosaic"
+            )));
+        }
+    };
+    Ok(MosaicLayout {
+        width: frame_layout.width,
+        height: frame_layout.height,
+        pattern,
+        significant_bits,
+    })
+}
+
 #[cfg(feature = "cuda")]
 pub use device::{DeviceImage, DeviceMosaic};
 
@@ -256,6 +262,28 @@ mod device {
                 layout: mosaic.layout,
                 buffer: gpu.upload(&mosaic.sites)?,
             })
+        }
+
+        /// `frame`'s mosaic copied to `gpu` straight from its buffer, where its rows are 16-bit
+        /// words without padding, as the cameras' are; else through a mosaic on the host
+        /// (P5.06b). From a pinned frame pool, the copy runs at the bus's full speed, and the
+        /// host's mosaic, 40 MB of fresh pages for a 20 MP frame, isn't made.
+        pub fn upload_frame(gpu: &CudaBackend, frame: &impl PixelView) -> Result<Self> {
+            let l = frame.layout();
+            let layout = super::mosaic_layout(l)?;
+            let bytes = l.row_bytes() * l.height as usize;
+            let data = frame.data();
+            if l.format.bytes_per_sample() == 2
+                && l.stride == l.row_bytes()
+                && (data.as_ptr() as usize).is_multiple_of(2)
+                && data.len() >= bytes
+            {
+                return Ok(Self {
+                    layout,
+                    buffer: gpu.upload_bytes(&data[..bytes])?,
+                });
+            }
+            Self::upload(gpu, &Mosaic::from_frame(frame)?)
         }
 
         /// A zeroed mosaic of `layout` on `gpu`.
@@ -566,5 +594,51 @@ mod tests {
         assert_eq!(*on_device.layout(), layout(3, 2));
         assert_eq!(on_device.buffer().len(), 6);
         assert_eq!(on_device.download(&gpu).unwrap(), mosaic);
+    }
+}
+
+#[cfg(test)]
+#[cfg(feature = "cuda")]
+mod cuda_tests {
+    use super::*;
+    use std::time::Duration;
+    use tetera_core::frame::format::BayerPattern;
+    use tetera_core::{FrameLayout, FramePool};
+
+    #[test]
+    fn a_frame_goes_to_the_device_as_its_mosaic_straight_or_through_the_host() {
+        let gpu = &tetera_compute::cuda_or_skip!();
+        // Unpadded 16-bit words from a pinned pool, straight (P5.06b); 10 wide, padded; and 8
+        // bits: each the mosaic the host makes of it.
+        let twelve = PixelFormat::bayer16(BayerPattern::Grbg, 12).unwrap();
+        let eight = PixelFormat::Bayer8 {
+            pattern: BayerPattern::Rggb,
+        };
+        let pinned = gpu.pinned_allocator();
+        for (format, width) in [(twelve, 64), (twelve, 10), (eight, 64)] {
+            let layout = FrameLayout::new(format, width, 6).unwrap();
+            let pool = FramePool::new(layout, 1, &pinned).unwrap();
+            let mut frame = pool.take(Duration::ZERO).unwrap();
+            for y in 0..6 {
+                for x in 0..width {
+                    let v = (x * 37 + y * 101) % 4_096;
+                    if format.bytes_per_sample() == 2 {
+                        frame.set_sample_u16(x, y, v as u16);
+                    } else {
+                        frame.row_mut(0, y)[x as usize] = v as u8;
+                    }
+                }
+            }
+            let frame = frame.freeze();
+            let host = Mosaic::from_frame(&frame).unwrap();
+            let device = DeviceMosaic::upload_frame(gpu, &frame).unwrap();
+            assert_eq!(device.layout(), host.layout(), "{format:?} {width}");
+            assert_eq!(device.download(gpu).unwrap(), host, "{format:?} {width}");
+        }
+        // Not a mosaic: refused.
+        let mono = FrameLayout::new(PixelFormat::Mono16, 4, 4).unwrap();
+        let pool = FramePool::new(mono, 1, &pinned).unwrap();
+        let frame = pool.take(Duration::ZERO).unwrap().freeze();
+        assert!(DeviceMosaic::upload_frame(gpu, &frame).is_err());
     }
 }

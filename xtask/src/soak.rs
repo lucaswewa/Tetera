@@ -22,7 +22,13 @@
 //!
 //! `--leak` builds the server with its `soak-leak` feature, which leaks a mebibyte a second on
 //! purpose, and `--leak-node` takes an extension whose node leaks: the soak must fail on the
-//! server's memory.
+//! server's memory. `--leak-vram`, its `soak-leak-vram` feature, leaks a mebibyte of the GPU's
+//! memory a second: it must fail on the VRAM (P5.06b).
+//!
+//! `--camera` soaks the real camera beside the virtual stage instead (`soak/camera.rs`, P5.06b).
+//! Either way the GPU's clocks are sampled with the rest, and said, with how often each power
+//! state was seen: the driver lowers them between bursts of work, as Windows' power settings,
+//! the owner's, say (Q106); `cargo xtask doctor` reports the last soak's.
 
 use crate::exec::{self, human, run_logged};
 use serde_json::{Value, json};
@@ -36,6 +42,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+mod camera;
 mod extensions;
 
 /// What a soak runs.
@@ -49,6 +56,12 @@ pub struct Options {
     pub leak: bool,
     /// Whether an extension's node leaks on purpose.
     pub leak_node: bool,
+    /// Whether the server leaks the GPU's memory on purpose.
+    pub leak_vram: bool,
+    /// Whether the real camera is soaked, beside the virtual stage.
+    pub camera: bool,
+    /// On the camera, how long the live view runs alone after each cycle.
+    pub live: Duration,
     /// How often the Python worker is killed.
     pub kill_every: Duration,
     /// The least warm-up, however short the run.
@@ -90,6 +103,9 @@ impl Default for Options {
             every: Duration::from_secs(10),
             leak: false,
             leak_node: false,
+            leak_vram: false,
+            camera: false,
+            live: camera::LIVE,
             kill_every: extensions::kill_every(Duration::from_secs(3_600)),
             least_warmup: Duration::from_secs(60),
             limits: Limits::default(),
@@ -97,7 +113,8 @@ impl Default for Options {
     }
 }
 
-/// Reads `--hours`, `--minutes`, `--every` (seconds), `--leak` and `--leak-node`.
+/// Reads `--hours`, `--minutes`, `--every` (seconds), `--leak`, `--leak-node`, `--leak-vram` and
+/// `--camera`.
 pub fn parse(args: &[String]) -> Result<Options, String> {
     let mut opts = Options::default();
     let mut args = args.iter();
@@ -115,6 +132,8 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
             "--every" => opts.every = Duration::from_secs_f64(number()?),
             "--leak" => opts.leak = true,
             "--leak-node" => opts.leak_node = true,
+            "--leak-vram" => opts.leak_vram = true,
+            "--camera" => opts.camera = true,
             other => return Err(format!("soak doesn't take `{other}`")),
         }
     }
@@ -124,6 +143,11 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
             human(opts.duration),
             human(opts.every)
         ));
+    }
+    if opts.camera && opts.leak_node {
+        return Err(
+            "`--leak-node` leaks through an extension, which `--camera` doesn't take".into(),
+        );
     }
     opts.kill_every = extensions::kill_every(opts.duration);
     Ok(opts)
@@ -298,6 +322,10 @@ pub struct Load {
     pub status_reads: AtomicU64,
     /// Each subsystem the status read at Fault: how many times, and its first reasons.
     pub faults: Mutex<BTreeMap<String, (u64, String)>>,
+    /// JPEGs each of the camera's pages got (P5.06b).
+    pub pages: [AtomicU64; 3],
+    /// The camera's windows of the live view alone.
+    pub windows: Mutex<Vec<camera::Window>>,
 }
 
 /// How often the soak reads the server's status, which reads itself each second.
@@ -378,24 +406,50 @@ pub fn render(
         human(elapsed),
         human(opts.duration),
         human(opts.every),
-        match (opts.leak, opts.leak_node) {
-            (true, _) => ", the server leaking on purpose (`--leak`)",
-            (_, true) => ", an extension's node leaking on purpose (`--leak-node`)",
+        match (opts.leak, opts.leak_node, opts.leak_vram) {
+            (true, ..) => ", the server leaking on purpose (`--leak`)",
+            (_, true, _) => ", an extension's node leaking on purpose (`--leak-node`)",
+            (.., true) => ", the server leaking the GPU's memory on purpose (`--leak-vram`)",
             _ => "",
         }
     );
-    let _ = writeln!(
-        s,
-        "- **The load:** {} cycles of a capture, a batch, a z-scan, an extension's workflow, and a raster scan of 2 × 2 tiles stitched, {} failed; the preview client got {} frames, and the clients connected again {} times.",
-        load.cycles.load(Ordering::Relaxed),
-        load.failed.load(Ordering::Relaxed),
-        load.frames.load(Ordering::Relaxed),
-        load.reconnects.load(Ordering::Relaxed)
-    );
+    if opts.camera {
+        let _ = writeln!(
+            s,
+            "- **The load,** on the real camera beside the virtual stage: {} cycles of a capture, a burst of {} and a z-scan, each followed by {} of the live view alone, {} failed; the pages got {} frames, and connected again {} times.",
+            load.cycles.load(Ordering::Relaxed),
+            camera::BURST,
+            human(opts.live),
+            load.failed.load(Ordering::Relaxed),
+            load.pages
+                .iter()
+                .map(|p| p.load(Ordering::Relaxed).to_string())
+                .collect::<Vec<_>>()
+                .join(", "),
+            load.reconnects.load(Ordering::Relaxed)
+        );
+    } else {
+        let _ = writeln!(
+            s,
+            "- **The load:** {} cycles of a capture, a batch, a z-scan, an extension's workflow, and a raster scan of 2 × 2 tiles stitched, {} failed; the preview client got {} frames, and the clients connected again {} times.",
+            load.cycles.load(Ordering::Relaxed),
+            load.failed.load(Ordering::Relaxed),
+            load.frames.load(Ordering::Relaxed),
+            load.reconnects.load(Ordering::Relaxed)
+        );
+    }
     if let Some(first) = load.first_failure.lock().ok().and_then(|f| f.clone()) {
         let _ = writeln!(s, "- **The first failure:** {first}");
     }
-    let _ = writeln!(s, "{}", extensions::said(load));
+    let _ = writeln!(
+        s,
+        "{}",
+        if opts.camera {
+            camera::said(load)
+        } else {
+            extensions::said(load)
+        }
+    );
     let _ = writeln!(s, "{}", load.said_status());
     if let Some(why) = stopped {
         let _ = writeln!(s, "- **The server stopped:** {why}");
@@ -444,13 +498,17 @@ pub fn run(root: &Path, opts: &Options) -> Result<bool, String> {
     let dir = root.join("target/soak").join(&stamp);
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     println!("soak: {} into {}", human(opts.duration), dir.display());
-    // The server, built for release with CUDA, and the leak if asked.
+    // The server, built for release with CUDA, and the leaks if asked.
     let mut build = Command::new("cargo");
     build
         .current_dir(root)
         .args(["build", "--locked", "--release", "-p", "tetera-server"]);
-    if opts.leak {
-        build.args(["--features", "soak-leak"]);
+    let leaks: Vec<&str> = [(opts.leak, "soak-leak"), (opts.leak_vram, "soak-leak-vram")]
+        .into_iter()
+        .filter_map(|(on, feature)| on.then_some(feature))
+        .collect();
+    if !leaks.is_empty() {
+        build.args(["--features", &leaks.join(",")]);
     }
     let built = run_logged(build, &dir.join("build.log"), None).map_err(|e| e.to_string())?;
     if !built.success {
@@ -459,18 +517,20 @@ pub fn run(root: &Path, opts: &Options) -> Result<bool, String> {
             dir.join("build.log").display()
         ));
     }
-    let packages = extensions::pack(root, &dir, opts.leak_node)?;
     let port = free_port()?;
     let data = dir.join("data");
     let config = dir.join("soak.toml");
-    std::fs::write(
-        &config,
+    let text = if opts.camera {
+        let shipped = std::fs::read_to_string(root.join("configs/instrument.toml"))
+            .map_err(|e| format!("configs/instrument.toml: {e}"))?;
+        camera::config(&shipped, root, &dir, port)?
+    } else {
         format!(
             "[server]\nport = {port}\n[objectives]\ncatalogue = {:?}\n[power]\ndry_run = true\n",
             root.join("configs/objectives.toml").display().to_string()
-        ),
-    )
-    .map_err(|e| e.to_string())?;
+        )
+    };
+    std::fs::write(&config, text).map_err(|e| e.to_string())?;
     let start = |log: &str| {
         let log = std::fs::File::create(dir.join(log)).map_err(|e| e.to_string())?;
         server_command(root, &config, &data)
@@ -481,20 +541,37 @@ pub fn run(root: &Path, opts: &Options) -> Result<bool, String> {
             .map_err(|e| format!("the server won't start: {e}"))
     };
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
-    // The extensions are installed on one start, and loaded by the next.
-    let mut server = start("install.log")?;
-    let installed = ready(addr, &mut server, opts.limits.ready)
-        .and_then(|()| extensions::install(addr, &packages));
-    stop(&mut server, STOP);
-    let installed = installed?;
+    // The extensions are installed on one start, and loaded by the next; none on the camera.
+    let installed = if opts.camera {
+        None
+    } else {
+        let packages = extensions::pack(root, &dir, opts.leak_node)?;
+        let mut server = start("install.log")?;
+        let installed = ready(addr, &mut server, opts.limits.ready)
+            .and_then(|()| extensions::install(addr, &packages));
+        stop(&mut server, STOP);
+        Some(installed?)
+    };
     let mut server = start("server.log")?;
     let roots = [data];
+    // On the camera there are no workers, and none's memory is nothing.
+    let looked = |pid| {
+        let mut values = look(pid, &roots);
+        if opts.camera {
+            values[5] = values[5].or(Some(0.0));
+        }
+        values
+    };
     let watch = Watch {
-        look: &|pid| look(pid, &roots),
+        look: &looked,
         workers: &extensions::workers,
     };
     let outcome = ready(addr, &mut server, opts.limits.ready)
-        .and_then(|()| extensions::loaded(addr, &installed))
+        .and_then(|()| {
+            installed
+                .as_ref()
+                .map_or(Ok(()), |i| extensions::loaded(addr, i))
+        })
         .and_then(|()| soak(&dir, opts, addr, &mut server, &watch));
     stop(&mut server, STOP);
     let passed = outcome?;
@@ -567,6 +644,132 @@ fn soak(
 ) -> Result<bool, String> {
     ready(addr, server, opts.limits.ready)?;
     let limits = opts.limits;
+    if opts.camera {
+        camera::prepare(addr, limits)?;
+    } else {
+        prepare(addr, opts.leak_node, limits)?;
+    }
+    let pid = server.id();
+    let load = Load::default();
+    let halt = AtomicBool::new(false);
+    let began = Instant::now();
+    let mut samples = Vec::new();
+    let mut csv =
+        String::from("t_s,memory_mib,vram_mib,handles,threads,disk_mib,workers_mib,shared_mib\n");
+    let mut gpu = Vec::new();
+    let mut gpu_csv = String::from("t_s,clock_mhz,clock_max_mhz,memory_mhz,memory_max_mhz,state\n");
+    let mut stopped = None;
+    std::thread::scope(|scope| {
+        let (load, halt, find) = (&load, &halt, watch.workers);
+        if opts.camera {
+            for (page, asked) in load.pages.iter().zip(camera::PAGES) {
+                let query = camera::query(asked);
+                scope.spawn(move || watch_preview(addr, &query, page, load, halt));
+            }
+        } else {
+            scope.spawn(move || watch_preview(addr, "", &load.frames, load, halt));
+            let through = format!("&recipe={}", extensions::RECIPE.replace(' ', "%20"));
+            scope.spawn(move || watch_preview(addr, &through, &load.through, load, halt));
+            scope.spawn(move || {
+                let workers = || find(pid);
+                extensions::kills(load, halt, opts.kill_every, extensions::BACK, &workers);
+            });
+        }
+        let live = opts.camera.then_some(opts.live);
+        scope.spawn(move || cycles(addr, load, halt, limits, live));
+        scope.spawn(move || watch_status(addr, load, halt));
+        loop {
+            let t = began.elapsed().as_secs_f64();
+            let sample = Sample {
+                t,
+                values: (watch.look)(pid),
+            };
+            let _ = writeln!(
+                csv,
+                "{t:.1},{}",
+                sample
+                    .values
+                    .iter()
+                    .map(|v| v.map_or(String::new(), |v| format!("{v:.2}")))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            );
+            samples.push(sample);
+            let _ = std::fs::write(dir.join("samples.csv"), &csv);
+            if let Some(c) = clocks() {
+                let _ = writeln!(
+                    gpu_csv,
+                    "{t:.1},{},{},{},{},{}",
+                    c.graphics, c.graphics_max, c.memory, c.memory_max, c.state
+                );
+                let _ = std::fs::write(dir.join("gpu.csv"), &gpu_csv);
+                gpu.push(c);
+            }
+            if let Ok(Some(status)) = server.try_wait() {
+                stopped = Some(format!("after {}: {status}", human(began.elapsed())));
+                break;
+            }
+            if began.elapsed() >= opts.duration {
+                break;
+            }
+            let next = opts
+                .every
+                .saturating_sub(Duration::from_secs_f64(began.elapsed().as_secs_f64() - t));
+            std::thread::sleep(next.min(opts.duration.saturating_sub(began.elapsed())));
+        }
+        halt.store(true, Ordering::Relaxed);
+    });
+    let from = warmed(opts.duration, opts.least_warmup);
+    let trends: Vec<(Watched, Trend)> = WATCHED
+        .iter()
+        .enumerate()
+        .map(|(i, w)| {
+            let series: Vec<(f64, f64)> = samples
+                .iter()
+                .filter_map(|s| s.values[i].map(|v| (s.t, v)))
+                .collect();
+            (*w, trend(&series, from, w.per_hour))
+        })
+        .collect();
+    let clocks = Clocks::summarise(&gpu);
+    if let Some(c) = &clocks {
+        let kept = c.json(
+            opts.camera,
+            dir.file_name().and_then(|n| n.to_str()).unwrap_or(""),
+        );
+        let _ = std::fs::write(dir.join(GPU_JSON), kept.to_string());
+    }
+    let page = render(
+        opts,
+        began.elapsed(),
+        &load,
+        stopped.as_deref(),
+        &samples,
+        &trends,
+    ) + &Clocks::said(clocks.as_ref());
+    std::fs::write(dir.join("summary.md"), &page).map_err(|e| e.to_string())?;
+    print!("\n{page}");
+    let previews = if opts.camera {
+        load.pages.iter().all(|p| p.load(Ordering::Relaxed) > 0)
+            && camera::fair(&load.windows.lock().unwrap_or_else(PoisonError::into_inner))
+    } else {
+        load.frames.load(Ordering::Relaxed) > 0 && extensions::passes(&load)
+    };
+    Ok(stopped.is_none()
+        && trends.iter().all(|(_, t)| t.passes())
+        && load.failed.load(Ordering::Relaxed) == 0
+        && load.cycles.load(Ordering::Relaxed) > 0
+        && previews
+        && load
+            .faults
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_empty())
+}
+
+/// The virtual instrument made ready: its exposure, its stream, the soak's project, a master
+/// dark and flat, the stage where the raster scans, and the extensions' recipe saved.
+fn prepare(addr: SocketAddr, leak_node: bool, limits: Limits) -> Result<(), String> {
     // The exposure the examples calibrate at: the camera's own puts the bare slide past the
     // 80 % of full scale that a flat may reach (P5.04a). Read back, as a refused write answers
     // too.
@@ -606,91 +809,7 @@ fn soak(
         limits,
     )
     .map_err(|e| format!("the stage to the raster's place: {e}"))?;
-    extensions::save_recipe(addr, opts.leak_node, limits)?;
-    let pid = server.id();
-    let load = Load::default();
-    let halt = AtomicBool::new(false);
-    let began = Instant::now();
-    let mut samples = Vec::new();
-    let mut csv =
-        String::from("t_s,memory_mib,vram_mib,handles,threads,disk_mib,workers_mib,shared_mib\n");
-    let mut stopped = None;
-    std::thread::scope(|scope| {
-        scope.spawn(|| watch_preview(addr, "", &load.frames, &load, &halt));
-        let through = format!("&recipe={}", extensions::RECIPE.replace(' ', "%20"));
-        let (load, halt, find) = (&load, &halt, watch.workers);
-        scope.spawn(move || watch_preview(addr, &through, &load.through, load, halt));
-        scope.spawn(move || cycles(addr, load, halt, limits));
-        scope.spawn(move || watch_status(addr, load, halt));
-        scope.spawn(move || {
-            let workers = || find(pid);
-            extensions::kills(load, halt, opts.kill_every, extensions::BACK, &workers);
-        });
-        loop {
-            let t = began.elapsed().as_secs_f64();
-            let sample = Sample {
-                t,
-                values: (watch.look)(pid),
-            };
-            let _ = writeln!(
-                csv,
-                "{t:.1},{}",
-                sample
-                    .values
-                    .iter()
-                    .map(|v| v.map_or(String::new(), |v| format!("{v:.2}")))
-                    .collect::<Vec<_>>()
-                    .join(",")
-            );
-            samples.push(sample);
-            let _ = std::fs::write(dir.join("samples.csv"), &csv);
-            if let Ok(Some(status)) = server.try_wait() {
-                stopped = Some(format!("after {}: {status}", human(began.elapsed())));
-                break;
-            }
-            if began.elapsed() >= opts.duration {
-                break;
-            }
-            let next = opts
-                .every
-                .saturating_sub(Duration::from_secs_f64(began.elapsed().as_secs_f64() - t));
-            std::thread::sleep(next.min(opts.duration.saturating_sub(began.elapsed())));
-        }
-        halt.store(true, Ordering::Relaxed);
-    });
-    let from = warmed(opts.duration, opts.least_warmup);
-    let trends: Vec<(Watched, Trend)> = WATCHED
-        .iter()
-        .enumerate()
-        .map(|(i, w)| {
-            let series: Vec<(f64, f64)> = samples
-                .iter()
-                .filter_map(|s| s.values[i].map(|v| (s.t, v)))
-                .collect();
-            (*w, trend(&series, from, w.per_hour))
-        })
-        .collect();
-    let page = render(
-        opts,
-        began.elapsed(),
-        &load,
-        stopped.as_deref(),
-        &samples,
-        &trends,
-    );
-    std::fs::write(dir.join("summary.md"), &page).map_err(|e| e.to_string())?;
-    print!("\n{page}");
-    Ok(stopped.is_none()
-        && trends.iter().all(|(_, t)| t.passes())
-        && load.failed.load(Ordering::Relaxed) == 0
-        && load.cycles.load(Ordering::Relaxed) > 0
-        && load.frames.load(Ordering::Relaxed) > 0
-        && extensions::passes(&load)
-        && load
-            .faults
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_empty())
+    extensions::save_recipe(addr, leak_node, limits)
 }
 
 /// Stops the server: SIGTERM, then a kill after `grace`.
@@ -713,6 +832,135 @@ fn stop(server: &mut Child, grace: Duration) {
 fn free_port() -> Result<u16, String> {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     Ok(listener.local_addr().map_err(|e| e.to_string())?.port())
+}
+
+/// The file in a soak's folder that keeps its GPU's clocks, for `cargo xtask doctor`.
+pub const GPU_JSON: &str = "gpu.json";
+
+/// What `nvidia-smi` is asked of the GPU's clocks.
+pub const CLOCKS_QUERY: &str =
+    "--query-gpu=clocks.gr,clocks.max.gr,clocks.mem,clocks.max.mem,pstate";
+
+/// The GPU's clocks and its power state, as `nvidia-smi` gives them: MHz.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Clocks {
+    /// The graphics clock.
+    pub graphics: f64,
+    /// The most it may be.
+    pub graphics_max: f64,
+    /// The memory's clock.
+    pub memory: f64,
+    /// The most it may be.
+    pub memory_max: f64,
+    /// The power state, `P0` the highest, `P8` idle.
+    pub state: String,
+}
+
+/// The clocks now, if `nvidia-smi` says.
+pub fn clocks() -> Option<Clocks> {
+    let text = exec::output(
+        "nvidia-smi",
+        &[CLOCKS_QUERY, "--format=csv,noheader,nounits"],
+        None,
+    )?;
+    Clocks::parse(&text)
+}
+
+/// The clocks over a soak: each clock's median and the most it may be, and the share of the
+/// samples in each power state, highest first.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClockSummary {
+    /// The graphics clock's median, and its most.
+    pub graphics: (f64, f64),
+    /// The memory clock's median, and its most.
+    pub memory: (f64, f64),
+    /// Each power state seen, and the share of the samples in it.
+    pub states: Vec<(String, f64)>,
+    /// The samples.
+    pub samples: usize,
+}
+
+impl Clocks {
+    /// The first line of `nvidia-smi`'s answer to [`CLOCKS_QUERY`], without units.
+    pub fn parse(text: &str) -> Option<Self> {
+        let mut parts = text.lines().next()?.split(',').map(str::trim);
+        let mut number = || parts.next()?.parse::<f64>().ok().filter(|v| v.is_finite());
+        let (graphics, graphics_max, memory, memory_max) =
+            (number()?, number()?, number()?, number()?);
+        let state = parts.next()?.to_string();
+        state.starts_with('P').then_some(Self {
+            graphics,
+            graphics_max,
+            memory,
+            memory_max,
+            state,
+        })
+    }
+
+    /// `samples` summed up: none without one.
+    pub fn summarise(samples: &[Clocks]) -> Option<ClockSummary> {
+        let median_of = |get: fn(&Clocks) -> f64| {
+            let mut v: Vec<f64> = samples.iter().map(get).collect();
+            v.sort_by(f64::total_cmp);
+            median(&v)
+        };
+        let most = |get: fn(&Clocks) -> f64| samples.iter().map(get).reduce(f64::max);
+        let mut states: BTreeMap<u32, (String, usize)> = BTreeMap::new();
+        for c in samples {
+            let rank = c.state[1..].parse().unwrap_or(u32::MAX);
+            states.entry(rank).or_insert((c.state.clone(), 0)).1 += 1;
+        }
+        Some(ClockSummary {
+            graphics: (median_of(|c| c.graphics)?, most(|c| c.graphics_max)?),
+            memory: (median_of(|c| c.memory)?, most(|c| c.memory_max)?),
+            states: states
+                .into_values()
+                .map(|(name, n)| (name, n as f64 / samples.len() as f64))
+                .collect(),
+            samples: samples.len(),
+        })
+    }
+
+    /// The clocks over the soak, said.
+    pub fn said(summary: Option<&ClockSummary>) -> String {
+        let Some(c) = summary else {
+            return "\n- **The GPU's clocks:** not read: `nvidia-smi` didn't answer.\n".into();
+        };
+        format!(
+            "\n- **The GPU's clocks,** {} samples: the graphics clock a median {:.0} of {:.0} MHz, the memory's {:.0} of {:.0}; {}. The driver lowers them between bursts of work, as Windows' power settings, the owner's, say (Q106).\n",
+            c.samples,
+            c.graphics.0,
+            c.graphics.1,
+            c.memory.0,
+            c.memory.1,
+            c.states_said()
+        )
+    }
+}
+
+impl ClockSummary {
+    /// Its power states, said: `P2 61 %, P8 39 %`.
+    pub fn states_said(&self) -> String {
+        self.states
+            .iter()
+            .map(|(name, share)| format!("{name} {:.0} %", share * 100.0))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    /// It as [`GPU_JSON`] keeps it, from the soak `stamp`, on the camera or not.
+    pub fn json(&self, camera: bool, stamp: &str) -> Value {
+        json!({
+            "soak": stamp,
+            "camera": camera,
+            "samples": self.samples,
+            "graphics_mhz": self.graphics.0,
+            "graphics_max_mhz": self.graphics.1,
+            "memory_mhz": self.memory.0,
+            "memory_max_mhz": self.memory.1,
+            "states": self.states_said(),
+        })
+    }
 }
 
 /// The server's memory, VRAM, handles, threads and disk, now.
@@ -859,12 +1107,28 @@ pub fn count(hay: &[u8], needle: &[u8]) -> usize {
     hay.windows(needle.len()).filter(|w| *w == needle).count()
 }
 
-/// Capture, batch, scan and workflow, then delete what they made, until `halt`.
-fn cycles(addr: SocketAddr, load: &Load, halt: &AtomicBool, limits: Limits) {
+/// Capture, batch, scan and workflow, then delete what they made, until `halt`. On the camera,
+/// capture, burst and scan, each cycle followed by `live` of the live view alone, measured.
+fn cycles(
+    addr: SocketAddr,
+    load: &Load,
+    halt: &AtomicBool,
+    limits: Limits,
+    live: Option<Duration>,
+) {
     let mut n = 0u64;
     while !halt.load(Ordering::Relaxed) {
         n += 1;
-        match cycle(addr, n, limits) {
+        let done = cycle(addr, n, limits, live.is_some());
+        if let Some(span) = live
+            && let Some(w) = camera::live(addr, load, halt, span)
+        {
+            load.windows
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(w);
+        }
+        match done {
             Ok(()) => {
                 load.cycles.fetch_add(1, Ordering::Relaxed);
             }
@@ -881,9 +1145,13 @@ fn cycles(addr: SocketAddr, load: &Load, halt: &AtomicBool, limits: Limits) {
     }
 }
 
-fn cycle(addr: SocketAddr, n: u64, limits: Limits) -> Result<(), String> {
+fn cycle(addr: SocketAddr, n: u64, limits: Limits, camera: bool) -> Result<(), String> {
     let mut made = Vec::new();
-    let done = work(addr, n, &mut made, limits);
+    let done = if camera {
+        camera::work(addr, n, &mut made, limits)
+    } else {
+        work(addr, n, &mut made, limits)
+    };
     // What it made, deleted whether it finished or not, so a failure leaves nothing to grow.
     let deleted = made
         .iter()
@@ -1286,6 +1554,14 @@ mod tests {
         assert_eq!(o.kill_every, Duration::from_secs(75));
         let o = parse(&args("--minutes 5 --leak-node")).unwrap();
         assert_eq!((o.leak, o.leak_node), (false, true));
+        let o = parse(&args("--minutes 5 --camera --leak-vram")).unwrap();
+        assert_eq!(
+            (o.camera, o.leak_vram, o.leak, o.leak_node, o.live),
+            (true, true, false, false, camera::LIVE)
+        );
+        assert!(!Options::default().camera && !Options::default().leak_vram);
+        let e = parse(&args("--camera --leak-node")).unwrap_err();
+        assert!(e.contains("`--camera` doesn't take"), "{e}");
         // Eight samples' worth is enough.
         assert!(parse(&args("--minutes 1 --every 7.5")).is_ok());
         for (bad, says) in [
@@ -1390,6 +1666,15 @@ mod tests {
         let time = Duration::from_secs(300);
         let page = render(&node, time, &load, None, &samples, &trends);
         assert!(page.contains("node leaking on purpose"), "{page}");
+        let vram = Options {
+            leak_vram: true,
+            ..Options::default()
+        };
+        let page = render(&vram, time, &load, None, &samples, &trends);
+        assert!(
+            page.contains("leaking the GPU's memory on purpose (`--leak-vram`)"),
+            "{page}"
+        );
         let page = render(&Options::default(), time, &load, None, &samples, &trends);
         assert!(!page.contains("on purpose"), "{page}");
     }
@@ -1404,6 +1689,8 @@ mod tests {
         exposure_refused: bool,
         faulty: bool,
         no_preview: bool,
+        /// The camera's page asking a frame a second gets one in ten.
+        starved_page: bool,
         late: Option<Duration>,
         slow_jobs: Option<Duration>,
         slow_invocations: Option<Duration>,
@@ -1472,6 +1759,10 @@ mod tests {
         endless: std::collections::HashSet<String>,
         /// The camera's exposure, as last put.
         exposure: Option<Value>,
+        /// The camera's other settings, as last put.
+        settings: std::collections::HashMap<String, Value>,
+        /// When the camera's stream began, delivering 100 frames a second.
+        streaming: Option<Instant>,
     }
 
     fn answer(
@@ -1519,7 +1810,13 @@ mod tests {
                 s,
                 "HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=f\r\n\r\n"
             );
-            // For 8 s at most, so a reader that won't stop can't hang its test.
+            // For 8 s at most, so a reader that won't stop can't hang its test: a part every
+            // 5 ms, but every 10 s to a page asking one a second if it is to starve.
+            let every = if behaves.starved_page && path.contains("max_rate=1") {
+                Duration::from_secs(10)
+            } else {
+                Duration::from_millis(5)
+            };
             let began = Instant::now();
             while began.elapsed() < Duration::from_secs(8)
                 && write!(
@@ -1528,7 +1825,9 @@ mod tests {
                 )
                 .is_ok()
             {
-                std::thread::sleep(Duration::from_millis(5));
+                std::thread::sleep(
+                    every.min(Duration::from_secs(8).saturating_sub(began.elapsed())),
+                );
             }
             return;
         }
@@ -1562,6 +1861,26 @@ mod tests {
                     &st.exposure.clone().unwrap_or(json!(20.0)),
                 );
             }
+        } else if method == "GET" && path == "/camera/frames" {
+            let delivered = st
+                .streaming
+                .map_or(0, |t| t.elapsed().as_millis() as u64 / 10);
+            reply(
+                &mut s,
+                "200 OK",
+                &json!({ "delivered": delivered, "dropped": 0 }),
+            );
+        } else if let Some(name) = path.strip_prefix("/camera/")
+            && (method == "PUT" || method == "GET")
+            && ["bit_depth", "mode", "gain"].contains(&name)
+        {
+            if method == "PUT" {
+                st.settings.insert(name.to_string(), body);
+                reply(&mut s, "200 OK", &Value::Null);
+            } else {
+                let now = st.settings.get(name).cloned().unwrap_or(json!(-1));
+                reply(&mut s, "200 OK", &now);
+            }
         } else if method == "GET" && path == "/simulation/sample" {
             reply(
                 &mut s,
@@ -1591,6 +1910,9 @@ mod tests {
                 ),
             }
         } else if method == "POST" {
+            if path == "/camera/start_streaming" {
+                st.streaming.get_or_insert_with(Instant::now);
+            }
             st.next += 1;
             let n = st.next;
             let job = |kind: &str| format!("{kind}-job-{n}");
@@ -1738,6 +2060,9 @@ mod tests {
             every: Duration::from_millis(100),
             leak: false,
             leak_node: false,
+            leak_vram: false,
+            camera: false,
+            live: Duration::from_millis(400),
             kill_every: Duration::from_millis(700),
             least_warmup: Duration::from_millis(500),
             limits: LIMITS,
@@ -1805,7 +2130,7 @@ mod tests {
     fn a_cycle_captures_runs_a_batch_scans_and_deletes_what_it_made() {
         let fake = Fake::start(Behaves::default());
         assert_eq!(get(fake.addr, "/system/version").unwrap(), json!("0.1.0"));
-        cycle(fake.addr, 7, LIMITS).unwrap();
+        cycle(fake.addr, 7, LIMITS, false).unwrap();
         let capture = fake.posted("/capture/capture");
         assert_eq!(capture.len(), 1);
         assert!(
@@ -1884,7 +2209,7 @@ mod tests {
             ..LIMITS
         };
         let asked = Instant::now();
-        let e = cycle(fake.addr, 4, limits).unwrap_err();
+        let e = cycle(fake.addr, 4, limits, false).unwrap_err();
         assert!(
             e.contains("/workflows/run: the job didn't end within 1.0 s; cancelled"),
             "{e}"
@@ -1910,7 +2235,7 @@ mod tests {
             batches_fail: true,
             ..Behaves::default()
         });
-        let e = cycle(fake.addr, 3, LIMITS).unwrap_err();
+        let e = cycle(fake.addr, 3, LIMITS, false).unwrap_err();
         assert!(
             e.contains("/pipeline/run") && e.contains("the batch broke"),
             "{e}"
@@ -1929,7 +2254,7 @@ mod tests {
         let fake = Fake::start(Behaves::default());
         let (load, halt) = (Load::default(), AtomicBool::new(false));
         std::thread::scope(|scope| {
-            scope.spawn(|| cycles(fake.addr, &load, &halt, LIMITS));
+            scope.spawn(|| cycles(fake.addr, &load, &halt, LIMITS, None));
             let began = Instant::now();
             while load.cycles.load(Ordering::Relaxed) < 2
                 && began.elapsed() < Duration::from_secs(30)
@@ -1952,7 +2277,7 @@ mod tests {
         });
         let (load, halt) = (Load::default(), AtomicBool::new(false));
         std::thread::scope(|scope| {
-            scope.spawn(|| cycles(failing.addr, &load, &halt, LIMITS));
+            scope.spawn(|| cycles(failing.addr, &load, &halt, LIMITS, None));
             let began = Instant::now();
             while load.failed.load(Ordering::Relaxed) < 1
                 && began.elapsed() < Duration::from_secs(30)
@@ -2157,6 +2482,181 @@ mod tests {
         let page = std::fs::read_to_string(dir.join("summary.md")).unwrap();
         assert!(!passed && page.contains("got 0 frames"), "{page}");
         stop(&mut server, Duration::from_secs(5));
+    }
+
+    /// The camera's soak in `dir` of the fake that `behaves` so: whether it passed, its
+    /// summary, and every request.
+    fn camera_soaked(name: &str, behaves: Behaves) -> (bool, String, Vec<String>) {
+        let fake = Fake::start(behaves);
+        let dir = scratch(name);
+        let mut server = sleeper();
+        let flat = |_: u32| {
+            [
+                Some(500.0),
+                Some(1_000.0),
+                Some(30.0),
+                Some(20.0),
+                Some(1.0),
+                Some(0.0),
+                Some(0.0),
+            ]
+        };
+        let opts = Options {
+            camera: true,
+            ..quick()
+        };
+        let watch = Watch {
+            look: &flat,
+            workers: &|_| Vec::new(),
+        };
+        let passed = soak(&dir, &opts, fake.addr, &mut server, &watch).unwrap();
+        let _ = server.kill();
+        let _ = server.wait();
+        let summary = std::fs::read_to_string(dir.join("summary.md")).unwrap();
+        (passed, summary, fake.requests())
+    }
+
+    #[test]
+    fn the_cameras_soak_sets_it_streams_three_pages_and_cycles_without_the_simulator() {
+        let (passed, summary, requests) = camera_soaked("camera", Behaves::default());
+        assert!(passed, "{summary}");
+        let at = |r: &str| {
+            requests
+                .iter()
+                .position(|q| q.starts_with(r))
+                .unwrap_or_else(|| panic!("{r}: {requests:?}"))
+        };
+        // Mode 0 at 8 bits, each setting read back, before the stream.
+        for put in [
+            "PUT /camera/bit_depth 8",
+            "PUT /camera/mode 0",
+            "PUT /camera/exposure 0.5",
+            "PUT /camera/gain 0",
+        ] {
+            assert!(at(put) < at("POST /camera/start_streaming"), "{put}");
+        }
+        assert!(at("GET /camera/mode") < at("POST /camera/start_streaming"));
+        // Three pages, each its own rate.
+        for query in ["width=960&height=640 ", "max_rate=3 ", "max_rate=1 "] {
+            assert!(
+                requests
+                    .iter()
+                    .any(|r| r.starts_with("GET /api/v1/preview/mjpeg") && r.contains(query)),
+                "{query}: {requests:?}"
+            );
+        }
+        // A capture, a burst and a scan, each deleted; nothing the simulator or the owner's
+        // hands would give.
+        assert!(requests.iter().any(|r| r.starts_with("POST /capture/capture")
+            && r.contains(r#""kind":"single""#)));
+        assert!(
+            requests
+                .iter()
+                .any(|r| r.starts_with("POST /capture/capture")
+                    && r.contains(r#""kind":"burst""#)
+                    && r.contains(r#""count":20"#))
+        );
+        assert!(requests.iter().any(|r| r.starts_with("POST /scan/scan")));
+        assert!(
+            requests
+                .iter()
+                .any(|r| r.starts_with("POST /datasets/delete"))
+        );
+        for never in [
+            "/calibration/",
+            "/simulation/",
+            "/pipeline/run",
+            "/workflows/run",
+            "/stage/move_to",
+            "/extensions/",
+        ] {
+            assert!(
+                !requests.iter().any(|r| r.contains(never)),
+                "{never}: {requests:?}"
+            );
+        }
+        // The pages' share measured in the live view alone, and said, with the GPU's clocks.
+        assert!(
+            summary.contains("on the real camera beside the virtual stage"),
+            "{summary}"
+        );
+        assert!(summary.contains("- **The pages,** over "), "{summary}");
+        assert!(!summary.contains("**short**"), "{summary}");
+        assert!(summary.contains("The GPU's clocks"), "{summary}");
+        assert!(!summary.contains("The extensions"), "{summary}");
+    }
+
+    #[test]
+    fn a_page_starved_of_its_share_fails_the_cameras_soak() {
+        // Broken on purpose: the page asking a frame a second gets one in ten.
+        let (passed, summary, _) = camera_soaked(
+            "starved",
+            Behaves {
+                starved_page: true,
+                ..Behaves::default()
+            },
+        );
+        assert!(!passed, "{summary}");
+        assert!(
+            summary.contains("asking 1, 0.") && summary.contains("**short**"),
+            "{summary}"
+        );
+    }
+
+    #[test]
+    fn the_gpus_clocks_are_read_summed_up_and_kept() {
+        let c = Clocks::parse("780, 2100, 5701, 10501, P2\n").unwrap();
+        assert_eq!(
+            c,
+            Clocks {
+                graphics: 780.0,
+                graphics_max: 2_100.0,
+                memory: 5_701.0,
+                memory_max: 10_501.0,
+                state: "P2".into(),
+            }
+        );
+        for wrong in [
+            "",
+            "780, 2100, 5701, P2",
+            "780, 2100, 5701, 10501, idle",
+            "[N/A], 2100, 1, 2, P0",
+        ] {
+            assert_eq!(Clocks::parse(wrong), None, "{wrong}");
+        }
+        let at = |g: f64, state: &str| Clocks {
+            graphics: g,
+            memory: g * 2.0,
+            state: state.into(),
+            ..c.clone()
+        };
+        let samples = [
+            at(510.0, "P5"),
+            at(780.0, "P2"),
+            at(210.0, "P8"),
+            at(780.0, "P2"),
+        ];
+        let sum = Clocks::summarise(&samples).unwrap();
+        assert_eq!(sum.graphics, (645.0, 2_100.0), "the median of four");
+        assert_eq!(sum.memory.0, 1_290.0);
+        assert_eq!(
+            sum.states_said(),
+            "P2 50 %, P5 25 %, P8 25 %",
+            "highest first"
+        );
+        assert_eq!(Clocks::summarise(&[]), None);
+        let said = Clocks::said(Some(&sum));
+        assert!(
+            said.contains("4 samples: the graphics clock a median 645 of 2100 MHz"),
+            "{said}"
+        );
+        assert!(said.contains("Q106"), "{said}");
+        assert!(Clocks::said(None).contains("not read"));
+        let kept = sum.json(true, "20261220-120000");
+        assert_eq!(kept["soak"], "20261220-120000");
+        assert_eq!(kept["camera"], true);
+        assert_eq!(kept["graphics_mhz"], 645.0);
+        assert_eq!(kept["states"], "P2 50 %, P5 25 %, P8 25 %");
     }
 
     #[test]

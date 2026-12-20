@@ -167,6 +167,7 @@ impl PreviewThing {
             wanted(&subscriber.params()),
             move |p| into.put(p),
         )?;
+        session.share_uploads(instrument.uploads.clone());
         session.set_calibration(Some(instrument.calibration_source()));
         session.set_recipes(Some(instrument.recipe_source()));
         let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;

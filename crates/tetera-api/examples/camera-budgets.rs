@@ -11,6 +11,10 @@
 //!   estimated, to its receipt; that less the readout, from the frame's arrival; and the share
 //!   of the camera's frames the client got.
 //!
+//! - **Three pages at once** in mode 0 (P5.06b), asking all the camera's frames, three a second
+//!   and one: each one's share of what it asked, or of the camera's rate if less; each
+//!   session's stages; and the frames copied to the GPU once for all three.
+//!
 //! The camera's rate is the one this link gives: the SDK lengthens each row for the link it
 //! measures at the open, and every mode carries about 130 MB/s since 2026-12-17 (P5.03a″).
 //!
@@ -237,6 +241,7 @@ fn finished(dir: &Path) -> anyhow::Result<usize> {
 
 /// The server on a loopback port, and its preview's stream in modes 0 and 1 for `span` each.
 async fn preview(instrument: Arc<Instrument>, out: &Path, span: Duration) -> anyhow::Result<()> {
+    let uploads = instrument.uploads.clone();
     let service = build_from(
         instrument,
         Roots::make(out.join("data"), out.join("scratch"))?,
@@ -262,7 +267,7 @@ async fn preview(instrument: Arc<Instrument>, out: &Path, span: Duration) -> any
             tokio::time::sleep(span / 2).await;
             http(addr, "GET", "/preview/sessions", None).await
         };
-        let (got, stages) = tokio::join!(client(addr, span), stages);
+        let (got, stages) = tokio::join!(client(addr, span, None), stages);
         let (got, stages) = (got?, stages?);
         let mean = &stages[0]["stats"]["mean"];
         let after = http(addr, "GET", "/camera/frames", None).await?;
@@ -311,8 +316,88 @@ async fn preview(instrument: Arc<Instrument>, out: &Path, span: Duration) -> any
         println!("perf: {key}.share {share:.2} %");
         println!("perf: camera.tucsen.rate.mode{mode}.8bit {rate:.3} fps");
     }
+    pages(addr, &uploads, span).await?;
     let _ = stop.send(());
     serving.await??;
+    Ok(())
+}
+
+/// The rate each of three pages asks at once, a second: none, all the camera's frames.
+const PAGES: [Option<f64>; 3] = [None, Some(3.0), Some(1.0)];
+
+/// Three pages at once in mode 0 for `span` (P5.06b): each one's frames against what it asked,
+/// or the camera's rate if less; each session's stages; and the frames `uploads` copied to the
+/// GPU once for all three.
+async fn pages(
+    addr: SocketAddr,
+    uploads: &tetera_acquire::preview::Uploads,
+    span: Duration,
+) -> anyhow::Result<()> {
+    for (path, value) in [
+        ("/camera/bit_depth", json!(8)),
+        ("/camera/mode", json!(0)),
+        ("/camera/exposure", json!(EXPOSURE_MS)),
+        ("/camera/gain", json!(0.0)),
+    ] {
+        http(addr, "PUT", path, Some(value)).await?;
+    }
+    http(addr, "POST", "/camera/start_streaming", None).await?;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let before = http(addr, "GET", "/camera/frames", None).await?;
+    let copied = uploads.counts();
+    let stages = async {
+        tokio::time::sleep(span / 2).await;
+        http(addr, "GET", "/preview/sessions", None).await
+    };
+    let (a, b, c, stages) = tokio::join!(
+        client(addr, span, PAGES[0]),
+        client(addr, span, PAGES[1]),
+        client(addr, span, PAGES[2]),
+        stages
+    );
+    let (got, stages) = ([a?, b?, c?], stages?);
+    let after = http(addr, "GET", "/camera/frames", None).await?;
+    let (made, shared) = uploads.counts();
+    http(addr, "POST", "/camera/stop_streaming", None).await?;
+    let delivered = after["delivered"].as_u64().unwrap_or(0) as f64
+        - before["delivered"].as_u64().unwrap_or(0) as f64;
+    let camera = delivered / got[0].seconds;
+    let isp: Vec<String> = stages
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .map(|s| {
+            format!(
+                "{:.1}",
+                s["stats"]["mean"]["isp"].as_f64().unwrap_or(f64::NAN)
+            )
+        })
+        .collect();
+    let each: Vec<String> = PAGES
+        .iter()
+        .zip(&got)
+        .map(|(asked, got)| {
+            let rate = got.frames as f64 / got.seconds;
+            let wanted = asked.map_or(camera, |r| r.min(camera));
+            let name = asked.map_or("all".to_string(), |r| format!("{r}"));
+            println!(
+                "perf: camera.tucsen.preview.pages.share.{name} {:.2} %",
+                100.0 * rate / wanted
+            );
+            format!(
+                "asking {name}, {rate:.2} fps ({:.0} %)",
+                100.0 * rate / wanted
+            )
+        })
+        .collect();
+    println!(
+        "\nThree pages at once in mode 0: the camera {camera:.2} fps; the page {}. Each session's ISP {} ms, the mean over a second midway; the frames copied to the GPU {}, taken again by another session {}.",
+        each.join("; the page "),
+        isp.join(", "),
+        made - copied.0,
+        shared - copied.1
+    );
     Ok(())
 }
 
@@ -324,11 +409,15 @@ struct Got {
     latencies: Vec<f64>,
 }
 
-/// A client of the preview's stream that acknowledges each frame as it comes, for `span`.
-async fn client(addr: SocketAddr, span: Duration) -> anyhow::Result<Got> {
+/// A client of the preview's stream that acknowledges each frame as it comes, for `span`, at
+/// `max_rate` a second at most, if asked.
+async fn client(addr: SocketAddr, span: Duration, max_rate: Option<f64>) -> anyhow::Result<Got> {
     let (mut socket, _) =
         tokio_tungstenite::connect_async(format!("ws://{addr}/preview/stream")).await?;
-    let state = json!({"width": 1_280, "height": 853, "quality": 80});
+    let mut state = json!({"width": 1_280, "height": 853, "quality": 80});
+    if let Some(rate) = max_rate {
+        state["max_rate"] = rate.into();
+    }
     socket.send(Message::text(state.to_string())).await?;
     // As `preview-stream`'s: the server's times on its clock's mapping to UTC, the receipts on
     // this one's, each mapped once; the least gap between a receipt and its sending is their

@@ -16,7 +16,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-use tetera_core::frame::pool::HostAllocator;
+use tetera_core::frame::pool::{Allocator, HostAllocator};
 use tetera_core::{Clock, Error, Frame, FramePool, Rect, Result, SystemClock, Timestamp};
 use tetera_hal::Events;
 use tetera_hal::camera::{Camera, CameraCapabilities, CameraConfig, CameraEvent, FrameSink};
@@ -61,6 +61,7 @@ struct Knobs {
     clock: Arc<dyn Clock>,
     pool: usize,
     silence: Duration,
+    allocator: Arc<dyn Allocator>,
 }
 
 /// How the camera is set, and its frames' pool.
@@ -158,6 +159,7 @@ impl Tucsen {
                 clock: Arc::new(SystemClock::new()),
                 pool: POOL,
                 silence: stream::SILENCE,
+                allocator: Arc::new(HostAllocator),
             }),
             events: Arc::default(),
             seq: Arc::default(),
@@ -185,6 +187,13 @@ impl Tucsen {
     /// Its frames from a pool of `frames` a configuration, rather than [`POOL`]: at least one.
     pub fn with_pool(self, frames: usize) -> Self {
         lock(&self.inner.knobs).pool = frames.max(1);
+        self
+    }
+
+    /// Its frames' pools from `allocator`, rather than the host's memory: the GPU's pinned
+    /// memory, so a frame goes to the device at the bus's full speed (P5.06b).
+    pub fn with_allocator(self, allocator: Arc<dyn Allocator>) -> Self {
+        lock(&self.inner.knobs).allocator = allocator;
         self
     }
 
@@ -311,15 +320,15 @@ impl Inner {
                     config.mode, config.bit_depth
                 ))
             })?;
-        let (frames, silence) = {
+        let (frames, silence, allocator) = {
             let knobs = lock(&self.knobs);
-            (knobs.pool, knobs.silence)
+            (knobs.pool, knobs.silence, knobs.allocator.clone())
         };
         let pool = match &state.pool {
             Some(pool) => pool.clone(),
             None => {
                 let layout = state.capabilities.hal.layout(&config)?;
-                let pool = FramePool::new(layout, frames, &HostAllocator)?;
+                let pool = FramePool::new(layout, frames, allocator.as_ref())?;
                 state.pool = Some(pool.clone());
                 pool
             }

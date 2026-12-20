@@ -222,6 +222,29 @@ impl CudaBackend {
         self.download_into(buffer, samples)
     }
 
+    /// `host`'s bytes copied to the device as 16-bit samples, little-endian, as a frame holds
+    /// them, without a host copy between (P5.06b): from a pinned frame pool, at the bus's full
+    /// speed. `host` must be of an even length and start on an even address. It returns once
+    /// the copy has read `host`.
+    #[cfg(target_endian = "little")]
+    pub fn upload_bytes(&self, host: &[u8]) -> Result<DeviceBuffer<u16>> {
+        // SAFETY: any two bytes are a valid u16, and `align_to` gives an aligned middle; the
+        // empty ends are checked before it is used.
+        let (head, samples, tail) = unsafe { host.align_to::<u16>() };
+        if !head.is_empty() || !tail.is_empty() {
+            return Err(Error::invalid_argument(format!(
+                "{} bytes can't be copied to the device as 16-bit samples{}",
+                host.len(),
+                if head.is_empty() {
+                    ""
+                } else {
+                    " from an odd address"
+                }
+            )));
+        }
+        self.upload(samples)
+    }
+
     /// A buffer's device address, as a kernel takes it (P2.03b).
     pub fn address<T>(&self, buffer: &DeviceBuffer<T>) -> u64 {
         let (address, _recorded) = buffer.slice.device_ptr(&self.stream);
@@ -574,6 +597,49 @@ mod tests {
                     .is_err(),
                 "{why}"
             );
+        }
+    }
+
+    #[test]
+    fn a_frames_bytes_upload_as_its_samples() {
+        let Some(gpu) = gpu() else { return };
+        let bytes = [0u8, 0x02, 0x01, 0xb0, 0xa0, 7, 0, 9];
+        let even = usize::from(!(bytes.as_ptr() as usize).is_multiple_of(2));
+        let odd = 1 - even;
+        let buffer = gpu.upload_bytes(&bytes[even..even + 6]).unwrap();
+        let expected = if even == 0 {
+            [0x0200u16, 0xb001, 0x07a0]
+        } else {
+            [0x0102u16, 0xa0b0, 7]
+        };
+        assert_eq!(gpu.download(&buffer).unwrap(), expected, "little-endian");
+        // Through a pinned frame pool's buffer, as the camera's frames come (P5.06b).
+        let pool = tetera_core::FramePool::new(
+            tetera_core::FrameLayout::new(
+                tetera_core::PixelFormat::bayer16(
+                    tetera_core::frame::format::BayerPattern::Rggb,
+                    12,
+                )
+                .unwrap(),
+                4,
+                2,
+            )
+            .unwrap(),
+            1,
+            &gpu.pinned_allocator(),
+        )
+        .unwrap();
+        let mut frame = pool.try_take().unwrap();
+        for (i, b) in frame.data_mut().iter_mut().enumerate() {
+            *b = i as u8;
+        }
+        let frame = frame.freeze();
+        let samples = gpu
+            .download(&gpu.upload_bytes(frame.data()).unwrap())
+            .unwrap();
+        assert_eq!(samples[..3], [0x0100, 0x0302, 0x0504]);
+        for (from, len, why) in [(odd, 6, "odd"), (even, 5, "an odd length")] {
+            assert!(gpu.upload_bytes(&bytes[from..from + len]).is_err(), "{why}");
         }
     }
 

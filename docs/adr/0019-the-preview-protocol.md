@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-28
-- Phase: P1.14b; amended in P4.05b, the region each frame shows
+- Phase: P1.14b; amended in P4.05b, the region each frame shows, and in P5.06b, each frame on the GPU once for every session
 
 ## Context
 
@@ -90,3 +90,12 @@
 - **Readers take 64, 72 and 96 bytes,** and a longer header read as far as they know it, as §3 said. One of 72 bytes or fewer says nothing of the region.
 - **The client asks for a region with `roi`,** as §2 already allowed, in the frame's pixels. The server refuses a region outside the frame, as it did. It sends the region at the viewport's size or the region's own, whichever is less, so a zoomed view gets the region's pixels.
 - **Costs:** 24 bytes more a frame.
+
+## Amendment, P5.06b: each frame on the GPU once for every session
+
+- **Context:** on the MIChrome 20, three pages watching at once made three sessions, each copying the same 40 MB frame to the GPU, from pageable memory, as a mosaic made on the host first: about 14 ms of each session's 60 ms a frame in mode 0.
+- **The camera's frames come from the GPU's pinned memory** when the previews are on the GPU: the instrument makes the previews' GPU before the camera and gives the Tucsen driver its pinned allocator for its pools, as the simulator's already were.
+- **Each frame is copied to the GPU once,** straight from its buffer, for every session on the instrument (`preview::Uploads`): the first session to take the frame copies it, and the others take the copy. A session waits for a copy in progress rather than making its own. The newest frame's copy is kept until the next. A frame of padded rows, or a session asking for a region, still makes its mosaic on the host, as before.
+- **Each session still runs its own ISP,** for its own viewport, corrections and recipe, so §Costs' first line holds for the ISP alone.
+- **The step-down is unchanged:** each client's link is its own, and a slow client's lowers its own previews alone, as P5.06b's test of three clients at once checks.
+- **Costs:** one frame's mosaic held on the GPU between frames, 40 MB in mode 0.

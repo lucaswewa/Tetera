@@ -176,6 +176,26 @@ fn leak() {
     });
 }
 
+/// Leaks a mebibyte of the previews' GPU's memory a second, for the soak to catch (P5.06b).
+#[cfg(feature = "soak-leak-vram")]
+/// `leak` leaks a mebibyte, or says why it can't: none when there's no GPU.
+#[cfg(feature = "soak-leak-vram")]
+fn leak_vram(leak: impl Fn() -> Option<std::result::Result<(), String>> + Send + 'static) {
+    tracing::warn!(
+        "soak-leak-vram: this build leaks a mebibyte of the GPU's memory a second, on purpose"
+    );
+    std::thread::spawn(move || {
+        loop {
+            match leak() {
+                Some(Ok(())) => {}
+                Some(Err(e)) => tracing::warn!(error = %e, "soak-leak-vram: no more to leak"),
+                None => tracing::warn!("soak-leak-vram: the previews aren't on a GPU"),
+            }
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+    });
+}
+
 /// The settings folder the configuration names: its data root's, which the settings never
 /// move, so a setting that moves the data root is still found there.
 pub fn settings_folder(config: &Config) -> std::path::PathBuf {
@@ -288,6 +308,18 @@ pub async fn serve(
     })
     .await
     .map_err(|e| Error::internal(format!("the instrument's assembly failed: {e}")))??;
+    #[cfg(feature = "soak-leak-vram")]
+    {
+        let previews = instrument.previews.clone();
+        leak_vram(move || {
+            let gpu = previews.cuda()?;
+            Some(
+                gpu.zeros::<u8>(1 << 20)
+                    .map(std::mem::forget)
+                    .map_err(|e| e.to_string()),
+            )
+        });
+    }
     let compute = instrument.compute();
     let local = listener
         .local_addr()

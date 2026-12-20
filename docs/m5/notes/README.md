@@ -18,7 +18,9 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P5.03c″ | The real camera in the server, and Checkpoint H | Done | [P5.03c″](P5.03c3-the-real-camera-in-the-server.md) |
 | P5.04a | Darks and flats on the real camera | Done | [P5.04a](P5.04a-darks-and-flats.md) |
 | P5.04b | The pixel size from a checkerboard | Done | [P5.04b](P5.04b-pixel-size-from-a-checkerboard.md) |
-| P5.06a | The raw path and the preview at the camera's rate | In review | [P5.06a](P5.06a-raw-path-and-preview-at-the-cameras-rate.md) |
-| P5.06b | The GPU, memory and several clients | Not started | |
+| P5.06a | The raw path and the preview at the camera's rate | Done | [P5.06a](P5.06a-raw-path-and-preview-at-the-cameras-rate.md) |
+| P5.06b | The GPU, memory and several clients | In review | [P5.06b](P5.06b-the-gpu-memory-and-several-clients.md) |
+
+**The camera half** closes with P5.06b: [its notes sum up what it measured](P5.06b-the-gpu-memory-and-several-clients.md#m5s-camera-half-summed-up), for the owner and the stage's half.
 
 **Waiting for the stage:** P5.02, the grblHAL driver; P5.04's measures that move it; P5.05, the workflows on the instrument. **The owner's:** P5.07, packaging and release 1.0.

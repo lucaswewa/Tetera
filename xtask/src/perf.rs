@@ -320,7 +320,7 @@ pub fn is_apps(budget: &Budget) -> bool {
 pub const BASELINE: &str = "docs/performance/m4-baseline.md";
 
 /// Why mode 0's latency misses on this link: its readout.
-const READOUT: &str = "a frame of mode 0 arrives a readout after its exposure ends, 141 ms on this link, which carries about 140 MB/s (P5.03a″), more than the budget alone; from its arrival the preview takes about 70 ms at the 95th percentile, `after_readout`, 48 of them the ISP on 20 MP from host memory, the GPU's part, P5.06b's";
+const READOUT: &str = "a frame of mode 0 arrives a readout after its exposure ends, 141 ms on this link, which carries about 140 MB/s (P5.03a″), more than the budget alone; from its arrival the preview takes about 60 ms at the 95th percentile, `after_readout`, about 32 of them the ISP, the GPU's clock held low between the camera's frames by Windows' power settings, the owner's (P5.06b, Q106)";
 
 /// The real camera's budgets (P5.06a), each `camera.tucsen.`: plan §6.15's, measured on the
 /// MIChrome 20 over this PC's link by `--camera` alone.

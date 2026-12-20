@@ -58,6 +58,9 @@ tasks:
       --every <s>           seconds between samples (default 10)
       --leak                the server leaking on purpose, for the soak to catch
       --leak-node           an extension's node leaking on purpose, the same
+      --leak-vram           the server leaking the GPU's memory on purpose
+      --camera              the real camera beside the virtual stage, three
+                            pages at their own rates, and their share judged
   help                      print this
 ";
 
