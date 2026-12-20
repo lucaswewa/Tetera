@@ -170,6 +170,194 @@ fn levelling_a_board_of_few_squares_or_no_light_stays_a_share_of_the_level() {
     assert_eq!(g.contrast, 0.0);
 }
 
+/// A grid of two made-up diagonals at `a` and `b` degrees.
+fn at(a: f64, b: f64) -> Grid {
+    let diagonal = |angle_deg: f64| Diagonal {
+        frequency: [0.0; 2],
+        period: 10.0,
+        angle_deg,
+        strength: 1.0,
+    };
+    Grid {
+        diagonals: [diagonal(a), diagonal(b)],
+        contrast: 0.4,
+    }
+}
+
+#[test]
+fn the_diagonals_are_within_90_of_each_other_and_the_board_within_45_of_the_rows() {
+    assert_eq!(at(10.0, 100.0).between_deg(), 90.0);
+    // 160° apart one way, 20 the other.
+    assert_eq!(at(10.0, 170.0).between_deg(), 20.0);
+    assert_eq!(at(170.0, 10.0).between_deg(), 20.0);
+    assert_eq!(at(30.0, 60.0).between_deg(), 30.0);
+    // The first diagonal less 45°, a quarter turn the same board.
+    assert_eq!(at(75.0, 165.0).board_angle_deg(), 30.0);
+    assert_eq!(at(105.0, 15.0).board_angle_deg(), -30.0);
+    assert_eq!(at(45.0, 135.0).board_angle_deg(), 0.0);
+    assert_eq!(at(5.0, 95.0).board_angle_deg(), -40.0);
+    assert_eq!(at(175.0, 85.0).board_angle_deg(), 40.0);
+}
+
+#[test]
+fn a_bin_is_near_a_peaks_within_2_along_each_axis_either_way_round_the_spectrum() {
+    let (w, h) = (64, 48);
+    assert!(near((10, 10), (10, 10), w, h));
+    assert!(near((12, 8), (10, 10), w, h));
+    assert!(near((8, 12), (10, 10), w, h));
+    assert!(!near((13, 10), (10, 10), w, h));
+    assert!(!near((10, 7), (10, 10), w, h));
+    // Round the edges: bin 63 is 1 from bin 0 along x, bin 46 2 from it along y.
+    assert!(near((63, 46), (0, 0), w, h));
+    assert!(near((1, 1), (63, 47), w, h));
+    assert!(!near((60, 0), (0, 0), w, h));
+    assert!(!near((0, 45), (0, 0), w, h));
+}
+
+#[test]
+fn a_ruling_at_an_angle_has_its_second_peak_at_least_45_degrees_away() {
+    // The ruling's own bins either side of its peak are the strongest after it.
+    let (w, h) = (256, 192);
+    let (c, s) = 30f64.to_radians().sin_cos();
+    let values: Vec<f32> = (0..w * h)
+        .map(|k| {
+            let t = (k % w) as f64 * s + (k / w) as f64 * c;
+            if t.rem_euclid(12.0) < 6.0 {
+                1_400.0
+            } else {
+                600.0
+            }
+        })
+        .collect();
+    let g = grid(&Plane::new(w, h, values).unwrap()).unwrap();
+    assert!((g.diagonals[0].angle_deg - 30.0).abs() < 0.5, "{g:?}");
+    assert!(g.between_deg() >= 45.0, "{g:?}");
+}
+
+/// Noise of `sigma` of the level at each pixel, independent, or blurred by a Gaussian of
+/// `blur` pixels and scaled by `gain`, round the plane's edges.
+fn noise(w: usize, h: usize, sigma: f64, blur: f64, gain: f64) -> Vec<f64> {
+    let mut values: Vec<f64> = (0..w * h)
+        .map(|k| {
+            // Box–Muller from two of a splitmix's draws.
+            let draw = |n: u64| {
+                let mut z = n.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+                z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+                z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+                z ^= z >> 31;
+                ((z >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+            };
+            let (a, b) = (draw(2 * k as u64 + 1), draw(2 * k as u64 + 2));
+            sigma * (-2.0 * a.ln()).sqrt() * (std::f64::consts::TAU * b).cos()
+        })
+        .collect();
+    if blur > 0.0 {
+        let reach = (4.0 * blur).ceil() as i64;
+        let kernel: Vec<f64> = (-reach..=reach)
+            .map(|d| (-(d * d) as f64 / (2.0 * blur * blur)).exp())
+            .collect();
+        let total: f64 = kernel.iter().sum();
+        let along = |values: &[f64], step: (i64, i64)| -> Vec<f64> {
+            (0..w * h)
+                .map(|k| {
+                    let (x, y) = ((k % w) as i64, (k / w) as i64);
+                    (-reach..=reach)
+                        .zip(&kernel)
+                        .map(|(d, g)| {
+                            let xx = (x + d * step.0).rem_euclid(w as i64) as usize;
+                            let yy = (y + d * step.1).rem_euclid(h as i64) as usize;
+                            g * values[yy * w + xx]
+                        })
+                        .sum::<f64>()
+                        / total
+                })
+                .collect()
+        };
+        values = along(&along(&values, (1, 0)), (0, 1))
+            .into_iter()
+            .map(|v| v * gain)
+            .collect();
+    }
+    values
+}
+
+#[test]
+fn a_diagonals_strength_is_its_power_over_the_spectrums_at_its_own_radius() {
+    // Sides of 8 pixels, square to the rows: each diagonal 0.4 × 8/π² of the level at bins
+    // (32, 24) of 512 × 384. Under a Hann window its power over white noise's median is
+    // A² w h / (9 ln 2 σ²).
+    let (w, h, sigma) = (512, 384, 0.05f64);
+    let plain = board(w, h, 8.0, 0.0, 0.0, 0.0);
+    let with = |n: Vec<f64>| {
+        let values = plain
+            .values
+            .iter()
+            .zip(n)
+            .map(|(v, n)| v + (1_000.0 * n) as f32)
+            .collect();
+        grid(&Plane::new(w, h, values).unwrap()).unwrap()
+    };
+    let amplitude = 0.4 * 8.0 / std::f64::consts::PI.powi(2);
+    let expected =
+        amplitude.powi(2) * (w * h) as f64 / (9.0 * std::f64::consts::LN_2 * sigma.powi(2));
+    let white = with(noise(w, h, sigma, 0.0, 1.0));
+    for d in white.diagonals {
+        assert!(
+            (d.strength / expected - 1.0).abs() < 0.25,
+            "{d:?}, {expected:.0}"
+        );
+    }
+    // Blurred over 3 pixels, its power falls 50-fold from the ring's inside to its outside,
+    // and is the white noise's at the diagonals' radius: nearly the same strength.
+    let radius = 2f64.sqrt() / 16.0;
+    let gain = (2.0 * (std::f64::consts::PI * 3.0 * radius).powi(2)).exp();
+    let coloured = with(noise(w, h, sigma, 3.0, gain));
+    for (c, d) in coloured.diagonals.iter().zip(white.diagonals) {
+        let ratio = c.strength / d.strength;
+        assert!(ratio > 0.5 && ratio < 2.0, "{c:?} against {d:?}");
+    }
+}
+
+#[test]
+fn levelling_takes_away_any_shading_of_the_fourth_degree() {
+    let (w, h) = (96, 64);
+    let values: Vec<f32> = (0..w * h)
+        .map(|k| {
+            let (x, y) = ((k % w) as f64 / w as f64, (k / w) as f64 / h as f64);
+            (1_000.0 + 300.0 * x - 200.0 * y + 150.0 * x * y - 400.0 * x.powi(3)
+                + 250.0 * (x * y).powi(2)
+                - 100.0 * x.powi(3) * y
+                + 300.0 * y.powi(4)) as f32
+        })
+        .collect();
+    let level = levelled(&Plane::new(w, h, values).unwrap()).unwrap();
+    let most = level.values.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    assert!(most < 1e-5, "{most}");
+}
+
+#[test]
+fn a_ripple_slower_than_the_centres_reach_is_not_a_diagonal() {
+    // Two cycles across the shorter side, at 0.3 of the level, over a board of ±0.1 of it:
+    // more than the board, and more than the fourth degree takes away.
+    let (w, h) = (512, 384);
+    let plain = board(w, h, 9.7, 7.0, 0.0, 0.0);
+    let values: Vec<f32> = plain
+        .values
+        .iter()
+        .enumerate()
+        .map(|(k, v)| {
+            let y = (k / w) as f64 / h as f64;
+            let ripple = 300.0 * (std::f64::consts::TAU * 2.0 * y).cos();
+            (1_000.0 + 0.25 * (f64::from(*v) - 1_000.0) + ripple) as f32
+        })
+        .collect();
+    let g = grid(&Plane::new(w, h, values).unwrap()).unwrap();
+    for d in g.diagonals {
+        let error = d.period / (2f64.sqrt() * 9.7) - 1.0;
+        assert!(error.abs() < 0.01, "{d:?}");
+    }
+}
+
 #[test]
 fn a_plane_too_small_is_refused() {
     let small = Plane::new(15, 40, vec![0.0; 600]).unwrap();

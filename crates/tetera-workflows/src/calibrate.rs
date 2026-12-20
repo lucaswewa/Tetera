@@ -1146,11 +1146,12 @@ fn judge(found: &Grid, shorter: f64) -> Result<()> {
             )));
         }
     }
-    let unequal = a.period.max(b.period) / a.period.min(b.period) - 1.0;
-    if unequal > GRID_SQUARE {
+    // Compared as a product, so a limit's edge is exact.
+    let (long, short) = (a.period.max(b.period), a.period.min(b.period));
+    if long > short * (1.0 + GRID_SQUARE) {
         return Err(Error::invalid_argument(format!(
             "the grid's diagonals {:.2} % apart in period, {:.0} % allowed: a checkerboard, flat and square to the objective",
-            100.0 * unequal,
+            100.0 * (long / short - 1.0),
             100.0 * GRID_SQUARE
         )));
     }

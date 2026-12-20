@@ -695,7 +695,7 @@ fn a_grid_must_stand_out_fit_the_field_be_square_and_at_right_angles() {
     assert!(e.starts_with("too few squares: 8.0 of"), "{e}");
     let e = judged(grid((20.0, 30.0, 1e4), (37.6, 120.0, 1e4))).unwrap_err();
     assert!(e.starts_with("too few squares"), "the second's too: {e}");
-    assert_eq!(judged(grid((20.0, 30.0, 1e4), (20.19, 120.0, 1e4))), Ok(()));
+    assert_eq!(judged(grid((20.0, 30.0, 1e4), (20.2, 120.0, 1e4))), Ok(()));
     let e = judged(grid((20.0, 30.0, 1e4), (20.21, 120.0, 1e4))).unwrap_err();
     assert!(
         e.starts_with("the grid's diagonals 1.05 % apart in period"),

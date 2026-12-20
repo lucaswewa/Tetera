@@ -7,22 +7,22 @@
 //! power lies at (*m*, *n*) / 2*s* for odd *m* and *n*, turned with the board, the strongest the
 //! four (±1, ±1) / 2*s*, on its diagonals, at right angles; none along its edges.
 //!
-//! The plane is levelled first: divided by the polynomial of degree 4 in *x* and *y* that fits
-//! it best, so the field's shading, the light's and the vignetting's, leaves no peak near the
-//! centre. Less
-//! its mean and under a Hann window, it is transformed. The strongest bin more than
-//! [`GRID_CENTRE`] cycles across the plane's shorter side out from the spectrum's centre, in
-//! its half with *v* ≥ 0, is the first diagonal; the strongest at least 45° from it, either way round, the second, as its own
-//! harmonics are 26.6° from it and a ninth as strong. Each one's strength is its power over
-//! the median of its ring of the spectrum, the bins within [`GRID_RING`] of its radius, the two
-//! peaks left out: a grid's peaks stand alone in their ring, where the shading's leakage, and
-//! the noise, fill theirs. Each is refined to a fraction of a bin
-//! along each axis from its magnitude and its larger neighbour's: a plane wave under a Hann
-//! window has the window's own transform along each axis, whose neighbours' ratio α gives the
-//! offset δ = (2α − 1) / (α + 1) exactly (Grandke, "Interpolation algorithms for discrete
-//! Fourier transforms of weighted signals", *IEEE Trans. Instrum. Meas.* 32, 1983). A
-//! parabola through the logarithms was off by a hundredth of a bin, a tenth of a percent of
-//! a grid ten bins out.
+//! The plane is levelled first: less the polynomial of degree 4 in *x* and *y* that fits it
+//! best, and over it, or over a tenth of the plane's mean where it is less, so the field's
+//! shading, the light's and the vignetting's, leaves no peak near the centre. Less its mean
+//! and under a Hann window, it is transformed. The strongest bin more than [`GRID_CENTRE`]
+//! cycles across the plane's shorter side out from the spectrum's centre, in its half with
+//! *v* ≥ 0, is the first diagonal; the strongest at least 45° from it, either way round, the
+//! second, as its own harmonics are 26.6° from it and a ninth as strong. Each one's strength
+//! is its power over the median of its ring of the spectrum, the bins within [`GRID_RING`] of
+//! its radius, the two peaks left out: a grid's peaks stand alone in their ring, where the
+//! shading's leakage, and the noise, fill theirs. Each is refined to a fraction of a bin along
+//! each axis from its magnitude and its larger neighbour's: a plane wave under a Hann window
+//! has the window's own transform along each axis, whose neighbours' ratio α gives the offset
+//! δ = (2α − 1) / (α + 1) exactly (Grandke, "Interpolation algorithms for discrete Fourier
+//! transforms of weighted signals", *IEEE Trans. Instrum. Meas.* 32, 1983). A parabola through
+//! the logarithms was off by a hundredth of a bin, a tenth of a percent of a grid ten bins
+//! out.
 
 use crate::deconvolve::Transform;
 use crate::fit::solve;
@@ -152,12 +152,6 @@ pub fn grid(plane: &Plane) -> Result<Grid> {
         d.min(180.0 - d) >= 45.0
     })
     .ok_or_else(|| Error::invalid_argument("a grid: no second peak at least 45° from the first"))?;
-    // Whether a bin is within 2 of a peak's, either way, round the spectrum.
-    let near = |(u, v): (usize, usize), (pu, pv): (usize, usize)| {
-        let du = (u as i64 - pu as i64).rem_euclid(w as i64);
-        let dv = (v as i64 - pv as i64).rem_euclid(h as i64);
-        du.min(w as i64 - du) <= 2 && dv.min(h as i64 - dv) <= 2
-    };
     // The median of a peak's ring, the two peaks' bins left out.
     let ring = |peak: (usize, usize)| {
         let r = radius(peak.0, peak.1);
@@ -166,8 +160,8 @@ pub fn grid(plane: &Plane) -> Result<Grid> {
             .copied()
             .filter(|&b| {
                 (radius(b.0, b.1) / r - 1.0).abs() <= GRID_RING
-                    && !near(b, first)
-                    && !near(b, second)
+                    && !near(b, first, w, h)
+                    && !near(b, second, w, h)
             })
             .map(|(u, v)| power[v * w + u])
             .collect();
@@ -292,6 +286,14 @@ fn levelled(plane: &Plane) -> Result<Plane> {
         }
     }
     Plane::new(w, h, values)
+}
+
+/// Whether bin `(u, v)` is within 2 of bin `(pu, pv)` along each axis of a `w` × `h` spectrum,
+/// either way round it.
+fn near((u, v): (usize, usize), (pu, pv): (usize, usize), w: usize, h: usize) -> bool {
+    let du = (u as i64 - pu as i64).rem_euclid(w as i64);
+    let dv = (v as i64 - pv as i64).rem_euclid(h as i64);
+    du.min(w as i64 - du) <= 2 && dv.min(h as i64 - dv) <= 2
 }
 
 /// A peak's offset from its bin, a fraction of a bin, from the magnitudes before it, at it and
