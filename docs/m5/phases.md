@@ -82,7 +82,9 @@ What only the owner can do, by phase. The agent asks when it is needed, and says
 | [P5.04b](#p504b-the-pixel-size-from-a-checkerboard) | The pixel size from a checkerboard *(spec-first)* | P5.04a | 1,150 | 1,495 | G1 |
 | [P5.06a](#p506a-the-raw-path-and-the-preview-at-the-cameras-rate) | The raw path and the preview at the camera's rate | P5.04b | 1,150 | 1,495 | G1 |
 | [P5.06b](#p506b-the-gpu-memory-and-several-clients) | The GPU, memory and several clients | P5.06a | 1,050 | 1,365 | G1, **G2** |
-| | **In all** | | **11,090** | **14,415** | |
+| [P5.06c](#p506c-the-live-view-steadied) | The live view steadied *(spec-first)* | P5.06b | 1,340 | 1,742 | G1 |
+| [P5.06d](#p506d-captures-straightened) | Captures straightened | P5.06c | 800 | 1,040 | G1 |
+| | **In all** | | **13,230** | **17,197** | |
 
 ---
 
@@ -588,6 +590,91 @@ What only the owner can do, by phase. The agent asks when it is needed, and says
 
 ---
 
+## P5.06c: The live view steadied
+
+| | |
+|---|---|
+| Crates | `tetera-imaging` (the steadier, and a correlator that keeps its plans), `tetera-acquire` (the preview's stage), `tetera-sim` (a vibration), `tetera-tucsen` (a frame row's time), `tetera-api`, `web` |
+| Depends on | P5.06b |
+| ADRs | 0019, amended: the preview's steadying stage, and its measurement in the frame's header |
+| Gates | G1 |
+| First estimate | code 580 (the steadier: its bands, the fit, the frequency, the circle and the warp 300; the correlator 60; the preview's stage and its parameter 80; the virtual camera's vibration 80; the page's switch and line 60) · tests 510 · examples 150 · docs-as-code 40 · glue 60 = **1,340** (1,742 at ×1.3) |
+
+**Why.** On 2026-12-21 the owner saw the live view shake. Measured on the camera's raw frames, the image vibrates at the mains' frequency, 49.9 Hz on the sensor's own row clock. It moves about ±5 sensor pixels along the rows and ±3 along the columns, about ±0.6 and ±0.35 µm at the sample at 20×. Tetera's software moves nothing: the shift is in the camera's pixels. The IMX183 reads its rows one after another (a rolling shutter), so mode 0's frame, read in 141 ms, holds 7 cycles of the vibration, and mode 1's holds 1.7. A frame isn't moved but rippled, its ripple different each frame, and that is the shaking. A whole frame's own shift varies by only 0.3 pixels in mode 0, so a stabiliser that moves whole frames does almost nothing. The source isn't found yet: the stage's supply, the lamp's brightness and the PC are ruled out, and the table carries it.
+
+**Goal.** A live view that stands still on the vibrating microscope. The shaking stops at once, and the ripple is straightened within seconds. It is on by default, with a switch to see the raw view.
+
+**Scope.**
+
+- **The steadier** (`tetera-imaging`), on each preview's image:
+  - *bands:* its bands, 32 down the image, each registered against a reference by phase correlation (P1.18b's, its plans kept, each band on one thread and the bands across the cores);
+  - *the fit:* a sine and an offset fitted to the bands' shifts, along x and along y, at the vibration's frequency, in cycles a frame row, which the steadier finds and then follows;
+  - *steady:* each row moved back by the fit, so the frame matches the reference;
+  - *straight:* each frame's sine against the reference is the difference of two of the same size, so as the vibration's phase moves from frame to frame, the frames' sines trace a circle around the reference's own; once they span enough of it, the circle's centre is the reference's ripple, and it is taken away too.
+- **Passing through:** a frame goes out unchanged, and the reference is made again, on any of these:
+  - a blank field, its bands too few to register;
+  - a frame unlike the reference: the stage moved, or the focus;
+  - a vibration under a tenth of a pixel, so a still image isn't blurred.
+- **The preview's stage:**
+  - it runs after the ISP and the after-recipe, before the JPEG;
+  - `steady` in a client's parameters, on by default;
+  - its time is a stage of its own;
+  - what it measured goes in the frame's header: the vibration's amplitude along x and y in the frame's pixels, its frequency, and its state, one of off, learning, steady, straight or passed through.
+- **The page:** a switch in the live view's bar, kept per browser, and a line saying what was measured, such as "steadied: 5.1 × 2.7 px at 49.9 Hz".
+- **A frame row's time from the Tucsen driver:** `FrameMeta.line_time` is the time from one of the frame's rows to the next. The driver gives the SDK's row, a sensor row's, which in the binned modes is a half or a third of a frame row's: mode 1 says 9.4 µs where its rows come 18.9 µs apart (found here).
+- **The virtual camera's vibration:** `[simulator.vibration]` gives an amplitude along the rows and the columns, in µm at the sample, a frequency, and the columns' lag. Each row of the mosaic is moved to where the vibration had it when the row was read, its colour sites kept. So the tests, the example and the app show it without the real camera.
+
+**Out of scope.**
+- Captures, bursts and scans: P5.06d.
+- The GPU: the CPU's few milliseconds a frame suffice at the camera's rates, measured here.
+- The search for the source: the owner's hands.
+
+**Try it.** `cargo run --release -p tetera-api --example steady -- --smoke` on the simulator's vibrating camera; the app on the camera, the switch flicked.
+
+**Done when.**
+- On the vibrating simulator and on the camera, in modes 0 and 1, the steadied view's motion from frame to frame and its ripple are each under a fifth of the raw view's: within 2 s of a still view in mode 1, and within 5 s in mode 0.
+- A blank field and a moved stage pass through, and the steadier recovers after them.
+- The stage adds under 10 ms a frame at 1600 × 1100.
+
+**Tests.**
+- The steadier on synthetic frames bent by a known sine: steady and straight within 0.15 pixels; the frequency found; passing through and recovering.
+- The correlator against `phase_correlate`.
+- The virtual camera's rows moved as configured.
+- The preview's stage on and off; the header's measurement read by the page.
+- **Broken on purpose:** the circle's centre unused, which fails straight; the frequency fixed wrong, which fails steady; a moved stage not passed through.
+
+**Open questions.** Q107–Q111.
+
+---
+
+## P5.06d: Captures straightened
+
+| | |
+|---|---|
+| Crates | `tetera-imaging` (a mosaic's rows moved back, its colour sites kept), `tetera-acquire` and `tetera-api` (the captures' option), `tetera-store` (the record of what was done) |
+| Depends on | P5.06c |
+| ADRs | One, if a dataset's record of a correction needs it |
+| Gates | G1 |
+| First estimate | code 330 (the mosaic's rows moved back 120; the fit for captured frames 120; the record 50; the option 40) · tests 300 · examples 80 · docs-as-code 30 · glue 60 = **800** (1,040 at ×1.3) |
+
+**Goal.** Captures, bursts and scans free of the ripple when asked, and what was done recorded in the dataset.
+
+**Scope.**
+- **The option:** `straighten` on a capture, a burst and a scan, off by default.
+- **The mosaic's rows moved back:** on the raw mosaic, each colour's sites from their own, so the pattern is kept.
+- **The fit for captured frames:** a burst's frames against each other, by P5.06c's circle; a frame alone against a second frame of the same field taken at once.
+- **The record:** each frame's fit (its offset, its sines along x and y, the frequency) kept in its metadata, and the dataset said to be straightened.
+
+**Out of scope.** The live view, which is P5.06c's.
+
+**Done when.** A burst and a scan's tiles on the vibrating simulator, straightened, are within a fifth of the raw's ripple, and their record says how. On the camera, the same for a burst.
+
+**Tests.** The mosaic's rows moved back exactly by a known sine, its colours kept; a burst straightened; the record written and read back. **Broken on purpose:** a pattern's colours swapped by an odd shift.
+
+**Open questions.** Q112.
+
+---
+
 ## Questions, and the answers assumed
 
 The owner answered the questions of 2026-12-15 (above). These are the agent's, under the standing approval; the owner may overturn any.
@@ -604,3 +691,9 @@ The owner answered the questions of 2026-12-15 (above). These are the agent's, u
 - **Q104. The dark, with a light set by hand.** *The wizard asks, and checks the frames' mean* before keeping them.
 - **Q105. The checkerboard's pitch.** *Asked for in the wizard,* from the slide's label; the routine refuses a grid whose two periods disagree.
 - **Q106. The GPU's clock.** *Reported, not changed:* Windows' power settings are the owner's.
+- **Q107. Steadying by default.** *On, with a switch in the live view* (the owner, 2026-12-21). The raw view is a click away.
+- **Q108. How far.** *Steady, then straight* (the owner, 2026-12-21): the shaking stopped at once, the reference's own ripple taken away once the vibration's phase is learnt.
+- **Q109. Where.** *The live view, and captures when asked, in two phases* (the owner, 2026-12-21): P5.06c and P5.06d.
+- **Q110. Where the steadier runs.** *On the CPU, after the ISP, on the preview's image:* a few milliseconds a frame, measured; the GPU only if not.
+- **Q111. What a client is told.** *The measurement in the frame's header,* grown to 112 bytes, which readers of the shorter headers ignore.
+- **Q112. A straightened capture's raw.** *Asked of the owner when P5.06d starts:* kept beside it, or the fit alone recorded.
