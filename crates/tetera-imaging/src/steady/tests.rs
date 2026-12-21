@@ -23,8 +23,14 @@ struct Scene {
 impl Scene {
     fn new(w: usize, h: usize, seed: u64) -> Self {
         let mut state = seed;
-        let mut v: Vec<f32> = (0..w * h).map(|_| next(&mut state) as f32).collect();
-        // Box-blurred three times along each axis, 5 wide: blobs of a few pixels.
+        let v: Vec<f32> = (0..w * h).map(|_| next(&mut state) as f32).collect();
+        Self { w, h, v }.blurred()
+    }
+
+    /// Box-blurred three times along each axis, 5 wide, and scaled about 128 again: from noise,
+    /// blobs of a few pixels; then smoother, as tissue is at the frame's scale.
+    fn blurred(self) -> Self {
+        let Self { w, h, mut v } = self;
         for _ in 0..3 {
             let mut out = v.clone();
             for y in 0..h {
@@ -96,6 +102,15 @@ const JUMPING: Vibration = Vibration {
     amplitude: [1.0, 0.8],
     kappa: 1.7 / H as f64,
     step: 0.27,
+    lead: 0.25,
+};
+
+/// The virtual camera's live mode at 53 frames a second, the image at the frame's scale: under
+/// a cycle a frame, five and three pixels, crawling back.
+const WIDE: Vibration = Vibration {
+    amplitude: [5.0, 3.0],
+    kappa: 0.94 / H as f64,
+    step: -0.057,
     lead: 0.25,
 };
 
@@ -208,30 +223,43 @@ fn shown() -> Shown {
 
 #[test]
 fn a_vibration_is_found_steadied_then_straightened_crawling_or_jumping() {
-    let scene = Scene::new(W + 2 * M, H + 2 * M, 7);
-    let truth = truth(&scene);
-    for (name, vibration, channels) in [("crawling", CRAWLING, 1), ("jumping", JUMPING, 3)] {
+    let fine = Scene::new(W + 2 * M, H + 2 * M, 7);
+    // Smoother, its bands' shifts along y past `AGAIN` read long: registered again.
+    let smooth = Scene::new(W + 2 * M, H + 2 * M, 21).blurred();
+    for (name, vibration, channels, scene) in [
+        ("crawling", CRAWLING, 1, &fine),
+        ("jumping", JUMPING, 3, &fine),
+        // Under a cycle a frame.
+        ("wide", WIDE, 3, &smooth),
+    ] {
+        let truth = truth(scene);
         let mut steadier = Steadier::new();
         let mut states = Vec::new();
         let mut last: Option<Vec<f32>> = None;
         for i in 0..28 {
-            let raw = frame(&scene, &vibration, i, [0.0; 2], channels);
+            let raw = frame(scene, &vibration, i, [0.0; 2], channels);
             let steadied = steadier.steady(raw.clone(), shown());
             let m = steadied.measure;
             states.push(m.state);
             let out = plane(&steadied.image);
+            // Within 0.15 pixels, or a tenth of a wide vibration: under a cycle a frame, its
+            // sine and offset alike, the phasors the reference's ripple is found from scatter
+            // more, and the smoother scene registers less sharply.
+            let within = vibration.amplitude.map(|a| f64::max(0.15, 0.1 * a));
             if m.state == State::Straight && i >= 16 && i % 3 == 0 {
-                // Straight: the scene, its ripple and its offset gone, within 0.15 pixels.
+                // Straight: the scene, its ripple and its offset gone.
                 let left = worst(&shifts(&truth, &out));
                 let raw = worst(&shifts(&truth, &plane(&raw)));
                 assert!(
-                    left[0] < 0.15 && left[1] < 0.15,
+                    left[0] < within[0] && left[1] < within[1],
                     "{name} frame {i}: left {left:?}, raw {raw:?}"
                 );
-                // Its measure the vibration's, in the frame's pixels, within a tenth.
+                // Its measure the vibration's, in the frame's pixels, within a tenth; a wide
+                // one's within 4 %, its bands shifted far along y registered again.
+                let near = if name == "wide" { 0.04 } else { 0.1 };
                 for (axis, truth) in vibration.amplitude.iter().enumerate() {
                     assert!(
-                        (m.amplitude[axis] - truth).abs() < 0.1 * truth,
+                        (m.amplitude[axis] - truth).abs() < near * truth,
                         "{name} frame {i}: {m:?}"
                     );
                 }
@@ -243,7 +271,10 @@ fn a_vibration_is_found_steadied_then_straightened_crawling_or_jumping() {
                 );
                 // Still from frame to frame.
                 let moved = worst(&shifts(last.as_ref().unwrap(), &out));
-                assert!(moved[0] < 0.15 && moved[1] < 0.15, "{name} {i}: {moved:?}");
+                assert!(
+                    moved[0] < within[0] && moved[1] < within[1],
+                    "{name} {i}: {moved:?}"
+                );
             }
             if i >= 15 {
                 last = Some(out);
@@ -342,10 +373,40 @@ fn a_blank_field_and_a_moved_stage_pass_through_and_it_recovers() {
     let steadied = steadier.steady(blank.clone(), shown());
     assert_eq!(steadied.measure.state, State::Passed);
     assert_eq!(steadied.image, blank);
+    // And a field mostly blank, its top fifth the scene: still too few.
+    let run_on = run(&mut steadier, [0.0; 2], 12);
+    assert_eq!(run_on.last(), Some(&State::Straight), "{run_on:?}");
+    let mut mostly = frame(&scene, &JUMPING, 100, [0.0; 2], 1).into_data();
+    mostly[W * H / 5..].fill(90);
+    let mostly = Image::new(W as u32, H as u32, 1, mostly).unwrap();
+    assert_eq!(
+        steadier.steady(mostly, shown()).measure.state,
+        State::Passed
+    );
     // And back.
     let states = run(&mut steadier, [5.0, 0.0], 12);
     assert_eq!(states[0], State::Learning, "{states:?}");
     assert_eq!(states[1], State::Steady, "{states:?}");
+    assert_eq!(states.last(), Some(&State::Straight), "{states:?}");
+    // Its rows torn 2 pixels one way and the other in blocks of 32, as no vibration of the
+    // frequency found could: unlike the reference, though its offset, about the stage's 5
+    // pixels, is none.
+    let (one, other) = (
+        frame(&scene, &JUMPING, 200, [7.0, 0.0], 1),
+        frame(&scene, &JUMPING, 200, [3.0, 0.0], 1),
+    );
+    let torn: Vec<u8> = (0..W * H)
+        .map(|k| {
+            if (k / W / 32).is_multiple_of(2) {
+                one.data()[k]
+            } else {
+                other.data()[k]
+            }
+        })
+        .collect();
+    let torn = Image::new(W as u32, H as u32, 1, torn).unwrap();
+    assert_eq!(steadier.steady(torn, shown()).measure.state, State::Passed);
+    let states = run(&mut steadier, [5.0, 0.0], 12);
     assert_eq!(states.last(), Some(&State::Straight), "{states:?}");
     // Another scene altogether: unlike the reference.
     let other = Scene::new(W + 2 * M, H + 2 * M, 99);
