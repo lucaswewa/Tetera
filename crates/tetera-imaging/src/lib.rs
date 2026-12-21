@@ -62,6 +62,7 @@ pub mod pattern;
 pub mod psf;
 pub mod register;
 pub mod resize;
+pub mod steady;
 
 pub use bayer::BinMode;
 pub use colour::{Colour, ColourCorrection};
