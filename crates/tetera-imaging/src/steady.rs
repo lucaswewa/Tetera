@@ -24,7 +24,7 @@
 //! [`STILL`] moves nothing, so a still image isn't blurred.
 
 use crate::image::Image;
-use crate::register::{Correlation, Correlator};
+use crate::register::{Correlator, Spectrum};
 use rayon::prelude::*;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -46,11 +46,25 @@ pub const LEAST_BAND: usize = 24;
 /// The least peak ratio for a band's shift to count.
 pub const RATIO: f64 = 1.5;
 /// The frame's offset against the reference, image pixels, past which it is taken to have
-/// moved.
+/// moved: the fit's constant, what the sine doesn't explain. Not the bands' mean shift: with
+/// few cycles across them, the vibration alone moves that by pixels (P5.06c).
 pub const MOVED: f64 = 2.0;
 /// The fit's rms residual, image pixels, past which the frame is taken to be unlike the
 /// reference. On the camera's frames the bands' shifts scatter 0.1 to 0.25 pixels about it.
 pub const UNLIKE: f64 = 1.0;
+/// A band shifted this far or further, image pixels, along y, is registered again against the
+/// reference cut that many whole pixels over: phase correlation's window takes a thin band's
+/// shift along its height short, the more the further it is (P5.06c). Along its width, 30 or
+/// more times its height, the window's loss is too little to matter.
+pub const AGAIN: f64 = 2.0;
+/// The most bands a fit leaves out as far off the rest: a band of blank glass, or of little
+/// else, can register to a wrong peak that still stands out (P5.06c).
+pub const OUTLIERS: usize = 2;
+/// How far off the rest a band is left out: past this, image pixels, from the fit made
+/// without it, and past [`OUTLIER_TIMES`] that fit's rms residual.
+pub const OUTLIER: f64 = 1.0;
+/// See [`OUTLIER`].
+pub const OUTLIER_TIMES: f64 = 3.0;
 /// A displacement, image pixels, under which nothing is moved.
 pub const STILL: f64 = 0.1;
 /// Frames whose bands the frequency is found from.
@@ -192,6 +206,8 @@ type Banded = (Vec<Band>, Shown);
 /// The reference: its grey, and its bands' gain along x and y.
 struct Reference {
     grey: Vec<f32>,
+    /// Its bands' spectra, each transformed once; none for a band too small to register.
+    spectra: Vec<Option<Spectrum>>,
     gain: [f64; 2],
 }
 
@@ -210,14 +226,19 @@ impl Reference {
                 *v = (at(left, up) + at(x, up) + at(left, y) + at(x, y)) / 4.0;
             }
         });
-        let bands = layout.bands(&grey, &moved, w);
+        let spectra = layout.spectra(&grey, w);
+        let bands = layout.bands(&spectra, &moved, w);
         let gain = |b: &Band, axis: usize| {
             let g = b.shift[axis] / CALIBRATION;
             (b.counts && (GAINS[0]..=GAINS[1]).contains(&g)).then_some(g)
         };
         let gain =
             [0, 1].map(|axis| median(bands.iter().filter_map(|b| gain(b, axis))).unwrap_or(1.0));
-        Self { grey, gain }
+        Self {
+            grey,
+            spectra,
+            gain,
+        }
     }
 }
 
@@ -312,16 +333,20 @@ impl Steadier {
             return as_came(image, State::Passed);
         };
         grey(image.data(), w, channels, &mut self.grey);
+
         let Some(reference) = self.reference.as_ref() else {
             let grey = std::mem::take(&mut self.grey);
             self.reference = Some(Reference::new(grey, w, h, &layout));
             return as_came(image, State::Learning);
         };
-        let mut bands = layout.bands(&reference.grey, &self.grey, w);
+        let mut bands = layout.bands(&reference.spectra, &self.grey, w);
+
         let gain = reference.gain;
         for b in &mut bands {
             b.shift = [b.shift[0] / gain[0], b.shift[1] / gain[1]];
         }
+        layout.again(&reference.grey, &self.grey, (w, h), &mut bands, gain);
+
         let counted = bands.iter().filter(|b| b.counts).count();
         if counted * 3 < layout.n {
             self.reset();
@@ -330,10 +355,10 @@ impl Steadier {
         // The frequency: found from the first frames, then followed.
         let kappa = match (self.kappa, self.evidence.as_mut()) {
             (Some(_), Some((found, evidence))) => {
-                let near = powers(&[(bands.clone(), shown)], around(*found));
+                let near = fits(&[(bands.clone(), shown)], around(*found));
                 if near.len() == evidence.len() {
-                    for (e, (_, amplitude)) in evidence.iter_mut().zip(&near) {
-                        *e += (amplitude * amplitude - *e) * EVIDENCE;
+                    for (e, fit) in evidence.iter_mut().zip(&near) {
+                        *e += (-fit.residual * fit.residual - *e) * EVIDENCE;
                     }
                 }
                 let k = peak(*found, evidence);
@@ -350,21 +375,18 @@ impl Steadier {
                     return as_came(image, State::Learning);
                 }
                 let frames: Vec<Banded> = self.recent.iter().cloned().collect();
-                let searched = powers(&frames, candidates(span, layout.n));
-                let Some(k) = found(&searched, spread(&frames)) else {
+                let searched = fits(&frames, candidates(span, layout.n));
+                let Some(k) = found(&searched) else {
                     return as_came(image, State::Learning);
                 };
-                // Refined within a step, then followed within [`FOLLOW`] of it.
+                // Refined within a step, then followed within [`FOLLOW`] of it, the evidence
+                // each frequency's residual's square, less.
                 let fine = (-STEPS..=STEPS)
                     .map(|i| k * (1.0 + STEP / span / k * f64::from(i) / f64::from(STEPS)));
-                let fine = powers(&frames, fine);
-                let k = fine
-                    .iter()
-                    .max_by(|a, b| a.1.total_cmp(&b.1))
-                    .map_or(k, |p| p.0);
-                let evidence = powers(&frames, around(k))
+                let k = best(&fits(&frames, fine)).map_or(k, |(_, fit)| fit.kappa);
+                let evidence = fits(&frames, around(k))
                     .into_iter()
-                    .map(|(_, amplitude)| amplitude * amplitude)
+                    .map(|fit| -fit.residual * fit.residual)
                     .collect();
                 self.evidence = Some((k, evidence));
                 self.kappa = Some(k);
@@ -373,7 +395,7 @@ impl Steadier {
             }
         };
         let Some(fit) =
-            Fit::of(&bands, &shown, kappa).filter(|f| f.offset() <= MOVED && f.rms <= UNLIKE)
+            Fit::of(&bands, &shown, kappa, true).filter(|f| f.offset() <= MOVED && f.rms <= UNLIKE)
         else {
             self.reset();
             return as_came(image, State::Passed);
@@ -423,9 +445,7 @@ impl Steadier {
             let phase = TAU * kappa * shown.row(y as f64);
             moved.map(|[c, a, b]| c + a * phase.sin() + b * phase.cos())
         };
-        warp(image.data(), w, h, channels, by, &mut out, |o, v| {
-            *o = v.round().clamp(0.0, 255.0) as u8;
-        });
+        warp(image.data(), w, h, channels, by, &mut out);
         let (width, height, depth) = (image.width(), image.height(), image.channels());
         self.spare = image.into_data();
         Steadied {
@@ -466,20 +486,39 @@ impl Layout {
         (self.n * self.height) as f64
     }
 
-    /// Each band of `grey` registered against `reference`'s, rows `w` wide, the bands across
-    /// the cores and each on its thread.
-    fn bands(&self, reference: &[f32], grey: &[f32], w: usize) -> Vec<Band> {
-        let cut = |plane: &[f32], y0: usize| -> Vec<f32> {
-            (y0..y0 + self.height)
-                .flat_map(|y| &plane[y * w + self.left..y * w + self.left + self.width])
-                .copied()
-                .collect()
-        };
+    /// The band `width` × `height` of `plane`, rows `w` wide, from (`x0`, `y0`).
+    fn cut(&self, plane: &[f32], w: usize, x0: usize, y0: usize) -> Vec<f32> {
+        (y0..y0 + self.height)
+            .flat_map(|y| &plane[y * w + x0..y * w + x0 + self.width])
+            .copied()
+            .collect()
+    }
+
+    /// Each band of `grey`'s spectrum, rows `w` wide, the bands across the cores.
+    fn spectra(&self, grey: &[f32], w: usize) -> Vec<Option<Spectrum>> {
+        (0..self.n)
+            .into_par_iter()
+            .map(|i| {
+                let band = self.cut(grey, w, self.left, self.top + i * self.height);
+                correlating(self.width, self.height, |c| c.spectrum(&band)).ok()
+            })
+            .collect()
+    }
+
+    /// Each band of `grey` registered against the reference's, whose `spectra` they are, rows
+    /// `w` wide, the bands across the cores and each on its thread.
+    fn bands(&self, spectra: &[Option<Spectrum>], grey: &[f32], w: usize) -> Vec<Band> {
         (0..self.n)
             .into_par_iter()
             .map(|i| {
                 let y0 = self.top + i * self.height;
-                let c = correlated(self.width, self.height, &cut(reference, y0), &cut(grey, y0));
+                let band = self.cut(grey, w, self.left, y0);
+                let c = match spectra.get(i) {
+                    Some(Some(first)) => correlating(self.width, self.height, |c| {
+                        c.correlate_spectrum(first, &band)
+                    }),
+                    _ => Err(tetera_core::Error::invalid_argument("no spectrum")),
+                };
                 Band {
                     y: y0 as f64 + (self.height as f64 - 1.0) / 2.0,
                     height: self.height,
@@ -490,6 +529,48 @@ impl Layout {
             })
             .collect()
     }
+
+    /// Each counted band of `bands`, its shift [`AGAIN`] or more along y, registered
+    /// again against the reference cut its shift's whole pixels over, `h` rows tall, the
+    /// remainder divided by `gain`; one the second registration doesn't count keeps its first.
+    fn again(
+        &self,
+        reference: &[f32],
+        grey: &[f32],
+        (w, h): (usize, usize),
+        bands: &mut [Band],
+        gain: [f64; 2],
+    ) {
+        bands.par_iter_mut().enumerate().for_each(|(i, b)| {
+            if !b.counts || b.shift[1].abs() < AGAIN {
+                return;
+            }
+            let reach = MARGIN as f64;
+            let whole = b.shift.map(|s| s.round().clamp(-reach, reach));
+            let y0 = self.top + i * self.height;
+            // The reference's band where the frame's content came from.
+            let (Some(x), Some(y)) = (
+                self.left.checked_add_signed(-(whole[0] as isize)),
+                y0.checked_add_signed(-(whole[1] as isize)),
+            ) else {
+                return;
+            };
+            if x + self.width > w || y + self.height > h {
+                return;
+            }
+            let (first, second) = (
+                self.cut(reference, w, x, y),
+                self.cut(grey, w, self.left, y0),
+            );
+            let c = correlating(self.width, self.height, |c| c.correlate(&first, &second));
+            if let Some(c) = c
+                .ok()
+                .filter(|c| c.ratio >= RATIO && c.shift.iter().all(|v| v.is_finite()))
+            {
+                b.shift = [0, 1].map(|axis| whole[axis] + c.shift[axis] / gain[axis]);
+            }
+        });
+    }
 }
 
 thread_local! {
@@ -498,13 +579,12 @@ thread_local! {
         RefCell::new(HashMap::new());
 }
 
-/// `second` against `first`, `w` × `h`, by this thread's correlator of that size.
-fn correlated(
+/// `then` with this thread's correlator of planes `w` × `h`.
+fn correlating<T>(
     w: usize,
     h: usize,
-    first: &[f32],
-    second: &[f32],
-) -> tetera_core::Result<Correlation> {
+    then: impl FnOnce(&mut Correlator) -> tetera_core::Result<T>,
+) -> tetera_core::Result<T> {
     CORRELATORS.with(|cell| {
         let mut map = cell.borrow_mut();
         if map.len() >= 4 && !map.contains_key(&(w, h)) {
@@ -513,9 +593,7 @@ fn correlated(
         if let std::collections::hash_map::Entry::Vacant(e) = map.entry((w, h)) {
             e.insert(Correlator::new(w, h)?);
         }
-        map.get_mut(&(w, h))
-            .expect("inserted above")
-            .correlate(first, second)
+        then(map.get_mut(&(w, h)).expect("inserted above"))
     })
 }
 
@@ -534,17 +612,24 @@ fn smooth(n: usize) -> usize {
     best
 }
 
-/// A frame's fit: along x and y, `[c, a, b]`, image pixels, and the rms left.
+/// A frame's fit: along x and y, `[c, a, b]`, image pixels; over the bands it kept, the rms
+/// left and their shifts' spread about their mean, both axes together, and that mean.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Fit {
     axes: [[f64; 3]; 2],
     rms: f64,
+    spread: f64,
+    mean: [f64; 2],
 }
 
 impl Fit {
     /// The bands' fit at `kappa`, if they determine one. A band's shift is its rows' shifts
-    /// averaged, so a sine's along them is less than at its centre: by [`averaged`].
-    fn of(bands: &[Band], shown: &Shown, kappa: f64) -> Option<Self> {
+    /// averaged, so a sine's along them is less than at its centre: by [`averaged`]. When
+    /// `sifted`, the band furthest off the fit made without it is left out while it is past
+    /// [`OUTLIER`] and [`OUTLIER_TIMES`] that fit's rms, up to [`OUTLIERS`] of them, so long as
+    /// six are kept. Not in the frequency's search: a wrong frequency would leave out the bands
+    /// it fits worst.
+    fn of(bands: &[Band], shown: &Shown, kappa: f64, sifted: bool) -> Option<Self> {
         let mut attenuation = (0, 1.0);
         let rows: Vec<[f64; 3]> = bands
             .iter()
@@ -557,25 +642,57 @@ impl Fit {
                 [1.0, a * phase.sin(), a * phase.cos()]
             })
             .collect();
-        let [Some(x), Some(y)] = [0, 1].map(|axis| solve(bands, &rows, axis)) else {
-            return None;
-        };
-        let axes = [x, y];
-        let (mut sum, mut n) = (0.0, 0.0f64);
-        for (b, r) in bands.iter().zip(&rows).filter(|(b, _)| b.counts) {
-            for (axis, p) in axes.iter().enumerate() {
-                let model: f64 = r.iter().zip(p).map(|(r, p)| r * p).sum();
-                sum += (b.shift[axis] - model).powi(2);
+        let mut kept: Vec<bool> = bands.iter().map(|b| b.counts).collect();
+        let mut axes = fitted(bands, &rows, &kept)?;
+        for _ in 0..if sifted { OUTLIERS } else { 0 } {
+            if kept.iter().filter(|k| **k).count() <= 6 {
+                break;
             }
-            n += 1.0;
+            // Each kept band against the fit without it: the one furthest off, and that fit.
+            let counted: Vec<usize> = (0..bands.len()).filter(|i| kept[*i]).collect();
+            let Some((worst, far, without)) = counted
+                .into_iter()
+                .filter_map(|i| {
+                    kept[i] = false;
+                    let without = fitted(bands, &rows, &kept);
+                    kept[i] = true;
+                    let without = without?;
+                    Some((i, off(&bands[i], &rows[i], &without).sqrt(), without))
+                })
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+            else {
+                break;
+            };
+            kept[worst] = false;
+            let rest = left(bands, &rows, &kept, &without).0;
+            if far > OUTLIER && far > OUTLIER_TIMES * rest {
+                axes = without;
+            } else {
+                kept[worst] = true;
+                break;
+            }
         }
+        let (rms, n) = left(bands, &rows, &kept, &axes);
+        let shifts = || {
+            bands
+                .iter()
+                .zip(&kept)
+                .filter(|(_, k)| **k)
+                .map(|(b, _)| b.shift)
+        };
+        let mean = [0, 1].map(|axis| shifts().map(|s| s[axis]).sum::<f64>() / n);
+        let spread = shifts()
+            .map(|s| (s[0] - mean[0]).powi(2) + (s[1] - mean[1]).powi(2))
+            .sum::<f64>();
         Some(Self {
             axes,
-            rms: (sum / n.max(1.0)).sqrt(),
+            rms,
+            spread: (spread / n).sqrt(),
+            mean,
         })
     }
 
-    /// The offset's size.
+    /// The frame's offset's size: the fit's constant's.
     fn offset(&self) -> f64 {
         self.axes[0][0].hypot(self.axes[1][0])
     }
@@ -596,11 +713,42 @@ fn averaged(height: usize, cycles: f64) -> f64 {
     sum / weights
 }
 
-/// `[c, a, b]` by least squares over the bands that count, along `axis`.
-fn solve(bands: &[Band], rows: &[[f64; 3]], axis: usize) -> Option<[f64; 3]> {
+/// Along x and y, `[c, a, b]` by least squares over the bands `kept`.
+fn fitted(bands: &[Band], rows: &[[f64; 3]], kept: &[bool]) -> Option<[[f64; 3]; 2]> {
+    let [Some(x), Some(y)] = [0, 1].map(|axis| solve(bands, rows, kept, axis)) else {
+        return None;
+    };
+    Some([x, y])
+}
+
+/// A band's residual's square against `axes`, both axes together.
+fn off(band: &Band, row: &[f64; 3], axes: &[[f64; 3]; 2]) -> f64 {
+    (0..2)
+        .map(|axis| {
+            let model: f64 = row.iter().zip(&axes[axis]).map(|(r, p)| r * p).sum();
+            (band.shift[axis] - model).powi(2)
+        })
+        .sum()
+}
+
+/// The rms residual of the bands `kept` against `axes`, both axes together, and how many.
+fn left(bands: &[Band], rows: &[[f64; 3]], kept: &[bool], axes: &[[f64; 3]; 2]) -> (f64, f64) {
+    let (sum, n) = bands
+        .iter()
+        .zip(rows)
+        .zip(kept)
+        .filter(|(_, k)| **k)
+        .fold((0.0, 0.0), |(sum, n), ((b, r), _)| {
+            (sum + off(b, r, axes), n + 1.0)
+        });
+    ((sum / f64::max(n, 1.0)).sqrt(), f64::max(n, 1.0))
+}
+
+/// `[c, a, b]` by least squares over the bands `kept`, along `axis`.
+fn solve(bands: &[Band], rows: &[[f64; 3]], kept: &[bool], axis: usize) -> Option<[f64; 3]> {
     let mut ata = [[0.0; 3]; 3];
     let mut atb = [0.0; 3];
-    for (b, r) in bands.iter().zip(rows).filter(|(b, _)| b.counts) {
+    for ((b, r), _) in bands.iter().zip(rows).zip(kept).filter(|(_, k)| **k) {
         for i in 0..3 {
             atb[i] += r[i] * b.shift[axis];
             for j in 0..3 {
@@ -647,52 +795,57 @@ fn candidates(span: f64, n: usize) -> impl Iterator<Item = f64> {
         .map(move |cycles| cycles / span)
 }
 
-/// Each of `candidates`, cycles a frame row, with its fits' sine amplitude over `frames`, rms
-/// over the frames and the axes, image pixels.
-fn powers(frames: &[Banded], candidates: impl Iterator<Item = f64>) -> Vec<(f64, f64)> {
+/// How well a frequency fits frames: its sine's amplitude, rms over the frames and the axes;
+/// what the fits leave, and the shifts' spread about their means, each rms over the frames and
+/// the bands kept, both axes together; image pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Fitted {
+    kappa: f64,
+    amplitude: f64,
+    residual: f64,
+    spread: f64,
+}
+
+/// Each of `candidates`, cycles a frame row, as it fits `frames`. The least residual marks the
+/// frequency, not the greatest amplitude: with few cycles across the bands, the sine and the
+/// offset are nearly alike, and a frequency too low fits them with a sine far larger than the
+/// vibration's (P5.06c).
+fn fits(frames: &[Banded], candidates: impl Iterator<Item = f64>) -> Vec<Fitted> {
     candidates
-        .filter_map(|k| {
-            let (mut power, mut n) = (0.0, 0usize);
+        .filter_map(|kappa| {
+            let (mut power, mut left, mut spread, mut n) = (0.0, 0.0, 0.0, 0usize);
             for (bands, shown) in frames {
-                let fit = Fit::of(bands, shown, k)?;
+                let fit = Fit::of(bands, shown, kappa, false)?;
                 power += fit.axes.iter().map(|[_, a, b]| a * a + b * b).sum::<f64>();
-                n += 2;
+                left += fit.rms * fit.rms;
+                spread += fit.spread * fit.spread;
+                n += 1;
             }
-            (n > 0).then(|| (k, (power / n as f64).sqrt()))
+            (n > 0).then(|| Fitted {
+                kappa,
+                amplitude: (power / (2 * n) as f64).sqrt(),
+                residual: (left / n as f64).sqrt(),
+                spread: (spread / n as f64).sqrt(),
+            })
         })
         .collect()
 }
 
-/// The bands' shifts' spread about each frame's mean along each axis, rms over the frames and
-/// the axes, image pixels.
-fn spread(frames: &[Banded]) -> f64 {
-    let (mut sum, mut n) = (0.0, 0usize);
-    for (bands, _) in frames {
-        let counted: Vec<&Band> = bands.iter().filter(|b| b.counts).collect();
-        for axis in 0..2 {
-            let mean =
-                counted.iter().map(|b| b.shift[axis]).sum::<f64>() / counted.len().max(1) as f64;
-            sum += counted
-                .iter()
-                .map(|b| (b.shift[axis] - mean).powi(2))
-                .sum::<f64>()
-                / counted.len().max(1) as f64;
-            n += 1;
-        }
-    }
-    (sum / n.max(1) as f64).sqrt()
+/// The best fit of `fits`, the one that leaves the least, and where it is among them.
+fn best(fits: &[Fitted]) -> Option<(usize, Fitted)> {
+    fits.iter()
+        .copied()
+        .enumerate()
+        .min_by(|a, b| a.1.residual.total_cmp(&b.1.residual))
 }
 
-/// The frequency of the search's clear peak: at least [`FOUND`], not at the search's lowest,
-/// where a skew's power is, and its sine half the shifts' variance or more, the shifts
-/// `spread` about their means. A sine of amplitude `A` has a variance of `A² / 2`.
-fn found(powers: &[(f64, f64)], spread: f64) -> Option<f64> {
-    let (i, &(k, amplitude)) = powers
-        .iter()
-        .enumerate()
-        .max_by(|a, b| a.1.1.total_cmp(&b.1.1))?;
-    (i > 0 && amplitude >= FOUND && amplitude * amplitude / 2.0 >= 0.5 * spread * spread)
-        .then_some(k)
+/// The frequency of the search's clear best fit: not at the search's lowest, as a vibration
+/// slower still, or a skew, would fit best there; its sine at least [`FOUND`]; and explaining
+/// half the shifts' variance about their means or more.
+fn found(fits: &[Fitted]) -> Option<f64> {
+    let (i, fit) = best(fits)?;
+    (i > 0 && fit.amplitude >= FOUND && fit.residual <= fit.spread * 0.5f64.sqrt())
+        .then_some(fit.kappa)
 }
 
 /// The frequencies the evidence is kept for about `found`: [`STEPS`] either side, to
@@ -819,23 +972,30 @@ fn circle(points: &[(f64, f64)]) -> Option<((f64, f64), f64)> {
 /// An image's grey into `out`: `(R + 2G + B) / 4` of three channels or more, else its first;
 /// rows `w` wide.
 fn grey(data: &[u8], w: usize, channels: usize, out: &mut Vec<f32>) {
+    // Blocks of rows: a row's work is too little to hand a thread.
+    const ROWS: usize = 32;
     out.resize(data.len() / channels, 0.0);
-    out.par_chunks_mut(w.max(1))
-        .zip(data.par_chunks(w.max(1) * channels))
-        .for_each(|(out, row)| {
-            for (o, p) in out.iter_mut().zip(row.chunks_exact(channels)) {
-                *o = match p {
-                    [r, g, b, ..] => (f32::from(*r) + 2.0 * f32::from(*g) + f32::from(*b)) / 4.0,
-                    [v, ..] => f32::from(*v),
-                    [] => 0.0,
-                };
+    out.par_chunks_mut(w.max(1) * ROWS)
+        .zip(data.par_chunks(w.max(1) * channels * ROWS))
+        .for_each(|(out, rows)| match channels {
+            3.. => {
+                for (o, p) in out.iter_mut().zip(rows.chunks_exact(channels)) {
+                    let sum = u16::from(p[0]) + 2 * u16::from(p[1]) + u16::from(p[2]);
+                    *o = f32::from(sum) * 0.25;
+                }
+            }
+            _ => {
+                for (o, p) in out.iter_mut().zip(rows.chunks_exact(channels.max(1))) {
+                    *o = f32::from(p[0]);
+                }
             }
         });
 }
 
 /// `data`, `w` × `h` of `channels`, each row `y` moved back by `by(y)`, `[dₓ, d_y]`:
-/// `in(x + dₓ, y + d_y)` bilinearly, the edges clamped, put into `out`'s by `put`. A row's
-/// shift is the same along it, so its fractions are too.
+/// `in(x + dₓ, y + d_y)` bilinearly, the edges clamped, into `out`. A row's shift is the same
+/// along it, so its weights are too: in 256ths, a sixth of a percent of a pixel at most from
+/// the shift's own, so the sums are whole numbers.
 fn warp(
     data: &[u8],
     w: usize,
@@ -843,7 +1003,6 @@ fn warp(
     channels: usize,
     by: impl Fn(usize) -> [f64; 2] + Sync,
     out: &mut [u8],
-    put: impl Fn(&mut u8, f32) + Sync,
 ) {
     let row_len = w * channels;
     out.par_chunks_mut(row_len)
@@ -853,19 +1012,18 @@ fn warp(
             let sy = (y as f64 + dy).clamp(0.0, (h - 1) as f64);
             let y0 = sy.floor() as usize;
             let y1 = (y0 + 1).min(h - 1);
-            let fy = (sy - y0 as f64) as f32;
+            let wy = ((sy - y0 as f64) * 256.0).round() as u32;
             let (r0, r1) = (
                 &data[y0 * row_len..][..row_len],
                 &data[y1 * row_len..][..row_len],
             );
             let ix = dx.floor();
-            let fx = (dx - ix) as f32;
+            let wx = ((dx - ix) * 256.0).round() as u32;
             let ix = ix as i64;
             let mix = |a0: u8, a1: u8, b0: u8, b1: u8| {
-                let [a0, a1, b0, b1] = [a0, a1, b0, b1].map(f32::from);
-                let top = a0 + (a1 - a0) * fx;
-                let bottom = b0 + (b1 - b0) * fx;
-                top + (bottom - top) * fy
+                let top = u32::from(a0) * (256 - wx) + u32::from(a1) * wx;
+                let bottom = u32::from(b0) * (256 - wx) + u32::from(b1) * wx;
+                ((top * (256 - wy) + bottom * wy + (1 << 15)) >> 16) as u8
             };
             // The columns whose neighbours are both inside, unclamped: `lo..hi`.
             let lo = (-ix).clamp(0, w as i64) as usize;
@@ -874,13 +1032,12 @@ fn warp(
             for x in (0..lo).chain(hi..w) {
                 let (x0, x1) = (column(x as i64 + ix), column(x as i64 + ix + 1));
                 for c in 0..channels {
-                    let v = mix(
+                    row[x * channels + c] = mix(
                         r0[x0 * channels + c],
                         r0[x1 * channels + c],
                         r1[x0 * channels + c],
                         r1[x1 * channels + c],
                     );
-                    put(&mut row[x * channels + c], v);
                 }
             }
             if hi > lo {
@@ -890,7 +1047,7 @@ fn warp(
                 let (b0, b1) = (&r1[from..][..n], &r1[from + channels..][..n]);
                 let outs = &mut row[lo * channels..hi * channels];
                 for (k, o) in outs.iter_mut().enumerate() {
-                    put(o, mix(a0[k], a1[k], b0[k], b1[k]));
+                    *o = mix(a0[k], a1[k], b0[k], b1[k]);
                 }
             }
         });

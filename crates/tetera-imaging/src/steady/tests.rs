@@ -453,33 +453,105 @@ fn the_evidences_peak_is_found_between_its_steps() {
     let rising: Vec<f64> = (0..evidence.len()).map(|i| i as f64).collect();
     assert!((peak(about, &rising) - about * (1.0 + FOLLOW)).abs() < 1e-12);
     assert_eq!(peak(about, &[]), about);
-    // A clear peak is found, not one at the search's lowest, nor a small one, nor one that
-    // explains less than half the shifts' variance.
-    let mut powers: Vec<(f64, f64)> = (0..50).map(|i| (f64::from(i), 0.1)).collect();
-    powers[20].1 = 0.5;
-    assert_eq!(found(&powers, 0.5), Some(20.0));
-    assert_eq!(found(&powers, 0.51), None);
-    powers[20].1 = 0.2;
-    assert_eq!(found(&powers, 0.1), None);
-    powers[20].1 = 0.5;
-    powers[0].1 = 0.9;
-    assert_eq!(found(&powers, 0.1), None);
-    // The spread: each frame's and axis's about its mean.
-    let band = |shift: [f64; 2], counts: bool| Band {
-        y: 0.0,
-        height: 24,
-        shift,
-        counts,
+    // The clear best fit is found, the one that leaves the least: not one at the search's
+    // lowest, nor a small one, nor one that explains less than half the shifts' variance.
+    let mut fits: Vec<Fitted> = (0..50)
+        .map(|i| Fitted {
+            kappa: f64::from(i),
+            amplitude: 0.5,
+            residual: 1.0,
+            spread: 1.0,
+        })
+        .collect();
+    fits[20].residual = 0.5;
+    fits[21].amplitude = 3.0;
+    fits[20].spread = 0.5 * 2f64.sqrt();
+    assert_eq!(found(&fits), Some(20.0));
+    fits[20].spread = 0.7;
+    assert_eq!(found(&fits), None);
+    fits[20].spread = 1.0;
+    fits[20].amplitude = 0.2;
+    assert_eq!(found(&fits), None);
+    fits[20].amplitude = 0.5;
+    fits[0].residual = 0.4;
+    assert_eq!(found(&fits), None);
+    assert_eq!(best(&fits), Some((0, fits[0])));
+    assert_eq!(best(&[]), None);
+}
+
+#[test]
+fn a_fit_leaves_out_up_to_two_bands_far_off_the_rest_and_keeps_six() {
+    // Ten bands on a sine of 2 pixels along x and 1 along y, a cycle across them, each a hair
+    // off it, and one not counted.
+    let shown = shown();
+    let kappa = 1.0 / 400.0;
+    let truth = |y: f64| {
+        let phase = TAU * kappa * shown.row(y);
+        [0.5 + 2.0 * phase.sin(), -0.25 + phase.cos()]
     };
-    let frames = vec![(
-        vec![
-            band([1.0, 5.0], true),
-            band([3.0, 5.0], true),
-            band([99.0, 99.0], false),
-        ],
-        shown(),
-    )];
-    assert!((spread(&frames) - 0.5f64.sqrt()).abs() < 1e-12);
+    let mut bands: Vec<Band> = (0..10)
+        .map(|i| {
+            let y = 20.0 + 40.0 * f64::from(i);
+            let hair = if i % 2 == 0 { 0.02 } else { -0.02 };
+            let [x, y_] = truth(y);
+            Band {
+                y,
+                height: 24,
+                shift: [x + hair, y_ - hair],
+                counts: i != 3,
+            }
+        })
+        .collect();
+    bands[3].shift = [99.0, 99.0];
+    let fit = |bands: &[Band]| Fit::of(bands, &shown, kappa, true).unwrap();
+    let clean = fit(&bands);
+    assert!(clean.rms < 0.05, "{clean:?}");
+    assert!(
+        (clean.offset() - 0.5f64.hypot(0.25)).abs() < 0.05,
+        "{clean:?}"
+    );
+    // Two far off: both left out, the fit as clean, the mean and spread the rest's.
+    let mut off = bands.clone();
+    off[7].shift[0] += 15.0;
+    off[9].shift[1] -= 3.0;
+    let kept = fit(&off);
+    assert!(kept.rms < 0.05, "{kept:?}");
+    for axis in 0..2 {
+        for p in 0..3 {
+            assert!(
+                (kept.axes[axis][p] - clean.axes[axis][p]).abs() < 0.05,
+                "{kept:?}"
+            );
+        }
+    }
+    let rest: Vec<[f64; 2]> = [0, 1, 2, 4, 5, 6, 8].map(|i| bands[i].shift).to_vec();
+    let mean = [0, 1].map(|a| rest.iter().map(|s| s[a]).sum::<f64>() / 7.0);
+    let spread = (rest
+        .iter()
+        .map(|s| (s[0] - mean[0]).powi(2) + (s[1] - mean[1]).powi(2))
+        .sum::<f64>()
+        / 7.0)
+        .sqrt();
+    assert!((kept.mean[0] - mean[0]).abs() < 1e-12 && (kept.mean[1] - mean[1]).abs() < 1e-12);
+    assert!((kept.spread - spread).abs() < 1e-12);
+    // Not sifted, as the frequency's search fits, none is left out.
+    assert!(Fit::of(&off, &shown, kappa, false).unwrap().rms > 1.0);
+    // A third far off is kept: the fit shows it.
+    off[1].shift[0] -= 9.0;
+    assert!(fit(&off).rms > 0.3, "{:?}", fit(&off));
+    // One off by less than a pixel, or not three times the rest, is kept.
+    let mut near = bands.clone();
+    near[5].shift[0] += 0.9;
+    assert!(fit(&near).rms > 0.1);
+    // With seven counted, one is left out; with six, none.
+    let mut few = bands.clone();
+    for b in &mut few[..2] {
+        b.counts = false;
+    }
+    few[9].shift[0] += 15.0;
+    assert!(fit(&few).rms < 0.05);
+    few[8].counts = false;
+    assert!(fit(&few).rms > 0.3, "{:?}", fit(&few));
 }
 
 #[test]
@@ -532,24 +604,23 @@ fn the_warp_moves_each_row_back_by_its_shift_bilinearly() {
         .map(|k| ((k / 3) % w * 10 + (k / 3 / w) * 2 + k % 3) as u8)
         .collect();
     let mut out = vec![0u8; data.len()];
-    let put = |o: &mut u8, v: f32| *o = v.round() as u8;
     let at = |d: &[u8], x: usize, y: usize, c: usize| d[(y * w + x) * 3 + c];
     // Row y moved by 1.5 along x and 1 along y.
-    warp(&data, w, h, 3, |_| [1.5, 1.0], &mut out, put);
+    warp(&data, w, h, 3, |_| [1.5, 1.0], &mut out);
     // Inside: the next row's, a column and a half on.
     assert_eq!(at(&out, 4, 2, 1), ((5 * 10 + 6 * 10) / 2 + 3 * 2 + 1) as u8);
     // The right edge clamped to the last column; the last row clamped to itself.
     assert_eq!(at(&out, 19, 2, 0), at(&data, 19, 3, 0));
     assert_eq!(at(&out, 4, 5, 2), ((5 * 10 + 6 * 10) / 2 + 5 * 2 + 2) as u8);
     // Moved the other way, each row its own: the left edge clamped to the first column.
-    warp(&data, w, h, 3, |y| [-2.0, y as f64 * 0.0], &mut out, put);
+    warp(&data, w, h, 3, |y| [-2.0, y as f64 * 0.0], &mut out);
     assert_eq!(at(&out, 1, 1, 0), at(&data, 0, 1, 0));
     assert_eq!(at(&out, 7, 1, 0), at(&data, 5, 1, 0));
     // A quarter of a row up.
-    warp(&data, w, h, 3, |_| [0.0, -0.25], &mut out, put);
+    warp(&data, w, h, 3, |_| [0.0, -0.25], &mut out);
     assert_eq!(at(&out, 3, 4, 0), (30.0f32 + 8.0 - 0.5).round() as u8);
     // No shift: as it was.
-    warp(&data, w, h, 3, |_| [0.0, 0.0], &mut out, put);
+    warp(&data, w, h, 3, |_| [0.0, 0.0], &mut out);
     assert_eq!(out, data);
 }
 
