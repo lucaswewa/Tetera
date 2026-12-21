@@ -8,12 +8,16 @@ use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 use tetera_core::{Error, Rect, Result, Timestamp};
+use tetera_imaging::steady::{Measure, State};
 
 /// A frame message's first four bytes.
 pub const MAGIC: [u8; 4] = *b"TPV1";
 
 /// The header's length, bytes.
-pub const HEADER_LEN: usize = 96;
+pub const HEADER_LEN: usize = 112;
+
+/// The header's length with what a frame shows, before its steadying (P4.05b to P5.06b).
+pub const SHOWN_HEADER_LEN: usize = 96;
 
 /// The first header's length, without the latency: a reader takes any from this one up.
 pub const FIRST_HEADER_LEN: usize = 64;
@@ -41,7 +45,7 @@ pub struct Shown {
 }
 
 /// A frame message's header (ADR-0019).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Header {
     /// The frame's sequence number.
     pub seq: u64,
@@ -67,6 +71,9 @@ pub struct Header {
     pub latency_us: Option<u32>,
     /// What it shows; `None` from a header before P4.05b's.
     pub shown: Option<Shown>,
+    /// What the steadier measured of it and did, its amplitudes and frequency to an `f32`'s
+    /// precision; `None` from a header before P5.06c's.
+    pub steady: Option<Measure>,
 }
 
 impl Header {
@@ -101,12 +108,19 @@ impl Header {
         for value in shown {
             m.extend_from_slice(&value.to_le_bytes());
         }
+        // Its steadying: the state, then the amplitudes along x and y and the frequency.
+        let steady = self.steady.unwrap_or_default();
+        m.extend_from_slice(&[steady.state as u8, 0, 0, 0]);
+        for value in [steady.amplitude[0], steady.amplitude[1], steady.frequency] {
+            m.extend_from_slice(&(value as f32).to_le_bytes());
+        }
         m.extend_from_slice(jpeg);
         m
     }
 
     /// A message's header and its JPEG. A header longer than this one's is skipped past; an
-    /// earlier, shorter one has no latency, or doesn't say what the frame shows.
+    /// earlier, shorter one has no latency, or doesn't say what the frame shows, or how it was
+    /// steadied.
     pub fn parse(message: &[u8]) -> Result<(Header, &[u8])> {
         let bad = |why: &str| Error::invalid_argument(format!("a preview message {why}"));
         if message.len() < FIRST_HEADER_LEN || message[..4] != MAGIC {
@@ -115,6 +129,11 @@ impl Header {
         let u16_at = |i: usize| u16::from_le_bytes([message[i], message[i + 1]]);
         let u32_at = |i: usize| u32::from_le_bytes(message[i..i + 4].try_into().expect("4 bytes"));
         let u64_at = |i: usize| u64::from_le_bytes(message[i..i + 8].try_into().expect("8 bytes"));
+        let f32_at = |i: usize| {
+            f64::from(f32::from_le_bytes(
+                message[i..i + 4].try_into().expect("4 bytes"),
+            ))
+        };
         let len = usize::from(u16_at(4));
         if len < FIRST_HEADER_LEN || u16_at(6) != JPEG {
             return Err(bad("of a header or format this reader doesn't know"));
@@ -136,10 +155,19 @@ impl Header {
             latency_us: (len >= LATENCY_HEADER_LEN)
                 .then(|| u32_at(64))
                 .filter(|l| *l != NO_LATENCY),
-            shown: (len >= HEADER_LEN && u32_at(72) > 0 && u32_at(76) > 0).then(|| Shown {
+            shown: (len >= SHOWN_HEADER_LEN && u32_at(72) > 0 && u32_at(76) > 0).then(|| Shown {
                 frame: (u32_at(72), u32_at(76)),
                 region: Rect::new(u32_at(80), u32_at(84), u32_at(88), u32_at(92)),
             }),
+            // A state this reader doesn't know says nothing.
+            steady: (len >= HEADER_LEN)
+                .then(|| State::from_u8(message[96]))
+                .flatten()
+                .map(|state| Measure {
+                    state,
+                    amplitude: [f32_at(100), f32_at(104)],
+                    frequency: f32_at(108),
+                }),
         };
         Ok((header, &message[len..]))
     }
@@ -164,6 +192,10 @@ pub struct ClientState {
     /// A recipe, by its name, run on each preview's image before it is encoded (P2.03a).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recipe: Option<String>,
+    /// Whether each preview is steadied against the microscope's vibration (P5.06c): the
+    /// defaults' when left out, which steady it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub steady: Option<bool>,
 }
 
 /// [`ClientState`] as it comes, before it is checked.
@@ -177,6 +209,7 @@ struct Unchecked {
     max_rate: Option<f64>,
     ack: Option<u64>,
     recipe: Option<String>,
+    steady: Option<bool>,
 }
 
 impl<'de> Deserialize<'de> for ClientState {
@@ -191,6 +224,7 @@ impl<'de> Deserialize<'de> for ClientState {
             max_rate: u.max_rate,
             ack: u.ack,
             recipe: u.recipe,
+            steady: u.steady,
         };
         state
             .params(&PreviewParams::default())
@@ -210,6 +244,7 @@ impl ClientState {
             max_rate: self.max_rate.unwrap_or(defaults.max_rate),
             white_balance: defaults.white_balance,
             recipe: self.recipe.clone().or_else(|| defaults.recipe.clone()),
+            steady: self.steady.unwrap_or(defaults.steady),
         };
         params.check()?;
         Ok(params)
@@ -376,6 +411,11 @@ mod tests {
                 frame: (2_736, 1_824),
                 region: Rect::new(684, 457, 1_368, 911),
             }),
+            steady: Some(Measure {
+                state: State::Straight,
+                amplitude: [5.25, 2.75],
+                frequency: 49.875,
+            }),
         }
     }
 
@@ -396,6 +436,15 @@ mod tests {
             &shown[..],
             "the frame's size, then the region"
         );
+        let steady: Vec<u8> = [3u8, 0, 0, 0]
+            .into_iter()
+            .chain([5.25f32, 2.75, 49.875].iter().flat_map(|v| v.to_le_bytes()))
+            .collect();
+        assert_eq!(
+            &message[96..112],
+            &steady[..],
+            "the state, the amplitudes and the frequency"
+        );
         let (got, payload) = Header::parse(&message).unwrap();
         assert_eq!((got, payload), (header(), &jpeg[..]));
         let plain = Header {
@@ -408,12 +457,41 @@ mod tests {
             ..header()
         };
         assert_eq!(Header::parse(&none.message(&jpeg)).unwrap().0, none);
-        // Nothing known of what it shows.
+        // Nothing known of what it shows; not steadied.
         let unknown = Header {
             shown: None,
+            steady: None,
             ..header()
         };
-        assert_eq!(Header::parse(&unknown.message(&jpeg)).unwrap().0, unknown);
+        let off = Header {
+            steady: Some(Measure::default()),
+            ..unknown
+        };
+        assert_eq!(Header::parse(&unknown.message(&jpeg)).unwrap().0, off);
+        // A state this reader doesn't know.
+        let mut later = header().message(&jpeg);
+        later[96] = 9;
+        assert_eq!(
+            Header::parse(&later).unwrap().0,
+            Header {
+                steady: None,
+                ..header()
+            }
+        );
+        // The header before its steadying, 96 bytes.
+        let mut shown_only = message[..SHOWN_HEADER_LEN].to_vec();
+        shown_only[4..6].copy_from_slice(&96u16.to_le_bytes());
+        shown_only.extend_from_slice(&jpeg);
+        assert_eq!(
+            Header::parse(&shown_only).unwrap(),
+            (
+                Header {
+                    steady: None,
+                    ..header()
+                },
+                &jpeg[..]
+            )
+        );
         // The header before what a frame shows, 72 bytes.
         let mut earlier = message[..LATENCY_HEADER_LEN].to_vec();
         earlier[4..6].copy_from_slice(&72u16.to_le_bytes());
@@ -428,6 +506,7 @@ mod tests {
         let bare_of = |h: &Header| Header {
             latency_us: None,
             shown: None,
+            steady: None,
             ..*h
         };
         let mut first = message[..FIRST_HEADER_LEN].to_vec();
@@ -456,7 +535,7 @@ mod tests {
         );
         // A longer header, from a later version, is skipped past.
         let mut longer = message[..HEADER_LEN].to_vec();
-        longer[4..6].copy_from_slice(&104u16.to_le_bytes());
+        longer[4..6].copy_from_slice(&120u16.to_le_bytes());
         longer.extend_from_slice(&[9; 8]);
         longer.extend_from_slice(&jpeg);
         assert_eq!(Header::parse(&longer).unwrap(), (header(), &jpeg[..]));

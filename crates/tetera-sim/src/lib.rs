@@ -53,6 +53,7 @@ pub mod stage;
 pub mod surface;
 pub mod targets;
 pub mod tiles;
+pub mod vibration;
 
 pub use camera::{Backend, Scene, SdkProcessing, VirtualCamera, VirtualCameraConfig};
 pub use clock::{Rate, SimClock};
@@ -69,3 +70,4 @@ pub use stage::{
 pub use surface::Surface;
 pub use targets::Target;
 pub use tiles::{CacheStats, TileCache, TileDepth, TileKey};
+pub use vibration::Vibration;

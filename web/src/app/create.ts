@@ -8,7 +8,7 @@ import { browserPreviews, PREVIEWS, type Previews } from '../api/preview/client'
 import { SOCKETS, Sockets } from '../api/sockets'
 import { LOOK_HOST, useLook, type LookHost } from '../features/theme/look'
 import { browserComputer } from '../host/scheme'
-import { browserStorage } from '../host/storage'
+import { browserStorage, KEPT } from '../host/storage'
 import App from './App.vue'
 import { createStrings } from './i18n'
 import { createAppRouter } from './router'
@@ -34,6 +34,7 @@ export function createTeteraApp(
   const pinia = createPinia()
   const app = createApp(App).use(pinia).use(createAppRouter(history)).use(createStrings())
   app.provide(LOOK_HOST, look)
+  app.provide(KEPT, look.kept)
   app.provide(API, api)
   app.provide(SOCKETS, sockets)
   app.provide(PREVIEWS, previews)

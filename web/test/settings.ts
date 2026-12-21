@@ -48,6 +48,7 @@ export const freshDefaults = (): PreviewDefaults => ({
   quality: 80,
   max_rate: 60,
   white_balance: [1, 1, 1],
+  steady: true,
 })
 
 /** The white balance the camera starts with, and the one it makes for the light now. */

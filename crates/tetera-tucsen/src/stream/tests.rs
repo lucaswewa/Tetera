@@ -192,7 +192,8 @@ fn frames_are_numbered_and_timed_on_the_cameras_clock() {
             meta.exposure_end.saturating_since(meta.exposure_start),
             config.exposure
         );
-        assert_eq!(meta.line_time, Some(row));
+        // A frame row's time: mode 2 bins 3 of the sensor's rows (P5.06c).
+        assert_eq!(meta.line_time, Some(row * 3));
         assert!(meta.times_estimated, "from its arrival, and said so");
         assert_eq!(
             (meta.exposure, meta.gain, meta.mode, meta.binning, meta.roi),
@@ -829,6 +830,7 @@ fn a_frames_time_is_its_readout_or_its_exposure_and_its_silence_twice_that_or_th
             config,
             pool: FramePool::new(layout, 1, &HostAllocator).unwrap(),
             row: Duration::from_micros(4),
+            binning: 1,
             roi: Rect::new(0, 0, 70, 48),
             said: false,
             silence,

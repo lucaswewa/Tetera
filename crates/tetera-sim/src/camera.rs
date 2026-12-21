@@ -150,6 +150,9 @@ pub struct VirtualCameraConfig {
     pub sdk: Option<SdkProcessing>,
     /// Frames in its pool.
     pub pool: usize,
+    /// The microscope's vibration, its rows moved as a rolling shutter sees it (P5.06c);
+    /// still when `None`.
+    pub vibration: Option<crate::Vibration>,
 }
 
 impl Default for VirtualCameraConfig {
@@ -165,6 +168,7 @@ impl Default for VirtualCameraConfig {
             max_blur: 48.0,
             sdk: None,
             pool: 4,
+            vibration: None,
         }
     }
 }
@@ -192,11 +196,13 @@ impl VirtualCameraConfig {
             || !self.section_z.is_finite()
             || !(self.max_blur.is_finite() && self.max_blur >= 1.0)
             || self.pool == 0
+            || self.vibration.is_some_and(|v| v.check().is_err())
         {
             return Err(Error::invalid_argument(format!(
-                "a virtual camera of {} × {} pixels of {} µm, a blur of {} at most, {} frames: \
-                 6 × 6 pixels or more, a blur of a pixel or more, a frame or more",
-                s.width, s.height, s.pixel, self.max_blur, self.pool
+                "a virtual camera of {} × {} pixels of {} µm, a blur of {} at most, {} frames, \
+                 {:?}: 6 × 6 pixels or more, a blur of a pixel or more, a frame or more, a \
+                 vibration of amplitudes of 0 or more at a frequency above 0",
+                s.width, s.height, s.pixel, self.max_blur, self.pool, self.vibration
             )));
         }
         Ok(())
@@ -701,6 +707,16 @@ impl Shared {
                 }
             }
         }
+        // The vibration: each row where it was when read, half its exposure on, in the mode's
+        // pixels at the sensor.
+        if let Some(vibration) = self.made.vibration {
+            let per_um = magnification / sensor.pixel;
+            let middle = start.as_duration().as_secs_f64() + timing.exposure.as_secs_f64() / 2.0;
+            let line = timing.line_time.as_secs_f64();
+            crate::vibration::shake(frame.data_mut(), stride, across, cut.height as usize, |r| {
+                vibration.at(middle + line * r as f64).map(|um| um * per_um)
+            });
+        }
         let mut black = model.black_level;
         if let Some(sdk) = sdk {
             let shift = if config.bit_depth == 8 { 8 } else { 0 };
@@ -1098,6 +1114,71 @@ mod tests {
         };
         camera.configure(&config).unwrap();
         stream_stepped(camera, 1).remove(0)
+    }
+
+    #[test]
+    fn a_vibrating_camera_moves_each_row_where_the_vibration_had_it_when_it_was_read() {
+        let vibration = crate::Vibration {
+            amplitude_um: [0.3, 0.15],
+            frequency: 50.0,
+            lag: 0.25,
+        };
+        let made = |vibration| {
+            VirtualCamera::new(
+                scene(Rate::Stepped, Some("20x")),
+                VirtualCameraConfig {
+                    sensor: SMALL,
+                    vibration,
+                    ..VirtualCameraConfig::default()
+                },
+                Backend::Cpu,
+            )
+            .unwrap()
+        };
+        let still = stream_stepped(&made(None), 1).remove(0);
+        let shaken = stream_stepped(&made(Some(vibration)), 1).remove(0);
+        // The still frame shaken as the camera should have: each row half its exposure on, at
+        // 20× over sites of 2.4 µm.
+        let meta = shaken.meta();
+        let middle =
+            meta.exposure_start.as_duration().as_secs_f64() + meta.exposure.as_secs_f64() / 2.0;
+        let line = meta.line_time.unwrap().as_secs_f64();
+        let l = still.layout();
+        let mut want = still.data().to_vec();
+        crate::vibration::shake(
+            &mut want,
+            l.stride,
+            l.width as usize,
+            l.height as usize,
+            |r| {
+                vibration
+                    .at(middle + line * r as f64)
+                    .map(|um| um * 20.0 / 2.4)
+            },
+        );
+        assert_eq!(samples(&shaken), {
+            let s = still.layout();
+            (0..s.height as usize)
+                .flat_map(|r| {
+                    want[r * s.stride..][..s.width as usize * 2]
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|p| u16::from_le_bytes(*p))
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>()
+        });
+        assert_ne!(samples(&shaken), samples(&still), "moved");
+        // A vibration that can't be is refused.
+        let bad = VirtualCameraConfig {
+            vibration: Some(crate::Vibration {
+                frequency: -1.0,
+                ..vibration
+            }),
+            ..VirtualCameraConfig::default()
+        };
+        assert!(bad.check().is_err());
     }
 
     /// A camera's ROI cuts the whole frame's own pixels: the same samples, noise and all, its

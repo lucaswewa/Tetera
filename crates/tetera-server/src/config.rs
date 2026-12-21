@@ -418,6 +418,22 @@ mod tests {
         )
         .unwrap();
         assert_eq!(shipped.devices(), Devices::default(), "the shipped one");
+        // The microscope's vibration (P5.06c): left out, still; a table, as it says, its other
+        // keys the camera's measured.
+        assert_eq!(shipped.simulator.vibration, None);
+        let shaken = Config::from_toml(
+            "[simulator.vibration]\namplitude_um = [1.0, 0.5]\nfrequency_hz = 60.0",
+            Path::new("configs"),
+        )
+        .unwrap();
+        assert_eq!(
+            shaken.simulator.vibration,
+            Some(tetera_api::instrument::VibrationConfig {
+                amplitude_um: [1.0, 0.5],
+                frequency_hz: 60.0,
+                lag: 0.25,
+            })
+        );
     }
 
     #[test]
@@ -430,6 +446,7 @@ mod tests {
             ("[simulator]\nsensor = \"huge\"", "huge"),
             ("[simulator]\nclock_rate = 0.5", "clock"),
             ("[simulator]\nstepped = true", "stepped"),
+            ("[simulator.vibration]\nfrequency = 50", "frequency"),
             ("[camera]\nsdk = \"kit\"", "`sdk` is the `tucsen` driver's"),
             (
                 "[camera]\ndriver = \"fake\"\nsession = \"s.jsonl\"",

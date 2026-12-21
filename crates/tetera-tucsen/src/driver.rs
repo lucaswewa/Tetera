@@ -333,10 +333,16 @@ impl Inner {
                 pool
             }
         };
+        // The mode's binning, by its size: a frame row is that many of the sensor's.
+        let binning = capabilities::MICHROME_20
+            .iter()
+            .find(|k| (k.width, k.height) == (mode.width, mode.height))
+            .map_or(1, |k| k.binning);
         Ok(Plan {
             config,
             pool,
             row,
+            binning,
             roi,
             said,
             silence,

@@ -77,8 +77,11 @@ pub struct Plan {
     pub config: CameraConfig,
     /// The frames' pool, of the configuration's layout.
     pub pool: FramePool,
-    /// A row's time, as the open read it in the configuration's mode and depth.
+    /// A row's time, as the open read it in the configuration's mode and depth: the sensor's.
     pub row: Duration,
+    /// The sensor's rows a frame's row bins: a frame row is read in that many rows' times
+    /// (P5.06c).
+    pub binning: u32,
     /// The region of the sensor read out.
     pub roi: Rect,
     /// Whether it says it started and stopped: a snap's stream doesn't.
@@ -534,7 +537,9 @@ fn stamp(frame: &mut FrameMut, plan: &Plan, seq: u64, at: Timestamp, dropped: u6
     meta.exposure_start = start;
     meta.exposure_end = end;
     meta.times_estimated = true;
-    meta.line_time = Some(plan.row);
+    // A frame row's time, from one of its rows to the next: the sensor's rows it bins, each a
+    // row's time (P5.06c).
+    meta.line_time = Some(plan.row * plan.binning.max(1));
     meta.exposure = plan.config.exposure;
     meta.gain = plan.config.gain;
     meta.mode = plan.config.mode;

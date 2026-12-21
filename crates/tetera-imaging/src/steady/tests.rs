@@ -69,7 +69,7 @@ impl Scene {
 }
 
 const W: usize = 640;
-const H: usize = 448;
+const H: usize = 640;
 /// The scene's margin about the frame.
 const M: usize = 24;
 
@@ -453,15 +453,33 @@ fn the_evidences_peak_is_found_between_its_steps() {
     let rising: Vec<f64> = (0..evidence.len()).map(|i| i as f64).collect();
     assert!((peak(about, &rising) - about * (1.0 + FOLLOW)).abs() < 1e-12);
     assert_eq!(peak(about, &[]), about);
-    // A clear peak is found, not one at the search's lowest, nor a small one.
+    // A clear peak is found, not one at the search's lowest, nor a small one, nor one that
+    // explains less than half the shifts' variance.
     let mut powers: Vec<(f64, f64)> = (0..50).map(|i| (f64::from(i), 0.1)).collect();
     powers[20].1 = 0.5;
-    assert_eq!(found(&powers), Some(20.0));
+    assert_eq!(found(&powers, 0.5), Some(20.0));
+    assert_eq!(found(&powers, 0.51), None);
     powers[20].1 = 0.2;
-    assert_eq!(found(&powers), None);
+    assert_eq!(found(&powers, 0.1), None);
     powers[20].1 = 0.5;
     powers[0].1 = 0.9;
-    assert_eq!(found(&powers), None);
+    assert_eq!(found(&powers, 0.1), None);
+    // The spread: each frame's and axis's about its mean.
+    let band = |shift: [f64; 2], counts: bool| Band {
+        y: 0.0,
+        height: 24,
+        shift,
+        counts,
+    };
+    let frames = vec![(
+        vec![
+            band([1.0, 5.0], true),
+            band([3.0, 5.0], true),
+            band([99.0, 99.0], false),
+        ],
+        shown(),
+    )];
+    assert!((spread(&frames) - 0.5f64.sqrt()).abs() < 1e-12);
 }
 
 #[test]
@@ -469,20 +487,24 @@ fn bands_are_laid_out_between_the_margins_and_their_width_quick() {
     assert_eq!(smooth(608), 576);
     assert_eq!(smooth(1336), 1296);
     assert_eq!(smooth(1), 1);
-    let layout = Layout::of(640, 448).unwrap();
+    let layout = Layout::of(640, 1_280).unwrap();
     assert_eq!(
         layout,
         Layout {
             n: 32,
             top: 16,
-            height: 13,
+            height: 39,
             left: 32,
             width: 576
         }
     );
-    // Fewer, taller images' bands; too few, none.
-    assert_eq!(Layout::of(640, 160).unwrap().n, 10);
-    assert_eq!(Layout::of(640, 127), None);
+    // Fewer in shorter images; too few, none.
+    assert_eq!(
+        Layout::of(640, 448).map(|l| (l.n, l.height)),
+        Some((17, 24))
+    );
+    assert_eq!(Layout::of(640, 224).unwrap().n, 8);
+    assert_eq!(Layout::of(640, 223), None);
     assert_eq!(Layout::of(40, 448), None);
     // The states' numbers.
     for s in [

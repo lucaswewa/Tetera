@@ -1,7 +1,7 @@
 // A preview frame as the server sends it (P4.05a, ADR-0019 §3): a header, little-endian, then
-// the JPEG. The header is 96 bytes; 72 from before it said what the frame shows (P4.05b), or 64
-// from before the latency was added. A longer one is read as far as it is known, so fields can be
-// added at its end.
+// the JPEG. The header is 112 bytes; 96 from before it said how the frame was steadied (P5.06c),
+// 72 from before it said what the frame shows (P4.05b), or 64 from before the latency was added.
+// A longer one is read as far as it is known, so fields can be added at its end.
 
 /** What starts every frame's header. */
 export const MAGIC = 'TPV1'
@@ -17,6 +17,24 @@ export const NO_LATENCY = 0xffff_ffff
 
 /** The header's length once it says what the frame shows. */
 export const SHOWN_HEADER = 96
+
+/** The header's length once it says how the frame was steadied (P5.06c). */
+export const STEADY_HEADER = 112
+
+/** What the steadier was doing (P5.06c), by its byte: switched off; learning the vibration;
+ * matching each frame to its reference; that, and its ripple taken out too; or passing the
+ * frame through, blank or moving. */
+export const STEADY_STATES = ['off', 'learning', 'steady', 'straight', 'passed'] as const
+export type SteadyState = (typeof STEADY_STATES)[number]
+
+/** How a frame was steadied against the microscope's vibration (P5.06c). */
+export interface FrameSteady {
+  readonly state: SteadyState
+  /** The vibration's amplitude, the camera's frame's pixels, along x and y; 0 until known. */
+  readonly amplitude: { readonly x: number; readonly y: number }
+  /** Its frequency, Hz; undefined until found. */
+  readonly frequency: number | undefined
+}
 
 /** What a frame shows, in the camera's frame's pixels (P4.05b). */
 export interface FrameShown {
@@ -54,6 +72,9 @@ export interface FrameHeader {
   readonly latency: number | undefined
   /** What it shows; undefined from a server before P4.05b. */
   readonly shown: FrameShown | undefined
+  /** How it was steadied; undefined from a server before P5.06c, or a state this app doesn't
+   * know. */
+  readonly steady: FrameSteady | undefined
 }
 
 /** A frame: its header, and its JPEG, a view into the message. */
@@ -97,6 +118,16 @@ export function readFrame(message: ArrayBuffer): Frame {
           region: { x: u32(80), y: u32(84), width: u32(88), height: u32(92) },
         }
       : undefined
+  const said = length >= STEADY_HEADER ? STEADY_STATES[view.getUint8(96)] : undefined
+  const f32 = (at: number) => view.getFloat32(at, true)
+  const steady =
+    said === undefined
+      ? undefined
+      : {
+          state: said,
+          amplitude: { x: f32(100), y: f32(104) },
+          frequency: f32(108) > 0 ? f32(108) : undefined,
+        }
   return {
     header: {
       sequence: big(8),
@@ -110,6 +141,7 @@ export function readFrame(message: ArrayBuffer): Frame {
       lowered: (view.getUint8(57) & 1) === 1,
       latency: latency === NO_LATENCY ? undefined : latency / 1000,
       shown,
+      steady,
     },
     jpeg: new Uint8Array(message, length, payload),
   }

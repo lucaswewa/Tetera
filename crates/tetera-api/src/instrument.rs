@@ -457,6 +457,45 @@ pub struct SimulatorConfig {
     pub noise_seed: u64,
     /// The imperfections calibration finds (P1.18a).
     pub truths: Truths,
+    /// The microscope's vibration, as the camera sees it (P5.06c): `[simulator.vibration]`;
+    /// still when left out.
+    pub vibration: Option<VibrationConfig>,
+}
+
+/// A vibration of the virtual microscope: `[simulator.vibration]` (P5.06c). The real one, the
+/// mains' through the table, is about `[0.6, 0.35]` µm at 50 Hz, lagging a quarter.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct VibrationConfig {
+    /// Its amplitude at the sample along the sensor's rows and its columns, µm.
+    pub amplitude_um: [f64; 2],
+    /// Its frequency, Hz.
+    pub frequency_hz: f64,
+    /// How far the columns' sine lags the rows', turns.
+    pub lag: f64,
+}
+
+impl Default for VibrationConfig {
+    /// The camera's measured on 2026-12-21: ±0.6 µm along the rows and ±0.35 along the
+    /// columns at 50 Hz, a quarter turn apart.
+    fn default() -> Self {
+        Self {
+            amplitude_um: [0.6, 0.35],
+            frequency_hz: 50.0,
+            lag: 0.25,
+        }
+    }
+}
+
+impl VibrationConfig {
+    /// The simulator's vibration.
+    pub fn vibration(&self) -> tetera_sim::Vibration {
+        tetera_sim::Vibration {
+            amplitude_um: self.amplitude_um,
+            frequency: self.frequency_hz,
+            lag: self.lag,
+        }
+    }
 }
 
 impl Default for SimulatorConfig {
@@ -476,6 +515,7 @@ impl Default for SimulatorConfig {
             vram_mib: 3_072,
             noise_seed: 1,
             truths: Truths::default(),
+            vibration: None,
         }
     }
 }
@@ -1328,6 +1368,7 @@ fn virtual_camera(
                 .collect(),
             seed: simulator.noise_seed,
             section_z: simulator.section_z,
+            vibration: simulator.vibration.map(|v| v.vibration()),
             ..VirtualCameraConfig::default()
         },
         backend,

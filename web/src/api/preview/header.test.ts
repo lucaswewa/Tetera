@@ -1,5 +1,6 @@
 // A preview frame's header (P4.05a, ADR-0019 §3): each field, each length and a longer one, what
-// the frame shows (P4.05b), and what isn't a frame refused, with why.
+// the frame shows (P4.05b), how it was steadied (P5.06c), and what isn't a frame refused, with
+// why.
 import { describe, expect, it } from 'vitest'
 import { frameBytes, header } from '../../../test/preview'
 import { FrameError, readFrame } from './header'
@@ -7,7 +8,7 @@ import { FrameError, readFrame } from './header'
 const JPEG = Uint8Array.of(0xff, 0xd8, 9, 8, 7, 6, 0xff, 0xd9)
 
 describe("a preview frame's header", () => {
-  it('reads each field of a 96-byte header, and the JPEG after it', () => {
+  it('reads each field of a 112-byte header, and the JPEG after it', () => {
     const said = header({
       sequence: 469,
       exposureStart: 123_360_000_000,
@@ -23,13 +24,27 @@ describe("a preview frame's header", () => {
         frame: { width: 2736, height: 1824 },
         region: { x: 684, y: 457, width: 1368, height: 911 },
       },
+      // Each a float32's own.
+      steady: { state: 'straight', amplitude: { x: 5.125, y: 2.75 }, frequency: 49.875 },
     })
     const frame = readFrame(frameBytes({ ...said, jpeg: JPEG }))
     expect(frame.header).toEqual(said)
     expect([...frame.jpeg]).toEqual([...JPEG])
   })
 
-  it('reads the earlier headers, of 64 and 72 bytes, and skips what a longer one adds', () => {
+  it('reads each state the steadier says, a frequency not yet found as none, and an unknown state as none', () => {
+    for (const state of ['off', 'learning', 'steady', 'straight', 'passed'] as const) {
+      const steady = { state, amplitude: { x: 0, y: 0 }, frequency: undefined }
+      expect(readFrame(frameBytes({ steady })).header.steady).toEqual(steady)
+    }
+    const unknown = frameBytes({
+      steady: { state: 'steady', amplitude: { x: 1, y: 1 }, frequency: 50 },
+    })
+    new DataView(unknown).setUint8(96, 5)
+    expect(readFrame(unknown).header.steady).toBeUndefined()
+  })
+
+  it('reads the earlier headers, of 64, 72 and 96 bytes, and skips what a longer one adds', () => {
     const shown = {
       frame: { width: 912, height: 608 },
       region: { x: 16, y: 8, width: 300, height: 200 },
@@ -45,8 +60,14 @@ describe("a preview frame's header", () => {
     new DataView(partly).setUint32(72, 912, true)
     new DataView(partly).setUint32(76, 608, true)
     expect(readFrame(partly).header.shown).toBeUndefined()
-    const long = readFrame(frameBytes({ length: 104, latency: 12, sequence: 7, shown, jpeg: JPEG }))
+    const steady = { state: 'steady', amplitude: { x: 2, y: 1 }, frequency: 50 } as const
+    const before = readFrame(frameBytes({ length: 96, shown, steady, jpeg: JPEG }))
+    expect([before.header.shown, before.header.steady]).toEqual([shown, undefined])
+    const long = readFrame(
+      frameBytes({ length: 120, latency: 12, sequence: 7, shown, steady, jpeg: JPEG }),
+    )
     expect([long.header.sequence, long.header.latency, long.header.shown]).toEqual([7, 12, shown])
+    expect(long.header.steady).toEqual(steady)
     expect([...long.jpeg]).toEqual([...JPEG])
   })
 
@@ -92,10 +113,10 @@ describe("a preview frame's header", () => {
     expect(refused(frameBytes({ length: 60, jpeg: new Uint8Array(8) }))).toBe(
       "its header's length, 60, isn't within the message",
     )
-    // A header of 96 bytes and a JPEG of 8: a header of 105 runs past the end.
+    // A header of 112 bytes and a JPEG of 8: a header of 121 runs past the end.
     const long = frameBytes({ jpeg: JPEG })
-    new DataView(long).setUint16(4, 105, true)
-    expect(refused(long)).toBe("its header's length, 105, isn't within the message")
+    new DataView(long).setUint16(4, 121, true)
+    expect(refused(long)).toBe("its header's length, 121, isn't within the message")
     expect(refused(frameBytes({ jpeg: JPEG, payload: 9 }))).toBe(
       "its JPEG of 9 bytes runs past the message's end",
     )

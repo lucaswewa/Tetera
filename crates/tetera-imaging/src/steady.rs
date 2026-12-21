@@ -39,8 +39,10 @@ pub const BANDS: usize = 32;
 pub const LEAST_BANDS: usize = 8;
 /// The margin left at each edge, image pixels: content moving in and out of it.
 pub const MARGIN: usize = 16;
-/// A band's least height, image pixels.
-pub const LEAST_BAND: usize = 12;
+/// A band's least height, image pixels: shorter, its shifts along y are underestimated by
+/// more, and by a share that depends on its texture and the shift (0.3 at 12 rows on one,
+/// 0.47 on another), which one gain can't take out.
+pub const LEAST_BAND: usize = 24;
 /// The least peak ratio for a band's shift to count.
 pub const RATIO: f64 = 1.5;
 /// The frame's offset against the reference, image pixels, past which it is taken to have
@@ -178,6 +180,8 @@ pub struct Steadied {
 struct Band {
     /// Its centre's image row.
     y: f64,
+    /// Its rows.
+    height: usize,
     shift: [f64; 2],
     counts: bool,
 }
@@ -346,7 +350,8 @@ impl Steadier {
                     return as_came(image, State::Learning);
                 }
                 let frames: Vec<Banded> = self.recent.iter().cloned().collect();
-                let Some(k) = found(&powers(&frames, candidates(span, layout.n))) else {
+                let searched = powers(&frames, candidates(span, layout.n));
+                let Some(k) = found(&searched, spread(&frames)) else {
                     return as_came(image, State::Learning);
                 };
                 // Refined within a step, then followed within [`FOLLOW`] of it.
@@ -477,6 +482,7 @@ impl Layout {
                 let c = correlated(self.width, self.height, &cut(reference, y0), &cut(grey, y0));
                 Band {
                     y: y0 as f64 + (self.height as f64 - 1.0) / 2.0,
+                    height: self.height,
                     shift: c.as_ref().map_or([0.0; 2], |c| c.shift),
                     counts: c
                         .is_ok_and(|c| c.ratio >= RATIO && c.shift.iter().all(|v| v.is_finite())),
@@ -536,13 +542,19 @@ struct Fit {
 }
 
 impl Fit {
-    /// The bands' fit at `kappa`, if they determine one.
+    /// The bands' fit at `kappa`, if they determine one. A band's shift is its rows' shifts
+    /// averaged, so a sine's along them is less than at its centre: by [`averaged`].
     fn of(bands: &[Band], shown: &Shown, kappa: f64) -> Option<Self> {
+        let mut attenuation = (0, 1.0);
         let rows: Vec<[f64; 3]> = bands
             .iter()
             .map(|b| {
+                if attenuation.0 != b.height {
+                    attenuation = (b.height, averaged(b.height, kappa * shown.per));
+                }
                 let phase = TAU * kappa * shown.row(b.y);
-                [1.0, phase.sin(), phase.cos()]
+                let a = attenuation.1;
+                [1.0, a * phase.sin(), a * phase.cos()]
             })
             .collect();
         let [Some(x), Some(y)] = [0, 1].map(|axis| solve(bands, &rows, axis)) else {
@@ -567,6 +579,21 @@ impl Fit {
     fn offset(&self) -> f64 {
         self.axes[0][0].hypot(self.axes[1][0])
     }
+}
+
+/// A sine's along a band `height` rows tall, `cycles` a row, as its shift averages it, against
+/// its value at the band's centre: the band's window's square weighting its rows, as phase
+/// correlation's cross-power is of two windowed bands.
+fn averaged(height: usize, cycles: f64) -> f64 {
+    let centre = (height as f64 - 1.0) / 2.0;
+    let (mut sum, mut weights) = (0.0, 0.0);
+    for r in 0..height {
+        let t = (r as f64 + 0.5) / height as f64;
+        let w = (0.5 - 0.5 * (TAU * t).cos()).powi(2);
+        sum += w * (TAU * cycles * (r as f64 - centre)).cos();
+        weights += w;
+    }
+    sum / weights
 }
 
 /// `[c, a, b]` by least squares over the bands that count, along `axis`.
@@ -611,9 +638,9 @@ fn solve3(mut a: [[f64; 3]; 3], mut b: [f64; 3]) -> Option<[f64; 3]> {
 }
 
 /// The frequencies the search tries, cycles a frame row, for bands spanning `span` frame rows
-/// in `n` bands: from [`LOWEST`] cycles across them to a quarter of the bands, by [`STEP`].
+/// in `n` bands: from [`LOWEST`] cycles across them to one each 2.5 bands, by [`STEP`].
 fn candidates(span: f64, n: usize) -> impl Iterator<Item = f64> {
-    let top = n as f64 / 4.0;
+    let top = n as f64 / 2.5;
     (0..)
         .map(|i| LOWEST + STEP * f64::from(i))
         .take_while(move |cycles| *cycles <= top)
@@ -636,15 +663,36 @@ fn powers(frames: &[Banded], candidates: impl Iterator<Item = f64>) -> Vec<(f64,
         .collect()
 }
 
-/// The frequency of the search's clear peak: at least [`FOUND`], twice the candidates'
-/// median, and not at the search's lowest, where a skew's power is.
-fn found(powers: &[(f64, f64)]) -> Option<f64> {
+/// The bands' shifts' spread about each frame's mean along each axis, rms over the frames and
+/// the axes, image pixels.
+fn spread(frames: &[Banded]) -> f64 {
+    let (mut sum, mut n) = (0.0, 0usize);
+    for (bands, _) in frames {
+        let counted: Vec<&Band> = bands.iter().filter(|b| b.counts).collect();
+        for axis in 0..2 {
+            let mean =
+                counted.iter().map(|b| b.shift[axis]).sum::<f64>() / counted.len().max(1) as f64;
+            sum += counted
+                .iter()
+                .map(|b| (b.shift[axis] - mean).powi(2))
+                .sum::<f64>()
+                / counted.len().max(1) as f64;
+            n += 1;
+        }
+    }
+    (sum / n.max(1) as f64).sqrt()
+}
+
+/// The frequency of the search's clear peak: at least [`FOUND`], not at the search's lowest,
+/// where a skew's power is, and its sine half the shifts' variance or more, the shifts
+/// `spread` about their means. A sine of amplitude `A` has a variance of `A² / 2`.
+fn found(powers: &[(f64, f64)], spread: f64) -> Option<f64> {
     let (i, &(k, amplitude)) = powers
         .iter()
         .enumerate()
         .max_by(|a, b| a.1.1.total_cmp(&b.1.1))?;
-    let typical = median(powers.iter().map(|p| p.1))?;
-    (i > 0 && amplitude >= FOUND && amplitude >= 2.0 * typical).then_some(k)
+    (i > 0 && amplitude >= FOUND && amplitude * amplitude / 2.0 >= 0.5 * spread * spread)
+        .then_some(k)
 }
 
 /// The frequencies the evidence is kept for about `found`: [`STEPS`] either side, to

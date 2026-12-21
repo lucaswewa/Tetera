@@ -2,7 +2,7 @@
 // test says; bitmaps that know whether they were closed; frames' headers, and their bytes as the
 // server sends them (ADR-0019 §3).
 import type { Previews, WorkerLike } from '../src/api/preview/client'
-import { NO_LATENCY, type FrameHeader } from '../src/api/preview/header'
+import { NO_LATENCY, STEADY_STATES, type FrameHeader } from '../src/api/preview/header'
 import type { FromWorker, ToWorker } from '../src/api/preview/stream'
 
 /** A worker by hand. */
@@ -74,6 +74,7 @@ export function header(given: Partial<FrameHeader> = {}): FrameHeader {
     lowered: false,
     latency: undefined,
     shown: undefined,
+    steady: undefined,
     ...given,
   }
 }
@@ -81,7 +82,7 @@ export function header(given: Partial<FrameHeader> = {}): FrameHeader {
 /** What a frame's bytes say, beyond its header: how they may be wrong. */
 export interface Bytes extends Partial<FrameHeader> {
   readonly magic?: string
-  /** The header's length: 96, 72, 64, or more. */
+  /** The header's length: 112, 96, 72, 64, or more. */
   readonly length?: number
   readonly format?: number
   /** The payload's length, as the header says it. */
@@ -94,7 +95,7 @@ export interface Bytes extends Partial<FrameHeader> {
 /** A frame's bytes, as the server sends them. */
 export function frameBytes(given: Bytes = {}): ArrayBuffer {
   const said = header(given)
-  const length = given.length ?? 96
+  const length = given.length ?? 112
   const jpeg = given.jpeg ?? Uint8Array.of(0xff, 0xd8, 1, 2, 3, 0xff, 0xd9)
   const message = new ArrayBuffer(length + jpeg.length)
   const view = new DataView(message)
@@ -123,6 +124,14 @@ export function frameBytes(given: Bytes = {}): ArrayBuffer {
     }
     const values = [frame.width, frame.height, region.x, region.y, region.width, region.height]
     values.forEach((value, i) => view.setUint32(72 + 4 * i, value, true))
+  }
+  if (length >= 112) {
+    // None said: a state the page doesn't know, so it reads none.
+    const steady = said.steady
+    view.setUint8(96, steady === undefined ? 0xff : STEADY_STATES.indexOf(steady.state))
+    view.setFloat32(100, steady?.amplitude.x ?? 0, true)
+    view.setFloat32(104, steady?.amplitude.y ?? 0, true)
+    view.setFloat32(108, steady?.frequency ?? 0, true)
   }
   new Uint8Array(message, length).set(jpeg)
   return message
