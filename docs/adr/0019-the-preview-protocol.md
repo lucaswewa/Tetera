@@ -118,4 +118,4 @@
 
   The amplitudes are the frame's own ripple once straight, and its ripple against the reference before. A preview not steadied says state 0 and nothing else.
 - **Readers take 64, 72, 96 and 112 bytes,** and a longer header as far as they know it. One of 96 bytes or fewer says nothing of the steadying.
-- **Costs:** 16 bytes more a frame; the steadier's 7 to 8 ms a frame at 1600 × 1067 on this PC's CPU, in the session's thread pool; a reference image and its bands' spectra held per session, about 18 MB at that size.
+- **Costs:** 16 bytes more a frame; the steadier's 7 to 10 ms a frame at 1600 × 1067 on this PC's CPU, in the session's thread pool; a reference image, its bands' spectra and the last grey image held per session, about 30 MB at that size.
