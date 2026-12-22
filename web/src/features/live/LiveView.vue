@@ -587,6 +587,32 @@ const steadyText = computed(() => {
     hz: now.frequency === undefined ? t('live.none') : now.frequency.toFixed(1),
   })
 })
+/** The longest of `texts`. */
+const longest = (...texts: string[]) =>
+  texts.reduce((widest, text) => (text.length > widest.length ? text : widest))
+/** The widest text of each reading that changes while the view runs, the width it keeps: were
+ * the bar to wrap again, the frame above it would be resized under the cursor, asked for at
+ * another size, and steadied afresh. Its digits are alike in width. */
+const widest = computed(() => {
+  const n = '88.8'
+  const none = t('live.none')
+  return {
+    rate: longest(none, t('live.rateValue', { rate: n })),
+    ms: longest(none, t('live.ms', { ms: 888 })),
+    cursor: longest(
+      none,
+      t('live.cursorPixels', { x: 8888, y: 8888 }),
+      t('live.cursorValue', { x: 8888, y: 8888, dx: '-8888.88', dy: '-8888.88' }),
+    ),
+    steady: longest(
+      none,
+      ...(['off', 'learning', 'passed'] as const).map((state) => t(`live.steadied.${state}`)),
+      ...(['steady', 'straight'] as const).map((state) =>
+        t(`live.steadied.${state}`, { x: n, y: n, hz: n }),
+      ),
+    ),
+  }
+})
 const pixelText = computed(() => {
   const now = pixel.value
   if (now === undefined) return t('live.none')
@@ -711,15 +737,17 @@ const cursorText = computed(() => {
       <dl class="numbers">
         <div>
           <dt>{{ t('live.rate') }}</dt>
-          <dd>{{ t('live.rateValue', { rate: numbers.rate.toFixed(1) }) }}</dd>
+          <dd class="kept" :data-widest="widest.rate">
+            {{ t('live.rateValue', { rate: numbers.rate.toFixed(1) }) }}
+          </dd>
         </div>
         <div>
           <dt>{{ t('live.server') }}</dt>
-          <dd>{{ ms(numbers.server) }}</dd>
+          <dd class="kept" :data-widest="widest.ms">{{ ms(numbers.server) }}</dd>
         </div>
         <div>
           <dt>{{ t('live.page') }}</dt>
-          <dd>{{ ms(numbers.page) }}</dd>
+          <dd class="kept" :data-widest="widest.ms">{{ ms(numbers.page) }}</dd>
         </div>
         <div>
           <dt>{{ t('live.zoom') }}</dt>
@@ -735,11 +763,11 @@ const cursorText = computed(() => {
         </div>
         <div data-reading="cursor">
           <dt>{{ t('live.cursor') }}</dt>
-          <dd>{{ cursorText }}</dd>
+          <dd class="kept" :data-widest="widest.cursor">{{ cursorText }}</dd>
         </div>
         <div data-reading="steady" :data-steady="numbers.last?.steady?.state">
           <dt>{{ t('live.steadiedLabel') }}</dt>
-          <dd>{{ steadyText }}</dd>
+          <dd class="kept" :data-widest="widest.steady">{{ steadyText }}</dd>
         </div>
       </dl>
     </div>
@@ -822,5 +850,15 @@ dt {
 dd {
   margin: 0;
   font-variant-numeric: tabular-nums;
+}
+/* As wide as its widest text, under its own: a change of value doesn't wrap the bar again. */
+.kept {
+  display: inline-grid;
+}
+.kept::after {
+  content: attr(data-widest);
+  visibility: hidden;
+  block-size: 0;
+  overflow: hidden;
 }
 </style>

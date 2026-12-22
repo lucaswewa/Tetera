@@ -1108,7 +1108,7 @@ mod tests {
             }
         };
         assert_eq!((p.steady, p.times.steady), (Measure::default(), 0.0));
-        // An even field: passed through.
+        // An even field: passed through, at once and after, never the reference.
         s.set_params(PreviewParams::default()).unwrap();
         let p = loop {
             bus.publish(vibrating(&pool, 40, None));
@@ -1117,7 +1117,7 @@ mod tests {
                 break p;
             }
         };
-        assert_eq!(p.steady.state, State::Learning);
+        assert_eq!(p.steady.state, State::Passed);
         bus.publish(vibrating(&pool, 41, None));
         assert_eq!(next_or(&rx, &s).steady.state, State::Passed);
     }

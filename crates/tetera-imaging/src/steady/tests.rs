@@ -393,6 +393,13 @@ fn a_blank_field_and_a_moved_stage_pass_through_and_it_recovers() {
     let steadied = steadier.steady(blank.clone(), shown());
     assert_eq!(steadied.measure.state, State::Passed);
     assert_eq!(steadied.image, blank);
+    // And the next, no reference now: passed through too, not made the reference.
+    for _ in 0..3 {
+        assert_eq!(
+            steadier.steady(blank.clone(), shown()).measure.state,
+            State::Passed
+        );
+    }
     // And a field mostly blank, its top fifth the scene: still too few.
     let run_on = run(&mut steadier, [0.0; 2], 12);
     assert_eq!(run_on.last(), Some(&State::Straight), "{run_on:?}");
@@ -459,11 +466,12 @@ fn a_third_of_the_bands_is_the_least_that_is_steadied() {
         .collect();
     assert!(!states.contains(&State::Passed), "{states:?}");
     let mut steadier = Steadier::new();
-    steadier.steady(cut(0, 7), shown);
-    assert_eq!(
-        steadier.steady(cut(1, 7), shown).measure.state,
-        State::Passed
-    );
+    for i in 0..3 {
+        assert_eq!(
+            steadier.steady(cut(i, 7), shown).measure.state,
+            State::Passed
+        );
+    }
 }
 
 #[test]

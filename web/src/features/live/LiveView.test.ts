@@ -238,6 +238,12 @@ describe('the live view', () => {
     expect(worker().posted[0]).toMatchObject({ kind: 'open', state: { steady: true } })
     const reading = () => live().get('[data-reading="steady"]')
     expect(reading().text()).toBe('live.steadiedLabel—')
+    // As wide as its widest text, whatever it says, so that the bar doesn't wrap again; the
+    // cursor's too.
+    expect(reading().get('dd').attributes('data-widest')).toBe('88.8×88.8 at 88.8 straight')
+    expect(live().get('[data-reading="cursor"] dd').attributes('data-widest')).toBe(
+      '8888,8888 -8888.88,-8888.88 µm',
+    )
     const said = [
       [{ state: 'learning', amplitude: { x: 0, y: 0 }, frequency: undefined }, 'learning'],
       [{ state: 'steady', amplitude: { x: 5.12, y: 2.66 }, frequency: 49.87 }, '5.1×2.7 at 49.9'],

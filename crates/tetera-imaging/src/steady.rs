@@ -217,8 +217,10 @@ struct Reference {
 
 impl Reference {
     /// `grey`'s, `w` × `h`, its bands' gain measured against itself moved by [`CALIBRATION`]:
-    /// the median of theirs, one band's own scattered by its texture.
-    fn new(grey: Vec<f32>, w: usize, h: usize, layout: &Layout) -> Self {
+    /// the median of theirs, one band's own scattered by its texture. `grey` given back if
+    /// under a third of its bands register even against itself: a blank field, nothing to
+    /// steady against.
+    fn new(grey: Vec<f32>, w: usize, h: usize, layout: &Layout) -> Result<Self, Vec<f32>> {
         // Content moved by half a pixel each way: each pixel the mean of its 2 × 2 above and
         // to its left.
         let at = |x: usize, y: usize| grey[y * w + x];
@@ -232,17 +234,20 @@ impl Reference {
         });
         let spectra = layout.spectra(&grey, w);
         let bands = layout.bands(&spectra, &moved, w);
+        if bands.iter().filter(|b| b.counts).count() * 3 < layout.n {
+            return Err(grey);
+        }
         let gain = |b: &Band, axis: usize| {
             let g = b.shift[axis] / CALIBRATION;
             (b.counts && (GAINS[0]..=GAINS[1]).contains(&g)).then_some(g)
         };
         let gain =
             [0, 1].map(|axis| median(bands.iter().filter_map(|b| gain(b, axis))).unwrap_or(1.0));
-        Self {
+        Ok(Self {
             grey,
             spectra,
             gain,
-        }
+        })
     }
 }
 
@@ -366,8 +371,19 @@ impl Steadier {
 
         let Some(reference) = self.reference.as_ref() else {
             let grey = std::mem::take(&mut self.grey);
-            self.reference = Some(Reference::new(grey, w, h, &layout));
-            return as_came(image, State::Learning);
+            return match Reference::new(grey, w, h, &layout) {
+                Ok(reference) => {
+                    self.reference = Some(reference);
+                    as_came(image, State::Learning)
+                }
+                // Passed through at once, not learnt from and then passed through by the next
+                // frame, the page's reading changing each frame.
+                Err(grey) => {
+                    self.reset();
+                    self.grey = grey;
+                    as_came(image, State::Passed)
+                }
+            };
         };
         let mut bands = layout.bands(&reference.spectra, &self.grey, w);
 
