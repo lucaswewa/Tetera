@@ -246,6 +246,16 @@ fn a_vibration_is_found_steadied_then_straightened_crawling_or_jumping() {
             // sine and offset alike, the phasors the reference's ripple is found from scatter
             // more, and the smoother scene registers less sharply.
             let within = vibration.amplitude.map(|a| f64::max(0.15, 0.1 * a));
+            // At 40 µs a row: the frequency within 1 % from the first frame it's known.
+            let hz = vibration.kappa / 40e-6;
+            if m.state == State::Steady
+                && states.iter().filter(|s| **s == State::Steady).count() == 1
+            {
+                assert!(
+                    (m.frequency - hz).abs() < 0.01 * hz,
+                    "{name} frame {i}: {m:?}, {hz} Hz"
+                );
+            }
             if m.state == State::Straight && i >= 16 && i % 3 == 0 {
                 // Straight: the scene, its ripple and its offset gone.
                 let left = worst(&shifts(&truth, &out));
@@ -263,8 +273,7 @@ fn a_vibration_is_found_steadied_then_straightened_crawling_or_jumping() {
                         "{name} frame {i}: {m:?}"
                     );
                 }
-                // At 40 µs a row.
-                let hz = vibration.kappa / 40e-6;
+                // And then within 0.5 %.
                 assert!(
                     (m.frequency - hz).abs() < 0.005 * hz,
                     "{name}: {m:?}, {hz} Hz"
@@ -341,6 +350,17 @@ fn a_still_image_is_left_as_it_came() {
         assert_eq!(steadied.measure.state, State::Learning, "frame {i}");
     }
     assert_eq!(steadier.frequency(), None);
+    // And once a vibration is known and straightened, a frame of none, nor any offset, goes
+    // out as it came.
+    let mut steadier = Steadier::new();
+    for i in 0..16 {
+        steadier.steady(frame(&scene, &JUMPING, i, [0.0; 2], 3), shown());
+    }
+    let raw = frame(&scene, &still, 16, [0.0; 2], 3);
+    let steadied = steadier.steady(raw.clone(), shown());
+    assert_eq!(steadied.measure.state, State::Straight);
+    assert!(!steadied.moved, "{:?}", steadied.measure);
+    assert_eq!(steadied.image, raw);
 }
 
 #[test]
@@ -421,7 +441,73 @@ fn a_blank_field_and_a_moved_stage_pass_through_and_it_recovers() {
 }
 
 #[test]
-fn another_size_or_region_makes_another_reference_and_keeps_the_frequency() {
+fn a_third_of_the_bands_is_the_least_that_is_steadied() {
+    // 608 rows: 24 bands of 24 from row 16. The scene in the first 8, or 7, and none below.
+    let scene = Scene::new(W + 2 * M, H + 2 * M, 31);
+    let h = 608;
+    let cut = |i: usize, rows: usize| {
+        let mut data = frame(&scene, &JUMPING, i, [0.0; 2], 1).into_data();
+        data.truncate(W * h);
+        data[W * (16 + 24 * rows)..].fill(90);
+        Image::new(W as u32, h as u32, 1, data).unwrap()
+    };
+    let shown = Shown::of(0, (W as u32, h as u32), (W as u32, h as u32), None);
+    assert_eq!(Layout::of(W, h).map(|l| (l.n, l.height)), Some((24, 24)));
+    let mut steadier = Steadier::new();
+    let states: Vec<State> = (0..8)
+        .map(|i| steadier.steady(cut(i, 8), shown).measure.state)
+        .collect();
+    assert!(!states.contains(&State::Passed), "{states:?}");
+    let mut steadier = Steadier::new();
+    steadier.steady(cut(0, 7), shown);
+    assert_eq!(
+        steadier.steady(cut(1, 7), shown).measure.state,
+        State::Passed
+    );
+}
+
+#[test]
+fn a_binned_image_is_steadied_in_its_frames_rows_and_pixels() {
+    // Each image row two of the frame's, and each column three, read 20 µs apart.
+    let scene = Scene::new(W + 2 * M, H + 2 * M, 29);
+    let binned = Shown::of(
+        0,
+        (3 * W as u32, 2 * H as u32),
+        (W as u32, H as u32),
+        Some(Duration::from_micros(20)),
+    );
+    // Jumping, and under a cycle a frame: the search's range in the frame's rows.
+    for vibration in [JUMPING, WIDE] {
+        let mut steadier = Steadier::new();
+        let mut last = Measure::default();
+        for i in 0..40 {
+            last = steadier
+                .steady(frame(&scene, &vibration, i, [0.0; 2], 1), binned)
+                .measure;
+        }
+        assert_eq!(last.state, State::Straight, "{last:?}");
+        // The circle's last 30 phasors kept, of 35.
+        assert_eq!(steadier.phasors.each_ref().map(|p| p.len()), [CIRCLE; 2]);
+        // The frequency a frame row half the image's, the same in Hz; the amplitude in the
+        // frame's pixels three times along x and twice along y.
+        let k = vibration.kappa / 2.0;
+        let found = steadier.frequency().unwrap();
+        assert!((found - k).abs() < 0.005 * k, "{found} against {k}");
+        assert!(
+            (last.frequency - k / 20e-6).abs() < 0.005 * k / 20e-6,
+            "{last:?}"
+        );
+        for ((axis, a), times) in vibration.amplitude.iter().enumerate().zip([3.0, 2.0]) {
+            assert!(
+                (last.amplitude[axis] - times * a).abs() < 0.1 * times * a,
+                "{last:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn another_size_region_or_mode_makes_another_reference_and_keeps_the_frequency_in_hz() {
     let scene = Scene::new(W + 2 * M, H + 2 * M, 13);
     let mut steadier = Steadier::new();
     for i in 0..10 {
@@ -429,10 +515,66 @@ fn another_size_or_region_makes_another_reference_and_keeps_the_frequency() {
     }
     let k = steadier.frequency().expect("found");
     // The same image shown from another row of the frame.
-    let moved = Shown::of(100, (W as u32, H as u32), (W as u32, H as u32), None);
-    let s = steadier.steady(frame(&scene, &JUMPING, 10, [0.0; 2], 1), moved);
+    let at = |first: u32, micros: Option<u64>| {
+        Shown::of(
+            first,
+            (W as u32, H as u32),
+            (W as u32, H as u32),
+            micros.map(Duration::from_micros),
+        )
+    };
+    let s = steadier.steady(frame(&scene, &JUMPING, 10, [0.0; 2], 1), at(100, Some(40)));
     assert_eq!(s.measure.state, State::Learning);
     assert_eq!(steadier.frequency(), Some(k));
+    // Another mode, its rows read twice as slowly: the frequency a frame row twice as high,
+    // the same in Hz, and steady at once, not learning again.
+    let s = steadier.steady(frame(&scene, &JUMPING, 11, [0.0; 2], 1), at(0, Some(80)));
+    assert_eq!(s.measure.state, State::Learning);
+    assert!((steadier.frequency().unwrap() - 2.0 * k).abs() < 1e-12 * k);
+    // Followed there, about its evidence's frequency scaled too.
+    steadier.steady(frame(&scene, &JUMPING, 12, [0.0; 2], 1), at(0, Some(80)));
+    assert!((steadier.frequency().unwrap() - 2.0 * k).abs() < 0.01 * k);
+    // And back, followed meanwhile, then to a camera that doesn't say: found again.
+    steadier.steady(frame(&scene, &JUMPING, 12, [0.0; 2], 1), at(0, Some(40)));
+    assert!((steadier.frequency().unwrap() - k).abs() < 0.01 * k);
+    let s = steadier.steady(frame(&scene, &JUMPING, 13, [0.0; 2], 1), shown());
+    assert_eq!(s.measure.state, State::Steady, "{s:?}");
+    steadier.steady(frame(&scene, &JUMPING, 14, [0.0; 2], 1), at(0, None));
+    assert_eq!(steadier.frequency(), None);
+    // A row time of none is none known.
+    for i in 15..21 {
+        steadier.steady(frame(&scene, &JUMPING, i, [0.0; 2], 1), shown());
+    }
+    assert!(steadier.frequency().is_some());
+    steadier.steady(frame(&scene, &JUMPING, 21, [0.0; 2], 1), at(0, Some(0)));
+    assert_eq!(steadier.frequency(), None);
+    // The rows' time changed while learning: the frames before it set aside, as their
+    // frequency a row is another.
+    let mut steadier = Steadier::new();
+    let states: Vec<State> = (0..8)
+        .map(|i| {
+            let shown = at(0, Some(if i < 3 { 40 } else { 80 }));
+            steadier
+                .steady(frame(&scene, &JUMPING, i, [0.0; 2], 1), shown)
+                .measure
+                .state
+        })
+        .collect();
+    assert!(
+        states[..7].iter().all(|s| *s == State::Learning) && states[7] == State::Steady,
+        "{states:?}"
+    );
+    // Shown from a region of no rows or no columns: passed.
+    for (per, across) in [(0.0, 1.0), (1.0, 0.0)] {
+        let none = Shown {
+            first: 0.5,
+            per,
+            across,
+            line_time: None,
+        };
+        let s = Steadier::new().steady(frame(&scene, &JUMPING, 0, [0.0; 2], 1), none);
+        assert_eq!(s.measure.state, State::Passed);
+    }
     // Too small for its bands: passed.
     let small = Image::new(64, 64, 1, vec![0; 64 * 64]).unwrap();
     let s = steadier.steady(small, Shown::of(0, (64, 64), (64, 64), None));
@@ -497,6 +639,67 @@ fn the_circle_through_points_is_kasas_and_its_centre_the_references_own() {
     assert_eq!(own(&scattered), Own::Unknown);
     // A line has none.
     assert_eq!(circle(&[(0.0, 0.0), (1.0, 1.0), (2.0, 2.0)]), None);
+    // A circle away from (0, 0): its radius, not its centre's distance.
+    let away: Vec<(f64, f64)> = (0..6)
+        .map(|k| {
+            let t = f64::from(k);
+            (2.0 + 0.5 * t.cos(), 1.0 + 0.5 * t.sin())
+        })
+        .collect();
+    let ((x, y), radius) = circle(&away).unwrap();
+    assert!((x - 2.0).abs() < 1e-9 && (y - 1.0).abs() < 1e-9 && (radius - 0.5).abs() < 1e-9);
+    // Five phasors, with the reference's six points, are enough.
+    let five: VecDeque<(f64, f64)> = phasors.iter().copied().take(5).collect();
+    assert!(matches!(own(&five), Own::Circle(..)), "{:?}", own(&five));
+    // About (−1, 0), the reference's (0, 0) at its angle 0: the arc's gap wraps round.
+    let about = |r: f64, t: f64| (-r + r * t.cos(), r * t.sin());
+    let short: VecDeque<(f64, f64)> = (1..8).map(|k| about(1.0, 0.2 * f64::from(k))).collect();
+    assert_eq!(own(&short), Own::Unknown);
+    // 109°, past a quarter turn.
+    let past: VecDeque<(f64, f64)> = (1..8).map(|k| about(1.0, 0.27 * f64::from(k))).collect();
+    assert!(matches!(own(&past), Own::Circle(..)), "{:?}", own(&past));
+    // A circle under a tenth of a pixel across, though its points aren't all within one.
+    let small: VecDeque<(f64, f64)> = (1..8).map(|k| about(0.08, 0.6 * f64::from(k))).collect();
+    assert!(small.iter().any(|(a, b)| a.hypot(*b) > STILL));
+    assert_eq!(own(&small), Own::Unknown);
+    // Points scattered about a circle of 2: 0.45 off it is a quarter of it and a tenth of a
+    // pixel; 0.8 is too far.
+    let scattered = |by: f64| -> VecDeque<(f64, f64)> {
+        (1..12)
+            .map(|k| {
+                let t = 0.5 * f64::from(k);
+                let r = 2.0 + if k % 2 == 0 { by } else { -by };
+                (-2.0 + r * t.cos(), r * t.sin())
+            })
+            .collect()
+    };
+    assert!(
+        matches!(own(&scattered(0.45)), Own::Circle(..)),
+        "{:?}",
+        own(&scattered(0.45))
+    );
+    assert_eq!(own(&scattered(0.8)), Own::Unknown);
+}
+
+#[test]
+fn each_frame_moves_the_evidence_a_200th_of_the_way_to_what_it_leaves() {
+    let fitted = |residual| Fitted {
+        kappa: 0.0,
+        amplitude: 0.0,
+        residual,
+        spread: 0.0,
+    };
+    let mut evidence = [0.0, -1.0, -2.0];
+    weigh(&mut evidence, &[fitted(1.0), fitted(0.0), fitted(2.0)]);
+    let want = [-1.0 / 200.0, -1.0 + 1.0 / 200.0, -2.0 - 2.0 / 200.0];
+    for (e, w) in evidence.iter().zip(want) {
+        assert!((e - w).abs() < 1e-12, "{evidence:?}");
+    }
+    // A frame some of whose fits were refused says nothing.
+    weigh(&mut evidence, &[fitted(0.0), fitted(0.0)]);
+    for (e, w) in evidence.iter().zip(want) {
+        assert!((e - w).abs() < 1e-12, "{evidence:?}");
+    }
 }
 
 #[test]
@@ -538,6 +741,93 @@ fn the_evidences_peak_is_found_between_its_steps() {
     assert_eq!(found(&fits), None);
     assert_eq!(best(&fits), Some((0, fits[0])));
     assert_eq!(best(&[]), None);
+}
+
+/// Bands of 24 rows from row 16, `n` of them, `shift` each one's at its centre's image row.
+fn bands_of(n: usize, shift: impl Fn(usize, f64) -> [f64; 2]) -> Vec<Band> {
+    (0..n)
+        .map(|i| {
+            let y = 16.0 + 12.0 + 24.0 * i as f64;
+            Band {
+                y,
+                height: 24,
+                shift: shift(i, y),
+                counts: true,
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn a_fit_takes_each_bands_shift_as_its_rows_averaged() {
+    // 0.025 cycles a frame row, shown 2 frame rows an image row: 1.2 cycles down each band,
+    // whose shift is the sine averaged under its window, much less than at its centre.
+    let shown = Shown::of(0, (W as u32, 2 * H as u32), (W as u32, H as u32), None);
+    let kappa = 0.025;
+    let at = averaged(24, kappa * shown.per);
+    assert!(at > 0.3 && at < 0.8, "{at}");
+    let bands = bands_of(20, |_, y| {
+        let phase = TAU * kappa * shown.row(y);
+        [0.3 + 1.2 * at * phase.sin(), -0.2 + 0.7 * at * phase.cos()]
+    });
+    let fit = Fit::of(&bands, &shown, kappa, false).unwrap();
+    let want = [[0.3, 1.2, 0.0], [-0.2, 0.0, 0.7]];
+    for (got, want) in fit.axes.iter().flatten().zip(want.iter().flatten()) {
+        assert!((got - want).abs() < 1e-9, "{fit:?}");
+    }
+    assert!(fit.rms < 1e-9, "{fit:?}");
+}
+
+#[test]
+fn a_frequencys_fit_over_frames_is_each_measures_rms_over_them() {
+    // Three frames, each with a sine of its own and a scatter of its own about it.
+    let shown = shown();
+    let kappa = 1.7 / H as f64;
+    let frames: Vec<Banded> = (0..3)
+        .map(|f| {
+            let (a, scatter) = (0.5 + 0.4 * f64::from(f), 0.05 * f64::from(f + 1));
+            let bands = bands_of(24, |i, y| {
+                let phase = TAU * kappa * shown.row(y) + f64::from(f);
+                let sign = if i % 2 == 0 { 1.0 } else { -1.0 };
+                [
+                    a * phase.sin() + sign * scatter,
+                    0.5 * a * phase.cos() - sign * scatter,
+                ]
+            });
+            (bands, shown)
+        })
+        .collect();
+    let got = fits(&frames, [kappa].into_iter());
+    let each: Vec<Fit> = frames
+        .iter()
+        .map(|(b, s)| Fit::of(b, s, kappa, false).unwrap())
+        .collect();
+    let rms = |v: Vec<f64>| (v.iter().map(|x| x * x).sum::<f64>() / v.len() as f64).sqrt();
+    // The amplitude rms over the frames and the axes.
+    let amplitudes = each
+        .iter()
+        .flat_map(|f| f.axes.map(|[_, a, b]| a.hypot(b)))
+        .collect();
+    let want = Fitted {
+        kappa,
+        amplitude: rms(amplitudes),
+        residual: rms(each.iter().map(|f| f.rms).collect()),
+        spread: rms(each.iter().map(|f| f.spread).collect()),
+    };
+    assert_eq!(got.len(), 1);
+    let g = got[0];
+    for (got, want) in [
+        (g.kappa, want.kappa),
+        (g.amplitude, want.amplitude),
+        (g.residual, want.residual),
+        (g.spread, want.spread),
+    ] {
+        assert!((got - want).abs() < 1e-12, "{g:?} against {want:?}");
+    }
+    // The frames' rms differ, so their mean wouldn't do.
+    assert!(each[2].rms > 2.0 * each[0].rms, "{each:?}");
+    // No frames, no fit.
+    assert!(fits(&[], [kappa].into_iter()).is_empty());
 }
 
 #[test]

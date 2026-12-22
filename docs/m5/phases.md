@@ -607,7 +607,7 @@ What only the owner can do, by phase. The agent asks when it is needed, and says
 **Scope.**
 
 - **The steadier** (`tetera-imaging`), on each preview's image:
-  - *bands:* its bands, 32 down the image, each registered against a reference by phase correlation (P1.18b's, its plans kept, each band on one thread and the bands across the cores);
+  - *bands:* its bands, up to 32 down the image and at least 24 rows each, each registered against a reference by phase correlation (P1.18b's, its plans kept, each band on one thread and the bands across the cores), their shifts divided by their gain, measured once against the reference itself moved half a pixel;
   - *the fit:* a sine and an offset fitted to the bands' shifts, along x and along y, at the vibration's frequency, in cycles a frame row, which the steadier finds and then follows;
   - *steady:* each row moved back by the fit, so the frame matches the reference;
   - *straight:* each frame's sine against the reference is the difference of two of the same size, so as the vibration's phase moves from frame to frame, the frames' sines trace a circle around the reference's own; once they span enough of it, the circle's centre is the reference's ripple, and it is taken away too.

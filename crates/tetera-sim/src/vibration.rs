@@ -151,6 +151,12 @@ mod tests {
         shake(&mut data, stride, w, h, |_| [1.0, 0.0]);
         assert_eq!(site(&data, stride, 6, 2), site(&before, stride, 6, 2) - 10);
         assert_eq!(site(&data, stride, 7, 3), site(&before, stride, 7, 3) - 10);
+        // One site right and one down: the mean of its colour's four sites about it, so
+        // down the ramp by one column and one row.
+        let mut data = before.clone();
+        shake(&mut data, stride, w, h, |_| [1.0, 1.0]);
+        assert_eq!(site(&data, stride, 6, 4), site(&before, stride, 6, 4) - 110);
+        assert_eq!(site(&data, stride, 7, 5), site(&before, stride, 7, 5) - 110);
         // Each row its own: row y moved up by y / 4 of a site, so down the ramp by 25 y.
         let mut data = before.clone();
         shake(&mut data, stride, w, h, |y| [0.0, -(y as f64) / 4.0]);

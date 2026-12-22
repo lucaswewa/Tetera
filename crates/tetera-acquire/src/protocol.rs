@@ -468,6 +468,12 @@ mod tests {
             ..unknown
         };
         assert_eq!(Header::parse(&unknown.message(&jpeg)).unwrap().0, off);
+        // A frame of no width, or no height, says nothing of what it shows either.
+        for at in [72, 76] {
+            let mut flat = header().message(&jpeg);
+            flat[at..at + 4].fill(0);
+            assert_eq!(Header::parse(&flat).unwrap().0.shown, None, "{at}");
+        }
         // A state this reader doesn't know.
         let mut later = header().message(&jpeg);
         later[96] = 9;

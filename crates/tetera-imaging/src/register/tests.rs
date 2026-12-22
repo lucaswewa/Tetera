@@ -270,9 +270,8 @@ fn a_correlator_finds_what_phase_correlation_does_on_its_thread_and_again() {
     let own = c.spectrum(&[0.0; 256]).unwrap();
     assert!(c.correlate_spectrum(&own, &[0.0; 255]).is_err());
     assert_eq!(format!("{own:?}"), "Spectrum(16 × 16)");
-    // A flat field: no shift.
-    assert_eq!(
-        c.correlate(&[1.0; 256], &[1.0; 256]).unwrap().shift,
-        [0.0, 0.0]
-    );
+    // A flat field: no shift, and a surface of none, not of NaN.
+    let flat = c.correlate(&[1.0; 256], &[1.0; 256]).unwrap();
+    assert_eq!(flat.shift, [0.0, 0.0]);
+    assert_eq!(flat.peak, 0.0);
 }

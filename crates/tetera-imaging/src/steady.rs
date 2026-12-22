@@ -12,11 +12,15 @@
 //! its shift along y, its window fixed while its content moves: by half at 13 rows, a fifth at
 //! 27. So the bands' gain along each axis is measured once a reference is made, against the
 //! reference moved half a pixel each way, which bilinear interpolation does exactly, and their
-//! shifts divided by it. Each row moved back by the fit, the frame matches the reference: *steady*. Each frame's phasor `(a, b)` against the reference is
-//! the difference of two of one size, so the frames' phasors lie on a circle about minus the
-//! reference's own; once they span enough of it, Kåsa's circle (1976) gives the reference's
-//! ripple, and each frame is moved back by its own: *straight* (rolling-shutter rectification,
-//! Liang, Chang and Chen, 2008).
+//! shifts divided by it; a band shifted [`AGAIN`] or more along y is registered again against
+//! the reference cut its whole pixels over, as the shortfall grows with the shift. A frame's fit
+//! leaves out up to [`OUTLIERS`] bands far off the rest, a wrong peak on blank glass.
+//!
+//! Each row moved back by the fit, the frame matches the reference: *steady*. Each frame's
+//! phasor `(a, b)` against the reference is the difference of two of one size, so the frames'
+//! phasors lie on a circle about minus the reference's own; once they span enough of it, Kåsa's
+//! circle (1976) gives the reference's ripple, and each frame is moved back by its own:
+//! *straight* (rolling-shutter rectification, Liang, Chang and Chen, 2008).
 //!
 //! A frame passes through unchanged, and the reference is made again, when too few bands
 //! register (a blank field), when its offset passes [`MOVED`] (the stage or the sample moved),
@@ -252,6 +256,8 @@ pub struct Steadier {
     shown: Option<(u32, u32, u8, [u64; 3])>,
     /// The frequency, cycles a frame row.
     kappa: Option<f64>,
+    /// The frame row's time the frequency is for.
+    line_time: Option<Duration>,
     /// The frequency found, and each frequency's power near it over the frames since: the
     /// evidence it is followed by.
     evidence: Option<(f64, Vec<f64>)>,
@@ -327,6 +333,30 @@ impl Steadier {
             self.reset();
             self.shown = Some(key);
         }
+        // Another mode, its frame rows read at another rate: the vibration's the same in Hz, so
+        // its frequency a frame row is scaled by their times; with either unknown, found again.
+        if shown.line_time != self.line_time {
+            let scale = match (self.line_time, shown.line_time) {
+                (Some(was), Some(now)) if !was.is_zero() && !now.is_zero() => {
+                    Some(now.as_secs_f64() / was.as_secs_f64())
+                }
+                _ => None,
+            };
+            match scale {
+                Some(r) => {
+                    self.kappa = self.kappa.map(|k| k * r);
+                    if let Some((found, _)) = self.evidence.as_mut() {
+                        *found *= r;
+                    }
+                }
+                None => {
+                    self.kappa = None;
+                    self.evidence = None;
+                }
+            }
+            self.recent.clear();
+            self.line_time = shown.line_time;
+        }
         let Some(layout) = Layout::of(w, h).filter(|_| shown.per > 0.0 && shown.across > 0.0)
         else {
             self.reset();
@@ -355,12 +385,7 @@ impl Steadier {
         // The frequency: found from the first frames, then followed.
         let kappa = match (self.kappa, self.evidence.as_mut()) {
             (Some(_), Some((found, evidence))) => {
-                let near = fits(&[(bands.clone(), shown)], around(*found));
-                if near.len() == evidence.len() {
-                    for (e, fit) in evidence.iter_mut().zip(&near) {
-                        *e += (-fit.residual * fit.residual - *e) * EVIDENCE;
-                    }
-                }
+                weigh(evidence, &fits(&[(bands.clone(), shown)], around(*found)));
                 let k = peak(*found, evidence);
                 self.kappa = Some(k);
                 k
@@ -379,19 +404,17 @@ impl Steadier {
                 let Some(k) = found(&searched) else {
                     return as_came(image, State::Learning);
                 };
-                // Refined within a step, then followed within [`FOLLOW`] of it, the evidence
-                // each frequency's residual's square, less.
-                let fine = (-STEPS..=STEPS)
-                    .map(|i| k * (1.0 + STEP / span / k * f64::from(i) / f64::from(STEPS)));
-                let k = best(&fits(&frames, fine)).map_or(k, |(_, fit)| fit.kappa);
-                let evidence = fits(&frames, around(k))
+                // Followed within [`FOLLOW`] of it, the evidence each frequency's residual's
+                // square, less; and refined at once, to the evidence's peak.
+                let evidence: Vec<f64> = fits(&frames, around(k))
                     .into_iter()
                     .map(|fit| -fit.residual * fit.residual)
                     .collect();
+                let refined = peak(k, &evidence);
                 self.evidence = Some((k, evidence));
-                self.kappa = Some(k);
+                self.kappa = Some(refined);
                 self.recent.clear();
-                k
+                refined
             }
         };
         let Some(fit) =
@@ -852,6 +875,16 @@ fn found(fits: &[Fitted]) -> Option<f64> {
 /// [`FOLLOW`] of it.
 fn around(found: f64) -> impl Iterator<Item = f64> {
     (-STEPS..=STEPS).map(move |i| found * (1.0 + FOLLOW * f64::from(i) / f64::from(STEPS)))
+}
+
+/// Each frequency's evidence moved [`EVIDENCE`] of the way to what a frame's fit at it leaves,
+/// squared and less; none if the frame's fits are fewer, some refused.
+fn weigh(evidence: &mut [f64], near: &[Fitted]) {
+    if near.len() == evidence.len() {
+        for (e, fit) in evidence.iter_mut().zip(near) {
+            *e += (-fit.residual * fit.residual - *e) * EVIDENCE;
+        }
+    }
 }
 
 /// The frequency of the evidence's peak about `found`, to a fraction of its step by a parabola

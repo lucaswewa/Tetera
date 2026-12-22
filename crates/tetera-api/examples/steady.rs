@@ -9,7 +9,9 @@
 //!
 //! Run it with `cargo run --release -p tetera-api --features cuda --example steady`; `-- --smoke`
 //! runs a small sensor on the CPU briefly, and fails unless each mode's steadied shake is under
-//! a fifth of the raw.
+//! a fifth of the raw. `TETERA_TUCSEN=1` and `-- --camera` run it on the MIChrome 20 instead, its
+//! exposure 1 ms, as the vibration was measured at (P5.06c), whatever is under it: the real
+//! vibration, without a truth to measure it against.
 
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -19,7 +21,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tetera_acquire::protocol::Header;
 use tetera_api::instrument::{
-    Instrument, ObjectivesConfig, SensorSize, SimulatorConfig, VibrationConfig,
+    CameraDriver, CameraTable, Instrument, ObjectivesConfig, SensorSize, SimulatorConfig,
+    StageTable, VibrationConfig,
 };
 use tetera_api::server::{Roots, build};
 use tetera_imaging::register::{Plane, phase_correlate};
@@ -54,23 +57,39 @@ impl Got {
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let smoke = std::env::args().any(|a| a == "--smoke");
+    let real = std::env::args().any(|a| a == "--camera");
+    anyhow::ensure!(
+        !real || tetera_tucsen::tests_enabled(),
+        "--camera opens the MIChrome 20, which TETERA_TUCSEN=1 allows"
+    );
     let vibration = VibrationConfig::default();
-    let instrument = Instrument::new(
-        &SimulatorConfig {
-            gpu: !smoke,
-            sensor: if smoke {
-                SensorSize::Small
-            } else {
-                SensorSize::Auto
-            },
-            vibration: Some(vibration),
-            ..SimulatorConfig::default()
+    let scratch = std::env::temp_dir().join(format!("tetera-steady-{}", std::process::id()));
+    let simulator = SimulatorConfig {
+        gpu: if real { cfg!(feature = "cuda") } else { !smoke },
+        sensor: if smoke && !real {
+            SensorSize::Small
+        } else {
+            SensorSize::Auto
         },
-        &ObjectivesConfig::default(),
-    )?;
+        vibration: (!real).then_some(vibration),
+        ..SimulatorConfig::default()
+    };
+    let instrument = if real {
+        Instrument::open(
+            &CameraTable {
+                driver: CameraDriver::Tucsen,
+                ..CameraTable::default()
+            },
+            &StageTable::default(),
+            &scratch.join("data/settings/tucsen"),
+            &simulator,
+            &ObjectivesConfig::default(),
+        )?
+    } else {
+        Instrument::new(&simulator, &ObjectivesConfig::default())?
+    };
     let camera = instrument.camera.clone();
     let compute = instrument.compute().clone();
-    let scratch = std::env::temp_dir().join(format!("tetera-steady-{}", std::process::id()));
     let roots = Roots::make(scratch.join("data"), scratch.join("scratch"))?;
     let service = build(Arc::new(instrument), roots)?;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
@@ -79,30 +98,39 @@ async fn main() -> anyhow::Result<()> {
     let serving = tokio::spawn(service.serve(listener, async move {
         let _ = stopped.await;
     }));
-    println!(
-        "The server at {addr}; the camera renders on the {} ({} × {}), vibrating {:?} µm at {} Hz.",
-        compute.backend,
-        compute.sensor[0],
-        compute.sensor[1],
-        vibration.amplitude_um,
-        vibration.frequency_hz
-    );
-    // A field all tissue, the nearest the start, for the strips to register against: the
-    // start's has glass at its edge.
-    let field = compute.sensor.map(|n| f64::from(n) * 2.4 / 20.0);
-    let here = http(addr, "GET", "/stage/position", None).await?;
-    let start = [&here["x"], &here["y"], &here["z"]].map(|v| v.as_f64().unwrap_or(0.0));
-    let [x, y] = tissue(addr, [start[0], start[1]], field).await?;
-    invoke(
-        addr,
-        "/stage/move_to",
-        json!({ "x": x, "y": y, "z": start[2] }),
-    )
-    .await?;
-    println!(
-        "The stage moved to ({x:.0}, {y:.0}) µm, a field of {:.0} × {:.0} µm all tissue.",
-        field[0], field[1]
-    );
+    if real {
+        println!(
+            "The server at {addr}; the camera \"{}\", the preview on the {}.",
+            camera.capabilities().model,
+            compute.backend
+        );
+        http(addr, "PUT", "/camera/exposure", Some(json!(1.0))).await?;
+    } else {
+        println!(
+            "The server at {addr}; the camera renders on the {} ({} × {}), vibrating {:?} µm at {} Hz.",
+            compute.backend,
+            compute.sensor[0],
+            compute.sensor[1],
+            vibration.amplitude_um,
+            vibration.frequency_hz
+        );
+        // A field all tissue, the nearest the start, for the strips to register against: the
+        // start's has glass at its edge.
+        let field = compute.sensor.map(|n| f64::from(n) * 2.4 / 20.0);
+        let here = http(addr, "GET", "/stage/position", None).await?;
+        let start = [&here["x"], &here["y"], &here["z"]].map(|v| v.as_f64().unwrap_or(0.0));
+        let [x, y] = tissue(addr, [start[0], start[1]], field).await?;
+        invoke(
+            addr,
+            "/stage/move_to",
+            json!({ "x": x, "y": y, "z": start[2] }),
+        )
+        .await?;
+        println!(
+            "The stage moved to ({x:.0}, {y:.0}) µm, a field of {:.0} × {:.0} µm all tissue.",
+            field[0], field[1]
+        );
+    }
     let viewport = if smoke { (1_280, 853) } else { (1_600, 1_100) };
     let mut failed = Vec::new();
     for (mode, seconds) in [
@@ -115,7 +143,7 @@ async fn main() -> anyhow::Result<()> {
         // The sensor's sites are 2.4 µm, binned in the mode.
         let pixel = 2.4 * f64::from(compute.sensor[0]) / f64::from(layout.width);
         // The objective is 20×, as true as nominal in the defaults' truths but for 0.6 %.
-        let truth = vibration.amplitude_um.map(|um| um * 20.0 * 1.006 / pixel);
+        let truth = (!real).then(|| vibration.amplitude_um.map(|um| um * 20.0 * 1.006 / pixel));
         invoke(addr, "/camera/start_streaming", json!({})).await?;
         let steadied = tokio::spawn(client(addr, true, viewport, layout.width, seconds));
         let raw = tokio::spawn(client(addr, false, viewport, layout.width, seconds));
@@ -123,14 +151,20 @@ async fn main() -> anyhow::Result<()> {
         let sessions = http(addr, "GET", "/preview/sessions", None).await?;
         let (steadied, raw) = (steadied.await??, raw.await??);
         invoke(addr, "/camera/stop_streaming", json!({})).await?;
+        let given = truth.map_or_else(
+            || "the real one".to_string(),
+            |t| {
+                format!(
+                    "{:.2} × {:.2} frame pixels at {} Hz",
+                    t[0], t[1], vibration.frequency_hz
+                )
+            },
+        );
         println!(
-            "\nMode {mode}, {} × {}, previewed at {:.0} %; the vibration {:.2} × {:.2} frame pixels at {} Hz:",
+            "\nMode {mode}, {} × {}, previewed at {:.0} %; the vibration {given}:",
             layout.width,
             layout.height,
             raw.scale * 100.0,
-            truth[0],
-            truth[1],
-            vibration.frequency_hz
         );
         for (name, got) in [("raw", &raw), ("steadied", &steadied)] {
             let [x, y] = got.shake().map(|v| v.abs());
