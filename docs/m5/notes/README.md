@@ -19,7 +19,9 @@ One file per phase, from [M1's template](../../m1/notes/template.md): what was b
 | P5.04a | Darks and flats on the real camera | Done | [P5.04a](P5.04a-darks-and-flats.md) |
 | P5.04b | The pixel size from a checkerboard | Done | [P5.04b](P5.04b-pixel-size-from-a-checkerboard.md) |
 | P5.06a | The raw path and the preview at the camera's rate | Done | [P5.06a](P5.06a-raw-path-and-preview-at-the-cameras-rate.md) |
-| P5.06b | The GPU, memory and several clients | In review | [P5.06b](P5.06b-the-gpu-memory-and-several-clients.md) |
+| P5.06b | The GPU, memory and several clients | Done | [P5.06b](P5.06b-the-gpu-memory-and-several-clients.md) |
+| P5.06c | The live view steadied | In review | [P5.06c](P5.06c-the-live-view-steadied.md) |
+| P5.06d | Captures straightened | Not started | |
 
 **The camera half** closes with P5.06b: [its notes sum up what it measured](P5.06b-the-gpu-memory-and-several-clients.md#m5s-camera-half-summed-up), for the owner and the stage's half.
 

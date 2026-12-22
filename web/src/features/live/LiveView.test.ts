@@ -7,7 +7,9 @@
 // overlays switched from its toolbar, and the ROI placed, drawn with Shift, held in the frame,
 // and told to the server (P4.05b′). The ROI made the camera's own, and cleared, for a camera
 // that takes one (P4.06a′). In µm: a frame pixel's size, the scale bar and the cursor (P4.06c′);
-// and a double-click centring the point under it, through the calibration (P4.06c″).
+// and a double-click centring the point under it, through the calibration (P4.06c″). Steadied
+// unless this browser was told otherwise, the switch sent and kept, and what was measured shown
+// (P5.06c).
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -18,6 +20,7 @@ import { observing, valueOf } from '../../../test/sockets'
 import { bitmap, fakePreviews, header } from '../../../test/preview'
 import { fakeGl } from '../../../test/webgl'
 import { PREVIEWS } from '../../api/preview/client'
+import { KEPT, type Kept } from '../../host/storage'
 import type { FrameHeader } from '../../api/preview/header'
 import { useNotices } from '../../ui/notices'
 import LiveView from './LiveView.vue'
@@ -59,6 +62,13 @@ const strings = () =>
           pixelNominal: '{size} µm nominal',
           cursorPixels: '{x},{y}',
           cursorValue: '{x},{y} {dx},{dy} µm',
+          steadied: {
+            off: 'off',
+            learning: 'learning',
+            steady: '{x}×{y} at {hz}',
+            straight: '{x}×{y} at {hz} straight',
+            passed: 'passed',
+          },
         },
       },
     },
@@ -121,9 +131,19 @@ afterEach(() => {
   Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
 })
 
+/** What the browser keeps, by hand. */
+function keeping(given: Record<string, string> = {}) {
+  const store = new Map(Object.entries(given))
+  const kept: Kept = {
+    read: (key) => store.get(key),
+    keep: (key, value) => void store.set(key, value),
+  }
+  return { kept, store }
+}
+
 /** The view, there while `here` is, over previews by hand and a camera that streams while
- * `streaming`, its socket not yet open. */
-function view(streaming = true) {
+ * `streaming`, its socket not yet open; the browser keeping `kept`. */
+function view(streaming = true, kept: Kept = keeping().kept) {
   const { previews, last, workers } = fakePreviews()
   const world = cameraWorld(streaming)
   const pinia = createPinia()
@@ -135,7 +155,7 @@ function view(streaming = true) {
     {
       global: {
         plugins: [strings(), pinia],
-        provide: { ...world.provide, [PREVIEWS as symbol]: previews },
+        provide: { ...world.provide, [PREVIEWS as symbol]: previews, [KEPT as symbol]: kept },
       },
     },
   )
@@ -165,12 +185,21 @@ describe('the live view', () => {
   it('asks for frames the size of the view in device pixels, and again as it changes', async () => {
     const { worker, live } = view()
     // At least 16 pixels each way.
-    expect(worker().posted[0]).toMatchObject({ kind: 'open', state: { width: 16, height: 16 } })
+    expect(worker().posted[0]).toMatchObject({
+      kind: 'open',
+      state: { width: 16, height: 16, steady: true },
+    })
     observed!([{ devicePixelContentBoxSize: [{ inlineSize: 1500.4, blockSize: 999.6 }] }])
-    expect(worker().posted.at(-1)).toEqual({ kind: 'state', state: { width: 1500, height: 1000 } })
+    expect(worker().posted.at(-1)).toEqual({
+      kind: 'state',
+      state: { width: 1500, height: 1000, steady: true },
+    })
     vi.stubGlobal('devicePixelRatio', 2)
     observed!([{ contentRect: { width: 400, height: 5000 } }])
-    expect(worker().posted.at(-1)).toEqual({ kind: 'state', state: { width: 800, height: 8192 } })
+    expect(worker().posted.at(-1)).toEqual({
+      kind: 'state',
+      state: { width: 800, height: 8192, steady: true },
+    })
     // The same size again asks for nothing.
     observed!([{ contentRect: { width: 400, height: 5000 } }])
     expect(worker().posted).toHaveLength(3)
@@ -188,7 +217,7 @@ describe('the live view', () => {
     expect(smoothed).toEqual([true])
     expect(worker().posted.at(-1)).toEqual({ kind: 'drawn', sequence: 4 })
     expect(live().get('.numbers').text()).toMatch(
-      /^live\.rate0\.0 a secondlive\.server42 mslive\.page\d+ mslive\.zoom—live\.size456×304 q80live\.pixel—live\.cursor—$/,
+      /^live\.rate0\.0 a secondlive\.server42 mslive\.page\d+ mslive\.zoom—live\.size456×304 q80live\.pixel—live\.cursor—live\.steadiedLabel—$/,
     )
     expect(live().attributes('data-sequence')).toBe('4')
     observed!([{ devicePixelContentBoxSize: [{ inlineSize: 456, blockSize: 608 }] }])
@@ -199,6 +228,56 @@ describe('the live view', () => {
     observed!([{ devicePixelContentBoxSize: [{ inlineSize: 912, blockSize: 608 }] }])
     expect(drawn.at(-1)).toEqual([0, 0, 456, 304, 0, 0, 912, 608])
     expect(smoothed.at(-1)).toBe(true)
+  })
+
+  it('steadies unless this browser said not to, sends and keeps the switch, and says what was measured', async () => {
+    const browser = keeping()
+    const { live, worker, tells } = view(true, browser.kept)
+    const toggle = () => live().get('[data-steady-switch]')
+    expect(toggle().attributes('aria-pressed')).toBe('true')
+    expect(worker().posted[0]).toMatchObject({ kind: 'open', state: { steady: true } })
+    const reading = () => live().get('[data-reading="steady"]')
+    expect(reading().text()).toBe('live.steadiedLabel—')
+    // As wide as its widest text, whatever it says, so that the bar doesn't wrap again; the
+    // cursor's too.
+    expect(reading().get('dd').attributes('data-widest')).toBe('88.8×88.8 at 88.8 straight')
+    expect(live().get('[data-reading="cursor"] dd').attributes('data-widest')).toBe(
+      '8888,8888 -8888.88,-8888.88 µm',
+    )
+    const said = [
+      [{ state: 'learning', amplitude: { x: 0, y: 0 }, frequency: undefined }, 'learning'],
+      [{ state: 'steady', amplitude: { x: 5.12, y: 2.66 }, frequency: 49.87 }, '5.1×2.7 at 49.9'],
+      [
+        { state: 'straight', amplitude: { x: 5.12, y: 2.66 }, frequency: 49.87 },
+        '5.1×2.7 at 49.9 straight',
+      ],
+      [
+        { state: 'straight', amplitude: { x: 1, y: 1 }, frequency: undefined },
+        '1.0×1.0 at — straight',
+      ],
+      [{ state: 'passed', amplitude: { x: 0, y: 0 }, frequency: undefined }, 'passed'],
+    ] as const
+    for (const [i, [steady, text]] of said.entries()) {
+      tells(i + 1, { steady })
+      await vi.waitFor(() => expect(reading().text()).toBe(`live.steadiedLabel${text}`))
+      expect(reading().attributes('data-steady')).toBe(steady.state)
+    }
+    // Off: asked for at once, and kept.
+    await toggle().trigger('click')
+    expect(toggle().attributes('aria-pressed')).toBe('false')
+    expect(worker().posted.at(-1)).toEqual({
+      kind: 'state',
+      state: { width: 16, height: 16, steady: false },
+    })
+    expect(browser.store.get('tetera.live.steady')).toBe('off')
+    tells(9, { steady: { state: 'off', amplitude: { x: 0, y: 0 }, frequency: undefined } })
+    await vi.waitFor(() => expect(reading().text()).toBe('live.steadiedLabeloff'))
+    // Another view in this browser starts off; on again, kept.
+    const again = view(true, browser.kept)
+    expect(again.worker().posted[0]).toMatchObject({ kind: 'open', state: { steady: false } })
+    await again.live().get('[data-steady-switch]').trigger('click')
+    expect(again.worker().posted.at(-1)).toMatchObject({ state: { steady: true } })
+    expect(browser.store.get('tetera.live.steady')).toBe('on')
   })
 
   it('says frames are not coming, then late, and what stopped the stream, in its words', async () => {
@@ -262,7 +341,11 @@ describe('the live view', () => {
     observed!([{ devicePixelContentBoxSize: [{ inlineSize: 640, blockSize: 480 }] }])
     await flushPromises()
     expect(worker().posted).toEqual([
-      { kind: 'open', url: fakePreviews().previews.url, state: { width: 640, height: 480 } },
+      {
+        kind: 'open',
+        url: fakePreviews().previews.url,
+        state: { width: 640, height: 480, steady: true },
+      },
     ])
     observed!([{ devicePixelContentBoxSize: [{ inlineSize: 0, blockSize: 0 }] }])
     await flushPromises()
@@ -407,7 +490,7 @@ describe('the live view', () => {
         clientX: { value: x },
         clientY: { value: y },
       })
-    const asked = (look: View) => ({ ...CANVAS, roi: shown(look) })
+    const asked = (look: View) => ({ ...CANVAS, steady: true, roi: shown(look) })
 
     it('fits the frame first, and says its zoom', async () => {
       const { live, states, frame } = await zooming()
@@ -560,7 +643,7 @@ describe('the live view', () => {
       await vi.waitFor(() => expect(live().attributes('data-drawn')).toBe('2'))
       expect(Number(live().attributes('data-zoom'))).toBeCloseTo(800 / 1824, 9)
       expect(live().attributes('data-region')).toBe('whole')
-      await vi.waitFor(() => expect(states().at(-1)).toEqual(CANVAS))
+      await vi.waitFor(() => expect(states().at(-1)).toEqual({ ...CANVAS, steady: true }))
       // A view whose frames haven't said their size yet.
       const before = view()
       const box = before.live().get('.frame').element
@@ -584,7 +667,9 @@ describe('the live view', () => {
       observed!([{ devicePixelContentBoxSize: [{ inlineSize: 1000, blockSize: 600 }] }])
       const look = zoomed(fitted(FRAME, CANVAS), 1.25 ** 3, { x: 400, y: 300 })
       const wider = { ...look, canvas: { width: 1000, height: 600 } }
-      expect(states().slice(before)).toEqual([{ width: 1000, height: 600, roi: shown(wider) }])
+      expect(states().slice(before)).toEqual([
+        { width: 1000, height: 600, steady: true, roi: shown(wider) },
+      ])
       await vi.advanceTimersByTimeAsync(200)
       expect(states()).toHaveLength(before + 1)
     })

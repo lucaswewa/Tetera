@@ -125,15 +125,17 @@ The invocation's `timeStarted` and `timeCompleted` are about 0.6 s apart, plus u
 
 ## The preview stream
 
-`ws://127.0.0.1:8310/preview/stream` is a WebSocket of frames ([ADR-0019](../../docs/adr/0019-the-preview-protocol.md)). Each binary message is a frame: a 72-byte header, little-endian, then a JPEG. The header carries:
+`ws://127.0.0.1:8310/preview/stream` is a WebSocket of frames ([ADR-0019](../../docs/adr/0019-the-preview-protocol.md)). Each binary message is a frame: a 112-byte header, little-endian, then a JPEG. The header carries:
 
 - the frame's sequence number;
 - its exposure's start and end on the instrument's clock, and its end in UTC;
 - when it was sent, in UTC;
 - the image's size, its quality, and whether a slow link lowered it;
-- the last acknowledged frame's latency: from its exposure's end to its acknowledgement, on the server's clock.
+- the last acknowledged frame's latency: from its exposure's end to its acknowledgement, on the server's clock;
+- the camera's frame's size and the region the preview was made from (P4.05b);
+- how the frame was steadied against the microscope's vibration (P5.06c): off, learning, steady, straight or passed through, and the vibration's amplitude in frame pixels and its frequency.
 
-The client sends its whole state as JSON text, `{"width", "height", "roi", "quality", "max_rate", "ack", "recipe"}`, when it changes and once it has painted each frame. `recipe` names a recipe of the preview's own, run on each image before it is encoded: one 8-bit image in, one out, a stock or a saved recipe (P2.03a):
+The client sends its whole state as JSON text, `{"width", "height", "roi", "quality", "max_rate", "ack", "recipe", "steady"}`, when it changes and once it has painted each frame. `recipe` names a recipe of the preview's own, run on each image before it is encoded: one 8-bit image in, one out, a stock or a saved recipe (P2.03a):
 
 - a field left out takes `preview/defaults`;
 - `ack` is the last frame painted, by its sequence number, and no more than two frames go unacknowledged;
@@ -154,6 +156,16 @@ TETERA_TUCSEN=1 cargo run --release -p tetera-api --features cuda --example came
 The same on the real camera, with its recorder (P5.06a): the MIChrome 20 beside the virtual stage, opened once. First the recorder, in mode 0 at 8 bits for 10 minutes, every frame onto the scratch disk, each segment of its log deleted once the next is begun, and the driver's drops counted by their reason; then the server on a loopback port, and in modes 0 and 1 a client that acknowledges each frame at once. Each part says what it kept or got against what the camera made, and the preview the time from each frame's exposure end, which the driver estimates from its arrival (`last_frame`'s `times_estimated`), to its receipt, and that less the readout. On this PC's link, about 140 MB/s, the recorder kept all 4,242 frames of the 10 minutes, 7.1 a second, writing 141 MB/s, a byte a sample; mode 0's preview took 214 ms at the 95th percentile, 141 of them the readout, and mode 1's 57 ms. `cargo xtask perf --camera` reads its lines. Last, three pages at once in mode 0 (P5.06b), asking every frame, three a second and one: each page's share of what it asked, or of the camera's rate if less, each session's ISP, and the frames copied to the GPU once for all three. All three kept their rates, each frame copied once and taken again by the others. `-- --smoke` records for 20 s and previews each mode, and the three pages, for 5 s; without `TETERA_TUCSEN=1` it opens no camera.
 
 On the GPU, the camera's frames come from pinned memory, and each frame is copied to the GPU once, straight from its buffer, for every session on the instrument: `preview::Uploads`, which the server's sessions share (ADR-0019, as amended in P5.06b). Each session still runs its own ISP for its own viewport.
+
+### Steadied against the vibration
+
+The microscope's table carries a 50 Hz vibration, and the camera's rolling shutter reads each row where the vibration has it then: each frame is rippled, and the ripple moves from frame to frame. Each session's preview is steadied after its recipe and before it is encoded, unless its state says `"steady": false` (P5.06c, [`tetera_imaging::steady`](../tetera-imaging/src/steady.rs)). The first frame is the reference. Each frame's bands are registered against the reference's, and from them the vibration's frequency is found. Each frame's rows are then moved back to match the reference, and, once the reference's own ripple is known from the frames' phasors, moved back to be straight. A blank field, or a stage that moves, passes through, and the steadier starts again.
+
+```bash
+cargo run --release -p tetera-api --features cuda --example steady
+```
+
+It serves the virtual instrument, its camera vibrating as the real one does, `[simulator.vibration]` in `configs/tetera.toml`, and moves the stage to a field that is all tissue. In the binned live mode and then in mode 0, two pages take the preview at once, one steadied and one not. Each decodes every frame and registers three strips of it, top, middle and bottom, against the frame before: what the page would show shaking. On this PC, the whole sensor rendered on the GPU and the previews 1600 × 1067: in the live mode, 2.52 × 1.47 frame pixels at 50 Hz, the steadied page's frames were straight from the 10th, 0.21 s in, and moved 0.01 px from frame to frame against the raw page's 0.58 × 0.34; the steadier measured 2.50 × 1.50 px at 50.00 Hz and took 7.4 ms a frame. In mode 0, 5.03 × 2.93 px, straight after 1.4 s, 0.01 px against 0.98 × 0.54, measured 5.02 × 2.96 px at 49.93 Hz, in 8.5 ms. `cargo xtask perf` can read its `perf:` lines. `-- --smoke` runs a small sensor on the CPU for 3 s and 5 s, and fails unless each mode is straight and its shake under a fifth of the raw. With `TETERA_TUCSEN=1`, `-- --camera` runs the two pages on the MIChrome 20 instead, at 1 ms, whatever is under it, the vibration the real one: on 2026-12-21, a checkerboard under it, the steadied page's frames moved 0.10 × 0.15 px in the live mode against the raw page's 0.99 × 1.08, straight after 0.26 s, the vibration 1.66 × 1.77 frame pixels at 48.7 Hz, in 8.6 ms a frame. In mode 0 the camera's 7.2 frames a second held the vibration within 0.05 of a cycle of locked, so neither page's frames moved past the measure's floor, 0.11 × 0.17 px; straight after 1.3 s, 3.59 × 3.90 px at 49.6 Hz, in 9.6 ms. The measure sees what moves from frame to frame, not a ripple that stays.
 
 ## Captures and datasets
 

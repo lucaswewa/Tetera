@@ -11,6 +11,8 @@ export interface PreviewState {
   readonly height: number
   readonly quality?: number
   readonly max_rate?: number
+  /** Whether each preview is steadied against the microscope's vibration (P5.06c). */
+  readonly steady?: boolean
   /** The region of the frame shown, its pixels: the whole frame when left out (P4.05b). */
   readonly roi?: {
     readonly x: number

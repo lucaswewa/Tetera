@@ -226,6 +226,7 @@ impl PreviewThing {
                     lowered: link.step() > 0,
                     latency_us: latency.map(|ms| (ms * 1e3) as u32),
                     shown: Some(p.shown),
+                    steady: Some(p.steady),
                 };
                 if !subscriber.send(header.message(&p.jpeg)) {
                     break Ok(());

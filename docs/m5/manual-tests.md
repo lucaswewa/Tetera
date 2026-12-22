@@ -433,3 +433,28 @@ cargo xtask soak --minutes 5 --leak-vram
 
 - [ ] The VRAM grows, past its 64 MiB an hour, and the soak fails.
 
+
+## P5.06c: The live view steadied
+
+The camera attached to WSL and the kit under `~/sdk/tucam` (P5.01c); nothing else holding the camera, the app's server stopped; a slide of tissue in focus at 20×, the lamp on. About 10 minutes.
+
+```bash
+TETERA_TUCSEN=1 cargo run --release -p tetera-api --features cuda --example steady -- --camera
+```
+
+- [ ] In the live mode and in mode 0, at 1 ms, two pages at once, one steadied and one not, both at 1600 × 1100.
+- [ ] The steadied page straight within 2 s in the live mode and 5 s in mode 0, its frames moving under a fifth of the raw page's from frame to frame.
+- [ ] What the steadier measured near the hunt's: 49.9 Hz, about 5 × 3 frame pixels in mode 0 and half that in the live mode, binned 2 × 2.
+- [ ] Its time under 10 ms a frame in each mode.
+
+Then the app on the camera, by hand:
+
+```bash
+cargo xtask app --config configs/instrument.toml
+```
+
+- [ ] The live view still, its reading "Steadied: … px at … Hz, and straightened" within a few seconds of starting it, in mode 1 and in mode 0.
+- [ ] The **Steady** switch off: the view shakes as before, the reading says off; on again, still again. Reloading the page keeps the switch as it was left.
+- [ ] Moving the slide by hand, the stage being virtual, or the focus: the reading says passed through while it moves, and the view is still again soon after it stops.
+- [ ] A change of mode with the page open: still again in the other mode, without the switch flicked.
+- [ ] The glass beyond the tissue: passed through, not smeared.

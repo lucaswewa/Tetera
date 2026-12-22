@@ -217,3 +217,61 @@ fn the_second_pass_is_over_the_overlap_where_there_is_room_for_it() {
     assert_eq!(overlap(64, 12, [2, -5]), None);
     assert_eq!(overlap(13, 64, [-5, 0]), Some([(5, 13), (0, 64)]));
 }
+
+#[test]
+fn a_correlator_finds_what_phase_correlation_does_on_its_thread_and_again() {
+    // Bands as the steadier registers them: wide and short, and one tall and narrow.
+    for (w, h, shift) in [
+        (256, 24, [1.3, -0.4]),
+        (96, 12, [-2.6, 0.7]),
+        (40, 64, [0.2, 3.1]),
+    ] {
+        let first = texture(w, h, [0.0, 0.0], 3, 0.01);
+        let second = texture(w, h, shift, 3, 0.01);
+        let whole = phase_correlate(&first, &second).unwrap();
+        let mut correlator = Correlator::new(w, h).unwrap();
+        assert_eq!(correlator.size(), (w, h));
+        // Its plans kept: the same answer the second time.
+        for _ in 0..2 {
+            let c = correlator.correlate(&first.values, &second.values).unwrap();
+            for axis in 0..2 {
+                assert!(
+                    (c.shift[axis] - whole.shift[axis]).abs() < 1e-4,
+                    "{w} × {h}: {c:?} against {whole:?}"
+                );
+            }
+            assert!((c.ratio - whole.ratio).abs() < 1e-3 * whole.ratio, "{c:?}");
+            assert!(
+                (c.peak - whole.peak).abs() < 1e-3 * whole.peak.abs(),
+                "{c:?}"
+            );
+        }
+        // The first's spectrum kept, and the same answer against it, twice (P5.06c).
+        let spectrum = correlator.spectrum(&first.values).unwrap();
+        for _ in 0..2 {
+            let c = correlator
+                .correlate_spectrum(&spectrum, &second.values)
+                .unwrap();
+            let again = correlator.correlate(&first.values, &second.values).unwrap();
+            assert_eq!(c, again, "{w} × {h}");
+        }
+    }
+    // Too small, or planes or a spectrum of another size, refused.
+    assert!(Correlator::new(7, 40).is_err());
+    let mut c = Correlator::new(16, 16).unwrap();
+    assert!(c.correlate(&[0.0; 256], &[0.0; 255]).is_err());
+    assert!(c.correlate(&[0.0; 255], &[0.0; 256]).is_err());
+    assert!(c.spectrum(&[0.0; 255]).is_err());
+    let other = Correlator::new(16, 18)
+        .unwrap()
+        .spectrum(&[0.0; 288])
+        .unwrap();
+    assert!(c.correlate_spectrum(&other, &[0.0; 256]).is_err());
+    let own = c.spectrum(&[0.0; 256]).unwrap();
+    assert!(c.correlate_spectrum(&own, &[0.0; 255]).is_err());
+    assert_eq!(format!("{own:?}"), "Spectrum(16 × 16)");
+    // A flat field: no shift, and a surface of none, not of NaN.
+    let flat = c.correlate(&[1.0; 256], &[1.0; 256]).unwrap();
+    assert_eq!(flat.shift, [0.0, 0.0]);
+    assert_eq!(flat.peak, 0.0);
+}

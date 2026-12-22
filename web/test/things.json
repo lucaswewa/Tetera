@@ -724,7 +724,8 @@
             "roi": null,
             "quality": 80,
             "max_rate": 60.0,
-            "white_balance": [1.0, 1.0, 1.0]
+            "white_balance": [1.0, 1.0, 1.0],
+            "steady": true
           },
           "forms": [
             {

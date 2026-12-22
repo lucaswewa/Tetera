@@ -15,6 +15,8 @@
 // placed afresh on it (P4.06a′). A scale bar over it, and among its numbers a frame pixel's size
 // and the cursor's place, in µm, the calibration's for the objective fitted or nominal
 // (P4.06c′). A double-click centres the point under it, through the calibration (P4.06c″).
+// *Steady*, on unless this browser was told otherwise, has the server steady each frame against
+// the microscope's vibration, and among the numbers is what it measured (P5.06c).
 import { computed, effectScope, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { shallowRef, watch, type EffectScope } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -26,6 +28,7 @@ import { useProperty, useThings } from '../../api/live'
 import { NO_NUMBERS, PreviewClient, usePreviews } from '../../api/preview/client'
 import type { FrameHeader } from '../../api/preview/header'
 import type { components } from '../../api/schema'
+import { useStorage } from '../../host/storage'
 import { useVisible } from '../../host/visibility'
 import Button from '../../ui/Button.vue'
 import { useNotices } from '../../ui/notices'
@@ -86,6 +89,19 @@ const point = shallowRef<Point>()
 const zoom = ref<number>()
 /** The whole frame's size, as its frames say it. */
 const frameSize = ref<string>()
+/** Where this browser keeps whether frames are steadied. */
+const STEADY_KEY = 'tetera.live.steady'
+const kept = useStorage()
+/** Whether each frame is steadied against the microscope's vibration (P5.06c): on unless this
+ * browser was told otherwise. */
+const steady = ref(kept.read(STEADY_KEY) !== 'off')
+
+/** Steadies frames, or stops, and keeps the choice for this browser. */
+function steadying() {
+  steady.value = !steady.value
+  kept.keep(STEADY_KEY, steady.value ? 'on' : 'off')
+  client.ask(state())
+}
 /** The region asked for; undefined for the whole frame. Shallow: it is posted to the worker,
  * which can't take a reactive proxy. */
 const region = shallowRef<{ x: number; y: number; width: number; height: number }>()
@@ -197,10 +213,12 @@ const profiles = computed(() => {
   return { point: point.value ?? middle(viewed.value.frame), statistics: statistics.value }
 })
 
-/** What the server is asked for: the canvas's size, and the region shown when it isn't all. */
+/** What the server is asked for: the canvas's size, whether to steady, and the region shown
+ * when it isn't all. */
 function state() {
   const { width, height } = canvasSize()
-  return region.value === undefined ? { width, height } : { width, height, roi: region.value }
+  const asked = { width, height, steady: steady.value }
+  return region.value === undefined ? asked : { ...asked, roi: region.value }
 }
 
 /** The most often the state, or the ROI, goes to the server, ms: a zoom, a drag or a move
@@ -505,7 +523,7 @@ onMounted(() => {
   view.width = viewport(width * devicePixelRatio)
   view.height = viewport(height * devicePixelRatio)
   if (width > 0) perDevice.value = width / view.width
-  client.start({ width: view.width, height: view.height }, !wanted.value)
+  client.start(state(), !wanted.value)
   observer = new ResizeObserver(([entry]) => {
     if (entry === undefined) return
     const pixels = entry.devicePixelContentBoxSize?.[0]
@@ -556,6 +574,44 @@ const size = computed(() => {
   if (last === undefined) return t('live.none')
   const { width, height, quality } = last
   return t(last.lowered ? 'live.lowered' : 'live.sizeValue', { width, height, quality })
+})
+/** What the steadier measured, as the last frame drawn says. */
+const steadyText = computed(() => {
+  const now = numbers.value.last?.steady
+  if (now === undefined) return t('live.none')
+  if (now.state === 'off' || now.state === 'learning' || now.state === 'passed')
+    return t(`live.steadied.${now.state}`)
+  return t(`live.steadied.${now.state}`, {
+    x: now.amplitude.x.toFixed(1),
+    y: now.amplitude.y.toFixed(1),
+    hz: now.frequency === undefined ? t('live.none') : now.frequency.toFixed(1),
+  })
+})
+/** The longest of `texts`. */
+const longest = (...texts: string[]) =>
+  texts.reduce((widest, text) => (text.length > widest.length ? text : widest))
+/** The widest text of each reading that changes while the view runs, the width it keeps: were
+ * the bar to wrap again, the frame above it would be resized under the cursor, asked for at
+ * another size, and steadied afresh. Its digits are alike in width. */
+const widest = computed(() => {
+  const n = '88.8'
+  const none = t('live.none')
+  return {
+    rate: longest(none, t('live.rateValue', { rate: n })),
+    ms: longest(none, t('live.ms', { ms: 888 })),
+    cursor: longest(
+      none,
+      t('live.cursorPixels', { x: 8888, y: 8888 }),
+      t('live.cursorValue', { x: 8888, y: 8888, dx: '-8888.88', dy: '-8888.88' }),
+    ),
+    steady: longest(
+      none,
+      ...(['off', 'learning', 'passed'] as const).map((state) => t(`live.steadied.${state}`)),
+      ...(['steady', 'straight'] as const).map((state) =>
+        t(`live.steadied.${state}`, { x: n, y: n, hz: n }),
+      ),
+    ),
+  }
 })
 const pixelText = computed(() => {
   const now = pixel.value
@@ -654,6 +710,14 @@ const cursorText = computed(() => {
           @click="toggle(overlay)"
         />
       </div>
+      <Button
+        class="steadying"
+        icon="steady"
+        :label="t('live.steady')"
+        :aria-pressed="steady"
+        data-steady-switch
+        @click="steadying"
+      />
       <div v-if="readout !== undefined" class="sensor" role="group" :aria-label="t('live.sensor')">
         <Button
           icon="crop"
@@ -673,15 +737,17 @@ const cursorText = computed(() => {
       <dl class="numbers">
         <div>
           <dt>{{ t('live.rate') }}</dt>
-          <dd>{{ t('live.rateValue', { rate: numbers.rate.toFixed(1) }) }}</dd>
+          <dd class="kept" :data-widest="widest.rate">
+            {{ t('live.rateValue', { rate: numbers.rate.toFixed(1) }) }}
+          </dd>
         </div>
         <div>
           <dt>{{ t('live.server') }}</dt>
-          <dd>{{ ms(numbers.server) }}</dd>
+          <dd class="kept" :data-widest="widest.ms">{{ ms(numbers.server) }}</dd>
         </div>
         <div>
           <dt>{{ t('live.page') }}</dt>
-          <dd>{{ ms(numbers.page) }}</dd>
+          <dd class="kept" :data-widest="widest.ms">{{ ms(numbers.page) }}</dd>
         </div>
         <div>
           <dt>{{ t('live.zoom') }}</dt>
@@ -697,7 +763,11 @@ const cursorText = computed(() => {
         </div>
         <div data-reading="cursor">
           <dt>{{ t('live.cursor') }}</dt>
-          <dd>{{ cursorText }}</dd>
+          <dd class="kept" :data-widest="widest.cursor">{{ cursorText }}</dd>
+        </div>
+        <div data-reading="steady" :data-steady="numbers.last?.steady?.state">
+          <dt>{{ t('live.steadiedLabel') }}</dt>
+          <dd class="kept" :data-widest="widest.steady">{{ steadyText }}</dd>
         </div>
       </dl>
     </div>
@@ -758,7 +828,8 @@ canvas:focus-visible {
   display: flex;
   gap: var(--space-2);
 }
-.overlays .button[aria-pressed='true'] {
+.overlays .button[aria-pressed='true'],
+.steadying[aria-pressed='true'] {
   background: var(--accent-tint);
   box-shadow: inset 0 0 0 var(--hairline) var(--accent-text);
 }
@@ -779,5 +850,15 @@ dt {
 dd {
   margin: 0;
   font-variant-numeric: tabular-nums;
+}
+/* As wide as its widest text, under its own: a change of value doesn't wrap the bar again. */
+.kept {
+  display: inline-grid;
+}
+.kept::after {
+  content: attr(data-widest);
+  visibility: hidden;
+  block-size: 0;
+  overflow: hidden;
 }
 </style>

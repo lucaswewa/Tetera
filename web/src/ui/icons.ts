@@ -45,6 +45,7 @@ import settings from '@material-symbols/svg-300/outlined/settings.svg?raw'
 import showChart from '@material-symbols/svg-300/outlined/show_chart.svg?raw'
 import stop from '@material-symbols/svg-300/outlined/stop.svg?raw'
 import undo from '@material-symbols/svg-300/outlined/undo.svg?raw'
+import videoStable from '@material-symbols/svg-300/outlined/video_stable.svg?raw'
 import warning from '@material-symbols/svg-300/outlined/warning.svg?raw'
 
 /** An icon as drawn: its view box and its paths. */
@@ -130,6 +131,8 @@ const FILES = {
   redo,
   // A report printed (P4.10d⁗).
   print,
+  // The live view steadied (P5.06c).
+  steady: videoStable,
 } as const
 
 /** The app's names for its icons. */

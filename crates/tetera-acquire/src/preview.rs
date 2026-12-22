@@ -23,6 +23,7 @@ use tetera_core::frame::meta::FrameMeta;
 use tetera_core::{Error, Frame, Rect, Result};
 use tetera_imaging::bayer::{BinMode, bin};
 use tetera_imaging::jpeg::JpegEncoder;
+use tetera_imaging::steady::{Measure, Shown, Steadier};
 use tetera_imaging::{DarkLibrary, Image, Mosaic, MosaicLayout};
 use tetera_pipeline::node::Context;
 use tetera_pipeline::port::{PortType, Value};
@@ -60,10 +61,13 @@ pub struct PreviewParams {
     /// source finds it; with none, a preview with a recipe fails.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recipe: Option<String>,
+    /// Each preview's image steadied against the microscope's vibration, and straightened,
+    /// after the recipe and before it is encoded (P5.06c).
+    pub steady: bool,
 }
 
 impl Default for PreviewParams {
-    /// A 1920 × 1280 viewport, quality 80, up to 60 a second, no white balance.
+    /// A 1920 × 1280 viewport, quality 80, up to 60 a second, no white balance, steadied.
     fn default() -> Self {
         Self {
             width: 1_920,
@@ -73,6 +77,7 @@ impl Default for PreviewParams {
             max_rate: 60.0,
             white_balance: [1.0; 3],
             recipe: None,
+            steady: true,
         }
     }
 }
@@ -164,6 +169,9 @@ pub struct StageTimes {
     pub convert: f64,
     /// The live recipe: binned, demosaicked, resized and coloured, with its copies: ms.
     pub isp: f64,
+    /// The image steadied, or 0 when it isn't asked for: ms (P5.06c).
+    #[serde(default)]
+    pub steady: f64,
     /// The JPEG: ms.
     pub jpeg: f64,
     /// All of it, the frame taken to the JPEG made: ms.
@@ -185,6 +193,8 @@ pub struct Preview {
     pub shown: crate::protocol::Shown,
     /// The JPEG.
     pub jpeg: Vec<u8>,
+    /// What the steadier measured of it, and did (P5.06c).
+    pub steady: Measure,
     /// How long each stage took.
     pub times: StageTimes,
 }
@@ -538,6 +548,7 @@ fn window(
     let means = StageTimes {
         convert: mean(|t| t.convert),
         isp: mean(|t| t.isp),
+        steady: mean(|t| t.steady),
         jpeg: mean(|t| t.jpeg),
         total: mean(|t| t.total),
     };
@@ -558,6 +569,7 @@ fn run(
     let mut plan: Option<Planned> = None;
     let mut after: Option<(String, Plan)> = None;
     let mut encoder: Option<JpegEncoder> = None;
+    let mut steadier = Steadier::new();
     let mut last: Option<Instant> = None;
     while !shared.stop.load(Ordering::Acquire) {
         // Keeping to the maximum rate: wait, then take the newest frame, so the frames that
@@ -592,6 +604,7 @@ fn run(
                 &mut plan,
                 after.as_mut().map(|(_, p)| p),
                 &mut encoder,
+                &mut steadier,
             )
         });
         match made {
@@ -708,6 +721,7 @@ fn preview(
     plan: &mut Option<Planned>,
     after: Option<&mut Plan>,
     encoder: &mut Option<JpegEncoder>,
+    steadier: &mut Steadier,
 ) -> Result<Preview> {
     let start = Instant::now();
     let (input, whole, raw) = mosaic(frame, params.roi, uploads, compute)?;
@@ -781,6 +795,31 @@ fn preview(
         image = run_after(after, compute, image)?;
     }
     let isp = isp_start.elapsed();
+    // Steadied: its rows moved back against the vibration, where they were read in the frame's
+    // region.
+    let region = params
+        .roi
+        .unwrap_or(Rect::new(0, 0, whole.width, whole.height));
+    let steady_start = Instant::now();
+    let steady = if params.steady {
+        let shown = Shown::of(
+            region.y,
+            (region.width, region.height),
+            (image.width(), image.height()),
+            frame.meta().line_time,
+        );
+        let steadied = steadier.steady(image, shown);
+        image = steadied.image;
+        steadied.measure
+    } else {
+        steadier.forget();
+        Measure::default()
+    };
+    let steady_time = if params.steady {
+        steady_start.elapsed()
+    } else {
+        Duration::ZERO
+    };
     let quality = link
         .quality
         .map_or(params.quality, |q| q.min(params.quality));
@@ -798,14 +837,14 @@ fn preview(
         quality: encoder.quality(),
         shown: crate::protocol::Shown {
             frame: (whole.width, whole.height),
-            region: params
-                .roi
-                .unwrap_or(Rect::new(0, 0, whole.width, whole.height)),
+            region,
         },
         jpeg,
+        steady,
         times: StageTimes {
             convert: ms(convert),
             isp: ms(isp),
+            steady: ms(steady_time),
             jpeg: ms(jpeg_time),
             total: ms(start.elapsed()),
         },
@@ -819,6 +858,7 @@ mod tests {
     use tetera_core::frame::format::BayerPattern;
     use tetera_core::frame::pool::HostAllocator;
     use tetera_core::{FrameLayout, FramePool, PixelFormat, Timestamp};
+    use tetera_imaging::steady::State;
 
     /// A pool of 256 × 192 RGGB frames in 12 bits.
     fn pool() -> FramePool {
@@ -969,6 +1009,117 @@ mod tests {
             ),
             "nothing once stopped"
         );
+    }
+
+    /// A pool of 384 × 320 RGGB frames in 12 bits: room for a steadier's bands.
+    fn taller() -> FramePool {
+        let format = PixelFormat::bayer16(BayerPattern::Rggb, 12).unwrap();
+        let layout = FrameLayout::new(format, 384, 320).unwrap();
+        FramePool::new(layout, 8, &HostAllocator).unwrap()
+    }
+
+    /// A texture at (`u`, `v`), −1 to 1: value noise on a lattice of 3 sites, interpolated
+    /// bilinearly, its spectrum broad as a sample's.
+    fn texture(u: f64, v: f64) -> f64 {
+        let hash = |i: i64, j: i64| {
+            let mut h = (i as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+                ^ (j as u64).wrapping_mul(0xc2b2_ae3d_27d4_eb4f);
+            h ^= h >> 29;
+            h = h.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            h ^= h >> 32;
+            (h >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0
+        };
+        let (u, v) = (u / 3.0, v / 3.0);
+        let (i, j) = (u.floor(), v.floor());
+        let (fu, fv) = (u - i, v - j);
+        let (i, j) = (i as i64, j as i64);
+        let top = hash(i, j) + (hash(i + 1, j) - hash(i, j)) * fu;
+        let bottom = hash(i, j + 1) + (hash(i + 1, j + 1) - hash(i, j + 1)) * fu;
+        top + (bottom - top) * fv
+    }
+
+    /// Frame `seq` of `taller`'s, a texture vibrating along its rows as a rolling shutter reads
+    /// them: `amplitude` sites along x and half of it along y, 2 cycles a frame, its phase a
+    /// quarter turn on each frame; 50 µs a row. Or even, at 2,000, with no amplitude.
+    fn vibrating(pool: &FramePool, seq: u64, amplitude: Option<f64>) -> Frame {
+        let mut f = pool.take(Duration::from_secs(5)).unwrap();
+        let stride = f.layout().stride;
+        let tau = std::f64::consts::TAU;
+        for (y, row) in f.data_mut().chunks_mut(stride).take(320).enumerate() {
+            let phase = tau * (2.0 * (y as f64 + 0.5) / 320.0 + 0.27 * seq as f64);
+            let a = amplitude.unwrap_or(0.0);
+            let (dx, dy) = (a * phase.sin(), 0.5 * a * phase.cos());
+            for (x, pair) in row[..384 * 2].as_chunks_mut::<2>().0.iter_mut().enumerate() {
+                let t = amplitude.map_or(0.0, |_| texture(x as f64 - dx, y as f64 - dy));
+                *pair = ((2_000.0 + 900.0 * t) as u16).to_le_bytes();
+            }
+        }
+        let meta = f.meta_mut();
+        meta.seq = seq;
+        meta.exposure_start = Timestamp(seq);
+        meta.black_level = 100;
+        meta.line_time = Some(Duration::from_micros(50));
+        f.freeze()
+    }
+
+    #[test]
+    fn a_session_steadies_each_preview_unless_asked_not_to() {
+        let bus = FrameBus::new();
+        let pool = taller();
+        let (s, rx) = session(&bus, PreviewParams::default());
+        let mut states = Vec::new();
+        let mut last = None;
+        for seq in 1..=24 {
+            bus.publish(vibrating(&pool, seq, Some(2.0)));
+            let p = next_or(&rx, &s);
+            states.push(p.steady.state);
+            assert!(p.times.steady > 0.0, "{:?}", p.times);
+            last = Some(p);
+        }
+        let p = last.unwrap();
+        assert_eq!(p.steady.state, State::Straight, "{states:?}");
+        // Its measure, in the frame's pixels; 2 cycles of 320 rows, 50 µs each.
+        let [x, y] = p.steady.amplitude;
+        assert!(
+            (x - 2.0).abs() < 0.2 && (y - 1.0).abs() < 0.2,
+            "{:?}",
+            p.steady
+        );
+        // Under two cycles across the bands, their sine's frequency is known to a few percent,
+        // and matters as little.
+        let hz = 2.0 / 320.0 / 50e-6;
+        assert!(
+            (p.steady.frequency - hz).abs() < 0.03 * hz,
+            "{:?}",
+            p.steady
+        );
+        assert_eq!(states[0], State::Learning, "{states:?}");
+        // Asked not to: off, and no time.
+        s.set_params(PreviewParams {
+            steady: false,
+            ..PreviewParams::default()
+        })
+        .unwrap();
+        let p = loop {
+            bus.publish(vibrating(&pool, 30, Some(2.0)));
+            let p = next_or(&rx, &s);
+            if p.steady.state == State::Off {
+                break p;
+            }
+        };
+        assert_eq!((p.steady, p.times.steady), (Measure::default(), 0.0));
+        // An even field: passed through, at once and after, never the reference.
+        s.set_params(PreviewParams::default()).unwrap();
+        let p = loop {
+            bus.publish(vibrating(&pool, 40, None));
+            let p = next_or(&rx, &s);
+            if p.steady.state != State::Off {
+                break p;
+            }
+        };
+        assert_eq!(p.steady.state, State::Passed);
+        bus.publish(vibrating(&pool, 41, None));
+        assert_eq!(next_or(&rx, &s).steady.state, State::Passed);
     }
 
     /// A recipe after the live one: the preview's image cropped to 40 × 30.
@@ -1314,6 +1465,7 @@ mod tests {
         let times = |total: f64| StageTimes {
             convert: total / 4.0,
             isp: total / 2.0,
+            steady: total / 16.0,
             jpeg: total / 8.0,
             total,
         };

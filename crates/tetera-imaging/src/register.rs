@@ -18,6 +18,8 @@ use crate::deconvolve::Transform;
 use crate::image::Mosaic;
 use rayon::prelude::*;
 use rustfft::num_complex::Complex32;
+use rustfft::{Fft, FftPlanner};
+use std::sync::Arc;
 use tetera_core::frame::format::Channel;
 use tetera_core::{Error, Result};
 
@@ -156,6 +158,11 @@ pub fn phase_correlate(first: &Plane, second: &Plane) -> Result<Correlation> {
         .for_each(|(k, v)| *v *= wx[k % w] * wy[k / w]);
     transform.run(&mut a, true);
     let surface: Vec<f32> = a.iter().map(|c| c.re).collect();
+    located(&surface, w, h)
+}
+
+/// The correlation surface's peak, `w` × `h`, as a shift to a fraction of a pixel.
+fn located(surface: &[f32], w: usize, h: usize) -> Result<Correlation> {
     // The first of equal peaks: a flat field's are all 0, and its shift none.
     let (k, &peak) = surface
         .iter()
@@ -164,7 +171,7 @@ pub fn phase_correlate(first: &Plane, second: &Plane) -> Result<Correlation> {
         .ok_or_else(|| Error::internal("an empty correlation"))?;
     let (px, py) = (k % w, k / w);
     let at = |x: usize, y: usize| f64::from(surface[y * w + x]);
-    let next = next_highest(&surface, w, px, py);
+    let next = next_highest(surface, w, px, py);
     let fraction = |before: f64, middle: f64, after: f64| {
         let curve = before - 2.0 * middle + after;
         if curve < 0.0 {
@@ -180,6 +187,224 @@ pub fn phase_correlate(first: &Plane, second: &Plane) -> Result<Correlation> {
         peak: f64::from(peak),
         ratio: f64::from(peak) / f64::from(next.max(f32::MIN_POSITIVE)),
     })
+}
+
+/// Phase correlation of planes of one size, as [`phase_correlate`] does it, its transforms
+/// planned once and run on the calling thread (P5.06c). For many small planes at once, each on
+/// a thread of its own: `phase_correlate` plans its transforms on every call and spreads them
+/// across the cores, which for a band of 1,336 × 27 took 10 ms on 24 threads against 1 ms on
+/// one.
+pub struct Correlator {
+    width: usize,
+    height: usize,
+    /// Along x, forward and back.
+    rows: [Arc<dyn Fft<f32>>; 2],
+    /// Along y, forward and back.
+    columns: [Arc<dyn Fft<f32>>; 2],
+    window: Vec<f32>,
+    /// Each frequency's weight, in the transform's order.
+    weights: Vec<f32>,
+    first: Vec<Complex32>,
+    second: Vec<Complex32>,
+    column: Vec<Complex32>,
+    scratch: Vec<Complex32>,
+}
+
+impl std::fmt::Debug for Correlator {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Correlator({} × {})", self.width, self.height)
+    }
+}
+
+impl Correlator {
+    /// A correlator of planes `width` × `height`.
+    pub fn new(width: usize, height: usize) -> Result<Self> {
+        if !registrable(width, height) {
+            return Err(Error::invalid_argument(format!(
+                "a {width} × {height} plane: too small to register, {} each way at the least",
+                2 * PEAK_REACH + 2
+            )));
+        }
+        let mut planner = FftPlanner::new();
+        let rows = [
+            planner.plan_fft_forward(width),
+            planner.plan_fft_inverse(width),
+        ];
+        let columns = [
+            planner.plan_fft_forward(height),
+            planner.plan_fft_inverse(height),
+        ];
+        let scratch = rows
+            .iter()
+            .chain(&columns)
+            .map(|f| f.get_inplace_scratch_len())
+            .max()
+            .unwrap_or(0);
+        let (wx, wy) = (spectral(width), spectral(height));
+        let n = width * height;
+        Ok(Self {
+            width,
+            height,
+            rows,
+            columns,
+            window: hann(width, height),
+            weights: (0..n).map(|k| wx[k % width] * wy[k / width]).collect(),
+            first: vec![Complex32::default(); n],
+            second: vec![Complex32::default(); n],
+            column: vec![Complex32::default(); height],
+            scratch: vec![Complex32::default(); scratch],
+        })
+    }
+
+    /// Its planes' width and height.
+    pub fn size(&self) -> (usize, usize) {
+        (self.width, self.height)
+    }
+
+    /// The shift of `second`'s content against `first`'s, each `width × height` values row by
+    /// row, as [`phase_correlate`] finds it.
+    pub fn correlate(&mut self, first: &[f32], second: &[f32]) -> Result<Correlation> {
+        self.check(first)?;
+        self.check(second)?;
+        filled(&mut self.first, first, &self.window);
+        transformed(
+            &mut self.first,
+            self.width,
+            [&self.rows[0], &self.columns[0]],
+            &mut self.column,
+            &mut self.scratch,
+        );
+        self.against(second)
+    }
+
+    /// `plane`'s spectrum, `width × height` values row by row, for it to be registered against
+    /// many by [`Correlator::correlate_spectrum`] and transformed once (P5.06c).
+    pub fn spectrum(&mut self, plane: &[f32]) -> Result<Spectrum> {
+        self.check(plane)?;
+        let mut values = vec![Complex32::default(); plane.len()];
+        filled(&mut values, plane, &self.window);
+        transformed(
+            &mut values,
+            self.width,
+            [&self.rows[0], &self.columns[0]],
+            &mut self.column,
+            &mut self.scratch,
+        );
+        Ok(Spectrum {
+            width: self.width,
+            height: self.height,
+            values,
+        })
+    }
+
+    /// The shift of `second`'s content against that of the plane `first` is the spectrum of,
+    /// as [`Correlator::correlate`] finds it.
+    pub fn correlate_spectrum(&mut self, first: &Spectrum, second: &[f32]) -> Result<Correlation> {
+        if (first.width, first.height) != (self.width, self.height) {
+            return Err(Error::invalid_argument(format!(
+                "a spectrum of {} × {} to a {} × {} correlator",
+                first.width, first.height, self.width, self.height
+            )));
+        }
+        self.check(second)?;
+        self.first.copy_from_slice(&first.values);
+        self.against(second)
+    }
+
+    /// Whether `plane` is this correlator's size.
+    fn check(&self, plane: &[f32]) -> Result<()> {
+        if plane.len() != self.width * self.height {
+            return Err(Error::invalid_argument(format!(
+                "a plane of {} values to a {} × {} correlator",
+                plane.len(),
+                self.width,
+                self.height
+            )));
+        }
+        Ok(())
+    }
+
+    /// `second`'s shift against the plane whose spectrum is in `self.first`.
+    fn against(&mut self, second: &[f32]) -> Result<Correlation> {
+        filled(&mut self.second, second, &self.window);
+        transformed(
+            &mut self.second,
+            self.width,
+            [&self.rows[0], &self.columns[0]],
+            &mut self.column,
+            &mut self.scratch,
+        );
+        // The cross-power spectrum, each frequency's phase alone, weighted as
+        // `phase_correlate`'s.
+        for ((x, y), w) in self.first.iter_mut().zip(&self.second).zip(&self.weights) {
+            let cross = y * x.conj();
+            let norm = cross.norm();
+            *x = if norm > 0.0 {
+                cross / norm * *w
+            } else {
+                Complex32::default()
+            };
+        }
+        transformed(
+            &mut self.first,
+            self.width,
+            [&self.rows[1], &self.columns[1]],
+            &mut self.column,
+            &mut self.scratch,
+        );
+        let surface: Vec<f32> = self.first.iter().map(|c| c.re).collect();
+        located(&surface, self.width, self.height)
+    }
+}
+
+/// A plane's spectrum as a [`Correlator`] of its size makes it: its mean taken out, windowed
+/// and transformed (P5.06c).
+#[derive(Clone)]
+pub struct Spectrum {
+    width: usize,
+    height: usize,
+    values: Vec<Complex32>,
+}
+
+impl std::fmt::Debug for Spectrum {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Spectrum({} × {})", self.width, self.height)
+    }
+}
+
+/// `values`' mean taken out and windowed by `window`, into `out`.
+fn filled(out: &mut [Complex32], values: &[f32], window: &[f32]) {
+    let mean = values.iter().map(|v| f64::from(*v)).sum::<f64>() / values.len().max(1) as f64;
+    for ((o, v), w) in out.iter_mut().zip(values).zip(window) {
+        *o = Complex32::new((f64::from(*v) - mean) as f32 * w, 0.0);
+    }
+}
+
+/// `data`, rows `w` wide, transformed along x then along y by `plans`, on this thread.
+fn transformed(
+    data: &mut [Complex32],
+    w: usize,
+    plans: [&Arc<dyn Fft<f32>>; 2],
+    column: &mut [Complex32],
+    scratch: &mut [Complex32],
+) {
+    let h = data.len() / w;
+    if w > 1 {
+        for row in data.chunks_exact_mut(w) {
+            plans[0].process_with_scratch(row, scratch);
+        }
+    }
+    if h > 1 {
+        for x in 0..w {
+            for (y, c) in column.iter_mut().enumerate() {
+                *c = data[y * w + x];
+            }
+            plans[1].process_with_scratch(column, scratch);
+            for (y, c) in column.iter().enumerate() {
+                data[y * w + x] = *c;
+            }
+        }
+    }
 }
 
 /// The shift of `second`'s content against `first`'s, in two passes: phase correlation of

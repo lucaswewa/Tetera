@@ -76,6 +76,15 @@ stage_move_um = 0.2
 # its width, a Gaussian's σ, mm, and its centre on the slide, µm. Flat with zeros.
 surface = { tilt_um_per_mm = [0.3, 0.2], bow_um = 2.0, bow_width_mm = 10.0, bow_centre_um = [7000.0, 6000.0] }
 
+# The microscope's vibration as the camera sees it (P5.06c): its amplitude at the sample along
+# the sensor's rows and its columns, µm; its frequency, Hz; and how far the columns' sine lags
+# the rows', turns. These are the real camera's, measured; the live view steadies them. Leave
+# the table out for a still microscope.
+# [simulator.vibration]
+# amplitude_um = [0.6, 0.35]
+# frequency_hz = 50.0
+# lag = 0.25
+
 [objectives]
 # The catalogue of objectives, and the one fitted at the start.
 catalogue = "objectives.toml"

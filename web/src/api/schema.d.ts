@@ -7008,6 +7008,12 @@ export interface components {
              *     source finds it; with none, a preview with a recipe fails.
              */
             recipe?: string | null;
+            /**
+             * @description Each preview's image steadied against the microscope's vibration, and straightened,
+             *     after the recipe and before it is encoded (P5.06c).
+             * @default true
+             */
+            steady: boolean;
         };
         preview_sessions_value: {
             /** @description Its number, from 1 since the server started. */
@@ -7061,6 +7067,12 @@ export interface components {
                  *     source finds it; with none, a preview with a recipe fails.
                  */
                 recipe?: string | null;
+                /**
+                 * @description Each preview's image steadied against the microscope's vibration, and straightened,
+                 *     after the recipe and before it is encoded (P5.06c).
+                 * @default true
+                 */
+                steady: boolean;
             };
             /** @description The slow link's step: 0 at its best, up to 4 (ADR-0019). */
             link_step: number;
@@ -7086,6 +7098,11 @@ export interface components {
                     convert: number;
                     /** @description The live recipe: binned, demosaicked, resized and coloured, with its copies: ms. */
                     isp: number;
+                    /**
+                     * @description The image steadied, or 0 when it isn't asked for: ms (P5.06c).
+                     * @default 0
+                     */
+                    steady: number;
                     /** @description The JPEG: ms. */
                     jpeg: number;
                     /** @description All of it, the frame taken to the JPEG made: ms. */

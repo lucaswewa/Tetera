@@ -99,3 +99,23 @@
 - **Each session still runs its own ISP,** for its own viewport, corrections and recipe, so §Costs' first line holds for the ISP alone.
 - **The step-down is unchanged:** each client's link is its own, and a slow client's lowers its own previews alone, as P5.06b's test of three clients at once checks.
 - **Costs:** one frame's mosaic held on the GPU between frames, 40 MB in mode 0.
+
+## Amendment, P5.06c: each preview steadied, and the header saying how
+
+- **Context:** the microscope vibrates at 50 Hz, and the MIChrome 20's rolling shutter turns that into a ripple down each frame, another each frame: the live view shakes (P5.06c's notes).
+- **Each session steadies its previews** after the ISP and the after-recipe, before the JPEG, with a steadier of its own (`tetera_imaging::steady`): each row moved back by a sine fitted to its bands' shifts against a reference, and then by the reference's own ripple once it's known. Its time is a stage of its own, `steady`, in the session's stats.
+- **The client asks with `steady`,** a boolean in its state, as it asks for the rest; left out, the server's default, on. Asking `false` sends each preview as the ISP made it. A change of the session's parameters, its region or its size makes the steadier's reference again, and keeps the vibration's frequency, which is a frame row's.
+- **The header is 112 bytes,** P4.05b's 96 and four more fields:
+
+  | Offset | Size | Field |
+  |---|---|---|
+  | 4 | 2 | the header's length, 112 |
+  | 96 | 1 | the steadier's state: 0 off, 1 learning, 2 steady, 3 straight, 4 passed through |
+  | 97 | 3 | none, 0 |
+  | 100 | 4 | the vibration's amplitude along x, the frame's pixels, `f32` |
+  | 104 | 4 | along y |
+  | 108 | 4 | its frequency, Hz, `f32`; 0 where the camera doesn't say a frame row's time |
+
+  The amplitudes are the frame's own ripple once straight, and its ripple against the reference before. A preview not steadied says state 0 and nothing else.
+- **Readers take 64, 72, 96 and 112 bytes,** and a longer header as far as they know it. One of 96 bytes or fewer says nothing of the steadying.
+- **Costs:** 16 bytes more a frame; the steadier's 7 to 10 ms a frame at 1600 × 1067 on this PC's CPU, in the session's thread pool; a reference image, its bands' spectra and the last grey image held per session, about 30 MB at that size.
