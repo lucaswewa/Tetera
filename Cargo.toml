@@ -59,7 +59,7 @@ schemars = "1.2.3"
 # Versions: an extension's own and the extension API's ranges in its manifest (P2.01a).
 semver = "1.0.28"
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = { version = "1.0.154", features = ["raw_value"] }
+serde_json = { version = "1.0.157", features = ["raw_value"] }
 serde_path_to_error = "0.1.20"
 # The jobs' history, and later the datasets' index, in `tetera.db`: SQLite built in (P1.15a).
 rusqlite = { version = "0.42.0", features = ["bundled"] }
