@@ -3422,8 +3422,8 @@ export interface paths {
          *     `exposure_ms` the live view's, and `write_mb_s`, the disk's throughput the estimate
          *     assumes, 120. With `straighten`, off when not given, each tile's rows are moved back from
          *     where the microscope's vibration put them, by a frame or two more of its field, and the
-         *     tiles as they came go into a second dataset, `<name> (raw)`. Refused at once without an objective fitted, with a request a scan can't
-         *     take, or with a project that isn't there.
+         *     tiles as they came go into a second dataset, `<name> (raw)`. Refused at once without an
+         *     objective fitted, with a request a scan can't take, or with a project that isn't there.
          *
          *     ## Important note
          *

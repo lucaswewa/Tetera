@@ -653,7 +653,7 @@ What only the owner can do, by phase. The agent asks when it is needed, and says
 |---|---|
 | Crates | `tetera-imaging` (a mosaic's rows moved back, its colour sites kept), `tetera-acquire` and `tetera-api` (the captures' option), `tetera-store` (the record of what was done) |
 | Depends on | P5.06c |
-| ADRs | One, if a dataset's record of a correction needs it |
+| ADRs | [ADR-0047](../adr/0047-captures-straightened.md): captures straightened |
 | Gates | G1 |
 | First estimate | code 330 (the mosaic's rows moved back 120; the fit for captured frames 120; the record 50; the option 40) · tests 300 · examples 80 · docs-as-code 30 · glue 60 = **800** (1,040 at ×1.3). Second, 2026-12-29: **2,480** (3,224 at ×1.3), kept as one phase at the owner's word |
 

@@ -191,6 +191,24 @@ cargo run --release -p tetera-api --features cuda --example capture
 
 It serves the virtual instrument on a loopback port, streams the camera in its binned live mode, and takes a burst of 20 full frames into a new project. It prints the job as it goes, the dataset as `datasets/get` has it, its tree on disk, and its frames read back. `-- --smoke` takes 5 frames of a tiny sensor on the CPU, and `-- --keep` keeps the data root.
 
+### Straightened against the vibration
+
+With `"straighten": true`, a capture's frames have their rows moved back from where the microscope's vibration put them (P5.06d, [ADR-0047](../../docs/adr/0047-captures-straightened.md)). The frames as they came go into a second dataset beside it, `<name> (raw)`:
+
+```bash
+curl -X POST -H 'Content-Type: application/json' \
+  -d '{"project": "Tonsil 3", "name": "a burst", "kind": {"kind": "burst", "count": 20}, "straighten": true}' \
+  http://127.0.0.1:8310/capture/capture
+```
+
+The job's log and result say how many frames were straightened, and how many left as they came. `datasets/get` gives the raw's id, in `metadata.raw`, and `datasets/frames` what was done with each frame, in `meta.straightened`: the vibration's frequency and its sine along x and y, or why it was left. `scan/scan` and `scan/preview` take `straighten` too, each tile a frame or two longer.
+
+```bash
+cargo run --release -p tetera-api --features cuda --example straighten
+```
+
+It serves the virtual instrument, its camera vibrating as the real one does, and takes a burst of 24 frames and a scan of 4 tiles, both straightened. It prints each frame's ripple as its metadata has it, how much of it is left against what the camera was given, and how far strips of the burst's frames move in the raw and in the straightened. On this PC, the whole sensor rendered on the GPU: 0.9 % of the ripple left in the burst and 0.7 % in the scan. `-- --smoke` takes 12 frames and the scan with a small sensor on the CPU, about 10 % and 4 % left. `TETERA_TUCSEN=1` and `-- --camera` run it on the MIChrome 20, the scan's stage a virtual one, so its nine planes are of one field.
+
 ## Autofocus
 
 ```bash
@@ -222,7 +240,7 @@ curl -X POST http://127.0.0.1:8310/scan/resume
 curl http://127.0.0.1:8310/scan/last                            # the dataset, each tile's positions, the time
 ```
 
-`{"kind": "z_around", "planes": 21, "step": 1.0}` scans 21 planes around the current z into a z-stack, and `{"kind": "z_range", "from": 990, "to": 1010, "step": 0.5}` a range. `autofocus` takes `{"at": "first"}` or `{"at": "every", "tiles": 5}`; `settle_ms`, `exposure_ms` and `write_mb_s` change the settle, the exposure and the disk's throughput the estimate assumes. `scan/running` says how far the running scan has got, and `jobs/cancel` stops it, keeping the tiles taken.
+`{"kind": "z_around", "planes": 21, "step": 1.0}` scans 21 planes around the current z into a z-stack, and `{"kind": "z_range", "from": 990, "to": 1010, "step": 0.5}` a range. `autofocus` takes `{"at": "first"}` or `{"at": "every", "tiles": 5}`; `straighten` straightens its tiles, as a capture's frames; `settle_ms`, `exposure_ms` and `write_mb_s` change the settle, the exposure and the disk's throughput the estimate assumes. `scan/running` says how far the running scan has got, and `jobs/cancel` stops it, keeping the tiles taken.
 
 ```bash
 cargo run --release -p tetera-api --features cuda --example scan

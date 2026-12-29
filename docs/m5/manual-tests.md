@@ -458,3 +458,28 @@ cargo xtask app --config configs/instrument.toml
 - [ ] Moving the slide by hand, the stage being virtual, or the focus: the reading says passed through while it moves, and the view is still again soon after it stops.
 - [ ] A change of mode with the page open: still again in the other mode, without the switch flicked.
 - [ ] The glass beyond the tissue: passed through, not smeared.
+
+
+## P5.06d: Captures straightened
+
+As P5.06c's: the camera attached to WSL, nothing else holding it, the app's server stopped; a slide of tissue in focus at 20×, the lamp on. About 10 minutes.
+
+```bash
+TETERA_TUCSEN=1 cargo run --release -p tetera-api --features cuda --example straighten -- --camera
+```
+
+- [ ] A burst of 24 frames and a scan of 9 planes, at 1 ms in mode 0, each into two datasets, the second named "(raw)".
+- [ ] Every frame straightened, none left as it came.
+- [ ] The vibration near 50 Hz, its amplitude about the same in every frame.
+- [ ] At the vibration's frequency, the strips of the straightened move under a fifth of the raw's. What is left in all is more, as another vibration, near 29.5 Hz, stays.
+
+Then the app on the camera, by hand:
+
+```bash
+cargo xtask app --config configs/instrument.toml
+```
+
+- [ ] In the Scan tab, **Straighten against the vibration** is off at first. On, the plan's time grows by about half a second a tile.
+- [ ] A small scan with it on: the job's log says how many tiles were straightened, and the raw's dataset; the Gallery lists both.
+- [ ] The two opened one after the other at 100 %, at a straight edge or a sharp nucleus: the raw's is wavy down the frame, the straightened's isn't, and its colours are the same.
+- [ ] A scan over bare glass with it on: it ends as usual, its tiles left as they came.
