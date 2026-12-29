@@ -322,7 +322,7 @@ fn a_frame_is_told_by_those_after_it_whatever_the_vibrations_step() {
     let scene = Scene::new(SMALL, 7);
     let truth = frame(&scene, None, 99, [0.0; 2]);
     // The step, and the most frames it may take: more the slower the phase moves.
-    for (step, most) in [(0.15, 7), (-0.47, 7), (-0.24, 7), (0.03, 13)] {
+    for (step, most) in [(0.15, 7), (-0.47, 7), (-0.24, 7), (0.03, 16)] {
         let shaken = Shaken { step, ..SHAKEN };
         let first = frame(&scene, Some(shaken), 5, [0.0; 2]);
         let asked = Cell::new(0);
@@ -408,6 +408,96 @@ fn a_vibration_learnt_tells_the_next_frame_by_one_or_two_until_a_minute_is_past(
     };
     assert!(tile(6, 200, Duration::from_secs(62), calmer) >= LEARN);
     assert_eq!(tile(7, 240, Duration::from_secs(63), calmer), 2);
+}
+
+#[test]
+fn a_frame_that_cant_be_told_leaves_the_vibration_learnt_as_it_was() {
+    let mut s = Straightener::new();
+    let mut tile = |field: u64, seq: u64, shaken: Option<Shaken>| {
+        let scene = Scene::new(SMALL, field);
+        let asked = Cell::new(0);
+        let make = |i| Some(frame(&scene, shaken, i, [0.0; 2]));
+        let first = frame(&scene, shaken, seq, [0.0; 2]);
+        let at = Duration::from_secs(field);
+        let told = s.tell(&first, &meta(seq, at), after(seq, &asked, make));
+        (told.unwrap().map(|_| ()), asked.get() + 1)
+    };
+    assert_eq!(tile(1, 0, Some(SHAKEN)).0, Ok(()));
+    // Still for a while: given up sooner than when nothing was known, and not held against it.
+    assert_eq!(tile(2, 40, None), (Err(WhyLeft::Still), AFRESH));
+    assert_eq!(tile(3, 80, Some(SHAKEN)), (Ok(()), 2));
+}
+
+/// Phasors of frames after one whose own are `own`, their phase stepping by `step`, with up to
+/// `lost` lost before each, and a noise of a twentieth of the vibration's on each frame's.
+fn noisy(
+    state: &mut u64,
+    own: [Phasor; 2],
+    step: f64,
+    lost: f64,
+    frames: usize,
+) -> Vec<(u64, [Phasor; 2])> {
+    let mut grain = || {
+        let sum: f64 = (0..12).map(|_| f64::from(draw(state))).sum();
+        (sum - 6.0) * 0.05 * size(&own)
+    };
+    let first = [0; 2].map(|_| (grain(), grain()));
+    let mut n = 0;
+    (0..frames)
+        .map(|_| {
+            n += 1 + ((grain().abs() * 1e6).fract() * (lost + 1.0)) as u64;
+            let phasors = [0, 1].map(|axis| {
+                let d = times(own[axis], chord(step, n));
+                (d.0 + grain() - first[axis].0, d.1 + grain() - first[axis].1)
+            });
+            (n, phasors)
+        })
+        .collect()
+}
+
+#[test]
+fn a_phase_is_told_only_once_no_other_fits_as_well_however_many_frames_are_lost() {
+    let mut state = 11;
+    let mut worst = [0.0f64; 2];
+    let mut late = 0;
+    for trial in 0..900 {
+        let lost = f64::from([0, 2, 9][trial % 3]);
+        let turn = |state: &mut u64| f64::from(draw(state)) - 0.5;
+        let (sin, cos) = (TAU * turn(&mut state)).sin_cos();
+        let ellipse = [(2.5, 0.0), (0.0, 1.6)];
+        let own = ellipse.map(|m| times(m, (cos, sin)));
+        let mut step = turn(&mut state);
+        if step.abs() < 0.03 {
+            step += 0.1;
+        }
+        let wrong = |told: &Solved| {
+            let apart = [0, 1].map(|a| (told.own[a].0 - own[a].0, told.own[a].1 - own[a].1));
+            size(&apart) / size(&own)
+        };
+        // Known, its step drifted by up to a third of what it may.
+        let vibration = Vibration {
+            kappa: 0.01,
+            ellipse,
+            step: step + 0.02 * turn(&mut state),
+        };
+        let all = noisy(&mut state, own, step, lost, AFRESH);
+        if let Some((told, _)) =
+            (1..=all.len()).find_map(|n| known(&all[..n], &vibration).filter(|k| k.1))
+        {
+            worst[0] = worst[0].max(wrong(&told));
+        } else {
+            late += 1;
+        }
+        // Learnt.
+        let mut runs = (LEARN - 1..=all.len()).filter_map(|n| learnt(&all[..n]));
+        if let Some((told, _)) = runs.find(|(_, agree)| *agree) {
+            worst[1] = worst[1].max(wrong(&told));
+        } else {
+            late += 1;
+        }
+    }
+    assert!(worst.iter().all(|w| *w < 0.3), "{worst:?}");
+    assert!(late < 90, "{late} of 1,800 not told by {AFRESH} frames");
 }
 
 #[test]
@@ -554,7 +644,9 @@ fn phasors_an_even_step_apart_give_the_firsts_own() {
     };
     for step in [0.1537, -0.4021, 0.0312] {
         let p = of(&own, step, &[1, 2, 3, 5, 8, 12]);
-        let s = learnt(&p).unwrap();
+        let (s, agree) = learnt(&p).unwrap();
+        // The slowest's phases span too little yet for its size to be sure.
+        assert_eq!(agree, step.abs() > 0.1, "{s:?}");
         assert!((s.step - step).abs() < 1e-4 && near(&s.own, &own), "{s:?}");
         assert!(s.left < 0.01, "{s:?}");
         // The ellipse known, whatever its phase: turned to it, by one frame.

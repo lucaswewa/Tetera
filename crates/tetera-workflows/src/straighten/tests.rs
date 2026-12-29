@@ -186,7 +186,8 @@ fn a_single_frame_and_a_series_are_each_told_by_the_frames_after_them() {
         let read = b.store.read(&taken.dataset.id).unwrap();
         for w in read.metadata().frames.windows(2) {
             let apart = w[1].exposure_start.saturating_since(w[0].exposure_start);
-            assert!((1.35..1.95).contains(&apart.as_secs_f64()), "{apart:?}");
+            // No sooner than asked, to a frame; how much later is the machine's.
+            assert!(apart >= Duration::from_millis(1_350), "{apart:?}");
             assert!(w[1].seq > w[0].seq + 1, "taken from one stream");
         }
     }

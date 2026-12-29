@@ -46,6 +46,13 @@ pub const REACH: f64 = 0.03;
 pub const SHARE: f64 = 0.25;
 /// See [`SHARE`].
 pub const LEFT: f64 = 0.2;
+/// The least noise a frame's phasors are taken to have, over the vibration's amplitude, when
+/// judging which steps are likely: a few frames may fit one far better than they deserve.
+pub const NOISE: f64 = 0.1;
+/// How far the first frame's phasors by one likely step may be from the best's, over their
+/// amplitude, for the frames to have told it. Where frames are lost, the next seen is many
+/// steps on, and two phases far apart may fit it as well (P5.06d).
+pub const AGREE: f64 = 0.15;
 /// The most a frame's bands' shifts scatter about its fit, rms, frame pixels, past which it is
 /// taken to be unlike the first: the steadier's limit on a preview a quarter of the frame's
 /// size. The MIChrome 20's scatter up to 2.3, as its microscope moves at 29.5 Hz too, a sixth
@@ -175,12 +182,51 @@ fn least(fits: impl Iterator<Item = Option<Solved>>) -> Option<Solved> {
     fits.flatten().min_by(|a, b| a.left.total_cmp(&b.left))
 }
 
+/// The best of `fits` to `frames` frames, one for each step that may be; and whether every other
+/// that is likely has the first frame's phasors where it has ([`AGREE`]). A step is likely if
+/// its fit is within three standard deviations of the best, as the noise's likelihood has it:
+/// the squares it leaves, summed, no more than nine times one term's noise above the best's.
+fn agreed(fits: &[Option<Solved>], frames: usize) -> Option<(Solved, bool)> {
+    let best = least(fits.iter().copied())?;
+    let whole = size(&best.own);
+    // Two axes' two terms a frame, `left` being two terms' rms.
+    let noise = best.left.max(NOISE * whole);
+    let likely = (best.left.powi(2) + 9.0 * noise.powi(2) / (4 * frames.max(1)) as f64).sqrt();
+    let agree = fits.iter().flatten().filter(|f| f.left <= likely).all(|f| {
+        let apart = [0, 1].map(|axis| {
+            let (a, b) = (f.own[axis], best.own[axis]);
+            (a.0 - b.0, a.1 - b.1)
+        });
+        size(&apart) <= AGREE * whole
+    });
+    Some((best, agree))
+}
+
 /// The step and the first frame's phasors that fit `phasors` best, the step searched over a
-/// turn, then finely.
-fn learnt(phasors: &Phasors) -> Option<Solved> {
+/// turn, then finely; and whether the likely steps agree.
+fn learnt(phasors: &Phasors) -> Option<(Solved, bool)> {
     let turns = |i: i32| f64::from(i) / f64::from(STEPS);
-    let coarse = least((-STEPS / 2..STEPS / 2).map(|i| solved(phasors, turns(i))))?;
-    least((-10..=10).map(|i| solved(phasors, coarse.step + turns(i) / 10.0)))
+    let every: Vec<_> = (-STEPS / 2..STEPS / 2)
+        .map(|i| solved(phasors, turns(i)))
+        .collect();
+    let (coarse, agree) = agreed(&every, phasors.len())?;
+    let fine = least((-10..=10).map(|i| solved(phasors, coarse.step + turns(i) / 10.0)))?;
+    Some((fine, agree))
+}
+
+/// The step and the first frame's phasors that fit `phasors` best, `vibration` known, and
+/// whether the likely steps agree: none until a frame's phase is far enough from the first's.
+fn known(phasors: &Phasors, vibration: &Vibration) -> Option<(Solved, bool)> {
+    let steps = (-60..=60).map(|i| vibration.step + REACH * f64::from(i) / 60.0);
+    let every: Vec<_> = steps
+        .map(|step| turned(phasors, &vibration.ellipse, step))
+        .collect();
+    let (best, agree) = agreed(&every, phasors.len())?;
+    let far = phasors
+        .iter()
+        .map(|(n, _)| square(chord(best.step, *n)).sqrt())
+        .fold(0.0, f64::max);
+    (far >= CHORD).then_some((best, agree))
 }
 
 /// Whether a fit that leaves `left` of an ellipse's phasors is good.
@@ -322,7 +368,7 @@ impl Run {
         let (_, _, kappa) =
             frequency(&frames, span, self.layout.n).ok_or(NotYet(WhyLeft::Still))?;
         let phasors = self.phasors(kappa).ok_or(Learning::Unlike)?;
-        let solved = learnt(&phasors).ok_or(NotYet(WhyLeft::InStep))?;
+        let (solved, agree) = learnt(&phasors).ok_or(NotYet(WhyLeft::InStep))?;
         let last = phasors.last().map_or(0, |(n, _)| *n);
         if solved.step.abs() * (last as f64) < ARC {
             return Err(NotYet(WhyLeft::InStep));
@@ -332,6 +378,9 @@ impl Run {
         }
         if !good(solved.left, &solved.own) {
             return Err(NotYet(WhyLeft::Unlike));
+        }
+        if !agree {
+            return Err(NotYet(WhyLeft::InStep));
         }
         let vibration = Vibration {
             kappa,
@@ -345,27 +394,21 @@ impl Run {
         Ok((vibration, own))
     }
 
-    /// The first frame's phasors, `vibration` known: none until a frame's phase is far enough
-    /// from the first's; an error if the run's frames don't fit it.
+    /// The first frame's phasors, `vibration` known: none until the frames tell them; an error
+    /// if the run's frames don't fit it.
     fn knowing(
         &self,
         vibration: &Vibration,
     ) -> std::result::Result<Option<(Vibration, Own)>, WhyLeft> {
         let phasors = self.phasors(vibration.kappa).ok_or(WhyLeft::Unlike)?;
-        let steps = (-60..=60).map(|i| vibration.step + REACH * f64::from(i) / 60.0);
-        let Some(solved) = least(steps.map(|step| turned(&phasors, &vibration.ellipse, step)))
-        else {
+        let Some((solved, agree)) = known(&phasors, vibration) else {
             return Ok(None);
         };
-        let far = phasors
-            .iter()
-            .map(|(n, _)| square(chord(solved.step, *n)).sqrt())
-            .fold(0.0, f64::max);
-        if far < CHORD {
-            return Ok(None);
-        }
         if !good(solved.left, &vibration.ellipse) {
             return Err(WhyLeft::Unlike);
+        }
+        if !agree {
+            return Ok(None);
         }
         let vibration = Vibration {
             step: solved.step,
@@ -466,7 +509,8 @@ impl Straightener {
         if let Some(Err(why)) = known {
             return Ok(Err(why));
         }
-        let most = if known.is_some() { AFRESH } else { MOST };
+        let knew = known.is_some();
+        let most = if knew { AFRESH } else { MOST };
         let mut why = WhyLeft::Short;
         while run.frames() < most {
             let Some((seq, frame)) = next()? else {
@@ -487,7 +531,8 @@ impl Straightener {
                     Err(_) => known = None,
                 }
             }
-            if known.is_none() && run.frames() >= LEARN {
+            // Nor is it waited for longer than its own would take.
+            if told.is_none() && run.frames() >= LEARN {
                 match run.learn() {
                     Ok(found) => {
                         self.known = Some((now, Ok(found.0)));
@@ -509,7 +554,8 @@ impl Straightener {
                 }));
             }
         }
-        if matches!(why, WhyLeft::Still | WhyLeft::InStep) {
+        // One frame that can't be told says nothing against a vibration others were told by.
+        if !knew && matches!(why, WhyLeft::Still | WhyLeft::InStep) {
             self.known = Some((now, Err(why)));
         }
         Ok(Err(why))
