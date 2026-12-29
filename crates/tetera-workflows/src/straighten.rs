@@ -126,12 +126,14 @@ impl Pair {
     /// Writes `mosaic`, the next frame, to the raw; and to the straightened its rows moved back
     /// by its ripple, or as they are.
     fn append(&mut self, mosaic: &Mosaic, meta: FrameMeta, told: Told) -> Result<()> {
-        let samples = |m: &Mosaic| match m.layout().significant_bits {
-            // A byte each, unless the frame's format keeps its 8 bits in words.
-            8 if self.raw.bytes_per_sample() == 1 => {
+        // As the frames came: a byte a sample, or a word.
+        let bytes = self.raw.bytes_per_sample() == 1;
+        let samples = |m: &Mosaic| {
+            if bytes {
                 Samples::U8(m.sites().iter().map(|&v| v as u8).collect())
+            } else {
+                Samples::U16(m.sites().to_vec())
             }
-            _ => Samples::U16(m.sites().to_vec()),
         };
         let (straight, done) = match told {
             Ok(ripple) => {

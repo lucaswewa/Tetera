@@ -8,6 +8,7 @@ use crate::scan::{Pattern, ScanControl, scan};
 use crate::tests::{alone, fake, shared};
 use crate::{CaptureKind, CaptureRequest, Rig, capture};
 use std::path::Path;
+use tetera_core::frame::format::PixelFormat;
 use tetera_core::{ErrorKind, StagePos, Um};
 use tetera_hal::camera::Camera;
 use tetera_hal::stage::Stage;
@@ -109,20 +110,23 @@ fn checked(b: &Bench, info: &DatasetInfo, s: &Straightened) -> Vec<WhyLeft> {
             ..meta.clone()
         };
         assert_eq!(same, *raw_meta);
-        let (Samples::U16(got), Samples::U16(was)) =
-            (straight.read(i).unwrap(), raw.read(i).unwrap())
-        else {
-            panic!("12 bits are words");
-        };
+        let (got, was) = (straight.read(i).unwrap(), raw.read(i).unwrap());
         match meta.straightened.expect("each frame says") {
             Straightening::Moved(ripple) => {
                 wrong.push((off(&ripple, meta) * 1e3).round() / 1e3);
                 let spec = &straight.metadata().spec;
-                let packed: Vec<u8> = was.iter().flat_map(|v| v.to_le_bytes()).collect();
+                let packed: Vec<u8> = match &was {
+                    Samples::U8(v) => v.clone(),
+                    Samples::U16(v) => v.iter().flat_map(|v| v.to_le_bytes()).collect(),
+                };
                 let mosaic =
                     Mosaic::from_packed(spec.format, spec.width, spec.height, &packed).unwrap();
                 let back = rows_moved_back(&mosaic, &ripple, meta.line_time.unwrap()).unwrap();
-                assert_eq!(back.sites(), got, "frame {i}");
+                let back = match &got {
+                    Samples::U8(_) => Samples::U8(back.sites().iter().map(|&v| v as u8).collect()),
+                    Samples::U16(_) => Samples::U16(back.sites().to_vec()),
+                };
+                assert_eq!(back, got, "frame {i}");
                 assert_ne!(got, was, "frame {i}");
             }
             Straightening::Left { why } => {
@@ -162,6 +166,47 @@ fn a_burst_is_straightened_beside_its_raw() {
         said.contains("12 straightened, 0 left") && said.contains(&s.raw.id),
         "{said}"
     );
+}
+
+#[test]
+fn a_burst_at_8_bits_is_straightened_in_the_samples_it_came_in() {
+    let _cpu = shared();
+    let b = shaking();
+    let logs = b.scratch.0.join("scratch");
+    let mut eight = asked(CaptureKind::Burst { count: 8 });
+    eight.bit_depth = Some(8);
+    let taken = capture(&rig(&b, &b.camera, &logs), &eight, &mut going).unwrap();
+    let s = taken.straightened.expect("asked for");
+    assert_eq!(checked(&b, &taken.dataset, &s), []);
+    assert_eq!(s.moved, 8);
+    // The cameras' 8 bits are in words. The same frames in bytes, as a log may hold them too.
+    let raw = b.store.read(&s.raw.id).unwrap();
+    let spec = &raw.metadata().spec;
+    let PixelFormat::Bayer16 { pattern, .. } = spec.format else {
+        panic!("{:?}", spec.format);
+    };
+    let format = PixelFormat::Bayer8 { pattern };
+    let dir = logs.join("bytes");
+    let mut log = FrameLogWriter::create(&dir, format, spec.width, spec.height, 64).unwrap();
+    for (i, meta) in raw.metadata().frames.iter().enumerate() {
+        let Samples::U16(words) = raw.read(i as u64).unwrap() else {
+            panic!("words");
+        };
+        let bytes: Vec<u8> = words.iter().map(|&v| v as u8).collect();
+        log.append_packed(meta, &bytes).unwrap();
+    }
+    log.finish().unwrap();
+    let log = FrameLog::open(&dir).unwrap();
+    let spec = DatasetSpec {
+        name: "bytes".into(),
+        ..spec.clone()
+    };
+    let (info, s) = ingest(&b.store, "p", &log, 8, spec, |_, _| Ok(())).unwrap();
+    assert_eq!(checked(&b, &info, &s), []);
+    for id in [&info.id, &s.raw.id] {
+        let read = b.store.read(id).unwrap();
+        assert!(matches!(read.read(0).unwrap(), Samples::U8(_)));
+    }
 }
 
 #[test]
