@@ -195,20 +195,20 @@ pub struct Steadied {
 
 /// A band's shift against the reference.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Band {
+pub(crate) struct Band {
     /// Its centre's image row.
     y: f64,
     /// Its rows.
     height: usize,
     shift: [f64; 2],
-    counts: bool,
+    pub(crate) counts: bool,
 }
 
 /// A frame's bands, and where they were shown.
-type Banded = (Vec<Band>, Shown);
+pub(crate) type Banded = (Vec<Band>, Shown);
 
 /// The reference: its grey, and its bands' gain along x and y.
-struct Reference {
+pub(crate) struct Reference {
     grey: Vec<f32>,
     /// Its bands' spectra, each transformed once; none for a band too small to register.
     spectra: Vec<Option<Spectrum>>,
@@ -220,7 +220,12 @@ impl Reference {
     /// the median of theirs, one band's own scattered by its texture. `grey` given back if
     /// under a third of its bands register even against itself: a blank field, nothing to
     /// steady against.
-    fn new(grey: Vec<f32>, w: usize, h: usize, layout: &Layout) -> Result<Self, Vec<f32>> {
+    pub(crate) fn new(
+        grey: Vec<f32>,
+        w: usize,
+        h: usize,
+        layout: &Layout,
+    ) -> Result<Self, Vec<f32>> {
         // Content moved by half a pixel each way: each pixel the mean of its 2 × 2 above and
         // to its left.
         let at = |x: usize, y: usize| grey[y * w + x];
@@ -248,6 +253,23 @@ impl Reference {
             spectra,
             gain,
         })
+    }
+
+    /// `grey`'s bands against it, `w` × `h` as it is, their gain taken out, and those shifted
+    /// far along y registered again; none when under a third of them count.
+    pub(crate) fn bands(
+        &self,
+        grey: &[f32],
+        w: usize,
+        h: usize,
+        layout: &Layout,
+    ) -> Option<Vec<Band>> {
+        let mut bands = layout.bands(&self.spectra, grey, w);
+        for b in &mut bands {
+            b.shift = [b.shift[0] / self.gain[0], b.shift[1] / self.gain[1]];
+        }
+        layout.again(&self.grey, grey, (w, h), &mut bands, self.gain);
+        (bands.iter().filter(|b| b.counts).count() * 3 >= layout.n).then_some(bands)
     }
 }
 
@@ -385,19 +407,10 @@ impl Steadier {
                 }
             };
         };
-        let mut bands = layout.bands(&reference.spectra, &self.grey, w);
-
-        let gain = reference.gain;
-        for b in &mut bands {
-            b.shift = [b.shift[0] / gain[0], b.shift[1] / gain[1]];
-        }
-        layout.again(&reference.grey, &self.grey, (w, h), &mut bands, gain);
-
-        let counted = bands.iter().filter(|b| b.counts).count();
-        if counted * 3 < layout.n {
+        let Some(bands) = reference.bands(&self.grey, w, h, &layout) else {
             self.reset();
             return as_came(image, State::Passed);
-        }
+        };
         // The frequency: found from the first frames, then followed.
         let kappa = match (self.kappa, self.evidence.as_mut()) {
             (Some(_), Some((found, evidence))) => {
@@ -416,17 +429,9 @@ impl Steadier {
                     return as_came(image, State::Learning);
                 }
                 let frames: Vec<Banded> = self.recent.iter().cloned().collect();
-                let searched = fits(&frames, candidates(span, layout.n));
-                let Some(k) = found(&searched) else {
+                let Some((k, evidence, refined)) = frequency(&frames, span, layout.n) else {
                     return as_came(image, State::Learning);
                 };
-                // Followed within [`FOLLOW`] of it, the evidence each frequency's residual's
-                // square, less; and refined at once, to the evidence's peak.
-                let evidence: Vec<f64> = fits(&frames, around(k))
-                    .into_iter()
-                    .map(|fit| -fit.residual * fit.residual)
-                    .collect();
-                let refined = peak(k, &evidence);
                 self.evidence = Some((k, evidence));
                 self.kappa = Some(refined);
                 self.recent.clear();
@@ -497,8 +502,8 @@ impl Steadier {
 
 /// The bands of an image: `n` of `height` rows from `top`, `width` columns from `left`.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Layout {
-    n: usize,
+pub(crate) struct Layout {
+    pub(crate) n: usize,
     top: usize,
     height: usize,
     left: usize,
@@ -508,8 +513,13 @@ struct Layout {
 impl Layout {
     /// An image `w` × `h`'s, if it has room for [`LEAST_BANDS`].
     fn of(w: usize, h: usize) -> Option<Self> {
+        Self::up_to(w, h, BANDS)
+    }
+
+    /// The same, of `most` bands at most.
+    pub(crate) fn up_to(w: usize, h: usize, most: usize) -> Option<Self> {
         let rows = h.checked_sub(2 * MARGIN)?;
-        let n = (rows / LEAST_BAND).min(BANDS);
+        let n = (rows / LEAST_BAND).min(most);
         let width = smooth(w.checked_sub(2 * MARGIN)?);
         (n >= LEAST_BANDS && width >= LEAST_BAND).then(|| Self {
             n,
@@ -521,7 +531,7 @@ impl Layout {
     }
 
     /// The image rows the bands span.
-    fn span(&self) -> f64 {
+    pub(crate) fn span(&self) -> f64 {
         (self.n * self.height) as f64
     }
 
@@ -654,9 +664,9 @@ fn smooth(n: usize) -> usize {
 /// A frame's fit: along x and y, `[c, a, b]`, image pixels; over the bands it kept, the rms
 /// left and their shifts' spread about their mean, both axes together, and that mean.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Fit {
-    axes: [[f64; 3]; 2],
-    rms: f64,
+pub(crate) struct Fit {
+    pub(crate) axes: [[f64; 3]; 2],
+    pub(crate) rms: f64,
     spread: f64,
     mean: [f64; 2],
 }
@@ -668,7 +678,7 @@ impl Fit {
     /// [`OUTLIER`] and [`OUTLIER_TIMES`] that fit's rms, up to [`OUTLIERS`] of them, so long as
     /// six are kept. Not in the frequency's search: a wrong frequency would leave out the bands
     /// it fits worst.
-    fn of(bands: &[Band], shown: &Shown, kappa: f64, sifted: bool) -> Option<Self> {
+    pub(crate) fn of(bands: &[Band], shown: &Shown, kappa: f64, sifted: bool) -> Option<Self> {
         let mut attenuation = (0, 1.0);
         let rows: Vec<[f64; 3]> = bands
             .iter()
@@ -732,7 +742,7 @@ impl Fit {
     }
 
     /// The frame's offset's size: the fit's constant's.
-    fn offset(&self) -> f64 {
+    pub(crate) fn offset(&self) -> f64 {
         self.axes[0][0].hypot(self.axes[1][0])
     }
 }
@@ -885,6 +895,19 @@ fn found(fits: &[Fitted]) -> Option<f64> {
     let (i, fit) = best(fits)?;
     (i > 0 && fit.amplitude >= FOUND && fit.residual <= fit.spread * 0.5f64.sqrt())
         .then_some(fit.kappa)
+}
+
+/// The vibration's frequency in `frames`, their `n` bands spanning `span` frame rows, if it is
+/// found: as searched, the evidence about it, each frequency's residual's square, less, to
+/// follow it by within [`FOLLOW`], and refined at once to the evidence's peak.
+pub(crate) fn frequency(frames: &[Banded], span: f64, n: usize) -> Option<(f64, Vec<f64>, f64)> {
+    let k = found(&fits(frames, candidates(span, n)))?;
+    let evidence: Vec<f64> = fits(frames, around(k))
+        .into_iter()
+        .map(|fit| -fit.residual * fit.residual)
+        .collect();
+    let refined = peak(k, &evidence);
+    Some((k, evidence, refined))
 }
 
 /// The frequencies the evidence is kept for about `found`: [`STEPS`] either side, to

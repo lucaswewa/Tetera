@@ -6,7 +6,70 @@ use crate::geometry::{Rect, StagePos};
 use crate::time::Timestamp;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::f64::consts::TAU;
 use std::time::Duration;
+
+/// How a vibration displaced a frame's rows, read one after another by a rolling shutter
+/// (P5.06d): row `r`'s content by `sine · sin φ + cosine · cos φ` along x and along y, the
+/// frame's pixels, `φ` the vibration's phase at the row's middle, `r + ½` rows after the
+/// frame's top at the frame's `line_time` each.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Ripple {
+    /// The vibration's frequency, Hz.
+    pub frequency: f64,
+    /// Its sine's part along x and along y, pixels.
+    pub sine: [f64; 2],
+    /// Its cosine's part along x and along y, pixels.
+    pub cosine: [f64; 2],
+    /// How far the whole frame lay from its run's first along x and along y, pixels: the
+    /// sample's drift or the stage's, measured and not taken away.
+    pub offset: [f64; 2],
+}
+
+impl Ripple {
+    /// Row `row`'s displacement along x and y, pixels, but for the frame's offset: the rows
+    /// `line_time` apart.
+    pub fn at(&self, line_time: Duration, row: f64) -> [f64; 2] {
+        let (sin, cos) = (TAU * self.frequency * line_time.as_secs_f64() * (row + 0.5)).sin_cos();
+        [0, 1].map(|axis| self.sine[axis] * sin + self.cosine[axis] * cos)
+    }
+
+    /// Its amplitude along x and along y, pixels.
+    pub fn amplitude(&self) -> [f64; 2] {
+        [0, 1].map(|axis| self.sine[axis].hypot(self.cosine[axis]))
+    }
+}
+
+/// Why a frame asked to be straightened was left as it came (P5.06d).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WhyLeft {
+    /// Too few rows to tell a vibration along them.
+    Small,
+    /// Too little in it to register.
+    Blank,
+    /// No vibration found.
+    Still,
+    /// The frames taken with it are unlike it: the sample moved, or changed.
+    Unlike,
+    /// The vibration keeps in step with the frames, so they don't tell one's from another's.
+    InStep,
+    /// The burst ended before enough frames of its field.
+    Short,
+}
+
+/// What straightening did with a frame's rows (P5.06d).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "rows", rename_all = "snake_case")]
+pub enum Straightening {
+    /// Each was moved back by this.
+    Moved(Ripple),
+    /// They were left as the camera read them.
+    Left {
+        /// Why.
+        why: WhyLeft,
+    },
+}
 
 /// The light's state while a frame was exposed.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -67,6 +130,9 @@ pub struct FrameMeta {
     pub truth: Option<StagePos>,
     /// Frames the camera dropped just before this one.
     pub dropped_before: u64,
+    /// What was done with its rows, in a dataset straightened (P5.06d): absent in any other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub straightened: Option<Straightening>,
 }
 
 impl Default for FrameMeta {
@@ -88,6 +154,7 @@ impl Default for FrameMeta {
             position: None,
             truth: None,
             dropped_before: 0,
+            straightened: None,
         }
     }
 }

@@ -41,6 +41,11 @@
 //! - [`grid`]: a checkerboard's two diagonals in a plane, their periods and angles, from its
 //!   power spectrum, on the CPU.
 //!
+//! From P5.06c and P5.06d:
+//! - [`steady`]: a rolling shutter's previews steadied against a vibration, on the CPU;
+//! - [`straighten`]: a captured frame's ripple told from the frames after it, and its raw
+//!   mosaic's rows moved back, on the CPU.
+//!
 //! Each operation runs on whichever backend a [`Compute`](tetera_compute::Compute) chose;
 //! `_cpu` runs its twin, and `_device` leaves data on the GPU.
 
@@ -63,6 +68,7 @@ pub mod psf;
 pub mod register;
 pub mod resize;
 pub mod steady;
+pub mod straighten;
 
 pub use bayer::BinMode;
 pub use colour::{Colour, ColourCorrection};
