@@ -655,14 +655,14 @@ What only the owner can do, by phase. The agent asks when it is needed, and says
 | Depends on | P5.06c |
 | ADRs | One, if a dataset's record of a correction needs it |
 | Gates | G1 |
-| First estimate | code 330 (the mosaic's rows moved back 120; the fit for captured frames 120; the record 50; the option 40) · tests 300 · examples 80 · docs-as-code 30 · glue 60 = **800** (1,040 at ×1.3) |
+| First estimate | code 330 (the mosaic's rows moved back 120; the fit for captured frames 120; the record 50; the option 40) · tests 300 · examples 80 · docs-as-code 30 · glue 60 = **800** (1,040 at ×1.3). Second, 2026-12-29: **2,480** (3,224 at ×1.3), kept as one phase at the owner's word |
 
 **Goal.** Captures, bursts and scans free of the ripple when asked, and what was done recorded in the dataset.
 
 **Scope.**
 - **The option:** `straighten` on a capture, a burst and a scan, off by default.
 - **The mosaic's rows moved back:** on the raw mosaic, each colour's sites from their own, so the pattern is kept.
-- **The fit for captured frames:** a burst's frames against each other, by P5.06c's circle; a frame alone against a second frame of the same field taken at once.
+- **The fit for captured frames:** a burst's frames against each other, by P5.06c's circle; a frame alone against a second frame of the same field taken at once. *As measured before the code, a second frame alone doesn't tell it: a run of them does, and once the vibration is learnt, two or three (the plan's change log, 2026-12-29).*
 - **The record:** each frame's fit (its offset, its sines along x and y, the frequency) kept in its metadata, and the dataset said to be straightened.
 
 **Out of scope.** The live view, which is P5.06c's.
@@ -696,4 +696,4 @@ The owner answered the questions of 2026-12-15 (above). These are the agent's, u
 - **Q109. Where.** *The live view, and captures when asked, in two phases* (the owner, 2026-12-21): P5.06c and P5.06d.
 - **Q110. Where the steadier runs.** *On the CPU, after the ISP, on the preview's image:* a few milliseconds a frame, measured; the GPU only if not.
 - **Q111. What a client is told.** *The measurement in the frame's header,* grown to 112 bytes, which readers of the shorter headers ignore.
-- **Q112. A straightened capture's raw.** *Asked of the owner when P5.06d starts:* kept beside it, or the fit alone recorded.
+- **Q112. A straightened capture's raw.** *Kept beside it* (the owner, 2026-12-29), a dataset of its own: moving rows interpolates, so it can't be undone exactly. Its disk is about twice a plain capture's.
