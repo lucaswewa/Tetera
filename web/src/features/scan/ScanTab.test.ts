@@ -10,6 +10,7 @@ import { calibrationFor, CONFIGURED, OBJECTIVES } from '../../../test/camera'
 import { planOf, scanWorld } from '../../../test/scan'
 import Button from '../../ui/Button.vue'
 import NumberField from '../../ui/NumberField.vue'
+import Switch from '../../ui/Switch.vue'
 import ToggleGroup from '../../ui/ToggleGroup.vue'
 import PlanView from './PlanView.vue'
 import ScanTab from './ScanTab.vue'
@@ -110,7 +111,7 @@ describe('the Scan tab', () => {
   it("shows each pattern's own fields, and keeps what was typed in another", async () => {
     const { fields, choose, type, number } = await tab()
     const every = ['settle', 'exposure']
-    const where = ['project', 'name']
+    const where = ['straighten', 'project', 'name']
     const corners = ['area.x0', 'area.y0', 'area.x1', 'area.y1']
     expect(fields()).toEqual(['pattern', ...corners, 'overlap', 'autofocus', ...every, ...where])
     await choose('autofocus', 'every')
@@ -281,6 +282,20 @@ describe('the Scan tab', () => {
     await choose('exposure', 'live')
     await settled()
     expect(last()).not.toHaveProperty('exposure_ms')
+  })
+
+  it('plans its tiles straightened once the switch is on', async () => {
+    const { field, settled, last } = await tab()
+    const turn = async () => {
+      field('straighten').getComponent(Switch).get('button').trigger('click')
+      await settled()
+    }
+    expect(field('straighten').text()).toContain('straightenHint')
+    expect(last()).not.toHaveProperty('straighten')
+    await turn()
+    expect(last()).toMatchObject({ straighten: true })
+    await turn()
+    expect(last()).not.toHaveProperty('straighten')
   })
 
   it('warns of each thing that may spoil it while it may, and only then', async () => {

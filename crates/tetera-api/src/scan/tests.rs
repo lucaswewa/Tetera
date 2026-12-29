@@ -70,6 +70,13 @@ async fn a_plan_is_previewed_unmoved_and_a_z_scan_is_a_job_into_a_z_stack_read_b
         here,
         "nothing moved"
     );
+    // Straightened, each tile takes longer (P5.06d).
+    let asked = json!({ "pattern": snake(), "straighten": true });
+    let straightened = invoke(&client, "/scan/preview", asked).await["output"].clone();
+    assert!(
+        straightened["estimate_s"].as_f64() > plan["estimate_s"].as_f64(),
+        "{straightened}"
+    );
     // A z-scan of five planes, its steps followed as events.
     let mut events = client.events("/scan/progress").await;
     let started = invoke(
@@ -150,6 +157,19 @@ async fn a_plan_is_previewed_unmoved_and_a_z_scan_is_a_job_into_a_z_stack_read_b
     assert_eq!(zarr["dimension_names"], json!(["c", "z", "y", "x"]));
     assert_eq!(&client.get("/scan/last").await.json()["dataset"], info);
     assert_eq!(client.get("/scan/running").await.json(), Value::Null);
+    // And the same straightened: two datasets, though a sensor this small's tiles are left as
+    // they came.
+    let asked = json!({"project": "p", "name": "s", "pattern": {"kind": "z_around", "planes": 1, "step": 0.5}, "straighten": true});
+    let started = invoke(&client, "/scan/scan", asked).await;
+    let job = ended(&client, started["output"]["id"].as_str().unwrap()).await;
+    assert_eq!(job["state"], "succeeded", "{job}");
+    let s = &job["result"]["straightened"];
+    assert_eq!(
+        (&s["left"], &s["raw"]["name"]),
+        (&json!(1), &json!("s (raw)"))
+    );
+    let log = job["log"].to_string();
+    assert!(log.contains("1 left as they came"), "{log}");
     client.stop().await;
 }
 
