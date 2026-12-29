@@ -46,11 +46,12 @@ impl Ripple {
 pub enum WhyLeft {
     /// Too few rows to tell a vibration along them.
     Small,
-    /// Too little in it to register.
+    /// Nothing in it to register.
     Blank,
     /// No vibration found.
     Still,
-    /// The frames taken with it are unlike it: the sample moved, or changed.
+    /// The frames taken with it don't register with it: the sample moved or changed, or there is
+    /// too little of it in the field.
     Unlike,
     /// The vibration keeps in step with the frames, so they don't tell one's from another's.
     InStep,

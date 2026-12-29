@@ -7,6 +7,7 @@
 use super::{Pattern, Plan, Timing, estimate, move_time, positions};
 use crate::autofocus::{AutofocusRequest, FocusRig, autofocus_while, depth_of_field};
 use crate::capture::{restore, to_full};
+use crate::straighten::{Alone, FRAMES_A_TILE, Made, Straightened, Told, Writer};
 use crate::wait;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -19,7 +20,8 @@ use tetera_core::{Error, Frame, Result, StagePos, Timestamp, Um};
 use tetera_hal::camera::{Camera, CameraCapabilities, CameraConfig, FrameSink};
 use tetera_hal::objective::Objective;
 use tetera_hal::stage::Stage;
-use tetera_store::{DatasetInfo, DatasetSpec, DatasetWriter, Store};
+use tetera_imaging::Mosaic;
+use tetera_store::{DatasetInfo, DatasetSpec, Store};
 
 /// How long a move may take to end.
 const MOVE: Duration = Duration::from_secs(60);
@@ -89,6 +91,11 @@ pub struct ScanRequest {
     /// The disk's throughput the estimate assumes, MB/s: 120 when not given.
     #[serde(default)]
     pub write_mb_s: Option<f64>,
+    /// Whether its tiles are straightened against the microscope's vibration (P5.06d), each by
+    /// a frame or two more of its field: the tiles as they came then go into a second dataset,
+    /// `<name> (raw)`.
+    #[serde(default)]
+    pub straighten: bool,
 }
 
 impl ScanRequest {
@@ -132,8 +139,11 @@ pub struct Tile {
 /// What a scan did.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ScanResult {
-    /// The dataset it made.
+    /// The dataset it made: straightened, if that was asked.
     pub dataset: DatasetInfo,
+    /// What straightening did, and the raw's dataset, if it was asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub straightened: Option<Straightened>,
     /// Its plan.
     pub plan: Plan,
     /// Each tile, as taken.
@@ -302,7 +312,12 @@ pub fn preview(rig: &ScanRig<'_>, request: &ScanRequest) -> Result<Plan> {
     // exposure and its readout, an interval at full resolution.
     let exposure_ms = config.exposure.as_secs_f64() * 1e3;
     let frame_ms = 1.5 * interval_ms.max(exposure_ms) + exposure_ms;
-    let bytes = f64::from(layout.width) * f64::from(layout.height) * 2.0;
+    // And, to be straightened, those after it: a second's more, once a minute, isn't counted.
+    let straightened = f64::from(u8::from(request.straighten));
+    let tile_ms = frame_ms + straightened * FRAMES_A_TILE * interval_ms.max(exposure_ms);
+    // Two bytes a site, and twice over with the raw beside it.
+    let sites = f64::from(layout.width) * f64::from(layout.height);
+    let bytes = sites * 2.0 * (1.0 + straightened);
     let d = depth_of_field(
         objective.magnification,
         objective.numerical_aperture,
@@ -318,7 +333,7 @@ pub fn preview(rig: &ScanRig<'_>, request: &ScanRequest) -> Result<Plan> {
     let timing = Timing {
         report_ms: REPORT_MS,
         settle_ms: request.settle(),
-        frame_ms,
+        frame_ms: tile_ms,
         write_ms: bytes / (request.write_mb_s.unwrap_or(120.0) * 1e6) * 1e3,
         switch_ms: SWITCH_MS,
         autofocus_ms,
@@ -378,15 +393,20 @@ pub fn scan_while(
         })
         .and_then(|config| run(rig, request, &plan, &config, control, step, check));
     let back = restore(camera, &before, streaming, rig.live.as_ref(), rig.bus);
-    let (dataset, tiles) = ran?;
+    let ((dataset, straightened), tiles) = ran?;
     back?;
     Ok(ScanResult {
         dataset,
+        straightened,
         plan,
         tiles,
         seconds: began.elapsed().as_secs_f64(),
     })
 }
+
+/// A tile on its way to the writer: its frame, its metadata, and, to be straightened, its mosaic
+/// and its ripple.
+type Queued = (Frame, FrameMeta, Option<(Mosaic, Told)>);
 
 /// The scan proper, the camera at full resolution: the tiles, and the dataset finished with
 /// those taken, whatever stopped it.
@@ -398,7 +418,7 @@ fn run(
     control: &ScanControl,
     step: &mut dyn FnMut(f64, &str) -> Result<()>,
     check: &dyn Fn() -> Result<()>,
-) -> Result<(DatasetInfo, Vec<Tile>)> {
+) -> Result<(Made, Vec<Tile>)> {
     let layout = rig.camera.capabilities().layout(config)?;
     let objective = rig.objective.clone();
     let spec = DatasetSpec {
@@ -424,15 +444,15 @@ fn run(
             },
         }),
     };
-    let writer = rig.store.create_dataset(&request.project, spec)?;
+    let writer = Writer::create(rig.store, &request.project, spec, request.straighten)?;
     // The writer's thread: two frames deep, so writing overlaps the next move.
-    let (frames, queue) = sync_channel::<(Frame, FrameMeta)>(2);
+    let (frames, queue) = sync_channel::<Queued>(2);
     let writing = std::thread::Builder::new()
         .name("scan writer".into())
-        .spawn(move || -> Result<DatasetWriter> {
+        .spawn(move || -> Result<Writer> {
             let mut writer = writer;
-            for (frame, meta) in queue {
-                writer.append_as(&frame, meta)?;
+            for (frame, meta, told) in queue {
+                writer.append(&frame, meta, told)?;
             }
             Ok(writer)
         })
@@ -458,12 +478,13 @@ fn take(
     control: &ScanControl,
     step: &mut dyn FnMut(f64, &str) -> Result<()>,
     check: &dyn Fn() -> Result<()>,
-    frames: &std::sync::mpsc::SyncSender<(Frame, FrameMeta)>,
+    frames: &std::sync::mpsc::SyncSender<Queued>,
 ) -> Result<Vec<Tile>> {
     let n = plan.positions.len();
     let mut tiles = Vec::with_capacity(n);
     let settle = Duration::from_secs_f64(request.settle() / 1e3);
     let mut z = None;
+    let mut alone = request.straighten.then(|| Alone::new(rig.bus));
     for (i, &position) in plan.positions.iter().enumerate() {
         let done = i as f64 / n as f64;
         let mut planned = match z {
@@ -502,6 +523,15 @@ fn take(
         let frame = rig
             .bus
             .first_after(still_at.saturating_add(settle), FRAME)?;
+        // Told by the frames after it, the stage still there until it is.
+        let mut said = || {
+            step(done, &format!("tile {} of {n}: straightening", i + 1))?;
+            check()
+        };
+        let told = match &mut alone {
+            Some(alone) => Some(alone.tell(&frame, &mut said)?),
+            None => None,
+        };
         let after = rig.stage.reading()?.position;
         if after != recorded {
             return Err(Error::hardware(format!(
@@ -521,7 +551,7 @@ fn take(
             exposure_start: meta.exposure_start,
         });
         frames
-            .send((frame, meta))
+            .send((frame, meta, told))
             .map_err(|_| Error::internal("the scan's writer stopped"))?;
     }
     control.reach(None);

@@ -510,6 +510,7 @@ impl Store {
             names: Vec::new(),
             first: None,
             derived,
+            raw: None,
             values: Vec::new(),
             done: false,
         };
@@ -532,6 +533,8 @@ pub struct DatasetWriter {
     names: Vec<Option<String>>,
     first: Option<Samples>,
     derived: Option<Derivation>,
+    /// The dataset it was straightened from.
+    raw: Option<String>,
     values: Vec<serde_json::Value>,
     done: bool,
 }
@@ -549,6 +552,11 @@ impl DatasetWriter {
     /// Its id.
     pub fn id(&self) -> &str {
         &self.info.id
+    }
+
+    /// The bytes a sample of its frames takes: 1 or 2.
+    pub fn bytes_per_sample(&self) -> usize {
+        self.spec.format.bytes_per_sample()
     }
 
     /// The frames written so far.
@@ -617,6 +625,11 @@ impl DatasetWriter {
         self.values = values;
     }
 
+    /// Says it is dataset `raw`'s frames straightened (P5.06d).
+    pub fn straightened_from(&mut self, raw: &str) {
+        self.raw = Some(raw.into());
+    }
+
     fn room(&self) -> Result<()> {
         if self.written() >= self.spec.frames {
             return Err(Error::invalid_argument(format!(
@@ -668,6 +681,7 @@ impl DatasetWriter {
                 false => Vec::new(),
             },
             derived: self.derived.clone(),
+            raw: self.raw.clone(),
             values: std::mem::take(&mut self.values),
         };
         let json = serde_json::to_vec_pretty(&metadata)

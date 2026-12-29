@@ -248,6 +248,14 @@ pub struct Run {
     frames: Vec<(u64, Banded)>,
 }
 
+/// What keeps a run from telling its first frame's ripple.
+enum Learning {
+    /// A frame of it isn't like the first.
+    Unlike,
+    /// Its frames so far don't tell it: why, if no more come.
+    NotYet(WhyLeft),
+}
+
 /// A frame's own phasors, plane pixels, and the frequency they are at: what a run's first
 /// frame's ripple is told as, and each later frame's found from.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -307,21 +315,23 @@ impl Run {
 
     /// The vibration, and the first frame's phasors, learnt from the run's frames alone; or
     /// what keeps them from telling it so far.
-    fn learn(&self) -> std::result::Result<(Vibration, Own), WhyLeft> {
+    fn learn(&self) -> std::result::Result<(Vibration, Own), Learning> {
+        use Learning::NotYet;
         let frames: Vec<Banded> = self.frames.iter().map(|(_, b)| b.clone()).collect();
         let span = self.layout.span() * self.shown.per;
-        let (_, _, kappa) = frequency(&frames, span, self.layout.n).ok_or(WhyLeft::Still)?;
-        let phasors = self.phasors(kappa).ok_or(WhyLeft::Unlike)?;
-        let solved = learnt(&phasors).ok_or(WhyLeft::InStep)?;
+        let (_, _, kappa) =
+            frequency(&frames, span, self.layout.n).ok_or(NotYet(WhyLeft::Still))?;
+        let phasors = self.phasors(kappa).ok_or(Learning::Unlike)?;
+        let solved = learnt(&phasors).ok_or(NotYet(WhyLeft::InStep))?;
         let last = phasors.last().map_or(0, |(n, _)| *n);
         if solved.step.abs() * (last as f64) < ARC {
-            return Err(WhyLeft::InStep);
+            return Err(NotYet(WhyLeft::InStep));
         }
         if size(&solved.own) < FOUND {
-            return Err(WhyLeft::Still);
+            return Err(NotYet(WhyLeft::Still));
         }
         if !good(solved.left, &solved.own) {
-            return Err(WhyLeft::Unlike);
+            return Err(NotYet(WhyLeft::Unlike));
         }
         let vibration = Vibration {
             kappa,
@@ -483,7 +493,9 @@ impl Straightener {
                         self.known = Some((now, Ok(found.0)));
                         told = Some(found);
                     }
-                    Err(e) => why = e,
+                    // One of its frames isn't of its field: no more of them can mend that.
+                    Err(Learning::Unlike) => return Ok(Err(WhyLeft::Unlike)),
+                    Err(Learning::NotYet(e)) => why = e,
                 }
             }
             if let Some((vibration, own)) = told {

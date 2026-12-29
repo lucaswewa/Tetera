@@ -19,12 +19,12 @@ use tetera_sim::camera::{Backend, Scene, VirtualCamera, VirtualCameraConfig};
 use tetera_sim::light::CHANNEL;
 use tetera_sim::optics::Sensor;
 use tetera_sim::{
-    HeSample, Profile, Rate, SectionConfig, SimClock, VirtualIllumination, VirtualStage,
+    HeSample, Profile, Rate, SectionConfig, SimClock, Vibration, VirtualIllumination, VirtualStage,
     VirtualStageConfig,
 };
 use tetera_store::Store;
 
-fn at(x: f64, y: f64, z: f64) -> StagePos {
+pub(crate) fn at(x: f64, y: f64, z: f64) -> StagePos {
     StagePos::new(Um(x), Um(y), Um(z))
 }
 
@@ -361,6 +361,11 @@ pub(crate) struct Bench {
 }
 
 pub(crate) fn bench(z: f64) -> Bench {
+    bench_of(at(2_000.0, 2_000.0, z), (192, 128), None)
+}
+
+/// The same, its stage at `start`, with a sensor of `size` sites, shaken by `vibration`.
+pub(crate) fn bench_of(start: StagePos, size: (u32, u32), vibration: Option<Vibration>) -> Bench {
     let scratch = Scratch::new();
     let store = Store::open(&scratch.0.join("data")).unwrap();
     store.create_project("p").unwrap();
@@ -369,7 +374,7 @@ pub(crate) fn bench(z: f64) -> Bench {
         VirtualStage::new(
             clock,
             VirtualStageConfig {
-                start: at(2_000.0, 2_000.0, z),
+                start,
                 ..VirtualStageConfig::default()
             },
         )
@@ -402,11 +407,12 @@ pub(crate) fn bench(z: f64) -> Bench {
         },
         VirtualCameraConfig {
             sensor: Sensor {
-                width: 192,
-                height: 128,
+                width: size.0,
+                height: size.1,
                 pixel: 2.4,
             },
             section_z: 1_000.0,
+            vibration,
             ..VirtualCameraConfig::default()
         },
         Backend::Cpu,
@@ -431,7 +437,7 @@ pub(crate) fn bench(z: f64) -> Bench {
 }
 
 impl Bench {
-    fn rig(&self) -> ScanRig<'_> {
+    pub(crate) fn rig(&self) -> ScanRig<'_> {
         ScanRig {
             camera: &self.camera,
             stage: self.stage.as_ref(),
@@ -451,7 +457,7 @@ impl Bench {
 }
 
 /// A 3 × 2 snake at 20×: its field 23.04 × 15.36 µm, 10 % overlap.
-fn request(pattern: Pattern) -> ScanRequest {
+pub(crate) fn request(pattern: Pattern) -> ScanRequest {
     ScanRequest {
         project: "p".into(),
         name: "a scan".into(),
@@ -460,6 +466,7 @@ fn request(pattern: Pattern) -> ScanRequest {
         settle_ms: None,
         exposure_ms: None,
         write_mb_s: None,
+        straighten: false,
     }
 }
 
@@ -946,4 +953,10 @@ fn a_plans_time_is_its_moves_reports_settles_frames_writes_and_autofocus() {
         "{} {estimate_s}",
         plan.estimate_s
     );
+    // Straightened: two frames more a tile, and twice the bytes, the raw's beside it.
+    asked.straighten = true;
+    let straightened = preview(&b.rig(), &asked).unwrap().timing;
+    assert!((straightened.frame_ms - frame - 2.0 * interval).abs() < 1e-9);
+    assert!((straightened.write_ms - 2.0 * want.write_ms).abs() < 1e-9);
+    assert_eq!(straightened.autofocus_ms, plan.timing.autofocus_ms);
 }

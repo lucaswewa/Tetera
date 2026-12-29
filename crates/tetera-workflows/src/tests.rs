@@ -180,6 +180,7 @@ fn request(kind: CaptureKind) -> CaptureRequest {
         mode: None,
         bit_depth: None,
         exposure_ms: None,
+        straighten: false,
     }
 }
 

@@ -24,6 +24,7 @@ pub mod instrument;
 mod masters;
 mod reading;
 pub mod scan;
+pub mod straighten;
 mod through;
 mod wait;
 
@@ -33,6 +34,7 @@ pub use capture::{CaptureKind, CaptureRequest, CaptureResult, Rig, capture};
 pub use focus::{Focus, FocusPoint, FocusProbe, SearchOptions, Sweep};
 pub use instrument::{WorkflowControl, WorkflowResult, WorkflowRig, run_workflow};
 pub use reading::{ComputeRig, run_compute};
+pub use straighten::Straightened;
 
 #[cfg(test)]
 mod tests;

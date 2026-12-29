@@ -57,6 +57,25 @@ impl Mosaic {
         Self::new(layout, sites)
     }
 
+    /// A raw frame's mosaic from its rows, `packed`, as a frame log or a dataset keeps them: a
+    /// `width` × `height` frame of `format`, Bayer8 or Bayer16.
+    pub fn from_packed(
+        format: PixelFormat,
+        width: u32,
+        height: u32,
+        packed: &[u8],
+    ) -> Result<Self> {
+        let layout = mosaic_layout(&FrameLayout::new(format, width, height)?)?;
+        let sites = match format {
+            PixelFormat::Bayer8 { .. } => packed.iter().map(|&b| u16::from(b)).collect(),
+            _ => {
+                let words = packed.as_chunks::<2>().0;
+                words.iter().map(|&b| u16::from_le_bytes(b)).collect()
+            }
+        };
+        Self::new(layout, sites)
+    }
+
     /// Its shape.
     pub fn layout(&self) -> &MosaicLayout {
         &self.layout

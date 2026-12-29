@@ -169,6 +169,7 @@ impl ScanThing {
         #[param(default)] settle_ms: Option<f64>,
         #[param(default)] exposure_ms: Option<f64>,
         #[param(default)] write_mb_s: Option<f64>,
+        #[param(default)] straighten: Option<bool>,
     ) -> Result<Plan, ActionError> {
         let request = ScanRequest {
             project: String::new(),
@@ -178,6 +179,7 @@ impl ScanThing {
             settle_ms,
             exposure_ms,
             write_mb_s,
+            straighten: straighten.unwrap_or_default(),
         };
         let parts = self.parts()?;
         tokio::task::spawn_blocking(move || tetera_workflows::scan::preview(&parts.rig(), &request))
@@ -191,7 +193,9 @@ impl ScanThing {
     /// cancels, its result the dataset, the plan, each tile's positions and the time taken.
     /// A z-scan's dataset is a z-stack. `autofocus` is never when not given, `settle_ms` 50,
     /// `exposure_ms` the live view's, and `write_mb_s`, the disk's throughput the estimate
-    /// assumes, 120. Refused at once without an objective fitted, with a request a scan can't
+    /// assumes, 120. With `straighten`, off when not given, each tile's rows are moved back from
+    /// where the microscope's vibration put them, by a frame or two more of its field, and the
+    /// tiles as they came go into a second dataset, `<name> (raw)`. Refused at once without an objective fitted, with a request a scan can't
     /// take, or with a project that isn't there.
     #[action(global_lock = false)]
     async fn scan(
@@ -203,6 +207,7 @@ impl ScanThing {
         #[param(default)] settle_ms: Option<f64>,
         #[param(default)] exposure_ms: Option<f64>,
         #[param(default)] write_mb_s: Option<f64>,
+        #[param(default)] straighten: Option<bool>,
     ) -> Result<Job, ActionError> {
         let request = ScanRequest {
             project,
@@ -212,6 +217,7 @@ impl ScanThing {
             settle_ms,
             exposure_ms,
             write_mb_s,
+            straighten: straighten.unwrap_or_default(),
         };
         let parts = self.parts()?;
         let me = self.me.get().cloned().unwrap_or_default();
@@ -246,12 +252,17 @@ impl ScanThing {
                 }
                 let result = scanned?;
                 ctx.log(format!(
-                    "dataset {} in {}: {} tiles in {:.1} s, estimated at {:.1} s",
+                    "dataset {} in {}: {} tiles in {:.1} s, estimated at {:.1} s{}",
                     result.dataset.id,
                     result.dataset.project,
                     result.tiles.len(),
                     result.seconds,
-                    result.plan.estimate_s
+                    result.plan.estimate_s,
+                    result
+                        .straightened
+                        .as_ref()
+                        .map(|s| s.said())
+                        .unwrap_or_default()
                 ));
                 if let Some(me) = &me {
                     let _ = me.last.set(Some(result.clone()));
