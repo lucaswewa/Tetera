@@ -10,11 +10,16 @@ const AREA = { kind: 'snake', x0: 0, y0: 0, x1: 9, y1: 9, overlap: 0.1 } as cons
 
 describe('what a scan holds', () => {
   it('is two bytes for each of the whole sensor’s pixels, a tile', () => {
-    expect(size(planOf(AREA, [3, 2], 1), CAPABILITIES as Camera)).toBe(6 * 912 * 608 * 2)
+    const plan = planOf(AREA, [3, 2], 1)
+    expect(size(plan, CAPABILITIES as Camera, false)).toBe(6 * 912 * 608 * 2)
+    // Straightened, the raw is kept beside them.
+    expect(size(plan, CAPABILITIES as Camera, true)).toBe(2 * 6 * 912 * 608 * 2)
   })
 
   it('isn’t known of a camera that says no mode', () => {
-    expect(size(planOf(AREA, [3, 2], 1), { ...CAPABILITIES, modes: [] } as Camera)).toBeUndefined()
+    expect(
+      size(planOf(AREA, [3, 2], 1), { ...CAPABILITIES, modes: [] } as Camera, false),
+    ).toBeUndefined()
   })
 })
 

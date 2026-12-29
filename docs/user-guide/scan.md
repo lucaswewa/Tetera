@@ -19,6 +19,7 @@ The Scan tab, headed *Scan workflow*, takes many frames in one run: tiles over a
    - **Planes here:** how many **Planes** around where the stage is, and their **Step, µm**.
 3. **Settle after each move, ms** is how long to wait after each move.
 4. **Exposure** is *The live view's*, its value said under it, or *The scan's own*, typed in **The scan's exposure, ms**.
+5. **Straighten against the vibration,** off at first, takes the microscope's vibration out of each frame: down a frame, straight edges come out wavy, as the camera reads its rows one after another. It takes a frame or two more at each place, and keeps the frames as they came in a dataset of their own, the scan's name with *(raw)* after it, so the scan holds twice the bytes. A frame it can't be told for, such as one of bare glass, is left as it came.
 
 Each place is held to the stage's travel, and each field's range is under it. A value outside it is refused at the field, such as *At most 50* for the overlap, and the plan waits until every field is right.
 
