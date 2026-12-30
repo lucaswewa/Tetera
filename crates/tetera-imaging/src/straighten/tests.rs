@@ -104,15 +104,24 @@ fn level(x: usize, y: usize) -> f64 {
     [[500.0, 1_000.0], [1_000.0, 1_500.0]][y % 2][x % 2]
 }
 
-/// Frame `i` of `scene`, shaken, and moved `by` besides, a grain of a few levels on it.
+/// Frame `i` of `scene`, shaken, and moved `by` besides.
 fn frame(scene: &Scene, shaken: Option<Shaken>, i: u64, by: [f64; 2]) -> Mosaic {
+    let rows = scene.h - 2 * M;
+    bent(scene, i, |r| {
+        let [dx, dy] = shaken.map_or([0.0; 2], |s| s.at(i, r, rows));
+        [dx + by[0], dy + by[1]]
+    })
+}
+
+/// Frame `i` of `scene`, each row moved as `by` says, a grain of a few levels on it.
+fn bent(scene: &Scene, i: u64, by: impl Fn(f64) -> [f64; 2] + Sync) -> Mosaic {
     let (w, h) = (scene.w - 2 * M, scene.h - 2 * M);
     let mut sites = vec![0u16; w * h];
     sites.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
         let mut grain = 0x9e37_79b9 ^ (i << 32) ^ y as u64;
-        let [dx, dy] = shaken.map_or([0.0; 2], |s| s.at(i, y as f64, h));
+        let [dx, dy] = by(y as f64);
         for (x, site) in row.iter_mut().enumerate() {
-            let light = scene.at(x as f64 - dx - by[0], y as f64 - dy - by[1]);
+            let light = scene.at(x as f64 - dx, y as f64 - dy);
             let noise = 8.0 * (f64::from(draw(&mut grain)) - 0.5);
             *site = (light * level(x, y) + noise).round() as u16;
         }
@@ -183,7 +192,7 @@ fn rows_bent_by_a_known_sine_are_moved_back_exactly_each_colour_from_its_own() {
     // Each colour a ramp of its own, a thousand levels apart, which the cubic follows exactly.
     let (w, h) = (96, 400);
     let ramp = |x: f64, y: f64, k: usize| {
-        [2_000.0, 4_000.0, 5_000.0, 7_000.0][k] + 5.0 * x + [1.0, 2.0, 3.0, 4.0][k] * y
+        [2_000.0, 4_000.0, 5_000.0, 7_000.0][k] + 5.0 * x + [10.0, 20.0, 30.0, 40.0][k] * y
     };
     let colour = |x: usize, y: usize| 2 * (y % 2) + x % 2;
     let bent = ripple(5.0, 3.0, 2.0, h);
@@ -210,7 +219,7 @@ fn rows_bent_by_a_known_sine_are_moved_back_exactly_each_colour_from_its_own() {
         let (x, y) = (k % w, k / w);
         let want = ramp(x as f64, y as f64, colour(x, y));
         assert!(
-            (f64::from(*v) - want).abs() < 60.0,
+            (f64::from(*v) - want).abs() < 250.0,
             "({x}, {y}): {v}, not {want}"
         );
     }
@@ -247,6 +256,14 @@ fn no_ripple_moves_nothing_and_a_whole_step_moves_whole_sites() {
     assert_eq!(site(&back, 60, 40), site(&m, 58, 36));
     assert_eq!(site(&back, 1, 2), site(&m, 1, 0));
     assert_eq!(site(&back, 0, 3), site(&m, 0, 1));
+    // Further than the frame is wide: every site its colour's last.
+    let beyond = Ripple {
+        cosine: [200.0, 0.0],
+        ..whole
+    };
+    let back = rows_moved_back(&m, &beyond, LINE).unwrap();
+    assert_eq!(site(&back, 0, 5), site(&m, 94, 5));
+    assert_eq!(site(&back, 95, 6), site(&m, 95, 6));
 }
 
 #[test]
@@ -315,6 +332,9 @@ fn a_plane_is_each_blocks_mean_at_half_size_when_the_frame_is_tall() {
     assert_eq!(p.shown().row(3.0), 7.0);
     let m = Mosaic::new(layout((6, 1_799), 16), sites(6, 1_799)).unwrap();
     assert_eq!(Plane::of(&m).step, 1);
+    // One site across holds no block.
+    let m = Mosaic::new(layout((1, 8), 16), sites(1, 8)).unwrap();
+    assert_eq!(Plane::of(&m).w, 0);
 }
 
 #[test]
@@ -354,22 +374,57 @@ fn a_frame_is_told_by_those_after_it_whatever_the_vibrations_step() {
 
 #[test]
 fn a_tall_frames_fourteen_cycles_are_told_at_half_its_size() {
-    // Mode 0's at 16 bits: more than the steadier's 32 bands tell.
     let size = (640, 1_824);
     let scene = Scene::new(size, 11);
-    let shaken = Shaken {
-        cycles: 13.8,
-        ..SHAKEN
-    };
-    let first = frame(&scene, Some(shaken), 0, [0.0; 2]);
-    let asked = Cell::new(0);
-    let make = |i| Some(frame(&scene, Some(shaken), i, [0.0; 2]));
-    let told = Straightener::new()
-        .tell(&first, &meta(0, Duration::ZERO), after(0, &asked, make))
-        .unwrap()
-        .unwrap_or_else(|why| panic!("{why:?}"));
-    let wrong = off(&told.ripple, &shaken, 0, size.1);
-    assert!(wrong < 0.12, "{wrong:.3} of the ripple off");
+    // Mode 0's at 16 bits, more than the steadier's 32 bands tell; and a slow vibration's.
+    for cycles in [13.8, 2.5] {
+        let shaken = Shaken { cycles, ..SHAKEN };
+        let first = frame(&scene, Some(shaken), 0, [0.0; 2]);
+        let asked = Cell::new(0);
+        let make = |i| Some(frame(&scene, Some(shaken), i, [0.0; 2]));
+        let told = Straightener::new()
+            .tell(&first, &meta(0, Duration::ZERO), after(0, &asked, make))
+            .unwrap()
+            .unwrap_or_else(|why| panic!("{cycles}: {why:?}"));
+        let wrong = off(&told.ripple, &shaken, 0, size.1);
+        assert!(wrong < 0.12, "{cycles}: {wrong:.3} of the ripple off");
+        // A later one's offset, and the furthest it may be, are the frame's pixels too.
+        let later = |x| frame(&scene, Some(shaken), 9, [x, 0.0]);
+        let r = told.run.ripple_of(&later(4.0), &told.own).unwrap();
+        assert!((r.offset[0] - 4.0).abs() < 0.4, "{cycles}: {:?}", r.offset);
+        let far = told.run.ripple_of(&later(9.0), &told.own);
+        assert_eq!(far, Err(WhyLeft::Unlike), "{cycles}");
+    }
+}
+
+#[test]
+fn a_second_vibration_is_borne_until_it_moves_the_rows_four_pixels() {
+    // As the MIChrome 20's at 29.5 Hz beside the mains' 50: rows left `far` from the fit.
+    for (size, far, borne) in [
+        (SMALL, 3.4, true),
+        (SMALL, 4.8, false),
+        ((640, 1_824), 6.0, false),
+    ] {
+        let scene = Scene::new(size, 61);
+        let first = frame(&scene, Some(SHAKEN), 0, [0.0; 2]);
+        let asked = Cell::new(0);
+        let make = |i| Some(frame(&scene, Some(SHAKEN), i, [0.0; 2]));
+        let told = Straightener::new()
+            .tell(&first, &meta(0, Duration::ZERO), after(0, &asked, make))
+            .unwrap()
+            .unwrap_or_else(|why| panic!("{size:?}: {why:?}"));
+        let second = Shaken {
+            amplitude: [far; 2],
+            cycles: SHAKEN.cycles * 29.5 / 50.0,
+            ..SHAKEN
+        };
+        let later = bent(&scene, 9, |r| {
+            let (a, b) = (SHAKEN.at(9, r, size.1), second.at(9, r, size.1));
+            [a[0] + b[0], a[1] + b[1]]
+        });
+        let r = told.run.ripple_of(&later, &told.own);
+        assert_eq!(r.is_ok(), borne, "{size:?}, {far}: {r:?}");
+    }
 }
 
 #[test]
@@ -398,6 +453,12 @@ fn a_vibration_learnt_tells_the_next_frame_by_one_or_two_until_a_minute_is_past(
         ..shaken
     };
     assert_eq!(tile(3, 90, Duration::from_secs(59), drifted), 2);
+    // From the last tile's, not from the one learnt: further from that than is looked.
+    let further = Shaken {
+        step: 0.19,
+        ..shaken
+    };
+    assert_eq!(tile(8, 110, Duration::from_millis(59_500), further), 2);
     // A minute after it was learnt, not since it was last used, it is learnt afresh.
     assert!(tile(4, 130, Duration::from_secs(60), drifted) >= LEARN);
     assert_eq!(tile(5, 170, Duration::from_secs(61), drifted), 2);
@@ -515,6 +576,8 @@ fn frames_lost_are_counted_and_one_seen_twice_passed_over() {
         .unwrap_or_else(|why| panic!("{why:?}"));
     let wrong = off(&told.ripple, &SHAKEN, 10, SMALL.1);
     assert!(wrong < 0.1, "{wrong:.3} of the ripple off");
+    // The first itself, given again, isn't one of those after it.
+    assert_eq!(told.run.frames[0].0, 1);
 }
 
 #[test]
@@ -542,6 +605,9 @@ fn a_bursts_later_frames_are_told_by_the_first_their_drift_said_and_kept() {
     let back = rows_moved_back(&later, &r, LINE).unwrap();
     let drifted = frame(&scene, None, 98, drift);
     assert!(apart(&back, &drifted) < apart(&later, &drifted) / 4.0);
+    // Nearly as far as it may have moved, it is still the run's.
+    let near = frame(&scene, Some(SHAKEN), 3, [7.4, 0.0]);
+    assert!(told.run.ripple_of(&near, &told.own).is_ok());
     // Moved too far, of another field, blank, or of another size: not this run's.
     let far = frame(&scene, Some(SHAKEN), 3, [9.0, 0.0]);
     let other = frame(&Scene::new(SMALL, 32), Some(SHAKEN), 3, [0.0; 2]);
@@ -595,6 +661,17 @@ fn a_frame_that_cant_be_told_is_left_and_says_why() {
         (Err(WhyLeft::Still), MOST - 1)
     );
     assert_eq!(tell(&mut s, &quiet, &still), (Err(WhyLeft::Still), 0));
+    // Shaking, but by less than a quarter of a pixel.
+    let slight = Shaken {
+        amplitude: [0.22; 2],
+        ..SHAKEN
+    };
+    let calm = frame(&scene, Some(slight), 0, [0.0; 2]);
+    let calms = |i: u64| Some(frame(&scene, Some(slight), i, [0.0; 2]));
+    assert_eq!(
+        tell(&mut new(), &calm, &calms),
+        (Err(WhyLeft::Still), MOST - 1)
+    );
     // A phase that keeps nearly in step with the frames, a thousandth of a turn each.
     let locked = Shaken {
         step: 0.004,
@@ -655,6 +732,10 @@ fn phasors_an_even_step_apart_give_the_firsts_own() {
         assert!(near(&t.own, &own) && t.left < 1e-9, "{t:?}");
         assert!((size(&t.own) - size(&own)).abs() < 1e-12);
     }
+    // Their phases span three tenths of a turn or not, whichever way they go.
+    let to = |n: u64| [(1, own), (n, own)];
+    assert!(spans(&to(10), 0.0301) && spans(&to(10), -0.0301));
+    assert!(!spans(&to(10), 0.0299) && !spans(&to(9), -0.0301) && !spans(&[], 0.5));
     // No frame's phase away from the first's: nothing to solve by.
     assert!(solved(&of(&own, 0.0, &[1, 2, 3]), 0.0).is_none());
     assert!(turned(&of(&own, 0.0, &[1, 2, 3]), &own, 0.0).is_none());

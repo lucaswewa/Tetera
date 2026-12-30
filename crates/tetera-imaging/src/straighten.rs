@@ -214,6 +214,13 @@ fn learnt(phasors: &Phasors) -> Option<(Solved, bool)> {
     Some((fine, agree))
 }
 
+/// Whether the phases of `phasors`, `step` a frame, span [`ARC`].
+fn spans(phasors: &Phasors, step: f64) -> bool {
+    phasors
+        .last()
+        .is_some_and(|(n, _)| step.abs() * *n as f64 >= ARC)
+}
+
 /// The step and the first frame's phasors that fit `phasors` best, `vibration` known, and
 /// whether the likely steps agree: none until a frame's phase is far enough from the first's.
 fn known(phasors: &Phasors, vibration: &Vibration) -> Option<(Solved, bool)> {
@@ -369,8 +376,7 @@ impl Run {
             frequency(&frames, span, self.layout.n).ok_or(NotYet(WhyLeft::Still))?;
         let phasors = self.phasors(kappa).ok_or(Learning::Unlike)?;
         let (solved, agree) = learnt(&phasors).ok_or(NotYet(WhyLeft::InStep))?;
-        let last = phasors.last().map_or(0, |(n, _)| *n);
-        if solved.step.abs() * (last as f64) < ARC {
+        if !spans(&phasors, solved.step) {
             return Err(NotYet(WhyLeft::InStep));
         }
         if size(&solved.own) < FOUND {
