@@ -453,12 +453,15 @@ fn a_vibration_learnt_tells_the_next_frame_by_one_or_two_until_a_minute_is_past(
         ..shaken
     };
     assert_eq!(tile(3, 90, Duration::from_secs(59), drifted), 2);
-    // From the last tile's, not from the one learnt: further from that than is looked.
-    let further = Shaken {
-        step: 0.19,
-        ..shaken
-    };
-    assert_eq!(tile(8, 110, Duration::from_millis(59_500), further), 2);
+    // From the last tile's, not from the one learnt: out to three times as far as is looked, and back.
+    for (i, step) in [0.195, 0.22, 0.245, 0.22, 0.195, 0.17]
+        .into_iter()
+        .enumerate()
+    {
+        let at = Duration::from_millis(59_100 + 100 * i as u64);
+        let further = Shaken { step, ..shaken };
+        assert_eq!(tile(10 + i as u64, 96 + 5 * i as u64, at, further), 2);
+    }
     // A minute after it was learnt, not since it was last used, it is learnt afresh.
     assert!(tile(4, 130, Duration::from_secs(60), drifted) >= LEARN);
     assert_eq!(tile(5, 170, Duration::from_secs(61), drifted), 2);
