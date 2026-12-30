@@ -169,17 +169,18 @@ fn a_burst_is_straightened_beside_its_raw() {
 }
 
 #[test]
-fn a_burst_at_8_bits_is_straightened_in_the_samples_it_came_in() {
+fn a_burst_at_8_bits_is_straightened_in_the_samples_it_came_in_and_past_bare_glass() {
     let _cpu = shared();
     let b = shaking();
     let logs = b.scratch.0.join("scratch");
-    let mut eight = asked(CaptureKind::Burst { count: 8 });
+    let mut eight = asked(CaptureKind::Burst { count: 12 });
     eight.bit_depth = Some(8);
     let taken = capture(&rig(&b, &b.camera, &logs), &eight, &mut going).unwrap();
     let s = taken.straightened.expect("asked for");
     assert_eq!(checked(&b, &taken.dataset, &s), []);
-    assert_eq!(s.moved, 8);
-    // The cameras' 8 bits are in words. The same frames in bytes, as a log may hold them too.
+    assert_eq!(s.moved, 12);
+    // The cameras' 8 bits are in words. The same frames in bytes, as a log may hold them too,
+    // but the first, of bare glass: it is left, and those after it told by one another.
     let raw = b.store.read(&s.raw.id).unwrap();
     let spec = &raw.metadata().spec;
     let PixelFormat::Bayer16 { pattern, .. } = spec.format else {
@@ -192,17 +193,25 @@ fn a_burst_at_8_bits_is_straightened_in_the_samples_it_came_in() {
         let Samples::U16(words) = raw.read(i as u64).unwrap() else {
             panic!("words");
         };
-        let bytes: Vec<u8> = words.iter().map(|&v| v as u8).collect();
+        let bytes: Vec<u8> = match i {
+            0 => vec![200; words.len()],
+            _ => words.iter().map(|&v| v as u8).collect(),
+        };
         log.append_packed(meta, &bytes).unwrap();
     }
     log.finish().unwrap();
     let log = FrameLog::open(&dir).unwrap();
+    // Its size and how many it holds are the log's, whatever is said.
     let spec = DatasetSpec {
         name: "bytes".into(),
+        width: 2,
+        height: 2,
+        frames: 99,
         ..spec.clone()
     };
-    let (info, s) = ingest(&b.store, "p", &log, 8, spec, |_, _| Ok(())).unwrap();
-    assert_eq!(checked(&b, &info, &s), []);
+    let (info, s) = ingest(&b.store, "p", &log, 99, spec, |_, _| Ok(())).unwrap();
+    assert_eq!(checked(&b, &info, &s), [WhyLeft::Blank]);
+    assert_eq!((s.moved, info.frames), (11, 12));
     for id in [&info.id, &s.raw.id] {
         let read = b.store.read(id).unwrap();
         assert!(matches!(read.read(0).unwrap(), Samples::U8(_)));
