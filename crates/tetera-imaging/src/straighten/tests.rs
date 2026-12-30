@@ -565,6 +565,68 @@ fn a_phase_is_told_only_once_no_other_fits_as_well_however_many_frames_are_lost(
 }
 
 #[test]
+fn frames_seen_evenly_far_apart_dont_pass_one_step_for_another() {
+    // A slow machine sees every so many frames, and the vibration may come nearly whole turns
+    // on in as many: the steps that fit are then many, and close together.
+    let mut state = 5;
+    let mut worst = [0.0f64; 2];
+    let mut told = [0; 2];
+    for trial in 0..240 {
+        let every = [2, 5, 14, 30][trial % 4];
+        let turn = |state: &mut u64| f64::from(draw(state)) - 0.5;
+        let whole = (turn(&mut state) * f64::from(every)).round();
+        let step = (whole + 0.12 * turn(&mut state)) / (f64::from(every) + 0.3);
+        let (sin, cos) = (TAU * turn(&mut state)).sin_cos();
+        let ellipse = [(2.5, 0.0), (0.0, 1.6)];
+        let own = ellipse.map(|m| times(m, (cos, sin)));
+        let mut n = 0;
+        let grain = |state: &mut u64| {
+            let sum: f64 = (0..12).map(|_| f64::from(draw(state))).sum();
+            (sum - 6.0) * 0.03 * size(&own)
+        };
+        let all: Vec<(u64, [Phasor; 2])> = (1..MOST)
+            .map(|_| {
+                n += every as u64 + u64::from(draw(&mut state) < 0.3);
+                let d = own.map(|p| {
+                    let d = times(p, chord(step, n));
+                    (d.0 + grain(&mut state), d.1 + grain(&mut state))
+                });
+                (n, d)
+            })
+            .collect();
+        let vibration = Vibration {
+            kappa: 0.01,
+            ellipse,
+            step: step + 0.02 * turn(&mut state),
+        };
+        let first = [
+            (LEARN - 1..=all.len())
+                .filter_map(|n| learnt(&all[..n]))
+                .find(|(s, agree)| *agree && good(s.left, &s.own)),
+            (1..=all.len())
+                .filter_map(|n| known(&all[..n], &vibration))
+                .find(|(s, agree)| *agree && good(s.left, &ellipse)),
+        ];
+        for (k, found) in first.iter().enumerate() {
+            if let Some((s, _)) = found {
+                let apart = [0, 1].map(|a| (s.own[a].0 - own[a].0, s.own[a].1 - own[a].1));
+                worst[k] = worst[k].max(size(&apart) / size(&own));
+                told[k] += 1;
+            }
+        }
+    }
+    assert!(
+        worst.iter().all(|w| *w < 0.12),
+        "{worst:?}, of {told:?} told"
+    );
+    assert!(told.iter().all(|t| *t > 200), "{told:?} told of 240");
+    // As fine as the last frame is far, and past a thousand not at all.
+    let to = |n: u64| steps(&[(1, [(1.0, 0.0); 2]), (n, [(1.0, 0.0); 2])]);
+    assert_eq!([24, 100, 1_000].map(to), [1_440, 6_000, 60_000].map(Some));
+    assert_eq!(to(1_001), None);
+}
+
+#[test]
 fn frames_lost_are_counted_and_one_seen_twice_passed_over() {
     let scene = Scene::new(SMALL, 21);
     let first = frame(&scene, Some(SHAKEN), 10, [0.0; 2]);

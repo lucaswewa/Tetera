@@ -63,8 +63,15 @@ pub const UNLIKE: f64 = 4.0;
 pub const MOVED: f64 = 8.0;
 /// How long a vibration learnt is used: the mains' frequency drifts, and its amplitude.
 pub const KEPT: Duration = Duration::from_secs(60);
-/// The steps of `ψ` searched, to a whole turn.
+/// The most frames after the first that one may be and still tell its ripple: further on, a step
+/// a hair off is a turn off (P5.06d).
+pub const FURTHEST: u64 = 1_000;
+/// The least steps of `ψ` searched, to a whole turn.
 const STEPS: i32 = 1_440;
+/// The least searched for each frame from the first to the last: that one's phase is then
+/// within a hundredth of a turn of a step's. On a slow machine few are seen, far apart, and
+/// where no step searched is near enough the true one, a wrong one seems the only one (P5.06d).
+const FINE: i32 = 60;
 
 /// A sine's part and its cosine's, as a complex number: `(a, b)` for `a sin φ + b cos φ`, so
 /// that a phase later by `ψ` multiplies it by `e^{iψ}`.
@@ -202,11 +209,19 @@ fn agreed(fits: &[Option<Solved>], frames: usize) -> Option<(Solved, bool)> {
     Some((best, agree))
 }
 
+/// How many steps to a whole turn tell the phases of `phasors` apart; none if their last is too
+/// far from the first.
+fn steps(phasors: &Phasors) -> Option<i32> {
+    let (last, _) = phasors.last()?;
+    (*last <= FURTHEST).then(|| STEPS.max(FINE * *last as i32))
+}
+
 /// The step and the first frame's phasors that fit `phasors` best, the step searched over a
 /// turn, then finely; and whether the likely steps agree.
 fn learnt(phasors: &Phasors) -> Option<(Solved, bool)> {
-    let turns = |i: i32| f64::from(i) / f64::from(STEPS);
-    let every: Vec<_> = (-STEPS / 2..STEPS / 2)
+    let steps = steps(phasors)?;
+    let turns = |i: i32| f64::from(i) / f64::from(steps);
+    let every: Vec<_> = (-steps / 2..steps / 2)
         .map(|i| solved(phasors, turns(i)))
         .collect();
     let (coarse, agree) = agreed(&every, phasors.len())?;
@@ -224,8 +239,9 @@ fn spans(phasors: &Phasors, step: f64) -> bool {
 /// The step and the first frame's phasors that fit `phasors` best, `vibration` known, and
 /// whether the likely steps agree: none until a frame's phase is far enough from the first's.
 fn known(phasors: &Phasors, vibration: &Vibration) -> Option<(Solved, bool)> {
-    let steps = (-60..=60).map(|i| vibration.step + REACH * f64::from(i) / 60.0);
-    let every: Vec<_> = steps
+    let most = (REACH * f64::from(steps(phasors)?)).ceil().max(60.0) as i32;
+    let every: Vec<_> = (-most..=most)
+        .map(|i| vibration.step + REACH * f64::from(i) / f64::from(most))
         .map(|step| turned(phasors, &vibration.ellipse, step))
         .collect();
     let (best, agree) = agreed(&every, phasors.len())?;

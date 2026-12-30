@@ -15,11 +15,13 @@ use tetera_hal::stage::Stage;
 use tetera_sim::Vibration;
 use tetera_store::FrameLogWriter;
 
-/// As far as the microscope's (P5.06c), but at 30 Hz: 4.1 cycles down a frame, for which a sensor
-/// this small has bands enough. The `straighten` example has the mains' 50 on a taller one.
+/// As far as the microscope's (P5.06c), but at 34.5 Hz: 4.8 cycles down a frame, for which a
+/// sensor this small has bands enough. The `straighten` example has the mains' 50 on a taller
+/// one. Its phase steps by about 0.38 or −0.24 of a turn a frame, at 8 bits and at 12: however
+/// many a busy machine loses between those seen, they aren't all in step with it.
 const SHAKING: Vibration = Vibration {
     amplitude_um: [0.6, 0.35],
-    frequency: 30.0,
+    frequency: 34.5,
     lag: 0.25,
 };
 
@@ -252,12 +254,12 @@ fn a_scans_tiles_are_straightened_each_where_it_was_taken() {
     let _cpu = shared();
     let b = shaking();
     let here = b.here();
-    // Two by one, 10 % overlapped: a field of 109 × 73 µm.
+    // Two by two, 10 % overlapped: a field of 109 × 73 µm.
     let mut asked = request(Pattern::Snake {
         x0: here.x.um() - 100.0,
-        y0: here.y.um() - 30.0,
+        y0: here.y.um() - 60.0,
         x1: here.x.um() + 100.0,
-        y1: here.y.um() + 30.0,
+        y1: here.y.um() + 60.0,
         overlap: 0.1,
     });
     asked.exposure_ms = Some(LIT);
@@ -270,19 +272,22 @@ fn a_scans_tiles_are_straightened_each_where_it_was_taken() {
     .unwrap();
     let s = r.straightened.expect("asked for");
     assert_eq!(checked(&b, &r.dataset, &s), []);
-    assert_eq!((r.dataset.frames, r.tiles.len()), (2, 2));
+    assert_eq!((r.dataset.frames, r.tiles.len()), (4, 4));
     let read = b.store.read(&r.dataset.id).unwrap();
     for (meta, tile) in read.metadata().frames.iter().zip(&r.tiles) {
         assert_eq!(meta.position, Some(tile.recorded));
         assert_eq!(meta.exposure_start, tile.exposure_start);
     }
-    // The first tile learns the vibration; the next needs its phase alone.
+    // The first tile learns the vibration; the next need its phase alone, but one may take as
+    // many where the machine loses frames.
     let more = |tile: usize| {
-        let said = format!("tile {tile} of 2: straightening");
+        let said = format!("tile {tile} of 4: straightening");
         steps.iter().filter(|m| **m == said).count()
     };
     assert!(more(1) >= 5, "{steps:?}");
-    assert!((1..=4).contains(&more(2)), "{steps:?}");
+    let later = [2, 3, 4].map(more);
+    assert!(later.iter().all(|n| *n >= 1), "{steps:?}");
+    assert!(later.iter().any(|n| *n <= 4), "{steps:?}");
 }
 
 #[test]
