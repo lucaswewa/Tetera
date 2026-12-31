@@ -3,6 +3,7 @@
 //! and back, each switch timed. Cancelled or failed, a capture leaves no dataset, and the
 //! camera as it was.
 
+use crate::straighten::{self, Alone, Straightened, Writer};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -66,13 +67,20 @@ pub struct CaptureRequest {
     /// Its exposure, ms: the live view's when not given.
     #[serde(default)]
     pub exposure_ms: Option<f64>,
+    /// Whether its frames are straightened against the microscope's vibration (P5.06d): the
+    /// frames as they came then go into a second dataset, `<name> (raw)`.
+    #[serde(default)]
+    pub straighten: bool,
 }
 
 /// What a capture did.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CaptureResult {
-    /// The dataset it made.
+    /// The dataset it made: straightened, if that was asked.
     pub dataset: DatasetInfo,
+    /// What straightening did, and the raw's dataset, if it was asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub straightened: Option<Straightened>,
     /// The switch to the capture's mode, its first frame made, ms.
     pub switch_ms: f64,
     /// The switch back, the live view restarted if it ran, ms.
@@ -147,20 +155,20 @@ pub fn capture(
         .and_then(|bits| to_full(camera, mode, bits, request.exposure_ms, &before))
         .and_then(|config| {
             let switch_ms = switching.elapsed().as_secs_f64() * 1e3;
-            take(rig, request, &config, step)
-                .map(|(dataset, missing)| (dataset, missing, switch_ms))
+            take(rig, request, &config, step).map(|taken| (taken, switch_ms))
         });
     // Back as it was, whatever happened.
     let returning = Instant::now();
     let back = restore(camera, &before, streaming, rig.live.as_ref(), rig.bus);
     let back_ms = returning.elapsed().as_secs_f64() * 1e3;
-    let (dataset, missing, switch_ms) = taken?;
+    let (taken, switch_ms) = taken?;
     back?;
     Ok(CaptureResult {
-        dataset,
+        dataset: taken.dataset,
+        straightened: taken.straightened,
         switch_ms,
         back_ms,
-        missing,
+        missing: taken.missing,
     })
 }
 
@@ -244,13 +252,23 @@ fn spec(rig: &Rig<'_>, request: &CaptureRequest, config: &CameraConfig) -> Resul
     })
 }
 
-/// The frames, into a dataset: the frames the camera dropped, for a burst.
+/// What a capture's frames made.
+struct Taken {
+    dataset: DatasetInfo,
+    straightened: Option<Straightened>,
+    /// The frames the camera dropped, for a burst.
+    missing: u64,
+}
+
+/// The frames, into a dataset, or straightened into two. Each of those is the first of the
+/// camera's stream to come once it is due, exposed within a frame of then, and told by those
+/// after it.
 fn take(
     rig: &Rig<'_>,
     request: &CaptureRequest,
     config: &CameraConfig,
     step: &mut dyn FnMut(f64, &str) -> Result<()>,
-) -> Result<(DatasetInfo, u64)> {
+) -> Result<Taken> {
     let spec = spec(rig, request, config)?;
     let n = request.kind.frames();
     match request.kind {
@@ -261,7 +279,11 @@ fn take(
                 }
                 _ => Duration::ZERO,
             };
-            let mut writer = rig.store.create_dataset(&request.project, spec)?;
+            let mut writer = Writer::create(rig.store, &request.project, spec, request.straighten)?;
+            let mut alone = request.straighten.then(|| Alone::new(rig.bus));
+            if alone.is_some() {
+                rig.camera.start(rig.bus.clone())?;
+            }
             let mut next = Instant::now();
             for i in 0..n {
                 // Waits for the frame's time, saying where it is so a cancel is heard.
@@ -272,15 +294,37 @@ fn take(
                     )?;
                     std::thread::sleep((next - Instant::now()).min(Duration::from_millis(10)));
                 }
-                step(
-                    f64::from(i) / f64::from(n),
-                    &format!("frame {} of {n}", i + 1),
-                )?;
-                writer.append(&rig.camera.snap(SNAP)?)?;
+                let mut said = || {
+                    step(
+                        f64::from(i) / f64::from(n),
+                        &format!("frame {} of {n}", i + 1),
+                    )
+                };
+                said()?;
+                let (frame, told) = match &mut alone {
+                    None => (rig.camera.snap(SNAP)?, None),
+                    Some(alone) => {
+                        let frame = rig.bus.latest().recv(SNAP).ok_or_else(|| {
+                            Error::timeout(format!("no frame of the camera's within {SNAP:?}"))
+                        })?;
+                        if i == 0 {
+                            // Not from when it was asked for: the stream took a while to begin.
+                            next = Instant::now();
+                        }
+                        let told = alone.tell(&frame, &mut said)?;
+                        (frame, Some(told))
+                    }
+                };
+                writer.append(&frame, frame.meta().clone(), told)?;
                 next += interval;
             }
             step(1.0, "written")?;
-            Ok((writer.finish()?, 0))
+            let (dataset, straightened) = writer.finish()?;
+            Ok(Taken {
+                dataset,
+                straightened,
+                missing: 0,
+            })
         }
         CaptureKind::Burst { count } => burst(rig, request, count, spec, step),
     }
@@ -293,11 +337,11 @@ fn burst(
     count: u32,
     spec: DatasetSpec,
     step: &mut dyn FnMut(f64, &str) -> Result<()>,
-) -> Result<(DatasetInfo, u64)> {
+) -> Result<Taken> {
     let dir = rig
         .scratch
         .join(format!("capture-{}", uuid::Uuid::now_v7()));
-    let removed = |r: Result<(DatasetInfo, u64)>| {
+    let removed = |r: Result<Taken>| {
         let _ = std::fs::remove_dir_all(&dir);
         r
     };
@@ -336,12 +380,22 @@ fn burst(
         Err(e) => return removed(Err(e)),
     };
     let ingested = FrameLog::open(&dir).and_then(|log| {
-        tetera_store::ingest_first(rig.store, &request.project, &log, want, spec, |done, of| {
+        let said = |done: u64, of: u64| {
             step(
                 0.5 + 0.5 * done as f64 / of.max(1) as f64,
                 &format!("ingesting frame {done} of {of}"),
             )
-        })
+        };
+        let (store, project) = (rig.store, &request.project);
+        if request.straighten {
+            straighten::ingest(store, project, &log, want, spec, said).map(|(d, s)| (d, Some(s)))
+        } else {
+            tetera_store::ingest_first(store, project, &log, want, spec, said).map(|d| (d, None))
+        }
     });
-    removed(ingested.map(|d| (d, stats.missing)))
+    removed(ingested.map(|(dataset, straightened)| Taken {
+        dataset,
+        straightened,
+        missing: stats.missing,
+    }))
 }

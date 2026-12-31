@@ -4,7 +4,7 @@ The Control tab, headed *Control and Live View*, is where you look through the m
 
 ## Its parts
 
-- **The live view:** the camera's frames, as they come. Under it, **Start** or **Stop**; the **Overlays**; **Crop to ROI** and **Whole sensor**; and the view's numbers: *Rate*, *Exposure to acknowledgement*, *Receipt to paint*, *Zoom*, *Frame*, *Pixel* and *Cursor*.
+- **The live view:** the camera's frames, as they come. Under it, **Start** or **Stop**; the **Overlays**; **Steady**; **Crop to ROI** and **Whole sensor**; and the view's numbers: *Rate*, *Exposure to acknowledgement*, *Receipt to paint*, *Zoom*, *Frame*, *Pixel* and *Cursor*.
 - **Camera:** *Mode*, *Bit depth*, *Binning* when the camera offers one, *Exposure, ms*, *Gain*, *Trigger* and *White balance*.
 - **Stage:** where it is, its state, the **Step and jog** pad, **Move to**, and its speed.
 - **Autofocus:** how sharpness is measured, how far to search, and what the last search found.
@@ -25,6 +25,7 @@ Under the view, *Rate* is frames a second; *Exposure to acknowledgement* and *Re
 
 - **Zoom** with the wheel, about the pointer, or click the view and press `+` and `−`. `0` fits the frame to the view, and `1` shows it one to one. *Zoom* says 100 % at one to one; nearer than that, each pixel is a square.
 - **Pan** by dragging.
+- **Steady,** on at first, takes the microscope's vibration out of the view, and its reading says how far it shakes and how fast. It changes what is shown, not what is captured: a scan has [a switch of its own](scan.md#plan-a-scan).
 - **The scale bar** at the frame's bottom left grows and shrinks with the zoom. *Pixel* is a pixel's size at the sample. Both say *nominal* until the pixel size is calibrated for the objective fitted: until then it is worked out from the camera's pixels and the objective's magnification.
 - **Cursor** says the frame's pixel under the pointer, and how far it is from the frame's middle in µm.
 

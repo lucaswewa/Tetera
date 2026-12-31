@@ -1,7 +1,7 @@
 // Covers: src/features/scan/, src/app/router.ts, src/ui/time.ts
 // A scan run from the Scan tab in Chromium (P4.07b), against a real server's simulated
 // instrument: three planes to their end, the dataset the one the server has, opened in the
-// Gallery; an area paused, which holds the stage and the tile, through the page loaded again,
+// Gallery; three straightened, into two datasets (P5.06d); an area paused, which holds the stage and the tile, through the page loaded again,
 // resumed and cancelled, its tiles kept as the server says, no plan asked for meanwhile; one
 // started elsewhere followed; the tile an alarm stops it at, and why; and the tab passing axe in
 // both themes as a scan is paused, done and failed.
@@ -78,6 +78,29 @@ test('three planes are taken to their end, and their dataset opened in the Galle
   await button(page, 'Back to the plan').click()
   await planned(page)
   await expect(run(page)).toHaveCount(0)
+})
+
+test('straightened, a scan is planned longer and makes two datasets, its raw beside it', async ({
+  page,
+  server,
+}) => {
+  await scanInto(page, server.url, 'Liver')
+  await choose(page, 'pattern', 'Planes here')
+  await type(page, 'around.planes', '3')
+  await field(page, 'name').locator('input').fill('Shaken')
+  await planned(page)
+  const asked = page.waitForRequest(
+    (r) =>
+      r.url().endsWith('/scan/preview') && r.postData()?.includes('"straighten":true') === true,
+  )
+  await field(page, 'straighten').getByRole('switch').click()
+  await asked
+  await planned(page)
+  await start(page)
+  await stands(page, 'succeeded')
+  const made = await datasets(server.url, 'Liver')
+  expect(made.map((d) => d.name).sort()).toEqual(['Shaken', 'Shaken (raw)'])
+  expect(made.every((d) => d.frames === 3 && d.complete)).toBe(true)
 })
 
 test('paused, a scan holds its stage and its tile, the page loaded again, then goes on and is cancelled, its tiles kept', async ({

@@ -113,6 +113,33 @@ async fn a_capture_over_http_makes_a_dataset_read_back_and_deleted_while_the_liv
     let listed = invoke(&client, "/datasets/list", json!({"project": "Tonsil 3"})).await;
     assert_eq!(listed["output"], json!([]));
     assert_eq!(client.get(path).await.status, 404);
+    // Straightened, its raw beside it: a sensor this small's frame is left as it came, and says
+    // so (P5.06d).
+    let asked =
+        json!({"project": "Tonsil 3", "name": "s", "kind": {"kind": "single"}, "straighten": true});
+    let started = invoke(&client, "/capture/capture", asked).await;
+    let job = ended(&client, started["output"]["id"].as_str().unwrap()).await;
+    assert_eq!(job["state"], "succeeded", "{job}");
+    let (made, s) = (
+        &job["result"]["dataset"]["id"],
+        &job["result"]["straightened"],
+    );
+    assert_eq!((&s["moved"], &s["left"]), (&json!(0), &json!(1)), "{job}");
+    let raw = &s["raw"]["id"];
+    let said = format!(
+        "1 left as they came, the raw in dataset {}",
+        raw.as_str().unwrap()
+    );
+    let log = job["log"][0]["text"].as_str().unwrap();
+    assert!(log.contains(&said), "{log}");
+    let got = invoke(&client, "/datasets/get", json!({ "id": made })).await;
+    assert_eq!(&got["output"]["metadata"]["raw"], raw, "{got}");
+    let frames = invoke(&client, "/datasets/frames", json!({ "id": made })).await;
+    let told = json!({"rows": "left", "why": "small"});
+    assert_eq!(
+        frames["output"][0]["meta"]["straightened"], told,
+        "{frames}"
+    );
     // Refused: a project that isn't there, at once, and requests that can't be taken.
     for (path, body) in [
         (
@@ -139,7 +166,7 @@ async fn a_capture_over_http_makes_a_dataset_read_back_and_deleted_while_the_liv
         invoke(&client, "/jobs/list", json!({})).await["output"]
             .as_array()
             .map(Vec::len),
-        Some(1),
+        Some(2),
         "the refused made no job"
     );
     let _ = invoke(&client, "/camera/stop_streaming", json!({})).await;

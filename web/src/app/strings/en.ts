@@ -310,6 +310,9 @@ export default {
     exposures: { live: "The live view's", own: "The scan's own" },
     liveNow: '{ms} ms now',
     exposureMs: "The scan's exposure, ms",
+    straighten: 'Straighten against the vibration',
+    straightenHint:
+      'A frame or two more at each place. The frames as they came are kept in a dataset of their own, “(raw)”.',
     form: "The scan's form",
     start: 'Start the scan',
     needsProject: 'Choose a project, or make one, for the scan to go in.',

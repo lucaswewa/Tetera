@@ -2508,7 +2508,10 @@ export interface paths {
          *     after those before it: the job, which the `jobs` Thing follows and cancels. The camera
          *     is switched from its live mode to `mode` (0, full resolution, when not given) at
          *     `bit_depth` bits (the mode's deepest) and `exposure_ms` (the live view's), and back. A request that
-         *     can't be taken, or a project that isn't there, is refused at once.
+         *     can't be taken, or a project that isn't there, is refused at once. With `straighten`,
+         *     off when not given, each frame's rows are moved back from where the microscope's
+         *     vibration put them, and the frames as they came go into a second dataset beside it,
+         *     `<name> (raw)`.
          *
          *     ## Important note
          *
@@ -3417,8 +3420,10 @@ export interface paths {
          *     cancels, its result the dataset, the plan, each tile's positions and the time taken.
          *     A z-scan's dataset is a z-stack. `autofocus` is never when not given, `settle_ms` 50,
          *     `exposure_ms` the live view's, and `write_mb_s`, the disk's throughput the estimate
-         *     assumes, 120. Refused at once without an objective fitted, with a request a scan can't
-         *     take, or with a project that isn't there.
+         *     assumes, 120. With `straighten`, off when not given, each tile's rows are moved back from
+         *     where the microscope's vibration put them, by a frame or two more of its field, and the
+         *     tiles as they came go into a second dataset, `<name> (raw)`. Refused at once without an
+         *     objective fitted, with a request a scan can't take, or with a project that isn't there.
          *
          *     ## Important note
          *
@@ -6494,6 +6499,16 @@ export interface components {
             } | null;
             /** @description Frames the camera dropped just before this one. */
             dropped_before: number;
+            /** @description What was done with its rows, in a dataset straightened (P5.06d): absent in any other. */
+            straightened?: ({
+                /** @constant */
+                rows: "moved";
+            } | {
+                /** @constant */
+                rows: "left";
+                /** @description Why. */
+                why: "small" | "blank" | "still" | "unlike" | "in_step" | "short";
+            }) | null;
         } | null;
         camera_mode_value: number;
         /** @description How a frame's pixels are stored. */
@@ -7486,6 +7501,7 @@ export interface components {
             mode?: number | null;
             bit_depth?: number | null;
             exposure_ms?: number | null;
+            straighten?: boolean | null;
         };
         /** @description A job. */
         capture_capture_output: {
@@ -7546,7 +7562,7 @@ export interface components {
             error?: components["schemas"]["ProblemDetails"] | null;
         };
         capture_last_value: {
-            /** @description The dataset it made. */
+            /** @description The dataset it made: straightened, if that was asked. */
             dataset: {
                 /** @description Its id. */
                 id: string;
@@ -7572,6 +7588,39 @@ export interface components {
                 /** @description For a result, the dataset it was derived from. */
                 source?: string | null;
             };
+            /** @description What straightening did, and the raw's dataset, if it was asked. */
+            straightened?: {
+                /** @description The dataset of the frames as the camera gave them. */
+                raw: {
+                    /** @description Its id. */
+                    id: string;
+                    /** @description Its project's name. */
+                    project: string;
+                    /** @description Its name. */
+                    name: string;
+                    /** @description What made it. */
+                    kind: string;
+                    /**
+                     * Format: date-time
+                     * @description When it was made.
+                     */
+                    created: string;
+                    /** @description Its frames. */
+                    frames: number;
+                    /** @description The bytes its files take. */
+                    bytes: number;
+                    /** @description Its folder, in the data root. */
+                    path: string;
+                    /** @description Whether it is complete: else it is being written. */
+                    complete: boolean;
+                    /** @description For a result, the dataset it was derived from. */
+                    source?: string | null;
+                };
+                /** @description The frames whose rows were moved back. */
+                moved: number;
+                /** @description The frames left as they came, their metadata saying why. */
+                left: number;
+            } | null;
             /** @description The switch to the capture's mode, its first frame made, ms. */
             switch_ms: number;
             /** @description The switch back, the live view restarted if it ran, ms. */
@@ -7908,6 +7957,16 @@ export interface components {
                 } | null;
                 /** @description Frames the camera dropped just before this one. */
                 dropped_before: number;
+                /** @description What was done with its rows, in a dataset straightened (P5.06d): absent in any other. */
+                straightened?: ({
+                    /** @constant */
+                    rows: "moved";
+                } | {
+                    /** @constant */
+                    rows: "left";
+                    /** @description Why. */
+                    why: "small" | "blank" | "still" | "unlike" | "in_step" | "short";
+                }) | null;
             };
             /** @description Its scalars and tables, by the recipe's output, for a result whose recipe gives some. */
             values?: unknown;
@@ -8052,6 +8111,8 @@ export interface components {
                     /** @description Its provenance, whole: the recipe as it ran, its inputs, and where it ran. */
                     provenance: unknown;
                 } | null;
+                /** @description The dataset of the same frames as the camera gave them, for one straightened (P5.06d). */
+                raw?: string | null;
             };
             /** @description Its thumbnail's path on the server. */
             thumbnail: string;
@@ -8407,7 +8468,7 @@ export interface components {
             seconds: number;
         } | null;
         scan_last_value: {
-            /** @description The dataset it made. */
+            /** @description The dataset it made: straightened, if that was asked. */
             dataset: {
                 /** @description Its id. */
                 id: string;
@@ -8433,6 +8494,39 @@ export interface components {
                 /** @description For a result, the dataset it was derived from. */
                 source?: string | null;
             };
+            /** @description What straightening did, and the raw's dataset, if it was asked. */
+            straightened?: {
+                /** @description The dataset of the frames as the camera gave them. */
+                raw: {
+                    /** @description Its id. */
+                    id: string;
+                    /** @description Its project's name. */
+                    project: string;
+                    /** @description Its name. */
+                    name: string;
+                    /** @description What made it. */
+                    kind: string;
+                    /**
+                     * Format: date-time
+                     * @description When it was made.
+                     */
+                    created: string;
+                    /** @description Its frames. */
+                    frames: number;
+                    /** @description The bytes its files take. */
+                    bytes: number;
+                    /** @description Its folder, in the data root. */
+                    path: string;
+                    /** @description Whether it is complete: else it is being written. */
+                    complete: boolean;
+                    /** @description For a result, the dataset it was derived from. */
+                    source?: string | null;
+                };
+                /** @description The frames whose rows were moved back. */
+                moved: number;
+                /** @description The frames left as they came, their metadata saying why. */
+                left: number;
+            } | null;
             /** @description Its plan. */
             plan: {
                 /** @description What it covers. */
@@ -8667,6 +8761,7 @@ export interface components {
             settle_ms?: number | null;
             exposure_ms?: number | null;
             write_mb_s?: number | null;
+            straighten?: boolean | null;
         };
         /** @description A plan: the positions, in the order taken, and what it will take. */
         scan_preview_output: {
@@ -8879,6 +8974,7 @@ export interface components {
             settle_ms?: number | null;
             exposure_ms?: number | null;
             write_mb_s?: number | null;
+            straighten?: boolean | null;
         };
         /** @description A job. */
         scan_scan_output: {

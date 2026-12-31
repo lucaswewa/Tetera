@@ -57,7 +57,7 @@ const plan = computed(() => {
 /** What it holds, bytes before compression. */
 const needs = computed(() => {
   const known = sensor.state.value?.value as Camera | undefined
-  return plan.value && known && size(plan.value, known)
+  return plan.value && known && size(plan.value, known, scan.form.straighten)
 })
 const spoilt = computed(() => {
   const now = objective.value

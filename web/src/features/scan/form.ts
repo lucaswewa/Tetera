@@ -44,6 +44,8 @@ export interface ScanForm {
   /** Whose exposure: the live view's, or the scan's own, ms. */
   exposure: 'live' | 'own'
   exposureMs: number
+  /** Whether its tiles are straightened against the vibration, the raw beside them (P5.06d). */
+  straighten: boolean
   /** The project its dataset goes in, by name; empty until one is chosen. */
   project: string
   /** The dataset's name; empty for the date and time it starts. */
@@ -62,6 +64,7 @@ export const fresh = (): ScanForm => ({
   settle: 50,
   exposure: 'live',
   exposureMs: 10,
+  straighten: false,
   project: '',
   name: '',
 })
@@ -86,6 +89,7 @@ export function request(form: ScanForm): PlanRequest {
   const every = {
     settle_ms: form.settle,
     ...(form.exposure === 'own' ? { exposure_ms: form.exposureMs } : {}),
+    ...(form.straighten ? { straighten: true } : {}),
   }
   if (form.kind === 'z_range') return { pattern: { kind: 'z_range', ...form.range }, ...every }
   if (form.kind === 'z_around') return { pattern: { kind: 'z_around', ...form.around }, ...every }

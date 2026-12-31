@@ -123,6 +123,10 @@ pub struct Metadata {
     /// What it was derived from, for a result (P1.19a).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub derived: Option<Derivation>,
+    /// The dataset of the same frames as the camera gave them, for one straightened, each of
+    /// whose frames' metadata says how its rows were moved (P5.06d).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw: Option<String>,
     /// Each frame's scalars and tables, by the recipe's output, for a result whose recipe
     /// gives some.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -162,6 +166,9 @@ pub struct About {
     /// What it was derived from, for a result.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub derived: Option<Derivation>,
+    /// The dataset of the same frames as the camera gave them, for one straightened (P5.06d).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw: Option<String>,
 }
 
 /// One of a dataset's frames, as its metadata records it (P4.08a).

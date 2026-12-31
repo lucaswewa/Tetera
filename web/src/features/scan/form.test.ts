@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { STAGE } from '../../../test/stage'
 import type { Capabilities } from '../../api/stage'
-import { fresh, isPlaced, place, request } from './form'
+import { fresh, isPlaced, KINDS, place, request } from './form'
 
 const caps = STAGE as Capabilities
 /** A form placed where the stage starts. */
@@ -80,6 +80,17 @@ describe("the scan's form", () => {
       expect(request(form), kind).not.toHaveProperty('exposure_ms')
       form.exposure = 'own'
       expect(request(form), kind).toHaveProperty('exposure_ms', 25)
+    }
+  })
+
+  it('asks for its tiles straightened, whatever the pattern, only when they are to be', () => {
+    const form = placed()
+    for (const kind of KINDS) {
+      form.kind = kind
+      form.straighten = false
+      expect(request(form), kind).not.toHaveProperty('straighten')
+      form.straighten = true
+      expect(request(form), kind).toHaveProperty('straighten', true)
     }
   })
 })

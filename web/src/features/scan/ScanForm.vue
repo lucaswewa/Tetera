@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // The scan's form (P4.07a): an area, a z range, or planes around where the stage is, each with
 // its own fields, every place typed or taken from where the stage is (*Here*) and held to its
-// travel; the settle, and the exposure, the live view's unless it is given its own; and where its
-// dataset goes (P4.07a″).
+// travel; the settle, and the exposure, the live view's unless it is given its own; whether its
+// tiles are straightened against the vibration (P5.06d); and where its dataset goes (P4.07a″).
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useProperty } from '../../api/live'
@@ -16,6 +16,7 @@ import {
 } from '../../api/stage'
 import Button from '../../ui/Button.vue'
 import Field from '../../ui/Field.vue'
+import Switch from '../../ui/Switch.vue'
 import ToggleGroup from '../../ui/ToggleGroup.vue'
 import FormNumber from './FormNumber.vue'
 import ScanProject from './ScanProject.vue'
@@ -200,6 +201,9 @@ function choose(exposure: string): void {
       :label="t('scan.exposureMs')"
       :range="exposures"
     />
+    <Field data-field="straighten" :label="t('scan.straighten')" :hint="t('scan.straightenHint')">
+      <Switch v-model="form.straighten" />
+    </Field>
     <ScanProject />
   </fieldset>
 </template>

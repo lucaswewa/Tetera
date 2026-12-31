@@ -2,6 +2,10 @@
 //! into a dataset, as a hardware job the `jobs` Thing follows and cancels; and the last
 //! capture's result.
 
+// The `capture` action takes a request's fields, each a parameter as HTTP gives it, as the
+// `scan` Thing's do.
+#![allow(clippy::too_many_arguments)]
+
 use crate::camera::CameraThing;
 use crate::error;
 use crate::instrument::Instrument;
@@ -75,7 +79,10 @@ impl CaptureThing {
     /// after those before it: the job, which the `jobs` Thing follows and cancels. The camera
     /// is switched from its live mode to `mode` (0, full resolution, when not given) at
     /// `bit_depth` bits (the mode's deepest) and `exposure_ms` (the live view's), and back. A request that
-    /// can't be taken, or a project that isn't there, is refused at once.
+    /// can't be taken, or a project that isn't there, is refused at once. With `straighten`,
+    /// off when not given, each frame's rows are moved back from where the microscope's
+    /// vibration put them, and the frames as they came go into a second dataset beside it,
+    /// `<name> (raw)`.
     #[action(global_lock = false)]
     async fn capture(
         &self,
@@ -85,6 +92,7 @@ impl CaptureThing {
         #[param(default)] mode: Option<u32>,
         #[param(default)] bit_depth: Option<u8>,
         #[param(default)] exposure_ms: Option<f64>,
+        #[param(default)] straighten: Option<bool>,
     ) -> Result<Job, ActionError> {
         let request = CaptureRequest {
             project,
@@ -93,6 +101,7 @@ impl CaptureThing {
             mode,
             bit_depth,
             exposure_ms,
+            straighten: straighten.unwrap_or_default(),
         };
         request.check().map_err(error::action)?;
         let parts = self
@@ -110,13 +119,14 @@ impl CaptureThing {
                     ctx.check()
                 })?;
                 ctx.log(format!(
-                    "dataset {} in {}: {} frames, {} lost; to the capture's mode in {:.0} ms, back in {:.0} ms",
+                    "dataset {} in {}: {} frames, {} lost; to the capture's mode in {:.0} ms, back in {:.0} ms{}",
                     result.dataset.id,
                     result.dataset.project,
                     result.dataset.frames,
                     result.missing,
                     result.switch_ms,
-                    result.back_ms
+                    result.back_ms,
+                    result.straightened.as_ref().map(|s| s.said()).unwrap_or_default()
                 ));
                 if let Some(me) = me.upgrade() {
                     let _ = me.last.set(Some(result.clone()));

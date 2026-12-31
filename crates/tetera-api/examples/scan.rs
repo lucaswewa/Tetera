@@ -89,6 +89,7 @@ async fn main() -> anyhow::Result<()> {
         settle_ms: None,
         exposure_ms: None,
         write_mb_s: None,
+        straighten: false,
     };
 
     // A snake, its time against the plan's, its positions against the plan and the truth.

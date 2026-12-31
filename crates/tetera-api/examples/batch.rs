@@ -186,6 +186,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             settle_ms: None,
             exposure_ms: None,
             write_mb_s: None,
+            straighten: false,
         },
         &ScanControl::default(),
         &mut quiet,

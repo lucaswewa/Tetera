@@ -15,6 +15,6 @@ pub mod view;
 pub use format::{
     BayerPattern, Binning, Channel, FrameLayout, PixelFormat, from_full_range, to_full_range,
 };
-pub use meta::{FrameMeta, LightState};
+pub use meta::{FrameMeta, LightState, Ripple, Straightening, WhyLeft};
 pub use pool::{Allocator, BufferStorage, Frame, FrameMut, FramePool, HostAllocator, PoolStats};
 pub use view::PixelView;

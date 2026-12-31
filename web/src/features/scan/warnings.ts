@@ -12,10 +12,12 @@ export type Disk = components['schemas']['system_disks_value'][number]
 const SAMPLE = 2
 
 /** What `plan`'s tiles hold before compression: each the whole sensor's pixels, the camera's
- * first mode's, whatever the live view reads out. */
-export function size(plan: Plan, camera: Camera): number | undefined {
+ * first mode's, whatever the live view reads out; twice that straightened, the raw beside them
+ * (P5.06d). */
+export function size(plan: Plan, camera: Camera, straighten: boolean): number | undefined {
   const whole = camera.modes[0]
-  return whole && plan.positions.length * whole.width * whole.height * SAMPLE
+  const datasets = straighten ? 2 : 1
+  return whole && datasets * plan.positions.length * whole.width * whole.height * SAMPLE
 }
 
 /** The bytes free where the datasets go: the data root's disk, not the scratch folder's. */
