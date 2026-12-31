@@ -1,20 +1,3 @@
 # Advisories in the app's tools that the owner let wait (ADR-0035): a section by GHSA id, with a
 # `reason` and the owner's date, `approved`; after `until`, the gate refuses it again. None may be
 # in what ships. `cargo xtask web advisories` says when a section is no longer needed.
-
-# glob 13.0.7, which @vue/test-utils' js-beautify finds its configuration with. Fixed in 14.0.6,
-# a major version past the ^13 that js-beautify asks for. Since P4.10c, glob 7.2.3 too, under
-# shelljs 0.8.5, which only VTK.js's command `vtkDataConverter` uses: neither ships
-# (`.packages.json`), nothing runs that command, and shelljs asks for glob ^7. Both advisories
-# below reach it. The owner let them wait a month more on 2026-12-15, as neither can move yet.
-[GHSA-c6wh-w8c3-cv3g]
-package = "glob"
-reason = "in the tests' tools only; no pattern or folder of anyone else's reaches it"
-approved = "2026-12-15"
-until = "2027-01-21"
-
-[GHSA-qxr8-q827-836c]
-package = "glob"
-reason = "in the tests' tools only; no pattern or folder of anyone else's reaches it"
-approved = "2026-12-15"
-until = "2027-01-21"
